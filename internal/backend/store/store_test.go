@@ -134,12 +134,26 @@ func TestDeleteWithSameResourceVersion(t *testing.T) {
 func TestBatchIsAtomic(t *testing.T) {
 	s, ctx := open(t)
 	bad := obs("pod-2", "1", normalizer.EventTypeCreated, t0)
-	bad.StatusJSON = json.RawMessage(`{broken`)
+	bad.Name = "nul\x00byte" // PostgreSQL 의 text 는 NUL 을 받지 않는다
 	if _, err := s.Write(ctx, []normalizer.RuntimeEvent{event("ev-1", 1, t0)}, []normalizer.ResourceObservation{obs("pod-1", "1", normalizer.EventTypeCreated, t0), bad}); err == nil {
-		t.Fatal("깨진 JSON 은 오류여야 한다")
+		t.Fatal("저장할 수 없는 레코드는 오류여야 한다")
 	}
 	if count(t, s, ctx, "runtime_event") != 0 || count(t, s, ctx, "resource_observation") != 0 {
 		t.Fatal("실패한 배치의 일부가 남았다")
+	}
+}
+
+// 깨진 status_json 은 배치를 막지 않는다: 그 레코드의 내용만 버리고 저장한다 (거절하면 에이전트가 같은 배치를 끝없이 다시 보낸다).
+func TestBrokenStatusJSONIsDropped(t *testing.T) {
+	s, ctx := open(t)
+	bad := obs("pod-2", "1", normalizer.EventTypeCreated, t0)
+	bad.StatusJSON = json.RawMessage(`{broken`)
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{obs("pod-1", "1", normalizer.EventTypeCreated, t0), bad}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.ResourceAt(ctx, "default", "pod-2", t0)
+	if err != nil || len(r.StatusJSON) != 0 || count(t, s, ctx, "resource_observation") != 2 {
+		t.Fatalf("%q %v", r.StatusJSON, err)
 	}
 }
 
