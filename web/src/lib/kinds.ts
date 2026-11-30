@@ -9,11 +9,17 @@ export const KIND_ORDER: readonly Kind[] = [
   "Pod",
   "Job",
   "CronJob",
+  "Workflow",
+  "Cluster",
+  "InferenceService",
   "HorizontalPodAutoscaler",
+  "PodDisruptionBudget",
   "Gateway",
   "HTTPRoute",
+  "GRPCRoute",
   "Service",
   "Ingress",
+  "Certificate",
   "Endpoints",
   "EndpointSlice",
   "ConfigMap",
@@ -23,6 +29,13 @@ export const KIND_ORDER: readonly Kind[] = [
   "Node",
   "Namespace",
   "Application",
+  "ResourceQuota",
+  "LimitRange",
+  "PriorityClass",
+  "StorageClass",
+  "VolumeAttachment",
+  "IngressClass",
+  "GatewayClass",
 ];
 
 const KIND_RANK = new Map<string, number>(KIND_ORDER.map((k, i) => [k, i]));
@@ -49,7 +62,25 @@ export const KIND_SHORT: Record<Kind, string> = {
   HTTPRoute: "Route",
   Namespace: "NS",
   ServiceAccount: "SA",
+  PodDisruptionBudget: "PDB",
+  ResourceQuota: "Quota",
+  LimitRange: "Limit",
+  PriorityClass: "PC",
+  StorageClass: "SC",
+  VolumeAttachment: "VA",
+  IngressClass: "IngC",
+  GatewayClass: "GWC",
+  GRPCRoute: "gRPC",
+  Cluster: "PG",
+  InferenceService: "ISVC",
+  Certificate: "Cert",
+  Workflow: "WF",
 };
+
+/** 화면에 쓰는 종류 이름. CNPG 의 Cluster 는 쿠버네티스 클러스터로 읽히기 쉬워 풀어 쓴다. */
+export function kindLabel(kind: string): string {
+  return kind === "Cluster" ? "PostgreSQL Cluster" : kind;
+}
 
 export function kindRank(kind: string): number {
   return KIND_RANK.get(kind) ?? KIND_ORDER.length;

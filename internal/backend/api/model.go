@@ -41,7 +41,9 @@ func normStatus(s string) string {
 var Kinds = []string{"Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service", "Endpoints",
 	"EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node",
 	// 아래는 에이전트에서 켰을 때만 온다 (KUBESCOPE_EXTRA_RESOURCES)
-	"Application", "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "Namespace", "ServiceAccount"}
+	"Application", "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "Namespace", "ServiceAccount",
+	"PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass", "StorageClass", "VolumeAttachment",
+	"IngressClass", "GatewayClass", "GRPCRoute", "Cluster", "InferenceService", "Certificate", "Workflow"}
 
 // ResourceRef 는 리소스를 가리키는 최소 정보다.
 type ResourceRef struct {
@@ -107,7 +109,8 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 			nodeByName[r.Name] = r.UID
 		case "PersistentVolume":
 			pvByName[r.Name] = r.UID
-		case "PersistentVolumeClaim", "ConfigMap", "ServiceAccount", "Service", "Gateway", "Deployment", "StatefulSet", "ReplicaSet":
+		case "PersistentVolumeClaim", "ConfigMap", "ServiceAccount", "Service", "Gateway", "Deployment", "StatefulSet", "ReplicaSet",
+			"StorageClass", "PriorityClass", "IngressClass", "GatewayClass":
 			named[[3]string{r.Kind, r.Namespace, r.Name}] = r.UID
 		}
 	}
@@ -172,6 +175,25 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 				if pv, ok := pvByName[d.Spec.VolumeName]; ok {
 					add(Edge{Source: r.UID, Target: pv, Type: "binds"})
 				}
+			}
+		}
+	}
+	for _, e := range protectEdges(rows) {
+		add(e)
+	}
+	for _, r := range rows {
+		for _, ref := range configRefs(r) {
+			var t string
+			switch ref[0] {
+			case "Node":
+				t = nodeByName[ref[1]]
+			case "PersistentVolume":
+				t = pvByName[ref[1]]
+			default:
+				t = named[[3]string{ref[0], "", ref[1]}]
+			}
+			if t != "" {
+				add(Edge{Source: r.UID, Target: t, Type: "refers"})
 			}
 		}
 	}
@@ -429,7 +451,7 @@ func (s *State) Graph(f Filter) Graph {
 	}
 	if f.Namespace != nil {
 		for _, e := range s.Edges {
-			if e.Type != "owns" && keep[e.Source] && s.Rows[s.byUID[e.Target]].Namespace == "" {
+			if e.Type != "owns" && e.Type != "refers" && keep[e.Source] && s.Rows[s.byUID[e.Target]].Namespace == "" {
 				keep[e.Target] = true
 			}
 		}
@@ -462,7 +484,7 @@ func (s *State) Graph(f Filter) Graph {
 		g.Nodes = append(g.Nodes, GraphNode{ResourceRef: r.ResourceRef, Status: r.Status, Reason: r.Reason})
 	}
 	for _, e := range s.Edges {
-		if keep[e.Source] && keep[e.Target] {
+		if e.Type != "refers" && keep[e.Source] && keep[e.Target] { // 공용 설정으로 선이 몰린다. 상세에서만 보여 준다
 			g.Edges = append(g.Edges, e)
 		}
 	}

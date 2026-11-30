@@ -33,6 +33,8 @@ const KINDS: Kind[] = [
   "Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service",
   "Endpoints", "EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node", "Namespace", "Application",
   "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "ServiceAccount",
+  "PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass", "StorageClass", "VolumeAttachment",
+  "IngressClass", "GatewayClass", "GRPCRoute", "Cluster", "InferenceService", "Certificate", "Workflow",
 ];
 const BAD = new Set<Status>(["error", "degraded", "pending"]);
 

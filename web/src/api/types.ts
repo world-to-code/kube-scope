@@ -24,9 +24,22 @@ export type Kind =
   | "Gateway"
   | "HTTPRoute"
   | "Namespace"
-  | "ServiceAccount";
+  | "ServiceAccount"
+  | "PodDisruptionBudget"
+  | "ResourceQuota"
+  | "LimitRange"
+  | "PriorityClass"
+  | "StorageClass"
+  | "VolumeAttachment"
+  | "IngressClass"
+  | "GatewayClass"
+  | "GRPCRoute"
+  | "Cluster"
+  | "InferenceService"
+  | "Certificate"
+  | "Workflow";
 
-export type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes";
+export type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes" | "protects" | "refers";
 export type Severity = "INFO" | "WARN";
 export type ChangeType = "Created" | "Updated" | "Deleted";
 
@@ -79,6 +92,8 @@ export interface Summary {
   hosts?: string[];
   /** HTTPRoute 가 붙은 Gateway: "네임스페이스/이름" */
   gateways?: string[];
+  /** 한 종류에만 쓰는 값 (키는 docs/api.md) */
+  extra?: Record<string, string>;
 }
 
 export interface Resource extends ResourceRef {

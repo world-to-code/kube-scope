@@ -84,6 +84,35 @@ export function kindShape(kind: Kind, w: number, h: number): KindShape {
       return shape(roundRect(l, t, r - l, b - t, round), h * 0.4 + 6, [], [`M${l + h * 0.4} ${t}V${b}`]);
     case "Namespace": // 점선 대신 안쪽에 테두리가 하나 더 있는 영역
       return shape(roundRect(l, t, r - l, b - t, round), 14, [], [roundRect(l + step, t + step, r - l - 2 * step, b - t - 2 * step, round / 2)]);
+    case "PodDisruptionBudget": // 아래가 좁아지는 방패
+      return shape(poly([l, t], [r, t], [r, b - cut], [r - cut, b], [l + cut, b], [l, b - cut]), 14);
+    case "ResourceQuota": // 아래쪽에 채워지는 눈금
+      return shape(roundRect(l, t, r - l, b - t, round), 14, [], [`M${l} ${b - 2 * step}H${r}`]);
+    case "LimitRange": // 양쪽 끝을 막은 범위
+      return shape(poly([l, t], [r, t], [r, b], [l, b]), 2 * step + 10, [], [`M${l + 2 * step} ${t}V${b}`, `M${r - 2 * step} ${t}V${b}`]);
+    case "PriorityClass": // 위가 좁은 단
+      return shape(poly([l + cut, t], [r - cut, t], [r, b], [l, b]), cut + 4);
+    case "StorageClass": // 왼쪽이 둥글고 오른쪽이 평평한 판
+      return shape(`M${r} ${t}H${l + half}A${half} ${half} 0 0 0 ${l + half} ${b}H${r}Z`, cut);
+    case "VolumeAttachment": // 오른쪽이 파여 끼워지는 판
+      return shape(poly([l, t], [r, t], [r - cut, mid], [r, b], [l, b]), cut + 6);
+    case "IngressClass": // Ingress 윤곽에 분류를 나타내는 세로줄
+      return shape(poly([l, t], [r, t], [r, b], [l, b], [l + cut, mid]), cut + 6, [], [`M${r - 2 * step} ${t}V${b}`]);
+    case "GatewayClass": // Gateway 윤곽에 바닥줄
+      return shape(`M${l} ${b}V${t + half}A${half} ${half} 0 0 1 ${l + half} ${t}H${r - half}A${half} ${half} 0 0 1 ${r} ${t + half}V${b}Z`, 16, [], [`M${l} ${b - 2 * step}H${r}`]);
+    case "GRPCRoute": // HTTPRoute 윤곽에 왼쪽 세로줄
+      return shape(poly([l, t], [r - cut, t], [r, mid], [r - cut, b], [l, b], [l + cut / 2, mid]), cut + 8, [], [`M${l + cut} ${t}V${b}`]);
+    case "Cluster": {
+      const ry = Math.max(2, h * 0.12); // 세워 놓은 원통 (데이터베이스)
+      const rx = (r - l) / 2;
+      return shape(`M${l} ${t + ry}A${rx} ${ry} 0 0 1 ${r} ${t + ry}V${b - ry}A${rx} ${ry} 0 0 1 ${l} ${b - ry}Z`, 14, [], [`M${l} ${t + ry}A${rx} ${ry} 0 0 0 ${r} ${t + ry}`]);
+    }
+    case "InferenceService": // Service 와 반대로 기운 평행사변형
+      return shape(poly([l, t], [r - cut, t], [r, b], [l + cut, b]), cut + 4);
+    case "Certificate": // 아래 귀퉁이를 접은 문서
+      return shape(poly([l, t], [r, t], [r, b - cut], [r - cut, b], [l, b]), 14, [], [`M${r} ${b - cut}H${r - cut}V${b}`]);
+    case "Workflow": // Job 윤곽에 단계를 나타내는 꺾인 줄
+      return shape(poly([l, t], [r - cut, t], [r, mid], [r - cut, b], [l, b]), cut + 10, [], [`M${r - 2 * cut} ${t}L${r - cut} ${mid}L${r - 2 * cut} ${b}`]);
     case "Node":
     default: // Node 는 Pod 를 담는 상자. 모르는 종류도 네모로 그린다.
       return shape(poly([l, t], [r, t], [r, b], [l, b]), 14, [], kind === "Node" ? [`M${l} ${t + h * 0.26}H${r}`] : []);

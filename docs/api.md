@@ -12,13 +12,18 @@
 
 ```ts
 type Status = "healthy" | "degraded" | "error" | "pending" | "terminating" | "unknown";
-// unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob, Ingress, ServiceAccount). 문제로 세지 않는다.
+// unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob, Ingress, ServiceAccount, ResourceQuota, LimitRange, PriorityClass, StorageClass, IngressClass).
+// 대상 Pod 가 없는 PodDisruptionBudget, 멈춰 둔 InferenceService, 실패로 끝난 Workflow(지난 결과)도 unknown 이다. 문제로 세지 않는다.
 
 type Kind = "Pod" | "Deployment" | "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob"
   | "Service" | "Endpoints" | "EndpointSlice" | "Ingress" | "ConfigMap"
   | "PersistentVolumeClaim" | "PersistentVolume" | "Node"
   // 아래는 에이전트에서 켰을 때만 온다 (KUBESCOPE_EXTRA_RESOURCES). Application 은 Argo CD, Gateway·HTTPRoute 는 Gateway API
-  | "Application" | "HorizontalPodAutoscaler" | "Gateway" | "HTTPRoute" | "Namespace" | "ServiceAccount";
+  | "Application" | "HorizontalPodAutoscaler" | "Gateway" | "HTTPRoute" | "Namespace" | "ServiceAccount"
+  | "PodDisruptionBudget" | "ResourceQuota" | "LimitRange" | "PriorityClass" | "StorageClass" | "VolumeAttachment"
+  | "IngressClass" | "GatewayClass" | "GRPCRoute"
+  // 오퍼레이터: CloudNativePG 의 Cluster, KServe, cert-manager, Argo Workflows
+  | "Cluster" | "InferenceService" | "Certificate" | "Workflow";
 
 interface ResourceRef { uid: string; kind: Kind; namespace: string; name: string; }
 
@@ -49,7 +54,13 @@ interface Summary {
   keys?: number;                                // ConfigMap 의 키 수
   min?: number; max?: number; target?: string;  // HorizontalPodAutoscaler (target = "종류/이름", ready = 지금 개수, desired = 원하는 개수)
   routes?: number;                              // Gateway 에 붙은 경로 수 (type = GatewayClass, ip = 첫 주소)
-  hosts?: string[]; gateways?: string[];        // HTTPRoute (gateways = "네임스페이스/이름"). phase 는 Namespace 에도 온다
+  hosts?: string[]; gateways?: string[];        // HTTPRoute (gateways = "네임스페이스/이름"). phase 는 Namespace, Workflow 에도 온다
+  // type 은 StorageClass(프로비저너), IngressClass·GatewayClass(컨트롤러), Ingress(IngressClass)에도, hosts 는 Ingress·GRPCRoute 에도,
+  // node·volume 은 VolumeAttachment 에도, ready·desired 는 PodDisruptionBudget(정상/필요)·Cluster(인스턴스)에도 온다.
+  // 한 종류에만 쓰는 값. PodDisruptionBudget: allowed, minAvailable, maxUnavailable. ResourceQuota: tightest, percent(한도에 가장
+  // 가까운 항목과 사용률). PriorityClass: value, preemption, default. StorageClass: reclaim, binding, default. IngressClass: default.
+  // Cluster: primary. Certificate: notAfter. Workflow: progress.
+  extra?: Record<string, string>;
 }
 
 interface KubeEvent {
@@ -132,16 +143,17 @@ interface KubeEvent {
 ## GET /api/v1/graph?namespace=&at=&status=&kind=
 
 ```ts
-type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes";
+type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes" | "protects" | "refers";
 { at: string;
   nodes: Array<ResourceRef & { status: Status; reason: string }>;
   edges: Array<{ source: string; target: string; type: EdgeType }>;  // uid
   truncated: boolean;   // 노드가 2000개를 넘어 잘렸으면 true
 }
 ```
-- `owns`: 소유자 → 소유물. `runsOn`: Pod → Node. `binds`: PersistentVolumeClaim → PersistentVolume. `selects`: Service → Pod. `uses`: Pod → PersistentVolumeClaim·ConfigMap (볼륨, env, envFrom 이 가리키는 것. 모든 Pod 에 붙는 `kube-root-ca.crt` 는 뺀다)·ServiceAccount. `scales`: HorizontalPodAutoscaler → 워크로드. `routes`: Gateway → HTTPRoute → Service, Ingress → Service.
+- `owns`: 소유자 → 소유물. `runsOn`: Pod → Node. `binds`: PersistentVolumeClaim → PersistentVolume. `selects`: Service → Pod. `uses`: Pod → PersistentVolumeClaim·ConfigMap (볼륨, env, envFrom 이 가리키는 것. 모든 Pod 에 붙는 `kube-root-ca.crt` 는 뺀다)·ServiceAccount. `scales`: HorizontalPodAutoscaler → 워크로드. `routes`: Gateway → HTTPRoute → Service, Ingress → Service. GRPCRoute 는 HTTPRoute 와 같다. `protects`: PodDisruptionBudget → Pod (끝난 Pod 는 빼고, 라벨이 잘려 확실하지 않으면 잇지 않는다).
+- `refers`: 공용 설정을 이름으로 가리키는 관계 (Pod → PriorityClass, PVC·PV → StorageClass, Ingress → IngressClass, Gateway → GatewayClass, VolumeAttachment → PV·Node). 선이 몰려서 그래프 응답에는 넣지 않고, 리소스 상세의 `related` 에만 온다.
 - `routes` 는 설정에 적힌 연결이다. Gateway 가 실제로 받았는지는 HTTPRoute 의 상태(Accepted, ResolvedRefs)로 본다. 네임스페이스를 고르고 종류·상태·이름 조건이 없으면, `routes` 로 바로 이어진 다른 네임스페이스의 리소스도 함께 온다.
-- 새 종류에서 수집하지 않는 것: HPA 의 현재 측정값, HTTPRoute 의 헤더·쿼리 값과 필터 내용, Gateway 의 인증서 참조, ServiceAccount 의 Secret 이름과 어노테이션.
+- 새 종류에서 수집하지 않는 것: HPA 의 현재 측정값, HTTPRoute 의 헤더·쿼리 값과 필터 내용, Gateway 의 인증서 참조, ServiceAccount 의 Secret 이름과 어노테이션, Ingress 의 TLS Secret 이름, StorageClass 의 parameters 와 어노테이션, VolumeAttachment 의 오류 메시지, 오퍼레이터 리소스(Cluster, InferenceService, Certificate, Workflow)의 spec·어노테이션과 정해 둔 것 밖의 상태.
 - `namespace` 를 주면 그 네임스페이스의 리소스와, 그것이 가리키는 클러스터 범위 리소스(Node, PV)가 함께 온다.
 - `status` 를 주면 그 상태인 노드와 그 소유 사슬(조상)만 온다 (예: `status=error,degraded,pending`).
 

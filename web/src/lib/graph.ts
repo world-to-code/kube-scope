@@ -2,9 +2,11 @@ import type { GraphEdge, GraphNode, Kind, Status } from "../api/types";
 import { isProblem, statusRank } from "./status";
 
 /** 전체 그림에서는 숨기고, 리소스 하나를 자세히 볼 때 나오는 종류. */
-export const DETAIL_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Endpoints", "EndpointSlice", "ConfigMap", "ServiceAccount", "PersistentVolumeClaim", "PersistentVolume"]);
+export const DETAIL_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Endpoints", "EndpointSlice", "ConfigMap", "ServiceAccount", "PersistentVolumeClaim", "PersistentVolume", "PodDisruptionBudget"]);
+/** 그래프에 이을 관계가 없는 종류. 관계는 상세의 관련 리소스에만 나온다. */
+export const UNLINKED_KINDS: ReadonlySet<Kind> = new Set<Kind>(["ResourceQuota", "LimitRange", "PriorityClass", "StorageClass", "VolumeAttachment", "IngressClass", "GatewayClass"]);
 /** 이 중 하나라도 이어져 있으면 "연결된" 묶음으로 본다. 네임스페이스를 고르면 Gateway 쪽에는 Pod 가 없어, 들어오는 경로도 여기에 넣는다. */
-const MAIN_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Gateway", "HTTPRoute"]);
+const MAIN_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Gateway", "HTTPRoute", "GRPCRoute", "Cluster", "InferenceService", "Workflow"]);
 
 export interface GraphFilterOptions {
   /** 자식 Pod 이 없는 ReplicaSet 을 숨긴다 (롤아웃이 남긴 빈 RS). 문제 상태인 RS 는 남긴다. */
@@ -173,17 +175,18 @@ export function focusGraph(nodes: readonly GraphNode[], edges: readonly GraphEdg
   for (const t of routed) kept.add(t);
   // Gateway 는 Service 까지만. 경로마다 Pod 까지 펼치면 클러스터 대부분이 딸려 온다.
   if (start.kind === "Gateway") for (const r of routed) for (const svc of targets(r, "routes")) kept.add(svc);
-  const hubs = new Set<string>([uid, ...(start.kind === "Gateway" ? [] : routed), ...(DETAIL_KINDS.has(start.kind) ? sources(uid, "owns") : []), ...sources(uid, "binds")]);
+  const hubs = new Set<string>([uid, ...(start.kind === "Gateway" ? [] : routed), ...sources(uid, "owns").filter((id) => DETAIL_KINDS.has(start.kind) && byUid.get(id)?.kind === "Service"), ...sources(uid, "binds")]);
   for (const h of hubs) {
     kept.add(h);
     for (const t of targets(h, "owns")) kept.add(t);
-    for (const p of [...targets(h, "selects"), ...sources(h, "uses"), ...sources(h, "runsOn")]) kept.add(p);
+    for (const p of [...targets(h, "selects"), ...targets(h, "protects"), ...sources(h, "uses"), ...sources(h, "runsOn")]) kept.add(p);
   }
   const pods = [...kept].filter((id) => byUid.get(id)?.kind === "Pod");
   for (const p of pods) {
     addUp(p);
     for (const svc of sources(p, "selects")) kept.add(svc);
     for (const used of targets(p, "uses")) kept.add(used);
+    for (const pdb of sources(p, "protects")) kept.add(pdb);
     for (const host of targets(p, "runsOn")) kept.add(host);
   }
   for (const id of [...kept]) {
@@ -195,7 +198,7 @@ export function focusGraph(nodes: readonly GraphNode[], edges: readonly GraphEdg
         for (const gw of sources(route, "routes")) kept.add(gw);
       }
     }
-    if (kind === "HTTPRoute") for (const gw of sources(id, "routes")) kept.add(gw);
+    if (kind === "HTTPRoute" || kind === "GRPCRoute") for (const gw of sources(id, "routes")) kept.add(gw);
     for (const hpa of sources(id, "scales")) kept.add(hpa);
     if (kind === "PersistentVolumeClaim") for (const pv of targets(id, "binds")) kept.add(pv);
   }

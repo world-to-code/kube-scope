@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { useDebouncedCallback, useMediaQuery, usePanelWidth } from "../../lib/hooks";
-import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../../lib/kinds";
+import { CLUSTER_NAMESPACE_PARAM, kindLabel, namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { HIDE_WHEN_EMPTY, columnsFor, filterRows, findGroup, groupOfKind, isClusterScoped, nextSort, sortResources, type ResourceGroup } from "../../lib/resourceTable";
 import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
@@ -67,7 +67,7 @@ function KindTabs({
               selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"
             }`}
           >
-            {k}
+            {kindLabel(k)}
             {c ? <span className={`tnum font-medium ${selected ? "opacity-80" : "text-ink-3"}`}>{c.total.toLocaleString("ko-KR")}</span> : null}
             {c && c.problems > 0 ? (
               <span className={`tnum inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-xs font-bold ${selected ? "bg-surface text-st-error" : "bg-st-error-soft text-st-error"}`} title={`문제 상태 ${c.problems}개`}>
@@ -160,7 +160,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
     <div className="relative flex h-full min-h-0 min-w-0">
       <section className="flex h-full min-w-0 flex-1 flex-col bg-surface">
         <h2 className="sr-only">
-          {group.label}, {kind}
+          {group.label}, {kindLabel(kind)}
         </h2>
         <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-5 py-3">
           <KindTabs group={group} kinds={kinds} active={kind} counts={counts} onChange={changeKind} />
@@ -174,7 +174,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
                   setText(e.target.value);
                   pushQ(e.target.value);
                 }}
-                placeholder={`${kind} 이름으로 찾기`}
+                placeholder={`${kindLabel(kind)} 이름으로 찾기`}
                 aria-label="이름으로 찾기"
                 className="h-9 w-full rounded-md border border-line-strong bg-surface pr-2 pl-8 text-sm placeholder:text-ink-3 hover:border-ink-3"
               />
@@ -222,7 +222,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
           ) : rows.length === 0 ? (
             filtersActive ? (
               <EmptyState
-                title={`조건에 맞는 ${kind} 이(가) 없습니다`}
+                title={`조건에 맞는 ${kindLabel(kind)} 이(가) 없습니다`}
                 hint="검색어나 상태 필터를 풀어 보세요."
                 action={
                   <button
@@ -240,13 +240,15 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
               />
             ) : (
               <EmptyState
-                title={`${url.at ? "이 시점에 " : ""}${kind} 이(가) 없습니다`}
+                title={`${url.at ? "이 시점에 " : ""}${kindLabel(kind)} 이(가) 없습니다`}
                 hint={
                   url.namespace === CLUSTER_NAMESPACE_PARAM && !isClusterScoped(kind)
                     ? "이 종류는 네임스페이스 안에 있습니다. 위에서 네임스페이스를 '전체' 로 바꿔 보세요."
                     : url.namespace && !isClusterScoped(kind)
-                      ? `${namespaceLabel(url.namespace)} 네임스페이스에는 수집된 ${kind} 이(가) 없습니다.`
-                      : "수집된 것이 없습니다."
+                      ? `${namespaceLabel(url.namespace)} 네임스페이스에는 수집된 ${kindLabel(kind)} 이(가) 없습니다.`
+                      : kind === "Ingress" && ((counts.get("Gateway")?.total ?? 0) > 0 || (counts.get("HTTPRoute")?.total ?? 0) > 0)
+                        ? "수집된 Ingress 가 없습니다. Gateway API 를 쓰고 있으니 들어오는 경로는 Gateway 와 HTTPRoute 탭에서 보세요."
+                        : "수집된 것이 없습니다."
                 }
               />
             )

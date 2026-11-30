@@ -53,6 +53,20 @@ var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 	httpRouteGVR:      extractHTTPRoute,
 	namespaceGVR:      extractNamespace,
 	serviceAccountGVR: extractServiceAccount,
+	// 추출기는 catalog.go
+	pdbGVR:              extractPDB,
+	resourceQuotaGVR:    extractResourceQuota,
+	limitRangeGVR:       extractLimitRange,
+	priorityClassGVR:    extractPriorityClass,
+	storageClassGVR:     extractStorageClass,
+	volumeAttachmentGVR: extractVolumeAttachment,
+	ingressClassGVR:     extractIngressClass,
+	gatewayClassGVR:     extractGatewayClass,
+	grpcRouteGVR:        extractHTTPRoute,
+	pgClusterGVR:        statusOnly("phase", "instances", "readyInstances", "currentPrimary"),
+	inferenceServiceGVR: statusOnly(),
+	certificateGVR:      statusOnly("notAfter", "renewalTime"),
+	workflowGVR:         statusOnly("phase", "progress", "startedAt", "finishedAt"),
 	// Config (security-sensitive)
 	{Group: "", Version: "v1", Resource: "configmaps"}: extractConfigMap,
 	{Group: "", Version: "v1", Resource: "secrets"}:    extractSecret,
@@ -743,6 +757,23 @@ func extractIngress(obj *unstructured.Unstructured) map[string]interface{} {
 		}
 	}
 
+	// 클래스와 기본 백엔드. TLS 는 호스트만 싣는다 (secretName 은 Secret 이름이다).
+	ingSpec := asMap(raw["spec"])
+	if class, _ := ingSpec["ingressClassName"].(string); class != "" {
+		spec["ingressClassName"] = class
+	}
+	if name, _ := asMap(asMap(ingSpec["defaultBackend"])["service"])["name"].(string); name != "" {
+		spec["defaultBackend"] = name
+	}
+	tlsHosts := []interface{}{}
+	for _, t := range objects(ingSpec["tls"]) {
+		hosts, _ := t["hosts"].([]interface{})
+		tlsHosts = append(tlsHosts, hosts...)
+	}
+	if len(tlsHosts) > 0 {
+		spec["tlsHosts"] = tlsHosts
+	}
+
 	// status.loadBalancer.ingress (IPs/hostnames of the LB)
 	if lbIngress, ok, _ := unstructured.NestedSlice(raw, "status", "loadBalancer", "ingress"); ok {
 		reduced := make([]map[string]interface{}, 0, len(lbIngress))
@@ -1104,16 +1135,17 @@ const (
 var skippedAnnotations = map[string]bool{
 	"kubectl.kubernetes.io/last-applied-configuration": true,
 	"control-plane.alpha.kubernetes.io/leader":         true,
+	"longhorn.io/last-applied-configmap":               true,
 }
 
 // extractMeta 는 라벨과 어노테이션을 돌려준다. 어노테이션 값은 길면 자르고, 객체 사본 같은 것은 뺀다.
-// Secret 과 ServiceAccount 의 어노테이션은 싣지 않는다 (ServiceAccount 에는 Secret 이름이 적히기도 한다: cnpg.io/managedSecrets).
+// annotationsDenied 의 종류는 어노테이션을 싣지 않는다 (예: ServiceAccount 의 cnpg.io/managedSecrets 는 Secret 이름이다).
 func extractMeta(obj *unstructured.Unstructured) map[string]interface{} {
 	out := map[string]interface{}{}
 	if ls := obj.GetLabels(); len(ls) > 0 {
 		out["labels"] = capMap(ls, maxLabels, 0)
 	}
-	if k := obj.GetKind(); k != "Secret" && k != "ServiceAccount" {
+	if !annotationsDenied[obj.GetKind()] {
 		as := map[string]string{}
 		for k, v := range obj.GetAnnotations() {
 			if !skippedAnnotations[k] {

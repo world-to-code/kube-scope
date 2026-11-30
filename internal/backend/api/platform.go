@@ -90,7 +90,7 @@ func platformLinks(rows []store.ResourceRow) []link {
 			if json.Unmarshal(r.StatusJSON, &d) == nil && strings.HasPrefix(d.Spec.Target.APIVersion, "apps/") {
 				out = append(out, link{r.UID, [3]string{d.Spec.Target.Kind, r.Namespace, d.Spec.Target.Name}, "scales", false})
 			}
-		case "HTTPRoute":
+		case "HTTPRoute", "GRPCRoute":
 			var d httpRouteDetail
 			if json.Unmarshal(r.StatusJSON, &d) != nil {
 				continue
@@ -110,7 +110,8 @@ func platformLinks(rows []store.ResourceRow) []link {
 		case "Ingress":
 			var d struct {
 				Spec struct {
-					Rules []struct {
+					Default string `json:"defaultBackend"`
+					Rules   []struct {
 						HTTP struct {
 							Paths []struct {
 								Backend struct {
@@ -125,6 +126,9 @@ func platformLinks(rows []store.ResourceRow) []link {
 			}
 			if json.Unmarshal(r.StatusJSON, &d) != nil {
 				continue
+			}
+			if d.Spec.Default != "" {
+				out = append(out, link{r.UID, [3]string{"Service", r.Namespace, d.Spec.Default}, "routes", false})
 			}
 			for _, rule := range d.Spec.Rules {
 				for _, p := range rule.HTTP.Paths {
@@ -160,7 +164,7 @@ func summarizePlatform(s *Summary, r store.ResourceRow) {
 		if len(d.Status.Addresses) > 0 {
 			s.IP = d.Status.Addresses[0].Value
 		}
-	case "HTTPRoute":
+	case "HTTPRoute", "GRPCRoute":
 		var d httpRouteDetail
 		if json.Unmarshal(r.StatusJSON, &d) != nil {
 			return

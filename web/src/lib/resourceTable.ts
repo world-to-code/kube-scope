@@ -4,7 +4,7 @@ import { formatFull, formatRelative, parseTime } from "./time";
 
 // ---------- 묶음 ----------
 
-export type GroupKey = "workloads" | "network" | "config" | "storage" | "cluster";
+export type GroupKey = "workloads" | "network" | "config" | "storage" | "operators" | "cluster";
 
 export interface ResourceGroup {
   key: GroupKey;
@@ -14,15 +14,19 @@ export interface ResourceGroup {
 
 /** 왼쪽 메뉴의 "리소스" 묶음과 그 안의 종류. 순서가 곧 탭 순서다. */
 export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
-  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob", "HorizontalPodAutoscaler"] },
-  { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Gateway", "HTTPRoute", "Ingress"] },
+  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob", "HorizontalPodAutoscaler", "PodDisruptionBudget"] },
+  { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress", "Gateway", "HTTPRoute", "GRPCRoute", "IngressClass", "GatewayClass"] },
   { key: "config", label: "ConfigMap", kinds: ["ConfigMap"] },
-  { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume"] },
-  { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application"] },
+  { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume", "StorageClass", "VolumeAttachment"] },
+  { key: "operators", label: "오퍼레이터", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate"] },
+  { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application", "ResourceQuota", "LimitRange", "PriorityClass"] },
 ];
 
 /** 하나도 없으면 탭을 숨기는 종류. */
-export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>(["Ingress", "Application", "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "Namespace", "ServiceAccount"]);
+export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>([
+  "Application", "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "Namespace", "ServiceAccount", "PodDisruptionBudget", "ResourceQuota", "LimitRange",
+  "PriorityClass", "StorageClass", "VolumeAttachment", "IngressClass", "GatewayClass", "GRPCRoute", "Cluster", "InferenceService", "Certificate", "Workflow",
+]);
 
 export function findGroup(key: string | undefined): ResourceGroup | null {
   return RESOURCE_GROUPS.find((g) => g.key === key) ?? null;
@@ -32,7 +36,7 @@ export function groupOfKind(kind: string): ResourceGroup | null {
   return RESOURCE_GROUPS.find((g) => g.kinds.some((k) => k === kind)) ?? null;
 }
 
-const CLUSTER_SCOPED: ReadonlySet<Kind> = new Set<Kind>(["Node", "PersistentVolume", "Namespace"]);
+const CLUSTER_SCOPED: ReadonlySet<Kind> = new Set<Kind>(["Node", "PersistentVolume", "Namespace", "StorageClass", "VolumeAttachment", "PriorityClass", "IngressClass", "GatewayClass"]);
 /** 네임스페이스가 없는 종류. 네임스페이스 필터를 적용하지 않는다. */
 export function isClusterScoped(kind: Kind): boolean {
   return CLUSTER_SCOPED.has(kind);
@@ -199,6 +203,30 @@ const COL = {
   },
 } satisfies Record<string, Column>;
 
+const extra = (id: string, label: string, track = "minmax(110px, 0.8fr)"): Column => ({ id, label, track, cell: (r) => text(r.summary?.extra?.[id]) });
+const extraNumber = (id: string, label: string, track: string, unit = ""): Column => ({
+  id,
+  label,
+  track,
+  align: "right",
+  cell: (r) => {
+    const v = r.summary?.extra?.[id];
+    return v === undefined ? { text: DASH, sort: null } : { text: `${v}${unit}`, sort: Number(v) };
+  },
+});
+const isDefault: Column = { id: "default", label: "기본", track: "72px", cell: (r) => text(r.summary?.extra?.default ? "기본" : undefined) };
+const typeColumn = (label: string): Column => ({ id: "type", label, track: "minmax(180px, 1.4fr)", cell: (r) => text(r.summary?.type) });
+const hosts: Column = { id: "hosts", label: "호스트", track: "minmax(180px, 1.6fr)", cell: (r) => text(r.summary?.hosts?.join(", ")) };
+const gateways: Column = { id: "gateways", label: "Gateway", track: "minmax(160px, 1.2fr)", cell: (r) => text(r.summary?.gateways?.join(", ")) };
+
+/** 인증서 만료: 앞으로 남은 날. 두 주가 안 남았으면 강조한다. */
+export function expiryCell(iso: string | undefined, refTime: number): Cell {
+  const t = parseTime(iso);
+  if (t === null) return { text: DASH, sort: null };
+  const days = Math.floor((t - refTime) / 86_400_000);
+  return { text: t <= refTime ? "만료됨" : days === 0 ? "하루 안에" : `${days}일 뒤`, sort: t, title: formatFull(t), ...(days < 14 ? { tone: "warn" as const } : {}) };
+}
+
 const upToDate: Column = { id: "upToDate", label: "최신", track: "64px", align: "right", cell: (r) => count(r.summary?.upToDate) };
 const available: Column = { id: "available", label: "가용", track: "64px", align: "right", cell: (r) => count(r.summary?.available) };
 
@@ -259,7 +287,7 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
   ],
   Endpoints: [COL.name, COL.namespace, COL.age],
   EndpointSlice: [COL.name, COL.namespace, { ...COL.ready, label: "준비된 엔드포인트", track: "148px" }, COL.age],
-  Ingress: [COL.status, COL.name, COL.namespace, COL.age],
+  Ingress: [COL.name, COL.namespace, typeColumn("IngressClass"), hosts, { id: "ip", label: "주소", track: "minmax(120px, 0.8fr)", cell: (r) => text(r.summary?.ip) }, COL.age],
   ConfigMap: [COL.name, COL.namespace, { id: "keys", label: "키 수", track: "80px", align: "right", cell: (r) => count(r.summary?.keys) }, COL.age],
   PersistentVolumeClaim: [COL.status, COL.name, COL.namespace, COL.phase, { id: "volume", label: "볼륨", track: "minmax(160px, 1.6fr)", cell: (r) => text(r.summary?.volume) }, COL.storageClass, COL.age],
   PersistentVolume: [COL.status, COL.name, COL.phase, { id: "claim", label: "클레임", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.claim) }, COL.storageClass, COL.age],
@@ -288,10 +316,38 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
     COL.status,
     COL.name,
     COL.namespace,
-    { id: "hosts", label: "호스트", track: "minmax(180px, 1.6fr)", cell: (r) => text(r.summary?.hosts?.join(", ")) },
-    { id: "gateways", label: "Gateway", track: "minmax(160px, 1.2fr)", cell: (r) => text(r.summary?.gateways?.join(", ")) },
+    hosts,
+    gateways,
     COL.age,
   ],
+  GRPCRoute: [COL.status, COL.name, COL.namespace, hosts, gateways, COL.age],
+  IngressClass: [COL.name, typeColumn("컨트롤러"), isDefault, COL.age],
+  GatewayClass: [COL.status, COL.name, typeColumn("컨트롤러"), COL.age],
+  PodDisruptionBudget: [
+    COL.status,
+    COL.name,
+    COL.namespace,
+    { ...COL.ready, label: "정상/필요" },
+    extraNumber("allowed", "지금 뺄 수 있는 수", "148px"),
+    extra("minAvailable", "최소 가용", "96px"),
+    extra("maxUnavailable", "최대 중단", "96px"),
+    COL.age,
+  ],
+  ResourceQuota: [COL.name, COL.namespace, extra("tightest", "가장 많이 찬 항목", "minmax(160px, 1.2fr)"), extraNumber("percent", "사용률", "88px", "%"), COL.age],
+  LimitRange: [COL.name, COL.namespace, COL.age],
+  PriorityClass: [COL.name, extraNumber("value", "우선순위", "120px"), extra("preemption", "선점"), isDefault, COL.age],
+  StorageClass: [COL.name, typeColumn("프로비저너"), extra("reclaim", "회수 정책"), extra("binding", "볼륨 연결 시점", "minmax(150px, 1fr)"), isDefault, COL.age],
+  VolumeAttachment: [
+    COL.status,
+    COL.name,
+    { id: "volume", label: "볼륨", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.volume) },
+    { id: "node", label: "노드", track: "minmax(96px, 0.8fr)", cell: (r) => text(r.summary?.node) },
+    COL.age,
+  ],
+  Cluster: [COL.status, COL.name, COL.namespace, COL.ready, extra("primary", "주 인스턴스", "minmax(160px, 1.2fr)"), COL.age],
+  InferenceService: [COL.status, COL.name, COL.namespace, COL.age],
+  Certificate: [COL.status, COL.name, COL.namespace, { id: "notAfter", label: "만료", track: "96px", cell: (r, ctx) => expiryCell(r.summary?.extra?.notAfter, ctx.refTime) }, COL.age],
+  Workflow: [COL.status, COL.name, COL.namespace, COL.phase, extra("progress", "진행", "80px"), COL.age],
   Namespace: [COL.status, COL.name, COL.phase, COL.age],
   ServiceAccount: [COL.name, COL.namespace, COL.age],
   Node: [

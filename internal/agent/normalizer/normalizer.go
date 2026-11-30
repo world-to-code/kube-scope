@@ -304,10 +304,24 @@ func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Uns
 		return hpaDerivedStatus(obj)
 	case gatewayGVR:
 		return gatewayDerivedStatus(obj)
-	case httpRouteGVR:
+	case httpRouteGVR, grpcRouteGVR:
 		return httpRouteDerivedStatus(obj)
 	case namespaceGVR:
 		return namespaceDerivedStatus(obj)
+	case pdbGVR:
+		return pdbDerivedStatus(obj)
+	case volumeAttachmentGVR:
+		return volumeAttachmentDerivedStatus(obj)
+	case gatewayClassGVR:
+		return conditionStatus(obj, "Accepted", DerivedStatusError)
+	case pgClusterGVR:
+		return pgClusterDerivedStatus(obj)
+	case inferenceServiceGVR:
+		return inferenceServiceDerivedStatus(obj)
+	case certificateGVR:
+		return certificateDerivedStatus(obj)
+	case workflowGVR:
+		return workflowDerivedStatus(obj)
 	}
 	return DerivedStatusUnknown, ""
 }

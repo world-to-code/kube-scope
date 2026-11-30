@@ -20,6 +20,7 @@ import {
   ChevronRightIcon,
   EventsIcon,
   FileIcon,
+  GearsIcon,
   GraphIcon,
   LogIcon,
   MonitorIcon,
@@ -43,6 +44,7 @@ const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => 
   network: (p) => <NetworkIcon {...p} />,
   config: (p) => <FileIcon {...p} />,
   storage: (p) => <StorageIcon {...p} />,
+  operators: (p) => <GearsIcon {...p} />,
   cluster: (p) => <ClusterIcon {...p} />,
 };
 

@@ -211,6 +211,11 @@ export const ShieldIcon = (p: P) => (
     <path d="m5.8 7.9 1.6 1.6 2.9-3.1" />
   </svg>
 );
+export const GearsIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2 2.5h5v5H2zM9 8.5h5v5H9zM7 5h4.5v3.5M4.5 7.5V11H9" />
+  </svg>
+);
 export const GearIcon = (p: P) => (
   <svg {...base(p)}>
     <circle cx="8" cy="8" r="2.1" />

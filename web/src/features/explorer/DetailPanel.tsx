@@ -11,7 +11,8 @@ import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
 import { detailBlocks, type DetailBlock } from "../../lib/detail";
-import { namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { UNLINKED_KINDS } from "../../lib/graph";
+import { kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { canReplay, replaySearch } from "../../lib/replay";
 import { summaryFacts } from "../../lib/resourceTable";
@@ -40,6 +41,10 @@ function relationLabel(type: EdgeType, direction: "out" | "in"): string {
       return direction === "out" ? "개수를 조절하는 워크로드" : "개수를 조절하는 HPA";
     case "routes":
       return direction === "out" ? "요청을 보내는 곳" : "요청이 들어오는 곳";
+    case "protects":
+      return direction === "out" ? "한꺼번에 내려가지 않게 보호하는 Pod" : "보호하는 PodDisruptionBudget";
+    case "refers":
+      return direction === "out" ? "가리키는 설정과 리소스" : "이것을 가리키는 리소스";
     case "owns":
       return direction === "out" ? "소유한 리소스" : "소유자";
   }
@@ -349,7 +354,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <PanelHeader title={`${r.kind}, ${namespaceLabel(r.namespace)}`} onClose={onClose} />
+      <PanelHeader title={`${kindLabel(r.kind)}, ${namespaceLabel(r.namespace)}`} onClose={onClose} />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 px-5 py-4">
           <p className="display text-xl leading-snug break-all text-ink">{r.name}</p>
@@ -359,7 +364,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
           <div className="flex flex-wrap gap-2 empty:hidden">
-              {!graphLink && !r.deleted && url.focus !== r.uid ? (
+              {!graphLink && !r.deleted && !UNLINKED_KINDS.has(r.kind) && url.focus !== r.uid ? (
                 <button
                   type="button"
                   onClick={() => update({ tab: "graph", focus: r.uid }, { replace: false })}
@@ -370,7 +375,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                   연결된 것만 보기
                 </button>
               ) : null}
-              {graphLink ? (
+              {graphLink && !UNLINKED_KINDS.has(r.kind) ? (
                 <Link
                   to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid }) }}
                   className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"

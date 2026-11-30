@@ -2,7 +2,7 @@ import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { changesQuery, eventsQuery, kindCountsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
-import type { KubeEvent, NamespaceSummary, Status } from "../../api/types";
+import type { Kind, KubeEvent, NamespaceSummary, Status } from "../../api/types";
 import { CloseIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { ResourceName, StatusTransition } from "../../components/ResourceBits";
@@ -12,6 +12,7 @@ import { STATUS_BG, STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusC
 import { TimeText } from "../../components/TimeText";
 import { useRefTime } from "../../lib/useRefTime";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { groupOfKind } from "../../lib/resourceTable";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
 import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, type ProblemGroup } from "../../lib/problems";
 import { canReplay, replaySearch } from "../../lib/replay";
@@ -357,11 +358,11 @@ function ClusterResources({ item }: { item: NamespaceSummary }) {
       <Link className={link} to={{ pathname: "/resources/storage", search: carrySearch(url, { kinds: ["PersistentVolume"] }) }}>
         {label("PV", total.get("PersistentVolume")?.total)}
       </Link>
-      {(total.get("Namespace")?.total ?? 0) > 0 ? (
-        <Link className={link} to={{ pathname: "/resources/cluster", search: carrySearch(url, { kinds: ["Namespace"] }) }}>
-          {label("Namespace", total.get("Namespace")?.total)}
+      {OPTIONAL_CLUSTER_KINDS.filter((k) => (total.get(k)?.total ?? 0) > 0).map((k) => (
+        <Link key={k} className={link} to={{ pathname: `/resources/${groupOfKind(k)?.key ?? "cluster"}`, search: carrySearch(url, { kinds: [k] }) }}>
+          {label(k, total.get(k)?.total)}
         </Link>
-      ) : null}
+      ))}
       <span className={problems > 0 ? `font-bold ${STATUS_TEXT[item.worst]}` : "text-ink-3"}>{problems > 0 ? `문제 ${problems}개` : "문제 없음"}</span>
       {item.warnings > 0 ? (
         <Link
@@ -377,7 +378,8 @@ function ClusterResources({ item }: { item: NamespaceSummary }) {
   );
 }
 
-const CLUSTER_SCOPES: Parameters<typeof kindCountsQuery>[0] = [{ kinds: ["Node", "PersistentVolume", "Namespace"], namespace: null }];
+const OPTIONAL_CLUSTER_KINDS: readonly Kind[] = ["Namespace", "StorageClass", "VolumeAttachment", "PriorityClass", "IngressClass", "GatewayClass"];
+const CLUSTER_SCOPES: Parameters<typeof kindCountsQuery>[0] = [{ kinds: ["Node", "PersistentVolume", ...OPTIONAL_CLUSTER_KINDS], namespace: null }];
 
 function NamespaceTable() {
   const [url] = useUrlState();

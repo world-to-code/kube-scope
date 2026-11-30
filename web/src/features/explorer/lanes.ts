@@ -55,7 +55,7 @@ const LANE_GAP = 24;
 /** Service 아래에 달린 Endpoints/EndpointSlice 를 들여 쓰는 폭 */
 export const TREE_INDENT = 28;
 
-const FIRST_COLUMN = new Set<Kind>(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Ingress", "Gateway", "HTTPRoute", "HorizontalPodAutoscaler", "Application", "ConfigMap", "PersistentVolumeClaim"]);
+const FIRST_COLUMN = new Set<Kind>(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Ingress", "Gateway", "HTTPRoute", "GRPCRoute", "Cluster", "InferenceService", "Workflow", "Certificate", "HorizontalPodAutoscaler", "Application", "ConfigMap", "PersistentVolumeClaim"]);
 export const FRAME_HEADER = 76;
 const FRAME_PAD = 24;
 const FRAME_GAP = 56;
@@ -91,10 +91,12 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
   // Pod 가 쓰는 것(과 그 PVC 의 PV)은 따로 오른쪽 열에 놓는다. 묶는 데 쓰면 ConfigMap 하나를 같이 쓰는 워크로드가 전부 한 묶음이 된다.
   const usersOf = new Map<string, string[]>();
   for (const e of edges) {
-    if (e.type !== "uses" || kindOf(e.source) !== "Pod" || !byUid.has(e.target)) continue;
-    const list = usersOf.get(e.target);
-    if (list) list.push(e.source);
-    else usersOf.set(e.target, [e.source]);
+    // PodDisruptionBudget 도 같은 자리에 놓는다. 선택자가 비면 네임스페이스의 모든 Pod 를 고르므로 묶는 데 쓰면 안 된다.
+    const [pod, item] = e.type === "uses" ? [e.source, e.target] : e.type === "protects" ? [e.target, e.source] : ["", ""];
+    if (kindOf(pod) !== "Pod" || !byUid.has(item)) continue;
+    const list = usersOf.get(item);
+    if (list) list.push(pod);
+    else usersOf.set(item, [pod]);
   }
   const volumeOf = new Map<string, string>();
   const usedVolumes = new Set<string>();

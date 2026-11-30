@@ -55,6 +55,9 @@ type Summary struct {
 	Routes   *int64   `json:"routes,omitempty"`
 	Hosts    []string `json:"hosts,omitempty"`
 	Gateways []string `json:"gateways,omitempty"` // "네임스페이스/이름"
+
+	// Extra 는 한 종류에만 쓰는 값이다 (키는 docs/api.md).
+	Extra map[string]string `json:"extra,omitempty"`
 }
 
 // detail 은 에이전트가 싣는 status_json 중 요약에 쓰는 부분이다.
@@ -168,8 +171,10 @@ func summarize(r store.ResourceRow) *Summary {
 		s.Keys = &n
 	case "Namespace":
 		s.Phase = d.Status.Phase
-	case "HorizontalPodAutoscaler", "Gateway", "HTTPRoute":
+	case "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "GRPCRoute":
 		summarizePlatform(s, r)
+	default:
+		summarizeCatalog(s, r)
 	}
 	return s
 }

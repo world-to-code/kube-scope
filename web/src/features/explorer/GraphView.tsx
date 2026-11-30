@@ -283,6 +283,8 @@ const EDGE_STYLE: Record<EdgeType, { stroke: string; strokeWidth: number; stroke
   uses: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "1 4" },
   scales: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "8 3" },
   routes: { stroke: "var(--ink-3)", strokeWidth: 2.5 },
+  protects: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "10 3 2 3 2 3" },
+  refers: { stroke: "var(--ink-3)", strokeWidth: 1 },
 };
 const EDGE_LABEL: Record<EdgeType, string> = {
   owns: "소유",
@@ -292,8 +294,11 @@ const EDGE_LABEL: Record<EdgeType, string> = {
   uses: "Pod 가 쓰는 PVC·ConfigMap·ServiceAccount",
   scales: "HPA 가 개수 조절",
   routes: "들어오는 경로 (다른 네임스페이스로 가는 선은 고르거나 집중해서 볼 때만)",
+  protects: "PodDisruptionBudget 이 보호하는 Pod",
+  refers: "공용 설정",
 };
-const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "routes", "selects", "scales", "uses", "binds", "runsOn"];
+// refers(공용 설정)는 그래프에 오지 않아 범례에도 없다.
+const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "routes", "selects", "scales", "uses", "protects", "binds", "runsOn"];
 
 /**
  * 갱신마다 노드 객체를 새로 만들면 React Flow 가 전부 다시 그린다.
@@ -357,13 +362,17 @@ function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selec
 /** Node 상자 배치의 선. Pod 로 가는 선은 모두 상자 왼쪽 통로에서 꺾인다. */
 function buildLaneEdges(edges: readonly GraphEdge[], layout: LaneLayout, kinds: ReadonlyMap<string, Kind>): Edge[] {
   const out: Edge[] = [];
+  // Pod 상자 오른쪽에 놓인 것 (Pod 가 쓰는 것, PodDisruptionBudget)
+  const beside = new Set(edges.flatMap((e) => (e.type === "uses" ? [e.target] : e.type === "protects" ? [e.source] : [])));
   for (const e of edges) {
     const source = kinds.get(e.source);
     const target = kinds.get(e.target);
+    // 왼쪽의 소유자(CNPG Cluster 등)에서 오른쪽으로 그으면 상자 안의 Pod 위를 지난다. 소유자는 상세에 나온다.
+    if (e.type === "owns" && beside.has(e.target)) continue;
     // Node 와 Pod 의 관계는 상자 안에 있는 것으로 보여 준다.
     if (!source || !target || source === "Node" || target === "Node") continue;
-    // HPA 는 워크로드 밑에 있으므로 워크로드에서 내려오게 그린다 (화살표가 없는 선이라 방향은 보이지 않는다).
-    const [upper, lower] = e.type === "scales" ? [e.target, e.source] : [e.source, e.target];
+    // HPA 는 워크로드 밑에, PDB 는 Pod 오른쪽에 있으므로 거꾸로 그린다 (화살표가 없는 선이라 방향은 보이지 않는다).
+    const [upper, lower] = e.type === "scales" || e.type === "protects" ? [e.target, e.source] : [e.source, e.target];
     const from = layout.positions.get(upper);
     const to = layout.positions.get(lower);
     if (!from || !to) continue;
@@ -376,6 +385,7 @@ function buildLaneEdges(edges: readonly GraphEdge[], layout: LaneLayout, kinds: 
     if (tree) data.tree = true;
     else if (via) data.via = via;
     else if (left) data.midX = Math.min(from.x, to.x) - SIDE_GAP;
+    else if (e.type === "protects") data.midX = (layout.exits.get(e.target) ?? 0) + 38;
     else if (target === "Pod") data.midX = (layout.gutters.get(e.target) ?? 0) + (e.type === "selects" ? 50 : 25);
     else if (e.type === "uses") data.midX = (layout.exits.get(e.source) ?? 0) + (target === "ConfigMap" ? 50 : 25);
     out.push({ id: edgeId(e), type: "elbow", source: upper, target: lower, ...(tree ? { sourceHandle: TREE_HANDLE } : left ? { sourceHandle: LEFT_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });

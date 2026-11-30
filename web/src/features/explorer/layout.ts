@@ -68,6 +68,19 @@ const TIER: Record<Kind, number> = {
   HTTPRoute: 0,
   Namespace: 3,
   ServiceAccount: 2,
+  PodDisruptionBudget: 2,
+  ResourceQuota: 3,
+  LimitRange: 3,
+  PriorityClass: 3,
+  StorageClass: 3,
+  VolumeAttachment: 3,
+  IngressClass: 3,
+  GatewayClass: 3,
+  GRPCRoute: 0,
+  Cluster: 0,
+  InferenceService: 0,
+  Certificate: 0,
+  Workflow: 0,
 };
 
 /** ELK 없이 종류별 열에 쌓는 단순 배치. */
