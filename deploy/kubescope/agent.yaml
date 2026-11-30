@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: agent
-          image: ghcr.io/world-to-code/kube-scope/agent:ce8cf6af538394b252e1eccc4e15e410deaee319
+          image: ghcr.io/world-to-code/kube-scope/agent:83fa32d4496c7d81ff6f243255e316c2f9d4691e
           ports:
             - { name: metrics, containerPort: 9090 }
           env:
@@ -44,7 +44,12 @@ spec:
                 ciliumclusterwidenetworkpolicies.cilium.io,validatingpolicies.policies.kyverno.io,\
                 imagevalidatingpolicies.policies.kyverno.io,policyreports.wgpolicyk8s.io,\
                 horizontalpodautoscalers.autoscaling,gateways.gateway.networking.k8s.io,\
-                httproutes.gateway.networking.k8s.io,namespaces,serviceaccounts"
+                httproutes.gateway.networking.k8s.io,namespaces,serviceaccounts,\
+                poddisruptionbudgets.policy,resourcequotas,limitranges,priorityclasses.scheduling.k8s.io,\
+                storageclasses.storage.k8s.io,volumeattachments.storage.k8s.io,ingressclasses.networking.k8s.io,\
+                gatewayclasses.gateway.networking.k8s.io,grpcroutes.gateway.networking.k8s.io,\
+                clusters.postgresql.cnpg.io,inferenceservices.serving.kserve.io,certificates.cert-manager.io,\
+                workflows.argoproj.io"
             # 노드의 현재 CPU·메모리 사용량 (metrics-server)
             - { name: KUBESCOPE_NODE_METRICS, value: "true" }
             - { name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public,kube-node-lease" }
