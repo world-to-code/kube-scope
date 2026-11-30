@@ -27,7 +27,7 @@ jobs:
           KUBESCOPE_TEST_DSN: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
       - name: helm unittest
         run: |
-          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.0.3 >/dev/null
+          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.0.3 --verify=false >/dev/null
           helm unittest charts/kubescope-agent
 
   image:
