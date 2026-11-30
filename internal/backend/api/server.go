@@ -110,6 +110,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/events", h(s.events))
 	mux.Handle("GET /api/v1/changes", h(s.changes))
 	mux.Handle("GET /api/v1/timeline", h(s.timeline))
+	mux.Handle("GET /api/v1/security", h(s.security))
 	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "없는 경로다")

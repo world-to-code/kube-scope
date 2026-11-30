@@ -40,6 +40,13 @@ var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}:     extractIngress,
 	// GitOps (선택: KUBESCOPE_EXTRA_RESOURCES)
 	{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}: extractApplication,
+	// 정책과 검사 결과 (선택: KUBESCOPE_EXTRA_RESOURCES). 추출기는 security.go
+	{Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"}:           extractNetworkPolicy,
+	{Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"}:             extractCiliumPolicy,
+	{Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"}:  extractCiliumPolicy,
+	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:      extractAdmissionPolicy,
+	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}: extractAdmissionPolicy,
+	{Group: "wgpolicyk8s.io", Version: "v1alpha2", Resource: "policyreports"}:          extractPolicyReport,
 	// Config (security-sensitive)
 	{Group: "", Version: "v1", Resource: "configmaps"}: extractConfigMap,
 	{Group: "", Version: "v1", Resource: "secrets"}:    extractSecret,
@@ -417,6 +424,7 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	if uses := extractPodUses(raw); len(uses) > 0 {
 		spec["uses"] = uses
 	}
+	spec["security"] = extractPodSecurity(raw)
 	// 어디에 배정될 수 있나: 스케줄링 조건 (값이 아니라 조건만 있는 필드들)
 	for _, f := range []string{"serviceAccountName", "priorityClassName", "schedulerName"} {
 		if v, ok, _ := unstructured.NestedString(raw, "spec", f); ok && v != "" {

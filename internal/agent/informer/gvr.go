@@ -51,6 +51,13 @@ var EventGVRs = []schema.GroupVersionResource{
 // informer 가 끝내 동기화되지 않으므로 기본으로는 보지 않는다. 키는 "<복수형>.<그룹>".
 var OptionalGVRs = map[string]schema.GroupVersionResource{
 	"applications.argoproj.io": {Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"},
+	// 보안 보기: 네트워크 정책, 어드미션 정책, 정책 검사 결과
+	"networkpolicies.networking.k8s.io":           {Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"},
+	"ciliumnetworkpolicies.cilium.io":             {Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"},
+	"ciliumclusterwidenetworkpolicies.cilium.io":  {Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"},
+	"validatingpolicies.policies.kyverno.io":      {Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"},
+	"imagevalidatingpolicies.policies.kyverno.io": {Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"},
+	"policyreports.wgpolicyk8s.io":                {Group: "wgpolicyk8s.io", Version: "v1alpha2", Resource: "policyreports"},
 }
 
 // kindOf 는 복수형 리소스 이름의 Kind 다. 관측의 kind 와 같은 값이어야 한다 (살아 있는 목록 대조에 쓴다).
@@ -59,7 +66,9 @@ var kindOf = map[string]string{
 	"pods": "Pod", "jobs": "Job", "cronjobs": "CronJob", "services": "Service", "endpoints": "Endpoints",
 	"endpointslices": "EndpointSlice", "ingresses": "Ingress", "configmaps": "ConfigMap", "secrets": "Secret",
 	"persistentvolumeclaims": "PersistentVolumeClaim", "persistentvolumes": "PersistentVolume", "nodes": "Node",
-	"applications": "Application",
+	"applications": "Application", "networkpolicies": "NetworkPolicy", "ciliumnetworkpolicies": "CiliumNetworkPolicy",
+	"ciliumclusterwidenetworkpolicies": "CiliumClusterwideNetworkPolicy", "validatingpolicies": "ValidatingPolicy",
+	"imagevalidatingpolicies": "ImageValidatingPolicy", "policyreports": "PolicyReport",
 }
 
 // KindOf returns the Kind for gvr, or "" when unknown.
@@ -68,9 +77,12 @@ func KindOf(gvr schema.GroupVersionResource) string { return kindOf[gvr.Resource
 // clusterScopedResources maps GVRs that have no namespace to true.
 // These resources always bypass namespace exclusion filtering.
 var clusterScopedResources = map[schema.GroupVersionResource]bool{
-	{Group: "", Version: "v1", Resource: "nodes"}:             true,
-	{Group: "", Version: "v1", Resource: "persistentvolumes"}: true,
-	{Group: "", Version: "v1", Resource: "namespaces"}:        true,
+	{Group: "", Version: "v1", Resource: "nodes"}:                                      true,
+	{Group: "", Version: "v1", Resource: "persistentvolumes"}:                          true,
+	{Group: "", Version: "v1", Resource: "namespaces"}:                                 true,
+	{Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"}:  true,
+	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:      true,
+	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}: true,
 }
 
 // IsClusterScoped reports whether gvr is a cluster-scoped (non-namespaced) resource.

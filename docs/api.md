@@ -183,6 +183,37 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses";
 갱신되지 않은 노드는 빠진다. 가장 최근 값만 있다 — 과거 시점(`at`)의 사용량은 없다. 비율은 `Resource.summary.cpu`/`memory`
 (할당 가능량)로 나눠 구한다.
 
+## GET /api/v1/security?at=&namespace=
+
+```ts
+type Coverage = "covered" | "none" | "exempt" | "unknown";
+{ at: string;
+  collected: { networkPolicies: boolean; podSettings: boolean; reports: boolean };  // false = 없다가 아니라 모른다
+  pods: Array<{ pod: ResourceRef; owner: ResourceRef | null;   // owner: 최상위 소유자
+                ingress: Coverage; egress: Coverage;
+                policies: ResourceRef[];                       // 이 Pod 를 고르는 네트워크 정책
+                findings: Array<{ code: string; severity: "high" | "low"; containers: string[] }>;
+                settings: boolean;                             // 권한 설정이 수집됐나
+                partial: boolean }>;                           // 컨테이너가 많아 일부만 봤다
+  policies: Array<ResourceRef & { pods: string[]; readable: boolean; detail: object }>;  // pods: 고르는 Pod 의 uid
+  admission: Array<ResourceRef & { actions: string[]; resources: string[] }>;            // Kyverno
+  results: Array<{ policy: string; counts: Record<string, number> }>;                    // pass, fail, warn, error, skip
+  resultsOmitted: number;                                      // 보고서가 길어 세지 못한 결과 수
+  violations: Array<{ policy: string; rule: string; result: string; severity: string;
+                      resource: ResourceRef; exists: boolean; owner: ResourceRef | null }> }
+```
+- 네트워크는 **정책이 그 방향을 다루는지**만 말한다. 실제로 오간 통신이 아니고, `covered` 라도 정책이 모두 허용할 수 있다.
+  Cilium 의 정책 적용 방식이 기본값(`default`)이라고 본다.
+- `exempt`: hostNetwork Pod 는 Pod 네트워크 정책의 대상이 아니다.
+- `unknown`: 아직 수집하지 않았거나, 정책이 너무 커서 잘렸거나, 수집하지 않는 라벨(네임스페이스 라벨 등)로 고르는 정책이다.
+- 끝난 Pod(Succeeded, Failed)는 `pods` 에 없다.
+- `findings` 는 Pod Security Standards 의 주요 항목이다 (AppArmor, SELinux, sysctl, procMount 는 보지 않는다).
+  high: `hostNetwork` `hostPID` `hostIPC` `hostPath` `privileged` `capabilities` `hostPort` `seccompUnconfined`,
+  low: `mayRunAsRoot`(매니페스트가 막지 않음. 이미지의 사용자는 모른다) `privilegeEscalation` `capabilitiesNotDropped` `noSeccomp`.
+- 정책과 보고서는 이 응답에만 나온다. 리소스 목록, 그래프, 변화 기록, 시간 막대, 재연에는 넣지 않는다.
+- 싣지 않는 것: Cilium L7 규칙의 내용(종류 이름만), Kyverno 의 검사식과 서명 설정, 보고서의 메시지, hostPath 경로.
+- 에이전트에서 켠 종류만 온다 (`KUBESCOPE_EXTRA_RESOURCES`).
+
 ## GET /api/v1/rollouts?namespace=&from=&to=
 
 구간 안에서 시작된 배포: Deployment 가 새 ReplicaSet 을 만든 때. 최신순. 기본 구간은 최근 6시간, 최대 24시간.

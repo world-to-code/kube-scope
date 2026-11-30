@@ -250,3 +250,44 @@ func TestObservations(t *testing.T) {
 		t.Fatal("상한")
 	}
 }
+
+// 보안 종류는 시점 조회에는 나오고 변화 기록·재연·시간 막대에는 나오지 않는다.
+func TestSecurityKindsHiddenFromHistory(t *testing.T) {
+	s, at := seed(t)
+	ctx := context.Background()
+	count := func() (changes, observations, bars int) {
+		c, err := s.Changes(ctx, "default", ChangeFilter{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err := s.Observations(ctx, "default", nil, at(0), at(20), 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := s.Timeline(ctx, "default", nil, at(0), at(20), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range b {
+			bars += x.Changes
+		}
+		return len(c), len(o), bars
+	}
+	c0, o0, b0 := count()
+	report := obsWith("report", "1", normalizer.EventTypeCreated, at(3), normalizer.DerivedStatusHealthy, false)
+	report.Kind = "PolicyReport"
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{report}); err != nil {
+		t.Fatal(err)
+	}
+	if c, o, b := count(); c != c0 || o != o0 || b != b0 {
+		t.Fatalf("변화 %d→%d, 관측 %d→%d, 막대 %d→%d", c0, c, o0, o, b0, b)
+	}
+	rows, err := s.StateAt(ctx, "default", at(12))
+	found := false
+	for _, r := range rows {
+		found = found || r.UID == "report"
+	}
+	if err != nil || !found {
+		t.Fatalf("시점 조회에는 있어야 한다: %v", err)
+	}
+}

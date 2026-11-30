@@ -206,6 +206,11 @@ type ChangeRow struct {
 	PrevStatus *string
 }
 
+// SecurityKinds 는 보안 보기에서만 쓰는 종류다. 정책 검사 보고서는 리소스마다 하나씩 생겼다 사라지므로,
+// 변화 기록·재연·시간 막대에 넣으면 정작 볼 것이 묻힌다.
+var SecurityKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy",
+	"ValidatingPolicy", "ImageValidatingPolicy", "PolicyReport"}
+
 // ChangeFilter 는 Changes 의 조건이다.
 type ChangeFilter struct {
 	Namespace  *string
@@ -230,6 +235,7 @@ func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]
 		q.and("uid = ", f.UID)
 	}
 	q.sql.WriteString(`) x where (not snapshot or (prev is not null and prev <> derived_status))`)
+	q.and("kind <> all(", SecurityKinds, ")")
 	if f.Namespace != nil {
 		q.and("namespace = ", *f.Namespace)
 	}
@@ -310,6 +316,7 @@ func (s *Store) Timeline(ctx context.Context, cluster string, namespace *string,
 	ch.arg0(from, width)
 	ch.and("observed_at >= ", from)
 	ch.and("observed_at < ", to)
+	ch.and("kind <> all(", SecurityKinds, ")")
 	ch.sql.WriteString(" and not snapshot")
 	if namespace != nil {
 		ch.and("namespace = ", *namespace)
@@ -418,6 +425,7 @@ func (s *Store) Observations(ctx context.Context, cluster string, namespace *str
   owner_refs, status_json, event_type, snapshot from resource_observation where cluster_id = `, cluster)
 	q.and("observed_at >= ", from)
 	q.and("observed_at <= ", to)
+	q.and("kind <> all(", SecurityKinds, ")")
 	if namespace != nil {
 		q.and("namespace = ", *namespace)
 	}
