@@ -438,6 +438,32 @@ export function packColumns(sizes: ReadonlyArray<{ width: number; height: number
   return best?.spots ?? [];
 }
 
+type Point = readonly [number, number];
+
+/**
+ * 한 네임스페이스 상자에서 다른 상자로 가는 길의 꺾이는 점들. 같은 상자 안이면 null.
+ * 상자는 왼쪽을 맞춘 열로 쌓이므로 열 사이와 맨 위는 늘 비어 있다. 그 통로로만 다녀서,
+ * 상관없는 상자를 가로질러 그 안의 리소스와 이어진 것처럼 보이는 일이 없게 한다.
+ */
+export function corridor(frames: readonly Frame[], from: { x: number; y: number }, to: { x: number; y: number }): Point[] | null {
+  const around = (p: { x: number; y: number }) => frames.find((f) => p.x >= f.x && p.x < f.x + f.width && p.y >= f.y && p.y < f.y + f.height);
+  const a = around(from);
+  const b = around(to);
+  if (!a || !b || a === b) return null;
+  const x1 = a.x - FRAME_GAP / 2;
+  const x2 = b.x - FRAME_GAP / 2;
+  const y1 = from.y + NODE_H / 2;
+  const y2 = to.y + NODE_H / 2;
+  if (x1 === x2) return [[x1, y1], [x1, y2]];
+  const top = Math.min(...frames.map((f) => f.y)) - FRAME_GAP / 2;
+  return [[x1, y1], [x1, top], [x2, top], [x2, y2]];
+}
+
+/** 점들을 차례로 잇는 선. */
+export function polyPath(points: readonly Point[]): string {
+  return points.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x} ${y}`).join("");
+}
+
 /** 가로 → 세로 → 가로로 꺾이는 선. 꺾이는 곳은 조금 둥글게. */
 export function elbowPath(sx: number, sy: number, tx: number, ty: number, midX: number): string {
   const dy = ty - sy;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EdgeType, GraphEdge, GraphNode, Kind } from "../api/types";
-import { TREE_INDENT, laneLayout } from "../features/explorer/lanes";
+import { TREE_INDENT, corridor, laneLayout } from "../features/explorer/lanes";
 import { detailBlocks } from "./detail";
 import { filterGraph, focusGraph } from "./graph";
 
@@ -36,6 +36,13 @@ it("Namespace 는 그래프에서 빼고, ServiceAccount 는 세부 종류로 �
   expect(out.hiddenIsolated).toBe(0);
 });
 
+it("Gateway 의 네임스페이스만 골라 Pod 가 하나도 없어도 경로를 숨기지 않는다", () => {
+  const only = nodes.filter((x) => ["gw", "route", "route2"].includes(x.uid));
+  const out = filterGraph(only, edges, { hideEmptyReplicaSets: true, hideIsolated: true, hideDetails: true });
+  expect(out.nodes.map((x) => x.uid).sort()).toEqual(["gw", "route", "route2"]);
+  expect(out.edges).toHaveLength(2);
+});
+
 it("HPA 는 워크로드 바로 밑에 들여서 놓고, 어떤 자리도 겹치지 않는다", () => {
   const shop = nodes.filter((x) => x.namespace === "shop");
   const { positions } = laneLayout(shop, edges);
@@ -46,6 +53,29 @@ it("HPA 는 워크로드 바로 밑에 들여서 놓고, 어떤 자리도 겹치
   const spots = shop.map((x) => positions.get(x.uid));
   expect(spots.every(Boolean)).toBe(true);
   expect(new Set(spots.map((p) => `${p?.x},${p?.y}`)).size).toBe(shop.length);
+});
+
+it("다른 네임스페이스로 가는 선은 출발과 도착 상자 말고는 어떤 상자도 지나지 않는다", () => {
+  const spaces = Array.from({ length: 12 }, (_, i) => `ns${i}`);
+  const routes = spaces.flatMap((ns, i) => Array.from({ length: (i % 3) + 1 }, (_, j) => n(`${ns}-${j}`, "HTTPRoute", ns)));
+  const gw = n("gw", "Gateway", "m-ingress");
+  const { frames, positions } = laneLayout([gw, ...routes], routes.map((r) => e("gw", "routes", r.uid)));
+  const from = positions.get("gw") ?? { x: 0, y: 0 };
+  for (const r of routes) {
+    const to = positions.get(r.uid) ?? { x: 0, y: 0 };
+    const via = corridor(frames, from, to) ?? [];
+    expect(via.length, r.uid).toBeGreaterThan(0);
+    const first = via[0] ?? [0, 0];
+    const last = via[via.length - 1] ?? [0, 0];
+    const path = [[from.x, first[1]] as const, ...via, [to.x, last[1]] as const];
+    const others = frames.filter((f) => f.namespace !== gw.namespace && f.namespace !== r.namespace);
+    for (let i = 1; i < path.length; i += 1) {
+      const [ax, ay] = path[i - 1] ?? [0, 0];
+      const [bx, by] = path[i] ?? [0, 0];
+      const hit = others.find((f) => Math.max(ax, bx) > f.x && Math.min(ax, bx) < f.x + f.width && Math.max(ay, by) > f.y && Math.min(ay, by) < f.y + f.height);
+      expect(hit?.namespace, `${r.uid} 의 ${i}번째 구간`).toBeUndefined();
+    }
+  }
 });
 
 describe("새 종류의 상세", () => {

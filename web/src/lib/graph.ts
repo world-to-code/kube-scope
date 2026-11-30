@@ -3,8 +3,8 @@ import { isProblem, statusRank } from "./status";
 
 /** 전체 그림에서는 숨기고, 리소스 하나를 자세히 볼 때 나오는 종류. */
 export const DETAIL_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Endpoints", "EndpointSlice", "ConfigMap", "ServiceAccount", "PersistentVolumeClaim", "PersistentVolume"]);
-/** 이 중 하나라도 이어져 있으면 "연결된" 묶음으로 본다. */
-const MAIN_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob"]);
+/** 이 중 하나라도 이어져 있으면 "연결된" 묶음으로 본다. 네임스페이스를 고르면 Gateway 쪽에는 Pod 가 없어, 들어오는 경로도 여기에 넣는다. */
+const MAIN_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Gateway", "HTTPRoute"]);
 
 export interface GraphFilterOptions {
   /** 자식 Pod 이 없는 ReplicaSet 을 숨긴다 (롤아웃이 남긴 빈 RS). 문제 상태인 RS 는 남긴다. */

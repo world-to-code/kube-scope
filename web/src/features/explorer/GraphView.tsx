@@ -37,7 +37,7 @@ import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions 
 import { NODE_H, NODE_W } from "./layout";
 import { useElementSize } from "../../lib/hooks";
 import { useStoredFlag } from "../../lib/storage";
-import { FRAME_HEADER, LANE_HEADER, TREE_INDENT, elbowPath, laneLayout, type Frame, type Lane, type LaneLayout } from "./lanes";
+import { FRAME_HEADER, LANE_HEADER, TREE_INDENT, corridor, elbowPath, polyPath, laneLayout, type Frame, type Lane, type LaneLayout } from "./lanes";
 import { useMoments } from "../../lib/useMoments";
 import { useGraphLayout } from "./useGraphLayout";
 
@@ -103,6 +103,7 @@ const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
       <NodeShape data={data} selected={selected === true} />
       <Handle type="target" position={Position.Left} isConnectable={false} />
       <Handle type="source" position={Position.Right} isConnectable={false} />
+      <Handle id={LEFT_HANDLE} type="source" position={Position.Left} isConnectable={false} />
       <Handle id={TREE_HANDLE} type="source" position={Position.Bottom} isConnectable={false} style={{ left: TREE_X }} />
       <WarnBadge n={data.warnings} />
       {/* 겹친 카드(Deployment, ReplicaSet)는 앞장이 조금 아래에 있어 글자도 맞춰 내린다. */}
@@ -251,21 +252,27 @@ interface ElbowData extends Record<string, unknown> {
   midX?: number;
   /** Service 밑에 달린 Endpoints 처럼 아래로 내려갔다가 들어가는 선 */
   tree?: boolean;
+  /** 다른 네임스페이스 상자로 갈 때 거쳐 가는 점들 */
+  via?: ReturnType<typeof corridor>;
 }
 
 function ElbowEdge({ id, sourceX, sourceY, targetX, targetY, style, data }: EdgeProps<Edge<ElbowData>>) {
-  const path = data?.tree ? `M${sourceX} ${sourceY}V${targetY}H${targetX}` : elbowPath(sourceX, sourceY, targetX, targetY, data?.midX ?? (sourceX + targetX) / 2);
+  const path = data?.via ? polyPath([[sourceX, sourceY], ...data.via, [targetX, targetY]]) : data?.tree ? `M${sourceX} ${sourceY}V${targetY}H${targetX}` : elbowPath(sourceX, sourceY, targetX, targetY, data?.midX ?? (sourceX + targetX) / 2);
   return <BaseEdge id={id} path={path} style={style} />;
 }
 
 const NODE_TYPES = { k8s: K8sNode, lane: LaneBox, frame: FrameBox };
 const EDGE_TYPES = { elbow: ElbowEdge };
 const TREE_HANDLE = "tree";
+const LEFT_HANDLE = "left";
+/** 위아래로 놓인 Gateway 와 HTTPRoute 를 잇는 선이 꺾이는 자리 (왼쪽 여백) */
+const SIDE_GAP = 14;
 const TREE_X = TREE_INDENT / 2;
 const HANDLES: KNode["handles"] = [
   { type: "target", position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
   { type: "source", position: Position.Right, x: NODE_W, y: NODE_H / 2, width: 1, height: 1 },
   { id: TREE_HANDLE, type: "source", position: Position.Bottom, x: TREE_X, y: NODE_H, width: 1, height: 1 },
+  { id: LEFT_HANDLE, type: "source", position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
 ];
 
 const EDGE_STYLE: Record<EdgeType, { stroke: string; strokeWidth: number; strokeDasharray?: string; opacity?: number }> = {
@@ -363,10 +370,15 @@ function buildLaneEdges(edges: readonly GraphEdge[], layout: LaneLayout, kinds: 
     // 바로 밑에 들여서 놓은 것 (Service 의 EndpointSlice, PVC 의 PV, 워크로드의 HPA)
     const tree = to.y > from.y && to.x === from.x + TREE_INDENT;
     const data: ElbowData = { type: e.type };
+    const via = e.type === "routes" ? corridor(layout.frames, from, to) : null;
+    // 같은 상자에서 위아래로 놓인 것은 왼쪽으로 나가 왼쪽으로 들어간다. 오른쪽으로 나가면 자기 위를 지난다.
+    const left = via !== null || (e.type === "routes" && to.x <= from.x + NODE_W);
     if (tree) data.tree = true;
+    else if (via) data.via = via;
+    else if (left) data.midX = Math.min(from.x, to.x) - SIDE_GAP;
     else if (target === "Pod") data.midX = (layout.gutters.get(e.target) ?? 0) + (e.type === "selects" ? 50 : 25);
     else if (e.type === "uses") data.midX = (layout.exits.get(e.source) ?? 0) + (target === "ConfigMap" ? 50 : 25);
-    out.push({ id: edgeId(e), type: "elbow", source: upper, target: lower, ...(tree ? { sourceHandle: TREE_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });
+    out.push({ id: edgeId(e), type: "elbow", source: upper, target: lower, ...(tree ? { sourceHandle: TREE_HANDLE } : left ? { sourceHandle: LEFT_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });
   }
   return out;
 }
