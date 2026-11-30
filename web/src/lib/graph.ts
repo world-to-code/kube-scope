@@ -5,8 +5,8 @@ import { isProblem, statusRank } from "./status";
 export const DETAIL_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Endpoints", "EndpointSlice", "ConfigMap", "ServiceAccount", "PersistentVolumeClaim", "PersistentVolume", "PodDisruptionBudget"]);
 /** 그래프에 이을 관계가 없는 종류. 관계는 상세의 관련 리소스에만 나온다. */
 export const UNLINKED_KINDS: ReadonlySet<Kind> = new Set<Kind>(["ResourceQuota", "LimitRange", "PriorityClass", "StorageClass", "VolumeAttachment", "IngressClass", "GatewayClass"]);
-/** 이 중 하나라도 이어져 있으면 "연결된" 묶음으로 본다. 네임스페이스를 고르면 Gateway 쪽에는 Pod 가 없어, 들어오는 경로도 여기에 넣는다. */
-const MAIN_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Gateway", "HTTPRoute", "GRPCRoute", "Cluster", "InferenceService", "Workflow"]);
+/** 끝난 Workflow 는 Pod 없이 쌓이므로 넣지 않는다 (Pod 가 있으면 이어져서 보인다). 이 중 하나라도 이어져 있으면 "연결된" 묶음으로 본다. 네임스페이스를 고르면 Gateway 쪽에는 Pod 가 없어, 들어오는 경로도 여기에 넣는다. */
+const MAIN_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Gateway", "HTTPRoute", "GRPCRoute", "Cluster", "InferenceService"]);
 
 export interface GraphFilterOptions {
   /** 자식 Pod 이 없는 ReplicaSet 을 숨긴다 (롤아웃이 남긴 빈 RS). 문제 상태인 RS 는 남긴다. */

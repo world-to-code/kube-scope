@@ -29,7 +29,7 @@ import { StatusIcon } from "../../components/StatusIcon";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { edgeId, filterGraph, focusGraph, problemChains, problemOrder, structureKey } from "../../lib/graph";
-import { KIND_ORDER, KIND_SHORT, CLUSTER_NAMESPACE_PARAM, graphNamespace, namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { KIND_ORDER, KIND_SHORT, CLUSTER_NAMESPACE_PARAM, graphNamespace, kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { kindShape } from "../../lib/kindShape";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem, worstStatus } from "../../lib/status";
@@ -841,7 +841,7 @@ function GraphInner() {
               <KindGlyph kind={focusNode.kind} />
               <span className="min-w-0 truncate">
                 <strong className="font-bold">
-                  {focusNode.kind} {focusNode.name}
+                  {kindLabel(focusNode.kind)} {focusNode.name}
                 </strong>
                 {focusNode.namespace ? ` (${focusNode.namespace})` : ""} 와 연결된 것만 보는 중
               </span>

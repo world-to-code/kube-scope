@@ -182,12 +182,13 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
         pods.push({ uid: n.uid, row: at });
         return at + 1;
       }
-      cells.push({ uid: n.uid, row: at, x: Math.min(depth, 1) * COL });
+      // 셋째 단계부터는 둘째 열에서 소유자 밑에 들여 쓴다 (InferenceService → Deployment → ReplicaSet).
+      cells.push({ uid: n.uid, row: at, x: Math.min(depth, 1) * COL + (depth > 1 ? TREE_INDENT : 0) });
       free = Math.max(free, at + 1);
       let next = at;
       // 열은 둘뿐이라, 둘째 열의 리소스가 Pod 아닌 것을 또 거느리면 아래 행에 놓는다.
       for (const c of ownedBy.get(n.uid) ?? []) next = place(c, depth + 1, depth >= 1 && c.kind !== "Pod" ? Math.max(next, at + 1) : next);
-      let below = at + 1;
+      let below = depth > 0 ? Math.max(at + 1, next) : at + 1; // 둘째 열에서는 바로 밑이 그 아래 리소스의 자리다
       for (const hpa of scalersOf.get(n.uid) ?? []) {
         if (placed.has(hpa)) continue;
         placed.add(hpa);

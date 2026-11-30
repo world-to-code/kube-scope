@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EdgeType, GraphEdge, GraphNode, Kind } from "../api/types";
-import { laneLayout } from "../features/explorer/lanes";
+import { TREE_INDENT, laneLayout } from "../features/explorer/lanes";
+import { NODE_H, NODE_W } from "../features/explorer/layout";
 import { detailBlocks } from "./detail";
 import { filterGraph, focusGraph } from "./graph";
 import { KIND_ORDER, KIND_SHORT } from "./kinds";
@@ -51,6 +52,30 @@ describe("DB Cluster 와 PodDisruptionBudget", () => {
     const spots = [...positions].filter(([uid]) => uid !== "node").map(([, p]) => `${p.x},${p.y}`);
     expect(new Set(spots).size).toBe(spots.length);
   });
+});
+
+it("끝나서 Pod 가 없는 Workflow 는 그래프에서 숨기고, Pod 가 있으면 보인다", () => {
+  const out = filterGraph([n("done", "Workflow"), n("running", "Workflow"), n("step", "Pod")], [e("running", "owns", "step")], { hideEmptyReplicaSets: true, hideIsolated: true });
+  expect(out.nodes.map((x) => x.uid)).toEqual(["running", "step"]);
+});
+
+it("소유 단계가 깊어져도 겹치지 않는다 (KServe 의 Deployment 와 HPA, CNPG 의 Service)", () => {
+  const nodes = [n("isvc", "InferenceService"), n("dep", "Deployment"), n("rs", "ReplicaSet"), n("rs-old", "ReplicaSet"), n("pod", "Pod"), n("hpa", "HorizontalPodAutoscaler"), n("pg", "Cluster"), n("pg-pod", "Pod"), n("svc", "Service"), n("eps", "EndpointSlice")];
+  const edges = [
+    e("isvc", "owns", "dep"), e("isvc", "owns", "hpa"), e("dep", "owns", "rs"), e("dep", "owns", "rs-old"), e("rs", "owns", "pod"), e("hpa", "scales", "dep"),
+    e("pg", "owns", "pg-pod"), e("pg", "owns", "svc"), e("svc", "owns", "eps"), e("svc", "selects", "pg-pod"),
+  ];
+  const { positions } = laneLayout(nodes, edges);
+  const at = (uid: string) => positions.get(uid) ?? { x: NaN, y: NaN };
+  for (const a of nodes) {
+    for (const b of nodes) {
+      if (a.uid >= b.uid) continue;
+      const apart = Math.abs(at(a.uid).x - at(b.uid).x) >= NODE_W || Math.abs(at(a.uid).y - at(b.uid).y) >= NODE_H;
+      expect(apart, `${a.uid} 와 ${b.uid}`).toBe(true);
+    }
+  }
+  expect(at("eps").x - at("svc").x).toBe(TREE_INDENT);
+  expect(at("rs").x - at("dep").x).toBe(TREE_INDENT);
 });
 
 describe("새 종류의 상세", () => {

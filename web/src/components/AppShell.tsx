@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { metaQuery } from "../api/queries";
@@ -75,8 +75,14 @@ function RailLink({
   icon: ReactNode;
   children: string;
 }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  // 화면이 낮으면 메뉴가 스크롤된다. 지금 있는 메뉴는 보이게 한다.
+  useEffect(() => {
+    if (active) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [active, compact]);
   return (
     <Link
+      ref={ref}
       to={to}
       aria-current={active ? "page" : undefined}
       className={`relative flex shrink-0 rounded-md font-semibold outline-offset-[-2px] focus-visible:outline-rail-accent ${

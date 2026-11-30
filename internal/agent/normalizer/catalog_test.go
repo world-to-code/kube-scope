@@ -81,4 +81,14 @@ func TestCatalogDerivedStatus(t *testing.T) {
 			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
 		}
 	}
+	// 지우는 중에는 예전 연결 오류가 아니라 떼는 단계의 상태를 본다.
+	for status, want := range map[string]string{
+		`{"attachError":{"message":"x"},"detachError":{"message":"y"}}`: "error/DetachError",
+		`{"attachError":{"message":"x"}}`:                               "terminating/Detaching",
+	} {
+		s, r := computeDerivedStatus(volumeAttachmentGVR, fromJSON(t, `{"kind":"VolumeAttachment","metadata":{"name":"v","deletionTimestamp":"2026-05-26T13:41:35Z"},"status":`+status+`}`))
+		if got := string(s) + "/" + r; got != want {
+			t.Errorf("지우는 중 %s: %s, want %s", status, got, want)
+		}
+	}
 }

@@ -9,7 +9,7 @@ import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { useDebouncedCallback } from "../../lib/hooks";
-import { KIND_ORDER, isKind, namespaceLabel } from "../../lib/kinds";
+import { KIND_ORDER, isKind, kindLabel, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { buildRows, countByKind, filterResources, type ListRow } from "../../lib/resourceList";
 import { STATUS_LABEL, STATUS_ORDER, countByStatus, isProblem } from "../../lib/status";
@@ -64,7 +64,7 @@ function GroupRow({ row, folded, onToggle }: { row: Extract<ListRow, { type: "gr
     >
       <ChevronRightIcon width={14} height={14} className={`shrink-0 text-ink-3 ${folded ? "" : "rotate-90"}`} />
       <KindGlyph kind={row.kind} className="text-ink-2" />
-      <span className="truncate font-bold text-ink">{row.kind}</span>
+      <span className="truncate font-bold text-ink">{kindLabel(row.kind)}</span>
       <span className="tnum ml-auto shrink-0 text-xs text-ink-3">
         {row.problems > 0 ? <span className={`mr-2 font-bold ${STATUS_TEXT[row.worst]}`}>문제 {row.problems}</span> : null}
         {row.count}개
@@ -183,7 +183,7 @@ export function ResourceList() {
             <option value="">모든 종류</option>
             {KIND_ORDER.filter((k) => kindCounts.has(k) || k === kindValue).map((k) => (
               <option key={k} value={k}>
-                {k} ({kindCounts.get(k) ?? 0})
+                {kindLabel(k)} ({kindCounts.get(k) ?? 0})
               </option>
             ))}
           </select>

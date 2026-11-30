@@ -117,13 +117,15 @@ func pdbDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 
 func volumeAttachmentDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	status := asMap(obj.Object["status"])
+	// 지우는 중이면 떼는 단계라, 예전에 남은 연결 오류는 보지 않는다.
+	deleting := obj.GetDeletionTimestamp() != nil
 	switch {
+	case deleting && status["detachError"] != nil:
+		return DerivedStatusError, "DetachError"
+	case deleting:
+		return DerivedStatusTerminating, "Detaching"
 	case status["attachError"] != nil:
 		return DerivedStatusError, "AttachError"
-	case status["detachError"] != nil:
-		return DerivedStatusError, "DetachError"
-	case obj.GetDeletionTimestamp() != nil:
-		return DerivedStatusTerminating, "Detaching"
 	case status["attached"] == true:
 		return DerivedStatusHealthy, ""
 	}
