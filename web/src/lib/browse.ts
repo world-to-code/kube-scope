@@ -1,5 +1,5 @@
 import type { CatalogKind, Kind } from "../api/types";
-import { groupOfKind, type Cell } from "./resourceTable";
+import { formatMemory, groupOfKind, type Cell } from "./resourceTable";
 
 /** 용도별 묶음. 순서가 곧 화면 순서다. */
 export const CATEGORIES = [
@@ -143,6 +143,8 @@ const TRUE_IS_GOOD = /^(ready|available|healthy|accepted|programmed|reconciled|v
 /** 표의 값과 강조. 종류마다 뜻이 달라 문제로 세지는 않고, 눈에 띄게만 한다. */
 export function browseCell(column: string, value: string | undefined): Pick<Cell, "text"> & { tone?: "good" | "warn" } {
   if (!value) return { text: "—" };
+  // Longhorn 처럼 단위 없이 바이트로 주는 크기
+  if (/^(size|capacity)$/i.test(column) && /^\d{4,}$/.test(value)) return { text: formatMemory(value) };
   const flag = TRUE_IS_GOOD.test(column);
   if (GOOD.test(value) || (flag && value.toLowerCase() === "true")) return { text: value, tone: "good" };
   if (BAD.test(value) || (flag && value.toLowerCase() === "false")) return { text: value, tone: "warn" };

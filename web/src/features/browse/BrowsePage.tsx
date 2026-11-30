@@ -114,7 +114,8 @@ function Objects({ kind, kinds, q, onPick }: { kind: CatalogKind | null; kinds: 
   const query = useInfiniteQuery(catalogObjectsQuery({ group: kind?.group ?? null, resource: kind?.resource ?? null, namespace, q }));
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
   // 종류마다 열이 달라, 모든 종류에서 찾을 때는 값을 한 칸에 모은다.
-  const columns = kind?.columns ?? [];
+  // 불러온 리소스 모두 값이 없는 열은 뺀다.
+  const columns = (kind?.columns ?? []).filter((c) => items.some((o) => o.cells[c]));
   const showNamespace = !kind || kind.namespaced;
 
   if (query.isPending) return <SkeletonRows rows={10} height={44} />;

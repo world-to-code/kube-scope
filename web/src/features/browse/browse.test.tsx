@@ -14,7 +14,7 @@ const kind = (group: string, resource: string, name: string, patch: Partial<Cata
 const KINDS = [
   kind("", "pods", "Pod", { count: 2 }),
   kind("", "secrets", "Secret", { access: "excluded", count: null, listedAt: null }),
-  kind("longhorn.io", "volumes", "Volume", { columns: ["State", "Robustness"], count: 3 }),
+  kind("longhorn.io", "volumes", "Volume", { columns: ["State", "Robustness", "Scheduled"], count: 3 }),
   kind("apiextensions.k8s.io", "customresourcedefinitions", "CustomResourceDefinition", { namespaced: false, count: 170 }),
   kind("kafka.strimzi.io", "kafkas", "Kafka", { count: 0 }),
 ];
@@ -48,6 +48,8 @@ describe("분류", () => {
     expect(browseCell("Suspended", "False").tone).toBeUndefined();
     expect(browseCell("Robustness", "healthy").tone).toBe("good");
     expect(browseCell("Ready", undefined).text).toBe("—");
+    expect(browseCell("Size", "10737418240").text).toBe("10.0Gi");
+    expect(browseCell("Size", "8Gi").text).toBe("8Gi");
   });
 });
 
@@ -73,6 +75,7 @@ describe("BrowsePage", () => {
     await userEvent.click(within(await screen.findByRole("navigation", { name: "리소스 종류" })).getByRole("button", { name: /^Volume/ }));
     const table = await screen.findByRole("table", { name: "Volume 목록" });
     expect(within(table).getByText("degraded")).toBeInTheDocument();
+    expect(within(table).queryByRole("columnheader", { name: "Scheduled" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "더 보기" }));
     expect(await screen.findByText("vol-2")).toBeInTheDocument();
     expect(screen.getByText("vol-1")).toBeInTheDocument();
