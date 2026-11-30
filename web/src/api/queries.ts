@@ -34,6 +34,16 @@ export const metaQuery = (at: string | null) =>
     placeholderData: keepPreviousData,
   });
 
+/** 노드의 현재 사용량. 과거 시점을 보는 중에는 묻지 않는다 (현재 값뿐이다). */
+export const nodeUsageQuery = (at: string | null, enabled: boolean) =>
+  queryOptions({
+    queryKey: ["nodeUsage"] as const,
+    queryFn: ({ signal }) => api.nodeUsage(signal),
+    enabled: enabled && at === null,
+    refetchInterval: slow(at),
+    staleTime: 10_000,
+  });
+
 export const namespacesQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["namespaces", at] as const,

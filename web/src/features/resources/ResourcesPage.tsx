@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { kindCountsQuery, kindResourcesQuery } from "../../api/queries";
+import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery } from "../../api/queries";
 import type { Kind, ResourceRef, Status } from "../../api/types";
 import { CloseIcon, SearchIcon, WarnIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
@@ -108,7 +108,9 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
 
   const columns = useMemo(() => columnsFor(kind), [kind]);
   const hasStatus = columns.some((c) => c.id === "status");
-  const ctx = useMemo(() => ({ refTime }), [refTime]);
+  const usage = useQuery(nodeUsageQuery(url.at, kind === "Node"));
+  const nodeUsage = useMemo(() => (kind === "Node" && usage.data ? new Map(usage.data.items.map((u) => [u.node, u] as const)) : undefined), [kind, usage.data]);
+  const ctx = useMemo(() => ({ refTime, nodeUsage }), [refTime, nodeUsage]);
   const all = query.data?.items;
   const { rows, statusCounts } = useMemo(() => {
     const items = all ?? [];

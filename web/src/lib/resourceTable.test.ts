@@ -107,7 +107,16 @@ describe("열 표기", () => {
     expect(labels("Deployment")).toEqual(["상태", "이름", "네임스페이스", "준비", "최신", "가용", "나이"]);
     expect(labels("Service")).toEqual(["이름", "네임스페이스", "종류", "ClusterIP", "나이"]);
     expect(labels("PersistentVolume")).toEqual(["상태", "이름", "단계", "클레임", "StorageClass", "나이"]);
-    expect(labels("Node")).toEqual(["상태", "이름", "CPU (코어)", "메모리", "나이"]);
+    expect(labels("Node")).toEqual(["상태", "이름", "CPU 사용 (코어)", "메모리 사용", "CPU (코어)", "메모리", "나이"]);
+    const node = res("n", "Node", { cpu: "8", memory: "8Gi" });
+    const ctx = { refTime: 0, nodeUsage: new Map([["n", { cpuMilli: 2000, memoryBytes: 7 * 1024 ** 3 }]]) };
+    const cols = columnsFor("Node");
+    const cpu = cols.find((c) => c.id === "cpuUsage")?.cell(node, ctx);
+    const mem = cols.find((c) => c.id === "memoryUsage")?.cell(node, ctx);
+    expect(cpu).toMatchObject({ text: "2.00 / 8.00 · 25%", meter: 0.25 });
+    expect(cpu?.tone).toBeUndefined();
+    expect(mem).toMatchObject({ text: "7.0Gi / 8.0Gi · 88%", tone: "warn" });
+    expect(cols.find((c) => c.id === "cpuUsage")?.cell(node, { refTime: 0 }).sort).toBeNull();
     expect(labels("ConfigMap")).toEqual(["이름", "네임스페이스", "키 수", "나이"]);
     expect(cellOf(res("n", "Node", { cpu: "8", memory: "29336340Ki" }), "memory").text).toBe("28.0Gi");
     expect(cellOf(res("j", "Job", { succeeded: 0, failed: 3 }), "result")).toMatchObject({ text: "0/3", tone: "warn" });

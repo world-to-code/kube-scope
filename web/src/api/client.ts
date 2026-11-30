@@ -14,8 +14,7 @@ import type {
   RolloutsResponse,
   StoryResponse,
   TimelineParams,
-  TimelineResponse,
-} from "./types";
+  TimelineResponse, NodeUsage } from "./types";
 
 export const API_BASE = "/api/v1";
 
@@ -101,6 +100,8 @@ async function getJson<T>(path: string, params: Record<string, QueryValue>, sign
 
 export const api = {
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
+
+  nodeUsage: (signal?: AbortSignal) => getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),
 
   namespaces: (p: { at?: string }, signal?: AbortSignal) =>
     getJson<NamespacesResponse>("/namespaces", { at: p.at }, signal),

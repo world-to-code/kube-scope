@@ -97,11 +97,41 @@ export interface Cell {
   /** warn 이면 굵은 글씨와 경고 아이콘으로 강조한다 (색에만 기대지 않는다). */
   tone?: "warn";
   title?: string;
+  /** 0~1. 있으면 글자 옆에 채움 막대를 그린다 (사용률) */
+  meter?: number;
 }
 
 export interface TableContext {
   /** 나이와 상대 시간의 기준 (과거 시점을 보는 중이면 그 시점) */
   refTime: number;
+  /** 노드 이름 → 현재 사용량. 없으면(과거 시점, 수집 안 함) 사용률 열은 비어 있다 */
+  nodeUsage?: ReadonlyMap<string, { cpuMilli: number; memoryBytes: number }>;
+}
+
+/** 사용률이 이 이상이면 강조한다. */
+export const USAGE_WARN = 0.85;
+
+/** "쓴 양 / 전체 (비율)" 칸. 전체를 모르면 쓴 양만, 쓴 양을 모르면 빈칸. */
+export function usageCell(used: number | undefined, capacity: number | null, fmt: (n: number) => string): Cell {
+  if (used === undefined) return { text: DASH, sort: null, title: "현재 사용량이 없습니다 (과거 시점이거나, 사용량을 수집하지 않습니다)" };
+  if (capacity === null || capacity <= 0) return { text: fmt(used), sort: used };
+  const ratio = used / capacity;
+  return {
+    text: `${fmt(used)} / ${fmt(capacity)} · ${Math.round(ratio * 100)}%`,
+    sort: ratio,
+    meter: Math.min(1, Math.max(0, ratio)),
+    title: `사용 ${fmt(used)} / 할당 가능 ${fmt(capacity)}`,
+    ...(ratio >= USAGE_WARN ? { tone: "warn" as const } : {}),
+  };
+}
+
+const coresText = (n: number) => (n >= 10 ? n.toFixed(1) : n.toFixed(2));
+function bytesText(bytes: number): string {
+  for (const unit of ["Ti", "Gi", "Mi", "Ki"] as const) {
+    const size = BINARY[unit] as number;
+    if (bytes >= size) return `${(bytes / size).toFixed(1)}${unit}`;
+  }
+  return `${Math.round(bytes)}B`;
 }
 
 export interface Column {
@@ -237,6 +267,21 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
   Node: [
     COL.status,
     COL.name,
+    {
+      id: "cpuUsage",
+      label: "CPU 사용 (코어)",
+      track: "minmax(200px,1.2fr)",
+      cell: (r, ctx) => {
+        const u = ctx.nodeUsage?.get(r.name);
+        return usageCell(u ? u.cpuMilli / 1000 : undefined, parseQuantity(r.summary?.cpu), coresText);
+      },
+    },
+    {
+      id: "memoryUsage",
+      label: "메모리 사용",
+      track: "minmax(220px,1.2fr)",
+      cell: (r, ctx) => usageCell(ctx.nodeUsage?.get(r.name)?.memoryBytes, parseQuantity(r.summary?.memory), bytesText),
+    },
     { id: "cpu", label: "CPU (코어)", track: "104px", align: "right", cell: (r) => ({ text: formatCpu(r.summary?.cpu), sort: parseQuantity(r.summary?.cpu), title: r.summary?.cpu ? `할당 가능: ${r.summary.cpu}` : undefined }) },
     { id: "memory", label: "메모리", track: "104px", align: "right", cell: (r) => ({ text: formatMemory(r.summary?.memory), sort: parseQuantity(r.summary?.memory), title: r.summary?.memory ? `할당 가능: ${r.summary.memory}` : undefined }) },
     COL.age,

@@ -303,6 +303,13 @@ export interface StoryMember extends ResourceRef {
   points: StoryPoint[];
 }
 
+export interface NodeUsage {
+  node: string;
+  cpuMilli: number;
+  memoryBytes: number;
+  at: string;
+}
+
 export interface StoryStep {
   at: string;
   /** edit = 워크로드의 내용을 바꾼 도구(source), deploy = Argo CD 동기화(object = Application, message = 커밋) */

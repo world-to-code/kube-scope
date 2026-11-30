@@ -447,6 +447,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
   return function handle(pathname: string, q: URLSearchParams): unknown {
     const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
     if (path === "/meta") return meta();
+    if (path === "/usage/nodes") return { items: [] };
     if (path === "/namespaces") return namespaces(q);
     if (path === "/resources") return resources(q);
     if (path === "/rollouts") return rollouts(q);

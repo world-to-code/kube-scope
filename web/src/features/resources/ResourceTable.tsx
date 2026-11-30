@@ -67,6 +67,20 @@ const Row = memo(function Row({
             </span>
           );
         }
+        if (cell.meter !== undefined) {
+          const warn = cell.tone === "warn";
+          return (
+            <span key={c.id} role="gridcell" title={cell.title} className="flex min-w-0 items-center gap-2.5">
+              <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-line" aria-hidden>
+                <span className={`block h-full rounded-full ${warn ? "bg-st-degraded" : "bg-accent"}`} style={{ width: `${Math.max(2, cell.meter * 100)}%` }} />
+              </span>
+              <span className={`tnum truncate ${warn ? "font-bold text-st-degraded" : "text-ink"}`}>
+                {warn ? <span className="sr-only">높음: </span> : null}
+                {cell.text}
+              </span>
+            </span>
+          );
+        }
         if (cell.tone === "warn") {
           return (
             <span key={c.id} role="gridcell" title={cell.title} className={`tnum flex min-w-0 items-center gap-1.5 font-bold text-st-degraded ${align}`}>
