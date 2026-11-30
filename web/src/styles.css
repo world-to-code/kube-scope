@@ -251,7 +251,17 @@
 .halo-strong {
   animation: halo-pulse 2.4s ease-in-out infinite;
 }
+@keyframes shape-pulse {
+  50% {
+    opacity: 0.08;
+    stroke-width: 22px;
+  }
+}
+.shape-pulse {
+  animation: shape-pulse 2.4s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
+  .shape-pulse,
   .skeleton,
   .live-dot,
   .halo-strong {

@@ -1,0 +1,81 @@
+import type { Kind } from "../api/types";
+
+/** 종류별 외곽선. 글자를 읽지 않아도 구분되게 종류마다 윤곽이 다르다 (색은 상태에만 쓴다). */
+export interface KindShape {
+  /** 채우고 테두리를 그리는 본체 */
+  body: string;
+  /** 본체 뒤에 겹쳐 보이는 장 (여러 개를 거느리는 종류) */
+  back: string[];
+  /** 본체 위에 테두리만 그리는 선 */
+  lines: string[];
+  /** 글자가 윤곽에 닿지 않게 비울 왼쪽/오른쪽 폭 */
+  padX: number;
+}
+
+const poly = (...pts: ReadonlyArray<readonly [number, number]>) => `M${pts.map(([x, y]) => `${x} ${y}`).join("L")}Z`;
+
+function roundRect(x: number, y: number, w: number, h: number, r: number): string {
+  return `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+}
+
+/** w×h 안에 들어가는 윤곽. 작은 배지와 그래프의 큰 노드가 같은 함수를 쓴다. */
+export function kindShape(kind: Kind, w: number, h: number): KindShape {
+  const p = h > 30 ? 2 : 1; // 테두리가 잘리지 않게 두는 여백
+  const l = p;
+  const t = p;
+  const r = w - p;
+  const b = h - p;
+  const mid = h / 2;
+  const half = (h - 2 * p) / 2;
+  const cut = Math.min(h * 0.28, 18); // 뾰족하거나 잘린 모서리의 크기
+  const step = Math.max(2, h * 0.08); // 겹친 장의 간격
+  const round = Math.min(8, h * 0.18);
+  const shape = (body: string, padX: number, back: string[] = [], lines: string[] = []): KindShape => ({ body, back, lines, padX });
+
+  switch (kind) {
+    case "Pod": // 알약
+      return shape(roundRect(l, t, r - l, b - t, half), cut);
+    case "Deployment": // 카드 세 장
+      return shape(roundRect(l, t + 2 * step, r - l - 2 * step, b - t - 2 * step, round), 12, [
+        roundRect(l + 2 * step, t, r - l - 2 * step, b - t - 2 * step, round),
+        roundRect(l + step, t + step, r - l - 2 * step, b - t - 2 * step, round),
+      ]);
+    case "ReplicaSet": // 카드 두 장
+      return shape(roundRect(l, t + step, r - l - step, b - t - step, round), 12, [roundRect(l + step, t, r - l - step, b - t - step, round)]);
+    case "StatefulSet": // 네 모서리를 자른 판
+      return shape(poly([l + cut, t], [r - cut, t], [r, t + cut], [r, b - cut], [r - cut, b], [l + cut, b], [l, b - cut], [l, t + cut]), 14);
+    case "DaemonSet": // 양 끝이 뾰족한 육각형
+      return shape(poly([l + cut, t], [r - cut, t], [r, mid], [r - cut, b], [l + cut, b], [l, mid]), cut + 4);
+    case "Job": // 오른쪽을 가리키는 표지
+      return shape(poly([l, t], [r - cut, t], [r, mid], [r - cut, b], [l, b]), 14);
+    case "CronJob": // 표지가 이어지는 모양 (되풀이)
+      return shape(poly([l, t], [r - cut, t], [r, mid], [r - cut, b], [l, b], [l + cut, mid]), cut + 6);
+    case "Service": // 평행사변형
+      return shape(poly([l + cut, t], [r, t], [r - cut, b], [l, b]), cut + 4);
+    case "Ingress": // 들어오는 쪽이 파인 판
+      return shape(poly([l, t], [r, t], [r, b], [l, b], [l + cut, mid]), cut + 6);
+    case "Endpoints": // 왼쪽은 평평하고 오른쪽이 둥글다
+      return shape(`M${l} ${t}H${r - half}A${half} ${half} 0 0 1 ${r - half} ${b}H${l}Z`, 14);
+    case "EndpointSlice": {
+      const x = l + Math.max(3, h * 0.12); // Endpoints 와 같은 윤곽에 조각을 나타내는 세로줄
+      return shape(`M${l} ${t}H${r - half}A${half} ${half} 0 0 1 ${r - half} ${b}H${l}Z`, 18, [], [`M${x} ${t}V${b}`]);
+    }
+    case "ConfigMap": // 귀퉁이를 접은 문서
+      return shape(poly([l, t], [r - cut, t], [r, t + cut], [r, b], [l, b]), 14, [], [`M${r - cut} ${t}V${t + cut}H${r}`]);
+    case "PersistentVolumeClaim":
+    case "PersistentVolume": {
+      // 옆으로 누운 원통. 요청(PVC)은 뚜껑이 없고, 실제 볼륨(PV)은 뚜껑이 있다.
+      const rx = Math.max(2, h * 0.12);
+      const ry = half;
+      const body = `M${l + rx} ${t}H${r - rx}A${rx} ${ry} 0 0 1 ${r - rx} ${b}H${l + rx}A${rx} ${ry} 0 0 1 ${l + rx} ${t}Z`;
+      return shape(body, 2 * rx + 8, [], kind === "PersistentVolume" ? [`M${r - rx} ${t}A${rx} ${ry} 0 0 0 ${r - rx} ${b}`] : []);
+    }
+    case "Application": {
+      const tab = Math.min(w * 0.34, 72); // 폴더
+      return shape(poly([l, t], [l + tab, t], [l + tab + step, t + 2 * step], [r, t + 2 * step], [r, b], [l, b]), 14);
+    }
+    case "Node":
+    default: // Node 는 Pod 를 담는 상자. 모르는 종류도 네모로 그린다.
+      return shape(poly([l, t], [r, t], [r, b], [l, b]), 14, [], kind === "Node" ? [`M${l} ${t + h * 0.26}H${r}`] : []);
+  }
+}

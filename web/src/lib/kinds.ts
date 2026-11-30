@@ -41,28 +41,6 @@ export const KIND_SHORT: Record<Kind, string> = {
   Application: "App",
 };
 
-/** 종류를 묶는 색 계열. 색만으로 구분하지 않도록 항상 약어 텍스트와 같이 쓴다. */
-export type KindFamily = "workload" | "pod" | "network" | "config" | "storage" | "node";
-
-export const KIND_FAMILY: Record<Kind, KindFamily> = {
-  Pod: "pod",
-  Deployment: "workload",
-  ReplicaSet: "workload",
-  StatefulSet: "workload",
-  DaemonSet: "workload",
-  Job: "workload",
-  CronJob: "workload",
-  Service: "network",
-  Endpoints: "network",
-  EndpointSlice: "network",
-  Ingress: "network",
-  ConfigMap: "config",
-  PersistentVolumeClaim: "storage",
-  PersistentVolume: "storage",
-  Node: "node",
-  Application: "config",
-};
-
 export function kindRank(kind: string): number {
   return KIND_RANK.get(kind) ?? KIND_ORDER.length;
 }

@@ -4,7 +4,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { resourcesQuery } from "../../api/queries";
 import type { Kind, Resource, Status } from "../../api/types";
 import { ChevronRightIcon, CloseIcon, SearchIcon } from "../../components/icons";
-import { KindBadge } from "../../components/KindBadge";
+import { KindGlyph } from "../../components/KindGlyph";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
@@ -63,7 +63,7 @@ function GroupRow({ row, folded, onToggle }: { row: Extract<ListRow, { type: "gr
       className="flex h-full w-full items-center gap-2 border-t border-line bg-raised px-3 text-left text-sm hover:bg-sunken focus-visible:outline-offset-[-2px]"
     >
       <ChevronRightIcon width={14} height={14} className={`shrink-0 text-ink-3 ${folded ? "" : "rotate-90"}`} />
-      <KindBadge kind={row.kind} className="bg-surface" />
+      <KindGlyph kind={row.kind} className="text-ink-2" />
       <span className="truncate font-bold text-ink">{row.kind}</span>
       <span className="tnum ml-auto shrink-0 text-xs text-ink-3">
         {row.problems > 0 ? <span className={`mr-2 font-bold ${STATUS_TEXT[row.worst]}`}>문제 {row.problems}</span> : null}

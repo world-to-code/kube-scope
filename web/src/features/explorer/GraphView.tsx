@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Background,
+  BaseEdge,
   BackgroundVariant,
   Controls,
   Handle,
@@ -10,7 +11,9 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  useViewport,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -20,13 +23,18 @@ import type { EdgeType, GraphEdge, GraphNode, Kind, Status } from "../../api/typ
 import { ChevronLeftIcon, ChevronRightIcon, FitIcon, WarnIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonBlock, Toggle } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
-import { STATUS_BG, STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
+import { KindGlyph } from "../../components/KindGlyph";
+import { STATUS_TEXT } from "../../components/statusClasses";
 import { edgeId, filterGraph, problemChains, problemOrder, structureKey } from "../../lib/graph";
-import { KIND_FAMILY, KIND_SHORT, type KindFamily } from "../../lib/kinds";
+import { KIND_ORDER, KIND_SHORT } from "../../lib/kinds";
+import { kindShape } from "../../lib/kindShape";
 import { useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions } from "./layout";
 import { NODE_H, NODE_W } from "./layout";
+import { useElementSize } from "../../lib/hooks";
+import { useStoredFlag } from "../../lib/storage";
+import { LANE_HEADER, TREE_INDENT, elbowPath, laneLayout, type Lane, type LaneLayout } from "./lanes";
 import { useMoments } from "../../lib/useMoments";
 import { useGraphLayout } from "./useGraphLayout";
 
@@ -43,23 +51,6 @@ interface KData extends Record<string, unknown> {
 }
 type KNode = Node<KData, "k8s">;
 
-// 종류 계열마다 모서리 모양이 다르다 (색은 상태에만 쓴다).
-const FAMILY_SHAPE: Record<KindFamily, string> = {
-  workload: "rounded-lg",
-  pod: "rounded-[22px]",
-  network: "rounded-lg rounded-l-[26px]",
-  config: "rounded-lg border-dotted",
-  storage: "rounded-none",
-  node: "rounded-none",
-};
-const STATUS_BORDER: Record<Status, string> = {
-  error: "border-st-error",
-  degraded: "border-st-degraded",
-  pending: "border-st-pending",
-  terminating: "border-st-terminating",
-  healthy: "border-line-strong",
-  unknown: "border-line-strong",
-};
 const CHAIN_TEXT = "아래에 문제 있음";
 
 function WarnBadge({ n }: { n: number }) {
@@ -72,79 +63,157 @@ function WarnBadge({ n }: { n: number }) {
   );
 }
 
+function NodeShape({ data, selected }: { data: KData; selected: boolean }) {
+  const shape = kindShape(data.kind, NODE_W, NODE_H);
+  const bad = isProblem(data.status);
+  const tone = bad || data.status === "terminating" ? data.status : data.chain;
+  const stroke = tone ? STATUS_VAR[tone] : "var(--ink-3)";
+  return (
+    <svg width={NODE_W} height={NODE_H} viewBox={`0 0 ${NODE_W} ${NODE_H}`} aria-hidden className="absolute inset-0 overflow-visible" strokeLinejoin="round">
+      {bad ? <path d={shape.body} fill="none" stroke={stroke} strokeWidth={14} opacity={0.22} className={data.status === "error" ? "shape-pulse" : ""} /> : null}
+      {selected ? (
+        <>
+          <path d={shape.body} fill="none" stroke="var(--accent)" strokeWidth={11} />
+          <path d={shape.body} fill="none" stroke="var(--bg)" strokeWidth={5} />
+        </>
+      ) : null}
+      <g fill="var(--surface)" stroke={stroke} strokeWidth={bad ? 2.5 : tone ? 2 : 1.2} strokeDasharray={data.status === "terminating" ? "5 4" : undefined}>
+        {shape.back.map((d) => (
+          <path key={d} d={d} />
+        ))}
+        <path d={shape.body} fill={bad ? `var(--st-${data.status}-soft)` : undefined} />
+        {shape.lines.map((d) => (
+          <path key={d} d={d} fill="none" />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
 const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
   const bad = isProblem(data.status);
+  const chain = data.chain;
   const title = `${data.kind} ${data.namespace ? `${data.namespace}/` : ""}${data.name}, ${STATUS_LABEL[data.status]}${data.reason ? ` (${data.reason})` : ""}`;
-  const shape = FAMILY_SHAPE[KIND_FAMILY[data.kind]];
-  const ring = selected ? "outline-[3px] outline-offset-[5px] outline-accent outline-solid" : "";
-  const handles = (
-    <>
+  const padX = kindShape(data.kind, NODE_W, NODE_H).padX;
+  return (
+    <div title={chain && !bad ? `${title}. ${CHAIN_TEXT}` : title} className="relative h-full w-full">
+      <NodeShape data={data} selected={selected === true} />
       <Handle type="target" position={Position.Left} isConnectable={false} />
       <Handle type="source" position={Position.Right} isConnectable={false} />
-    </>
-  );
-
-  if (bad) {
-    // 문제 리소스: 상태색으로 채운 띠, 굵은 이름, 이유를 글로, 바깥에 후광.
-    return (
-      <>
+      <Handle id={TREE_HANDLE} type="source" position={Position.Bottom} isConnectable={false} style={{ left: TREE_X }} />
       <WarnBadge n={data.warnings} />
-      <div title={title} className={`halo ${data.status === "error" ? "halo-strong" : ""} flex h-full w-full overflow-hidden border-2 ${shape} ${STATUS_BORDER[data.status]} ${STATUS_TEXT[data.status]} ${STATUS_SOFT_BG[data.status]} ${ring}`}>
-        {handles}
-        <span className={`flex w-10 shrink-0 items-center justify-center ${STATUS_BG[data.status]}`}>
-          <StatusIcon status={data.status} size={22} className="!text-surface" />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col justify-center py-1 pr-3 pl-2.5">
-          <span className="line-clamp-2 text-sm leading-[17px] font-bold break-all text-ink">
-            <span className="mr-1.5 text-xs font-semibold text-ink-2">{KIND_SHORT[data.kind] ?? data.kind}</span>
-            {data.name}
+      {/* 겹친 카드(Deployment, ReplicaSet)는 앞장이 조금 아래에 있어 글자도 맞춰 내린다. */}
+      <div className={`relative flex h-full w-full items-center gap-2 ${data.kind === "Deployment" ? "pt-2.5" : data.kind === "ReplicaSet" ? "pt-1" : ""}`} style={{ paddingLeft: padX + 2, paddingRight: padX + 2 }}>
+        <StatusIcon status={data.status} size={bad ? 22 : chain ? 16 : 14} className={bad || chain || data.status !== "healthy" ? "" : "opacity-70"} />
+        <span className="flex min-w-0 flex-1 flex-col justify-center">
+          <span className="flex items-baseline gap-1.5 text-xs leading-4 font-semibold text-ink-3">
+            <span className="shrink-0">{KIND_SHORT[data.kind] ?? data.kind}</span>
+            {bad ? (
+              <span className={`truncate font-bold ${STATUS_TEXT[data.status]}`}>{data.reason || STATUS_LABEL[data.status]}</span>
+            ) : chain ? (
+              <span className={`truncate ${STATUS_TEXT[chain]}`}>{CHAIN_TEXT}</span>
+            ) : data.status === "terminating" ? (
+              <span className={`truncate ${STATUS_TEXT[data.status]}`}>{STATUS_LABEL[data.status]}</span>
+            ) : null}
           </span>
-          <span className="truncate text-sm leading-[18px] font-bold">{data.reason || STATUS_LABEL[data.status]}</span>
+          <span className={`line-clamp-2 text-sm leading-4 break-all ${bad || chain ? "font-bold" : "font-medium"} text-ink`}>{data.name}</span>
         </span>
       </div>
-      </>
-    );
-  }
-
-  const chain = data.chain;
-  return (
-    <div
-      data-warnings={data.warnings || undefined}
-      title={chain ? `${title}. ${CHAIN_TEXT}` : title}
-      className={`flex h-full w-full items-center gap-2.5 px-3 ${shape} ${
-        chain ? `border-2 bg-surface ${STATUS_BORDER[chain]}` : data.status === "terminating" ? `border border-dashed bg-surface ${STATUS_BORDER[data.status]}` : "border border-line bg-surface"
-      } ${ring}`}
-    >
-      {handles}
-      <WarnBadge n={data.warnings} />
-      <StatusIcon status={data.status} size={chain ? 16 : 14} className={chain || data.status !== "healthy" ? "" : "opacity-60"} />
-      <span className="flex min-w-0 flex-1 flex-col justify-center">
-        <span className={`line-clamp-2 text-sm leading-[18px] break-all ${chain ? "font-bold text-ink" : "font-medium text-ink-2"}`}>
-          <span className="mr-1.5 text-xs font-semibold text-ink-3">{KIND_SHORT[data.kind] ?? data.kind}</span>
-          {data.name}
-        </span>
-        {chain ? <span className={`truncate text-xs font-semibold ${STATUS_TEXT[chain]}`}>{CHAIN_TEXT}</span> : data.status === "terminating" || data.status === "unknown" ? <span className={`truncate text-xs font-medium ${STATUS_TEXT[data.status]}`}>{STATUS_LABEL[data.status]}</span> : null}
-      </span>
     </div>
   );
 });
 
-const NODE_TYPES = { k8s: K8sNode };
+interface LaneData extends Record<string, unknown> {
+  lane: Lane;
+  status: Status | null;
+  reason: string;
+  warnings: number;
+}
+type LaneNode = Node<LaneData, "lane">;
+type AnyNode = KNode | LaneNode;
+
+const LANE_TITLE: Record<Exclude<Lane["kind"], "node">, string> = {
+  unassigned: "Node 배정 전이거나 알 수 없음",
+  aside: "Pod 와 이어지지 않은 리소스",
+};
+const laneTitle = (lane: Lane) => (lane.kind === "node" ? (lane.node?.name ?? "") : LANE_TITLE[lane.kind]);
+
+/** Node 상자. 안쪽은 클릭이 지나가서 그래프를 끌 수 있고, 머리글을 누르면 그 Node 를 고른다. */
+const LaneBox = memo(function LaneBox({ data, selected }: NodeProps<LaneNode>) {
+  const { lane, status } = data;
+  const bad = status !== null && isProblem(status);
+  const border = selected ? "border-accent" : lane.kind === "node" ? "border-ink-3" : "border-line-strong border-dashed";
+  return (
+    <div className={`relative flex h-full w-full flex-col rounded-xl border-2 ${lane.kind === "node" ? "bg-sunken" : ""} ${border}`} style={bad && !selected ? { borderColor: STATUS_VAR[status] } : undefined}>
+      <WarnBadge n={data.warnings} />
+      <div
+        title={lane.kind === "node" ? `Node ${laneTitle(lane)}${status ? `, ${STATUS_LABEL[status]}` : ""}${data.reason ? ` (${data.reason})` : ""}` : undefined}
+        className={`flex shrink-0 items-center gap-2 rounded-t-[10px] border-b px-4 ${lane.kind === "node" ? "pointer-events-auto border-line-strong bg-raised" : "border-line"} ${selected ? "bg-accent-soft" : ""}`}
+        style={{ height: LANE_HEADER - 4 }}
+      >
+        {status ? <StatusIcon status={status} size={20} /> : null}
+        <span className="flex min-w-0 flex-1 flex-col">
+          {lane.kind === "node" ? <span className="text-xs leading-4 font-semibold text-ink-3">Node{bad && data.reason ? `, ${data.reason}` : ""}</span> : null}
+          <span className={`truncate text-base leading-5 font-bold ${lane.kind === "node" ? "text-ink" : "text-ink-2"}`}>{laneTitle(lane)}</span>
+        </span>
+        <span className="tnum shrink-0 text-sm font-semibold text-ink-2">{lane.kind === "aside" ? `${lane.count}개` : `Pod ${lane.count}개`}</span>
+      </div>
+    </div>
+  );
+});
+
+/** 상자 머리글이 화면 위로 밀려나면 어느 Node 인지 위쪽에 계속 보여 준다. */
+function LaneHeaders({ lanes }: { lanes: readonly Lane[] }) {
+  const { x, y, zoom } = useViewport();
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-8 overflow-hidden" aria-hidden>
+      {lanes.map((lane) => {
+        const top = lane.y * zoom + y;
+        const hidden = top + (LANE_HEADER - 4) * zoom > 0 || top + lane.height * zoom < 40;
+        if (hidden) return null;
+        return (
+          <div key={lane.id} className="absolute top-0 truncate rounded-b-md border border-t-0 border-line-strong bg-raised px-3 text-sm leading-[30px] font-bold text-ink" style={{ left: lane.x * zoom + x, width: lane.width * zoom }}>
+            {laneTitle(lane)}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+interface ElbowData extends Record<string, unknown> {
+  type: EdgeType;
+  /** 세로로 꺾이는 x. 없으면 두 리소스의 가운데 */
+  midX?: number;
+  /** Service 밑에 달린 Endpoints 처럼 아래로 내려갔다가 들어가는 선 */
+  tree?: boolean;
+}
+
+function ElbowEdge({ id, sourceX, sourceY, targetX, targetY, style, data }: EdgeProps<Edge<ElbowData>>) {
+  const path = data?.tree ? `M${sourceX} ${sourceY}V${targetY}H${targetX}` : elbowPath(sourceX, sourceY, targetX, targetY, data?.midX ?? (sourceX + targetX) / 2);
+  return <BaseEdge id={id} path={path} style={style} />;
+}
+
+const NODE_TYPES = { k8s: K8sNode, lane: LaneBox };
+const EDGE_TYPES = { elbow: ElbowEdge };
+const TREE_HANDLE = "tree";
+const TREE_X = TREE_INDENT / 2;
 const HANDLES: KNode["handles"] = [
   { type: "target", position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
   { type: "source", position: Position.Right, x: NODE_W, y: NODE_H / 2, width: 1, height: 1 },
+  { id: TREE_HANDLE, type: "source", position: Position.Bottom, x: TREE_X, y: NODE_H, width: 1, height: 1 },
 ];
 
 const EDGE_STYLE: Record<EdgeType, { stroke: string; strokeWidth: number; strokeDasharray?: string; opacity?: number }> = {
-  owns: { stroke: "var(--line-strong)", strokeWidth: 1.5 },
-  selects: { stroke: "var(--line-strong)", strokeWidth: 1.5, strokeDasharray: "6 5" },
+  owns: { stroke: "var(--ink-3)", strokeWidth: 1.5 },
+  selects: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "6 5" },
   runsOn: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "2 5" },
-  binds: { stroke: "var(--line-strong)", strokeWidth: 1.5, strokeDasharray: "12 4 2 4" },
+  binds: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "12 4 2 4" },
 };
 const EDGE_LABEL: Record<EdgeType, string> = {
   owns: "소유",
   selects: "Service 가 Pod 선택",
-  runsOn: "Pod 이 Node 에서 실행 (고른 리소스만)",
+  runsOn: "Pod 이 Node 에서 실행 (Node 상자를 껐을 때, 고른 리소스만)",
   binds: "PVC 와 PV 연결",
 };
 const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "selects", "runsOn", "binds"];
@@ -208,6 +277,23 @@ function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selec
 }
 /* eslint-enable react-hooks/refs */
 
+/** Node 상자 배치의 선. Pod 로 가는 선은 모두 상자 왼쪽 통로에서 꺾인다. */
+function buildLaneEdges(edges: readonly GraphEdge[], layout: LaneLayout, kinds: ReadonlyMap<string, Kind>): Edge[] {
+  const out: Edge[] = [];
+  for (const e of edges) {
+    const source = kinds.get(e.source);
+    const target = kinds.get(e.target);
+    // Node 와 Pod 의 관계는 상자 안에 있는 것으로 보여 준다.
+    if (!source || !target || source === "Node" || target === "Node") continue;
+    const tree = source === "Service" && (target === "EndpointSlice" || target === "Endpoints");
+    const data: ElbowData = { type: e.type };
+    if (tree) data.tree = true;
+    else if (target === "Pod") data.midX = layout.gutterX + (e.type === "selects" ? 50 : 25);
+    out.push({ id: edgeId(e), type: "elbow", source: e.source, target: e.target, ...(tree ? { sourceHandle: TREE_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });
+  }
+  return out;
+}
+
 function buildEdges(edges: readonly GraphEdge[], positions: Positions): Edge[] {
   const out: Edge[] = [];
   for (const e of edges) {
@@ -225,7 +311,15 @@ function Legend() {
   return (
     <details className="absolute top-2 left-2 z-10 rounded-md border border-line bg-surface text-xs text-ink-2 shadow-pop">
       <summary className="cursor-pointer px-2.5 py-1.5 text-sm font-semibold text-ink select-none">범례</summary>
-      <div className="flex flex-col gap-1.5 border-t border-line px-3 py-2">
+      <div className="flex max-h-[60vh] flex-col gap-1.5 overflow-y-auto border-t border-line px-3 py-2">
+      <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-line pb-2">
+        {KIND_ORDER.map((k) => (
+          <span key={k} className="inline-flex items-center gap-2 whitespace-nowrap">
+            <KindGlyph kind={k} />
+            {k}
+          </span>
+        ))}
+      </div>
       {EDGE_TYPES_ORDER.map((t) => (
         <span key={t} className="inline-flex items-center gap-2 whitespace-nowrap">
           <svg width="30" height="8" aria-hidden>
@@ -268,15 +362,18 @@ const MINIMAP_COLOR: Record<Status, string> = {
   healthy: "var(--line-strong)",
   unknown: "var(--line)",
 };
-const minimapColor = (n: KNode) => MINIMAP_COLOR[n.data.status];
+const minimapColor = (n: AnyNode) => (n.type === "lane" ? "var(--sunken)" : MINIMAP_COLOR[n.data.status]);
+const NO_NODES: readonly GraphNode[] = [];
 const PRO_OPTIONS = { hideAttribution: false };
 const AUTO_FIT = { padding: 28, minZoom: 0.95, maxZoom: 1.1 };
+// Node 상자까지 한눈에 들어오는 편이 낫다.
+const LANE_FIT = { padding: 24, minZoom: 0.7, maxZoom: 1.1 };
 const FULL_FIT = { padding: 28, minZoom: 0.04, maxZoom: 1 };
 
 function GraphInner() {
   const [url, update] = useUrlState();
   const query = useQuery(graphQuery(url.namespace, url.at, url.problemsOnly));
-  const flow = useReactFlow<KNode, Edge>();
+  const flow = useReactFlow<AnyNode, Edge>();
 
   const rawNodes = query.data?.nodes;
   const rawEdges = query.data?.edges;
@@ -287,17 +384,46 @@ function GraphInner() {
   // 배치와 "구조 키" 에는 runsOn 을 넣지 않는다 (layoutEdges 설명 참고). Pod 이 스케줄돼도 다시 배치하지 않는다.
   const structural = useMemo(() => layoutEdges(filtered.edges), [filtered.edges]);
   const key = useMemo(() => structureKey(filtered.nodes, structural), [filtered.nodes, structural]);
-  const layout = useGraphLayout(key, filtered.nodes, structural);
+  const [byNode, setByNode] = useStoredFlag("kubescope.graph.byNode", true);
+  const elk = useGraphLayout(key, byNode ? NO_NODES : filtered.nodes, structural);
+  // 상자 배치는 Pod 가 어느 Node 에 있는지에도 달려 있어 runsOn 까지 키에 넣는다. 가벼워서 바로 계산한다.
+  const laneKey = useMemo(() => (byNode ? structureKey(filtered.nodes, filtered.edges) : ""), [byNode, filtered]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 구조 키가 같으면 (상태만 바뀌면) 다시 배치하지 않는다
+  const lanes = useMemo(() => (byNode ? laneLayout(filtered.nodes, filtered.edges) : null), [laneKey, byNode]);
+  const layout = lanes ? { key: laneKey, positions: lanes.positions, pending: false } : elk;
 
   const chains = useMemo(() => problemChains(filtered.nodes, filtered.edges), [filtered.nodes, filtered.edges]);
   const problems = useMemo(() => problemOrder(filtered.nodes), [filtered.nodes]);
   const around = useMoments();
-  const nodes = useStableNodes(filtered.nodes, layout.positions, url.uid, chains, around.warnings);
+  // Node 는 상자로 그리므로 따로 그리지 않는다.
+  const drawn = useMemo(() => (byNode ? filtered.nodes.filter((n) => n.kind !== "Node") : filtered.nodes), [byNode, filtered.nodes]);
+  const resourceNodes = useStableNodes(drawn, layout.positions, url.uid, chains, around.warnings);
+  const nodes = useMemo<AnyNode[]>(() => {
+    if (!lanes) return resourceNodes;
+    const live = new Map(filtered.nodes.map((n) => [n.uid, n]));
+    const boxes = lanes.lanes.map((lane): LaneNode => {
+      const node = live.get(lane.id);
+      return {
+        id: lane.id,
+        type: "lane",
+        position: { x: lane.x, y: lane.y },
+        width: lane.width,
+        height: lane.height,
+        zIndex: -1,
+        selected: lane.id === url.uid,
+        focusable: lane.kind === "node",
+        selectable: lane.kind === "node",
+        style: { pointerEvents: "none" },
+        data: { lane, status: node?.status ?? null, reason: node?.reason ?? "", warnings: around.warnings.get(lane.id) ?? 0 },
+      };
+    });
+    return [...boxes, ...resourceNodes];
+  }, [lanes, resourceNodes, filtered.nodes, url.uid, around.warnings]);
   const warnTotal = useMemo(() => [...around.warnings.values()].reduce((a, b) => a + b, 0), [around.warnings]);
 
   // 간선은 배치(=구조)가 바뀔 때만 다시 만든다. 선택된 노드에 닿은 간선만 굵게 바꾼다.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 구조 키가 같으면 간선 집합도 같다
-  const baseEdges = useMemo(() => buildEdges(structural, layout.positions), [layout.key, layout.positions]);
+  const baseEdges = useMemo(() => (lanes ? buildLaneEdges(structural, lanes, new Map(filtered.nodes.map((n) => [n.uid, n.kind]))) : buildEdges(structural, layout.positions)), [layout.key, layout.positions, lanes]);
   const allEdges = filtered.edges;
   const statusOf = useMemo(() => new Map(filtered.nodes.map((n) => [n.uid, n.status])), [filtered.nodes]);
   const edges = useMemo(() => {
@@ -310,15 +436,15 @@ function GraphInner() {
       const tone = target !== undefined && isProblem(target) ? target : chains.get(e.target);
       return tone ? { ...e, zIndex: 3, style: { ...e.style, stroke: STATUS_VAR[tone], strokeWidth: 3 } } : e;
     });
-    if (!uid) return out;
+    if (!uid || lanes) return out;
     // Pod → Node 는 고른 리소스의 것만 그린다 (전부 그리면 Node 로 선이 수백 개 몰린다).
     const runsOn = allEdges.filter((e) => e.type === "runsOn" && (e.source === uid || e.target === uid));
     for (const e of buildEdges(runsOn, layout.positions)) out.push(highlight(e));
     return out;
-  }, [baseEdges, allEdges, layout.positions, url.uid, statusOf, chains]);
+  }, [baseEdges, allEdges, layout.positions, lanes, url.uid, statusOf, chains]);
 
   // --- 화면 맞춤: 범위(네임스페이스/필터)가 바뀐 뒤 첫 배치에서만 자동으로 맞춘다. 갱신 때는 사용자의 시야를 건드리지 않는다.
-  const scopeToken = `${url.namespace ?? ""}|${url.problemsOnly}|${url.showEmptyRs}|${url.showIsolated}`;
+  const scopeToken = `${url.namespace ?? ""}|${url.problemsOnly}|${url.showEmptyRs}|${url.showIsolated}|${byNode}`;
   const fitted = useRef<string | null>(null);
   const clickedInGraph = useRef<string | null>(null);
   const hasNodes = nodes.length > 0;
@@ -347,18 +473,20 @@ function GraphInner() {
       const pane = paneRef.current;
       if (!pane) return null;
       const size = { width: pane.clientWidth, height: pane.clientHeight };
-      const vp = fitViewport(layout.positions.values(), size, opts);
+      // 상자의 네 귀퉁이까지 화면에 들어오게 한다.
+      const corners = (lanes?.lanes ?? []).flatMap((l) => [{ x: l.x, y: l.y }, { x: l.x + l.width - NODE_W, y: l.y + l.height - NODE_H }]);
+      const vp = fitViewport([...layout.positions.values(), ...corners], size, opts);
       if (vp) void flow.setViewport(vp, { duration });
       return vp ? { vp, size } : null;
     },
-    [flow, layout.positions],
+    [flow, layout.positions, lanes],
   );
 
   useEffect(() => {
     if (!hasNodes || layout.pending || fitted.current === scopeToken) return;
     const id = requestAnimationFrame(() => {
       fitted.current = scopeToken;
-      const fit = fitTo(AUTO_FIT);
+      const fit = fitTo(byNode ? LANE_FIT : AUTO_FIT);
       // 큰 그래프는 글자가 읽히는 배율까지만 줄인다. 그래서 고른 리소스가 화면 밖이면 그쪽으로 옮긴다.
       const target = selectedUid ? layout.positions.get(selectedUid) : undefined;
       if (fit && target && selectedUid && !isNodeVisible(target, fit.vp, fit.size)) {
@@ -366,7 +494,7 @@ function GraphInner() {
       }
     });
     return () => cancelAnimationFrame(id);
-  }, [hasNodes, layout.pending, layout.positions, scopeToken, selectedUid, flow, fitTo, chainPositions]);
+  }, [hasNodes, layout.pending, layout.positions, scopeToken, selectedUid, flow, fitTo, chainPositions, byNode]);
 
   // 목록·피드에서 고른 리소스로 시야를 옮긴다 (그래프 안에서 누른 것은 이미 보이므로 그대로 둔다).
   const centeredFor = useRef<string | null>(selectedUid);
@@ -382,8 +510,21 @@ function GraphInner() {
     }
   }, [selectedUid, layout.positions, flow, chainPositions]);
 
+  // 상세 패널이 열려 그래프가 좁아지면 방금 누른 리소스가 가려질 수 있다. 그때만 시야를 옮긴다.
+  const paneWidth = useElementSize(paneRef)?.width;
+  useEffect(() => {
+    const pane = paneRef.current;
+    const target = selectedUid ? layout.positions.get(selectedUid) : undefined;
+    if (!pane || !target || clickedInGraph.current !== selectedUid) return;
+    const size = { width: pane.clientWidth, height: pane.clientHeight };
+    const vp = flow.getViewport();
+    if (!isNodeVisible(target, vp, size)) void flow.setViewport({ ...vp, x: Math.min(vp.x, size.width - 24 - (target.x + NODE_W) * vp.zoom) }, { duration: 200 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 폭이 바뀔 때만 본다
+  }, [paneWidth]);
+
   const onNodeClick = useCallback(
-    (_: unknown, node: KNode) => {
+    (_: unknown, node: AnyNode) => {
+      if (node.type === "lane" && node.data.lane.kind !== "node") return;
       clickedInGraph.current = node.id;
       update({ uid: node.id }, { replace: false });
     },
@@ -447,6 +588,9 @@ function GraphInner() {
         <Toggle checked={url.problemsOnly} onChange={(v) => update({ problemsOnly: v })} title="오류·저하·대기 상태인 리소스와 그 소유자만 봅니다">
           문제 있는 것만
         </Toggle>
+        <Toggle checked={byNode} onChange={setByNode} title="Node 를 큰 상자로 그리고 그 안에 Pod 를 놓습니다. 끄면 관계만으로 배치합니다">
+          Node 상자
+        </Toggle>
         <Toggle checked={!url.showEmptyRs} onChange={(v) => update({ showEmptyRs: !v })} title="Pod 이 없는 ReplicaSet (지난 롤아웃의 흔적) 을 숨깁니다">
           빈 ReplicaSet 숨기기
         </Toggle>
@@ -502,16 +646,19 @@ function GraphInner() {
             그래프 배치를 계산하는 중…
           </div>
         ) : (
-          <ReactFlow<KNode, Edge>
+          <ReactFlow<AnyNode, Edge>
             nodes={nodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
             onNodeClick={onNodeClick}
             nodesDraggable={false}
             nodesConnectable={false}
             nodesFocusable
             edgesFocusable={false}
             elementsSelectable
+            // 고른 것을 맨 앞으로 올리면 Node 상자가 안의 Pod 를 덮는다.
+            elevateNodesOnSelect={false}
             onlyRenderVisibleElements
             minZoom={0.04}
             maxZoom={1.75}
@@ -521,9 +668,10 @@ function GraphInner() {
           >
             <Background variant={BackgroundVariant.Dots} gap={26} size={1.2} color="var(--line)" />
             <Controls showInteractive={false} showFitView={false} position="bottom-right" aria-label="확대/축소" />
-            {nodes.length > 60 ? <MiniMap<KNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128 }} ariaLabel="미니맵" /> : null}
+            {nodes.length > 60 ? <MiniMap<AnyNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128 }} ariaLabel="미니맵" /> : null}
           </ReactFlow>
         )}
+        {lanes && hasNodes ? <LaneHeaders lanes={lanes.lanes} /> : null}
         <Legend />
       </div>
     </div>

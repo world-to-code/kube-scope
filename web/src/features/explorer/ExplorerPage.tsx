@@ -92,7 +92,8 @@ export default function ExplorerPage() {
   const [leftW, setLeftW] = usePanelWidth("kubescope.panel.left", LEFT.initial, LEFT.min, LEFT.max);
   const [rightW, setRightW] = usePanelWidth("kubescope.panel.right", RIGHT.initial, RIGHT.min, RIGHT.max);
   const [detailOpen, setDetailOpen] = usePanelWidth("kubescope.panel.detailOpen", 1, 0, 1);
-  const showDetail = wide && detailOpen === 1;
+  // 고른 것이 없으면 빈 패널 대신 가운데 화면을 넓게 쓴다.
+  const showDetail = wide && detailOpen === 1 && url.uid !== null;
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
