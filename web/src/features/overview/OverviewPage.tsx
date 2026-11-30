@@ -8,7 +8,7 @@ import { KindBadge } from "../../components/KindBadge";
 import { ResourceName, StatusTransition } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
-import { STATUS_BG, STATUS_TEXT } from "../../components/statusClasses";
+import { STATUS_BG, STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
 import { useRefTime } from "../../lib/useRefTime";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
@@ -342,7 +342,12 @@ const NamespaceRow = memo(function NamespaceRow({ item, search }: { item: Namesp
 function NamespaceTable() {
   const [url] = useUrlState();
   const q = useQuery(namespacesQuery(url.at));
-  const items = useMemo(() => sortNamespaces(q.data?.items ?? []), [q.data]);
+  const all = useMemo(() => sortNamespaces(q.data?.items ?? []), [q.data]);
+  const [showOthers, setShowOthers] = useState(false);
+  // 네임스페이스를 골랐으면 그 줄만 보여 주고 나머지는 접어 둔다 (다른 곳으로 옮겨 가는 용도로만 남긴다)
+  const selected = url.namespace;
+  const items = useMemo(() => (selected && !showOthers ? all.filter((it) => namespaceParam(it.namespace) === selected) : all), [all, selected, showOthers]);
+  const others = all.length - items.length;
   const total = useMemo(() => items.reduce((n, it) => n + it.total, 0), [items]);
 
   return (
@@ -353,8 +358,15 @@ function NamespaceTable() {
         </h2>
         {q.data ? (
           <span className="tnum text-sm text-ink-2">
-            {items.length}개, 리소스 {total.toLocaleString("ko-KR")}개. 문제가 있는 곳이 위에 옵니다.
+            {selected && !showOthers
+              ? `${namespaceLabel(selected)}만 보는 중, 리소스 ${total.toLocaleString("ko-KR")}개.`
+              : `${items.length}개, 리소스 ${total.toLocaleString("ko-KR")}개. 문제가 있는 곳이 위에 옵니다.`}
           </span>
+        ) : null}
+        {selected && q.data && all.length > 1 ? (
+          <button type="button" className="ml-auto text-sm font-semibold text-accent underline-offset-2 hover:underline" aria-expanded={showOthers} onClick={() => setShowOthers((v) => !v)}>
+            {showOthers ? "고른 네임스페이스만 보기" : `다른 네임스페이스 ${others}개 펼치기`}
+          </button>
         ) : null}
       </div>
       <div className={`${NS_GRID} h-8 text-xs font-medium text-ink-3`} aria-hidden>
@@ -390,12 +402,40 @@ function troubleSearch(url: UrlState, t: Trouble): string {
   });
 }
 
-const TroubleRow = memo(function TroubleRow({ item, search }: { item: Trouble; search: string }) {
+/** 그 리소스가 보는 시점에 어떤가. undefined = 아직 모른다 (문제 목록을 받는 중이거나 못 받았다). */
+type Outcome = { still: Status } | "cleared" | undefined;
+
+function OutcomeBadge({ outcome, past }: { outcome: Outcome; past: boolean }) {
+  if (outcome === undefined) return null;
+  const when = past ? "이 시점에는" : "지금은";
+  if (outcome === "cleared") {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-st-healthy-soft px-2 py-0.5 text-xs font-semibold text-st-healthy" title="이 리소스는 문제 상태가 아닙니다: 정상으로 돌아왔거나 더 이상 없습니다 (교체·삭제).">
+        <StatusIcon status="healthy" size={13} decorative />
+        {when} 문제 없음
+      </span>
+    );
+  }
   return (
-    <Link to={{ pathname: "/explore", search }} className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 border-t border-line px-5 py-2.5 hover:bg-raised focus-visible:relative">
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold ${STATUS_SOFT_BG[outcome.still]} ${STATUS_TEXT[outcome.still]}`} title="이 리소스는 아직 문제 상태입니다.">
+      <StatusIcon status={outcome.still} size={13} decorative />
+      {when}도 {STATUS_LABEL[outcome.still]}
+    </span>
+  );
+}
+
+const TroubleRow = memo(function TroubleRow({ item, search, outcome, past }: { item: Trouble; search: string; outcome: Outcome; past: boolean }) {
+  return (
+    <Link
+      to={{ pathname: "/explore", search }}
+      className={`grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 border-t border-line px-5 py-2.5 hover:bg-raised focus-visible:relative ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
+    >
       <TimeText iso={item.iso} stacked />
       <span className="flex min-w-0 flex-col gap-1">
-        <ResourceName resource={item.resource} showNamespace />
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <ResourceName resource={item.resource} showNamespace />
+          <OutcomeBadge outcome={outcome} past={past} />
+        </span>
         {item.type === "event" ? (
           <span className="min-w-0 text-sm text-ink-2">
             <span className="mr-1.5 inline-flex items-center gap-1 font-semibold text-st-degraded">
@@ -424,6 +464,15 @@ function RecentTrouble() {
   const items = useMemo(() => mergeTrouble(firstEvents ?? [], firstChanges ?? [], 12), [firstEvents, firstChanges]);
   const pending = events.isPending || changes.isPending;
   const error = events.error ?? changes.error;
+  // 지금(보는 시점에) 문제 상태인 리소스. 여기 없으면 해소된 것이다.
+  const problems = useQuery(problemsQuery(url.namespace, url.at));
+  const stillBad = useMemo(() => (problems.data ? new Map(problems.data.items.map((r) => [r.uid, r.status] as const)) : null), [problems.data]);
+  const outcomeOf = (uid: string): Outcome => {
+    if (!stillBad) return undefined;
+    const st = stillBad.get(uid);
+    return st ? { still: st } : "cleared";
+  };
+  const open = stillBad ? items.filter((it) => stillBad.has(it.resource.uid)).length : null;
 
   return (
     <section aria-labelledby="trouble-title" className={`${section} flex flex-col`}>
@@ -431,7 +480,14 @@ function RecentTrouble() {
         <h2 id="trouble-title" className="display text-lg">
           방금 일어난 일
         </h2>
-        <p className="text-sm text-ink-2">경고 이벤트와, 나쁜 상태로 바뀐 리소스를 최근 것부터 12개까지 보여 줍니다.</p>
+        <p className="text-sm text-ink-2">
+          경고 이벤트와, 나쁜 상태로 바뀐 리소스를 최근 것부터 12개까지 보여 줍니다.
+          {open !== null && items.length > 0 ? (
+            <span className={`ml-1 font-semibold ${open > 0 ? "text-st-degraded" : "text-st-healthy"}`} data-testid="trouble-open">
+              {open > 0 ? `이 중 ${open}건은 아직 문제 상태입니다.` : "모두 해소됐습니다."}
+            </span>
+          ) : null}
+        </p>
       </div>
       <div>
         {pending ? (
@@ -447,7 +503,7 @@ function RecentTrouble() {
         ) : items.length === 0 ? (
           <EmptyState title="최근에 생긴 문제가 없습니다" hint="경고 이벤트도, 나쁜 상태로 바뀐 리소스도 없습니다." />
         ) : (
-          items.map((it) => <TroubleRow key={it.key} item={it} search={troubleSearch(url, it)} />)
+          items.map((it) => <TroubleRow key={it.key} item={it} search={troubleSearch(url, it)} outcome={outcomeOf(it.resource.uid)} past={url.at !== null} />)
         )}
       </div>
     </section>
