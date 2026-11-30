@@ -19,6 +19,8 @@ import {
   adjacentStepTime,
   advanceCursor,
   buildHeadline,
+  commitUrl,
+  shortRevision,
   countSeries,
   filterSteps,
   formatElapsed,
@@ -292,6 +294,34 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
             </button>
           </span>
         </div>
+        {story.deploys && story.deploys.length > 0 ? (
+          <ul className="mt-3 flex flex-col gap-1.5 rounded-md border border-line bg-raised px-3 py-2.5 text-sm text-ink-2" data-testid="deploys" aria-label="이 구간의 Argo CD 배포">
+            {story.deploys.map((d) => {
+              const url = commitUrl(d.repoURL, d.revision);
+              const ms = parseTime(d.deployedAt);
+              return (
+                <li key={`${d.application.uid}-${d.deployedAt}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <span className="tnum font-semibold text-ink">{ms === null ? "—" : formatClock(ms, refTime)}</span>
+                  <span>
+                    Argo CD 가 앱 <span className="font-bold text-ink">{d.application.name}</span> 을 커밋{" "}
+                    {url ? (
+                      <a href={url} target="_blank" rel="noreferrer" className="font-mono font-bold text-accent underline-offset-2 hover:underline">
+                        {shortRevision(d.revision)}
+                      </a>
+                    ) : (
+                      <span className="font-mono font-bold text-ink">{shortRevision(d.revision)}</span>
+                    )}{" "}
+                    (으)로 맞췄습니다
+                  </span>
+                  <span className="text-ink-3">
+                    {d.automated === true ? "자동 동기화" : d.automated === false ? `수동 동기화${d.username ? ` — ${d.username}` : ""}` : "시작한 주체는 기록에 남아 있지 않습니다"}
+                    {d.path ? ` · 경로 ${d.path}` : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
         {headline.quiet ? (
           <p className="mt-3 rounded-md border border-line bg-raised px-3 py-2 text-sm text-ink-2">
             이 구간에는 이 워크로드와 그 아래 Pod 에 기록된 변화가 없습니다. 위의 버튼으로 구간을 넓혀 보세요 (최대 24시간).

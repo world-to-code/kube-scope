@@ -189,6 +189,7 @@ export function buildStory(w: World, uid: string, from: number, to: number): Sto
       void t;
       return rest;
     }),
+    deploys: [],
   };
 }
 

@@ -62,6 +62,7 @@ const TIER: Record<Kind, number> = {
   PersistentVolumeClaim: 2,
   Node: 3,
   PersistentVolume: 3,
+  Application: 0,
 };
 
 /** ELK 없이 종류별 열에 쌓는 단순 배치. */

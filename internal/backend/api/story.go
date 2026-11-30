@@ -304,7 +304,11 @@ func (s *Server) story(r *http.Request) (any, error) {
 			return a.At.Before(b.At)
 		}
 		// Event 시각은 초 단위다. 같은 초의 Event 는 일이 흘러가는 순서(컨트롤러 → 스케줄러 → kubelet)로 둔다.
-		return a.Type == "event" && b.Type == "event" && sourceOrder(a.Source) < sourceOrder(b.Source)
+		// 같은 순간이면 원인이 먼저다: 도구가 내용을 바꾼 것 → 그에 따른 Event.
+		if ra, rb := typeOrder(a.Type), typeOrder(b.Type); ra != rb {
+			return ra < rb
+		}
+		return a.Type == "event" && sourceOrder(a.Source) < sourceOrder(b.Source)
 	})
 	truncated := len(obs) == maxStoryObservations || len(evs) == maxStoryEvents
 	if len(steps) > maxStorySteps {
@@ -492,4 +496,14 @@ func deploysOf(st *State, root store.ResourceRow, from, to time.Time) []deploy {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].DeployedAt.Before(out[j].DeployedAt) })
 	return out
+}
+
+func typeOrder(t string) int {
+	switch t {
+	case "edit":
+		return 0
+	case "event":
+		return 1
+	}
+	return 2
 }

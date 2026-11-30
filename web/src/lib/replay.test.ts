@@ -3,6 +3,7 @@ import type { StoryMember, StoryResponse, StoryStep } from "../api/types";
 import {
   activityDomain,
   actorLabel,
+  commitUrl,
   adjacentStepTime,
   advanceCursor,
   aroundWindow,
@@ -288,6 +289,13 @@ describe("단계 기록", () => {
     expect(actorLabel("deployment-controller")).toBe("Deployment 컨트롤러");
     expect(actorLabel("replicaset-controller")).toBe("ReplicaSet 컨트롤러");
     expect(actorLabel("default-scheduler")).toBe("스케줄러");
+    expect(actorLabel("kubectl-rollout")).toBe("kubectl rollout");
+    const ref = { uid: "a", kind: "Application", namespace: "cicd", name: "shop" } as const;
+    expect(describeStep({ at: "2026-11-30T10:00:00Z", type: "deploy", source: "argocd", reason: "Sync", message: "0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c", object: ref }).text).toBe("커밋 0f6b2ed 의 동기화를 마쳤습니다 (앱 shop)");
+    expect(describeStep({ at: "2026-11-30T10:00:00Z", type: "edit", source: "argocd-controller", reason: "Apply", object: { ...ref, kind: "Deployment" } }).text).toBe("Deployment 의 내용(spec)을 바꿨습니다");
+    expect(commitUrl("https://github.com/o/r.git", "0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c")).toBe("https://github.com/o/r/commit/0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c");
+    expect(commitUrl("git@github.com:o/r.git", "0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c")).toBeNull();
+    expect(commitUrl("https://charts.example", "1.2.3")).toBeNull();
     expect(actorLabel("kubelet")).toBe("kubelet (노드)");
     expect(actorLabel("")).toBe("상태 변화");
     expect(actorLabel("horizontal-pod-autoscaler")).toBe("horizontal-pod-autoscaler");

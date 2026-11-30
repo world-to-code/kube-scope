@@ -397,6 +397,19 @@ const ACTOR: Record<string, string> = {
   "default-scheduler": "스케줄러",
   kubelet: "kubelet (노드)",
   "": "상태 변화",
+  argocd: "Argo CD",
+  "argocd-controller": "Argo CD (적용)",
+  "argocd-application-controller": "Argo CD (적용)",
+  "argocd-server": "Argo CD (화면·CLI)",
+  "kubectl-client-side-apply": "kubectl apply",
+  "kubectl-rollout": "kubectl rollout",
+  "kubectl-edit": "kubectl edit",
+  "kubectl-patch": "kubectl patch",
+  "kubectl-scale": "kubectl scale",
+  "kubectl-set": "kubectl set",
+  kubectl: "kubectl apply (서버 측)",
+  helm: "Helm",
+  "kube-controller-manager": "컨트롤러 매니저",
 };
 
 /** "누가": 일을 한 쿠버네티스 구성요소. 모르는 이름은 그대로 보여 준다. */
@@ -463,6 +476,8 @@ function describeEvent(s: StoryStep): StepText {
 /** "무슨 일": 자주 보는 reason 은 한국어 문장으로, 나머지는 원문 reason 그대로. */
 export function describeStep(s: StoryStep): StepText {
   if (s.type === "event") return describeEvent(s);
+  if (s.type === "edit") return { text: `${s.object.kind} 의 내용(spec)을 바꿨습니다`, translated: true };
+  if (s.type === "deploy") return { text: `커밋 ${shortRevision(s.message)} 의 동기화를 마쳤습니다 (앱 ${s.object.name})`, translated: true };
   const status: Status | undefined = s.status;
   const now = status ? STATUS_LABEL[status] : "";
   const why = s.reason && s.reason !== "Pending" && s.reason !== "Terminating" ? ` (${s.reason})` : "";
@@ -470,6 +485,18 @@ export function describeStep(s: StoryStep): StepText {
   if (s.change === "Deleted") return { text: "지워졌습니다", translated: true };
   if (s.prevStatus && status && s.prevStatus !== status) return { text: `상태가 ${STATUS_LABEL[s.prevStatus]}에서 ${now}(으)로 바뀌었습니다${why}`, translated: true };
   return { text: `상태: ${now || "알 수 없음"}${why}`, translated: true };
+}
+
+/** 커밋 해시는 앞 7자만. 태그·차트 버전 같은 것은 그대로. */
+export function shortRevision(rev: string | undefined): string {
+  if (!rev) return "?";
+  return /^[0-9a-f]{40}$/.test(rev) ? rev.slice(0, 7) : rev;
+}
+
+/** 저장소 주소와 리비전으로 커밋 페이지 주소를 만든다. GitHub·GitLab 류의 https 주소와 커밋 해시일 때만. */
+export function commitUrl(repoURL: string | undefined, rev: string): string | null {
+  if (!repoURL || !/^[0-9a-f]{40}$/.test(rev) || !/^https:\/\//.test(repoURL)) return null;
+  return `${repoURL.replace(/\.git$/, "").replace(/\/$/, "")}/commit/${rev}`;
 }
 
 /** 단계를 가리키는 안정된 열쇠 (같은 초의 것들이 있으므로 순번을 붙인다). */

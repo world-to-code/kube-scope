@@ -17,7 +17,9 @@ export type Kind =
   | "ConfigMap"
   | "PersistentVolumeClaim"
   | "PersistentVolume"
-  | "Node";
+  | "Node"
+  /** Argo CD. 에이전트에서 켠 클러스터에서만 온다 */
+  | "Application";
 
 export type EdgeType = "owns" | "runsOn" | "binds" | "selects";
 export type Severity = "INFO" | "WARN";
@@ -303,7 +305,8 @@ export interface StoryMember extends ResourceRef {
 
 export interface StoryStep {
   at: string;
-  type: "event" | "change";
+  /** edit = 워크로드의 내용을 바꾼 도구(source), deploy = Argo CD 동기화(object = Application, message = 커밋) */
+  type: "event" | "change" | "edit" | "deploy";
   object: ResourceRef;
   reason: string;
   /** deployment-controller, replicaset-controller, default-scheduler, kubelet … ("" 일 수 있다) */
@@ -323,4 +326,17 @@ export interface StoryResponse {
   workload: StoryMember;
   members: StoryMember[];
   steps: StoryStep[];
+  /** 구간 안의 Argo CD 배포, 시간순. Application 을 수집하지 않는 클러스터에서는 비어 있다 */
+  deploys?: StoryDeploy[];
+}
+
+export interface StoryDeploy {
+  application: ResourceRef;
+  revision: string;
+  deployedAt: string;
+  repoURL?: string;
+  path?: string;
+  /** 자동 동기화였나. 모르면 null */
+  automated: boolean | null;
+  username?: string;
 }

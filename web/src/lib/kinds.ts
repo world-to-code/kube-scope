@@ -17,6 +17,7 @@ export const KIND_ORDER: readonly Kind[] = [
   "PersistentVolumeClaim",
   "PersistentVolume",
   "Node",
+  "Application",
 ];
 
 const KIND_RANK = new Map<string, number>(KIND_ORDER.map((k, i) => [k, i]));
@@ -37,6 +38,7 @@ export const KIND_SHORT: Record<Kind, string> = {
   PersistentVolumeClaim: "PVC",
   PersistentVolume: "PV",
   Node: "Node",
+  Application: "App",
 };
 
 /** 종류를 묶는 색 계열. 색만으로 구분하지 않도록 항상 약어 텍스트와 같이 쓴다. */
@@ -58,6 +60,7 @@ export const KIND_FAMILY: Record<Kind, KindFamily> = {
   PersistentVolumeClaim: "storage",
   PersistentVolume: "storage",
   Node: "node",
+  Application: "config",
 };
 
 export function kindRank(kind: string): number {

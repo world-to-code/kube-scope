@@ -18,11 +18,11 @@ export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
   { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress"] },
   { key: "config", label: "설정", kinds: ["ConfigMap"] },
   { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume"] },
-  { key: "cluster", label: "클러스터", kinds: ["Node"] },
+  { key: "cluster", label: "클러스터", kinds: ["Node", "Application"] },
 ];
 
 /** 하나도 없으면 탭을 숨기는 종류. */
-export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>(["Ingress"]);
+export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>(["Ingress", "Application"]);
 
 export function findGroup(key: string | undefined): ResourceGroup | null {
   return RESOURCE_GROUPS.find((g) => g.key === key) ?? null;
@@ -233,6 +233,7 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
   ConfigMap: [COL.name, COL.namespace, { id: "keys", label: "키 수", track: "80px", align: "right", cell: (r) => count(r.summary?.keys) }, COL.age],
   PersistentVolumeClaim: [COL.status, COL.name, COL.namespace, COL.phase, { id: "volume", label: "볼륨", track: "minmax(160px, 1.6fr)", cell: (r) => text(r.summary?.volume) }, COL.storageClass, COL.age],
   PersistentVolume: [COL.status, COL.name, COL.phase, { id: "claim", label: "클레임", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.claim) }, COL.storageClass, COL.age],
+  Application: [COL.status, COL.name, COL.namespace, COL.age],
   Node: [
     COL.status,
     COL.name,
