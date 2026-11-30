@@ -1,14 +1,14 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api } from "./client";
-import type { Resource, ResourceRef, Severity } from "./types";
+import type { Kind, Resource, ResourceRef, Severity } from "./types";
 import { unresolvedOwners } from "../lib/problems";
+import { getRefresh, pollInterval } from "../lib/refresh";
 import { PROBLEM_STATUSES } from "../lib/status";
 
-/** LIVE 일 때의 갱신 주기. 과거 시점(at)을 볼 때는 갱신하지 않는다. */
-export const POLL_FAST_MS = 10_000;
-export const POLL_SLOW_MS = 30_000;
-
-const poll = (at: string | null, ms: number) => (at === null ? ms : (false as const));
+// LIVE 일 때의 갱신 주기는 상단 바의 설정(lib/refresh.ts) 하나에서 나온다.
+// 함수로 넘겨서, 설정이 바뀌면 다음 계산 때 바로 반영되게 한다. 과거 시점(at)과 "끔" 은 false.
+const fast = (at: string | null) => () => pollInterval(getRefresh(), at, "fast");
+const slow = (at: string | null) => () => pollInterval(getRefresh(), at, "slow");
 // 과거 시점의 답은 바뀌지 않으므로 다시 받을 필요가 없다.
 const stale = (at: string | null) => (at === null ? 5_000 : Infinity);
 const opt = (v: string | null) => v ?? undefined;
@@ -29,7 +29,7 @@ export const metaQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["meta"] as const,
     queryFn: ({ signal }) => api.meta(signal),
-    refetchInterval: poll(at, POLL_SLOW_MS),
+    refetchInterval: slow(at),
     staleTime: 10_000,
     placeholderData: keepPreviousData,
   });
@@ -38,7 +38,7 @@ export const namespacesQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["namespaces", at] as const,
     queryFn: ({ signal }) => api.namespaces({ at: opt(at) }, signal),
-    refetchInterval: poll(at, POLL_SLOW_MS),
+    refetchInterval: slow(at),
     staleTime: stale(at),
     placeholderData: keepPreviousData,
   });
@@ -69,7 +69,69 @@ export const resourcesQuery = (namespace: string | null, at: string | null) =>
       }
       return { at: usedAt, items, total, truncated: true };
     },
-    refetchInterval: poll(at, POLL_FAST_MS),
+    refetchInterval: fast(at),
+    staleTime: stale(at),
+    placeholderData: keepPreviousData,
+  });
+
+/** 리소스 표: 한 종류 전부. 종류는 서버에서 거르고, 검색·상태 필터·정렬은 받은 뒤에 한다. */
+export const kindResourcesQuery = (kind: Kind, namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["resources", "kind", kind, namespace, at] as const,
+    queryFn: async ({ signal }): Promise<AllResources> => {
+      const items: Resource[] = [];
+      let cursor: string | undefined;
+      let total = 0;
+      let usedAt = "";
+      let pinnedAt = opt(at);
+      for (let page = 0; page < RESOURCE_MAX_PAGES; page += 1) {
+        const res = await api.resources({ namespace: opt(namespace), kind: [kind], at: pinnedAt, limit: RESOURCE_PAGE_SIZE, cursor }, signal);
+        if (page === 0) {
+          usedAt = res.at;
+          total = res.total;
+          pinnedAt = res.at;
+        }
+        items.push(...res.items);
+        if (res.nextCursor === null) return { at: usedAt, items, total, truncated: false };
+        cursor = res.nextCursor;
+      }
+      return { at: usedAt, items, total, truncated: true };
+    },
+    refetchInterval: fast(at),
+    staleTime: stale(at),
+    placeholderData: keepPreviousData,
+  });
+
+export interface KindCount {
+  total: number;
+  problems: number;
+}
+
+/**
+ * 리소스 표의 종류 탭에 쓰는 개수. 종류마다 limit=1 로 total 만 읽고,
+ * 문제 개수는 묶음 전체를 문제 상태로 한 번 물어 종류별로 센다.
+ * scopes: 네임스페이스 필터를 받는 종류와 받지 않는(클러스터 범위) 종류를 나눠서 넘긴다.
+ */
+export const kindCountsQuery = (scopes: ReadonlyArray<{ kinds: readonly Kind[]; namespace: string | null }>, at: string | null) =>
+  queryOptions({
+    queryKey: ["resources", "counts", scopes.map((s) => `${s.namespace ?? ""}:${s.kinds.join(",")}`).join("|"), at] as const,
+    queryFn: async ({ signal }): Promise<Array<[Kind, KindCount]>> => {
+      const out = new Map<Kind, KindCount>();
+      let pinned = opt(at);
+      for (const scope of scopes) {
+        if (scope.kinds.length === 0) continue;
+        const bad = await api.resources({ namespace: opt(scope.namespace), kind: scope.kinds, status: PROBLEM_STATUSES, at: pinned, limit: RESOURCE_PAGE_SIZE }, signal);
+        pinned = bad.at;
+        const totals = await Promise.all(scope.kinds.map((kind) => api.resources({ namespace: opt(scope.namespace), kind: [kind], at: pinned, limit: 1 }, signal)));
+        scope.kinds.forEach((kind, i) => out.set(kind, { total: totals[i]?.total ?? 0, problems: 0 }));
+        for (const r of bad.items) {
+          const c = out.get(r.kind);
+          if (c) c.problems += 1;
+        }
+      }
+      return [...out.entries()];
+    },
+    refetchInterval: slow(at),
     staleTime: stale(at),
     placeholderData: keepPreviousData,
   });
@@ -113,7 +175,7 @@ export const problemsQuery = (namespace: string | null, at: string | null) =>
       }
       return { at: first.at, items: first.items, total: first.total, ancestors };
     },
-    refetchInterval: poll(at, POLL_SLOW_MS),
+    refetchInterval: slow(at),
     staleTime: stale(at),
     placeholderData: keepPreviousData,
   });
@@ -122,7 +184,7 @@ export const resourceDetailQuery = (uid: string, at: string | null) =>
   queryOptions({
     queryKey: ["resource", uid, at] as const,
     queryFn: ({ signal }) => api.resource(uid, { at: opt(at) }, signal),
-    refetchInterval: poll(at, POLL_FAST_MS),
+    refetchInterval: fast(at),
     staleTime: stale(at),
     // 다른 리소스로 옮길 때 앞 리소스 내용을 잠깐이라도 보여 주면 헷갈리므로, 같은 uid 일 때만 이전 값을 쓴다.
     placeholderData: (prev) => (prev?.resource.uid === uid ? prev : undefined),
@@ -137,7 +199,7 @@ export const graphQuery = (namespace: string | null, at: string | null, problems
         { namespace: opt(namespace), at: opt(at), status: problemsOnly ? PROBLEM_STATUSES : undefined },
         signal,
       ),
-    refetchInterval: poll(at, POLL_FAST_MS),
+    refetchInterval: fast(at),
     staleTime: stale(at),
     placeholderData: keepPreviousData,
   });
@@ -158,7 +220,7 @@ export const eventsQuery = (p: { namespace: string | null; at: string | null; se
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: poll(p.at, POLL_FAST_MS),
+    refetchInterval: fast(p.at),
     staleTime: stale(p.at),
     placeholderData: keepPreviousData,
   });
@@ -179,12 +241,12 @@ export const changesQuery = (p: { namespace: string | null; at: string | null; o
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: poll(p.at, POLL_FAST_MS),
+    refetchInterval: fast(p.at),
     staleTime: stale(p.at),
     placeholderData: keepPreviousData,
   });
 
-/** from/to 가 10초마다 움직이므로 키가 곧 갱신 주기다. 이전 막대를 그대로 두고 새 값으로 바꾼다. */
+/** from/to 가 느린 주기마다 움직이므로(lib/refresh.ts 의 timelineNow) 키가 곧 갱신 주기다. 이전 막대를 그대로 두고 새 값으로 바꾼다. */
 export const timelineQuery = (namespace: string | null, from: string, to: string, buckets: number) =>
   queryOptions({
     queryKey: ["timeline", namespace, from, to, buckets] as const,

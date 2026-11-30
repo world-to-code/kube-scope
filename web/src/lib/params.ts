@@ -31,6 +31,10 @@ export interface UrlState {
   allChanges: boolean;
   /** 이벤트: INFO 도 표시 */
   includeInfo: boolean;
+  /** 리소스 표: 정렬 열 (비어 있으면 기본: 문제 먼저, 그다음 이름) */
+  sort: string;
+  /** 리소스 표: 정렬 방향 */
+  dir: "asc" | "desc";
 }
 
 export type UrlPatch = Partial<Omit<UrlState, "atMs">>;
@@ -59,6 +63,8 @@ export function parseUrlState(sp: URLSearchParams): UrlState {
     showIsolated: sp.get("isolated") === "1",
     allChanges: sp.get("allChanges") === "1",
     includeInfo: sp.get("info") === "1",
+    sort: sp.get("sort") ?? "",
+    dir: sp.get("dir") === "desc" ? "desc" : "asc",
   };
 }
 
@@ -83,6 +89,8 @@ export function patchSearchParams(prev: URLSearchParams, patch: UrlPatch): URLSe
   if (patch.showIsolated !== undefined) setOrDelete(sp, "isolated", patch.showIsolated ? "1" : null);
   if (patch.allChanges !== undefined) setOrDelete(sp, "allChanges", patch.allChanges ? "1" : null);
   if (patch.includeInfo !== undefined) setOrDelete(sp, "info", patch.includeInfo ? "1" : null);
+  if (patch.sort !== undefined) setOrDelete(sp, "sort", patch.sort);
+  if (patch.dir !== undefined) setOrDelete(sp, "dir", patch.dir === "desc" ? "desc" : null);
   return sp;
 }
 

@@ -31,12 +31,47 @@ export interface ResourceRef {
   name: string;
 }
 
+/**
+ * 표의 열로 쓰는 종류별 요약. 해당하는 필드만 온다.
+ * 예전에 수집된 관측에는 createdAt, images 가 없을 수 있다.
+ */
+export interface Summary {
+  /** 쿠버네티스가 만든 시각. 없으면 firstSeenAt 을 대신 쓴다 */
+  createdAt?: string;
+  /** Pod: 준비된 컨테이너 / 전체. 워크로드: 준비된 파드 / 원하는 파드. EndpointSlice: 준비된 엔드포인트 / 전체 */
+  ready?: number;
+  desired?: number;
+  upToDate?: number;
+  available?: number;
+  restarts?: number;
+  node?: string;
+  ip?: string;
+  images?: string[];
+  phase?: string;
+  succeeded?: number;
+  failed?: number;
+  completedAt?: string;
+  lastSchedule?: string;
+  type?: string;
+  clusterIP?: string;
+  storageClass?: string;
+  volume?: string;
+  /** PersistentVolume: "네임스페이스/PVC 이름" */
+  claim?: string;
+  /** Node allocatable. 쿠버네티스 수량 표기 그대로 ("8", "29336340Ki") */
+  cpu?: string;
+  memory?: string;
+  keys?: number;
+}
+
 export interface Resource extends ResourceRef {
   status: Status;
   reason: string;
   observedAt: string;
   firstSeenAt: string;
   owner: ResourceRef | null;
+  /** 요약이 없는 종류면 null. 이 필드가 생기기 전의 백엔드는 키 자체를 보내지 않는다. */
+  summary?: Summary | null;
 }
 
 export interface KubeEvent {

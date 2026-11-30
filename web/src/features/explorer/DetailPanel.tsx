@@ -1,16 +1,20 @@
-import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { resourceDetailQuery } from "../../api/queries";
 import type { ChangeType, EdgeType, HistoryEntry, KubeEvent, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, RewindIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, GraphIcon, RewindIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
-import { namespaceLabel } from "../../lib/kinds";
-import { useUrlState } from "../../lib/params";
+import { namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { carrySearch, useUrlState } from "../../lib/params";
+import { summaryFacts } from "../../lib/resourceTable";
+import { parseTime } from "../../lib/time";
+import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { SeverityReason } from "./EventsFeed";
@@ -44,11 +48,11 @@ function Section({ title, count, children, action }: { title: string; count?: nu
   );
 }
 
-const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { resource: Resource; onSelect: (uid: string) => void }) {
+const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { resource: Resource; onSelect: (r: ResourceRef) => void }) {
   return (
     <button
       type="button"
-      onClick={() => onSelect(resource.uid)}
+      onClick={() => onSelect(resource)}
       title={`${resource.kind} ${resource.name}, ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`}
       className="-mx-2 flex h-9 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 text-left hover:bg-raised"
     >
@@ -78,7 +82,7 @@ function Collapsible<T>({ items, initial, render, noun }: { items: readonly T[];
   );
 }
 
-function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]; current: ResourceRef; onSelect: (uid: string) => void }) {
+function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]; current: ResourceRef; onSelect: (r: ResourceRef) => void }) {
   // API 는 직속 소유자부터 주므로, 최상위가 왼쪽에 오게 뒤집는다.
   const chain = useMemo(() => [...owners].reverse(), [owners]);
   return (
@@ -87,7 +91,7 @@ function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]
         <span key={o.uid} className="flex min-w-0 items-center gap-1">
           <button
             type="button"
-            onClick={() => onSelect(o.uid)}
+            onClick={() => onSelect(o)}
             title={`${o.kind} ${o.name}, ${STATUS_LABEL[o.status]}`}
             className="flex h-8 max-w-[260px] min-w-0 items-center gap-1.5 rounded-md border border-line-strong bg-surface pr-2.5 pl-1.5 hover:border-ink-3 hover:bg-raised"
           >
@@ -163,7 +167,7 @@ function EventList({ events }: { events: readonly KubeEvent[] }) {
   );
 }
 
-function RelatedList({ related, onSelect }: { related: readonly RelatedResource[]; onSelect: (uid: string) => void }) {
+function RelatedList({ related, onSelect }: { related: readonly RelatedResource[]; onSelect: (r: ResourceRef) => void }) {
   const groups = useMemo(() => {
     const m = new Map<string, Resource[]>();
     for (const r of related) {
@@ -199,11 +203,17 @@ function PanelHeader({ title, onClose }: { title: ReactNode; onClose: () => void
   );
 }
 
-export function DetailPanel() {
+/**
+ * 고른 리소스의 상세. 탐색기와 리소스 표가 같이 쓴다.
+ * - onNavigate: 소유자·자식·관련 리소스를 눌렀을 때. 없으면 URL 의 uid 만 바꾼다 (탐색기의 동작).
+ * - graphLink: "관계 그래프에서 보기" 를 보여 준다 (탐색기 밖에서 쓸 때).
+ */
+export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r: ResourceRef) => void; graphLink?: boolean } = {}) {
   const [url, update] = useUrlState();
+  const refTime = useRefTime();
   const uid = url.uid;
   const query = useQuery({ ...resourceDetailQuery(uid ?? "", url.at), enabled: uid !== null });
-  const onSelect = useCallback((next: string) => update({ uid: next }, { replace: false }), [update]);
+  const onSelect = useCallback((next: ResourceRef) => (onNavigate ? onNavigate(next) : update({ uid: next.uid }, { replace: false })), [update, onNavigate]);
   const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
   const onClose = useCallback(() => update({ uid: null }, { replace: false }), [update]);
 
@@ -257,6 +267,9 @@ export function DetailPanel() {
   if (!data) return null;
   const r = data.resource;
   const why = isProblem(r.status) ? explainReason(r.reason) : null;
+  const facts = summaryFacts(r, { refTime });
+  const images = r.summary?.images ?? [];
+  const created = parseTime(r.summary?.createdAt);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
@@ -269,6 +282,15 @@ export function DetailPanel() {
             {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-sm font-medium text-st-terminating">삭제됨, 마지막 상태</span> : null}
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
+          {graphLink ? (
+            <Link
+              to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid }) }}
+              className="inline-flex h-9 items-center gap-2 self-start rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+            >
+              <GraphIcon width={16} height={16} />
+              관계 그래프에서 보기
+            </Link>
+          ) : null}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-ink-3">이 상태가 된 때</dt>
             <dd>
@@ -278,11 +300,40 @@ export function DetailPanel() {
             <dd>
               <TimeText iso={r.firstSeenAt} />
             </dd>
+            {created !== null ? (
+              <>
+                <dt className="text-ink-3">만들어진 때</dt>
+                <dd>
+                  <TimeText iso={r.summary?.createdAt ?? r.firstSeenAt} />
+                </dd>
+              </>
+            ) : null}
+            {facts.map((f) => (
+              <Fragment key={f.label}>
+                <dt className="text-ink-3">{f.label}</dt>
+                <dd className={`flex min-w-0 items-center gap-1.5 ${f.tone === "warn" ? "font-bold text-st-degraded" : "font-medium text-ink"}`} title={f.title}>
+                  {f.tone === "warn" ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
+                  <span className="truncate">{f.value}</span>
+                </dd>
+              </Fragment>
+            ))}
             <dt className="text-ink-3">resourceVersion</dt>
             <dd className="truncate text-xs text-ink-2">{r.resourceVersion || "—"}</dd>
           </dl>
           {query.isError ? <p className="text-xs text-st-error">갱신 실패, 이전 결과를 보여 주는 중</p> : null}
         </div>
+
+        {images.length > 0 ? (
+          <Section title="컨테이너 이미지" count={images.length}>
+            <ul className="flex flex-col gap-1.5">
+              {images.map((image, i) => (
+                <li key={`${image}-${i}`} className="rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all text-ink">
+                  {image}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
 
         {data.owners.length > 0 ? (
           <Section title="소유 사슬">

@@ -13,10 +13,17 @@ export function ClockProvider({ frozen, children }: { frozen: boolean; children:
   const [now, setNow] = useState(() => quantize(Date.now()));
   useEffect(() => {
     if (frozen) return;
-    const tick = () => setNow(quantize(Date.now()));
+    // 탭이 가려져 있는 동안은 쉬고, 다시 보이면 바로 맞춘다.
+    const tick = () => {
+      if (document.visibilityState !== "hidden") setNow(quantize(Date.now()));
+    };
     tick();
     const id = window.setInterval(tick, TICK_MS);
-    return () => window.clearInterval(id);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [frozen]);
   return <ClockContext.Provider value={now}>{children}</ClockContext.Provider>;
 }

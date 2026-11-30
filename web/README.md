@@ -75,10 +75,14 @@ mock/            개발용 목 API (world.ts 가 클러스터를 만들고 handl
 ```
 
 화면 상태(네임스페이스, 시점 `at`, 고른 리소스 `uid`, 탭, 필터)는 전부 URL 검색 파라미터에 있어서 링크로 그대로 공유된다.
-LIVE 에서는 목록·그래프를 10초, 네임스페이스·메타를 30초마다 다시 받고, 과거 시점을 볼 때는 갱신하지 않는다.
+LIVE 에서의 폴링 주기는 상단 바의 "자동 갱신" 설정 하나에서 나온다 (`src/lib/refresh.ts`, 끔 / 5초 / 10초(기본) / 30초 / 1분 / 5분, localStorage `kubescope.refresh`). 목록·그래프·변화·이벤트는 고른 주기 그대로, 네임스페이스·메타·타임라인은 30초보다 짧아지지 않는다. 과거 시점을 볼 때와 탭이 가려져 있을 때는 갱신하지 않고, "새로고침" 버튼은 언제나 동작한다.
+
+### 리소스 표
+
+`/resources/:group?kind=…` (`src/features/resources/`). 묶음과 종류별 열은 `src/lib/resourceTable.ts` 의 `RESOURCE_GROUPS`, `columnsFor` 에 있고, 값은 API 의 `Resource.summary` 에서 온다. `summary` 가 없는 응답(옛 백엔드)에서는 빈 칸을 "—" 로, 나이를 `firstSeenAt` 으로 대신한다. 행을 누르면 탐색기와 같은 `DetailPanel` 이 열린다.
 
 ### 화면 틀과 메뉴
 
-- 왼쪽 메뉴(`AppShell.tsx` 의 `Rail`)에 화면을 추가한다. 아직 없는 화면(워크로드, 로그, YAML)은 `RailSoon` 으로 "준비 중" 표시만 해 두었다. 화면을 만들면 `RailLink` 로 바꾸고 `router.tsx` 에 경로를 더한다.
+- 왼쪽 메뉴(`AppShell.tsx` 의 `Rail`)에 화면을 추가한다. 아직 없는 화면(로그, YAML)은 `RailSoon` 으로 "준비 중" 표시만 해 두었다. 화면을 만들면 `RailLink` 로 바꾸고 `router.tsx` 에 경로를 더한다.
 - 개요의 "지금 문제 N건" 은 문제 상태 리소스를 소유 사슬의 맨 위 워크로드로 묶은 수다 (`lib/problems.ts`). 목록에 없는 소유자의 조상은 `/resources/{uid}` 로 묻는다 (한 번에 최대 24개).
 - 글꼴은 Wanted Sans Variable (OFL) 을 직접 싣는다. 유니코드 범위별로 92조각이라 화면에 나온 글자의 조각만 내려받는다.

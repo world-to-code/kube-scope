@@ -150,3 +150,15 @@ export function summarize(group: ProblemGroup): string {
   const more = group.reasons.length > 3 ? ` 외 ${group.reasons.length - 3}가지` : "";
   return parts.join(", ") + more;
 }
+
+/** 수집을 시작한 시각과 이만큼 안쪽이면, 그 관측은 "그때 그렇게 됐다" 가 아니라 "그때 이미 그랬다" 는 뜻이다. */
+export const COLLECTION_START_SLACK_MS = 2 * 60_000;
+
+/**
+ * 문제가 언제 시작됐는지 실제로 아는가. observedAt 이 수집 시작(/meta.oldest) 직후면
+ * 에이전트가 처음 본 상태일 뿐이라 시작 시각을 모른다.
+ */
+export function sinceIsKnown(since: number | null, oldest: number | null): boolean {
+  if (since === null) return false;
+  return oldest === null || since - oldest > COLLECTION_START_SLACK_MS;
+}

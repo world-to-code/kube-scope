@@ -15,6 +15,7 @@ import type {
   TimelineResponse,
 } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
+import { summaryOf } from "./summary.ts";
 
 export class MockHttpError extends Error {
   constructor(
@@ -97,7 +98,7 @@ function alive(res: MockResource, t: number): Obs | null {
   return o && o.change !== "Deleted" ? o : null;
 }
 
-function toResource(w: World, res: MockResource, o: Obs): Resource {
+function toResource(w: World, res: MockResource, o: Obs, t: number): Resource {
   const owner = res.ownerUid ? w.resources.get(res.ownerUid) : undefined;
   return {
     ...res.ref,
@@ -106,6 +107,7 @@ function toResource(w: World, res: MockResource, o: Obs): Resource {
     observedAt: iso(o.t),
     firstSeenAt: iso(res.obs[0]?.t ?? o.t),
     owner: owner ? owner.ref : null,
+    summary: summaryOf(w, res, o, t),
   };
 }
 
@@ -218,7 +220,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       const o = alive(res, at);
       if (!o) continue;
       if (statuses && !statuses.has(o.status)) continue;
-      all.push(toResource(w, res, o));
+      all.push(toResource(w, res, o, at));
     }
     all.sort(compareResources);
     return { at: iso(at), ...page(all, q), total: all.length };
@@ -234,7 +236,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     let cur = res.ownerUid ? w.resources.get(res.ownerUid) : undefined;
     while (cur) {
       const co = obsAt(cur, at);
-      if (co) owners.push(toResource(w, cur, co));
+      if (co) owners.push(toResource(w, cur, co, at));
       cur = cur.ownerUid ? w.resources.get(cur.ownerUid) : undefined;
     }
 
@@ -242,7 +244,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     for (const cuid of w.children.get(uid) ?? []) {
       const c = w.resources.get(cuid);
       const co = c ? alive(c, at) : null;
-      if (c && co) children.push(toResource(w, c, co));
+      if (c && co) children.push(toResource(w, c, co, at));
     }
     children.sort(compareResources);
 
@@ -252,7 +254,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       if (!otherUid) continue;
       const other = w.resources.get(otherUid);
       const oo = other ? alive(other, at) : null;
-      if (other && oo) related.push({ type: e.type, direction: e.source === uid ? "out" : "in", resource: toResource(w, other, oo) });
+      if (other && oo) related.push({ type: e.type, direction: e.source === uid ? "out" : "in", resource: toResource(w, other, oo, at) });
     }
     related.sort((a, b) => a.type.localeCompare(b.type) || compareResources(a.resource, b.resource));
 
@@ -265,7 +267,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     return {
       at: iso(at),
       resource: {
-        ...toResource(w, res, o),
+        ...toResource(w, res, o, at),
         resourceVersion: String(100_000 + res.obs.filter((h) => h.t <= at).length * 37 + (uid.charCodeAt(0) % 50)),
         deleted: o.change === "Deleted",
         truncated: false,

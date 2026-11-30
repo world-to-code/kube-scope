@@ -27,6 +27,7 @@ function NotFound() {
 // (AppShell 의 Suspense 가 받으므로, 화면 코드를 받는 동안에도 상단 바와 시간 막대는 보인다.)
 const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
 const ExplorerPage = lazy(() => import("./features/explorer/ExplorerPage"));
+const ResourcesPage = lazy(() => import("./features/resources/ResourcesPage"));
 
 export const router = createBrowserRouter([
   {
@@ -35,6 +36,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <OverviewPage /> },
       { path: "explore", element: <ExplorerPage /> },
+      { path: "resources/:group?", element: <ResourcesPage /> },
       { path: "*", element: <NotFound /> },
     ],
   },

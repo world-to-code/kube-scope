@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { changesQuery, eventsQuery, namespacesQuery, problemsQuery } from "../../api/queries";
+import { changesQuery, eventsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
 import type { KubeEvent, NamespaceSummary, Status } from "../../api/types";
 import { WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -13,9 +13,9 @@ import { TimeText } from "../../components/TimeText";
 import { useRefTime } from "../../lib/useRefTime";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
-import { explainReason, groupProblems, latestEventFor, summarize, type ProblemGroup } from "../../lib/problems";
+import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, type ProblemGroup } from "../../lib/problems";
 import { PROBLEM_STATUSES, STATUS_LABEL, STATUS_ORDER, isProblem, statusRank } from "../../lib/status";
-import { RANGES, formatDuration, formatFull, formatHm, formatSpan, formatTick } from "../../lib/time";
+import { RANGES, formatDuration, formatFull, formatHm, formatSpan, formatTick, parseTime } from "../../lib/time";
 import { mergeTrouble, type Trouble } from "../../lib/trouble";
 import { useTimeline } from "../../lib/useTimeline";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warnings";
@@ -35,7 +35,7 @@ const STATUS_BAR: Record<Status, string> = {
   unknown: "bg-st-unknown",
 };
 
-const ProblemRow = memo(function ProblemRow({ group, event, search, refTime }: { group: ProblemGroup; event: KubeEvent | null; search: string; refTime: number }) {
+const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, oldest }: { group: ProblemGroup; event: KubeEvent | null; search: string; refTime: number; oldest: number | null }) {
   const first = group.reasons[0];
   const words = first ? explainReason(first.reason) : null;
   const what = summarize(group);
@@ -68,12 +68,17 @@ const ProblemRow = memo(function ProblemRow({ group, event, search, refTime }: {
           ) : null}
         </span>
         <span className="flex shrink-0 items-center gap-5">
-          {group.since !== null ? (
+          {group.since === null ? null : sinceIsKnown(group.since, oldest) ? (
             <span className="flex flex-col items-end" title={`${formatFull(group.since)}에 이 상태가 관측됐습니다`}>
               <span className="tnum text-lg font-bold text-ink">{formatDuration(refTime - group.since)}</span>
               <span className="tnum text-xs text-ink-3">{formatHm(group.since, refTime)}부터</span>
             </span>
-          ) : null}
+          ) : (
+            <span className="flex flex-col items-end" title={`수집을 시작한 ${formatFull(group.since)}에 이미 이 상태였습니다. 실제로 언제 시작됐는지는 알 수 없습니다.`}>
+              <span className="text-lg font-bold text-ink">수집 시작 전부터</span>
+              <span className="tnum text-xs text-ink-3">{formatDuration(refTime - group.since).replace(/째$/, "")} 넘게 이어짐</span>
+            </span>
+          )}
           <span className={openBtn}>탐색기에서 열기</span>
         </span>
       </Link>
@@ -87,6 +92,8 @@ function Problems() {
   const [url] = useUrlState();
   const refTime = useRefTime();
   const q = useQuery(problemsQuery(url.namespace, url.at));
+  const meta = useQuery(metaQuery(url.at));
+  const oldest = parseTime(meta.data?.oldest);
   const events = useInfiniteQuery(eventsQuery({ namespace: url.namespace, at: url.at, severity: "WARN" }));
   const warnEvents = events.data?.pages[0]?.items;
   const [showAll, setShowAll] = useState(false);
@@ -156,6 +163,7 @@ function Problems() {
             group={g}
             event={warnEvents ? latestEventFor(g, warnEvents) : null}
             refTime={refTime}
+            oldest={oldest}
             search={carrySearch(url, { namespace: url.namespace ?? namespaceParam(g.root.namespace), uid: g.focusUid, tab: "graph" })}
           />
         ))}

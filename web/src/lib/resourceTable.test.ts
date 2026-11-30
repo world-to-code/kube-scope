@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import type { Kind, Resource, Status, Summary } from "../api/types";
+import {
+  RESOURCE_GROUPS,
+  columnsFor,
+  createdAtOf,
+  filterRows,
+  formatAge,
+  formatCpu,
+  formatMemory,
+  groupOfKind,
+  isClusterScoped,
+  nextSort,
+  parseQuantity,
+  readyCell,
+  sortResources,
+  summaryFacts,
+  tableMinWidth,
+} from "./resourceTable";
+
+const REF = Date.parse("2026-11-30T12:00:00Z");
+const ctx = { refTime: REF };
+
+function res(name: string, kind: Kind, summary?: Summary | null, status: Status = "healthy", reason = ""): Resource {
+  return { uid: `${kind}-${name}`, kind, namespace: "shop", name, status, reason, observedAt: "2026-11-30T11:00:00Z", firstSeenAt: "2026-11-30T10:00:00Z", owner: null, ...(summary === undefined ? {} : { summary }) };
+}
+const cellOf = (r: Resource, id: string) => {
+  const c = columnsFor(r.kind).find((x) => x.id === id);
+  if (!c) throw new Error(`열 없음: ${id}`);
+  return c.cell(r, ctx);
+};
+
+describe("수량 변환", () => {
+  it("쿠버네티스 수량 표기를 읽는다", () => {
+    expect(parseQuantity("8")).toBe(8);
+    expect(parseQuantity("500m")).toBe(0.5);
+    expect(parseQuantity("1Ki")).toBe(1024);
+    expect(parseQuantity("64Gi")).toBe(64 * 2 ** 30);
+    expect(parseQuantity("2G")).toBe(2e9);
+    expect(parseQuantity("abc")).toBeNull();
+    expect(parseQuantity(undefined)).toBeNull();
+  });
+
+  it("메모리는 사람이 읽는 단위로, CPU 는 코어 수로", () => {
+    expect(formatMemory("29336340Ki")).toBe("28.0Gi");
+    expect(formatMemory("64Gi")).toBe("64.0Gi");
+    expect(formatMemory("512Mi")).toBe("512.0Mi");
+    expect(formatMemory("1536Mi")).toBe("1.5Gi");
+    expect(formatMemory(undefined)).toBe("—");
+    expect(formatMemory("많음")).toBe("많음"); // 못 읽는 값은 그대로 보여 준다
+    expect(formatCpu("8")).toBe("8");
+    expect(formatCpu("11800m")).toBe("11.8");
+    expect(formatCpu("500m")).toBe("0.5");
+    expect(formatCpu(null)).toBe("—");
+  });
+});
+
+describe("열 표기", () => {
+  it("준비 n/m: 모자라면 강조하고, 값이 없으면 —", () => {
+    expect(readyCell({ ready: 3, desired: 3 })).toMatchObject({ text: "3/3" });
+    expect(readyCell({ ready: 3, desired: 3 }).tone).toBeUndefined();
+    expect(readyCell({ ready: 1, desired: 2 })).toMatchObject({ text: "1/2", tone: "warn" });
+    expect(readyCell({ ready: 0, desired: 0 }).tone).toBeUndefined();
+    expect(readyCell({ ready: 0, desired: 1, phase: "Succeeded" }).tone).toBeUndefined(); // 끝난 Job 의 Pod
+    expect(readyCell(null)).toEqual({ text: "—", sort: null });
+    expect(readyCell(undefined)).toEqual({ text: "—", sort: null });
+    expect(readyCell({ ready: 1 })).toEqual({ text: "—", sort: null });
+  });
+
+  it("재시작이 있으면 강조한다", () => {
+    expect(cellOf(res("a", "Pod", { restarts: 0 }), "restarts")).toEqual({ text: "0", sort: 0 });
+    expect(cellOf(res("a", "Pod", { restarts: 7 }), "restarts")).toMatchObject({ text: "7", tone: "warn" });
+    expect(cellOf(res("a", "Pod", {}), "restarts").text).toBe("—");
+  });
+
+  it("나이: createdAt 을 쓰고, 없으면(옛 백엔드·옛 관측) firstSeenAt 으로 대신한다", () => {
+    const withCreated = res("a", "Pod", { createdAt: "2026-11-27T12:00:00Z" });
+    expect(cellOf(withCreated, "age").text).toBe("3일");
+    expect(cellOf(withCreated, "age").title).toMatch(/생성$/);
+    for (const summary of [undefined, null, {}] as const) {
+      const r = res("a", "Pod", summary);
+      expect(createdAtOf(r)).toBe(Date.parse("2026-11-30T10:00:00Z"));
+      expect(cellOf(r, "age").text).toBe("2시간");
+      expect(cellOf(r, "age").title).toMatch(/처음 관측/);
+    }
+    expect(formatAge(40_000)).toBe("40초");
+    expect(formatAge(12 * 60_000)).toBe("12분");
+    expect(formatAge(45 * 86_400_000)).toBe("45일");
+  });
+
+  it("summary 가 없어도 모든 종류의 모든 열이 값을 낸다 (빈 칸은 —)", () => {
+    for (const g of RESOURCE_GROUPS) {
+      for (const kind of g.kinds) {
+        for (const summary of [undefined, null] as const) {
+          const r = res("x", kind, summary);
+          for (const c of columnsFor(kind)) expect(typeof c.cell(r, ctx).text).toBe("string");
+        }
+      }
+    }
+    expect(cellOf(res("x", "Pod", null), "node").text).toBe("—");
+    expect(cellOf(res("x", "Service", undefined), "clusterIP").text).toBe("—");
+  });
+
+  it("종류마다 맞는 열을 가진다", () => {
+    const labels = (k: Kind) => columnsFor(k).map((c) => c.label);
+    expect(labels("Pod")).toEqual(["상태", "이름", "네임스페이스", "준비", "재시작", "노드", "IP", "소유자", "나이"]);
+    expect(labels("Deployment")).toEqual(["상태", "이름", "네임스페이스", "준비", "최신", "가용", "나이"]);
+    expect(labels("Service")).toEqual(["이름", "네임스페이스", "종류", "ClusterIP", "나이"]);
+    expect(labels("PersistentVolume")).toEqual(["상태", "이름", "단계", "클레임", "StorageClass", "나이"]);
+    expect(labels("Node")).toEqual(["상태", "이름", "CPU (코어)", "메모리", "나이"]);
+    expect(labels("ConfigMap")).toEqual(["이름", "네임스페이스", "키 수", "나이"]);
+    expect(cellOf(res("n", "Node", { cpu: "8", memory: "29336340Ki" }), "memory").text).toBe("28.0Gi");
+    expect(cellOf(res("j", "Job", { succeeded: 0, failed: 3 }), "result")).toMatchObject({ text: "0/3", tone: "warn" });
+    expect(cellOf(res("j", "Job", { succeeded: 1, failed: 0, completedAt: "2026-11-30T11:48:00Z" }), "completedAt").text).toBe("12분 전");
+    expect(tableMinWidth(columnsFor("Pod"))).toBeGreaterThan(900);
+  });
+
+  it("묶음: 종류가 속한 메뉴와 클러스터 범위 여부", () => {
+    expect(RESOURCE_GROUPS.map((g) => g.label)).toEqual(["워크로드", "네트워크", "설정", "저장소", "클러스터"]);
+    expect(groupOfKind("Pod")?.key).toBe("workloads");
+    expect(groupOfKind("PersistentVolume")?.key).toBe("storage");
+    expect(groupOfKind("Endpoints")).toBeNull();
+    expect(isClusterScoped("Node")).toBe(true);
+    expect(isClusterScoped("PersistentVolumeClaim")).toBe(false);
+  });
+
+  it("상세 패널의 요약은 표와 같은 표기를 쓰고, 없는 값은 뺀다", () => {
+    const facts = summaryFacts(res("a", "Pod", { ready: 1, desired: 2, restarts: 4, node: "worker-1", phase: "Running" }), ctx);
+    expect(facts.map((f) => `${f.label}=${f.value}`)).toEqual(["단계=Running", "준비=1/2", "재시작=4", "노드=worker-1"]);
+    expect(facts.find((f) => f.label === "준비")?.tone).toBe("warn");
+    expect(summaryFacts(res("a", "Pod", null), ctx)).toEqual([]);
+  });
+});
+
+describe("정렬과 거르기", () => {
+  const rows = [
+    res("zeta", "Pod", { restarts: 0, ready: 1, desired: 1, createdAt: "2026-11-29T12:00:00Z" }),
+    res("alpha", "Pod", { restarts: 12, ready: 0, desired: 1, createdAt: "2026-11-30T11:30:00Z" }, "error", "CrashLoopBackOff"),
+    res("mid-10", "Pod", { restarts: 2, ready: 1, desired: 2 }, "degraded", "ContainersNotReady"),
+    res("mid-9", "Pod", null),
+    res("beta", "Pod", { restarts: 0, ready: 2, desired: 2 }, "pending", "Unschedulable"),
+  ];
+  const names = (sort: string, dir: "asc" | "desc" = "asc") => sortResources(rows, columnsFor("Pod"), sort, dir, ctx).map((r) => r.name);
+
+  it("기본: 문제 먼저(오류 → 저하 → 대기), 그다음 이름 (숫자는 숫자로)", () => {
+    expect(names("")).toEqual(["alpha", "mid-10", "beta", "mid-9", "zeta"]);
+    expect(names("모르는열")).toEqual(names(""));
+  });
+
+  it("열로 정렬: 값이 없는 행은 방향과 상관없이 맨 아래", () => {
+    expect(names("restarts", "desc")).toEqual(["alpha", "mid-10", "beta", "zeta", "mid-9"]);
+    expect(names("restarts", "asc")).toEqual(["beta", "zeta", "mid-10", "alpha", "mid-9"]);
+    expect(names("name", "desc")).toEqual(["zeta", "mid-10", "mid-9", "beta", "alpha"]);
+    expect(names("ready", "asc").slice(0, 2)).toEqual(["alpha", "mid-10"]); // 덜 준비된 것부터
+    expect(names("age", "asc")[0]).toBe("alpha"); // 가장 어린 것부터
+    expect(names("status", "asc")[0]).toBe("alpha");
+  });
+
+  it("머리글을 누를 때마다 오름 → 내림 → 기본", () => {
+    expect(nextSort({ sort: "", dir: "asc" }, "name")).toEqual({ sort: "name", dir: "asc" });
+    expect(nextSort({ sort: "name", dir: "asc" }, "name")).toEqual({ sort: "name", dir: "desc" });
+    expect(nextSort({ sort: "name", dir: "desc" }, "name")).toEqual({ sort: "", dir: "asc" });
+    expect(nextSort({ sort: "name", dir: "desc" }, "age")).toEqual({ sort: "age", dir: "asc" });
+  });
+
+  it("이름 검색과 상태 필터", () => {
+    expect(filterRows(rows, "MID", []).map((r) => r.name)).toEqual(["mid-10", "mid-9"]);
+    expect(filterRows(rows, "", ["error", "pending"]).map((r) => r.name)).toEqual(["alpha", "beta"]);
+    expect(filterRows(rows, "", [])).toHaveLength(5);
+  });
+});

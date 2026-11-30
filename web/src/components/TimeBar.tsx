@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardE
 import type { TimelineBucket, TimelineResponse } from "../api/types";
 import { errorMessage } from "../lib/errors";
 import { useUrlState } from "../lib/params";
+import { refreshLabel, useRefreshSetting } from "../lib/refresh";
 import { useStoredFlag } from "../lib/storage";
 import {
   RANGES,
@@ -101,6 +102,7 @@ export function TimeBar() {
   const trackRef = useRef<HTMLDivElement>(null);
   const keyTimer = useRef<number | null>(null);
   const [openPref, setOpenPref] = useStoredFlag("kubescope.timebar.open", false);
+  const refresh = useRefreshSetting();
   const [hintSeen, setHintSeen] = useStoredFlag("kubescope.timebar.hintSeen", false);
 
   const draftActive = draft !== null && (draft.committedFrom === undefined || draft.committedFrom === url.atMs);
@@ -233,6 +235,7 @@ export function TimeBar() {
           <span className="live-dot inline-block h-2.5 w-2.5 rounded-full bg-live" aria-hidden />
           지금 (LIVE)
         </span>
+        <span className="shrink-0 text-sm font-semibold text-ink-2">{refreshLabel(refresh)}</span>
         <span className="min-w-0 truncate text-sm text-ink-2">{summary}</span>
         <button type="button" onClick={() => setOpenPref(true)} aria-expanded={false} className={`${btn} ml-auto`}>
           <RewindIcon width={15} height={15} />

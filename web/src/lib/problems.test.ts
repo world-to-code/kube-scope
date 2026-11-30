@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GraphEdge, GraphNode, Kind, KubeEvent, Resource, ResourceRef, Status, TimelineBucket } from "../api/types";
 import { NODE_H, NODE_W, focusViewport } from "../features/explorer/layout";
 import { problemChains, problemOrder } from "./graph";
-import { explainReason, groupProblems, latestEventFor, summarize, unresolvedOwners } from "./problems";
+import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, unresolvedOwners } from "./problems";
 import { adjacentBadTime, formatDuration, formatSpan } from "./time";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "./warnings";
 
@@ -146,5 +146,16 @@ describe("시간 막대와 경고 차트의 계산", () => {
     expect(formatDuration(35 * MIN)).toBe("35분째");
     expect(formatDuration(95 * MIN)).toBe("1시간 35분째");
     expect(formatDuration(51 * 60 * MIN)).toBe("2일 3시간째");
+  });
+});
+
+describe("문제가 시작된 때를 아는가", () => {
+  const oldest = Date.parse("2026-11-30T10:00:00Z");
+  it("관측 시각이 수집 시작에서 2분 안이면 시작을 모르는 것으로 본다", () => {
+    expect(sinceIsKnown(oldest, oldest)).toBe(false);
+    expect(sinceIsKnown(oldest + 90_000, oldest)).toBe(false);
+    expect(sinceIsKnown(oldest + 121_000, oldest)).toBe(true);
+    expect(sinceIsKnown(oldest + 3_600_000, null)).toBe(true); // 메타를 아직 못 받았으면 그대로 믿는다
+    expect(sinceIsKnown(null, oldest)).toBe(false);
   });
 });

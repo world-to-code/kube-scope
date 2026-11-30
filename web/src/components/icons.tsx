@@ -137,3 +137,36 @@ export const ChevronDownIcon = (p: P) => (
     <path d="m3.5 6 4.5 4.5L12.5 6" />
   </svg>
 );
+
+export const NetworkIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12" />
+  </svg>
+);
+export const ConfigIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2.5 4.5h7M12.5 4.5h1M2.5 11.5h1M6.5 11.5h7" />
+    <circle cx="11" cy="4.5" r="1.5" />
+    <circle cx="5" cy="11.5" r="1.5" />
+  </svg>
+);
+export const StorageIcon = (p: P) => (
+  <svg {...base(p)}>
+    <ellipse cx="8" cy="4" rx="5.5" ry="2" />
+    <path d="M2.5 4v8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2V4M2.5 8c0 1.1 2.5 2 5.5 2s5.5-.9 5.5-2" />
+  </svg>
+);
+export const ClusterIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="2" y="2.5" width="12" height="4.5" rx="1" />
+    <rect x="2" y="9" width="12" height="4.5" rx="1" />
+    <path d="M4.5 4.75h.01M4.5 11.25h.01" />
+  </svg>
+);
+export const SortIcon = ({ dir, ...p }: P & { dir: "asc" | "desc" | null }) => (
+  <svg {...base(p)}>
+    <path d="m5 6.5 3-3 3 3" opacity={dir === "desc" ? 0.25 : 1} />
+    <path d="m5 9.5 3 3 3-3" opacity={dir === "asc" ? 0.25 : 1} />
+  </svg>
+);

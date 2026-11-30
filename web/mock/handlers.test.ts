@@ -85,3 +85,49 @@ describe("목 API", () => {
     }
   });
 });
+
+describe("summary", () => {
+  it("만드는 모든 종류에 표의 열을 채울 요약이 있다", () => {
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    const handle = createHandlers(buildWorld(now), () => now);
+    const all = handle("/api/v1/resources", new URLSearchParams({ limit: "500" })) as ResourcesResponse;
+    const more = handle("/api/v1/resources", new URLSearchParams({ limit: "500", cursor: all.nextCursor ?? "" })) as ResourcesResponse;
+    const items = [...all.items, ...more.items];
+    const byKind = new Map<string, typeof items>();
+    for (const r of items) byKind.set(r.kind, [...(byKind.get(r.kind) ?? []), r]);
+
+    for (const r of items) {
+      expect(r.summary, `${r.kind} ${r.name}`).toBeTruthy();
+      expect(Date.parse(r.summary?.createdAt ?? ""), `${r.kind} ${r.name} createdAt`).toBeLessThanOrEqual(now);
+    }
+    const need: Record<string, string[]> = {
+      Pod: ["ready", "desired", "restarts", "images", "phase"],
+      Deployment: ["ready", "desired", "upToDate", "available"],
+      ReplicaSet: ["ready", "desired"],
+      StatefulSet: ["ready", "desired"],
+      DaemonSet: ["ready", "desired", "upToDate", "available"],
+      Job: ["succeeded", "failed"],
+      Service: ["type", "clusterIP"],
+      EndpointSlice: ["ready", "desired"],
+      ConfigMap: ["keys"],
+      PersistentVolumeClaim: ["phase", "storageClass"],
+      PersistentVolume: ["phase", "storageClass"],
+      Node: ["cpu", "memory"],
+    };
+    for (const [kind, keys] of Object.entries(need)) {
+      const list = byKind.get(kind) ?? [];
+      expect(list.length, kind).toBeGreaterThan(0);
+      for (const r of list) for (const k of keys) expect(r.summary, `${kind} ${r.name}`).toHaveProperty(k);
+    }
+    // 문제 상태와 요약이 어긋나지 않는다
+    const crash = (byKind.get("Pod") ?? []).find((p) => p.reason === "CrashLoopBackOff");
+    expect(crash?.summary?.ready).toBeLessThan(crash?.summary?.desired ?? 0);
+    expect(crash?.summary?.restarts).toBeGreaterThan(0);
+    const unsched = (byKind.get("Pod") ?? []).find((p) => p.reason === "Unschedulable");
+    expect(unsched?.summary?.node).toBeUndefined();
+    expect((byKind.get("PersistentVolumeClaim") ?? []).some((c) => c.summary?.volume)).toBe(true);
+    expect((byKind.get("PersistentVolume") ?? []).some((v) => /^[a-z-]+\/.+/.test(v.summary?.claim ?? ""))).toBe(true);
+    expect((byKind.get("CronJob") ?? []).some((c) => c.summary?.lastSchedule)).toBe(true);
+    expect((byKind.get("Job") ?? []).some((j) => j.summary?.completedAt)).toBe(true);
+  });
+});

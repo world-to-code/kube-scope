@@ -122,9 +122,13 @@ export function isNodeVisible(pos: { x: number; y: number }, vp: Viewport, pane:
   return sx >= 0 && sy >= 0 && sx + NODE_W * vp.zoom <= pane.width && sy + NODE_H * vp.zoom <= pane.height;
 }
 
+/** 소유 사슬을 한 화면에 넣으려고 줄일 수 있는 배율의 하한. 이보다 작아지면 글자를 읽기 어렵다. */
+export const FOCUS_MIN_ZOOM = 0.8;
+
 /**
- * 고른 리소스를 볼 때의 시야. 소유 사슬(왼쪽에 놓인 소유자들)이 같이 들어오면 묶음 전체를 가운데에 두고,
- * 다 들어오지 않으면 고른 리소스를 오른쪽에 붙여 소유자 쪽이 최대한 보이게 한다.
+ * 고른 리소스를 볼 때의 시야. 소유 사슬(왼쪽에 놓인 소유자들)이 같이 들어오면 묶음 전체를 가운데에 둔다.
+ * 지금 배율로 안 들어오면 FOCUS_MIN_ZOOM 까지는 줄여서 넣고, 그래도 안 되면 배율은 그대로 두고
+ * 고른 리소스를 오른쪽에 붙여 소유자 쪽이 최대한 보이게 한다.
  */
 export function focusViewport(
   target: { x: number; y: number },
@@ -139,7 +143,11 @@ export function focusViewport(
     minX = Math.min(minX, p.x);
     maxX = Math.max(maxX, p.x + NODE_W);
   }
-  const fits = (maxX - minX) * zoom <= pane.width - padding * 2;
-  const x = fits ? pane.width / 2 - ((minX + maxX) / 2) * zoom : pane.width - padding - (target.x + NODE_W) * zoom;
-  return { zoom, x, y: pane.height / 2 - (target.y + NODE_H / 2) * zoom };
+  const usable = pane.width - padding * 2;
+  const needed = usable / (maxX - minX);
+  if (needed >= Math.min(zoom, FOCUS_MIN_ZOOM)) {
+    const z = Math.min(zoom, needed);
+    return { zoom: z, x: pane.width / 2 - ((minX + maxX) / 2) * z, y: pane.height / 2 - (target.y + NODE_H / 2) * z };
+  }
+  return { zoom, x: pane.width - padding - (target.x + NODE_W) * zoom, y: pane.height / 2 - (target.y + NODE_H / 2) * zoom };
 }

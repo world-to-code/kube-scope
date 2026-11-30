@@ -1,0 +1,286 @@
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Navigate, useNavigate, useParams } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { kindCountsQuery, kindResourcesQuery } from "../../api/queries";
+import type { Kind, ResourceRef, Status } from "../../api/types";
+import { CloseIcon, SearchIcon, WarnIcon } from "../../components/icons";
+import { ResizeHandle } from "../../components/ResizeHandle";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { StatusIcon } from "../../components/StatusIcon";
+import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
+import { useDebouncedCallback, useMediaQuery, usePanelWidth } from "../../lib/hooks";
+import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../../lib/kinds";
+import { carrySearch, useUrlState } from "../../lib/params";
+import { HIDE_WHEN_EMPTY, columnsFor, filterRows, findGroup, groupOfKind, isClusterScoped, nextSort, sortResources, type ResourceGroup } from "../../lib/resourceTable";
+import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
+import { useRefTime } from "../../lib/useRefTime";
+import { DetailPanel } from "../explorer/DetailPanel";
+import { ROW_HEIGHT, ResourceTable } from "./ResourceTable";
+
+const RIGHT = { min: 340, max: 720, initial: 400 };
+
+function KindTabs({
+  group,
+  kinds,
+  active,
+  counts,
+  onChange,
+}: {
+  group: ResourceGroup;
+  kinds: readonly Kind[];
+  active: Kind;
+  counts: ReadonlyMap<Kind, { total: number; problems: number }>;
+  onChange: (k: Kind) => void;
+}) {
+  const refs = useRef(new Map<Kind, HTMLButtonElement>());
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = kinds.indexOf(active);
+    let next: number;
+    if (e.key === "ArrowRight") next = (i + 1) % kinds.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + kinds.length) % kinds.length;
+    else return;
+    e.preventDefault();
+    const k = kinds[next];
+    if (!k) return;
+    onChange(k);
+    refs.current.get(k)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label={`${group.label} 종류`} onKeyDown={onKeyDown} className="flex flex-wrap items-center gap-1.5">
+      {kinds.map((k) => {
+        const selected = k === active;
+        const c = counts.get(k);
+        return (
+          <button
+            key={k}
+            ref={(el) => {
+              if (el) refs.current.set(k, el);
+              else refs.current.delete(k);
+            }}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls="resource-table-panel"
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(k)}
+            className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm whitespace-nowrap ${
+              selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"
+            }`}
+          >
+            {k}
+            {c ? <span className={`tnum font-medium ${selected ? "opacity-80" : "text-ink-3"}`}>{c.total.toLocaleString("ko-KR")}</span> : null}
+            {c && c.problems > 0 ? (
+              <span className={`tnum inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-xs font-bold ${selected ? "bg-surface text-st-error" : "bg-st-error-soft text-st-error"}`} title={`문제 상태 ${c.problems}개`}>
+                <WarnIcon width={12} height={12} />
+                <span className="sr-only">문제</span>
+                {c.problems}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
+  const [url, update] = useUrlState();
+  const navigate = useNavigate();
+  const refTime = useRefTime();
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const [rightW, setRightW] = usePanelWidth("kubescope.panel.right", RIGHT.initial, RIGHT.min, RIGHT.max);
+
+  // 클러스터 범위 종류(Node, PV)는 네임스페이스 필터와 상관없이 전부 보여 준다.
+  const namespace = isClusterScoped(kind) ? null : url.namespace;
+  const query = useQuery(kindResourcesQuery(kind, namespace, url.at));
+
+  const scopes = useMemo(() => {
+    const namespaced = group.kinds.filter((k) => !isClusterScoped(k));
+    const cluster = group.kinds.filter((k) => isClusterScoped(k));
+    return [
+      { kinds: namespaced, namespace: url.namespace },
+      { kinds: cluster, namespace: null },
+    ].filter((s) => s.kinds.length > 0);
+  }, [group, url.namespace]);
+  const countsQuery = useQuery(kindCountsQuery(scopes, url.at));
+  const counts = useMemo(() => new Map(countsQuery.data ?? []), [countsQuery.data]);
+  const kinds = useMemo(() => group.kinds.filter((k) => k === kind || !HIDE_WHEN_EMPTY.has(k) || (counts.get(k)?.total ?? 0) > 0), [group, kind, counts]);
+
+  const columns = useMemo(() => columnsFor(kind), [kind]);
+  const hasStatus = columns.some((c) => c.id === "status");
+  const ctx = useMemo(() => ({ refTime }), [refTime]);
+  const all = query.data?.items;
+  const { rows, statusCounts } = useMemo(() => {
+    const items = all ?? [];
+    return {
+      rows: sortResources(filterRows(items, url.q, url.statuses), columns, url.sort, url.dir, ctx),
+      statusCounts: countByStatus(filterRows(items, url.q, [])),
+    };
+  }, [all, url.q, url.statuses, url.sort, url.dir, columns, ctx]);
+
+  // 검색: 입력은 바로 보이고 URL 에는 잠깐 멈췄을 때 반영한다. 우리가 보낸 값의 메아리로는 입력을 덮지 않는다.
+  const [text, setText] = useState(url.q);
+  const [syncedQ, setSyncedQ] = useState(url.q);
+  const [pushedQ, setPushedQ] = useState(url.q);
+  if (syncedQ !== url.q) {
+    setSyncedQ(url.q);
+    if (url.q !== pushedQ) setText(url.q);
+  }
+  const pushQ = useDebouncedCallback((q: string) => {
+    setPushedQ(q);
+    update({ q }, { replace: true });
+  }, 200);
+
+  const onSelect = useCallback((uid: string, opts?: { replace?: boolean }) => update({ uid }, { replace: opts?.replace ?? false }), [update]);
+  const onSort = useCallback((id: string) => update(nextSort({ sort: url.sort, dir: url.dir }, id), { replace: true }), [update, url.sort, url.dir]);
+  const changeKind = (k: Kind) => update({ kinds: [k], uid: null, sort: "", dir: "asc", statuses: [] }, { replace: false });
+  const toggleStatus = (s: Status) => update({ statuses: url.statuses.includes(s) ? url.statuses.filter((x) => x !== s) : [...url.statuses, s] }, { replace: true });
+
+  // 상세 패널에서 소유자·자식을 누르면 그 종류의 표로 옮겨 간다.
+  const onNavigate = useCallback(
+    (r: ResourceRef) => {
+      const target = groupOfKind(r.kind);
+      if (!target) {
+        update({ uid: r.uid }, { replace: false });
+        return;
+      }
+      const keepNamespace = url.namespace === null || isClusterScoped(r.kind) || r.namespace === url.namespace ? url.namespace : null;
+      void navigate({ pathname: `/resources/${target.key}`, search: carrySearch(url, { namespace: keepNamespace, kinds: [r.kind], uid: r.uid }) });
+    },
+    [navigate, update, url],
+  );
+
+  const filtersActive = url.q !== "" || url.statuses.length > 0;
+  const total = query.data?.total ?? 0;
+  const showDetail = url.uid !== null;
+
+  return (
+    <div className="relative flex h-full min-h-0 min-w-0">
+      <section className="flex h-full min-w-0 flex-1 flex-col bg-surface">
+        <h2 className="sr-only">
+          {group.label}, {kind}
+        </h2>
+        <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-5 py-3">
+          <KindTabs group={group} kinds={kinds} active={kind} counts={counts} onChange={changeKind} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="relative w-[260px] max-w-full">
+              <SearchIcon width={15} height={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+              <input
+                type="search"
+                value={text}
+                onChange={(e) => {
+                  setText(e.target.value);
+                  pushQ(e.target.value);
+                }}
+                placeholder={`${kind} 이름으로 찾기`}
+                aria-label="이름으로 찾기"
+                className="h-9 w-full rounded-md border border-line-strong bg-surface pr-2 pl-8 text-sm placeholder:text-ink-3 hover:border-ink-3"
+              />
+            </div>
+            {hasStatus ? (
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="상태로 거르기">
+                {STATUS_ORDER.filter((s) => statusCounts[s] > 0 || url.statuses.includes(s)).map((s) => {
+                  const active = url.statuses.includes(s);
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleStatus(s)}
+                      className={`tnum inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold ${
+                        active ? `border-current ${STATUS_SOFT_BG[s]} ${STATUS_TEXT[s]}` : "border-line text-ink-2 hover:bg-raised"
+                      }`}
+                    >
+                      <StatusIcon status={s} size={14} decorative />
+                      {STATUS_LABEL[s]} {statusCounts[s]}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            <span className="tnum ml-auto flex items-center gap-3 text-sm text-ink-2">
+              {query.data ? (
+                <span>
+                  {filtersActive ? `${rows.length.toLocaleString("ko-KR")}개 표시, ` : ""}전체 {total.toLocaleString("ko-KR")}개
+                  {!isClusterScoped(kind) && url.namespace ? ` (${namespaceLabel(url.namespace)})` : ""}
+                  {isClusterScoped(kind) && url.namespace ? " (클러스터 범위라 네임스페이스와 상관없이 전부 표시)" : ""}
+                </span>
+              ) : null}
+              {query.data?.truncated ? <span className="font-semibold text-st-degraded">앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴</span> : null}
+              {query.isError && query.data ? <span className="font-semibold text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
+            </span>
+          </div>
+        </div>
+
+        <div id="resource-table-panel" role="tabpanel" aria-label={`${kind} 목록`} className="flex min-h-0 flex-1 flex-col">
+          {query.isPending ? (
+            <SkeletonRows rows={14} height={ROW_HEIGHT} />
+          ) : query.isError && !query.data ? (
+            <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          ) : rows.length === 0 ? (
+            filtersActive ? (
+              <EmptyState
+                title={`조건에 맞는 ${kind} 이(가) 없습니다`}
+                hint="검색어나 상태 필터를 풀어 보세요."
+                action={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setText("");
+                      update({ q: "", statuses: [] }, { replace: true });
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line-strong px-3 text-sm font-bold hover:bg-raised"
+                  >
+                    <CloseIcon width={14} height={14} />
+                    필터 모두 지우기
+                  </button>
+                }
+              />
+            ) : (
+              <EmptyState
+                title={`${url.at ? "이 시점에 " : ""}${kind} 이(가) 없습니다`}
+                hint={
+                  url.namespace === CLUSTER_NAMESPACE_PARAM && !isClusterScoped(kind)
+                    ? "클러스터 범위에는 이 종류가 없습니다. 위에서 네임스페이스를 '전체' 로 바꿔 보세요."
+                    : url.namespace && !isClusterScoped(kind)
+                      ? `${namespaceLabel(url.namespace)} 네임스페이스에는 수집된 ${kind} 이(가) 없습니다.`
+                      : "수집된 것이 없습니다."
+                }
+              />
+            )
+          ) : (
+            <ResourceTable rows={rows} columns={columns} ctx={ctx} label={`${kind} 표`} selectedUid={url.uid} sort={url.sort} dir={url.dir} onSort={onSort} onSelect={onSelect} />
+          )}
+        </div>
+      </section>
+
+      {showDetail && wide ? (
+        <>
+          <ResizeHandle label="상세 패널 너비" side="right" width={rightW} min={RIGHT.min} max={RIGHT.max} onChange={setRightW} />
+          <aside aria-label="리소스 상세" className="h-full shrink-0" style={{ width: rightW }}>
+            <DetailPanel onNavigate={onNavigate} graphLink />
+          </aside>
+        </>
+      ) : null}
+      {showDetail && !wide ? (
+        <div className="absolute inset-0 z-30 flex justify-end">
+          <button type="button" aria-label="상세 닫기" className="absolute inset-0 cursor-default bg-ink/30" onClick={() => update({ uid: null }, { replace: false })} />
+          <aside role="dialog" aria-label="리소스 상세" className="relative h-full w-[min(460px,94vw)] border-l border-line shadow-pop">
+            <DetailPanel onNavigate={onNavigate} graphLink />
+          </aside>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default function ResourcesPage() {
+  const { group: groupKey } = useParams();
+  const [url] = useUrlState();
+  const group = findGroup(groupKey);
+  if (!group) return <Navigate to={{ pathname: "/resources/workloads", search: carrySearch(url) }} replace />;
+  const wanted = url.kinds[0];
+  const kind = wanted && group.kinds.includes(wanted) ? wanted : (group.kinds[0] as Kind);
+  // 종류가 바뀌면 검색 입력 같은 표 안의 상태를 새로 시작한다.
+  return <Table key={`${group.key}/${kind}`} group={group} kind={kind} />;
+}

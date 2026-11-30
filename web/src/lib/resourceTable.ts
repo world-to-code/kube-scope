@@ -1,0 +1,317 @@
+import type { Kind, Resource, Summary } from "../api/types";
+import { STATUS_LABEL, statusRank } from "./status";
+import { formatFull, formatRelative, parseTime } from "./time";
+
+// ---------- 묶음 ----------
+
+export type GroupKey = "workloads" | "network" | "config" | "storage" | "cluster";
+
+export interface ResourceGroup {
+  key: GroupKey;
+  label: string;
+  kinds: readonly Kind[];
+}
+
+/** 왼쪽 메뉴의 "리소스" 묶음과 그 안의 종류. 순서가 곧 탭 순서다. */
+export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
+  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"] },
+  { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress"] },
+  { key: "config", label: "설정", kinds: ["ConfigMap"] },
+  { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume"] },
+  { key: "cluster", label: "클러스터", kinds: ["Node"] },
+];
+
+/** 하나도 없으면 탭을 숨기는 종류. */
+export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>(["Ingress"]);
+
+export function findGroup(key: string | undefined): ResourceGroup | null {
+  return RESOURCE_GROUPS.find((g) => g.key === key) ?? null;
+}
+
+export function groupOfKind(kind: string): ResourceGroup | null {
+  return RESOURCE_GROUPS.find((g) => g.kinds.some((k) => k === kind)) ?? null;
+}
+
+const CLUSTER_SCOPED: ReadonlySet<Kind> = new Set<Kind>(["Node", "PersistentVolume"]);
+/** 네임스페이스가 없는 종류. 네임스페이스 필터를 적용하지 않는다. */
+export function isClusterScoped(kind: Kind): boolean {
+  return CLUSTER_SCOPED.has(kind);
+}
+
+// ---------- 수량과 나이 ----------
+
+const BINARY: Record<string, number> = { Ki: 2 ** 10, Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40, Pi: 2 ** 50, Ei: 2 ** 60 };
+const DECIMAL: Record<string, number> = { n: 1e-9, u: 1e-6, m: 1e-3, "": 1, k: 1e3, M: 1e6, G: 1e9, T: 1e12, P: 1e15, E: 1e18 };
+
+/** 쿠버네티스 수량 표기("8", "500m", "29336340Ki", "64Gi")를 기본 단위의 수로. 읽을 수 없으면 null. */
+export function parseQuantity(q: string | undefined | null): number | null {
+  if (typeof q !== "string") return null;
+  const m = /^([+-]?\d+(?:\.\d+)?)(Ki|Mi|Gi|Ti|Pi|Ei|n|u|m|k|M|G|T|P|E)?$/.exec(q.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  const unit = m[2] ?? "";
+  const mult = BINARY[unit] ?? DECIMAL[unit];
+  return mult === undefined || !Number.isFinite(n) ? null : n * mult;
+}
+
+/** 메모리 수량을 사람이 읽는 단위로: "29336340Ki" → "28.0Gi". */
+export function formatMemory(q: string | undefined | null): string {
+  const bytes = parseQuantity(q);
+  if (bytes === null) return q ? q : "—";
+  for (const unit of ["Ti", "Gi", "Mi", "Ki"] as const) {
+    const size = BINARY[unit] as number;
+    if (bytes >= size) return `${(bytes / size).toFixed(1)}${unit}`;
+  }
+  return `${Math.round(bytes)}B`;
+}
+
+/** CPU 수량을 코어 수로: "8" → "8", "11800m" → "11.8", "500m" → "0.5". */
+export function formatCpu(q: string | undefined | null): string {
+  const cores = parseQuantity(q);
+  if (cores === null) return q ? q : "—";
+  return Number.isInteger(cores) ? String(cores) : String(Number(cores.toFixed(2)));
+}
+
+/** 만들어진 시각 (ms). summary.createdAt 이 없으면(옛 백엔드, 옛 관측) 처음 본 시각으로 대신한다. */
+export function createdAtOf(r: Pick<Resource, "summary" | "firstSeenAt">): number | null {
+  return parseTime(r.summary?.createdAt) ?? parseTime(r.firstSeenAt);
+}
+
+/** 나이: "40초", "12분", "5시간", "45일". */
+export function formatAge(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}초`;
+  if (s < 3600) return `${Math.floor(s / 60)}분`;
+  if (s < 86_400) return `${Math.floor(s / 3600)}시간`;
+  return `${Math.floor(s / 86_400)}일`;
+}
+
+// ---------- 열 ----------
+
+export const DASH = "—";
+
+export interface Cell {
+  text: string;
+  /** 정렬 값. null 은 방향과 상관없이 맨 아래로 간다. */
+  sort: number | string | null;
+  /** warn 이면 굵은 글씨와 경고 아이콘으로 강조한다 (색에만 기대지 않는다). */
+  tone?: "warn";
+  title?: string;
+}
+
+export interface TableContext {
+  /** 나이와 상대 시간의 기준 (과거 시점을 보는 중이면 그 시점) */
+  refTime: number;
+}
+
+export interface Column {
+  id: string;
+  label: string;
+  /** CSS grid 트랙 */
+  track: string;
+  align?: "right";
+  /** 글자만으로 그리지 않는 열 */
+  special?: "status" | "name" | "owner";
+  cell: (r: Resource, ctx: TableContext) => Cell;
+}
+
+const text = (v: string | undefined | null): Cell => (v ? { text: v, sort: v } : { text: DASH, sort: null });
+const count = (v: number | undefined | null): Cell => (typeof v === "number" ? { text: String(v), sort: v } : { text: DASH, sort: null });
+
+/** "준비 1/2". 다 준비되지 않았으면 강조한다 (끝난 Pod 은 빼고). 정렬은 준비 비율, 같으면 원하는 수. */
+export function readyCell(s: Summary | null | undefined): Cell {
+  if (!s || typeof s.ready !== "number" || typeof s.desired !== "number") return { text: DASH, sort: null };
+  // 끝난 Pod(Job 의 Pod 등)은 준비된 컨테이너가 없는 것이 정상이다.
+  const short = s.ready < s.desired && s.phase !== "Succeeded";
+  return {
+    text: `${s.ready}/${s.desired}`,
+    sort: (s.desired === 0 ? 1 : s.ready / s.desired) * 1e6 + Math.min(s.desired, 99_999),
+    ...(short ? { tone: "warn" as const, title: `${s.desired}개 중 ${s.ready}개만 준비됨` } : {}),
+  };
+}
+
+function timeCell(iso: string | undefined, ctx: TableContext): Cell {
+  const t = parseTime(iso);
+  return t === null ? { text: DASH, sort: null } : { text: formatRelative(t, ctx.refTime), sort: t, title: formatFull(t) };
+}
+
+const COL = {
+  status: {
+    id: "status",
+    label: "상태",
+    track: "minmax(176px, 1fr)",
+    special: "status",
+    cell: (r) => ({ text: r.reason || STATUS_LABEL[r.status], sort: statusRank(r.status) * 1000, title: `${STATUS_LABEL[r.status]}${r.reason ? ` (${r.reason})` : ""}` }),
+  },
+  name: { id: "name", label: "이름", track: "minmax(220px, 2.4fr)", special: "name", cell: (r) => ({ text: r.name, sort: r.name }) },
+  namespace: { id: "namespace", label: "네임스페이스", track: "minmax(100px, 0.8fr)", cell: (r) => text(r.namespace) },
+  ready: { id: "ready", label: "준비", track: "76px", align: "right", cell: (r) => readyCell(r.summary) },
+  owner: {
+    id: "owner",
+    label: "소유자",
+    track: "minmax(150px, 1.3fr)",
+    special: "owner",
+    cell: (r) => (r.owner ? { text: r.owner.name, sort: `${r.owner.kind}/${r.owner.name}`, title: `${r.owner.kind} ${r.owner.name}` } : { text: DASH, sort: null }),
+  },
+  phase: { id: "phase", label: "단계", track: "96px", cell: (r) => text(r.summary?.phase) },
+  storageClass: { id: "storageClass", label: "StorageClass", track: "minmax(110px, 0.8fr)", cell: (r) => text(r.summary?.storageClass) },
+  age: {
+    id: "age",
+    label: "나이",
+    track: "72px",
+    align: "right",
+    cell: (r, ctx) => {
+      const created = createdAtOf(r);
+      if (created === null) return { text: DASH, sort: null };
+      const known = parseTime(r.summary?.createdAt) !== null;
+      return { text: formatAge(ctx.refTime - created), sort: ctx.refTime - created, title: `${formatFull(created)} ${known ? "생성" : "에 처음 관측 (생성 시각 모름)"}` };
+    },
+  },
+} satisfies Record<string, Column>;
+
+const upToDate: Column = { id: "upToDate", label: "최신", track: "64px", align: "right", cell: (r) => count(r.summary?.upToDate) };
+const available: Column = { id: "available", label: "가용", track: "64px", align: "right", cell: (r) => count(r.summary?.available) };
+
+const COLUMNS: Record<Kind, readonly Column[]> = {
+  Pod: [
+    COL.status,
+    COL.name,
+    COL.namespace,
+    COL.ready,
+    {
+      id: "restarts",
+      label: "재시작",
+      track: "76px",
+      align: "right",
+      cell: (r) => {
+        const n = r.summary?.restarts;
+        if (typeof n !== "number") return { text: DASH, sort: null };
+        return n > 0 ? { text: String(n), sort: n, tone: "warn", title: `컨테이너가 ${n}번 다시 시작됐습니다` } : { text: "0", sort: 0 };
+      },
+    },
+    { id: "node", label: "노드", track: "minmax(96px, 0.8fr)", cell: (r) => text(r.summary?.node) },
+    { id: "ip", label: "IP", track: "120px", cell: (r) => text(r.summary?.ip) },
+    COL.owner,
+    COL.age,
+  ],
+  Deployment: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
+  DaemonSet: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
+  StatefulSet: [COL.status, COL.name, COL.namespace, COL.ready, COL.age],
+  ReplicaSet: [COL.status, COL.name, COL.namespace, COL.ready, COL.owner, COL.age],
+  Job: [
+    COL.status,
+    COL.name,
+    COL.namespace,
+    {
+      id: "result",
+      label: "성공/실패",
+      track: "96px",
+      align: "right",
+      cell: (r) => {
+        const s = r.summary;
+        if (!s || (typeof s.succeeded !== "number" && typeof s.failed !== "number")) return { text: DASH, sort: null };
+        const ok = s.succeeded ?? 0;
+        const bad = s.failed ?? 0;
+        return { text: `${ok}/${bad}`, sort: bad * 1e6 - ok, ...(bad > 0 ? { tone: "warn" as const, title: `${bad}번 실패` } : {}) };
+      },
+    },
+    { id: "completedAt", label: "완료 시각", track: "112px", cell: (r, ctx) => timeCell(r.summary?.completedAt, ctx) },
+    COL.owner,
+    COL.age,
+  ],
+  CronJob: [COL.name, COL.namespace, { id: "lastSchedule", label: "마지막 실행", track: "120px", cell: (r, ctx) => timeCell(r.summary?.lastSchedule, ctx) }, COL.age],
+  Service: [
+    COL.name,
+    COL.namespace,
+    { id: "type", label: "종류", track: "minmax(104px, 0.6fr)", cell: (r) => text(r.summary?.type) },
+    { id: "clusterIP", label: "ClusterIP", track: "minmax(120px, 0.7fr)", cell: (r) => text(r.summary?.clusterIP) },
+    COL.age,
+  ],
+  Endpoints: [COL.name, COL.namespace, COL.age],
+  EndpointSlice: [COL.name, COL.namespace, { ...COL.ready, label: "준비된 엔드포인트", track: "148px" }, COL.age],
+  Ingress: [COL.status, COL.name, COL.namespace, COL.age],
+  ConfigMap: [COL.name, COL.namespace, { id: "keys", label: "키 수", track: "80px", align: "right", cell: (r) => count(r.summary?.keys) }, COL.age],
+  PersistentVolumeClaim: [COL.status, COL.name, COL.namespace, COL.phase, { id: "volume", label: "볼륨", track: "minmax(160px, 1.6fr)", cell: (r) => text(r.summary?.volume) }, COL.storageClass, COL.age],
+  PersistentVolume: [COL.status, COL.name, COL.phase, { id: "claim", label: "클레임", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.claim) }, COL.storageClass, COL.age],
+  Node: [
+    COL.status,
+    COL.name,
+    { id: "cpu", label: "CPU (코어)", track: "104px", align: "right", cell: (r) => ({ text: formatCpu(r.summary?.cpu), sort: parseQuantity(r.summary?.cpu), title: r.summary?.cpu ? `할당 가능: ${r.summary.cpu}` : undefined }) },
+    { id: "memory", label: "메모리", track: "104px", align: "right", cell: (r) => ({ text: formatMemory(r.summary?.memory), sort: parseQuantity(r.summary?.memory), title: r.summary?.memory ? `할당 가능: ${r.summary.memory}` : undefined }) },
+    COL.age,
+  ],
+};
+
+export function columnsFor(kind: Kind): readonly Column[] {
+  return COLUMNS[kind];
+}
+
+export function gridTemplate(columns: readonly Column[]): string {
+  return columns.map((c) => c.track).join(" ");
+}
+
+// ---------- 정렬 ----------
+
+function compareValues(a: number | string | null, b: number | string | null, dir: 1 | -1): number {
+  if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1; // 값이 없는 행은 항상 아래
+  if (typeof a === "number" && typeof b === "number") return (a - b) * dir;
+  return String(a).localeCompare(String(b), "en", { numeric: true }) * dir;
+}
+
+/**
+ * 열을 고르지 않았으면(sort 가 빈 문자열이거나 모르는 열) 문제 먼저, 그다음 이름.
+ * 고른 열의 값이 같으면 이름으로 가른다.
+ */
+export function sortResources(rows: readonly Resource[], columns: readonly Column[], sort: string, dir: "asc" | "desc", ctx: TableContext): Resource[] {
+  const byName = (a: Resource, b: Resource) => a.name.localeCompare(b.name, "en", { numeric: true }) || a.namespace.localeCompare(b.namespace);
+  const column = columns.find((c) => c.id === sort);
+  if (!column) return [...rows].sort((a, b) => statusRank(a.status) - statusRank(b.status) || byName(a, b));
+  const sign = dir === "desc" ? -1 : 1;
+  const keyed = rows.map((r) => ({ r, v: column.cell(r, ctx).sort }));
+  keyed.sort((a, b) => compareValues(a.v, b.v, sign) || byName(a.r, b.r));
+  return keyed.map((k) => k.r);
+}
+
+export function filterRows(rows: readonly Resource[], q: string, statuses: readonly string[]): Resource[] {
+  const needle = q.trim().toLowerCase();
+  if (!needle && statuses.length === 0) return [...rows];
+  const set = new Set(statuses);
+  return rows.filter((r) => (set.size === 0 || set.has(r.status)) && (!needle || r.name.toLowerCase().includes(needle)));
+}
+
+// ---------- 상세 패널의 요약 ----------
+
+export interface Fact {
+  label: string;
+  value: string;
+  tone?: "warn";
+  title?: string;
+}
+
+/** 상세 패널에 보여 줄 종류별 사실들. 표의 열과 같은 값을 같은 표기로 쓴다. 없는 값은 줄 자체를 뺀다. */
+export function summaryFacts(r: Resource, ctx: TableContext): Fact[] {
+  const skip = new Set(["status", "name", "namespace", "owner", "age"]);
+  const out: Fact[] = [];
+  for (const c of columnsFor(r.kind)) {
+    if (skip.has(c.id)) continue;
+    const cell = c.cell(r, ctx);
+    if (cell.sort === null && cell.text === DASH) continue;
+    out.push({ label: c.label, value: cell.text, ...(cell.tone ? { tone: cell.tone } : {}), ...(cell.title ? { title: cell.title } : {}) });
+  }
+  if (r.kind === "Pod" && r.summary?.phase) out.unshift({ label: "단계", value: r.summary.phase });
+  return out;
+}
+
+/** 표가 찌그러지지 않는 최소 너비 (px): 각 트랙의 최소 폭 + 열 간격 + 좌우 여백. */
+export function tableMinWidth(columns: readonly Column[], gap = 16, padding = 40): number {
+  let w = padding + gap * Math.max(0, columns.length - 1);
+  for (const c of columns) w += Number(/(\d+)px/.exec(c.track)?.[1] ?? 80);
+  return w;
+}
+
+/** 열 머리글을 눌렀을 때의 다음 정렬: 오름차순 → 내림차순 → 기본(문제 먼저). */
+export function nextSort(current: { sort: string; dir: "asc" | "desc" }, columnId: string): { sort: string; dir: "asc" | "desc" } {
+  if (current.sort !== columnId) return { sort: columnId, dir: "asc" };
+  if (current.dir === "asc") return { sort: columnId, dir: "desc" };
+  return { sort: "", dir: "asc" };
+}

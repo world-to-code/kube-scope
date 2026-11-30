@@ -6,12 +6,17 @@ import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
 import { carrySearch, patchSearchParams, useUrlState, type ExplorerTab } from "../lib/params";
+import { RESOURCE_GROUPS, findGroup, type GroupKey } from "../lib/resourceTable";
 import { useStoredFlag } from "../lib/storage";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
 import {
   ChangesIcon,
   ChevronLeftIcon,
+  ClusterIcon,
+  ConfigIcon,
+  NetworkIcon,
+  StorageIcon,
   ChevronRightIcon,
   EventsIcon,
   FileIcon,
@@ -24,11 +29,20 @@ import {
   SunIcon,
   WorkloadIcon,
 } from "./icons";
+import { RefreshControl } from "./RefreshControl";
 import { SkeletonRows } from "./States";
 import { TimeBar } from "./TimeBar";
 
 const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
 const THEME_LABEL: Record<ThemePref, string> = { system: "시스템 설정", light: "밝은 테마", dark: "어두운 테마" };
+
+const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => ReactNode> = {
+  workloads: (p) => <WorkloadIcon {...p} />,
+  network: (p) => <NetworkIcon {...p} />,
+  config: (p) => <ConfigIcon {...p} />,
+  storage: (p) => <StorageIcon {...p} />,
+  cluster: (p) => <ClusterIcon {...p} />,
+};
 
 const EXPLORER_TITLE: Record<ExplorerTab, string> = { graph: "관계 그래프", changes: "변화 기록", events: "이벤트" };
 
@@ -123,10 +137,14 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
           이벤트
         </RailLink>
 
+        <RailSection compact={compact}>리소스</RailSection>
+        {RESOURCE_GROUPS.map((g) => (
+          <RailLink key={g.key} to={{ pathname: `/resources/${g.key}`, search: carry }} active={location.pathname === `/resources/${g.key}`} compact={compact} icon={GROUP_ICON[g.key](iconSize)}>
+            {g.label}
+          </RailLink>
+        ))}
         {compact ? null : (
           <>
-            <RailSection compact={false}>리소스</RailSection>
-            <RailSoon icon={<WorkloadIcon {...iconSize} />}>워크로드</RailSoon>
             <RailSoon icon={<LogIcon {...iconSize} />}>로그</RailSoon>
             <RailSoon icon={<FileIcon {...iconSize} />}>YAML</RailSoon>
           </>
@@ -171,7 +189,8 @@ function TopBar() {
   const extra = url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM && !namespaces.includes(url.namespace) ? url.namespace : null;
   const newest = parseTime(meta.data?.newest);
   const lag = newest === null ? null : now - newest;
-  const title = location.pathname === "/" ? "개요" : location.pathname.startsWith("/explore") ? EXPLORER_TITLE[url.tab] : "KubeScope";
+  const group = location.pathname.startsWith("/resources/") ? findGroup(location.pathname.split("/")[2]) : null;
+  const title = location.pathname === "/" ? "개요" : location.pathname.startsWith("/explore") ? EXPLORER_TITLE[url.tab] : (group?.label ?? "KubeScope");
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-surface px-5">
@@ -204,9 +223,9 @@ function TopBar() {
         </button>
       ) : null}
 
-      <div className="ml-auto flex min-w-0 items-center gap-2 text-sm text-ink-3">
+      <div className="ml-auto flex min-w-0 items-center gap-4 text-sm text-ink-3">
         {meta.data ? (
-          <span className="hidden min-w-0 items-center gap-2 lg:flex" title={newest === null ? undefined : `마지막으로 변화를 받은 시각: ${formatFull(newest)}`}>
+          <span className="hidden min-w-0 items-center gap-2 2xl:flex" title={newest === null ? undefined : `마지막으로 변화를 받은 시각: ${formatFull(newest)}`}>
             <span className="truncate font-semibold text-ink-2">{meta.data.clusterId}</span>
             {newest === null ? (
               <span>수집된 데이터 없음</span>
@@ -219,6 +238,7 @@ function TopBar() {
         ) : meta.isError ? (
           <span className="font-semibold text-st-error">백엔드 연결 안 됨</span>
         ) : null}
+        <RefreshControl />
       </div>
     </header>
   );
@@ -249,8 +269,8 @@ function PastBanner() {
 export function AppShell() {
   const [url] = useUrlState();
   const location = useLocation();
-  // 탐색기는 세 칸을 나란히 놓으므로 더 넓어야 메뉴를 펼쳐 둘 수 있다.
-  const roomy = useMediaQuery(location.pathname.startsWith("/explore") ? "(min-width: 1640px)" : "(min-width: 1280px)");
+  // 탐색기와 리소스 표는 가로로 넓게 쓰므로 더 넓어야 메뉴를 펼쳐 둘 수 있다.
+  const roomy = useMediaQuery(location.pathname === "/" ? "(min-width: 1280px)" : "(min-width: 1640px)");
   const [railOpen, setRailOpen] = useStoredFlag("kubescope.rail.open", true);
   // 좁은 화면에서는 아이콘과 짧은 이름만 남긴다. 넓으면 사용자가 고른 대로.
   const compact = !roomy || !railOpen;
