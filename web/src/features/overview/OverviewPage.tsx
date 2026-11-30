@@ -1,9 +1,9 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { changesQuery, eventsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
 import type { KubeEvent, NamespaceSummary, Status } from "../../api/types";
-import { ReplayIcon, WarnIcon } from "../../components/icons";
+import { CloseIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { ResourceName, StatusTransition } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
@@ -18,6 +18,7 @@ import { canReplay, replaySearch } from "../../lib/replay";
 import { PROBLEM_STATUSES, STATUS_LABEL, STATUS_ORDER, isProblem, statusRank } from "../../lib/status";
 import { RANGES, formatDuration, formatFull, formatHm, formatSpan, formatTick, parseTime, toIso } from "../../lib/time";
 import { mergeTrouble, type Trouble } from "../../lib/trouble";
+import { dismiss, loadDismissed, saveDismissed } from "../../lib/dismissed";
 import { useTimeline } from "../../lib/useTimeline";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warnings";
 
@@ -424,11 +425,21 @@ function OutcomeBadge({ outcome, past }: { outcome: Outcome; past: boolean }) {
   );
 }
 
-const TroubleRow = memo(function TroubleRow({ item, search, outcome, past }: { item: Trouble; search: string; outcome: Outcome; past: boolean }) {
+const TroubleRow = memo(function TroubleRow({ item, search, outcome, past, onDismiss }: { item: Trouble; search: string; outcome: Outcome; past: boolean; onDismiss: (key: string) => void }) {
   return (
+    <div className="group relative border-t border-line">
+      <button
+        type="button"
+        onClick={() => onDismiss(item.key)}
+        aria-label={`${item.resource.name} 항목 숨기기 (기록은 지워지지 않습니다)`}
+        title="확인했습니다 — 이 화면에서 숨기기. 기록은 변화 기록·이벤트에 그대로 남습니다."
+        className="absolute top-2 right-2 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line hover:text-ink focus-visible:opacity-100"
+      >
+        <CloseIcon width={15} height={15} />
+      </button>
     <Link
       to={{ pathname: "/explore", search }}
-      className={`grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 border-t border-line px-5 py-2.5 hover:bg-raised focus-visible:relative ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
+      className={`grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 py-2.5 pr-11 pl-5 hover:bg-raised focus-visible:relative ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
     >
       <TimeText iso={item.iso} stacked />
       <span className="flex min-w-0 flex-col gap-1">
@@ -452,6 +463,7 @@ const TroubleRow = memo(function TroubleRow({ item, search, outcome, past }: { i
         )}
       </span>
     </Link>
+    </div>
   );
 });
 
@@ -461,7 +473,25 @@ function RecentTrouble() {
   const changes = useInfiniteQuery(changesQuery({ namespace: url.namespace, at: url.at, onlyStatus: true }));
   const firstEvents = events.data?.pages[0]?.items;
   const firstChanges = changes.data?.pages[0]?.items;
-  const items = useMemo(() => mergeTrouble(firstEvents ?? [], firstChanges ?? [], 12), [firstEvents, firstChanges]);
+  const recent = useMemo(() => mergeTrouble(firstEvents ?? [], firstChanges ?? [], 12), [firstEvents, firstChanges]);
+  // 확인하고 숨긴 항목 (이 브라우저에만 남는다. 기록은 지우지 않는다)
+  const [dismissed, setDismissed] = useState(loadDismissed);
+  const [showHidden, setShowHidden] = useState(false);
+  const hiddenCount = useMemo(() => recent.filter((it) => it.key in dismissed).length, [recent, dismissed]);
+  const items = useMemo(() => (showHidden ? recent : recent.filter((it) => !(it.key in dismissed))), [recent, dismissed, showHidden]);
+  const hide = useCallback((keys: readonly string[]) => {
+    setDismissed((d) => {
+      const next = dismiss(d, keys);
+      saveDismissed(next);
+      return next;
+    });
+  }, []);
+  const hideOne = useCallback((key: string) => hide([key]), [hide]);
+  const restore = () => {
+    saveDismissed({});
+    setDismissed({});
+    setShowHidden(false);
+  };
   const pending = events.isPending || changes.isPending;
   const error = events.error ?? changes.error;
   // 지금(보는 시점에) 문제 상태인 리소스. 여기 없으면 해소된 것이다.
@@ -488,6 +518,26 @@ function RecentTrouble() {
             </span>
           ) : null}
         </p>
+        {items.length > 0 || hiddenCount > 0 ? (
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+            {items.length > 0 && !showHidden ? (
+              <button type="button" className="font-semibold text-accent underline-offset-2 hover:underline" onClick={() => hide(items.map((it) => it.key))}>
+                모두 확인하고 숨기기
+              </button>
+            ) : null}
+            {hiddenCount > 0 ? (
+              <>
+                <span className="text-ink-3">숨긴 항목 {hiddenCount}건</span>
+                <button type="button" className="font-semibold text-accent underline-offset-2 hover:underline" aria-pressed={showHidden} onClick={() => setShowHidden((v) => !v)}>
+                  {showHidden ? "다시 가리기" : "잠깐 보기"}
+                </button>
+                <button type="button" className="font-semibold text-accent underline-offset-2 hover:underline" onClick={restore}>
+                  숨김 모두 풀기
+                </button>
+              </>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <div>
         {pending ? (
@@ -501,9 +551,13 @@ function RecentTrouble() {
             }}
           />
         ) : items.length === 0 ? (
-          <EmptyState title="최근에 생긴 문제가 없습니다" hint="경고 이벤트도, 나쁜 상태로 바뀐 리소스도 없습니다." />
+          hiddenCount > 0 ? (
+            <EmptyState title="확인하지 않은 항목이 없습니다" hint="숨긴 항목은 변화 기록과 이벤트 화면에 그대로 남아 있습니다." />
+          ) : (
+            <EmptyState title="최근에 생긴 문제가 없습니다" hint="경고 이벤트도, 나쁜 상태로 바뀐 리소스도 없습니다." />
+          )
         ) : (
-          items.map((it) => <TroubleRow key={it.key} item={it} search={troubleSearch(url, it)} outcome={outcomeOf(it.resource.uid)} past={url.at !== null} />)
+          items.map((it) => <TroubleRow key={it.key} item={it} search={troubleSearch(url, it)} outcome={outcomeOf(it.resource.uid)} past={url.at !== null} onDismiss={hideOne} />)
         )}
       </div>
     </section>
