@@ -240,7 +240,12 @@ func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Uns
 	case deploymentGVR:
 		return deploymentDerivedStatus(obj)
 	case replicaSetGVR:
-		return replicasDerivedStatus(obj)
+		// ReplicaSet 은 만들어진 직후와 파드가 뜨는 동안 가용 수가 0 이다. 그것만으로는 고장인지 알 수 없으므로
+		// 오류가 아니라 대기로 둔다. 실제 고장은 그 Pod(CrashLoopBackOff 등)와 Deployment(기한 초과)가 말한다.
+		if s, r := replicasDerivedStatus(obj); s != DerivedStatusError {
+			return s, r
+		}
+		return DerivedStatusPending, "NoAvailableReplicas"
 	case statefulSetGVR:
 		return statefulSetDerivedStatus(obj)
 	case daemonSetGVR:

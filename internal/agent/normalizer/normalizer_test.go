@@ -1523,7 +1523,7 @@ func TestDeploymentDerivedStatus(t *testing.T) {
 	}{
 		"안정":           {deployObj(2, 2, 3, 3, 3, 3, "True"), DerivedStatusHealthy, ""},
 		"롤아웃 중, 일부 가용": {deployObj(3, 3, 3, 4, 1, 3, "True"), DerivedStatusHealthy, "RollingUpdate"},
-		"롤아웃 중, 가용 없음": {deployObj(1, 1, 1, 1, 1, 0, "True"), DerivedStatusError, "NoAvailableReplicas"},
+		"롤아웃 끝, 가용 없음": {deployObj(1, 1, 1, 1, 1, 0, "True"), DerivedStatusError, "NoAvailableReplicas"},
 		"새 세대를 아직 못 봄": {deployObj(3, 2, 1, 1, 1, 0, "True"), DerivedStatusPending, "Progressing"},
 		"새 파드 뜨는 중":    {deployObj(2, 2, 1, 1, 0, 0, "True"), DerivedStatusPending, "Progressing"},
 		"기한 초과":        {deployObj(2, 2, 1, 2, 1, 1, "False"), DerivedStatusError, "ProgressDeadlineExceeded"},
@@ -1560,5 +1560,24 @@ func TestTerminatingPodIsNotAnError(t *testing.T) {
 	}
 	if n.hasWhitelistedChange(podGVR, pod("2", true), pod("3", true)) {
 		t.Fatal("바뀐 것이 없는데 내보냈다")
+	}
+}
+
+// 가용 파드가 없는 ReplicaSet 은 오류가 아니라 대기다 (만들어진 직후에도 그렇다). 일부만 가용이면 저하.
+func TestReplicaSetWithoutPodsIsPending(t *testing.T) {
+	rs := func(desired, available int64) *unstructured.Unstructured {
+		u := makeObj("apps/v1", "ReplicaSet", "default", "rs")
+		u.Object["spec"] = map[string]interface{}{"replicas": desired}
+		u.Object["status"] = map[string]interface{}{"availableReplicas": available}
+		return u
+	}
+	if s, r := computeDerivedStatus(replicaSetGVR, rs(2, 0)); s != DerivedStatusPending || r != "NoAvailableReplicas" {
+		t.Fatalf("%s/%s", s, r)
+	}
+	if s, _ := computeDerivedStatus(replicaSetGVR, rs(2, 1)); s != DerivedStatusDegraded {
+		t.Fatalf("%s", s)
+	}
+	if s, _ := computeDerivedStatus(replicaSetGVR, rs(0, 0)); s != DerivedStatusHealthy {
+		t.Fatalf("%s", s)
 	}
 }
