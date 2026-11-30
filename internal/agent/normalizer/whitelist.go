@@ -486,10 +486,56 @@ func extractEndpointSlice(obj *unstructured.Unstructured) map[string]interface{}
 			}
 		}
 	}
-	return map[string]interface{}{
+	out := map[string]interface{}{
 		"readyEndpointCount":    int64(ready),
 		"notReadyEndpointCount": int64(notReady),
 	}
+	if targets := endpointPodTargets(raw); len(targets) > 0 {
+		out["targets"] = targets
+	}
+	return out
+}
+
+// maxEndpointTargets caps the number of Pod UIDs recorded per EndpointSlice.
+// A slice holds at most 100 endpoints by default (max 1000), so the cap only
+// guards against oversized status_json.
+const maxEndpointTargets = 200
+
+// endpointPodTargets returns the sorted UIDs of the Pods an EndpointSlice
+// points at (endpoints[].targetRef with kind Pod). The backend uses them, with
+// the slice's owning Service, to draw Service → Pod edges without collecting
+// Pod labels. Sorted so that endpoint reordering does not pass the diff-gate.
+func endpointPodTargets(raw map[string]interface{}) []interface{} {
+	eps, ok, _ := unstructured.NestedSlice(raw, "endpoints")
+	if !ok {
+		return nil
+	}
+	uids := make([]string, 0, len(eps))
+	for _, epRaw := range eps {
+		ep, ok := epRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		ref, ok := ep["targetRef"].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if kind, _ := ref["kind"].(string); kind != "Pod" {
+			continue
+		}
+		if uid, _ := ref["uid"].(string); uid != "" {
+			uids = append(uids, uid)
+		}
+	}
+	sort.Strings(uids)
+	if len(uids) > maxEndpointTargets {
+		uids = uids[:maxEndpointTargets]
+	}
+	out := make([]interface{}, len(uids))
+	for i, u := range uids {
+		out[i] = u
+	}
+	return out
 }
 
 func extractIngress(obj *unstructured.Unstructured) map[string]interface{} {

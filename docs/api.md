@@ -1,0 +1,135 @@
+# KubeScope HTTP API (v1)
+
+읽기 전용 JSON API. 백엔드의 HTTP 포트(8080)에서 `/api/v1` 아래로 제공한다.
+
+- 시간은 모두 RFC 3339 UTC 문자열이다 (`2026-11-30T10:39:39Z`).
+- `at` 을 받는 엔드포인트는 "그 시각의 상태" 를 돌려준다. 없으면 지금이다. 응답의 `at` 은 실제로 쓴 시각이다.
+- 목록은 `limit`(기본 100, 최대 500)과 `cursor` 로 넘긴다. 응답의 `nextCursor` 가 `null` 이면 끝이다.
+- 오류는 HTTP 상태 코드와 `{"error": {"code": "bad_request", "message": "..."}}`.
+- 클러스터 범위 리소스(Node, PersistentVolume)의 `namespace` 는 빈 문자열이다. 질의에서 빈 네임스페이스만 고르려면 `namespace=_cluster`.
+
+## 공통 타입
+
+```ts
+type Status = "healthy" | "degraded" | "error" | "pending" | "terminating" | "unknown";
+// unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob). 문제로 세지 않는다.
+
+type Kind = "Pod" | "Deployment" | "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob"
+  | "Service" | "Endpoints" | "EndpointSlice" | "Ingress" | "ConfigMap"
+  | "PersistentVolumeClaim" | "PersistentVolume" | "Node";
+
+interface ResourceRef { uid: string; kind: Kind; namespace: string; name: string; }
+
+interface Resource extends ResourceRef {
+  status: Status;
+  reason: string;            // 상태의 이유 (CrashLoopBackOff, Pending ...). 없으면 ""
+  observedAt: string;        // 이 상태가 관측된 시각 (마지막 변화)
+  firstSeenAt: string;       // 이 리소스를 처음 본 시각
+  owner: ResourceRef | null; // 직속 소유자 (controller ownerReference). 수집되지 않은 종류면 null
+}
+
+interface KubeEvent {
+  id: string;
+  ts: string;                // 가장 최근 발생 시각
+  firstTs: string | null;
+  count: number;             // 같은 Event 의 반복 횟수
+  severity: "INFO" | "WARN";
+  reason: string;            // BackOff, FailedScheduling, Killing ...
+  message: string;
+  component: string;         // 보고한 컨트롤러
+  object: ResourceRef;       // 대상 리소스. uid 가 수집된 리소스와 맞지 않을 수 있다 (수집하지 않는 종류)
+}
+```
+
+## GET /api/v1/meta
+
+```ts
+{ clusterId: string; oldest: string | null; newest: string | null; retentionDays: number;
+  kinds: Kind[]; namespaces: string[]; }
+```
+`oldest`~`newest` 가 시간 여행이 가능한 범위다.
+
+## GET /api/v1/namespaces?at=
+
+```ts
+{ at: string; items: Array<{
+    namespace: string;                 // "" = 클러스터 범위
+    total: number;
+    byStatus: Record<Status, number>;
+    worst: Status;                     // error > degraded > pending > terminating > healthy > unknown
+    warnings: number;                  // at 직전 1시간의 WARN 이벤트 수(반복 포함하지 않은 건수)
+}> }
+```
+
+## GET /api/v1/resources?namespace=&kind=&status=&q=&at=&limit=&cursor=
+
+`kind`, `status` 는 쉼표로 여러 개. `q` 는 이름 부분 일치. 정렬: 상태 나쁜 순 → 종류 → 이름.
+
+```ts
+{ at: string; items: Resource[]; nextCursor: string | null; total: number }
+```
+
+## GET /api/v1/resources/{uid}?at=
+
+```ts
+{ at: string;
+  resource: Resource & { resourceVersion: string; deleted: boolean; truncated: boolean;
+                         detail: unknown };  // 수집한 status/spec 일부 (종류마다 다름, 표시용)
+  owners: Resource[];      // 직속 소유자부터 최상위까지
+  children: Resource[];    // 이 리소스가 소유한 것 (at 시점에 살아 있는 것, 최대 200)
+  related: Array<{ type: EdgeType; direction: "out" | "in"; resource: Resource }>; // 소유 외의 관계
+  history: Array<{ observedAt: string; change: "Created" | "Updated" | "Deleted";
+                   status: Status; reason: string }>;  // 최근 200개, 최신순
+  events: KubeEvent[];     // 최근 100개, 최신순
+}
+```
+없는 uid 는 404. `at` 이전에 지워진 리소스는 `deleted: true` 로 마지막 상태를 돌려준다.
+
+## GET /api/v1/graph?namespace=&at=&status=&kind=
+
+```ts
+type EdgeType = "owns" | "runsOn" | "binds" | "selects";
+{ at: string;
+  nodes: Array<ResourceRef & { status: Status; reason: string }>;
+  edges: Array<{ source: string; target: string; type: EdgeType }>;  // uid
+  truncated: boolean;   // 노드가 2000개를 넘어 잘렸으면 true
+}
+```
+- `owns`: 소유자 → 소유물. `runsOn`: Pod → Node. `binds`: PersistentVolumeClaim → PersistentVolume. `selects`: Service → Pod.
+- `namespace` 를 주면 그 네임스페이스의 리소스와, 그것이 가리키는 클러스터 범위 리소스(Node, PV)가 함께 온다.
+- `status` 를 주면 그 상태인 노드와 그 소유 사슬(조상)만 온다 (예: `status=error,degraded,pending`).
+
+## GET /api/v1/events?namespace=&uid=&severity=&reason=&q=&from=&to=&limit=&cursor=
+
+최신순. `q` 는 message 부분 일치.
+
+```ts
+{ items: KubeEvent[]; nextCursor: string | null }
+```
+
+## GET /api/v1/changes?namespace=&uid=&kind=&from=&to=&onlyStatus=&limit=&cursor=
+
+리소스 상태 관측의 흐름 (무엇이 언제 어떻게 바뀌었나). 최신순.
+`onlyStatus=true` 면 상태가 실제로 바뀐 것(`status != prevStatus`)과 생성·삭제만.
+
+```ts
+{ items: Array<{ id: string; observedAt: string; change: "Created" | "Updated" | "Deleted";
+                 resource: ResourceRef; status: Status; reason: string;
+                 prevStatus: Status | null }>;   // 직전 관측의 상태. 첫 관측이면 null
+  nextCursor: string | null }
+```
+에이전트가 뜰 때 보내는 현재 상태 스냅샷은 `change: "Created"` 로 오지만 이 목록에서는 뺀다 (실제 변화가 아니다).
+
+## GET /api/v1/timeline?namespace=&from=&to=&buckets=
+
+시간 막대용 집계. `buckets` 기본 120, 최대 300. 기본 범위는 최근 1시간.
+
+```ts
+{ from: string; to: string; bucketSeconds: number;
+  buckets: Array<{ t: string;        // 구간 시작
+                   warnings: number; // WARN 이벤트 수
+                   events: number;   // 전체 이벤트 수
+                   changes: number;  // 리소스 변화 수 (스냅샷 제외)
+                   bad: number;      // error/degraded/pending 으로 바뀐 관측 수
+  }> }
+```

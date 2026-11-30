@@ -1,0 +1,209 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
+)
+
+func obsWith(uid, rv string, et normalizer.EventType, at time.Time, status normalizer.DerivedStatus, snapshot bool) normalizer.ResourceObservation {
+	o := obs(uid, rv, et, at)
+	o.DerivedStatus, o.Snapshot = status, snapshot
+	return o
+}
+
+// 시나리오: a 는 스냅샷으로 처음 보이고 5분에 오류, 10분에 회복. b 는 2분에 생겨 7분에 지워진다.
+// c 는 스냅샷으로만 두 번 보인다 (에이전트 재시작, 그 사이 상태가 바뀜).
+func seed(t *testing.T) (*Store, func(m int) time.Time) {
+	s, ctx := open(t)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	H, E := normalizer.DerivedStatusHealthy, normalizer.DerivedStatus("error")
+	o := []normalizer.ResourceObservation{
+		obsWith("a", "1", normalizer.EventTypeCreated, at(0), H, true),
+		obsWith("c", "1", normalizer.EventTypeCreated, at(0), H, true),
+		obsWith("b", "1", normalizer.EventTypeCreated, at(2), H, false),
+		obsWith("a", "2", normalizer.EventTypeUpdated, at(5), E, false),
+		obsWith("b", "2", normalizer.EventTypeDeleted, at(7), H, false),
+		obsWith("c", "2", normalizer.EventTypeCreated, at(8), E, true),
+		obsWith("a", "3", normalizer.EventTypeUpdated, at(10), H, false),
+		obsWith("a", "4", normalizer.EventTypeUpdated, at(11), H, false),
+	}
+	e1, e2, e3 := event("e1", 1, at(5)), event("e2", 3, at(6)), event("e3", 1, at(9))
+	e2.InvolvedObjectRef.UID, e2.Message = "a", "Back-off 100% restarting"
+	e3.Severity, e3.InvolvedObjectRef.Namespace = "INFO", "other"
+	if _, err := s.Write(ctx, []normalizer.RuntimeEvent{e1, e2, e3}, o); err != nil {
+		t.Fatal(err)
+	}
+	return s, at
+}
+
+func TestStateAt(t *testing.T) {
+	s, at := seed(t)
+	ctx := context.Background()
+	uids := func(m int) map[string]string {
+		rows, err := s.StateAt(ctx, "default", at(m))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, r := range rows {
+			out[r.UID] = r.Status
+			if !r.FirstSeenAt.Equal(at(map[string]int{"a": 0, "b": 2, "c": 0}[r.UID])) {
+				t.Errorf("%s 처음 본 시각 %s", r.UID, r.FirstSeenAt)
+			}
+		}
+		return out
+	}
+	if got := uids(1); len(got) != 2 || got["a"] != "healthy" {
+		t.Fatalf("1분: %v", got)
+	}
+	if got := uids(6); len(got) != 3 || got["a"] != "error" || got["b"] != "healthy" {
+		t.Fatalf("6분: %v", got)
+	}
+	if got := uids(12); len(got) != 2 || got["a"] != "healthy" || got["c"] != "error" {
+		t.Fatalf("12분 (b 는 지워졌다): %v", got)
+	}
+	rows, _ := s.StateAt(ctx, "default", at(12))
+	if len(rows[0].OwnerRefs) != 1 || rows[0].OwnerRefs[0].UID != "rs-1" || !json.Valid(rows[0].StatusJSON) {
+		t.Fatalf("소유자·상태 JSON: %+v", rows[0])
+	}
+	if rows, _ := s.StateAt(ctx, "other-cluster", at(12)); len(rows) != 0 {
+		t.Fatal("다른 클러스터의 것이 나왔다")
+	}
+}
+
+func TestResourceAtAndHistory(t *testing.T) {
+	s, at := seed(t)
+	ctx := context.Background()
+	r, err := s.ResourceAt(ctx, "default", "b", at(12))
+	if err != nil || !r.Deleted || !r.FirstSeenAt.Equal(at(2)) {
+		t.Fatalf("지워진 리소스는 마지막 상태로: %+v %v", r, err)
+	}
+	if _, err := s.ResourceAt(ctx, "default", "b", at(1)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("생기기 전: %v", err)
+	}
+	if _, err := s.ResourceAt(ctx, "default", "zzz", at(12)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("없는 uid: %v", err)
+	}
+	h, err := s.History(ctx, "default", "a", at(10), 2)
+	if err != nil || len(h) != 2 || !h[0].ObservedAt.Equal(at(10)) || h[1].Status != "error" {
+		t.Fatalf("기록: %+v %v", h, err)
+	}
+}
+
+func TestEventsFilterAndCursor(t *testing.T) {
+	s, at := seed(t)
+	ctx := context.Background()
+	all, err := s.Events(ctx, "default", EventFilter{Limit: 10})
+	if err != nil || len(all) != 3 || all[0].ID != "e3" || all[2].ID != "e1" {
+		t.Fatalf("최신순: %+v %v", all, err)
+	}
+	if all[1].Count != 3 || all[1].Kind != "Pod" || all[1].Name != "web-1" {
+		t.Fatalf("%+v", all[1])
+	}
+	demo := "demo"
+	for name, c := range map[string]struct {
+		f    EventFilter
+		want int
+	}{
+		"네임스페이스":   {EventFilter{Namespace: &demo}, 2},
+		"대상":       {EventFilter{UID: "a"}, 1},
+		"심각도":      {EventFilter{Severities: []string{"WARN"}}, 2},
+		"이유":       {EventFilter{Reason: "BackOff"}, 3},
+		"메시지":      {EventFilter{Query: "back-off 100%"}, 1},
+		"와일드카드 아님": {EventFilter{Query: "c_unt"}, 0},
+		"범위":       {EventFilter{From: at(6), To: at(8)}, 1},
+		"커서":       {EventFilter{BeforeTS: all[1].TS, BeforeID: all[1].ID}, 1},
+	} {
+		c.f.Limit = 10
+		got, err := s.Events(ctx, "default", c.f)
+		if err != nil || len(got) != c.want {
+			t.Errorf("%s: %d건 (기대 %d) %v", name, len(got), c.want, err)
+		}
+	}
+}
+
+func TestChanges(t *testing.T) {
+	s, at := seed(t)
+	ctx := context.Background()
+	all, err := s.Changes(ctx, "default", ChangeFilter{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 처음 스냅샷 2건(a, c)은 빠진다. c 의 두 번째 스냅샷은 상태가 바뀌었으므로 남는다.
+	if len(all) != 6 || !all[0].ObservedAt.Equal(at(11)) {
+		t.Fatalf("%d건: %+v", len(all), all)
+	}
+	var c2 *ChangeRow
+	for i := range all {
+		if all[i].UID == "c" {
+			c2 = &all[i]
+		}
+	}
+	if c2 == nil || c2.PrevStatus == nil || *c2.PrevStatus != "healthy" || c2.Status != "error" {
+		t.Fatalf("꺼져 있는 동안 바뀐 상태: %+v", c2)
+	}
+	only, _ := s.Changes(ctx, "default", ChangeFilter{OnlyStatus: true, Limit: 20})
+	if len(only) != 5 { // a 의 11분 관측(상태 그대로)만 빠진다
+		t.Fatalf("상태 변화만: %d건", len(only))
+	}
+	for _, r := range only {
+		if r.UID == "b" && r.Change == "Created" && r.PrevStatus != nil {
+			t.Fatal("첫 관측의 이전 상태는 없어야 한다")
+		}
+	}
+	a, _ := s.Changes(ctx, "default", ChangeFilter{UID: "a", Limit: 20})
+	if len(a) != 3 || *a[2].PrevStatus != "healthy" {
+		t.Fatalf("a: %+v", a)
+	}
+	// 범위로 잘라도 이전 상태는 범위 밖의 관측에서 온다
+	win, _ := s.Changes(ctx, "default", ChangeFilter{From: at(9), To: at(10), Limit: 20})
+	if len(win) != 1 || *win[0].PrevStatus != "error" {
+		t.Fatalf("범위: %+v", win)
+	}
+	page, _ := s.Changes(ctx, "default", ChangeFilter{BeforeTS: all[1].ObservedAt, BeforeSeq: all[1].Seq, Limit: 2})
+	if len(page) != 2 || page[0].Seq != all[2].Seq {
+		t.Fatalf("커서: %+v", page)
+	}
+	if k, _ := s.Changes(ctx, "default", ChangeFilter{Kinds: []string{"Deployment"}, Limit: 20}); len(k) != 0 {
+		t.Fatal("종류 조건")
+	}
+}
+
+func TestTimelineAndWarnings(t *testing.T) {
+	s, at := seed(t)
+	ctx := context.Background()
+	b, err := s.Timeline(ctx, "default", nil, at(0), at(12), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	by := map[int]Bucket{}
+	for _, x := range b {
+		by[x.Index] = x
+	}
+	if by[5].Warnings != 1 || by[5].Changes != 1 || by[5].Bad != 1 || by[9].Events != 1 || by[9].Warnings != 0 {
+		t.Fatalf("%+v", by)
+	}
+	if by[0].Changes != 0 || by[8].Changes != 0 {
+		t.Fatalf("스냅샷은 변화로 세지 않는다: %+v", by)
+	}
+	other := "other"
+	if b, _ := s.Timeline(ctx, "default", &other, at(0), at(12), 12); len(b) != 1 || b[0].Index != 9 {
+		t.Fatalf("네임스페이스: %+v", b)
+	}
+	w, err := s.WarningsByNamespace(ctx, "default", at(0), at(12))
+	if err != nil || w["demo"] != 2 || w["other"] != 0 {
+		t.Fatalf("%v %v", w, err)
+	}
+	oldest, newest, err := s.Range(ctx, "default")
+	if err != nil || !oldest.Equal(at(0)) || !newest.Equal(at(11)) {
+		t.Fatalf("%v %v %v", oldest, newest, err)
+	}
+	if o, n, err := s.Range(ctx, "nope"); err != nil || o != nil || n != nil {
+		t.Fatalf("빈 범위: %v %v %v", o, n, err)
+	}
+}

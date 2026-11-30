@@ -7,6 +7,10 @@
 //	INGEST_ADDR      gRPC 수신 주소 (기본 :9090)
 //	HTTP_ADDR        상태·지표 주소 (기본 :8080)
 //	RETENTION_DAYS   보존 일수 (기본 7, 0 이면 정리하지 않음)
+//	CLUSTER_ID       조회 API 가 보여 줄 클러스터 (기본 default)
+//
+// HTTP_ADDR 에는 읽기 전용 조회 API(/api/v1, docs/api.md)도 같이 뜬다. 인증이 없으므로 밖에 내놓을 때는
+// 앞단(게이트웨이)에서 접근을 막아야 한다. /metrics 와 /healthz 는 밖으로 내보내지 않는다.
 package main
 
 import (
@@ -29,6 +33,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/world-to-code/kube-scope/internal/agent/transport"
+	"github.com/world-to-code/kube-scope/internal/backend/api"
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -39,6 +44,7 @@ type config struct {
 	ingestAddr    string
 	httpAddr      string
 	retentionDays int
+	clusterID     string
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -47,6 +53,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		apiKey:      getenv("INGEST_API_KEY"),
 		ingestAddr:  orDefault(getenv("INGEST_ADDR"), ":9090"),
 		httpAddr:    orDefault(getenv("HTTP_ADDR"), ":8080"),
+		clusterID:   orDefault(getenv("CLUSTER_ID"), "default"),
 	}
 	if c.databaseURL == "" {
 		return c, errors.New("DATABASE_URL 이 비어 있다")
@@ -124,7 +131,8 @@ func run(log *slog.Logger) error {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
-	hs := &http.Server{Addr: cfg.httpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	api.New(st, cfg.clusterID, cfg.retentionDays, log).Routes(mux)
+	hs := &http.Server{Addr: cfg.httpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 
 	errc := make(chan error, 2)
 	go func() { errc <- gs.Serve(lis) }()

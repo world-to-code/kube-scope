@@ -1481,3 +1481,22 @@ func contains(s, substr string) bool {
 		return false
 	}()
 }
+
+// EndpointSlice 가 가리키는 Pod 의 UID 를 정렬해 싣는다 (Service → Pod 관계용). Pod 가 아닌 대상은 뺀다.
+func TestExtractEndpointSlice_PodTargets(t *testing.T) {
+	u := makeObj("discovery.k8s.io/v1", "EndpointSlice", "default", "eps")
+	ep := func(kind, uid string) map[string]interface{} {
+		return map[string]interface{}{"addresses": []interface{}{"10.0.0.1"},
+			"targetRef": map[string]interface{}{"kind": kind, "uid": uid}}
+	}
+	u.Object["endpoints"] = []interface{}{ep("Pod", "b"), ep("Node", "n"), ep("Pod", "a"),
+		map[string]interface{}{"addresses": []interface{}{"10.0.0.9"}}}
+	got := extractEndpointSlice(u)
+	targets, _ := got["targets"].([]interface{})
+	if len(targets) != 2 || targets[0] != "a" || targets[1] != "b" {
+		t.Fatalf("targets = %v", got["targets"])
+	}
+	if _, ok := extractEndpointSlice(makeEndpointSlice("default", "x"))["targets"]; ok {
+		t.Fatal("대상이 없으면 targets 를 넣지 않는다")
+	}
+}

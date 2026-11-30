@@ -1,0 +1,246 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+type fakeReader struct {
+	rows       []store.ResourceRow
+	stateCalls int
+	lastEvents store.EventFilter
+	lastChange store.ChangeFilter
+	events     []store.EventRow
+	changes    []store.ChangeRow
+	buckets    []store.Bucket
+	err        error
+}
+
+func (f *fakeReader) StateAt(context.Context, string, time.Time) ([]store.ResourceRow, error) {
+	f.stateCalls++
+	return f.rows, f.err
+}
+func (f *fakeReader) ResourceAt(_ context.Context, _, uid string, _ time.Time) (store.ResourceRow, error) {
+	if uid == "deleted" {
+		return store.ResourceRow{UID: uid, Kind: "Pod", Namespace: "demo", Name: "old", Status: "error", Deleted: true, ObservedAt: t0, FirstSeenAt: t0}, nil
+	}
+	return store.ResourceRow{}, store.ErrNotFound
+}
+func (f *fakeReader) History(context.Context, string, string, time.Time, int) ([]store.HistoryRow, error) {
+	return []store.HistoryRow{{ObservedAt: t0, Change: "Updated", Status: "", Reason: ""}}, nil
+}
+func (f *fakeReader) Events(_ context.Context, _ string, flt store.EventFilter) ([]store.EventRow, error) {
+	f.lastEvents = flt
+	if len(f.events) > flt.Limit {
+		return f.events[:flt.Limit], nil
+	}
+	return f.events, nil
+}
+func (f *fakeReader) Changes(_ context.Context, _ string, flt store.ChangeFilter) ([]store.ChangeRow, error) {
+	f.lastChange = flt
+	return f.changes, nil
+}
+func (f *fakeReader) Timeline(context.Context, string, *string, time.Time, time.Time, int) ([]store.Bucket, error) {
+	return f.buckets, nil
+}
+func (f *fakeReader) WarningsByNamespace(context.Context, string, time.Time, time.Time) (map[string]int, error) {
+	return map[string]int{"demo": 2}, nil
+}
+func (f *fakeReader) Range(context.Context, string) (*time.Time, *time.Time, error) {
+	a, b := t0.Add(-time.Hour), t0
+	return &a, &b, nil
+}
+
+func newTestServer(f *fakeReader) (*Server, http.Handler) {
+	s := New(f, "default", 7, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.now = func() time.Time { return t0 }
+	mux := http.NewServeMux()
+	s.Routes(mux)
+	return s, mux
+}
+
+func get(t *testing.T, h http.Handler, url string, out any) int {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, url, nil))
+	if out != nil {
+		if err := json.Unmarshal(rec.Body.Bytes(), out); err != nil {
+			t.Fatalf("%s: JSON 이 아니다: %v\n%s", url, err, rec.Body.String())
+		}
+	}
+	return rec.Code
+}
+
+func TestResourcesPaginationAndCache(t *testing.T) {
+	f := &fakeReader{rows: sample().Rows}
+	_, h := newTestServer(f)
+	var page struct {
+		Items      []Resource `json:"items"`
+		NextCursor *string    `json:"nextCursor"`
+		Total      int        `json:"total"`
+	}
+	if code := get(t, h, "/api/v1/resources?namespace=demo&limit=4", &page); code != 200 {
+		t.Fatalf("code %d", code)
+	}
+	if len(page.Items) != 4 || page.Total != 9 || page.NextCursor == nil || page.Items[0].Status != StatusError {
+		t.Fatalf("%+v", page)
+	}
+	seen := map[string]bool{}
+	for n := 0; ; n++ {
+		for _, it := range page.Items {
+			if seen[it.UID] {
+				t.Fatalf("쪽을 넘기다 같은 것이 또 나왔다: %s", it.UID)
+			}
+			seen[it.UID] = true
+		}
+		if page.NextCursor == nil || n > 5 {
+			break
+		}
+		cur := *page.NextCursor
+		page.NextCursor = nil
+		get(t, h, "/api/v1/resources?namespace=demo&limit=4&cursor="+cur, &page)
+	}
+	if len(seen) != 9 {
+		t.Fatalf("모두 9개여야 한다: %d", len(seen))
+	}
+	// 같은 시각의 요청은 상태를 한 번만 읽는다 (화면 하나가 여러 엔드포인트를 같이 부른다)
+	get(t, h, "/api/v1/namespaces", nil)
+	get(t, h, "/api/v1/graph?namespace=demo", nil)
+	if f.stateCalls != 1 {
+		t.Fatalf("상태를 %d 번 읽었다", f.stateCalls)
+	}
+}
+
+func TestClusterScopeNamespace(t *testing.T) {
+	_, h := newTestServer(&fakeReader{rows: sample().Rows})
+	var page struct{ Total int }
+	get(t, h, "/api/v1/resources?namespace=_cluster", &page)
+	if page.Total != 3 {
+		t.Fatalf("클러스터 범위 리소스 3개: %d", page.Total)
+	}
+}
+
+func TestResourceDetail(t *testing.T) {
+	_, h := newTestServer(&fakeReader{rows: sample().Rows})
+	var d struct {
+		Resource struct {
+			UID     string
+			Deleted bool
+			Status  string
+			Detail  json.RawMessage
+		}
+		Owners   []Resource
+		Children []Resource
+		Related  []Related
+		History  []historyItem
+	}
+	if code := get(t, h, "/api/v1/resources/p2", &d); code != 200 {
+		t.Fatal(code)
+	}
+	if len(d.Owners) != 2 || len(d.Related) != 2 || d.Resource.Deleted || len(d.History) != 1 || d.History[0].Status != StatusUnknown {
+		t.Fatalf("%+v", d)
+	}
+	if code := get(t, h, "/api/v1/resources/deleted", &d); code != 200 || !d.Resource.Deleted || d.Owners == nil || string(d.Resource.Detail) != "null" {
+		t.Fatalf("지워진 리소스는 마지막 상태로: %d %+v", code, d)
+	}
+	var e struct{ Error struct{ Code string } }
+	if code := get(t, h, "/api/v1/resources/nope", &e); code != 404 || e.Error.Code != "not_found" {
+		t.Fatalf("%d %+v", code, e)
+	}
+}
+
+func TestBadParameters(t *testing.T) {
+	_, h := newTestServer(&fakeReader{})
+	for _, u := range []string{"/api/v1/resources?at=yesterday", "/api/v1/resources?kind=Secret", "/api/v1/resources?status=broken",
+		"/api/v1/resources?limit=0", "/api/v1/resources?cursor=!!", "/api/v1/events?severity=ERROR", "/api/v1/events?from=1",
+		"/api/v1/timeline?from=2026-11-30T10:00:00Z&to=2026-11-30T09:00:00Z", "/api/v1/timeline?buckets=x", "/api/v1/changes?cursor=abc"} {
+		var e struct {
+			Error struct{ Code, Message string }
+		}
+		if code := get(t, h, u, &e); code != 400 || e.Error.Code != "bad_request" || e.Error.Message == "" {
+			t.Errorf("%s: %d %+v", u, code, e)
+		}
+	}
+	if code := get(t, h, "/api/v1/nope", nil); code != 404 {
+		t.Errorf("없는 경로: %d", code)
+	}
+}
+
+// 내부 오류의 내용(SQL, 주소)은 응답에 나가지 않는다.
+func TestInternalErrorIsNotLeaked(t *testing.T) {
+	_, h := newTestServer(&fakeReader{err: errors.New("pq: password authentication failed for host 10.0.0.5")})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/namespaces", nil))
+	if rec.Code != 500 || strings.Contains(rec.Body.String(), "10.0.0.5") || strings.Contains(rec.Body.String(), "password") {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFutureAtIsClampedToNow(t *testing.T) {
+	_, h := newTestServer(&fakeReader{rows: sample().Rows})
+	var out struct{ At time.Time }
+	get(t, h, "/api/v1/namespaces?at=2030-01-01T00:00:00Z", &out)
+	if !out.At.Equal(t0) {
+		t.Fatalf("at = %s", out.At)
+	}
+}
+
+func TestEventsCursorAndFilter(t *testing.T) {
+	f := &fakeReader{}
+	for i := 0; i < 5; i++ {
+		f.events = append(f.events, store.EventRow{ID: string(rune('a' + i)), TS: t0.Add(-time.Duration(i) * time.Minute), Severity: "Warning", Count: 2})
+	}
+	_, h := newTestServer(f)
+	var page struct {
+		Items      []eventItem
+		NextCursor *string
+	}
+	get(t, h, "/api/v1/events?namespace=demo&severity=WARN&limit=3&q=back%25off", &page)
+	if len(page.Items) != 3 || page.NextCursor == nil || page.Items[0].Severity != "INFO" {
+		t.Fatalf("%+v", page)
+	}
+	if f.lastEvents.Limit != 4 || *f.lastEvents.Namespace != "demo" || f.lastEvents.Query != "back%off" || len(f.lastEvents.Severities) != 1 {
+		t.Fatalf("저장소에 넘긴 조건: %+v", f.lastEvents)
+	}
+	get(t, h, "/api/v1/events?limit=3&cursor="+*page.NextCursor, &page)
+	if !f.lastEvents.BeforeTS.Equal(t0.Add(-2*time.Minute)) || f.lastEvents.BeforeID != "c" {
+		t.Fatalf("커서: %+v", f.lastEvents)
+	}
+}
+
+func TestChangesMapping(t *testing.T) {
+	prev := ""
+	f := &fakeReader{changes: []store.ChangeRow{{Seq: 7, ObservedAt: t0, Change: "Updated", UID: "p", Kind: "Pod", Status: "error", PrevStatus: &prev}}}
+	_, h := newTestServer(f)
+	var page struct{ Items []changeItem }
+	get(t, h, "/api/v1/changes?onlyStatus=true&kind=Pod,Deployment", &page)
+	if !f.lastChange.OnlyStatus || len(f.lastChange.Kinds) != 2 || page.Items[0].ID != "7" || *page.Items[0].PrevStatus != StatusUnknown {
+		t.Fatalf("%+v %+v", f.lastChange, page.Items)
+	}
+}
+
+func TestTimelineFillsEmptyBuckets(t *testing.T) {
+	f := &fakeReader{buckets: []store.Bucket{{Index: 2, Warnings: 3, Events: 5, Changes: 1, Bad: 1}}}
+	_, h := newTestServer(f)
+	var out struct {
+		BucketSeconds int
+		Buckets       []bucketItem
+	}
+	get(t, h, "/api/v1/timeline?from=2026-11-30T09:00:00Z&to=2026-11-30T10:00:00Z&buckets=60", &out)
+	if out.BucketSeconds != 60 || len(out.Buckets) != 61 || out.Buckets[2].Warnings != 3 || out.Buckets[0].Events != 0 {
+		t.Fatalf("%d칸, 칸 너비 %d", len(out.Buckets), out.BucketSeconds)
+	}
+	if !out.Buckets[1].T.Equal(time.Date(2026, 11, 30, 9, 1, 0, 0, time.UTC)) {
+		t.Fatalf("칸 시작: %s", out.Buckets[1].T)
+	}
+}

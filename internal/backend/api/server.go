@@ -1,0 +1,616 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+// Reader 는 API 가 저장소에 요구하는 것이다.
+type Reader interface {
+	StateAt(ctx context.Context, cluster string, at time.Time) ([]store.ResourceRow, error)
+	ResourceAt(ctx context.Context, cluster, uid string, at time.Time) (store.ResourceRow, error)
+	History(ctx context.Context, cluster, uid string, until time.Time, limit int) ([]store.HistoryRow, error)
+	Events(ctx context.Context, cluster string, f store.EventFilter) ([]store.EventRow, error)
+	Changes(ctx context.Context, cluster string, f store.ChangeFilter) ([]store.ChangeRow, error)
+	Timeline(ctx context.Context, cluster string, namespace *string, from, to time.Time, n int) ([]store.Bucket, error)
+	WarningsByNamespace(ctx context.Context, cluster string, from, to time.Time) (map[string]int, error)
+	Range(ctx context.Context, cluster string) (oldest, newest *time.Time, err error)
+}
+
+// Server 는 /api/v1 핸들러다.
+type Server struct {
+	store         Reader
+	cluster       string
+	retentionDays int
+	log           *slog.Logger
+	now           func() time.Time
+
+	mu    sync.Mutex
+	cache map[int64]*cached // 초 단위 시각 → 상태
+}
+
+type cached struct {
+	state   *State
+	expires time.Time
+}
+
+// New 는 API 서버를 만든다.
+func New(r Reader, cluster string, retentionDays int, log *slog.Logger) *Server {
+	return &Server{store: r, cluster: cluster, retentionDays: retentionDays, log: log, now: time.Now, cache: map[int64]*cached{}}
+}
+
+// Routes 는 mux 에 엔드포인트를 단다.
+func (s *Server) Routes(mux *http.ServeMux) {
+	h := func(f func(*http.Request) (any, error)) http.Handler { return s.wrap(f) }
+	mux.Handle("GET /api/v1/meta", h(s.meta))
+	mux.Handle("GET /api/v1/namespaces", h(s.namespaces))
+	mux.Handle("GET /api/v1/resources", h(s.resources))
+	mux.Handle("GET /api/v1/resources/{uid}", h(s.resource))
+	mux.Handle("GET /api/v1/graph", h(s.graph))
+	mux.Handle("GET /api/v1/events", h(s.events))
+	mux.Handle("GET /api/v1/changes", h(s.changes))
+	mux.Handle("GET /api/v1/timeline", h(s.timeline))
+	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not_found", "없는 경로다")
+	}))
+}
+
+type apiError struct {
+	status  int
+	code    string
+	message string
+}
+
+func (e *apiError) Error() string { return e.message }
+
+func badRequest(format string, a ...any) error {
+	return &apiError{http.StatusBadRequest, "bad_request", fmt.Sprintf(format, a...)}
+}
+
+func writeError(w http.ResponseWriter, status int, code, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": msg}}) //nolint:errcheck
+}
+
+func (s *Server) wrap(f func(*http.Request) (any, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		out, err := f(r.WithContext(ctx))
+		var ae *apiError
+		switch {
+		case err == nil:
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			if err := json.NewEncoder(w).Encode(out); err != nil {
+				s.log.Warn("응답 쓰기 실패", "path", r.URL.Path, "error", err)
+			}
+		case errors.As(err, &ae):
+			writeError(w, ae.status, ae.code, ae.message)
+		case errors.Is(err, store.ErrNotFound):
+			writeError(w, http.StatusNotFound, "not_found", "없는 리소스다")
+		case errors.Is(err, context.Canceled):
+			// 클라이언트가 끊었다. 쓸 곳이 없다.
+		default:
+			// 내부 오류의 내용(SQL, 주소)은 밖으로 내보내지 않는다
+			s.log.Error("API 오류", "path", r.URL.Path, "query", r.URL.RawQuery, "error", err)
+			writeError(w, http.StatusInternalServerError, "internal", "서버 오류")
+		}
+	})
+}
+
+// ── 인자 해석 ─────────────────────────────────────────────────────────────────
+
+const clusterScope = "_cluster"
+
+func (s *Server) parseAt(r *http.Request) (time.Time, error) {
+	v := r.URL.Query().Get("at")
+	now := s.now().UTC()
+	if v == "" {
+		return now, nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, badRequest("at 은 RFC 3339 시각이어야 한다: %q", v)
+	}
+	if t.After(now) {
+		return now, nil
+	}
+	return t.UTC(), nil
+}
+
+func parseTime(r *http.Request, name string) (time.Time, error) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, badRequest("%s 는 RFC 3339 시각이어야 한다: %q", name, v)
+	}
+	return t.UTC(), nil
+}
+
+func parseNamespace(r *http.Request) *string {
+	q := r.URL.Query()
+	if !q.Has("namespace") || q.Get("namespace") == "" {
+		return nil
+	}
+	ns := q.Get("namespace")
+	if ns == clusterScope {
+		ns = ""
+	}
+	return &ns
+}
+
+func parseSet(r *http.Request, name string, allowed []string) (map[string]bool, error) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return nil, nil
+	}
+	ok := map[string]bool{}
+	for _, a := range allowed {
+		ok[a] = true
+	}
+	out := map[string]bool{}
+	for _, p := range strings.Split(v, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if !ok[p] {
+			return nil, badRequest("%s 에 쓸 수 없는 값: %q", name, p)
+		}
+		out[p] = true
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
+}
+
+func keys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func parseLimit(r *http.Request) (int, error) {
+	v := r.URL.Query().Get("limit")
+	if v == "" {
+		return 100, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, badRequest("limit 은 1 이상의 정수여야 한다: %q", v)
+	}
+	if n > 500 {
+		n = 500
+	}
+	return n, nil
+}
+
+func (s *Server) filter(r *http.Request) (Filter, error) {
+	kinds, err := parseSet(r, "kind", Kinds)
+	if err != nil {
+		return Filter{}, err
+	}
+	statuses, err := parseSet(r, "status", AllStatuses)
+	if err != nil {
+		return Filter{}, err
+	}
+	return Filter{Namespace: parseNamespace(r), Kinds: kinds, Statuses: statuses, Query: strings.TrimSpace(r.URL.Query().Get("q"))}, nil
+}
+
+// 커서: 불투명한 문자열. 안에는 "시각|키" 가 들어 있다.
+func encodeCursor(t time.Time, key string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(t.UTC().Format(time.RFC3339Nano) + "|" + key))
+}
+
+func decodeCursor(v string) (time.Time, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(v)
+	if err != nil {
+		return time.Time{}, "", badRequest("cursor 가 올바르지 않다")
+	}
+	ts, key, ok := strings.Cut(string(raw), "|")
+	if !ok {
+		return time.Time{}, "", badRequest("cursor 가 올바르지 않다")
+	}
+	t, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return time.Time{}, "", badRequest("cursor 가 올바르지 않다")
+	}
+	return t, key, nil
+}
+
+// ── 상태 캐시 ─────────────────────────────────────────────────────────────────
+
+// state 는 at 시각의 상태를 돌려준다. 같은 초의 요청은 한 번 읽은 것을 같이 쓴다:
+// 화면 하나가 네임스페이스·목록·그래프를 한꺼번에 묻는다. 지금에 가까운 시각은 곧 바뀌므로 짧게, 과거는 길게 둔다.
+func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
+	key := at.Unix()
+	now := s.now()
+	s.mu.Lock()
+	if c, ok := s.cache[key]; ok && now.Before(c.expires) {
+		s.mu.Unlock()
+		return c.state, nil
+	}
+	s.mu.Unlock()
+
+	rows, err := s.store.StateAt(ctx, s.cluster, at)
+	if err != nil {
+		return nil, err
+	}
+	st := NewState(at, rows)
+	ttl := 3 * time.Second
+	if now.Sub(at) > time.Minute {
+		ttl = 2 * time.Minute
+	}
+	s.mu.Lock()
+	for k, c := range s.cache { // 지난 것을 치운다. 항목이 많아야 수십 개다.
+		if now.After(c.expires) {
+			delete(s.cache, k)
+		}
+	}
+	if len(s.cache) < 64 {
+		s.cache[key] = &cached{state: st, expires: now.Add(ttl)}
+	}
+	s.mu.Unlock()
+	return st, nil
+}
+
+// ── 핸들러 ────────────────────────────────────────────────────────────────────
+
+func (s *Server) meta(r *http.Request) (any, error) {
+	oldest, newest, err := s.store.Range(r.Context(), s.cluster)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.state(r.Context(), s.now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	for _, row := range st.Rows {
+		set[row.Namespace] = true
+	}
+	return map[string]any{"clusterId": s.cluster, "oldest": utcPtr(oldest), "newest": utcPtr(newest),
+		"retentionDays": s.retentionDays, "kinds": Kinds, "namespaces": keys(set)}, nil
+}
+
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+func (s *Server) namespaces(r *http.Request) (any, error) {
+	at, err := s.parseAt(r)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.state(r.Context(), at)
+	if err != nil {
+		return nil, err
+	}
+	warnings, err := s.store.WarningsByNamespace(r.Context(), s.cluster, at.Add(-time.Hour), at)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"at": at, "items": st.Namespaces(warnings)}, nil
+}
+
+func (s *Server) resources(r *http.Request) (any, error) {
+	at, err := s.parseAt(r)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.filter(r)
+	if err != nil {
+		return nil, err
+	}
+	limit, err := parseLimit(r)
+	if err != nil {
+		return nil, err
+	}
+	offset := 0
+	if c := r.URL.Query().Get("cursor"); c != "" {
+		// 목록은 메모리에서 정렬하므로 커서는 건너뛸 개수다
+		if _, key, err := decodeCursor(c); err != nil {
+			return nil, err
+		} else if offset, err = strconv.Atoi(key); err != nil || offset < 0 {
+			return nil, badRequest("cursor 가 올바르지 않다")
+		}
+	}
+	st, err := s.state(r.Context(), at)
+	if err != nil {
+		return nil, err
+	}
+	all := st.List(f)
+	total := len(all)
+	if offset > total {
+		offset = total
+	}
+	page := all[offset:]
+	var next *string
+	if len(page) > limit {
+		page = page[:limit]
+		c := encodeCursor(at, strconv.Itoa(offset+limit))
+		next = &c
+	}
+	return map[string]any{"at": at, "items": page, "nextCursor": next, "total": total}, nil
+}
+
+type resourceDetail struct {
+	Resource
+	ResourceVersion string          `json:"resourceVersion"`
+	Deleted         bool            `json:"deleted"`
+	Truncated       bool            `json:"truncated"`
+	Detail          json.RawMessage `json:"detail"`
+}
+
+type historyItem struct {
+	ObservedAt time.Time `json:"observedAt"`
+	Change     string    `json:"change"`
+	Status     string    `json:"status"`
+	Reason     string    `json:"reason"`
+}
+
+func (s *Server) resource(r *http.Request) (any, error) {
+	at, err := s.parseAt(r)
+	if err != nil {
+		return nil, err
+	}
+	uid := r.PathValue("uid")
+	st, err := s.state(r.Context(), at)
+	if err != nil {
+		return nil, err
+	}
+	row, alive := st.Get(uid)
+	if !alive {
+		// at 시각에 살아 있지 않다: 지워졌거나 없는 uid 다
+		if row, err = s.store.ResourceAt(r.Context(), s.cluster, uid, at); err != nil {
+			return nil, err
+		}
+	}
+	res := resourceDetail{Resource: st.Resource(row), ResourceVersion: row.ResourceVersion, Deleted: row.Deleted,
+		Truncated: row.Truncated, Detail: row.StatusJSON}
+	if len(res.Detail) == 0 {
+		res.Detail = json.RawMessage("null")
+	}
+	hist, err := s.store.History(r.Context(), s.cluster, uid, at, 200)
+	if err != nil {
+		return nil, err
+	}
+	history := make([]historyItem, len(hist))
+	for i, h := range hist {
+		history[i] = historyItem{ObservedAt: h.ObservedAt.UTC(), Change: h.Change, Status: normStatus(h.Status), Reason: h.Reason}
+	}
+	evs, err := s.store.Events(r.Context(), s.cluster, store.EventFilter{UID: uid, To: at, Limit: 100})
+	if err != nil {
+		return nil, err
+	}
+	owners, children, related := []Resource{}, []Resource{}, []Related{}
+	if alive {
+		if o := st.Owners(uid); o != nil {
+			owners = o
+		}
+		children, related = st.Children(uid, 200), st.RelatedOf(uid, 200)
+	}
+	return map[string]any{"at": at, "resource": res, "owners": owners, "children": children, "related": related,
+		"history": history, "events": toEvents(evs)}, nil
+}
+
+func (s *Server) graph(r *http.Request) (any, error) {
+	at, err := s.parseAt(r)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.filter(r)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.state(r.Context(), at)
+	if err != nil {
+		return nil, err
+	}
+	return st.Graph(f), nil
+}
+
+type eventItem struct {
+	ID        string      `json:"id"`
+	TS        time.Time   `json:"ts"`
+	FirstTS   *time.Time  `json:"firstTs"`
+	Count     int64       `json:"count"`
+	Severity  string      `json:"severity"`
+	Reason    string      `json:"reason"`
+	Message   string      `json:"message"`
+	Component string      `json:"component"`
+	Object    ResourceRef `json:"object"`
+}
+
+func toEvents(rows []store.EventRow) []eventItem {
+	out := make([]eventItem, len(rows))
+	for i, e := range rows {
+		sev := e.Severity
+		if sev != "WARN" {
+			sev = "INFO"
+		}
+		out[i] = eventItem{ID: e.ID, TS: e.TS.UTC(), FirstTS: utcPtr(e.FirstTS), Count: e.Count, Severity: sev, Reason: e.Reason,
+			Message: e.Message, Component: e.Component, Object: ResourceRef{UID: e.UID, Kind: e.Kind, Namespace: e.Namespace, Name: e.Name}}
+	}
+	return out
+}
+
+func (s *Server) events(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	sev, err := parseSet(r, "severity", []string{"INFO", "WARN"})
+	if err != nil {
+		return nil, err
+	}
+	limit, err := parseLimit(r)
+	if err != nil {
+		return nil, err
+	}
+	f := store.EventFilter{Namespace: parseNamespace(r), UID: q.Get("uid"), Severities: keys(sev), Reason: q.Get("reason"),
+		Query: strings.TrimSpace(q.Get("q")), Limit: limit + 1}
+	if f.From, err = parseTime(r, "from"); err != nil {
+		return nil, err
+	}
+	if f.To, err = parseTime(r, "to"); err != nil {
+		return nil, err
+	}
+	if c := q.Get("cursor"); c != "" {
+		if f.BeforeTS, f.BeforeID, err = decodeCursor(c); err != nil {
+			return nil, err
+		}
+	}
+	rows, err := s.store.Events(r.Context(), s.cluster, f)
+	if err != nil {
+		return nil, err
+	}
+	var next *string
+	if len(rows) > limit {
+		rows = rows[:limit]
+		c := encodeCursor(rows[limit-1].TS, rows[limit-1].ID)
+		next = &c
+	}
+	return map[string]any{"items": toEvents(rows), "nextCursor": next}, nil
+}
+
+type changeItem struct {
+	ID         string      `json:"id"`
+	ObservedAt time.Time   `json:"observedAt"`
+	Change     string      `json:"change"`
+	Resource   ResourceRef `json:"resource"`
+	Status     string      `json:"status"`
+	Reason     string      `json:"reason"`
+	PrevStatus *string     `json:"prevStatus"`
+}
+
+func (s *Server) changes(r *http.Request) (any, error) {
+	q := r.URL.Query()
+	kinds, err := parseSet(r, "kind", Kinds)
+	if err != nil {
+		return nil, err
+	}
+	limit, err := parseLimit(r)
+	if err != nil {
+		return nil, err
+	}
+	f := store.ChangeFilter{Namespace: parseNamespace(r), UID: q.Get("uid"), Kinds: keys(kinds), OnlyStatus: q.Get("onlyStatus") == "true", Limit: limit + 1}
+	if f.From, err = parseTime(r, "from"); err != nil {
+		return nil, err
+	}
+	if f.To, err = parseTime(r, "to"); err != nil {
+		return nil, err
+	}
+	if c := q.Get("cursor"); c != "" {
+		var key string
+		if f.BeforeTS, key, err = decodeCursor(c); err != nil {
+			return nil, err
+		}
+		if f.BeforeSeq, err = strconv.ParseInt(key, 10, 64); err != nil {
+			return nil, badRequest("cursor 가 올바르지 않다")
+		}
+	}
+	rows, err := s.store.Changes(r.Context(), s.cluster, f)
+	if err != nil {
+		return nil, err
+	}
+	var next *string
+	if len(rows) > limit {
+		rows = rows[:limit]
+		c := encodeCursor(rows[limit-1].ObservedAt, strconv.FormatInt(rows[limit-1].Seq, 10))
+		next = &c
+	}
+	items := make([]changeItem, len(rows))
+	for i, c := range rows {
+		var prev *string
+		if c.PrevStatus != nil {
+			p := normStatus(*c.PrevStatus)
+			prev = &p
+		}
+		items[i] = changeItem{ID: strconv.FormatInt(c.Seq, 10), ObservedAt: c.ObservedAt.UTC(), Change: c.Change,
+			Resource: ResourceRef{UID: c.UID, Kind: c.Kind, Namespace: c.Namespace, Name: c.Name},
+			Status:   normStatus(c.Status), Reason: c.Reason, PrevStatus: prev}
+	}
+	return map[string]any{"items": items, "nextCursor": next}, nil
+}
+
+type bucketItem struct {
+	T        time.Time `json:"t"`
+	Warnings int       `json:"warnings"`
+	Events   int       `json:"events"`
+	Changes  int       `json:"changes"`
+	Bad      int       `json:"bad"`
+}
+
+func (s *Server) timeline(r *http.Request) (any, error) {
+	now := s.now().UTC()
+	from, err := parseTime(r, "from")
+	if err != nil {
+		return nil, err
+	}
+	to, err := parseTime(r, "to")
+	if err != nil {
+		return nil, err
+	}
+	if to.IsZero() || to.After(now) {
+		to = now
+	}
+	if from.IsZero() {
+		from = to.Add(-time.Hour)
+	}
+	if !from.Before(to) {
+		return nil, badRequest("from 은 to 보다 앞서야 한다")
+	}
+	n := 120
+	if v := r.URL.Query().Get("buckets"); v != "" {
+		if n, err = strconv.Atoi(v); err != nil || n < 1 {
+			return nil, badRequest("buckets 는 1 이상의 정수여야 한다: %q", v)
+		}
+		if n > 300 {
+			n = 300
+		}
+	}
+	// 칸 너비를 초 단위로 맞춘다 (최소 1초). 범위가 칸 수보다 짧으면 칸을 줄인다.
+	width := to.Sub(from) / time.Duration(n)
+	if width < time.Second {
+		width = time.Second
+	}
+	width = width.Round(time.Second)
+	n = int(to.Sub(from)/width) + 1
+	end := from.Add(time.Duration(n) * width)
+	rows, err := s.store.Timeline(r.Context(), s.cluster, parseNamespace(r), from, end, n)
+	if err != nil {
+		return nil, err
+	}
+	buckets := make([]bucketItem, n)
+	for i := range buckets {
+		buckets[i].T = from.Add(time.Duration(i) * width)
+	}
+	for _, b := range rows {
+		buckets[b.Index].Warnings, buckets[b.Index].Events = b.Warnings, b.Events
+		buckets[b.Index].Changes, buckets[b.Index].Bad = b.Changes, b.Bad
+	}
+	return map[string]any{"from": from, "to": to, "bucketSeconds": int(width.Seconds()), "buckets": buckets}, nil
+}
