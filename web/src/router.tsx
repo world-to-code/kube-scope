@@ -29,6 +29,7 @@ const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
 const ExplorerPage = lazy(() => import("./features/explorer/ExplorerPage"));
 const ResourcesPage = lazy(() => import("./features/resources/ResourcesPage"));
 const RolloutsPage = lazy(() => import("./features/rollouts/RolloutsPage"));
+const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
 
 export const router = createBrowserRouter([
@@ -41,6 +42,7 @@ export const router = createBrowserRouter([
       { path: "resources/:group?", element: <ResourcesPage /> },
       { path: "rollouts", element: <RolloutsPage /> },
       { path: "replay/:uid", element: <ReplayPage /> },
+      { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFound /> },
     ],
   },

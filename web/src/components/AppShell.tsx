@@ -14,6 +14,7 @@ import {
   ChangesIcon,
   ChevronLeftIcon,
   ClusterIcon,
+  ConfigIcon,
   NetworkIcon,
   StorageIcon,
   ChevronRightIcon,
@@ -155,6 +156,11 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         )}
       </div>
 
+      <div className="flex shrink-0 flex-col px-2 pb-2">
+        <RailLink to={{ pathname: "/settings", search: carry }} active={location.pathname === "/settings"} compact={compact} icon={<ConfigIcon {...iconSize} />}>
+          설정
+        </RailLink>
+      </div>
       <div className={`flex shrink-0 gap-1 border-t border-rail-line p-2 ${compact ? "flex-col items-center" : "items-center"}`}>
         <button
           type="button"
@@ -203,13 +209,15 @@ function TopBar() {
           ? "배포 기록"
           : location.pathname.startsWith("/replay/")
             ? "재연"
+            : location.pathname === "/settings"
+              ? "설정"
             : (group?.label ?? "KubeScope");
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-surface px-5">
       <h1 className="display shrink-0 text-xl">{title}</h1>
 
-      <label className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
+      <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 ${location.pathname === "/settings" ? "hidden" : "flex"}`}>
         <span className="shrink-0">네임스페이스</span>
         <select
           value={url.namespace ?? ""}
@@ -226,7 +234,7 @@ function TopBar() {
           <option value={CLUSTER_NAMESPACE_PARAM}>클러스터 범위 (Node, PV)</option>
         </select>
       </label>
-      {url.namespace ? (
+      {url.namespace && location.pathname !== "/settings" ? (
         <button
           type="button"
           onClick={() => update({ namespace: null, uid: null }, { replace: false })}
@@ -306,8 +314,8 @@ export function AppShell() {
               <Outlet />
             </Suspense>
           </main>
-          {/* 재연 화면은 자기 시간 축을 가지므로, 클러스터 전체의 시점 이동 막대는 두지 않는다. */}
-          {location.pathname.startsWith("/replay/") ? null : <TimeBar />}
+          {/* 재연 화면은 자기 시간 축을 가지고 설정은 시점과 무관하므로, 시점 이동 막대는 두지 않는다. */}
+          {location.pathname.startsWith("/replay/") || location.pathname === "/settings" ? null : <TimeBar />}
         </div>
       </div>
     </ClockProvider>

@@ -65,3 +65,26 @@ export function useStoredSet(key: string): [ReadonlySet<string>, (name: string) 
   const toggle = useCallback((name: string) => set(value.has(name) ? [...value].filter((v) => v !== name) : [...value, name]), [set, value]);
   return [value, toggle, set];
 }
+
+/** 이 브라우저에 저장한 값 중 이름이 주어진 말로 시작하는 것의 열쇠. */
+export function storedKeys(prefixes: readonly string[]): string[] {
+  try {
+    return Object.keys(localStorage).filter((k) => prefixes.some((p) => k.startsWith(p)));
+  } catch {
+    return [];
+  }
+}
+
+/** 저장한 값을 지워 기본값으로 되돌린다. 지운 개수를 돌려준다. */
+export function clearStored(prefixes: readonly string[]): number {
+  const keys = storedKeys(prefixes);
+  for (const k of keys) {
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      // 무시
+    }
+  }
+  listeners.forEach((l) => l());
+  return keys.length;
+}

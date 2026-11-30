@@ -1,0 +1,174 @@
+import { useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { metaQuery } from "../../api/queries";
+import { Toggle } from "../../components/States";
+import { loadDismissed } from "../../lib/dismissed";
+import { DEFAULT_REFRESH, REFRESH_OPTIONS, isRefreshKey, setRefresh, useRefreshSetting } from "../../lib/refresh";
+import { clearStored, storedKeys, useStoredFlag } from "../../lib/storage";
+import { useTheme, type ThemePref } from "../../lib/theme";
+import { formatFull, parseTime } from "../../lib/time";
+
+const THEMES: ReadonlyArray<{ key: ThemePref; label: string }> = [
+  { key: "system", label: "시스템 설정 따르기" },
+  { key: "light", label: "밝게" },
+  { key: "dark", label: "어둡게" },
+];
+
+interface ResetItem {
+  id: string;
+  title: string;
+  hint: string;
+  prefixes: readonly string[];
+}
+
+const RESETS: readonly ResetItem[] = [
+  { id: "replay", title: "재연 화면 배치", hint: "옮기거나 크기를 바꾼 패널, 요약과 범례를 펼친 상태", prefixes: ["kubescope.replay."] },
+  { id: "panels", title: "패널 너비와 메뉴", hint: "목록과 상세 패널의 너비, 왼쪽 메뉴를 접은 상태", prefixes: ["kubescope.panel.", "kubescope.rail."] },
+  { id: "folds", title: "접고 펼친 상태", hint: "리소스 목록의 종류별 묶음과 상세 패널의 묶음", prefixes: ["kubescope.list.", "kubescope.detail."] },
+  { id: "timebar", title: "시점 이동 막대", hint: "막대와 목록을 펼친 상태, 닫은 사용법 안내, 위의 생성·삭제 표시", prefixes: ["kubescope.timebar.", "kubescope.moments."] },
+  { id: "dismissed", title: "숨긴 알림", hint: "개요의 '방금 일어난 일' 에서 숨긴 항목을 다시 보이게 합니다. 기록 자체는 지워진 적이 없습니다", prefixes: ["kubescope.overview.dismissed."] },
+];
+
+function Card({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="rounded-lg border border-line bg-surface">
+      <h2 className="border-b border-line px-5 py-3 text-lg font-bold text-ink">{title}</h2>
+      <div className="divide-y divide-line">{children}</div>
+    </section>
+  );
+}
+
+function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3.5">
+      <div className="min-w-[220px] flex-1">
+        <p className="text-base font-semibold text-ink">{title}</p>
+        {hint ? <p className="mt-0.5 text-sm text-ink-3">{hint}</p> : null}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:cursor-default disabled:opacity-50";
+
+function resetCount(item: ResetItem): number {
+  return item.id === "dismissed" ? Object.keys(loadDismissed()).length : storedKeys(item.prefixes).length;
+}
+
+/** 이 사이트 자체의 설정. 모두 이 브라우저에만 저장하고 클러스터는 건드리지 않는다. */
+export default function SettingsPage() {
+  const { pref, setPref } = useTheme();
+  const refresh = useRefreshSetting();
+  const [byNode, setByNode] = useStoredFlag("kubescope.graph.byNode", true);
+  const [allMoments, setAllMoments] = useStoredFlag("kubescope.moments.all", false);
+  const meta = useQuery(metaQuery(null));
+  const [confirming, setConfirming] = useState(false);
+  const [message, setMessage] = useState("");
+  const newest = parseTime(meta.data?.newest);
+
+  const reset = (item: ResetItem) => {
+    clearStored(item.prefixes);
+    setMessage(`${item.title}: 기본값으로 되돌렸습니다.`);
+  };
+  const resetAll = () => {
+    clearStored(["kubescope."]);
+    setPref("system");
+    setRefresh(DEFAULT_REFRESH);
+    setConfirming(false);
+    setMessage("모든 설정을 기본값으로 되돌렸습니다.");
+  };
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-[860px] flex-col gap-5 p-6">
+        <p className="text-sm text-ink-2">여기서 바꾼 것은 이 브라우저에만 저장됩니다. 클러스터나 다른 사람의 화면에는 영향이 없습니다.</p>
+
+        <Card title="화면">
+          <Row title="테마">
+            <div role="radiogroup" aria-label="테마" className="flex overflow-hidden rounded-md border border-line-strong">
+              {THEMES.map((t) => (
+                <label key={t.key} className="cursor-pointer border-r border-line-strong last:border-r-0">
+                  <input type="radio" name="theme" className="peer sr-only" checked={pref === t.key} onChange={() => setPref(t.key)} />
+                  <span className="inline-flex h-9 items-center px-3 text-sm font-semibold text-ink-2 peer-checked:bg-ink peer-checked:text-surface peer-focus-visible:outline-2 peer-focus-visible:outline-offset-[-3px] peer-focus-visible:outline-accent hover:bg-raised">
+                    {t.label}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </Row>
+          <Row title="자동 갱신" hint="지금(LIVE)을 볼 때 새로 불러오는 주기입니다. 과거 시점은 바뀌지 않습니다.">
+            <select
+              value={refresh}
+              aria-label="자동 갱신 주기"
+              onChange={(e) => {
+                if (isRefreshKey(e.target.value)) setRefresh(e.target.value);
+              }}
+              className="h-9 min-w-[120px] rounded-md border border-line-strong bg-surface px-2.5 text-sm font-semibold text-ink hover:border-ink-3"
+            >
+              {REFRESH_OPTIONS.map((o) => (
+                <option key={o.key} value={o.key}>
+                  {o.ms === null ? o.label : `${o.label}마다`}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <Row title="그래프에서 Node 를 상자로 그리기" hint="Node 안에 Pod 를 놓습니다. 끄면 리소스 사이의 관계만으로 배치합니다.">
+            <Toggle checked={byNode} onChange={setByNode}>
+              Node 상자
+            </Toggle>
+          </Row>
+          <Row title="과거 시점 목록에 생성과 삭제도 넣기" hint="끄면 경고, 나빠짐, 회복만 보여 줍니다.">
+            <Toggle checked={allMoments} onChange={setAllMoments}>
+              생성·삭제도 보기
+            </Toggle>
+          </Row>
+        </Card>
+
+        <Card title="기본값으로 되돌리기">
+          {RESETS.map((item) => {
+            const n = resetCount(item);
+            return (
+              <Row key={item.id} title={item.id === "dismissed" && n > 0 ? `${item.title} ${n}개` : item.title} hint={item.hint}>
+                <button type="button" disabled={n === 0} onClick={() => reset(item)} aria-label={`${item.title} 되돌리기`} className={BUTTON}>
+                  {n === 0 ? "기본값 사용 중" : "되돌리기"}
+                </button>
+              </Row>
+            );
+          })}
+          <Row title="모두 되돌리기" hint="테마와 자동 갱신까지 위의 모든 설정을 처음 상태로 돌립니다.">
+            {confirming ? (
+              <span className="flex gap-2">
+                <button type="button" onClick={resetAll} className="inline-flex h-9 items-center rounded-md bg-st-error px-3 text-sm font-bold text-surface">
+                  모두 되돌리기
+                </button>
+                <button type="button" onClick={() => setConfirming(false)} className={BUTTON}>
+                  취소
+                </button>
+              </span>
+            ) : (
+              <button type="button" onClick={() => setConfirming(true)} className={BUTTON}>
+                모두 되돌리기…
+              </button>
+            )}
+          </Row>
+        </Card>
+        <p role="status" className="min-h-5 text-sm font-semibold text-st-healthy">
+          {message}
+        </p>
+
+        <Card title="연결 정보">
+          <Row title="클러스터">
+            <span className="text-sm font-semibold text-ink">{meta.data?.clusterId ?? (meta.isError ? "백엔드에 연결하지 못했습니다" : "불러오는 중")}</span>
+          </Row>
+          <Row title="마지막으로 변화를 받은 시각">
+            <span className="tnum text-sm text-ink">{newest === null ? "—" : formatFull(newest)}</span>
+          </Row>
+          <Row title="수집하는 종류" hint={meta.data?.kinds.join(", ")}>
+            <span className="tnum text-sm text-ink">{meta.data ? `${meta.data.kinds.length}종` : "—"}</span>
+          </Row>
+        </Card>
+      </div>
+    </div>
+  );
+}
