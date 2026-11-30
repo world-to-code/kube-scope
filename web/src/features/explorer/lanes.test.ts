@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EdgeType, GraphEdge, GraphNode, Kind, Status } from "../../api/types";
 import { KIND_ORDER } from "../../lib/kinds";
 import { kindShape } from "../../lib/kindShape";
-import { LANE_HEADER, elbowPath, laneLayout } from "./lanes";
+import { LANE_HEADER, elbowPath, laneLayout, packColumns } from "./lanes";
 import { NODE_H, NODE_W } from "./layout";
 
 const n = (uid: string, kind: Kind, status: Status = "healthy"): GraphNode => ({ uid, kind, namespace: kind === "Node" ? "" : "shop", name: uid, status, reason: "" }) as GraphNode;
@@ -25,7 +25,8 @@ const EDGES = [
 ];
 
 describe("Node 상자 배치", () => {
-  const { positions, lanes, gutterX } = laneLayout(NODES, EDGES);
+  const { positions, lanes, frames, gutters } = laneLayout(NODES, EDGES);
+  const gutterX = gutters.get("web-a") ?? NaN;
   const at = (uid: string) => positions.get(uid) ?? { x: NaN, y: NaN };
   const laneOf = (uid: string) => lanes.find((l) => at(uid).x >= l.x && at(uid).x + NODE_W <= l.x + l.width && at(uid).y >= l.y && at(uid).y + NODE_H <= l.y + l.height)?.id;
 
@@ -68,9 +69,59 @@ describe("Node 상자 배치", () => {
   it("입력 순서가 달라도 같은 그림이고, 빈 입력이나 서로 물린 소유 관계에도 멈추지 않는다", () => {
     const again = laneLayout([...NODES].reverse(), [...EDGES].reverse());
     for (const x of NODES) expect(again.positions.get(x.uid)).toEqual(at(x.uid));
+    expect(frames).toEqual([]); // 네임스페이스가 하나면 바깥 상자가 없다
     expect(laneLayout([], []).lanes).toEqual([]);
     const loop = laneLayout([n("a", "ReplicaSet"), n("b", "ReplicaSet")], [e("a", "owns", "b"), e("b", "owns", "a")]);
     expect(loop.positions.size).toBe(2);
+  });
+});
+
+describe("네임스페이스 상자", () => {
+  const ns = (x: GraphNode, namespace: string): GraphNode => ({ ...x, namespace });
+  const nodes = [
+    n("n1", "Node"), n("idle", "Node"),
+    ns(n("a-pod", "Pod"), "a"), ns(n("a-cm", "ConfigMap"), "a"), ns(n("a-pvc", "PersistentVolumeClaim"), "a"), ns(n("pv", "PersistentVolume"), ""),
+    ns(n("b-pod", "Pod", "error"), "b"),
+    ns(n("c-dep", "Deployment"), "c"),
+  ];
+  const edges = [e("a-pod", "runsOn", "n1"), e("b-pod", "runsOn", "n1"), e("a-pod", "uses", "a-cm"), e("a-pod", "uses", "a-pvc"), e("a-pvc", "binds", "pv")];
+  const { positions, lanes, frames, exits } = laneLayout(nodes, edges);
+  const frameOf = (uid: string) => {
+    const p = positions.get(uid) ?? { x: NaN, y: NaN };
+    return frames.find((f) => p.x >= f.x && p.x + NODE_W <= f.x + f.width && p.y >= f.y && p.y + NODE_H <= f.y + f.height)?.namespace;
+  };
+
+  it("모두 자기 네임스페이스 상자 안에 있고, 상자끼리 겹치지 않는다", () => {
+    expect([...positions.keys()].sort()).toEqual(nodes.map((x) => x.uid).sort());
+    for (const x of nodes) if (x.namespace) expect(frameOf(x.uid)).toBe(x.namespace);
+    expect(frameOf("pv")).toBe("a"); // PV 는 그것을 쓰는 PVC 옆에
+    frames.forEach((f, i) =>
+      frames.slice(i + 1).forEach((g) => expect(f.x + f.width <= g.x || g.x + g.width <= f.x || f.y + f.height <= g.y || g.y + g.height <= f.y).toBe(true)),
+    );
+  });
+
+  it("문제 있는 네임스페이스가 먼저, 쉬는 Node 는 맨 뒤의 클러스터 범위에", () => {
+    expect(frames.map((f) => f.namespace)).toEqual(["b", "a", "c", ""]);
+    expect(lanes.filter((l) => l.node?.uid === "n1")).toHaveLength(2);
+    expect(new Set(lanes.map((l) => l.id)).size).toBe(lanes.length);
+    expect(frameOf("idle")).toBe("");
+  });
+
+  it("Pod 가 쓰는 것은 Node 상자 오른쪽에 놓인다", () => {
+    const exit = exits.get("a-pod") ?? NaN;
+    for (const uid of ["a-cm", "a-pvc"]) expect(positions.get(uid)?.x).toBeGreaterThan(exit);
+    expect(positions.get("pv")?.y).toBeGreaterThan(positions.get("a-pvc")?.y ?? Infinity); // PVC 바로 아래에 들여서
+    expect(positions.get("pv")?.x).toBeGreaterThan(positions.get("a-pvc")?.x ?? Infinity);
+    expect(positions.get("a-cm")?.y).not.toBe(positions.get("a-pvc")?.y);
+  });
+
+  it("많은 상자는 여러 열로 나눠 화면 비율에 가깝게 쌓는다", () => {
+    const spots = packColumns(Array.from({ length: 24 }, () => ({ width: 1000, height: 600 })));
+    const w = Math.max(...spots.map((s) => s.x + s.width));
+    const h = Math.max(...spots.map((s) => s.y + s.height));
+    expect(w / h).toBeGreaterThan(1);
+    expect(w / h).toBeLessThan(2.6);
+    expect(packColumns([])).toEqual([]);
   });
 });
 

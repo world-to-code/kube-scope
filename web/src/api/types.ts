@@ -21,7 +21,7 @@ export type Kind =
   /** Argo CD. 에이전트에서 켠 클러스터에서만 온다 */
   | "Application";
 
-export type EdgeType = "owns" | "runsOn" | "binds" | "selects";
+export type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses";
 export type Severity = "INFO" | "WARN";
 export type ChangeType = "Created" | "Updated" | "Deleted";
 

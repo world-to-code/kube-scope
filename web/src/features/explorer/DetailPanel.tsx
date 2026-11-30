@@ -33,6 +33,8 @@ function relationLabel(type: EdgeType, direction: "out" | "in"): string {
       return direction === "out" ? "묶인 PersistentVolume" : "이 볼륨을 쓰는 PVC";
     case "selects":
       return direction === "out" ? "선택한 Pod" : "이 Pod 를 선택한 Service";
+    case "uses":
+      return direction === "out" ? "쓰는 PVC 와 ConfigMap" : "이것을 쓰는 Pod";
     case "owns":
       return direction === "out" ? "소유한 리소스" : "소유자";
   }
@@ -87,6 +89,7 @@ function DetailBlockView({ block }: { block: DetailBlock }) {
   return (
     <Section id={block.id} title={block.title} count={block.count} open={block.open}>
       {block.count === 0 ? <p className="text-sm text-ink-3">{block.empty}</p> : null}
+      {block.note ? <p className="mb-2 text-sm text-ink-3">{block.note}</p> : null}
       <div className="flex flex-col gap-3">
         {block.groups.map((g, gi) => (
           <div key={g.title ?? gi}>
@@ -350,8 +353,18 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-sm font-medium text-st-terminating">삭제됨, 마지막 상태</span> : null}
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
-          {graphLink || canReplay(r.kind) ? (
-            <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 empty:hidden">
+              {!graphLink && !r.deleted && url.focus !== r.uid ? (
+                <button
+                  type="button"
+                  onClick={() => update({ tab: "graph", focus: r.uid }, { replace: false })}
+                  title="그래프에서 더블클릭한 것과 같습니다"
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                >
+                  <GraphIcon width={16} height={16} />
+                  연결된 것만 보기
+                </button>
+              ) : null}
               {graphLink ? (
                 <Link
                   to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid }) }}
@@ -372,8 +385,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                   재연 보기
                 </Link>
               ) : null}
-            </div>
-          ) : null}
+          </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-ink-3">이 상태가 된 때</dt>
             <dd>

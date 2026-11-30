@@ -25,6 +25,18 @@ export function useDebouncedCallback<A extends unknown[]>(fn: (...args: A) => vo
   );
 }
 
+/** 켜지는 것만 늦춘다 (꺼지는 것은 바로). 처음부터 켜져 있으면 기다리지 않는다. */
+export function useDelayedOn(on: boolean, delay: number): boolean {
+  const [ready, setReady] = useState(on);
+  if (!on && ready) setReady(false);
+  useEffect(() => {
+    if (!on) return;
+    const id = window.setTimeout(() => setReady(true), delay);
+    return () => window.clearTimeout(id);
+  }, [on, delay]);
+  return on && ready;
+}
+
 export function useMediaQuery(query: string): boolean {
   const subscribe = useCallback(
     (cb: () => void) => {

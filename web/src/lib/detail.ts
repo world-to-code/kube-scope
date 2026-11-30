@@ -24,6 +24,8 @@ export interface DetailBlock {
   groups: DetailGroup[];
   /** 처음에 펼쳐 둘지 */
   open: boolean;
+  /** 묶음 위에 붙이는 설명 */
+  note?: string;
   /** 비어 있을 때 보여 줄 문장 (없으면 묶음을 아예 숨긴다) */
   empty?: string;
 }
@@ -157,6 +159,12 @@ export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
         true,
       ),
     );
+  }
+
+  if (kind === "ConfigMap" && ("dataKeys" in d || "binaryDataKeys" in d)) {
+    const keys = (v: unknown, value: string): DetailRow[] => (Array.isArray(v) ? v.map((k) => ({ key: str(k), value, raw: str(k) })) : []);
+    const b = block("config-keys", "데이터 키", [{ rows: [...keys(d.dataKeys, "텍스트"), ...keys(d.binaryDataKeys, "바이너리")] }], true);
+    out.push(b && { ...b, note: "값은 비밀이 섞일 수 있어 저장하지 않습니다. 로그인 기능이 생기면 권한이 있는 사람만 눌러서 볼 수 있게 할 예정입니다." });
   }
 
   out.push(block("containers", "컨테이너", containerGroups(spec, status), true));

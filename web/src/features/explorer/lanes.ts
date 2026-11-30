@@ -18,8 +18,31 @@ export interface Lane {
 export interface LaneLayout {
   positions: Positions;
   lanes: Lane[];
-  /** 워크로드에서 Pod 로 가는 선이 세로로 꺾이는 자리 (첫 상자의 왼쪽) */
+  /** 네임스페이스 상자. 네임스페이스가 하나뿐이면 비어 있다 */
+  frames: Frame[];
+  /** Pod 마다, 그 Pod 로 들어오는 선이 세로로 꺾이는 자리 (첫 Node 상자의 왼쪽) */
+  gutters: ReadonlyMap<string, number>;
+  /** Pod 마다, 그 Pod 가 쓰는 PVC·ConfigMap 으로 나가는 선이 꺾이는 자리 (마지막 Node 상자의 오른쪽) */
+  exits: ReadonlyMap<string, number>;
+}
+
+export interface Frame {
+  id: string;
+  namespace: string;
+  count: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface Section {
+  positions: Map<string, { x: number; y: number }>;
+  lanes: Lane[];
   gutterX: number;
+  exitX: number;
+  width: number;
+  height: number;
 }
 
 const ROW = NODE_H + 18;
@@ -33,6 +56,12 @@ const LANE_GAP = 24;
 export const TREE_INDENT = 28;
 
 const FIRST_COLUMN = new Set<Kind>(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Ingress", "Application", "ConfigMap", "PersistentVolumeClaim"]);
+export const FRAME_HEADER = 76;
+const FRAME_PAD = 24;
+const FRAME_GAP = 56;
+/** 네임스페이스 상자들을 늘어놓았을 때 맞추려는 가로:세로 비율 */
+const TARGET_ASPECT = 1.6;
+
 const isSlice = (k: Kind) => k === "Endpoints" || k === "EndpointSlice";
 
 interface Cell {
@@ -47,17 +76,34 @@ interface Block {
 }
 
 /**
- * Node 를 세로로 긴 상자로 두고 Pod 를 그 안에 놓는 배치. 워크로드·네트워크는 상자 왼쪽,
- * Pod 가 없는 묶음(PVC-PV 등)은 맨 오른쪽에 모은다.
+ * 한 네임스페이스의 배치. Node 를 세로로 긴 상자로 두고 Pod 를 그 안에 놓는다. 워크로드·네트워크는 상자 왼쪽,
+ * Pod 가 쓰는 PVC·ConfigMap 은 상자 오른쪽, Pod 가 없는 묶음은 맨 오른쪽에 모은다.
  *
  * Pod 마다 한 행을 혼자 쓴다. 그래서 워크로드에서 나온 선이 어느 상자로 가든
  * 다른 Pod 뒤를 지나지 않아, 누구의 선인지 헷갈리지 않는다.
  */
-export function laneLayout(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): LaneLayout {
+function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: readonly GraphEdge[]): Section {
   const byUid = new Map(nodes.map((n) => [n.uid, n]));
   const kindOf = (uid: string) => byUid.get(uid)?.kind;
   const compare = (a: GraphNode, b: GraphNode) =>
     Number(isProblem(b.status)) - Number(isProblem(a.status)) || kindRank(a.kind) - kindRank(b.kind) || a.name.localeCompare(b.name) || a.uid.localeCompare(b.uid);
+
+  // Pod 가 쓰는 것(과 그 PVC 의 PV)은 따로 오른쪽 열에 놓는다. 묶는 데 쓰면 ConfigMap 하나를 같이 쓰는 워크로드가 전부 한 묶음이 된다.
+  const usersOf = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.type !== "uses" || kindOf(e.source) !== "Pod" || !byUid.has(e.target)) continue;
+    const list = usersOf.get(e.target);
+    if (list) list.push(e.source);
+    else usersOf.set(e.target, [e.source]);
+  }
+  const volumeOf = new Map<string, string>();
+  const usedVolumes = new Set<string>();
+  for (const e of edges) {
+    if (e.type !== "binds" || !usersOf.has(e.source) || !byUid.has(e.target) || usedVolumes.has(e.target)) continue;
+    volumeOf.set(e.source, e.target);
+    usedVolumes.add(e.target);
+  }
+  const isUsed = (uid: string) => usersOf.has(uid) || usedVolumes.has(uid);
 
   const hostOf = new Map<string, string>();
   const ownedBy = new Map<string, GraphNode[]>();
@@ -75,7 +121,7 @@ export function laneLayout(nodes: readonly GraphNode[], edges: readonly GraphEdg
     }
     return root;
   };
-  for (const n of nodes) if (n.kind !== "Node") parent.set(n.uid, n.uid);
+  for (const n of nodes) if (n.kind !== "Node" && !isUsed(n.uid)) parent.set(n.uid, n.uid);
   for (const e of edges) {
     if (e.type === "runsOn") {
       if (kindOf(e.target) === "Node" && byUid.has(e.source)) hostOf.set(e.source, e.target);
@@ -95,7 +141,7 @@ export function laneLayout(nodes: readonly GraphNode[], edges: readonly GraphEdg
 
   const groups = new Map<string, GraphNode[]>();
   for (const n of nodes) {
-    if (n.kind === "Node") continue;
+    if (!parent.has(n.uid)) continue;
     const root = find(n.uid);
     const g = groups.get(root);
     if (g) g.push(n);
@@ -207,8 +253,32 @@ export function laneLayout(nodes: readonly GraphNode[], edges: readonly GraphEdg
     for (const p of mine) positions.set(p.uid, { x: x + LANE_PAD, y: p.y });
     // 상자 머리글 자리를 Node 의 자리로 삼는다 (고르거나 찾아갈 때 여기로 온다).
     if (host) positions.set(host.uid, { x: x + LANE_PAD, y: 0 });
-    lanes.push({ id: host?.uid ?? "lane:unassigned", kind: host ? "node" : "unassigned", node: host, count: mine.length, x, y: 0, width: laneWidth, height: bottom });
+    lanes.push({ id: `${prefix}${host?.uid ?? "lane:unassigned"}`, kind: host ? "node" : "unassigned", node: host, count: mine.length, x, y: 0, width: laneWidth, height: bottom });
     x += laneWidth + LANE_GAP;
+  }
+
+  // Pod 가 쓰는 것은 그것을 쓰는 첫 Pod 의 높이에. 자리가 찼으면 아래로 밀린다.
+  const exitX = x - LANE_GAP;
+  let usedBottom = 0;
+  if (usersOf.size > 0) {
+    const rowY = (uid: string) => Math.min(...(usersOf.get(uid) ?? []).map((p) => positions.get(p)?.y ?? top));
+    const used = [...usersOf.keys()].map((uid) => byUid.get(uid) as GraphNode);
+    used.sort((a, b) => rowY(a.uid) - rowY(b.uid) || kindRank(a.kind) - kindRank(b.kind) || a.name.localeCompare(b.name));
+    const left = exitX + GUTTER;
+    let free = top;
+    let right = left + NODE_W;
+    for (const u of used) {
+      const at = Math.max(free, rowY(u.uid));
+      positions.set(u.uid, { x: left, y: at });
+      const volume = volumeOf.get(u.uid);
+      if (volume) {
+        positions.set(volume, { x: left + TREE_INDENT, y: at + ROW });
+        right = left + TREE_INDENT + NODE_W;
+      }
+      free = at + (volume ? 2 : 1) * ROW;
+    }
+    usedBottom = free;
+    x = right + LANE_GAP;
   }
 
   if (aside.length > 0) {
@@ -236,10 +306,119 @@ export function laneLayout(nodes: readonly GraphNode[], edges: readonly GraphEdg
       colY += h + GROUP_GAP;
       maxY = Math.max(maxY, colY - GROUP_GAP);
     }
-    lanes.push({ id: "lane:aside", kind: "aside", node: null, count, x: startX, y: 0, width: colX + width + LANE_PAD - startX, height: maxY + LANE_PAD });
+    lanes.push({ id: `${prefix}lane:aside`, kind: "aside", node: null, count, x: startX, y: 0, width: colX + width + LANE_PAD - startX, height: maxY + LANE_PAD });
   }
 
-  return { positions, lanes, gutterX: laneStart - GUTTER };
+  let width = 0;
+  let height = 0;
+  for (const p of positions.values()) {
+    width = Math.max(width, p.x + NODE_W);
+    height = Math.max(height, p.y + NODE_H);
+  }
+  for (const l of lanes) {
+    width = Math.max(width, l.x + l.width);
+    height = Math.max(height, l.y + l.height);
+  }
+  return { positions, lanes, gutterX: laneStart - GUTTER, exitX, width, height: Math.max(height, usedBottom) };
+}
+
+/**
+ * 네임스페이스마다 상자를 하나씩 두고, 그 안을 layoutSection 으로 채운다.
+ * Node 는 Pod 가 있는 네임스페이스마다 상자로 나타난다. 네임스페이스가 하나뿐이면 바깥 상자는 그리지 않는다.
+ */
+export function laneLayout(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): LaneLayout {
+  const byUid = new Map(nodes.map((n) => [n.uid, n]));
+  // PV 는 클러스터 범위지만 그것을 쓰는 PVC 와 같이 있어야 뜻이 통한다.
+  const homeOf = new Map<string, string>();
+  for (const e of edges) {
+    const claim = byUid.get(e.source);
+    if (e.type === "binds" && claim && !homeOf.has(e.target)) homeOf.set(e.target, claim.namespace);
+  }
+  const spaces = new Map<string, GraphNode[]>();
+  const hosts = new Map<string, Set<string>>();
+  const busy = new Set<string>();
+  const spaceOf = (n: GraphNode) => n.namespace || (homeOf.get(n.uid) ?? "");
+  for (const n of nodes) {
+    if (n.kind === "Node") continue;
+    const list = spaces.get(spaceOf(n));
+    if (list) list.push(n);
+    else spaces.set(spaceOf(n), [n]);
+  }
+  for (const e of edges) {
+    const pod = byUid.get(e.source);
+    if (e.type !== "runsOn" || !pod || byUid.get(e.target)?.kind !== "Node") continue;
+    busy.add(e.target);
+    const set = hosts.get(spaceOf(pod));
+    if (set) set.add(e.target);
+    else hosts.set(spaceOf(pod), new Set([e.target]));
+  }
+
+  const positions = new Map<string, { x: number; y: number }>();
+  const lanes: Lane[] = [];
+  const frames: Frame[] = [];
+  const gutters = new Map<string, number>();
+  const exits = new Map<string, number>();
+  const put = (section: Section, dx: number, dy: number) => {
+    for (const [uid, p] of section.positions) {
+      const kind = byUid.get(uid)?.kind;
+      // 여러 네임스페이스에 나오는 Node 는 첫 상자를 그 Node 의 자리로 삼는다.
+      if (kind === "Node" && positions.has(uid)) continue;
+      positions.set(uid, { x: p.x + dx, y: p.y + dy });
+      if (kind === "Pod") {
+        gutters.set(uid, section.gutterX + dx);
+        exits.set(uid, section.exitX + dx);
+      }
+    }
+    for (const l of section.lanes) lanes.push({ ...l, x: l.x + dx, y: l.y + dy });
+  };
+
+  if (spaces.size <= 1) {
+    if (nodes.length > 0) put(layoutSection("", nodes, edges), 0, 0);
+    return { positions, lanes, frames, gutters, exits };
+  }
+
+  const idle = nodes.filter((n) => n.kind === "Node" && !busy.has(n.uid));
+  if (idle.length > 0 && !spaces.has("")) spaces.set("", []);
+  const sections = [...spaces.entries()].map(([namespace, members]) => {
+    const here = hosts.get(namespace);
+    const boxes = nodes.filter((n) => n.kind === "Node" && (here?.has(n.uid) === true || (namespace === "" && !busy.has(n.uid))));
+    const all = [...members, ...boxes];
+    const uids = new Set(all.map((n) => n.uid));
+    const section = layoutSection(`${namespace}/`, all, edges.filter((e) => uids.has(e.source) && uids.has(e.target)));
+    return { namespace, count: members.length, bad: members.some((n) => isProblem(n.status)), section };
+  });
+  // 문제 있는 네임스페이스가 먼저, 클러스터 범위는 맨 뒤.
+  sections.sort((a, b) => Number(b.bad) - Number(a.bad) || Number(a.namespace === "") - Number(b.namespace === "") || a.namespace.localeCompare(b.namespace));
+
+  const spots = packColumns(sections.map((s) => ({ width: s.section.width + 2 * FRAME_PAD, height: s.section.height + FRAME_HEADER + FRAME_PAD })));
+  sections.forEach((s, i) => {
+    const spot = spots[i];
+    if (!spot) return;
+    frames.push({ id: `ns:${s.namespace}`, namespace: s.namespace, count: s.count, x: spot.x, y: spot.y, width: spot.width, height: spot.height });
+    put(s.section, spot.x + FRAME_PAD, spot.y + FRAME_HEADER);
+  });
+  return { positions, lanes, frames, gutters, exits };
+}
+
+/** 크기가 제각각인 상자를 몇 개의 열에 쌓는다. 열의 수는 전체 모양이 화면 비율에 가장 가까워지게 고른다. */
+export function packColumns(sizes: ReadonlyArray<{ width: number; height: number }>): Array<{ x: number; y: number; width: number; height: number }> {
+  let best: { score: number; spots: Array<{ x: number; y: number; width: number; height: number }> } | null = null;
+  for (let columns = 1; columns <= Math.min(8, sizes.length); columns += 1) {
+    const heights = Array<number>(columns).fill(0);
+    const widths = Array<number>(columns).fill(0);
+    const placed = sizes.map((s) => {
+      const col = heights.indexOf(Math.min(...heights));
+      const y = heights[col] ?? 0;
+      heights[col] = y + s.height + FRAME_GAP;
+      widths[col] = Math.max(widths[col] ?? 0, s.width);
+      return { col, y, ...s };
+    });
+    const left = widths.map((_, i) => widths.slice(0, i).reduce((sum, w) => sum + w + FRAME_GAP, 0));
+    const totalW = widths.reduce((sum, w) => sum + w + FRAME_GAP, 0);
+    const score = Math.abs(Math.log(totalW / Math.max(...heights) / TARGET_ASPECT));
+    if (!best || score < best.score) best = { score, spots: placed.map((p) => ({ x: left[p.col] ?? 0, y: p.y, width: p.width, height: p.height })) };
+  }
+  return best?.spots ?? [];
 }
 
 /** 가로 → 세로 → 가로로 꺾이는 선. 꺾이는 곳은 조금 둥글게. */

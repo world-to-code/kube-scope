@@ -30,6 +30,10 @@ export interface UrlState {
   showEmptyRs: boolean;
   /** 그래프: 관계 없는 리소스도 표시 */
   showIsolated: boolean;
+  /** 그래프: 세부 리소스(EndpointSlice, ConfigMap, PVC 등)도 표시 */
+  showDetails: boolean;
+  /** 그래프: 이 리소스와 이어진 것만 본다. null = 전체 */
+  focus: string | null;
   /** 변화: 상태가 안 바뀐 관측도 표시 */
   allChanges: boolean;
   /** 이벤트: INFO 도 표시 */
@@ -65,6 +69,8 @@ export function parseUrlState(sp: URLSearchParams): UrlState {
     problemsOnly: sp.get("problems") === "1",
     showEmptyRs: sp.get("emptyRs") === "1",
     showIsolated: sp.get("isolated") === "1",
+    showDetails: sp.get("details") === "1",
+    focus: sp.get("focus") || null,
     allChanges: sp.get("allChanges") === "1",
     includeInfo: sp.get("info") === "1",
     sort: sp.get("sort") ?? "",
@@ -92,6 +98,8 @@ export function patchSearchParams(prev: URLSearchParams, patch: UrlPatch): URLSe
   if (patch.problemsOnly !== undefined) setOrDelete(sp, "problems", patch.problemsOnly ? "1" : null);
   if (patch.showEmptyRs !== undefined) setOrDelete(sp, "emptyRs", patch.showEmptyRs ? "1" : null);
   if (patch.showIsolated !== undefined) setOrDelete(sp, "isolated", patch.showIsolated ? "1" : null);
+  if (patch.showDetails !== undefined) setOrDelete(sp, "details", patch.showDetails ? "1" : null);
+  if ("focus" in patch) setOrDelete(sp, "focus", patch.focus);
   if (patch.allChanges !== undefined) setOrDelete(sp, "allChanges", patch.allChanges ? "1" : null);
   if (patch.includeInfo !== undefined) setOrDelete(sp, "info", patch.includeInfo ? "1" : null);
   if (patch.sort !== undefined) setOrDelete(sp, "sort", patch.sort);

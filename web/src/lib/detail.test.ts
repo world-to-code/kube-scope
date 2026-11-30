@@ -65,6 +65,11 @@ describe("상세 묶음", () => {
     expect(find(detailBlocks("Node", node(undefined)), "taints")).toMatchObject({ count: 0, empty: expect.stringContaining("테인트가 없습니다") as string });
   });
 
+  it("ConfigMap: 키 이름만 보여 준다", () => {
+    const bs = detailBlocks("ConfigMap", { dataKeys: ["app.yaml"], binaryDataKeys: ["logo.png"] });
+    expect(rows(find(bs, "config-keys"))).toEqual([["app.yaml", "텍스트"], ["logo.png", "바이너리"]]);
+  });
+
   it("없거나 모양이 다른 상세에서도 깨지지 않는다", () => {
     for (const bad of [null, undefined, "x", 3, [], {}, { spec: [], status: "x", meta: 1, managers: [1, null] }]) {
       for (const kind of ["Pod", "Node", "Application", "ConfigMap"]) expect(() => detailBlocks(kind, bad)).not.toThrow();

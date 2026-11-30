@@ -113,9 +113,9 @@ export default function SettingsPage() {
               ))}
             </select>
           </Row>
-          <Row title="그래프에서 Node 를 상자로 그리기" hint="Node 안에 Pod 를 놓습니다. 끄면 리소스 사이의 관계만으로 배치합니다.">
+          <Row title="그래프에서 네임스페이스와 Node 를 상자로 그리기" hint="끄면 리소스 사이의 관계만으로 배치합니다.">
             <Toggle checked={byNode} onChange={setByNode}>
-              Node 상자
+              상자로 그리기
             </Toggle>
           </Row>
           <Row title="과거 시점 목록에 생성과 삭제도 넣기" hint="끄면 경고, 나빠짐, 회복만 보여 줍니다.">

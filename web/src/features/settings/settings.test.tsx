@@ -22,7 +22,7 @@ describe("설정", () => {
     renderApp(<SettingsPage />, "/settings");
     await user.click(screen.getByRole("radio", { name: "어둡게" }));
     await user.selectOptions(screen.getByRole("combobox", { name: "자동 갱신 주기" }), "30s");
-    await user.click(screen.getByRole("checkbox", { name: "Node 상자" }));
+    await user.click(screen.getByRole("checkbox", { name: "상자로 그리기" }));
     expect(localStorage.getItem("kubescope.theme")).toBe("dark");
     expect(getRefresh()).toBe("30s");
     expect(localStorage.getItem("kubescope.graph.byNode")).toBe("0");

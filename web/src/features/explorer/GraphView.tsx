@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Background,
@@ -11,30 +11,32 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  useStore,
   useViewport,
   type Edge,
   type EdgeProps,
   type Node,
   type NodeProps,
+  type ReactFlowState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { graphQuery } from "../../api/queries";
 import type { EdgeType, GraphEdge, GraphNode, Kind, Status } from "../../api/types";
-import { ChevronLeftIcon, ChevronRightIcon, FitIcon, WarnIcon } from "../../components/icons";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FitIcon, WarnIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonBlock, Toggle } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
-import { edgeId, filterGraph, problemChains, problemOrder, structureKey } from "../../lib/graph";
-import { KIND_ORDER, KIND_SHORT } from "../../lib/kinds";
+import { edgeId, filterGraph, focusGraph, problemChains, problemOrder, structureKey } from "../../lib/graph";
+import { KIND_ORDER, KIND_SHORT, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { kindShape } from "../../lib/kindShape";
 import { useUrlState } from "../../lib/params";
-import { STATUS_LABEL, isProblem } from "../../lib/status";
+import { STATUS_LABEL, isProblem, worstStatus } from "../../lib/status";
 import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions } from "./layout";
 import { NODE_H, NODE_W } from "./layout";
 import { useElementSize } from "../../lib/hooks";
 import { useStoredFlag } from "../../lib/storage";
-import { LANE_HEADER, TREE_INDENT, elbowPath, laneLayout, type Lane, type LaneLayout } from "./lanes";
+import { FRAME_HEADER, LANE_HEADER, TREE_INDENT, elbowPath, laneLayout, type Frame, type Lane, type LaneLayout } from "./lanes";
 import { useMoments } from "../../lib/useMoments";
 import { useGraphLayout } from "./useGraphLayout";
 
@@ -130,7 +132,7 @@ interface LaneData extends Record<string, unknown> {
   warnings: number;
 }
 type LaneNode = Node<LaneData, "lane">;
-type AnyNode = KNode | LaneNode;
+type AnyNode = KNode | LaneNode | FrameNode;
 
 const LANE_TITLE: Record<Exclude<Lane["kind"], "node">, string> = {
   unassigned: "Node 배정 전이거나 알 수 없음",
@@ -162,18 +164,77 @@ const LaneBox = memo(function LaneBox({ data, selected }: NodeProps<LaneNode>) {
   );
 });
 
-/** 상자 머리글이 화면 위로 밀려나면 어느 Node 인지 위쪽에 계속 보여 준다. */
-function LaneHeaders({ lanes }: { lanes: readonly Lane[] }) {
-  const { x, y, zoom } = useViewport();
+interface FrameData extends Record<string, unknown> {
+  frame: Frame;
+  /** 숨긴, 연결 없는 리소스 수 */
+  isolated: number;
+  worst: Status | null;
+  problems: number;
+}
+type FrameNode = Node<FrameData, "frame">;
+
+const zoomOf = (s: ReactFlowState) => s.transform[2];
+
+/** 네임스페이스 상자. 멀리서 봐도 이름이 읽히게, 줄인 만큼 글자를 키운다. */
+const FrameBox = memo(function FrameBox({ data }: NodeProps<FrameNode>) {
+  const zoom = useStore(zoomOf);
+  const { frame, isolated, problems, worst } = data;
+  const title = Math.min(48, Math.max(22, 15 / zoom));
+  const small = Math.min(30, Math.max(15, 11 / zoom));
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-8 overflow-hidden" aria-hidden>
-      {lanes.map((lane) => {
-        const top = lane.y * zoom + y;
-        const hidden = top + (LANE_HEADER - 4) * zoom > 0 || top + lane.height * zoom < 40;
-        if (hidden) return null;
+    <div className="flex h-full w-full flex-col rounded-2xl border-2 border-line-strong bg-surface/40" style={worst ? { borderColor: STATUS_VAR[worst] } : undefined}>
+      <div
+        title={`${namespaceLabel(frame.namespace)}: 누르면 이 네임스페이스만 봅니다`}
+        className="pointer-events-auto flex shrink-0 items-center gap-4 overflow-hidden rounded-t-[14px] px-6 whitespace-nowrap hover:bg-raised"
+        style={{ height: FRAME_HEADER - 12 }}
+      >
+        <span className="min-w-0 truncate font-bold text-ink" style={{ fontSize: title, lineHeight: 1.1 }}>
+          {namespaceLabel(frame.namespace)}
+        </span>
+        {worst ? (
+          <span className={`tnum shrink-0 font-bold ${STATUS_TEXT[worst]}`} style={{ fontSize: small }}>
+            문제 {problems}
+          </span>
+        ) : null}
+        {isolated > 0 ? (
+          <button
+            type="button"
+            data-isolated
+            title="워크로드나 Pod 와 이어지지 않은 리소스입니다. 누르면 이 네임스페이스에서 모두 봅니다"
+            className="tnum nopan ml-auto shrink-0 rounded-full border border-dashed border-ink-3 px-3 py-0.5 font-semibold text-ink-2 hover:bg-sunken hover:text-ink"
+            style={{ fontSize: small }}
+          >
+            연결 없음 {isolated}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+});
+
+/** 머리글이 화면 위로 밀려나면 어느 네임스페이스의 어느 Node 인지 위쪽에 계속 보여 준다. */
+function StickyHeaders({ lanes, frames }: { lanes: readonly Lane[]; frames: readonly Frame[] }) {
+  const { x, y, zoom } = useViewport();
+  const items = [
+    ...frames.map((f) => ({ id: f.id, label: namespaceLabel(f.namespace), x: f.x, y: f.y, width: f.width, height: f.height, header: FRAME_HEADER, row: 0 })),
+    ...lanes.map((l) => ({ id: l.id, label: laneTitle(l), x: l.x, y: l.y, width: l.width, height: l.height, header: LANE_HEADER - 4, row: frames.length > 0 ? 1 : 0 })),
+  ];
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[60px] overflow-hidden" aria-hidden>
+      {items.map((it) => {
+        const top = it.y * zoom + y;
+        const offset = it.row * 28;
+        if (top + it.header * zoom > offset || top + it.height * zoom < offset + 40) return null;
+        const left = Math.max(0, it.x * zoom + x);
+        const width = (it.x + it.width) * zoom + x - left;
+        if (width < 40) return null;
         return (
-          <div key={lane.id} className="absolute top-0 truncate rounded-b-md border border-t-0 border-line-strong bg-raised px-3 text-sm leading-[30px] font-bold text-ink" style={{ left: lane.x * zoom + x, width: lane.width * zoom }}>
-            {laneTitle(lane)}
+          <div
+            key={it.id}
+            className={`absolute truncate border border-line-strong px-3 text-sm leading-[26px] font-bold ${it.row === 0 && frames.length > 0 ? "bg-surface text-ink" : "bg-raised text-ink-2"}`}
+            style={{ left, width, top: offset }}
+          >
+            {it.label}
           </div>
         );
       })}
@@ -194,7 +255,7 @@ function ElbowEdge({ id, sourceX, sourceY, targetX, targetY, style, data }: Edge
   return <BaseEdge id={id} path={path} style={style} />;
 }
 
-const NODE_TYPES = { k8s: K8sNode, lane: LaneBox };
+const NODE_TYPES = { k8s: K8sNode, lane: LaneBox, frame: FrameBox };
 const EDGE_TYPES = { elbow: ElbowEdge };
 const TREE_HANDLE = "tree";
 const TREE_X = TREE_INDENT / 2;
@@ -209,14 +270,16 @@ const EDGE_STYLE: Record<EdgeType, { stroke: string; strokeWidth: number; stroke
   selects: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "6 5" },
   runsOn: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "2 5" },
   binds: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "12 4 2 4" },
+  uses: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "1 4" },
 };
 const EDGE_LABEL: Record<EdgeType, string> = {
   owns: "소유",
   selects: "Service 가 Pod 선택",
   runsOn: "Pod 이 Node 에서 실행 (Node 상자를 껐을 때, 고른 리소스만)",
   binds: "PVC 와 PV 연결",
+  uses: "Pod 가 쓰는 PVC·ConfigMap",
 };
-const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "selects", "runsOn", "binds"];
+const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "selects", "uses", "binds", "runsOn"];
 
 /**
  * 갱신마다 노드 객체를 새로 만들면 React Flow 가 전부 다시 그린다.
@@ -285,10 +348,15 @@ function buildLaneEdges(edges: readonly GraphEdge[], layout: LaneLayout, kinds: 
     const target = kinds.get(e.target);
     // Node 와 Pod 의 관계는 상자 안에 있는 것으로 보여 준다.
     if (!source || !target || source === "Node" || target === "Node") continue;
-    const tree = source === "Service" && (target === "EndpointSlice" || target === "Endpoints");
+    const from = layout.positions.get(e.source);
+    const to = layout.positions.get(e.target);
+    if (!from || !to) continue;
+    // 바로 밑에 들여서 놓은 것 (Service 의 EndpointSlice, PVC 의 PV)
+    const tree = to.y > from.y && to.x === from.x + TREE_INDENT;
     const data: ElbowData = { type: e.type };
     if (tree) data.tree = true;
-    else if (target === "Pod") data.midX = layout.gutterX + (e.type === "selects" ? 50 : 25);
+    else if (target === "Pod") data.midX = (layout.gutters.get(e.target) ?? 0) + (e.type === "selects" ? 50 : 25);
+    else if (e.type === "uses") data.midX = (layout.exits.get(e.source) ?? 0) + (target === "ConfigMap" ? 50 : 25);
     out.push({ id: edgeId(e), type: "elbow", source: e.source, target: e.target, ...(tree ? { sourceHandle: TREE_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });
   }
   return out;
@@ -307,11 +375,43 @@ function highlight(e: Edge): Edge {
   return { ...e, zIndex: 5, style: { ...e.style, stroke: "var(--accent)", strokeWidth: 2.2, opacity: 1 } };
 }
 
+/** 도구 모음에서 여는 작은 창. 바깥을 누르거나 Escape 를 누르면 닫힌다. */
+function Popover({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as globalThis.Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // 집중 보기까지 같이 빠져나가지 않게
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button ref={button} type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong px-2.5 text-sm font-semibold text-ink hover:bg-raised">
+        {label}
+        <ChevronDownIcon width={13} height={13} />
+      </button>
+      {open ? <div className="absolute top-full left-0 z-20 mt-1 max-h-[60vh] overflow-y-auto rounded-md border border-line bg-surface p-3 text-xs text-ink-2 shadow-pop">{children}</div> : null}
+    </div>
+  );
+}
+
 function Legend() {
   return (
-    <details className="absolute top-2 left-2 z-10 rounded-md border border-line bg-surface text-xs text-ink-2 shadow-pop">
-      <summary className="cursor-pointer px-2.5 py-1.5 text-sm font-semibold text-ink select-none">범례</summary>
-      <div className="flex max-h-[60vh] flex-col gap-1.5 overflow-y-auto border-t border-line px-3 py-2">
+    <div className="flex flex-col gap-1.5">
       <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-b border-line pb-2">
         {KIND_ORDER.map((k) => (
           <span key={k} className="inline-flex items-center gap-2 whitespace-nowrap">
@@ -340,8 +440,8 @@ function Legend() {
         </span>
         숫자: 보는 시점 무렵의 경고 이벤트 수
       </span>
-      </div>
-    </details>
+      <p className="border-t border-line pt-2 font-semibold">더블클릭: 그 리소스와 연결된 것만 보기. 네임스페이스 이름 클릭: 그 네임스페이스만 보기</p>
+    </div>
   );
 }
 
@@ -362,25 +462,37 @@ const MINIMAP_COLOR: Record<Status, string> = {
   healthy: "var(--line-strong)",
   unknown: "var(--line)",
 };
-const minimapColor = (n: AnyNode) => (n.type === "lane" ? "var(--sunken)" : MINIMAP_COLOR[n.data.status]);
+const minimapColor = (n: AnyNode) => (n.type === "k8s" ? MINIMAP_COLOR[n.data.status] : n.type === "frame" ? "var(--raised)" : "var(--sunken)");
+/** 이 노드가 나타내는 리소스. 네임스페이스나 그 밖의 묶음이면 null */
+const resourceUid = (n: AnyNode): string | null => (n.type === "k8s" ? n.id : n.type === "lane" ? (n.data.lane.node?.uid ?? null) : null);
 const NO_NODES: readonly GraphNode[] = [];
 const PRO_OPTIONS = { hideAttribution: false };
 const AUTO_FIT = { padding: 28, minZoom: 0.95, maxZoom: 1.1 };
 // Node 상자까지 한눈에 들어오는 편이 낫다.
 const LANE_FIT = { padding: 24, minZoom: 0.7, maxZoom: 1.1 };
+// 전체 네임스페이스: 이름이 읽히는 배율까지 줄여서 여러 상자를 한 번에 보여 준다.
+const FRAME_FIT = { padding: 20, minZoom: 0.26, maxZoom: 1 };
+// 연결된 것만 볼 때: 이어진 것이 다 들어오는 것이 먼저다.
+const FOCUS_FIT = { padding: 24, minZoom: 0.4, maxZoom: 1.1 };
 const FULL_FIT = { padding: 28, minZoom: 0.04, maxZoom: 1 };
 
 function GraphInner() {
   const [url, update] = useUrlState();
-  const query = useQuery(graphQuery(url.namespace, url.at, url.problemsOnly));
+  const query = useQuery(graphQuery(url.namespace, url.at, url.problemsOnly && url.focus === null));
   const flow = useReactFlow<AnyNode, Edge>();
 
   const rawNodes = query.data?.nodes;
   const rawEdges = query.data?.edges;
-  const filtered = useMemo(
-    () => filterGraph(rawNodes ?? [], rawEdges ?? [], { hideEmptyReplicaSets: !url.showEmptyRs, hideIsolated: !url.showIsolated }),
-    [rawNodes, rawEdges, url.showEmptyRs, url.showIsolated],
-  );
+  const focus = url.focus;
+  const focusNode = useMemo(() => (focus ? (rawNodes ?? []).find((n) => n.uid === focus) : undefined), [focus, rawNodes]);
+  const filtered = useMemo(() => {
+    const all = rawNodes ?? [];
+    const links = rawEdges ?? [];
+    if (!focus) return filterGraph(all, links, { hideEmptyReplicaSets: !url.showEmptyRs, hideIsolated: !url.showIsolated, hideDetails: !url.showDetails });
+    // 집중해서 볼 때는 세부 종류까지 모두. 지난 롤아웃의 빈 ReplicaSet 만 스위치를 따른다.
+    const base = filterGraph(all, links, { hideEmptyReplicaSets: !url.showEmptyRs, hideIsolated: false, keep: focus });
+    return { ...base, hiddenReplicaSets: 0, ...focusGraph(base.nodes, base.edges, focus) };
+  }, [rawNodes, rawEdges, focus, url.showEmptyRs, url.showIsolated, url.showDetails]);
   // 배치와 "구조 키" 에는 runsOn 을 넣지 않는다 (layoutEdges 설명 참고). Pod 이 스케줄돼도 다시 배치하지 않는다.
   const structural = useMemo(() => layoutEdges(filtered.edges), [filtered.edges]);
   const key = useMemo(() => structureKey(filtered.nodes, structural), [filtered.nodes, structural]);
@@ -397,12 +509,12 @@ function GraphInner() {
   const around = useMoments();
   // Node 는 상자로 그리므로 따로 그리지 않는다.
   const drawn = useMemo(() => (byNode ? filtered.nodes.filter((n) => n.kind !== "Node") : filtered.nodes), [byNode, filtered.nodes]);
-  const resourceNodes = useStableNodes(drawn, layout.positions, url.uid, chains, around.warnings);
+  const resourceNodes = useStableNodes(drawn, layout.positions, url.uid ?? focus, chains, around.warnings);
   const nodes = useMemo<AnyNode[]>(() => {
     if (!lanes) return resourceNodes;
     const live = new Map(filtered.nodes.map((n) => [n.uid, n]));
     const boxes = lanes.lanes.map((lane): LaneNode => {
-      const node = live.get(lane.id);
+      const node = lane.node ? live.get(lane.node.uid) : undefined;
       return {
         id: lane.id,
         type: "lane",
@@ -410,15 +522,37 @@ function GraphInner() {
         width: lane.width,
         height: lane.height,
         zIndex: -1,
-        selected: lane.id === url.uid,
+        selected: lane.node !== null && lane.node.uid === (url.uid ?? focus),
         focusable: lane.kind === "node",
         selectable: lane.kind === "node",
         style: { pointerEvents: "none" },
-        data: { lane, status: node?.status ?? null, reason: node?.reason ?? "", warnings: around.warnings.get(lane.id) ?? 0 },
+        data: { lane, status: node?.status ?? null, reason: node?.reason ?? "", warnings: lane.node ? (around.warnings.get(lane.node.uid) ?? 0) : 0 },
       };
     });
-    return [...boxes, ...resourceNodes];
-  }, [lanes, resourceNodes, filtered.nodes, url.uid, around.warnings]);
+    const bad = new Map<string, Status[]>();
+    for (const n of filtered.nodes) {
+      if (!isProblem(n.status)) continue;
+      const list = bad.get(n.namespace);
+      if (list) list.push(n.status);
+      else bad.set(n.namespace, [n.status]);
+    }
+    const frames = lanes.frames.map((frame): FrameNode => {
+      const statuses = bad.get(frame.namespace) ?? [];
+      return {
+        id: frame.id,
+        type: "frame",
+        position: { x: frame.x, y: frame.y },
+        width: frame.width,
+        height: frame.height,
+        zIndex: -2,
+        selectable: false,
+        ariaLabel: `네임스페이스 ${namespaceLabel(frame.namespace)}`,
+        style: { pointerEvents: "none" },
+        data: { frame, isolated: filtered.isolatedByNamespace.get(frame.namespace) ?? 0, problems: statuses.length, worst: statuses.length > 0 ? worstStatus(statuses) : null },
+      };
+    });
+    return [...frames, ...boxes, ...resourceNodes];
+  }, [lanes, resourceNodes, filtered, url.uid, focus, around.warnings]);
   const warnTotal = useMemo(() => [...around.warnings.values()].reduce((a, b) => a + b, 0), [around.warnings]);
 
   // 간선은 배치(=구조)가 바뀔 때만 다시 만든다. 선택된 노드에 닿은 간선만 굵게 바꾼다.
@@ -444,10 +578,12 @@ function GraphInner() {
   }, [baseEdges, allEdges, layout.positions, lanes, url.uid, statusOf, chains]);
 
   // --- 화면 맞춤: 범위(네임스페이스/필터)가 바뀐 뒤 첫 배치에서만 자동으로 맞춘다. 갱신 때는 사용자의 시야를 건드리지 않는다.
-  const scopeToken = `${url.namespace ?? ""}|${url.problemsOnly}|${url.showEmptyRs}|${url.showIsolated}|${byNode}`;
+  const scopeToken = `${url.namespace ?? ""}|${url.problemsOnly}|${url.showEmptyRs}|${url.showIsolated}|${url.showDetails}|${focus ?? ""}|${byNode}`;
   const fitted = useRef<string | null>(null);
   const clickedInGraph = useRef<string | null>(null);
   const hasNodes = nodes.length > 0;
+  const stale = query.isPlaceholderData;
+  const framed = (lanes?.frames.length ?? 0) > 0;
   const selectedUid = url.uid;
 
   const paneRef = useRef<HTMLDivElement>(null);
@@ -474,7 +610,7 @@ function GraphInner() {
       if (!pane) return null;
       const size = { width: pane.clientWidth, height: pane.clientHeight };
       // 상자의 네 귀퉁이까지 화면에 들어오게 한다.
-      const corners = (lanes?.lanes ?? []).flatMap((l) => [{ x: l.x, y: l.y }, { x: l.x + l.width - NODE_W, y: l.y + l.height - NODE_H }]);
+      const corners = [...(lanes?.lanes ?? []), ...(lanes?.frames ?? [])].flatMap((l) => [{ x: l.x, y: l.y }, { x: l.x + l.width - NODE_W, y: l.y + l.height - NODE_H }]);
       const vp = fitViewport([...layout.positions.values(), ...corners], size, opts);
       if (vp) void flow.setViewport(vp, { duration });
       return vp ? { vp, size } : null;
@@ -483,10 +619,12 @@ function GraphInner() {
   );
 
   useEffect(() => {
-    if (!hasNodes || layout.pending || fitted.current === scopeToken) return;
+    // 범위를 바꾼 직후에는 이전 범위의 데이터가 잠깐 남아 있다. 거기에 맞추면 새 그래프가 엉뚱한 곳에 놓인다.
+    if (!hasNodes || layout.pending || stale || fitted.current === scopeToken) return;
     const id = requestAnimationFrame(() => {
       fitted.current = scopeToken;
-      const fit = fitTo(byNode ? LANE_FIT : AUTO_FIT);
+      const fit = fitTo(focus ? FOCUS_FIT : !byNode ? AUTO_FIT : framed ? FRAME_FIT : LANE_FIT);
+      if (focus) return;
       // 큰 그래프는 글자가 읽히는 배율까지만 줄인다. 그래서 고른 리소스가 화면 밖이면 그쪽으로 옮긴다.
       const target = selectedUid ? layout.positions.get(selectedUid) : undefined;
       if (fit && target && selectedUid && !isNodeVisible(target, fit.vp, fit.size)) {
@@ -494,7 +632,7 @@ function GraphInner() {
       }
     });
     return () => cancelAnimationFrame(id);
-  }, [hasNodes, layout.pending, layout.positions, scopeToken, selectedUid, flow, fitTo, chainPositions, byNode]);
+  }, [hasNodes, layout.pending, layout.positions, scopeToken, selectedUid, flow, fitTo, chainPositions, byNode, framed, focus, stale]);
 
   // 목록·피드에서 고른 리소스로 시야를 옮긴다 (그래프 안에서 누른 것은 이미 보이므로 그대로 둔다).
   const centeredFor = useRef<string | null>(selectedUid);
@@ -513,6 +651,10 @@ function GraphInner() {
   // 상세 패널이 열려 그래프가 좁아지면 방금 누른 리소스가 가려질 수 있다. 그때만 시야를 옮긴다.
   const paneWidth = useElementSize(paneRef)?.width;
   useEffect(() => {
+    if (focus && clickedInGraph.current === null) {
+      if (hasNodes && !stale) fitTo(FOCUS_FIT, 200);
+      return;
+    }
     const pane = paneRef.current;
     const target = selectedUid ? layout.positions.get(selectedUid) : undefined;
     if (!pane || !target || clickedInGraph.current !== selectedUid) return;
@@ -523,13 +665,41 @@ function GraphInner() {
   }, [paneWidth]);
 
   const onNodeClick = useCallback(
-    (_: unknown, node: AnyNode) => {
-      if (node.type === "lane" && node.data.lane.kind !== "node") return;
-      clickedInGraph.current = node.id;
-      update({ uid: node.id }, { replace: false });
+    (event: MouseEvent, node: AnyNode) => {
+      if (node.type === "frame") {
+        const namespace = namespaceParam(node.data.frame.namespace);
+        const isolated = event.target instanceof Element && event.target.closest("[data-isolated]") !== null;
+        update(isolated ? { namespace, uid: null, showIsolated: true } : { namespace, uid: null }, { replace: false });
+        return;
+      }
+      const uid = resourceUid(node);
+      if (!uid) return;
+      clickedInGraph.current = uid;
+      update({ uid }, { replace: false });
     },
     [update],
   );
+  const onNodeDoubleClick = useCallback(
+    (_: unknown, node: AnyNode) => {
+      const uid = resourceUid(node);
+      if (!uid) return;
+      // 그래프를 넓게 보려는 것이므로 상세 패널은 닫아 둔다. 안에서 한 번 누르면 다시 열린다.
+      clickedInGraph.current = null;
+      update({ uid: null, focus: uid }, { replace: false });
+    },
+    [update],
+  );
+  const leaveFocus = useCallback(() => update({ focus: null }, { replace: false }), [update]);
+  useEffect(() => {
+    if (!focus) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target;
+      const typing = el instanceof HTMLElement && el.closest("input, select, textarea, [role=dialog]") !== null;
+      if (e.key === "Escape" && !typing) leaveFocus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [focus, leaveFocus]);
 
   const fitAll = useCallback(() => void fitTo(FULL_FIT, 250), [fitTo]);
 
@@ -547,7 +717,7 @@ function GraphInner() {
     [problems, problemIndex, selectedUid, update],
   );
 
-  const hiddenTotal = filtered.hiddenReplicaSets + filtered.hiddenIsolated;
+  const hiddenTotal = filtered.hiddenReplicaSets + filtered.hiddenIsolated + filtered.hiddenDetails;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -585,18 +755,30 @@ function GraphInner() {
             {url.clip ? "이 구간" : "이 무렵"} 경고 {warnTotal.toLocaleString("ko-KR")}건
           </span>
         ) : null}
-        <Toggle checked={url.problemsOnly} onChange={(v) => update({ problemsOnly: v })} title="오류·저하·대기 상태인 리소스와 그 소유자만 봅니다">
-          문제 있는 것만
-        </Toggle>
-        <Toggle checked={byNode} onChange={setByNode} title="Node 를 큰 상자로 그리고 그 안에 Pod 를 놓습니다. 끄면 관계만으로 배치합니다">
-          Node 상자
-        </Toggle>
-        <Toggle checked={!url.showEmptyRs} onChange={(v) => update({ showEmptyRs: !v })} title="Pod 이 없는 ReplicaSet (지난 롤아웃의 흔적) 을 숨깁니다">
-          빈 ReplicaSet 숨기기
-        </Toggle>
-        <Toggle checked={!url.showIsolated} onChange={(v) => update({ showIsolated: !v })} title="다른 리소스와 관계가 없는 것 (ConfigMap 등) 을 숨깁니다. 문제 상태인 것은 항상 보입니다">
-          관계 없는 리소스 숨기기
-        </Toggle>
+        {focus ? null : (
+          <Toggle checked={url.problemsOnly} onChange={(v) => update({ problemsOnly: v })} title="오류·저하·대기 상태인 리소스와 그 소유자만 봅니다">
+            문제 있는 것만
+          </Toggle>
+        )}
+        <Popover label="표시">
+          <div className="flex flex-col gap-1">
+            <Toggle checked={byNode} onChange={setByNode} title="끄면 네임스페이스와 Node 상자 없이 관계만으로 배치합니다">
+              네임스페이스와 Node 를 상자로
+            </Toggle>
+            <Toggle checked={url.showDetails} onChange={(v) => update({ showDetails: v })} title="하나를 더블클릭하면 이 스위치와 상관없이 그 리소스의 것이 나옵니다">
+              세부 리소스 (EndpointSlice, ConfigMap, PVC, PV)
+            </Toggle>
+            <Toggle checked={url.showIsolated} onChange={(v) => update({ showIsolated: v })} title="워크로드나 Pod 와 이어지지 않은 리소스">
+              연결 없는 리소스
+            </Toggle>
+            <Toggle checked={url.showEmptyRs} onChange={(v) => update({ showEmptyRs: v })} title="지난 롤아웃이 남긴, Pod 이 없는 ReplicaSet">
+              빈 ReplicaSet
+            </Toggle>
+          </div>
+        </Popover>
+        <Popover label="범례">
+          <Legend />
+        </Popover>
         <span className="tnum ml-auto flex items-center gap-3 text-xs text-ink-3">
           {query.data ? (
             <span>
@@ -612,6 +794,25 @@ function GraphInner() {
           </button>
         </span>
       </div>
+      {focus ? (
+        <div className="flex min-h-10 shrink-0 items-center gap-3 border-b border-line bg-accent-soft px-5 py-1 text-sm text-ink">
+          <button type="button" onClick={leaveFocus} title="Escape" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-accent bg-surface px-2.5 font-bold text-accent hover:bg-accent hover:text-accent-ink">
+            <ChevronLeftIcon width={14} height={14} />
+            전체 그래프로
+          </button>
+          {focusNode ? (
+            <span className="flex min-w-0 items-center gap-2">
+              <KindGlyph kind={focusNode.kind} />
+              <span className="min-w-0 truncate">
+                <strong className="font-bold">
+                  {focusNode.kind} {focusNode.name}
+                </strong>
+                {focusNode.namespace ? ` (${focusNode.namespace})` : ""} 와 연결된 것만 보는 중
+              </span>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {query.data?.truncated ? (
         <p className="shrink-0 border-b border-line bg-st-degraded-soft px-5 py-2 text-sm font-medium text-st-degraded">
           리소스가 2,000개를 넘어 일부만 그렸습니다. 네임스페이스를 고르거나 '문제 있는 것만' 을 켜서 범위를 좁히세요.
@@ -625,7 +826,17 @@ function GraphInner() {
         ) : query.isError && !query.data ? (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         ) : filtered.nodes.length === 0 ? (
-          url.problemsOnly ? (
+          focus ? (
+            <EmptyState
+              title="이 시점에는 없는 리소스입니다"
+              hint="다른 시점으로 옮기거나 네임스페이스를 바꿔 보세요. 전체 그래프로 돌아갈 수도 있습니다."
+              action={
+                <button type="button" onClick={leaveFocus} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold hover:bg-raised">
+                  전체 그래프로
+                </button>
+              }
+            />
+          ) : url.problemsOnly ? (
             <EmptyState
               title="문제 있는 리소스가 없습니다"
               hint="이 시점에는 오류·저하·대기 상태인 리소스가 없습니다."
@@ -638,7 +849,7 @@ function GraphInner() {
           ) : (
             <EmptyState
               title="그릴 관계가 없습니다"
-              hint={hiddenTotal > 0 ? `숨긴 리소스가 ${hiddenTotal}개 있습니다. 위의 숨기기 스위치를 꺼 보세요.` : "이 시점에 수집된 리소스가 없습니다."}
+              hint={hiddenTotal > 0 ? `숨긴 리소스가 ${hiddenTotal}개 있습니다. 위의 '표시' 에서 켤 수 있습니다.` : "이 시점에 수집된 리소스가 없습니다."}
             />
           )
         ) : !hasNodes ? (
@@ -652,6 +863,8 @@ function GraphInner() {
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             onNodeClick={onNodeClick}
+            onNodeDoubleClick={onNodeDoubleClick}
+            zoomOnDoubleClick={false}
             nodesDraggable={false}
             nodesConnectable={false}
             nodesFocusable
@@ -671,8 +884,7 @@ function GraphInner() {
             {nodes.length > 60 ? <MiniMap<AnyNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128 }} ariaLabel="미니맵" /> : null}
           </ReactFlow>
         )}
-        {lanes && hasNodes ? <LaneHeaders lanes={lanes.lanes} /> : null}
-        <Legend />
+        {lanes && hasNodes ? <StickyHeaders lanes={lanes.lanes} frames={lanes.frames} /> : null}
       </div>
     </div>
   );

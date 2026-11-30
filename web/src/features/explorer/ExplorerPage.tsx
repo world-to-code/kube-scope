@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useRef, type KeyboardEvent } from "react";
 import { PanelIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
 import { SkeletonBlock } from "../../components/States";
-import { useMediaQuery, usePanelWidth } from "../../lib/hooks";
+import { useDelayedOn, useMediaQuery, usePanelWidth } from "../../lib/hooks";
 import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState, type ExplorerTab } from "../../lib/params";
 import { ChangesFeed } from "./ChangesFeed";
@@ -93,7 +93,9 @@ export default function ExplorerPage() {
   const [rightW, setRightW] = usePanelWidth("kubescope.panel.right", RIGHT.initial, RIGHT.min, RIGHT.max);
   const [detailOpen, setDetailOpen] = usePanelWidth("kubescope.panel.detailOpen", 1, 0, 1);
   // 고른 것이 없으면 빈 패널 대신 가운데 화면을 넓게 쓴다.
-  const showDetail = wide && detailOpen === 1 && url.uid !== null;
+  // 그래프에서 더블클릭할 때 첫 클릭에 패널이 열리면 둘째 클릭이 패널에 떨어진다. 그래서 조금 늦게 연다.
+  const detailReady = useDelayedOn(url.uid !== null, 320);
+  const showDetail = wide && detailOpen === 1 && detailReady;
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
@@ -146,7 +148,7 @@ export default function ExplorerPage() {
           </aside>
         </>
       ) : null}
-      {!wide && url.uid ? (
+      {!wide && detailReady ? (
         <Drawer onClose={() => update({ uid: null }, { replace: false })}>
           <DetailPanel />
         </Drawer>

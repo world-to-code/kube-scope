@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Change, GraphEdge, GraphNode, Kind, KubeEvent, Resource, Status } from "../api/types";
 import { fitViewport, isNodeVisible, layoutEdges, NODE_H, NODE_W, toLayoutInput } from "../features/explorer/layout";
-import { filterGraph, structureKey } from "./graph";
+import { filterGraph, focusGraph, structureKey } from "./graph";
 import { carrySearch, parseUrlState, patchSearchParams } from "./params";
 import { buildRows, filterResources } from "./resourceList";
 import { compareByStatusThenName, countByStatus, isProblem, worstStatus } from "./status";
@@ -100,11 +100,60 @@ describe("filterGraph", () => {
     expect(g.edges.some((e) => e.target === "gone")).toBe(false);
   });
 
+  it("세부 종류를 숨기되 문제 상태이거나 집중해서 보는 것은 남기고, 연결 없는 것은 네임스페이스별로 센다", () => {
+    const more = [...nodes, node("cm-used", "ConfigMap"), node("cm-bad", "ConfigMap", "error"), node("svc", "Service"), node("eps", "EndpointSlice")];
+    const links: GraphEdge[] = [...edges, { source: "p1", target: "cm-used", type: "uses" }, { source: "svc", target: "eps", type: "owns" }];
+    const opts = { hideEmptyReplicaSets: true, hideIsolated: true, hideDetails: true };
+    const g = filterGraph(more, links, opts);
+    const ids = g.nodes.map((n) => n.uid);
+    expect(ids).not.toContain("cm-used");
+    expect(ids).toContain("cm-bad");
+    expect(ids).not.toContain("svc"); // EndpointSlice 만 딸린 Service 는 연결된 것이 아니다
+    expect(g.hiddenDetails).toBe(1);
+    expect(g.isolatedByNamespace.get("ns")).toBe(3); // cm, svc, eps
+    expect(filterGraph(more, links, { ...opts, keep: "cm-used" }).nodes.map((n) => n.uid)).toContain("cm-used");
+    // 연결 없는 것까지 보면 세부 종류라도 보인다
+    expect(filterGraph(more, links, { ...opts, hideIsolated: false }).nodes.map((n) => n.uid)).toContain("cm");
+  });
+
+  it("Service 와 이름이 같은 Endpoints 는 연결 없는 것으로 세지 않고 뺀다", () => {
+    const pair = [node("svc", "Service"), { ...node("ep", "Endpoints"), name: "svc" }, node("alone", "Endpoints")];
+    const g = filterGraph(pair, [], { hideEmptyReplicaSets: true, hideIsolated: false });
+    expect(g.nodes.map((n) => n.uid)).toEqual(["svc", "alone"]);
+    expect(filterGraph(pair, [], { hideEmptyReplicaSets: true, hideIsolated: true }).hiddenIsolated).toBe(2);
+  });
+
   it("structureKey 는 상태가 바뀌어도 같고, 노드가 바뀌면 다르다", () => {
     const a = structureKey(nodes, edges);
     const sameShape = structureKey(nodes.map((n) => ({ ...n, status: "error" as const })).reverse(), [...edges].reverse());
     expect(sameShape).toBe(a);
     expect(structureKey(nodes.slice(1), edges)).not.toBe(a);
+  });
+});
+
+describe("focusGraph", () => {
+  const nodes = [
+    node("d1", "Deployment"), node("rs1", "ReplicaSet"), node("p1", "Pod"), node("d2", "Deployment"), node("rs2", "ReplicaSet"), node("p2", "Pod"),
+    node("svc", "Service"), node("eps", "EndpointSlice"), node("cm", "ConfigMap"), node("pvc", "PersistentVolumeClaim"), node("pv", "PersistentVolume"), node("n1", "Node"),
+  ];
+  const E = (source: string, type: GraphEdge["type"], target: string): GraphEdge => ({ source, target, type });
+  const edges = [
+    E("d1", "owns", "rs1"), E("rs1", "owns", "p1"), E("d2", "owns", "rs2"), E("rs2", "owns", "p2"),
+    E("svc", "selects", "p1"), E("svc", "owns", "eps"), E("p1", "uses", "cm"), E("p2", "uses", "cm"), E("p1", "uses", "pvc"), E("pvc", "binds", "pv"),
+    E("p1", "runsOn", "n1"), E("p2", "runsOn", "n1"),
+  ];
+  const ids = (uid: string) => focusGraph(nodes, edges, uid).nodes.map((n) => n.uid).sort();
+  const first = ["cm", "d1", "eps", "n1", "p1", "pv", "pvc", "rs1", "svc"];
+
+  it("어디를 골라도 이어진 것만 나오고, 같은 ConfigMap 을 쓰는 다른 워크로드로 번지지 않는다", () => {
+    for (const uid of ["d1", "rs1", "p1", "svc", "eps", "pvc", "pv"]) expect(ids(uid)).toEqual(first);
+    expect(ids("d2")).toEqual(["cm", "d2", "n1", "p2", "rs2"]);
+  });
+
+  it("ConfigMap 이나 Node 를 고르면 그것을 쓰는 모든 Pod 에서 시작한다", () => {
+    expect(ids("cm")).toEqual(nodes.map((n) => n.uid).sort());
+    expect(ids("n1")).toEqual(nodes.map((n) => n.uid).sort());
+    expect(ids("없음")).toEqual([]);
   });
 });
 
