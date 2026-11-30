@@ -6,6 +6,7 @@ import type { StoryMember, StoryResponse, StoryStep } from "../../api/types";
 import { resetRefreshForTest } from "../../lib/refresh";
 import { formatClock } from "../../lib/time";
 import { renderApp, stubFetch } from "../../test/utils";
+import { LAYOUT_KEY } from "./layout";
 import ReplayPage from "./ReplayPage";
 
 afterEach(() => {
@@ -219,5 +220,142 @@ describe("ReplayPage", () => {
     await user.click(screen.getByRole("button", { name: "최근 6시간" }));
     await waitFor(() => expect(Date.now() - Date.parse(param("from") ?? "")).toBeGreaterThan(5.9 * 3_600_000));
     expect(param("to")).toBeNull();
+  });
+});
+
+// ---- 작업 공간 (넓은 화면): 패널을 끌어 배치하는 도킹 레이아웃 ----
+
+/** 넓은 화면인 척한다. 크기를 묻는 질의에만 맞다고 답한다 (움직임 줄이기 등은 아니라고). */
+function stubWide() {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: /min-(width|height)/.test(query), media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+}
+const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
+const openWorkspace = async (story: StoryResponse = STORY) => {
+  stubWide();
+  stub(story);
+  renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+  await screen.findByTestId("headline");
+  await waitFor(() => expect(screen.getAllByRole("tab").length).toBeGreaterThan(0));
+};
+const DEFAULT_TABS = ["Pod 별 생애", "파드 수 흐름", "단계 기록", "이 시각의 상태"];
+const saved = (root: unknown, ids: string[]) => JSON.stringify({ grid: { root, width: 400, height: 600, orientation: "HORIZONTAL" }, panels: Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id, title: id }])) });
+
+describe("ReplayPage 작업 공간", () => {
+  it("넓은 화면에서는 패널로 나뉜 작업 공간이 되고, 기본 배치로 네 패널을 연다", async () => {
+    await openWorkspace();
+    expect(screen.getByTestId("replay")).toHaveAttribute("data-layout", "dock");
+    expect(tabs()).toEqual(DEFAULT_TABS);
+    // 머리말과 재생 막대는 패널 밖에 그대로 있다
+    expect(screen.getByRole("group", { name: "재생" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "요약 펼치기" })).toHaveAttribute("aria-expanded", "false");
+    // 패널 안의 내용도 같은 커서를 본다: 패널 안에 초점이 있어도 ←/→ 가 단계를 옮긴다
+    expect(current()).toHaveTextContent("지워졌습니다");
+    fireEvent.keyDown(steps()[0] as HTMLElement, { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("tabpanel", { name: "Pod 별 생애" }), { key: "ArrowLeft" });
+    expect(current()).toHaveTextContent("컨테이너를 멈추고 있습니다");
+    expect(stateText()).toContain(clock(134));
+    // 탭 줄에서의 ←/→ 는 탭 사이를 옮기는 키라 커서를 건드리지 않는다
+    fireEvent.keyDown(screen.getByRole("tab", { name: /단계 기록/ }), { key: "ArrowLeft" });
+    expect(stateText()).toContain(clock(134));
+  });
+
+  it("저장된 배치가 깨졌거나 모르는 패널을 가리키면 기본 배치로 연다", async () => {
+    localStorage.setItem(LAYOUT_KEY, "{broken json");
+    await openWorkspace();
+    expect(tabs()).toEqual(DEFAULT_TABS);
+  });
+
+  it("저장된 배치가 없어진 패널(로그)을 가리키면 기본 배치로 연다", async () => {
+    localStorage.setItem(LAYOUT_KEY, saved({ type: "branch", size: 600, data: [{ type: "leaf", size: 200, data: { id: "1", views: ["steps"] } }, { type: "leaf", size: 200, data: { id: "2", views: ["logs"] } }] }, ["steps", "logs"]));
+    await openWorkspace();
+    expect(tabs()).toEqual(DEFAULT_TABS);
+  });
+
+  it("제대로 저장된 배치는 그대로 되살린다. '이 시각의 상태' 패널은 커서 시각의 파드 수와 Pod 단계를 보여 준다", async () => {
+    localStorage.setItem(LAYOUT_KEY, saved({ type: "branch", size: 600, data: [{ type: "leaf", size: 200, data: { id: "1", views: ["state"], activeView: "state" } }, { type: "leaf", size: 200, data: { id: "2", views: ["warn"], activeView: "warn" } }] }, ["state", "warn"]));
+    await openWorkspace();
+    // 저장돼 있던 제목("state")이 아니라 지금의 이름으로
+    expect(tabs()).toEqual(["이 시각의 상태", "경고만"]);
+    const panel = screen.getByTestId("state-panel");
+    // 구간 끝: 새 Pod 하나만 남았다
+    expect(panel).toHaveTextContent("Pod 1개 · 준비 완료 1");
+    expect(within(panel).getByText("web-new-aaa")).toBeInTheDocument();
+    expect(within(panel).queryByText("web-old-zzz")).toBeNull();
+
+    // 교체 중인 시각(134초)으로: 둘 다 있고, 준비된 수가 원하는 수보다 많다
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(panel).toHaveTextContent(clock(134));
+    expect(panel).toHaveTextContent("Pod 2개 · 준비 완료 1 · 종료 중 1");
+    const counts = within(panel).getAllByRole("definition").map((d) => d.textContent);
+    expect(counts).toEqual(["1", "2", "2", "1"]); // 원하는 수 · 준비됨 · 가용 · 새 버전
+    const groups = within(panel).getAllByRole("region");
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["이 시각의 ReplicaSet web-new", "이 시각의 ReplicaSet web-old"]);
+    expect(groups[1]).toHaveTextContent("web-old-zzz");
+    expect(groups[1]).toHaveTextContent("종료 중");
+  });
+
+  it("화면 구성(톱니바퀴)의 체크로 패널을 닫고 연다. Escape 로 닫힌다", async () => {
+    await openWorkspace();
+    const user = userEvent.setup();
+    const gear = screen.getByRole("button", { name: "화면 구성" });
+    expect(gear).toHaveAttribute("aria-expanded", "false");
+    await user.click(gear);
+    const menu = screen.getByRole("dialog", { name: "화면 구성" });
+    const box = (name: RegExp) => within(menu).getByRole("checkbox", { name });
+    expect(box(/^파드 수 흐름/)).toBeChecked();
+    expect(box(/^경고만/)).not.toBeChecked();
+    // 아직 없는 로그는 고를 수 없다
+    expect(box(/^로그/)).toBeDisabled();
+    expect(menu).toHaveTextContent("준비 중");
+    expect(menu).toHaveTextContent(/제목을 끌어/);
+    // 경고 건수를 이름 옆에 보여 준다
+    expect(menu).toHaveTextContent("경고만1건");
+
+    // 끄면 닫힌다
+    await user.click(box(/^파드 수 흐름/));
+    await waitFor(() => expect(tabs()).toEqual(["Pod 별 생애", "단계 기록", "이 시각의 상태"]));
+    expect(box(/^파드 수 흐름/)).not.toBeChecked();
+    expect(screen.queryByRole("tabpanel", { name: "파드 수 흐름" })).toBeNull();
+
+    // 켜면 열린다: 경고만 패널에는 WARN 단계만 있고, 누르면 그 시각으로 간다
+    await user.click(box(/^경고만/));
+    await waitFor(() => expect(tabs()).toContain("경고만"));
+    expect(box(/^경고만/)).toBeChecked();
+    const warnings = within(await screen.findByRole("list", { name: "경고 단계" })).getAllByRole("listitem");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toHaveTextContent("경고: 준비 상태 검사(readiness)에 실패했습니다");
+    await user.click(within(warnings[0] as HTMLElement).getByRole("button"));
+    expect(stateText()).toContain(clock(128));
+    // 메뉴 밖을 눌렀으므로 메뉴는 닫혔다
+    expect(screen.queryByRole("dialog", { name: "화면 구성" })).toBeNull();
+    await user.click(gear);
+    const again = screen.getByRole("dialog", { name: "화면 구성" });
+    const box2 = (name: RegExp) => within(again).getByRole("checkbox", { name });
+
+    // 다시 켜면 기본 자리(Pod 별 생애 아래)로 돌아온다
+    await user.click(box2(/^파드 수 흐름/));
+    await waitFor(() => expect(tabs()).toContain("파드 수 흐름"));
+    // 바뀐 배치는 브라우저에 기억된다
+    await waitFor(() => expect(localStorage.getItem(LAYOUT_KEY)).toContain('"warn"'));
+
+    // 기본 배치로 되돌리기
+    await user.click(within(again).getByRole("button", { name: "기본 배치로 되돌리기" }));
+    await waitFor(() => expect(tabs()).toEqual(DEFAULT_TABS));
+    expect(box2(/^경고만/)).not.toBeChecked();
+
+    // Escape 로 닫히고 초점이 톱니바퀴로 돌아간다
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "화면 구성" })).toBeNull();
+    expect(gear).toHaveFocus();
+  });
+
+  it("패널의 닫기 버튼으로 닫아도 화면 구성의 체크가 따라 꺼진다", async () => {
+    await openWorkspace();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "이 시각의 상태 패널 닫기" }));
+    await waitFor(() => expect(tabs()).toEqual(["Pod 별 생애", "파드 수 흐름", "단계 기록"]));
+    await user.click(screen.getByRole("button", { name: "화면 구성" }));
+    expect(within(screen.getByRole("dialog", { name: "화면 구성" })).getByRole("checkbox", { name: /^이 시각의 상태/ })).not.toBeChecked();
   });
 });

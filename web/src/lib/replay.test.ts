@@ -24,9 +24,11 @@ import {
   rolloutWindow,
   rootWorkload,
   shortImage,
+  podsAtByOwner,
   stateAt,
   stepIndexAt,
   summarizePods,
+  warnSteps,
 } from "./replay";
 import { formatClock } from "./time";
 
@@ -381,6 +383,30 @@ describe("재생", () => {
     expect(after).toMatchObject({ ready: 1, stepIndex: steps.length - 1 });
     expect(stateAt(story, win, win.to).pods[0]?.kind).toBe("ready");
     expect(summarizePods([])).toBe("Pod 없음");
+  });
+
+  it("이 시각의 상태 패널: 그때 있는 Pod 를 소유자별로, Pod 줄과 같은 순서로 묶는다", () => {
+    // 교체 중: 새 ReplicaSet 의 Pod 가 먼저, 그다음 예전 것
+    const overlap = stateAt(story, win, T0 + 134_000);
+    expect(podsAtByOwner(story, win, overlap.pods).map((g) => [g.owner.name, g.pods.map((p) => `${p.name}:${p.kind}`)])).toEqual([
+      ["web-new", ["web-new-aaa:ready"]],
+      ["web-old", ["web-old-zzz:killing"]],
+    ]);
+    // 교체 전: 새 ReplicaSet 에는 아직 Pod 가 없으므로 묶음도 없다
+    const before = stateAt(story, win, T0 + 60_000);
+    expect(podsAtByOwner(story, win, before.pods).map((g) => g.owner.name)).toEqual(["web-old"]);
+    // 예전 Pod 가 지워진 뒤
+    const after = stateAt(story, win, T0 + 200_000);
+    expect(podsAtByOwner(story, win, after.pods).map((g) => [g.owner.name, g.pods.length])).toEqual([["web-new", 1]]);
+    expect(podsAtByOwner(story, win, [])).toEqual([]);
+  });
+
+  it("경고만: WARN 단계만 시간순 그대로 남긴다", () => {
+    const warn = (s: number, reason: string) => ev(s, "kubelet", reason, freshPod, "", "WARN");
+    const mixed = [steps[0], warn(128, "Unhealthy"), steps[3], warn(140, "BackOff"), { ...steps[4], severity: undefined }].filter((s): s is StoryStep => s !== undefined);
+    expect(warnSteps(mixed).map((s) => s.reason)).toEqual(["Unhealthy", "BackOff"]);
+    expect(warnSteps([])).toEqual([]);
+    expect(warnSteps(steps.filter((s) => s.severity !== "WARN"))).toEqual([]);
   });
 });
 

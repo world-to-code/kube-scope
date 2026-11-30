@@ -83,6 +83,10 @@ LIVE 에서의 폴링 주기는 상단 바의 "자동 갱신" 설정 하나에�
 - `/replay/:uid?from=&to=&t=` (`src/features/replay/`): `GET /resources/{uid}/story` 하나로 한 줄 요약, 파드 수 흐름, Pod 별 생애, 단계 기록, 재생을 그린다. `to` 가 없으면 "지금까지" 이고 그때만 자동 갱신 설정을 따른다. `t` 는 커서 시각.
 - 계산은 전부 `src/lib/replay.ts` 에 있다 (칸 나누기 `phaseSegments`, 요약 문장 `buildHeadline`, reason 풀이 `describeStep`, 커서 시각의 상태 `stateAt`). 새 reason 을 한국어로 풀려면 `describeEvent` 에 더한다.
 - 서버는 24시간을 넘는 구간을 거절한다. 끝이 "지금" 인 구간은 시계 차이를 감안해 2분 짧게 잡는다.
+- 재연 화면은 넓은 화면(가로 1024px · 세로 620px 이상)에서 **패널 작업 공간**이 된다 (`Workspace.tsx`, [dockview-react](https://dockview.dev) 8.11.0 고정). 요약과 재생 막대는 위에 고정되고, 그 아래의 패널(Pod 별 생애 · 파드 수 흐름 · 단계 기록 · 이 시각의 상태 · 경고만)을 제목으로 끌어 다른 패널의 위·아래·옆이나 탭으로 옮기고 경계선으로 크기를 바꾼다. 재생 막대 오른쪽의 톱니바퀴("화면 구성")에서 패널을 켜고 끄고 기본 배치로 되돌린다.
+  - 패널 목록과 기본 자리는 `layout.ts` (`PANEL_IDS`, `PLACEMENT`), 본문은 `panels.tsx`, 패널들이 같이 보는 커서·구간은 `view.ts` 의 `ReplayViewContext` 에 있다. 패널을 더하려면 이 세 곳과 `Workspace.tsx` 의 `COMPONENTS` 에 더한다.
+  - 배치는 localStorage `kubescope.replay.layout.v1` 에 기억한다. 읽을 때 전부 다시 확인해서(`parseSavedLayout`) 깨졌거나 모르는 패널이 있으면 기본 배치로 연다. 저장 모양을 바꾸면 열쇠의 버전을 올린다.
+  - 색은 `dock.css` 가 앱의 토큰에 맞춘다 (밝은/어두운 테마 공통). 도킹 라이브러리는 작업 공간을 그릴 때에만 따로 받는다 — 좁은 화면에서는 예전처럼 한 줄로 쌓고 라이브러리를 받지 않는다.
 
 ### 리소스 표
 

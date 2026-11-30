@@ -1,4 +1,5 @@
-import { memo, useMemo, useState, type PointerEvent } from "react";
+import { memo, useMemo, useState, type CSSProperties, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import type { StoryMember } from "../../api/types";
 import { ChevronLeftIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -22,6 +23,9 @@ import { STATUS_LABEL } from "../../lib/status";
 import { formatClock, parseTime } from "../../lib/time";
 
 export const LANE_HEIGHT = 46;
+/** 풀이 상자의 폭과, 들어갈 만한 높이. 줄 아래에 이만큼 없으면 위로 띄운다. */
+const POPOVER_WIDTH = 460;
+const POPOVER_ROOM = 280;
 
 /** 범례: 칸의 무늬와 이름을 같이 보여 준다 (색만으로 구분하지 않는다). */
 export function PhaseLegend() {
@@ -53,13 +57,17 @@ export function PhaseLegend() {
   );
 }
 
-function PhasePopover({ member, win, refTime, active }: { member: StoryMember; win: Win; refTime: number; active: SegmentKind | null }) {
+function PhasePopover({ member, win, refTime, active, fixed }: { member: StoryMember; win: Win; refTime: number; active: SegmentKind | null; fixed: CSSProperties | null }) {
   const rows = phaseTable(member, win);
   const begin = laneStart(member, win);
   const problems = problemSpans(member.points, win, member.deletedAt);
   const deleted = parseTime(member.deletedAt);
   return (
-    <div role="tooltip" className="absolute top-full left-0 z-30 mt-0.5 w-[min(460px,90vw)] rounded-lg border border-line-strong bg-surface p-3 text-sm shadow-[var(--shadow-pop)]">
+    <div
+      role="tooltip"
+      style={fixed ?? undefined}
+      className={`rounded-lg border border-line-strong bg-surface p-3 text-sm shadow-[var(--shadow-pop)] ${fixed ? "pointer-events-none fixed z-[60] w-[min(460px,calc(100vw-24px))]" : "absolute top-full left-0 z-30 mt-0.5 w-[min(460px,90vw)]"}`}
+    >
       <p className="mb-0.5 font-bold break-all text-ink">{member.name}</p>
       <p className="mb-2 text-xs break-all text-ink-3">
         {member.node ? `노드 ${member.node}` : "노드 미정"}
@@ -113,6 +121,20 @@ function PhasePopover({ member, win, refTime, active }: { member: StoryMember; w
 
 const Lane = memo(function Lane({ member, win, domain, refTime, gutterClass, onSeek }: { member: StoryMember; win: Win; domain: Win; refTime: number; gutterClass: string; onSeek: (t: number) => void }) {
   const [open, setOpen] = useState(false);
+  // 스크롤되는 패널 안에서는 풀이가 패널 밖으로 잘리지 않게 화면 기준으로 띄운다: 줄 아래에 자리가 없으면 위로.
+  const [fixed, setFixed] = useState<CSSProperties | null>(null);
+  const show = (el: HTMLElement) => {
+    if (el.closest("[data-lane-scroll]")) {
+      const row = el.getBoundingClientRect();
+      const track = el.children[1]?.getBoundingClientRect() ?? row;
+      const left = Math.max(12, Math.min(track.left, window.innerWidth - POPOVER_WIDTH - 12));
+      const below = window.innerHeight - row.bottom;
+      setFixed(below < POPOVER_ROOM && row.top > below ? { left, bottom: window.innerHeight - row.top + 2 } : { left, top: row.bottom + 2 });
+    } else {
+      setFixed(null);
+    }
+    setOpen(true);
+  };
   const [active, setActive] = useState<SegmentKind | null>(null);
   const segments = useMemo(() => phaseSegments(member, win), [member, win]);
   const problems = useMemo(() => problemSpans(member.points, win, member.deletedAt), [member, win]);
@@ -134,12 +156,12 @@ const Lane = memo(function Lane({ member, win, domain, refTime, gutterClass, onS
       style={{ height: LANE_HEIGHT }}
       tabIndex={0}
       aria-label={`${member.name}${before ? ", 구간 전부터 있음" : ""}${member.node ? `, 노드 ${member.node}` : ""}. ${summary}${member.deletedAt ? " → 지워짐" : ""}`}
-      onMouseEnter={() => setOpen(true)}
+      onMouseEnter={(e) => show(e.currentTarget)}
       onMouseLeave={() => {
         setOpen(false);
         setActive(null);
       }}
-      onFocus={() => setOpen(true)}
+      onFocus={(e) => show(e.currentTarget)}
       onBlur={() => setOpen(false)}
     >
       <div className="flex min-w-0 flex-col justify-center pr-3 pl-5">
@@ -186,7 +208,14 @@ const Lane = memo(function Lane({ member, win, domain, refTime, gutterClass, onS
             />
           );
         })}
-        {open ? <PhasePopover member={member} win={win} refTime={refTime} active={active} /> : null}
+        {open ? (
+          fixed ? (
+            // 패널의 스크롤 영역에 잘리지 않게 문서 맨 위에 그린다.
+            createPortal(<PhasePopover member={member} win={win} refTime={refTime} active={active} fixed={fixed} />, document.body)
+          ) : (
+            <PhasePopover member={member} win={win} refTime={refTime} active={active} fixed={null} />
+          )
+        ) : null}
       </div>
       <div />
     </li>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 /** 값이 delay 동안 안 바뀌면 그때 반영한다. */
 export function useDebouncedCallback<A extends unknown[]>(fn: (...args: A) => void, delay: number): (...args: A) => void {
@@ -68,4 +68,22 @@ export function usePanelWidth(key: string, initial: number, min: number, max: nu
     [key, min, max],
   );
   return [width, set];
+}
+
+/** 요소의 크기(px). 크기를 아직 모르면 null — 레이아웃이 없는 환경(jsdom)에서는 계속 null 이다. */
+export function useElementSize(ref: RefObject<HTMLElement | null>): { width: number; height: number } | null {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver((entries) => {
+      const box = entries[0]?.contentRect;
+      if (!box) return;
+      const next = { width: Math.round(box.width), height: Math.round(box.height) };
+      setSize((prev) => (prev && prev.width === next.width && prev.height === next.height ? prev : next));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return size;
 }

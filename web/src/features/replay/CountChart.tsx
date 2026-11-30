@@ -2,7 +2,8 @@ import { memo, useMemo, useState, type PointerEvent } from "react";
 import { COUNT_LABEL, pct, type CountKey, type StepSeries, type Win } from "../../lib/replay";
 import { formatClock } from "../../lib/time";
 
-const HEIGHT = 136;
+/** 그림의 기본 높이. 패널 안에서는 남는 높이에 맞춰 `height` 로 바꾼다. */
+export const COUNT_HEIGHT = 136;
 const PAD_TOP = 14;
 const PAD_BOTTOM = 10;
 
@@ -41,6 +42,7 @@ export const CountChart = memo(function CountChart({
   refTime,
   onSeek,
   gutterClass,
+  height: HEIGHT = COUNT_HEIGHT,
 }: {
   series: readonly StepSeries[];
   domain: Win;
@@ -48,6 +50,8 @@ export const CountChart = memo(function CountChart({
   onSeek: (t: number) => void;
   /** 왼쪽 이름 칸 · 그림 · 오른쪽 값 칸의 격자 (Pod 줄과 같은 것을 쓴다) */
   gutterClass: string;
+  /** 그림 높이(px) */
+  height?: number;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...series.flatMap((s) => s.points.map((p) => p.v)));
@@ -73,9 +77,9 @@ export const CountChart = memo(function CountChart({
         if (started) d += "H100";
         return { key: s.key, d };
       }),
-    // y 는 max 에만 달려 있다.
+    // y 는 max 와 높이에만 달려 있다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [series, domain.from, domain.to, max],
+    [series, domain.from, domain.to, max, HEIGHT],
   );
 
   // 오른쪽 끝의 값 이름표. 선마다 하나씩 두고, 값이 같거나 가까우면 서로 밀어내 겹치지 않게 한다.
@@ -96,7 +100,7 @@ export const CountChart = memo(function CountChart({
     if (over > 0) for (const l of list) l.top -= over;
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [series, domain.to, max]);
+  }, [series, domain.to, max, HEIGHT]);
 
   const ticks = max <= 4 ? Array.from({ length: max + 1 }, (_, i) => i) : [0, Math.round(max / 2), max];
   const timeOf = (e: PointerEvent<HTMLDivElement>) => {

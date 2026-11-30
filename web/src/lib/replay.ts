@@ -508,6 +508,11 @@ export function filterSteps(steps: readonly StoryStep[], actor: string | null, o
   return steps.filter((s) => (actor === null || s.source === actor) && (objectUid === null || s.object.uid === objectUid));
 }
 
+/** "경고만": 구간 안의 WARN 단계만, 시간순 그대로. */
+export function warnSteps(steps: readonly StoryStep[]): StoryStep[] {
+  return steps.filter((s) => s.severity === "WARN");
+}
+
 // ---- 재생 ----
 
 /** 커서 시각까지 일어난 마지막 단계의 순번. 아직 아무 일도 없으면 -1. */
@@ -596,6 +601,23 @@ export function stateAt(story: StoryResponse, win: Win, t: number): StateAt {
     pods,
     stepIndex: stepIndexAt(story.steps, t),
   };
+}
+
+export interface PodsAtGroup {
+  /** 묶는 소유자 (ReplicaSet, Job …). 워크로드 바로 아래 Pod 는 워크로드 자신 */
+  owner: StoryMember;
+  pods: PodAt[];
+}
+
+/** "이 시각의 상태" 의 Pod 목록을 소유자별로 묶는다. 순서는 Pod 줄과 같다: 새로 만들어진 소유자가 먼저. */
+export function podsAtByOwner(story: Pick<StoryResponse, "workload" | "members">, win: Win, pods: readonly PodAt[]): PodsAtGroup[] {
+  const at = new Map(pods.map((p): [string, PodAt] => [p.uid, p]));
+  const out: PodsAtGroup[] = [];
+  for (const g of laneGroups(story, win).groups) {
+    const here = g.pods.map((m) => at.get(m.uid)).filter((p): p is PodAt => p !== undefined);
+    if (here.length > 0) out.push({ owner: g.owner, pods: here });
+  }
+  return out;
 }
 
 /** Pod 들을 단계별로 센 한 줄: "준비 완료 3 · 종료 중 1". */
