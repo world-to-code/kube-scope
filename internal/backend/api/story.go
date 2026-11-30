@@ -70,6 +70,20 @@ type storyStep struct {
 	PrevStatus *string     `json:"prevStatus,omitempty"`
 }
 
+func sourceOrder(source string) int {
+	switch source {
+	case "deployment-controller":
+		return 0
+	case "replicaset-controller", "statefulset-controller", "daemonset-controller", "job-controller", "cronjob-controller":
+		return 1
+	case "default-scheduler":
+		return 2
+	case "kubelet":
+		return 3
+	}
+	return 4
+}
+
 func controllerOf(refs []store.OwnerRef) string {
 	uid := ""
 	for _, o := range refs {
@@ -261,7 +275,14 @@ func (s *Server) story(r *http.Request) (any, error) {
 		}
 		steps = append(steps, storyStep{At: at.UTC(), Type: "event", Source: e.Component, Object: ref, Reason: e.Reason, Message: e.Message, Severity: sev, Count: e.Count})
 	}
-	sort.SliceStable(steps, func(i, j int) bool { return steps[i].At.Before(steps[j].At) })
+	sort.SliceStable(steps, func(i, j int) bool {
+		a, b := steps[i], steps[j]
+		if !a.At.Equal(b.At) {
+			return a.At.Before(b.At)
+		}
+		// Event 시각은 초 단위다. 같은 초의 Event 는 일이 흘러가는 순서(컨트롤러 → 스케줄러 → kubelet)로 둔다.
+		return a.Type == "event" && b.Type == "event" && sourceOrder(a.Source) < sourceOrder(b.Source)
+	})
 	truncated := len(obs) == maxStoryObservations || len(evs) == maxStoryEvents
 	if len(steps) > maxStorySteps {
 		steps, truncated = steps[len(steps)-maxStorySteps:], true
