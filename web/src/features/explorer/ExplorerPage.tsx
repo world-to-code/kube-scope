@@ -14,13 +14,13 @@ import { ResourceList } from "./ResourceList";
 const GraphView = lazy(() => import("./GraphView"));
 
 const TABS: ReadonlyArray<{ key: ExplorerTab; label: string }> = [
-  { key: "graph", label: "그래프" },
-  { key: "changes", label: "변화" },
+  { key: "graph", label: "관계 그래프" },
+  { key: "changes", label: "변화 기록" },
   { key: "events", label: "이벤트" },
 ];
 
-const LEFT = { min: 240, max: 520, initial: 312 };
-const RIGHT = { min: 320, max: 680, initial: 392 };
+const LEFT = { min: 280, max: 560, initial: 336 };
+const RIGHT = { min: 340, max: 720, initial: 400 };
 
 function Tabs({ active, onChange }: { active: ExplorerTab; onChange: (t: ExplorerTab) => void }) {
   const refs = useRef(new Map<ExplorerTab, HTMLButtonElement>());
@@ -56,8 +56,8 @@ function Tabs({ active, onChange }: { active: ExplorerTab; onChange: (t: Explore
             aria-controls="explorer-tabpanel"
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(t.key)}
-            className={`relative px-3 text-sm font-medium focus-visible:outline-offset-[-2px] ${
-              selected ? "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent" : "text-ink-3 hover:text-ink"
+            className={`relative px-3.5 text-base focus-visible:outline-offset-[-2px] ${
+              selected ? "font-bold text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-full after:bg-accent" : "font-medium text-ink-2 hover:text-ink"
             }`}
           >
             {t.label}
@@ -79,7 +79,7 @@ function Drawer({ onClose, children }: { onClose: () => void; children: React.Re
   return (
     <div className="absolute inset-0 z-30 flex justify-end">
       <button type="button" aria-label="상세 닫기" className="absolute inset-0 cursor-default bg-ink/30" onClick={onClose} />
-      <aside role="dialog" aria-label="리소스 상세" className="relative h-full w-[min(420px,92vw)] border-l border-line shadow-pop">
+      <aside role="dialog" aria-label="리소스 상세" className="relative h-full w-[min(460px,94vw)] border-l border-line shadow-pop">
         {children}
       </aside>
     </div>
@@ -96,14 +96,14 @@ export default function ExplorerPage() {
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
-      <h1 className="sr-only">탐색기 — {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h1>
-      <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 260 }}>
+      <h2 className="sr-only">탐색기, {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h2>
+      <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 280 }}>
         <ResourceList />
       </aside>
       {wide ? <ResizeHandle label="리소스 목록 너비" side="left" width={leftW} min={LEFT.min} max={LEFT.max} onChange={setLeftW} /> : <div className="w-px shrink-0 bg-line" />}
 
       <section className="flex h-full min-w-0 flex-1 flex-col bg-surface">
-        <div className="flex h-9 shrink-0 items-stretch border-b border-line pr-2 pl-2">
+        <div className="flex h-11 shrink-0 items-stretch border-b border-line pr-3 pl-2">
           <Tabs active={url.tab} onChange={(tab) => update({ tab }, { replace: false })} />
           {wide ? (
             <button
@@ -112,9 +112,9 @@ export default function ExplorerPage() {
               aria-pressed={detailOpen === 1}
               aria-label={detailOpen === 1 ? "상세 패널 접기" : "상세 패널 펼치기"}
               title={detailOpen === 1 ? "상세 패널 접기" : "상세 패널 펼치기"}
-              className={`ml-auto inline-flex h-7 w-7 items-center justify-center self-center rounded-md hover:bg-raised ${detailOpen === 1 ? "text-accent" : "text-ink-3"}`}
+              className={`ml-auto inline-flex h-8 w-8 items-center justify-center self-center rounded-md hover:bg-raised ${detailOpen === 1 ? "text-accent" : "text-ink-3"}`}
             >
-              <PanelIcon width={15} height={15} />
+              <PanelIcon width={17} height={17} />
             </button>
           ) : null}
         </div>

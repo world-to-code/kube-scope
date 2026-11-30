@@ -1,81 +1,188 @@
-import { Suspense } from "react";
-import { NavLink, Outlet } from "react-router";
+import { Suspense, type ReactNode } from "react";
+import { Link, Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { metaQuery } from "../api/queries";
 import { ClockProvider, useNow } from "../lib/clock";
-import { CLUSTER_NAMESPACE_PARAM } from "../lib/kinds";
-import { carrySearch, useUrlState } from "../lib/params";
+import { useMediaQuery } from "../lib/hooks";
+import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
+import { carrySearch, patchSearchParams, useUrlState, type ExplorerTab } from "../lib/params";
+import { useStoredFlag } from "../lib/storage";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
-import { MonitorIcon, MoonIcon, RewindIcon, SunIcon } from "./icons";
+import {
+  ChangesIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  EventsIcon,
+  FileIcon,
+  GraphIcon,
+  LogIcon,
+  MonitorIcon,
+  MoonIcon,
+  OverviewIcon,
+  RewindIcon,
+  SunIcon,
+  WorkloadIcon,
+} from "./icons";
 import { SkeletonRows } from "./States";
 import { TimeBar } from "./TimeBar";
 
 const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
 const THEME_LABEL: Record<ThemePref, string> = { system: "시스템 설정", light: "밝은 테마", dark: "어두운 테마" };
 
-function ThemeToggle() {
-  const { pref, setPref } = useTheme();
-  const Icon = pref === "system" ? MonitorIcon : pref === "light" ? SunIcon : MoonIcon;
+const EXPLORER_TITLE: Record<ExplorerTab, string> = { graph: "관계 그래프", changes: "변화 기록", events: "이벤트" };
+
+function Logo({ compact }: { compact: boolean }) {
   return (
-    <button
-      type="button"
-      onClick={() => setPref(THEME_NEXT[pref])}
-      aria-label={`테마: ${THEME_LABEL[pref]}. 눌러서 ${THEME_LABEL[THEME_NEXT[pref]]}(으)로 바꾸기`}
-      title={`테마: ${THEME_LABEL[pref]}`}
-      className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-2 hover:bg-raised hover:text-ink"
-    >
-      <Icon />
-    </button>
+    <span className={`flex h-14 shrink-0 items-center gap-2.5 text-lg text-rail-ink ${compact ? "justify-center" : "px-4"}`}>
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden className="shrink-0">
+        <rect width="32" height="32" rx="8" fill="var(--rail-accent)" />
+        <path d="M6 21h3l3-9 4 13 3-8 2 4h5" fill="none" stroke="var(--rail)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      {compact ? <span className="sr-only">KubeScope</span> : <span className="display">KubeScope</span>}
+    </span>
   );
 }
 
-function Logo() {
+function RailLink({
+  to,
+  active,
+  compact,
+  icon,
+  children,
+}: {
+  to: { pathname: string; search: string };
+  active: boolean;
+  compact: boolean;
+  icon: ReactNode;
+  children: string;
+}) {
   return (
-    <span className="flex items-center gap-2 text-base font-semibold tracking-tight">
-      <svg width="20" height="20" viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="7" fill="var(--ink)" />
-        <path d="M6 21h3l3-9 4 13 3-8 2 4h5" fill="none" stroke="var(--past-line)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      KubeScope
+    <Link
+      to={to}
+      aria-current={active ? "page" : undefined}
+      className={`relative flex shrink-0 rounded-md font-semibold outline-offset-[-2px] focus-visible:outline-rail-accent ${
+        compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0.5 text-xs" : "h-10 items-center gap-3 px-3 text-base"
+      } ${active ? "bg-rail-raised text-rail-ink" : "text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink"}`}
+    >
+      {active ? <span className="absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent" aria-hidden /> : null}
+      <span className={`shrink-0 ${active ? "text-rail-accent" : ""}`}>{icon}</span>
+      <span className={compact ? "max-w-full truncate" : "truncate"}>{children}</span>
+    </Link>
+  );
+}
+
+/** 아직 없는 화면. 누를 수 없고, 무엇이 올지만 알려 준다. */
+function RailSoon({ icon, children }: { icon: ReactNode; children: string }) {
+  return (
+    <span aria-disabled="true" className="flex h-10 shrink-0 items-center gap-3 rounded-md px-3 text-base font-medium text-rail-ink-2 opacity-65">
+      <span className="shrink-0">{icon}</span>
+      <span className="truncate">{children}</span>
+      <span className="ml-auto shrink-0 rounded-full border border-rail-line px-2 py-px text-xs">준비 중</span>
     </span>
+  );
+}
+
+function RailSection({ compact, children }: { compact: boolean; children: string }) {
+  if (compact) return <div className="mx-2 my-2 h-px shrink-0 bg-rail-line" aria-hidden />;
+  return <p className="shrink-0 px-3 pt-5 pb-1.5 text-xs font-medium text-rail-ink-2">{children}</p>;
+}
+
+function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: () => void; canToggle: boolean }) {
+  const [url] = useUrlState();
+  const location = useLocation();
+  const { pref, setPref } = useTheme();
+  const onExplore = location.pathname.startsWith("/explore");
+  const carry = carrySearch(url);
+  const ThemeIcon = pref === "system" ? MonitorIcon : pref === "light" ? SunIcon : MoonIcon;
+
+  // 탐색기 안에서 보기만 바꿀 때는 고른 리소스와 필터를 그대로 둔다.
+  const exploreTo = (tab: ExplorerTab) => {
+    const sp = patchSearchParams(new URLSearchParams(onExplore ? location.search : carry), { tab });
+    const s = sp.toString();
+    return { pathname: "/explore", search: s ? `?${s}` : "" };
+  };
+  const iconSize = { width: 19, height: 19 };
+
+  return (
+    <nav aria-label="주 메뉴" className={`flex h-full shrink-0 flex-col bg-rail ${compact ? "w-[84px]" : "w-[216px]"}`}>
+      <Logo compact={compact} />
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
+        <RailLink to={{ pathname: "/", search: carry }} active={location.pathname === "/"} compact={compact} icon={<OverviewIcon {...iconSize} />}>
+          개요
+        </RailLink>
+
+        <RailSection compact={compact}>탐색기</RailSection>
+        <RailLink to={exploreTo("graph")} active={onExplore && url.tab === "graph"} compact={compact} icon={<GraphIcon {...iconSize} />}>
+          관계 그래프
+        </RailLink>
+        <RailLink to={exploreTo("changes")} active={onExplore && url.tab === "changes"} compact={compact} icon={<ChangesIcon {...iconSize} />}>
+          변화 기록
+        </RailLink>
+        <RailLink to={exploreTo("events")} active={onExplore && url.tab === "events"} compact={compact} icon={<EventsIcon {...iconSize} />}>
+          이벤트
+        </RailLink>
+
+        {compact ? null : (
+          <>
+            <RailSection compact={false}>리소스</RailSection>
+            <RailSoon icon={<WorkloadIcon {...iconSize} />}>워크로드</RailSoon>
+            <RailSoon icon={<LogIcon {...iconSize} />}>로그</RailSoon>
+            <RailSoon icon={<FileIcon {...iconSize} />}>YAML</RailSoon>
+          </>
+        )}
+      </div>
+
+      <div className={`flex shrink-0 gap-1 border-t border-rail-line p-2 ${compact ? "flex-col items-center" : "items-center"}`}>
+        <button
+          type="button"
+          onClick={() => setPref(THEME_NEXT[pref])}
+          aria-label={`테마: ${THEME_LABEL[pref]}. 눌러서 ${THEME_LABEL[THEME_NEXT[pref]]}(으)로 바꾸기`}
+          title={`테마: ${THEME_LABEL[pref]}`}
+          className={`inline-flex h-10 items-center gap-2.5 rounded-md text-sm font-medium text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink focus-visible:outline-rail-accent ${compact ? "w-10 justify-center" : "min-w-0 flex-1 px-3"}`}
+        >
+          <ThemeIcon width={18} height={18} className="shrink-0" />
+          {compact ? null : <span className="truncate">{THEME_LABEL[pref]}</span>}
+        </button>
+        {canToggle ? (
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label={compact ? "메뉴 펼치기" : "메뉴 접기"}
+            title={compact ? "메뉴 펼치기" : "메뉴 접기"}
+            aria-expanded={!compact}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink focus-visible:outline-rail-accent"
+          >
+            {compact ? <ChevronRightIcon width={18} height={18} /> : <ChevronLeftIcon width={18} height={18} />}
+          </button>
+        ) : null}
+      </div>
+    </nav>
   );
 }
 
 function TopBar() {
   const [url, update] = useUrlState();
   const now = useNow();
+  const location = useLocation();
   const meta = useQuery(metaQuery(url.at));
-  const carry = carrySearch(url);
   const namespaces = (meta.data?.namespaces ?? []).filter((ns) => ns !== "");
   // URL 의 네임스페이스가 목록에 없어도(과거에만 있던 것 등) 선택 상태가 보이게 한다.
   const extra = url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM && !namespaces.includes(url.namespace) ? url.namespace : null;
   const newest = parseTime(meta.data?.newest);
   const lag = newest === null ? null : now - newest;
-
-  const navClass = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex h-7 items-center rounded-md px-2.5 text-sm font-medium ${
-      isActive ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"
-    }`;
+  const title = location.pathname === "/" ? "개요" : location.pathname.startsWith("/explore") ? EXPLORER_TITLE[url.tab] : "KubeScope";
 
   return (
-    <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
-      <Logo />
-      <nav aria-label="화면" className="ml-2 flex items-center gap-0.5">
-        <NavLink to={{ pathname: "/", search: carry }} end className={navClass}>
-          개요
-        </NavLink>
-        <NavLink to={{ pathname: "/explore", search: carry }} className={navClass}>
-          탐색기
-        </NavLink>
-      </nav>
+    <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-surface px-5">
+      <h1 className="display shrink-0 text-xl">{title}</h1>
 
-      <label className="ml-2 flex min-w-0 items-center gap-1.5 text-xs text-ink-3">
+      <label className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
         <span className="shrink-0">네임스페이스</span>
         <select
           value={url.namespace ?? ""}
           onChange={(e) => update({ namespace: e.target.value || null, uid: null }, { replace: false })}
-          className="h-7 max-w-[220px] min-w-[150px] rounded-md border border-line bg-surface px-2 font-mono text-xs text-ink hover:border-line-strong"
+          className="h-9 max-w-[260px] min-w-[180px] rounded-md border border-line-strong bg-surface px-2.5 text-base font-semibold text-ink hover:border-ink-3"
         >
           <option value="">전체</option>
           {extra ? <option value={extra}>{extra}</option> : null}
@@ -87,11 +194,20 @@ function TopBar() {
           <option value={CLUSTER_NAMESPACE_PARAM}>클러스터 범위 (Node, PV)</option>
         </select>
       </label>
+      {url.namespace ? (
+        <button
+          type="button"
+          onClick={() => update({ namespace: null, uid: null }, { replace: false })}
+          className="hidden h-9 shrink-0 items-center rounded-md px-2.5 text-sm font-semibold text-accent hover:bg-accent-soft xl:inline-flex"
+        >
+          {namespaceLabel(url.namespace)}만 보는 중. 전체 보기
+        </button>
+      ) : null}
 
-      <div className="ml-auto flex min-w-0 items-center gap-3 text-xs text-ink-3">
+      <div className="ml-auto flex min-w-0 items-center gap-2 text-sm text-ink-3">
         {meta.data ? (
-          <span className="hidden min-w-0 items-center gap-1.5 lg:flex" title={newest === null ? undefined : `마지막으로 변화를 받은 시각: ${formatFull(newest)}`}>
-            <span className="truncate font-mono text-ink-2">{meta.data.clusterId}</span>
+          <span className="hidden min-w-0 items-center gap-2 lg:flex" title={newest === null ? undefined : `마지막으로 변화를 받은 시각: ${formatFull(newest)}`}>
+            <span className="truncate font-semibold text-ink-2">{meta.data.clusterId}</span>
             {newest === null ? (
               <span>수집된 데이터 없음</span>
             ) : lag !== null && lag > 120_000 ? (
@@ -101,9 +217,8 @@ function TopBar() {
             )}
           </span>
         ) : meta.isError ? (
-          <span className="text-st-error">백엔드 연결 안 됨</span>
+          <span className="font-semibold text-st-error">백엔드 연결 안 됨</span>
         ) : null}
-        <ThemeToggle />
       </div>
     </header>
   );
@@ -114,17 +229,16 @@ function PastBanner() {
   const now = useNow();
   if (url.atMs === null) return null;
   return (
-    <div role="status" className="past-stripes flex h-9 shrink-0 items-center gap-2.5 border-b border-past-line bg-past-soft px-4 text-sm text-past">
-      <RewindIcon className="shrink-0" />
-      <span className="min-w-0 truncate">
-        <strong className="font-semibold">과거 시점 보는 중:</strong>{" "}
-        <span className="tnum font-mono font-medium">{formatFull(url.atMs)}</span>
-        <span className="ml-2 text-xs opacity-80">{formatRelative(url.atMs, now)} · 자동 갱신 멈춤 · 상대 시간은 이 시점 기준</span>
+    <div role="status" className="past-stripes flex min-h-11 shrink-0 items-center gap-3 border-b border-past-line bg-past-soft px-5 py-1.5 text-base text-past">
+      <RewindIcon width={18} height={18} className="shrink-0" />
+      <span className="min-w-0">
+        <strong className="font-bold">과거 시점 보는 중:</strong> <span className="tnum font-bold">{formatFull(url.atMs)}</span>
+        <span className="ml-2.5 text-sm">{formatRelative(url.atMs, now)}. 자동 갱신은 멈췄고, 화면의 상대 시간은 이 시점을 기준으로 합니다.</span>
       </span>
       <button
         type="button"
         onClick={() => update({ at: null }, { replace: false })}
-        className="ml-auto inline-flex h-6 shrink-0 items-center rounded-md border border-past bg-surface px-2.5 text-xs font-semibold text-past hover:bg-past hover:text-surface"
+        className="ml-auto inline-flex h-8 shrink-0 items-center rounded-md border border-past bg-surface px-3 text-sm font-bold text-past hover:bg-past hover:text-surface"
       >
         지금으로 돌아가기
       </button>
@@ -134,23 +248,33 @@ function PastBanner() {
 
 export function AppShell() {
   const [url] = useUrlState();
+  const location = useLocation();
+  // 탐색기는 세 칸을 나란히 놓으므로 더 넓어야 메뉴를 펼쳐 둘 수 있다.
+  const roomy = useMediaQuery(location.pathname.startsWith("/explore") ? "(min-width: 1640px)" : "(min-width: 1280px)");
+  const [railOpen, setRailOpen] = useStoredFlag("kubescope.rail.open", true);
+  // 좁은 화면에서는 아이콘과 짧은 이름만 남긴다. 넓으면 사용자가 고른 대로.
+  const compact = !roomy || !railOpen;
+
   return (
     <ClockProvider frozen={url.atMs !== null}>
-      <div className="flex h-full min-w-0 flex-col">
-        <TopBar />
-        <PastBanner />
-        <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
-          <Suspense
-            fallback={
-              <div className="p-4">
-                <SkeletonRows rows={10} />
-              </div>
-            }
-          >
-            <Outlet />
-          </Suspense>
-        </main>
-        <TimeBar />
+      <div className="flex h-full min-w-0">
+        <Rail compact={compact} canToggle={roomy} onToggle={() => setRailOpen(!railOpen)} />
+        <div className="flex h-full min-w-0 flex-1 flex-col">
+          <TopBar />
+          <PastBanner />
+          <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+            <Suspense
+              fallback={
+                <div className="p-5">
+                  <SkeletonRows rows={10} />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </main>
+          <TimeBar />
+        </div>
       </div>
     </ClockProvider>
   );

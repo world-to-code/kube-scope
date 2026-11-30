@@ -28,7 +28,7 @@ function stubResources() {
 
 // <select> 의 <option> 과 섞이지 않게 목록 안에서만 찾는다.
 const list = () => within(screen.getByRole("listbox", { name: "리소스 목록" }));
-const optionNames = () => list().getAllByRole("option").map((o) => o.querySelector(".font-mono")?.textContent);
+const optionNames = () => list().getAllByRole("option").map((o) => o.querySelector("[data-name]")?.textContent);
 
 describe("ResourceList", () => {
   it("종류별로 묶고 나쁜 상태를 위에 보여 준다", async () => {

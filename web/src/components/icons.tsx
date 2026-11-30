@@ -87,3 +87,53 @@ export const PanelIcon = (p: P) => (
     <path d="M10 2.5v11" />
   </svg>
 );
+
+export const OverviewIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2 9.5h3l2-5 3 8 1.5-3H14" />
+  </svg>
+);
+export const GraphIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="1.5" y="6" width="4" height="4" rx="1" />
+    <rect x="10.5" y="2" width="4" height="4" rx="1" />
+    <rect x="10.5" y="10" width="4" height="4" rx="1" />
+    <path d="M5.5 8h2.2M7.7 8V4h2.8M7.7 8v4h2.8" />
+  </svg>
+);
+export const ChangesIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2.5 5h9M9 2.5 11.5 5 9 7.5M13.5 11h-9M7 8.5 4.5 11 7 13.5" />
+  </svg>
+);
+export const EventsIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 6.5a4 4 0 0 1 8 0c0 3 1.5 4 1.5 4h-11s1.5-1 1.5-4ZM6.5 13a1.6 1.6 0 0 0 3 0" />
+  </svg>
+);
+export const WorkloadIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="m8 2 6 3-6 3-6-3 6-3ZM2 8l6 3 6-3M2 11l6 3 6-3" />
+  </svg>
+);
+export const LogIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+    <path d="m4.5 6 2 2-2 2M8.5 10h3" />
+  </svg>
+);
+export const FileIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 1.5h5l3 3v10H4v-13ZM9 1.5v3h3M6 8h4M6 10.5h4" />
+  </svg>
+);
+export const ChevronLeftIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M10 3.5 5.5 8l4.5 4.5" />
+  </svg>
+);
+export const ChevronDownIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="m3.5 6 4.5 4.5L12.5 6" />
+  </svg>
+);

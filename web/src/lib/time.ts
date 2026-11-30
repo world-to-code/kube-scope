@@ -159,3 +159,54 @@ export function axisTicks(w: TimeWindow, n: number): number[] {
   for (let i = 0; i <= n; i += 1) out.push(w.from + ((w.to - w.from) * i) / n);
   return out;
 }
+
+/** 이어진 시간: "35분째", "1시간 35분째", "2일 3시간째". */
+export function formatDuration(ms: number): string {
+  const m = Math.max(0, Math.floor(ms / MIN));
+  if (m < 1) return "방금부터";
+  if (m < 60) return `${m}분째`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 === 0 ? `${h}시간째` : `${h}시간 ${m % 60}분째`;
+  const d = Math.floor(h / 24);
+  return h % 24 === 0 ? `${d}일째` : `${d}일 ${h % 24}시간째`;
+}
+
+/** 구간 길이를 말로: 15초, 1분, 6분, 2.8시간. */
+export function formatSpan(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)}초`;
+  if (seconds < 3600) {
+    const m = seconds / 60;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}분`;
+  }
+  const h = seconds / 3600;
+  return `${Number.isInteger(h) ? h : h.toFixed(1)}시간`;
+}
+
+/**
+ * 커서에서 가장 가까운 "문제가 생긴 구간" 의 끝 시각. dir -1 은 이전, +1 은 다음. 없으면 null.
+ * 구간의 끝으로 가는 이유: 그 구간에서 나빠진 것이 이미 반영된 상태를 보기 위해서다.
+ */
+export function adjacentBadTime(
+  buckets: ReadonlyArray<{ t: string; bad: number }>,
+  bucketMs: number,
+  cursor: number,
+  dir: -1 | 1,
+): number | null {
+  let best: number | null = null;
+  for (const b of buckets) {
+    if (b.bad <= 0) continue;
+    const start = parseTime(b.t);
+    if (start === null) continue;
+    const end = start + bucketMs;
+    if (dir < 0 && end < cursor - 500 && (best === null || end > best)) best = end;
+    if (dir > 0 && end > cursor + 500 && (best === null || end < best)) best = end;
+  }
+  return best;
+}
+
+/** 시:분 (로컬). 기준 시각과 날짜가 다르면 월-일을 붙인다. */
+export function formatHm(ms: number, ref: number = Date.now()): string {
+  const d = new Date(ms);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return sameDay(d, new Date(ref)) ? hm : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
+}

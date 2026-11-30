@@ -1,5 +1,5 @@
-import type { GraphEdge, GraphNode } from "../api/types";
-import { isProblem } from "./status";
+import type { GraphEdge, GraphNode, Status } from "../api/types";
+import { isProblem, statusRank } from "./status";
 
 export interface GraphFilterOptions {
   /** 자식 Pod 이 없는 ReplicaSet 을 숨긴다 (롤아웃이 남긴 빈 RS). 문제 상태인 RS 는 남긴다. */
@@ -76,4 +76,51 @@ export function structureKey(nodes: readonly GraphNode[], edges: readonly GraphE
   const n = nodes.map((x) => x.uid).sort();
   const e = edges.map(edgeId).sort();
   return `${n.join(",")}|${e.join(",")}`;
+}
+
+/**
+ * 문제 리소스의 소유 사슬. 스스로는 멀쩡하지만 아래에 문제가 있는 소유자를,
+ * 그 아래에서 가장 나쁜 상태와 함께 돌려준다 (그래프에서 사슬을 따라가며 강조하는 데 쓴다).
+ */
+export function problemChains(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): Map<string, Status> {
+  const byUid = new Map(nodes.map((n) => [n.uid, n]));
+  const ownerOf = new Map<string, string[]>();
+  for (const e of edges) {
+    if (e.type !== "owns") continue;
+    const list = ownerOf.get(e.target);
+    if (list) list.push(e.source);
+    else ownerOf.set(e.target, [e.source]);
+  }
+  const out = new Map<string, Status>();
+  for (const n of nodes) {
+    if (!isProblem(n.status)) continue;
+    const stack = [...(ownerOf.get(n.uid) ?? [])];
+    const seen = new Set<string>();
+    while (stack.length > 0) {
+      const uid = stack.pop() as string;
+      if (seen.has(uid)) continue;
+      seen.add(uid);
+      const owner = byUid.get(uid);
+      if (!owner) continue;
+      if (!isProblem(owner.status)) {
+        const prev = out.get(uid);
+        if (prev === undefined || statusRank(n.status) < statusRank(prev)) out.set(uid, n.status);
+      }
+      stack.push(...(ownerOf.get(uid) ?? []));
+    }
+  }
+  return out;
+}
+
+/** "문제 N건" 을 차례로 돌 때의 순서: 나쁜 것부터, 같은 상태면 가장 구체적인 Pod 부터. */
+export function problemOrder(nodes: readonly GraphNode[]): GraphNode[] {
+  return nodes
+    .filter((n) => isProblem(n.status))
+    .sort(
+      (a, b) =>
+        statusRank(a.status) - statusRank(b.status) ||
+        Number(b.kind === "Pod") - Number(a.kind === "Pod") ||
+        a.namespace.localeCompare(b.namespace) ||
+        a.name.localeCompare(b.name),
+    );
 }

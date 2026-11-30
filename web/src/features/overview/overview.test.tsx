@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, within } from "@testing-library/react";
+import type { Resource, ResourceRef } from "../../api/types";
+import { ClockProvider } from "../../lib/clock";
+import { renderApp, stubFetch } from "../../test/utils";
+import OverviewPage from "./OverviewPage";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const deploy: ResourceRef = { uid: "d-cart", kind: "Deployment", namespace: "shop", name: "cart" };
+const rs: ResourceRef = { uid: "rs-cart", kind: "ReplicaSet", namespace: "shop", name: "cart-7d9" };
+const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+
+function pod(name: string): Resource {
+  return { uid: `p-${name}`, kind: "Pod", namespace: "shop", name, status: "error", reason: "CrashLoopBackOff", observedAt: iso(35.5), firstSeenAt: iso(90), owner: rs };
+}
+
+function stub(problems: Resource[]) {
+  return stubFetch({
+    "/api/v1/meta": () => ({ clusterId: "test", oldest: iso(600), newest: iso(0), retentionDays: 14, kinds: [], namespaces: ["shop"] }),
+    "/api/v1/resources": () => ({ at: iso(0), items: problems, nextCursor: null, total: problems.length }),
+    "/api/v1/resources/rs-cart": () => ({
+      at: iso(0),
+      resource: { ...rs, status: "healthy", reason: "", observedAt: iso(90), firstSeenAt: iso(90), owner: deploy, resourceVersion: "1", deleted: false, truncated: false, detail: null },
+      owners: [{ ...deploy, status: "healthy", reason: "", observedAt: iso(90), firstSeenAt: iso(90), owner: null }],
+      children: [],
+      related: [],
+      history: [],
+      events: [],
+    }),
+    "/api/v1/events": () => ({
+      items: problems.length
+        ? [{ id: "e1", ts: iso(2), firstTs: null, count: 8, severity: "WARN", reason: "BackOff", message: "Back-off restarting failed container cart", component: "kubelet", object: problems[0] }]
+        : [],
+      nextCursor: null,
+    }),
+    "/api/v1/changes": () => ({ items: [], nextCursor: null }),
+    "/api/v1/namespaces": () => ({
+      at: iso(0),
+      items: [{ namespace: "shop", total: 12, byStatus: { healthy: 10, degraded: 0, error: problems.length, pending: 0, terminating: 0, unknown: 2 }, worst: problems.length ? "error" : "healthy", warnings: 3 }],
+    }),
+    "/api/v1/timeline": (url) => ({ from: url.searchParams.get("from"), to: url.searchParams.get("to"), bucketSeconds: 30, buckets: [] }),
+  });
+}
+
+const page = (
+  <ClockProvider frozen={false}>
+    <OverviewPage />
+  </ClockProvider>
+);
+
+describe("OverviewPage", () => {
+  it("문제를 최상위 워크로드로 묶어 한 문장과 목록으로 말한다", async () => {
+    const { calls } = stub([pod("cart-7d9-a"), pod("cart-7d9-b")]);
+    renderApp(page, "/");
+    expect(await screen.findByRole("heading", { name: /지금 문제 1건/ })).toBeInTheDocument();
+    // 멀쩡한 ReplicaSet 의 조상을 물어서 Deployment 이름으로 보여 준다
+    expect(calls.some((c) => c.startsWith("/api/v1/resources/rs-cart"))).toBe(true);
+    expect(calls.find((c) => c.startsWith("/api/v1/resources?"))).toContain("status=error%2Cdegraded%2Cpending");
+    const row = within(screen.getAllByRole("list")[0] as HTMLElement).getByRole("link");
+    expect(within(row).getByText("cart")).toBeInTheDocument();
+    expect(within(row).getByText("컨테이너가 시작하자마자 죽기를 반복합니다")).toBeInTheDocument();
+    expect(within(row).getByText("Pod 2개 CrashLoopBackOff")).toBeInTheDocument();
+    expect(within(row).getByText("35분째")).toBeInTheDocument();
+    expect(within(row).getByText("Back-off restarting failed container cart")).toBeInTheDocument();
+    expect(row.getAttribute("href")).toBe("/explore?namespace=shop&uid=p-cart-7d9-a");
+    expect(within(row).getByText("탐색기에서 열기")).toBeInTheDocument();
+  });
+
+  it("문제가 없으면 그렇다고 말한다", async () => {
+    stub([]);
+    renderApp(page, "/");
+    expect(await screen.findByRole("heading", { name: "모든 리소스가 정상입니다" })).toBeInTheDocument();
+    expect(await screen.findByText("최근 1시간: 경고 이벤트가 없었습니다")).toBeInTheDocument();
+  });
+});

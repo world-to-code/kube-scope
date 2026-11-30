@@ -15,7 +15,7 @@ const CHANGE_CLASS: Record<ChangeType, string> = {
   Updated: "border-line-strong text-ink-2",
   Deleted: "border-st-terminating text-st-terminating",
 };
-const ROW_HEIGHT = 44;
+const ROW_HEIGHT = 56;
 
 export function JumpButton({ iso, onJump }: { iso: string; onJump: (iso: string) => void }) {
   return (
@@ -24,9 +24,10 @@ export function JumpButton({ iso, onJump }: { iso: string; onJump: (iso: string)
       onClick={() => onJump(iso)}
       aria-label="이 시각의 클러스터 상태 보기"
       title="이 시각의 클러스터 상태 보기"
-      className="mr-2 inline-flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-md text-ink-3 hover:bg-sunken hover:text-past"
+      className="mr-3 inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-past hover:bg-past-soft hover:text-past"
     >
       <RewindIcon width={14} height={14} />
+      <span className="hidden 2xl:inline">이때로</span>
     </button>
   );
 }
@@ -50,10 +51,10 @@ export const ChangeRow = memo(function ChangeRow({
         type="button"
         onClick={() => onSelect(change.resource.uid)}
         aria-current={selected ? "true" : undefined}
-        className="grid min-w-0 flex-1 grid-cols-[76px_40px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3 pr-2 pl-4 text-left focus-visible:outline-offset-[-2px]"
+        className="grid min-w-0 flex-1 grid-cols-[84px_48px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
       >
         <TimeText iso={change.observedAt} stacked />
-        <span className={`inline-flex h-[18px] items-center justify-center rounded-[4px] border text-2xs font-medium ${CHANGE_CLASS[change.change]}`}>
+        <span className={`inline-flex h-6 items-center justify-center rounded-[5px] border text-xs font-semibold ${CHANGE_CLASS[change.change]}`}>
           {CHANGE_LABEL[change.change]}
         </span>
         <ResourceName resource={change.resource} showNamespace={showNamespace} />
@@ -76,13 +77,13 @@ export function ChangesFeed() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-4 border-b border-line px-4">
+      <div className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-5">
         <Toggle checked={!url.allChanges} onChange={(v) => update({ allChanges: !v })} title="끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다">
           상태가 바뀐 것만
         </Toggle>
-        <span className="tnum ml-auto text-2xs text-ink-3">
+        <span className="tnum ml-auto text-xs text-ink-3">
           {query.data ? `${items.length.toLocaleString("ko-KR")}건${query.hasNextPage ? "+" : ""}` : ""}
-          {query.isError && query.data ? <span className="ml-2 text-st-error">갱신 실패 — 이전 결과 표시 중</span> : null}
+          {query.isError && query.data ? <span className="ml-2 text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
         </span>
       </div>
       {query.isPending ? (

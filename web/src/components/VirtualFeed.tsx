@@ -41,7 +41,7 @@ export function VirtualFeed<T>({
 
   return (
     <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto" role="list" aria-label={label}>
-      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() + (hasMore ? 32 : 0) }}>
+      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() + (hasMore ? 40 : 0) }}>
         {virtualItems.map((v) => {
           const item = items[v.index];
           if (item === undefined) return null;
@@ -52,7 +52,7 @@ export function VirtualFeed<T>({
           );
         })}
         {hasMore ? (
-          <div className="absolute bottom-0 left-0 flex h-8 w-full items-center justify-center text-xs text-ink-3">
+          <div className="absolute bottom-0 left-0 flex h-10 w-full items-center justify-center text-sm text-ink-3">
             {loadingMore ? "이전 기록을 불러오는 중…" : "아래로 내리면 더 불러옵니다"}
           </div>
         ) : null}

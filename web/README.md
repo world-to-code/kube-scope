@@ -68,11 +68,17 @@ docker run --rm -p 8080:8080 --read-only --tmpfs /tmp kubescope-web
 
 ```
 src/api/         types.ts(계약 타입) · client.ts(fetch + ApiError) · queries.ts(TanStack Query 옵션)
-src/lib/         순수 함수와 훅: 상태 순서, 시간 창 계산, 그래프 거르기, URL 상태
-src/components/  공용 UI: 시간 막대, 상태 아이콘, 빈/오류/로딩 상태
+src/lib/         순수 함수와 훅: 상태 순서, 시간 창 계산, 그래프 거르기, 문제 묶기(problems.ts), URL 상태
+src/components/  공용 UI: 왼쪽 메뉴와 틀(AppShell), 시점 이동 막대(TimeBar), 상태 아이콘, 빈/오류/로딩 상태
 src/features/    overview(개요) · explorer(탐색기: 목록, 그래프, 변화, 이벤트, 상세)
 mock/            개발용 목 API (world.ts 가 클러스터를 만들고 handlers.ts 가 엔드포인트를 구현)
 ```
 
 화면 상태(네임스페이스, 시점 `at`, 고른 리소스 `uid`, 탭, 필터)는 전부 URL 검색 파라미터에 있어서 링크로 그대로 공유된다.
 LIVE 에서는 목록·그래프를 10초, 네임스페이스·메타를 30초마다 다시 받고, 과거 시점을 볼 때는 갱신하지 않는다.
+
+### 화면 틀과 메뉴
+
+- 왼쪽 메뉴(`AppShell.tsx` 의 `Rail`)에 화면을 추가한다. 아직 없는 화면(워크로드, 로그, YAML)은 `RailSoon` 으로 "준비 중" 표시만 해 두었다. 화면을 만들면 `RailLink` 로 바꾸고 `router.tsx` 에 경로를 더한다.
+- 개요의 "지금 문제 N건" 은 문제 상태 리소스를 소유 사슬의 맨 위 워크로드로 묶은 수다 (`lib/problems.ts`). 목록에 없는 소유자의 조상은 `/resources/{uid}` 로 묻는다 (한 번에 최대 24개).
+- 글꼴은 Wanted Sans Variable (OFL) 을 직접 싣는다. 유니코드 범위별로 92조각이라 화면에 나온 글자의 조각만 내려받는다.

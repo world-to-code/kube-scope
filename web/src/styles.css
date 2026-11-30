@@ -1,89 +1,100 @@
 @import "tailwindcss";
-/* 라틴 글자만 웹폰트로 싣는다. 한글 웹폰트는 @font-face 목록만 gzip 100 kB 가 넘어, 한글은 시스템 글꼴에 맡긴다. */
-@import "@fontsource/ibm-plex-sans/latin-400.css";
-@import "@fontsource/ibm-plex-sans/latin-500.css";
-@import "@fontsource/ibm-plex-sans/latin-600.css";
+/* 한글과 라틴을 한 가족으로: Wanted Sans Variable (OFL). 유니코드 범위별로 쪼개져 있어 화면에 나온 글자만 받는다. */
+@import "wanted-sans/fonts/webfonts/variable/split/WantedSansVariable.css";
 @import "@fontsource/ibm-plex-mono/latin-400.css";
-@import "@fontsource/ibm-plex-mono/latin-500.css";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* ---------- 토큰 ---------- */
+/* ---------- 토큰 ----------
+   종이(중성 회백) 위의 먹색 글자, 군청 하나를 강조색으로 쓴다. 왼쪽 레일은 두 테마 모두 먹색이다.
+   상태색(빨강·호박·청록·자주·초록)은 상태에만 쓰고, 항상 모양이 다른 아이콘과 같이 나온다. */
 :root {
   color-scheme: light;
-  --bg: #eceef3;
+  --bg: #f0f1ed;
   --surface: #ffffff;
-  --raised: #f4f5f9;
-  --sunken: #e4e7ee;
-  --line: #d5d9e3;
-  --line-strong: #b9c0cf;
-  --ink: #171c28;
-  --ink-2: #4c5568;
-  --ink-3: #6f788c;
-  --accent: #3454d1;
-  --accent-soft: #e3e8fb;
+  --raised: #f5f5f2;
+  --sunken: #e6e7e2;
+  --line: #d9dad4;
+  --line-strong: #b1b3ab;
+  --ink: #15171c;
+  --ink-2: #454954;
+  --ink-3: #686c77;
+  --accent: #2c36e6;
+  --accent-soft: #e3e5fd;
   --accent-ink: #ffffff;
-  --past: #8f5600;
-  --past-soft: #fbefd3;
-  --past-line: #e0b561;
-  --live: #0a7a57;
-  --live-soft: #dcf3ea;
+  --rail: #14161d;
+  --rail-raised: #23262f;
+  --rail-ink: #eceef4;
+  --rail-ink-2: #9ca1b0;
+  --rail-line: #2c2f3a;
+  --rail-accent: #8f98ff;
+  --past: #8a5200;
+  --past-soft: #fbefd2;
+  --past-line: #ddb15a;
+  --live: #0b7a55;
+  --live-soft: #dcf2e8;
 
-  --st-error: #c22a1e;
-  --st-error-soft: #fbe4e1;
-  --st-degraded: #8d5a00;
-  --st-degraded-soft: #f8ebcc;
-  --st-pending: #175fb8;
-  --st-pending-soft: #dfeafa;
-  --st-terminating: #7238b8;
-  --st-terminating-soft: #ede3f9;
-  --st-healthy: #1a7a4c;
-  --st-healthy-soft: #dff2e7;
-  --st-unknown: #6f788c;
-  --st-unknown-soft: #e9ebf0;
+  --st-error: #cf2a1e;
+  --st-error-soft: #fde6e3;
+  --st-degraded: #955800;
+  --st-degraded-soft: #fbedcc;
+  --st-pending: #08768f;
+  --st-pending-soft: #d9f0f5;
+  --st-terminating: #983489;
+  --st-terminating-soft: #f6e2f2;
+  --st-healthy: #16794a;
+  --st-healthy-soft: #def2e6;
+  --st-unknown: #686c77;
+  --st-unknown-soft: #e9eae6;
 
-  --shadow-pop: 0 8px 28px rgb(23 28 40 / 0.16), 0 1px 3px rgb(23 28 40 / 0.1);
+  --shadow-pop: 0 10px 30px rgb(21 23 28 / 0.16), 0 1px 3px rgb(21 23 28 / 0.1);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #161a23;
-  --surface: #1d222e;
-  --raised: #252b39;
-  --sunken: #11141b;
-  --line: #2e3545;
-  --line-strong: #434c61;
-  --ink: #e6e9f2;
-  --ink-2: #a9b2c6;
-  --ink-3: #7f899f;
-  --accent: #8aa4ff;
-  --accent-soft: #28335a;
-  --accent-ink: #10142a;
+  --bg: #15161c;
+  --surface: #1c1e26;
+  --raised: #252833;
+  --sunken: #101116;
+  --line: #2f323e;
+  --line-strong: #4a4e5e;
+  --ink: #eceef3;
+  --ink-2: #b6bac7;
+  --ink-3: #8b90a0;
+  --accent: #929bff;
+  --accent-soft: #282c5e;
+  --accent-ink: #0f1130;
+  --rail: #0e0f14;
+  --rail-raised: #1e2029;
+  --rail-ink: #eceef4;
+  --rail-ink-2: #9499a8;
+  --rail-line: #262934;
+  --rail-accent: #929bff;
   --past: #f3bb55;
   --past-soft: #3a2e14;
   --past-line: #7d6226;
-  --live: #45cf9f;
+  --live: #4bd1a2;
   --live-soft: #153a2f;
 
-  --st-error: #ff7b6e;
-  --st-error-soft: #45211f;
-  --st-degraded: #f0b63f;
-  --st-degraded-soft: #3d3013;
-  --st-pending: #6cb4ff;
-  --st-pending-soft: #1a3350;
-  --st-terminating: #c596f7;
-  --st-terminating-soft: #34264b;
-  --st-healthy: #56c890;
+  --st-error: #ff7a6c;
+  --st-error-soft: #47211e;
+  --st-degraded: #f2b545;
+  --st-degraded-soft: #3f3112;
+  --st-pending: #55cbe6;
+  --st-pending-soft: #12353f;
+  --st-terminating: #e08fd3;
+  --st-terminating-soft: #40233b;
+  --st-healthy: #57c990;
   --st-healthy-soft: #173527;
-  --st-unknown: #8791a6;
-  --st-unknown-soft: #272d3a;
+  --st-unknown: #8b90a0;
+  --st-unknown-soft: #272a35;
 
-  --shadow-pop: 0 10px 32px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 12px 34px rgb(0 0 0 / 0.55), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
 @theme inline {
-  --font-sans: "IBM Plex Sans", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", monospace;
+  --font-sans: "Wanted Sans Variable", "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, "Wanted Sans Variable", monospace;
 
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -97,6 +108,12 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-ink: var(--accent-ink);
+  --color-rail: var(--rail);
+  --color-rail-raised: var(--rail-raised);
+  --color-rail-ink: var(--rail-ink);
+  --color-rail-ink-2: var(--rail-ink-2);
+  --color-rail-line: var(--rail-line);
+  --color-rail-accent: var(--rail-accent);
   --color-past: var(--past);
   --color-past-soft: var(--past-soft);
   --color-past-line: var(--past-line);
@@ -115,19 +132,23 @@
   --color-st-unknown: var(--st-unknown);
   --color-st-unknown-soft: var(--st-unknown-soft);
 
-  /* 글자 크기: 조밀한 운영 도구용 4단계 + 제목 */
-  --text-2xs: 0.6875rem;
+  /* 글자 크기. 읽어야 하는 글은 13px 아래로 내려가지 않는다. 2xs(12px)는 축 눈금과 범례에만 쓴다. */
+  --text-2xs: 0.75rem;
   --text-2xs--line-height: 1rem;
-  --text-xs: 0.75rem;
+  --text-xs: 0.8125rem;
   --text-xs--line-height: 1.125rem;
-  --text-sm: 0.8125rem;
+  --text-sm: 0.875rem;
   --text-sm--line-height: 1.25rem;
-  --text-base: 0.875rem;
-  --text-base--line-height: 1.375rem;
-  --text-lg: 1rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.4375rem;
+  --text-lg: 1.0625rem;
   --text-lg--line-height: 1.5rem;
   --text-xl: 1.25rem;
   --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.625rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 2.625rem;
 
   --shadow-pop: var(--shadow-pop);
 }
@@ -143,8 +164,9 @@
     background: var(--bg);
     color: var(--ink);
     font-family: var(--font-sans);
-    font-size: 0.8125rem;
-    line-height: 1.25rem;
+    font-size: 0.9375rem;
+    line-height: 1.4375rem;
+    font-weight: 450;
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
     /* 한글은 어절 단위로 줄을 바꾼다 */
@@ -165,8 +187,8 @@
   }
   :focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: 1px;
-    border-radius: 3px;
+    outline-offset: 2px;
+    border-radius: 4px;
   }
   ::selection {
     background: var(--accent-soft);
@@ -179,6 +201,11 @@
 
 @utility tnum {
   font-variant-numeric: tabular-nums;
+}
+/* 제목과 큰 숫자: 같은 글꼴의 무거운 굵기를 좁은 자간으로 쓴다 */
+@utility display {
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 /* 로딩 뼈대 */
@@ -208,9 +235,26 @@
 .live-dot {
   animation: live-pulse 2s ease-in-out infinite;
 }
+/* 문제 노드의 후광 */
+@keyframes halo-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 22%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 9px color-mix(in srgb, currentColor 10%, transparent);
+  }
+}
+.halo {
+  box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 20%, transparent);
+}
+.halo-strong {
+  animation: halo-pulse 2.4s ease-in-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   .skeleton,
-  .live-dot {
+  .live-dot,
+  .halo-strong {
     animation: none;
   }
 }

@@ -7,9 +7,9 @@ const elk = new ELK();
 const OPTIONS: Record<string, string> = {
   "elk.algorithm": "layered",
   "elk.direction": "RIGHT",
-  "elk.spacing.nodeNode": "8",
-  "elk.layered.spacing.nodeNodeBetweenLayers": "84",
-  "elk.spacing.componentComponent": "28",
+  "elk.spacing.nodeNode": "16",
+  "elk.layered.spacing.nodeNodeBetweenLayers": "72",
+  "elk.spacing.componentComponent": "40",
   "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
   "elk.layered.considerModelOrder.components": "MODEL_ORDER",
   "elk.layered.nodePlacement.strategy": "LINEAR_SEGMENTS",

@@ -12,9 +12,9 @@ import { useDebouncedCallback } from "../../lib/hooks";
 import { KIND_ORDER, isKind, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { buildRows, countByKind, filterResources, type ListRow } from "../../lib/resourceList";
-import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
+import { STATUS_LABEL, STATUS_ORDER, countByStatus, isProblem } from "../../lib/status";
 
-const ROW_HEIGHT = 28;
+const ROW_HEIGHT = 38;
 
 const ItemRow = memo(function ItemRow({
   resource,
@@ -27,7 +27,8 @@ const ItemRow = memo(function ItemRow({
   showNamespace: boolean;
   onSelect: (uid: string) => void;
 }) {
-  const title = `${resource.kind} ${resource.namespace ? `${resource.namespace}/` : ""}${resource.name} — ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`;
+  const title = `${resource.kind} ${resource.namespace ? `${resource.namespace}/` : ""}${resource.name}, ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`;
+  const problem = isProblem(resource.status);
   return (
     <div
       id={`res-${resource.uid}`}
@@ -35,16 +36,16 @@ const ItemRow = memo(function ItemRow({
       aria-selected={selected}
       title={title}
       onClick={() => onSelect(resource.uid)}
-      className={`flex h-full cursor-pointer items-center gap-2 border-l-2 pr-3 pl-2.5 ${
+      className={`flex h-full cursor-pointer items-center gap-2.5 border-l-[3px] pr-3 pl-3 ${
         selected ? "border-accent bg-accent-soft" : "border-transparent hover:bg-raised"
       }`}
     >
       <StatusIcon status={resource.status} />
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink">{resource.name}</span>
+      <span data-name className={`min-w-0 flex-1 truncate text-sm ${problem ? "font-bold text-ink" : "font-medium text-ink"}`}>{resource.name}</span>
       {resource.reason && resource.status !== "healthy" && resource.status !== "unknown" ? (
-        <span className={`max-w-[42%] shrink-0 truncate font-mono text-2xs ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
+        <span className={`max-w-[46%] shrink-0 truncate text-xs font-semibold ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
       ) : showNamespace && resource.namespace ? (
-        <span className="max-w-[38%] shrink-0 truncate text-2xs text-ink-3">{resource.namespace}</span>
+        <span className="max-w-[38%] shrink-0 truncate text-xs text-ink-3">{resource.namespace}</span>
       ) : null}
     </div>
   );
@@ -52,11 +53,11 @@ const ItemRow = memo(function ItemRow({
 
 function GroupRow({ row }: { row: Extract<ListRow, { type: "group" }> }) {
   return (
-    <div role="presentation" className="flex h-full items-center gap-2 border-t border-line bg-raised px-3 text-xs">
+    <div role="presentation" className="flex h-full items-center gap-2.5 border-t border-line bg-raised px-3 text-sm">
       <KindBadge kind={row.kind} className="bg-surface" />
-      <span className="truncate font-medium text-ink-2">{row.kind}</span>
-      <span className="tnum ml-auto shrink-0 text-2xs text-ink-3">
-        {row.problems > 0 ? <span className={`mr-1.5 font-medium ${STATUS_TEXT[row.worst]}`}>문제 {row.problems}</span> : null}
+      <span className="truncate font-bold text-ink">{row.kind}</span>
+      <span className="tnum ml-auto shrink-0 text-xs text-ink-3">
+        {row.problems > 0 ? <span className={`mr-2 font-bold ${STATUS_TEXT[row.worst]}`}>문제 {row.problems}</span> : null}
         {row.count}개
       </span>
     </div>
@@ -141,10 +142,10 @@ export function ResourceList() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex shrink-0 flex-col gap-2 border-b border-line p-2.5">
-        <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">
+        <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
-            <SearchIcon width={13} height={13} className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-ink-3" />
+            <SearchIcon width={15} height={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
             <input
               type="search"
               value={text}
@@ -154,14 +155,14 @@ export function ResourceList() {
               }}
               placeholder="이름으로 찾기"
               aria-label="리소스 이름으로 찾기"
-              className="h-7 w-full rounded-md border border-line bg-surface pr-2 pl-7 font-mono text-xs placeholder:font-sans placeholder:text-ink-3 hover:border-line-strong"
+              className="h-9 w-full rounded-md border border-line-strong bg-surface pr-2 pl-8 text-sm placeholder:text-ink-3 hover:border-ink-3"
             />
           </div>
           <select
             value={kindValue}
             onChange={(e) => update({ kinds: isKind(e.target.value) ? [e.target.value] : [] }, { replace: true })}
             aria-label="종류로 거르기"
-            className="h-7 w-[118px] shrink-0 rounded-md border border-line bg-surface px-1.5 text-xs hover:border-line-strong"
+            className="h-9 w-[128px] shrink-0 rounded-md border border-line-strong bg-surface px-2 text-sm hover:border-ink-3"
           >
             <option value="">모든 종류</option>
             {KIND_ORDER.filter((k) => kindCounts.has(k) || k === kindValue).map((k) => (
@@ -171,7 +172,7 @@ export function ResourceList() {
             ))}
           </select>
         </div>
-        <div className="flex items-center gap-1" role="group" aria-label="상태로 거르기">
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="상태로 거르기">
           {STATUS_ORDER.map((s) => {
             const active = url.statuses.includes(s);
             return (
@@ -182,12 +183,12 @@ export function ResourceList() {
                 aria-label={`${STATUS_LABEL[s]} ${statusCounts[s]}개${active ? " (거르는 중)" : ""}`}
                 title={`${STATUS_LABEL[s]} ${statusCounts[s]}개`}
                 onClick={() => toggleStatus(s)}
-                className={`tnum inline-flex h-6 min-w-0 flex-1 items-center justify-center gap-1 rounded-md border text-2xs font-medium ${
+                className={`tnum inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold ${
                   active ? `border-current ${STATUS_SOFT_BG[s]} ${STATUS_TEXT[s]}` : "border-line text-ink-2 hover:bg-raised"
-                } ${statusCounts[s] === 0 && !active ? "opacity-50" : ""}`}
+                } ${statusCounts[s] === 0 && !active ? "opacity-55" : ""}`}
               >
-                <StatusIcon status={s} size={12} decorative />
-                {statusCounts[s]}
+                <StatusIcon status={s} size={14} decorative />
+                {STATUS_LABEL[s]} {statusCounts[s]}
               </button>
             );
           })}
@@ -219,9 +220,9 @@ export function ResourceList() {
                     setText("");
                     update({ q: "", kinds: [], statuses: [] }, { replace: true });
                   }}
-                  className="inline-flex h-7 items-center gap-1 rounded-md border border-line-strong px-2.5 text-xs font-medium hover:bg-raised"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line-strong px-3 text-sm font-bold hover:bg-raised"
                 >
-                  <CloseIcon width={12} height={12} />
+                  <CloseIcon width={14} height={14} />
                   필터 모두 지우기
                 </button>
               }
@@ -248,7 +249,7 @@ export function ResourceList() {
         )}
       </div>
 
-      <div className="tnum flex h-7 shrink-0 items-center gap-2 border-t border-line px-3 text-2xs text-ink-3">
+      <div className="tnum flex h-9 shrink-0 items-center gap-2 border-t border-line px-3 text-xs text-ink-3">
         {query.data ? (
           <>
             <span>
@@ -259,7 +260,7 @@ export function ResourceList() {
                 앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴
               </span>
             ) : null}
-            {query.isError ? <span className="ml-auto truncate text-st-error">갱신 실패 — 이전 결과 표시 중</span> : null}
+            {query.isError ? <span className="ml-auto truncate text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
           </>
         ) : null}
       </div>

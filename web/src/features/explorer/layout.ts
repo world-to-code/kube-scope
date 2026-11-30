@@ -2,8 +2,8 @@ import type { GraphEdge, GraphNode, Kind } from "../../api/types";
 import { kindRank } from "../../lib/kinds";
 import { isProblem } from "../../lib/status";
 
-export const NODE_W = 216;
-export const NODE_H = 36;
+export const NODE_W = 264;
+export const NODE_H = 68;
 
 export interface LayoutRequest {
   id: number;
@@ -71,7 +71,7 @@ export function fallbackLayout(nodes: LayoutRequest["nodes"]): Array<[string, nu
     const tier = TIER[n.kind] ?? 1;
     const row = rows[tier] ?? 0;
     rows[tier] = row + 1;
-    return [n.id, tier * (NODE_W + 90), row * (NODE_H + 10)];
+    return [n.id, tier * (NODE_W + 96), row * (NODE_H + 16)];
   });
 }
 
@@ -120,4 +120,26 @@ export function isNodeVisible(pos: { x: number; y: number }, vp: Viewport, pane:
   const sx = pos.x * vp.zoom + vp.x;
   const sy = pos.y * vp.zoom + vp.y;
   return sx >= 0 && sy >= 0 && sx + NODE_W * vp.zoom <= pane.width && sy + NODE_H * vp.zoom <= pane.height;
+}
+
+/**
+ * 고른 리소스를 볼 때의 시야. 소유 사슬(왼쪽에 놓인 소유자들)이 같이 들어오면 묶음 전체를 가운데에 두고,
+ * 다 들어오지 않으면 고른 리소스를 오른쪽에 붙여 소유자 쪽이 최대한 보이게 한다.
+ */
+export function focusViewport(
+  target: { x: number; y: number },
+  chain: ReadonlyArray<{ x: number; y: number }>,
+  pane: { width: number; height: number },
+  zoom: number,
+  padding = 32,
+): Viewport {
+  let minX = target.x;
+  let maxX = target.x + NODE_W;
+  for (const p of chain) {
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x + NODE_W);
+  }
+  const fits = (maxX - minX) * zoom <= pane.width - padding * 2;
+  const x = fits ? pane.width / 2 - ((minX + maxX) / 2) * zoom : pane.width - padding - (target.x + NODE_W) * zoom;
+  return { zoom, x, y: pane.height / 2 - (target.y + NODE_H / 2) * zoom };
 }

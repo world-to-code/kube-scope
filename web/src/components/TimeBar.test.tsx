@@ -1,10 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp, stubFetch } from "../test/utils";
 import { TimeBar } from "./TimeBar";
 
-afterEach(() => vi.unstubAllGlobals());
+// 기본은 접힌 상태다. 조작을 보는 시험은 펼쳐 둔 상태에서 시작한다.
+beforeEach(() => localStorage.setItem("kubescope.timebar.open", "1"));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
 
 function stubTimeline() {
   return stubFetch({
@@ -87,7 +92,8 @@ describe("TimeBar", () => {
     renderApp(<TimeBar />, `/explore?at=${at}`);
     const slider = screen.getByRole("slider", { name: "시점 선택" });
     expect(Number(slider.getAttribute("aria-valuenow"))).toBe(Date.parse(at) / 1000);
-    expect(screen.getByText("과거 시점")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "시점 이동" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "시점 이동 접기" })).toBeNull(); // 과거를 보는 중에는 접을 수 없다
     await user.click(screen.getByRole("button", { name: /지금 \(LIVE\)/ }));
     await waitFor(() => expect(atOf()).toBeNull());
     expect(slider).toHaveAttribute("aria-valuetext", "지금 (LIVE)");
@@ -101,5 +107,42 @@ describe("TimeBar", () => {
     await user.click(screen.getByRole("radio", { name: "6시간" }));
     expect(screen.getByTestId("location")).toHaveTextContent("range=6h");
     expect(screen.getByRole("radio", { name: "6시간" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("LIVE 에서는 접힌 한 줄로 시작하고, '과거 시점 보기' 로 펼친다", async () => {
+    localStorage.clear();
+    stubTimeline();
+    const user = userEvent.setup();
+    renderApp(<TimeBar />, "/explore");
+    expect(screen.queryByRole("slider")).toBeNull();
+    await waitFor(() => expect(screen.getByText(/최근 1시간: 경고 이벤트 \d+건, 나빠진 리소스 \d+건/)).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "과거 시점 보기" }));
+    expect(screen.getByRole("slider", { name: "시점 선택" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "시점 이동" })).toBeInTheDocument();
+    expect(screen.getByText(/막대를 끌거나 클릭하면 그 시각의 클러스터 상태를 봅니다/)).toBeInTheDocument();
+    // 안내는 닫으면 다시 나오지 않는다
+    await user.click(screen.getByRole("button", { name: "안내 닫기" }));
+    expect(screen.queryByText(/막대를 끌거나 클릭하면/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "시점 이동 접기" }));
+    expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  it("'이전 문제 시점' 은 리소스가 나빠진 가장 가까운 과거 구간으로 옮긴다", async () => {
+    stubTimeline();
+    const user = userEvent.setup();
+    renderApp(<TimeBar />, "/explore");
+    const prev = screen.getByRole("button", { name: /이전 문제 시점/ });
+    const next = screen.getByRole("button", { name: /다음 문제 시점/ });
+    await waitFor(() => expect(prev).toBeEnabled());
+    expect(next).toBeDisabled(); // LIVE 에서는 더 나중이 없다
+    await user.click(prev);
+    await waitFor(() => expect(atOf()).not.toBeNull());
+    const first = Date.parse(atOf() ?? "");
+    expect(first).toBeLessThan(Date.now());
+    expect(Date.now() - first).toBeLessThan(11 * 30_000 + 60_000); // bad 는 11칸마다 하나
+    await user.click(prev);
+    await waitFor(() => expect(Date.parse(atOf() ?? "")).toBeLessThan(first));
+    expect(first - Date.parse(atOf() ?? "")).toBe(11 * 30_000);
+    await waitFor(() => expect(next).toBeEnabled());
   });
 });

@@ -51,7 +51,7 @@ function Glyph({ status }: { status: Status }) {
 
 export const StatusIcon = memo(function StatusIcon({
   status,
-  size = 14,
+  size = 16,
   className = "",
   decorative = false,
 }: {
@@ -82,12 +82,12 @@ export const StatusIcon = memo(function StatusIcon({
 export function StatusPill({ status, reason, className = "" }: { status: Status; reason?: string; className?: string }) {
   return (
     <span
-      className={`inline-flex min-w-0 items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-1.5 text-xs font-medium ${STATUS_SOFT_BG[status]} ${STATUS_TEXT[status]} ${className}`}
+      className={`inline-flex min-w-0 items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-sm font-semibold ${STATUS_SOFT_BG[status]} ${STATUS_TEXT[status]} ${className}`}
     >
-      <StatusIcon status={status} size={13} decorative />
+      <StatusIcon status={status} size={16} decorative />
       <span className="shrink-0">{STATUS_LABEL[status]}</span>
       {reason ? (
-        <span className="truncate font-mono text-2xs font-normal opacity-90" title={reason}>
+        <span className="truncate font-medium" title={reason}>
           {reason}
         </span>
       ) : null}

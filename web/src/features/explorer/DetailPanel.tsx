@@ -11,7 +11,8 @@ import { STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
 import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
-import { STATUS_LABEL } from "../../lib/status";
+import { explainReason } from "../../lib/problems";
+import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { SeverityReason } from "./EventsFeed";
 
 const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
@@ -32,10 +33,10 @@ function relationLabel(type: EdgeType, direction: "out" | "in"): string {
 
 function Section({ title, count, children, action }: { title: string; count?: number; children: ReactNode; action?: ReactNode }) {
   return (
-    <section className="border-t border-line px-4 py-3">
-      <div className="mb-1.5 flex items-baseline gap-1.5">
-        <h3 className="text-xs font-semibold text-ink">{title}</h3>
-        {count !== undefined ? <span className="tnum text-2xs text-ink-3">{count}</span> : null}
+    <section className="border-t border-line px-5 py-4">
+      <div className="mb-2 flex items-baseline gap-2">
+        <h3 className="text-base font-bold text-ink">{title}</h3>
+        {count !== undefined ? <span className="tnum text-xs text-ink-3">{count}</span> : null}
         {action ? <span className="ml-auto">{action}</span> : null}
       </div>
       {children}
@@ -48,14 +49,14 @@ const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { re
     <button
       type="button"
       onClick={() => onSelect(resource.uid)}
-      title={`${resource.kind} ${resource.name} — ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`}
-      className="-mx-1.5 flex h-7 w-[calc(100%+0.75rem)] min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left hover:bg-raised"
+      title={`${resource.kind} ${resource.name}, ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`}
+      className="-mx-2 flex h-9 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 text-left hover:bg-raised"
     >
       <StatusIcon status={resource.status} />
       <KindBadge kind={resource.kind} />
-      <span className="min-w-0 flex-1 truncate font-mono text-xs">{resource.name}</span>
+      <span className="min-w-0 flex-1 truncate text-sm font-medium">{resource.name}</span>
       {resource.reason && resource.status !== "healthy" ? (
-        <span className={`max-w-[40%] shrink-0 truncate font-mono text-2xs ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
+        <span className={`max-w-[40%] shrink-0 truncate text-xs ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
       ) : null}
     </button>
   );
@@ -69,7 +70,7 @@ function Collapsible<T>({ items, initial, render, noun }: { items: readonly T[];
     <>
       {visible.map(render)}
       {items.length > initial ? (
-        <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 text-2xs font-medium text-accent hover:underline">
+        <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
           {open ? "접기" : `${noun} ${items.length - initial}개 더 보기`}
         </button>
       ) : null}
@@ -87,17 +88,17 @@ function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]
           <button
             type="button"
             onClick={() => onSelect(o.uid)}
-            title={`${o.kind} ${o.name} — ${STATUS_LABEL[o.status]}`}
-            className="flex h-6 max-w-[200px] min-w-0 items-center gap-1.5 rounded-md border border-line bg-surface pr-2 pl-1 hover:border-line-strong hover:bg-raised"
+            title={`${o.kind} ${o.name}, ${STATUS_LABEL[o.status]}`}
+            className="flex h-8 max-w-[260px] min-w-0 items-center gap-1.5 rounded-md border border-line-strong bg-surface pr-2.5 pl-1.5 hover:border-ink-3 hover:bg-raised"
           >
-            <StatusIcon status={o.status} size={12} />
+            <StatusIcon status={o.status} size={14} />
             <KindBadge kind={o.kind} className="border-0 bg-transparent" />
-            <span className="truncate font-mono text-2xs">{o.name}</span>
+            <span className="truncate text-sm font-medium">{o.name}</span>
           </button>
-          <ChevronRightIcon width={12} height={12} className="shrink-0 text-ink-3" />
+          <ChevronRightIcon width={14} height={14} className="shrink-0 text-ink-3" />
         </span>
       ))}
-      <span className="flex h-6 items-center gap-1 rounded-md bg-accent-soft px-2 text-2xs font-medium text-accent" aria-current="true">
+      <span className="flex h-8 items-center gap-1 rounded-md bg-accent-soft px-2.5 text-sm font-bold text-accent" aria-current="true">
         {current.kind} (지금 보는 리소스)
       </span>
     </nav>
@@ -112,26 +113,26 @@ function HistoryList({ history, onJump }: { history: readonly HistoryEntry[]; on
         initial={8}
         noun="이전 기록"
         render={(h, i) => (
-          <li key={`${h.observedAt}-${i}`} className="group grid grid-cols-[14px_auto_minmax(0,1fr)_24px] items-center gap-2 py-1">
-            <StatusIcon status={h.status} size={13} />
+          <li key={`${h.observedAt}-${i}`} className="group grid grid-cols-[16px_auto_minmax(0,1fr)_32px] items-center gap-2.5 py-1">
+            <StatusIcon status={h.status} size={15} />
             <TimeText iso={h.observedAt} relative={false} />
-            <span className="flex min-w-0 items-baseline gap-1.5 text-xs">
-              <span className={`shrink-0 font-medium ${STATUS_TEXT[h.status]}`}>{STATUS_LABEL[h.status]}</span>
+            <span className="flex min-w-0 items-baseline gap-1.5 text-sm">
+              <span className={`shrink-0 font-bold ${STATUS_TEXT[h.status]}`}>{STATUS_LABEL[h.status]}</span>
               {h.reason ? (
-                <span className="truncate font-mono text-2xs text-ink-2" title={h.reason}>
+                <span className="truncate text-xs text-ink-2" title={h.reason}>
                   {h.reason}
                 </span>
               ) : null}
-              {h.change !== "Updated" ? <span className="shrink-0 text-2xs text-ink-3">{CHANGE_LABEL[h.change]}</span> : null}
+              {h.change !== "Updated" ? <span className="shrink-0 text-xs text-ink-3">{CHANGE_LABEL[h.change]}</span> : null}
             </span>
             <button
               type="button"
               onClick={() => onJump(h.observedAt)}
               aria-label="이 시각의 클러스터 상태 보기"
               title="이 시각의 클러스터 상태 보기"
-              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-past"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-past-soft hover:text-past"
             >
-              <RewindIcon width={13} height={13} />
+              <RewindIcon width={15} height={15} />
             </button>
           </li>
         )}
@@ -148,13 +149,13 @@ function EventList({ events }: { events: readonly KubeEvent[] }) {
         initial={6}
         noun="이벤트"
         render={(e) => (
-          <li key={e.id} className="flex flex-col gap-0.5 border-b border-line py-1.5 last:border-b-0">
+          <li key={e.id} className="flex flex-col gap-1 border-b border-line py-2.5 last:border-b-0">
             <span className="flex min-w-0 items-center gap-2">
               <SeverityReason event={e} />
               <TimeText iso={e.ts} className="ml-auto shrink-0" />
             </span>
-            <span className="text-xs break-words text-ink-2">{e.message}</span>
-            {e.component ? <span className="text-2xs text-ink-3">보고: {e.component}</span> : null}
+            <span className="text-sm break-words text-ink-2">{e.message}</span>
+            {e.component ? <span className="text-xs text-ink-3">보고: {e.component}</span> : null}
           </li>
         )}
       />
@@ -177,7 +178,7 @@ function RelatedList({ related, onSelect }: { related: readonly RelatedResource[
     <div className="flex flex-col gap-2">
       {groups.map(([label, list]) => (
         <div key={label}>
-          <p className="mb-0.5 text-2xs text-ink-3">
+          <p className="mb-1 text-xs font-medium text-ink-3">
             {label} <span className="tnum">{list.length}</span>
           </p>
           <Collapsible items={list} initial={6} noun="리소스" render={(r) => <ResourceButton key={r.uid} resource={r} onSelect={onSelect} />} />
@@ -189,10 +190,10 @@ function RelatedList({ related, onSelect }: { related: readonly RelatedResource[
 
 function PanelHeader({ title, onClose }: { title: ReactNode; onClose: () => void }) {
   return (
-    <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
-      <h2 className="min-w-0 flex-1 truncate text-xs font-semibold text-ink-2">{title}</h2>
-      <button type="button" onClick={onClose} aria-label="상세 닫기 (선택 해제)" title="선택 해제" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-ink">
-        <CloseIcon width={14} height={14} />
+    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-3 pl-5">
+      <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-2">{title}</h2>
+      <button type="button" onClick={onClose} aria-label="상세 닫기 (선택 해제)" title="선택 해제" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-ink">
+        <CloseIcon width={16} height={16} />
       </button>
     </div>
   );
@@ -209,8 +210,8 @@ export function DetailPanel() {
   if (uid === null) {
     return (
       <div className="flex h-full flex-col bg-surface">
-        <div className="flex h-9 shrink-0 items-center border-b border-line px-4">
-          <h2 className="text-xs font-semibold text-ink-2">상세</h2>
+        <div className="flex h-11 shrink-0 items-center border-b border-line px-5">
+          <h2 className="text-sm font-semibold text-ink-2">상세</h2>
         </div>
         <EmptyState title="리소스를 고르면 여기에 상세가 나옵니다" hint="왼쪽 목록, 그래프의 노드, 변화와 이벤트의 행에서 고를 수 있습니다." />
       </div>
@@ -221,7 +222,7 @@ export function DetailPanel() {
     return (
       <div className="flex h-full flex-col bg-surface">
         <PanelHeader title="상세" onClose={onClose} />
-        <div className="flex flex-col gap-3 p-4" aria-hidden>
+        <div className="flex flex-col gap-3 p-5" aria-hidden>
           <SkeletonBlock className="h-5 w-3/4" />
           <SkeletonBlock className="h-6 w-32 rounded-full" />
           <SkeletonBlock className="h-4 w-1/2" />
@@ -255,18 +256,20 @@ export function DetailPanel() {
   const data = query.data;
   if (!data) return null;
   const r = data.resource;
+  const why = isProblem(r.status) ? explainReason(r.reason) : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <PanelHeader title={`${r.kind} · ${namespaceLabel(r.namespace)}`} onClose={onClose} />
+      <PanelHeader title={`${r.kind}, ${namespaceLabel(r.namespace)}`} onClose={onClose} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-2 px-4 py-3">
-          <p className="font-mono text-base leading-snug font-medium break-all text-ink">{r.name}</p>
+        <div className="flex flex-col gap-3 px-5 py-4">
+          <p className="display text-xl leading-snug break-all text-ink">{r.name}</p>
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusPill status={r.status} reason={r.reason} className="max-w-full" />
-            {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-xs font-medium text-st-terminating">삭제됨 — 마지막 상태</span> : null}
+            {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-sm font-medium text-st-terminating">삭제됨, 마지막 상태</span> : null}
           </div>
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+          {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-ink-3">이 상태가 된 때</dt>
             <dd>
               <TimeText iso={r.observedAt} />
@@ -276,9 +279,9 @@ export function DetailPanel() {
               <TimeText iso={r.firstSeenAt} />
             </dd>
             <dt className="text-ink-3">resourceVersion</dt>
-            <dd className="truncate font-mono text-2xs text-ink-2">{r.resourceVersion || "—"}</dd>
+            <dd className="truncate text-xs text-ink-2">{r.resourceVersion || "—"}</dd>
           </dl>
-          {query.isError ? <p className="text-2xs text-st-error">갱신 실패 — 이전 결과를 보여 주는 중</p> : null}
+          {query.isError ? <p className="text-xs text-st-error">갱신 실패, 이전 결과를 보여 주는 중</p> : null}
         </div>
 
         {data.owners.length > 0 ? (
@@ -300,21 +303,21 @@ export function DetailPanel() {
         ) : null}
 
         <Section title="상태 기록" count={data.history.length}>
-          {data.history.length === 0 ? <p className="text-xs text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
+          {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
         </Section>
 
         <Section title="이벤트" count={data.events.length}>
-          {data.events.length === 0 ? <p className="text-xs text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
+          {data.events.length === 0 ? <p className="text-sm text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
         </Section>
 
-        <section className="border-t border-line px-4 py-3">
+        <section className="border-t border-line px-5 py-4">
           <details className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold select-none">
-              <ChevronRightIcon width={12} height={12} className="text-ink-3 transition-transform group-open:rotate-90" />
+            <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 text-base font-bold select-none">
+              <ChevronRightIcon width={14} height={14} className="text-ink-3 transition-transform group-open:rotate-90" />
               원본 detail (JSON)
             </summary>
-            {r.truncated ? <p className="mt-1.5 text-2xs text-st-degraded">내용이 커서 수집할 때 일부가 잘렸습니다.</p> : null}
-            <pre className="mt-1.5 max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-2xs leading-relaxed text-ink-2">
+            {r.truncated ? <p className="mt-1.5 text-xs text-st-degraded">내용이 커서 수집할 때 일부가 잘렸습니다.</p> : null}
+            <pre className="mt-1.5 max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink-2">
               {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
             </pre>
           </details>

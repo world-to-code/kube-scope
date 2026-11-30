@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api } from "./client";
-import type { Resource, Severity } from "./types";
+import type { Resource, ResourceRef, Severity } from "./types";
+import { unresolvedOwners } from "../lib/problems";
 import { PROBLEM_STATUSES } from "../lib/status";
 
 /** LIVE 일 때의 갱신 주기. 과거 시점(at)을 볼 때는 갱신하지 않는다. */
@@ -69,6 +70,50 @@ export const resourcesQuery = (namespace: string | null, at: string | null) =>
       return { at: usedAt, items, total, truncated: true };
     },
     refetchInterval: poll(at, POLL_FAST_MS),
+    staleTime: stale(at),
+    placeholderData: keepPreviousData,
+  });
+
+export interface ProblemResources {
+  at: string;
+  items: Resource[];
+  total: number;
+  /** 문제 목록에 없는 소유자의 조상 사슬 (직속부터 최상위까지). [소유자 uid, 조상들] */
+  ancestors: Array<[string, ResourceRef[]]>;
+}
+
+/** 조상을 따로 묻는 소유자 수의 상한. 넘으면 나머지는 직속 소유자 기준으로 묶인다. */
+const OWNER_LOOKUP_LIMIT = 24;
+
+/**
+ * 지금(또는 at 시점에) 문제 상태인 리소스 전부와, 그것들을 최상위 워크로드로 묶는 데 필요한 조상.
+ * Pod 만 아프고 ReplicaSet/Deployment 는 멀쩡한 경우, 목록에는 Pod 의 직속 소유자만 있으므로
+ * 그 소유자의 상세(/resources/{uid})에서 조상을 얻는다.
+ */
+export const problemsQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["problems", namespace, at] as const,
+    queryFn: async ({ signal }): Promise<ProblemResources> => {
+      const first = await api.resources({ namespace: opt(namespace), at: opt(at), status: PROBLEM_STATUSES, limit: RESOURCE_PAGE_SIZE }, signal);
+      const pinned = first.at;
+      const owners = unresolvedOwners(first.items).slice(0, OWNER_LOOKUP_LIMIT);
+      const ancestors: Array<[string, ResourceRef[]]> = [];
+      // 한 번에 4개씩만 묻는다.
+      for (let i = 0; i < owners.length; i += 4) {
+        const batch = owners.slice(i, i + 4);
+        const results = await Promise.all(
+          batch.map((uid) =>
+            api.resource(uid, { at: pinned }, signal).then(
+              (d) => d.owners.map((o): ResourceRef => ({ uid: o.uid, kind: o.kind, namespace: o.namespace, name: o.name })),
+              () => [] as ResourceRef[], // 수집하지 않는 종류의 소유자면 404 — 직속 소유자로 묶는다
+            ),
+          ),
+        );
+        batch.forEach((uid, j) => ancestors.push([uid, results[j] ?? []]));
+      }
+      return { at: first.at, items: first.items, total: first.total, ancestors };
+    },
+    refetchInterval: poll(at, POLL_SLOW_MS),
     staleTime: stale(at),
     placeholderData: keepPreviousData,
   });

@@ -1,128 +1,252 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { changesQuery, eventsQuery, namespacesQuery } from "../../api/queries";
-import type { NamespaceSummary, Status, TimelineResponse } from "../../api/types";
+import { changesQuery, eventsQuery, namespacesQuery, problemsQuery } from "../../api/queries";
+import type { KubeEvent, NamespaceSummary, Status } from "../../api/types";
 import { WarnIcon } from "../../components/icons";
+import { KindBadge } from "../../components/KindBadge";
 import { ResourceName, StatusTransition } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
+import { useRefTime } from "../../lib/useRefTime";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
+import { explainReason, groupProblems, latestEventFor, summarize, type ProblemGroup } from "../../lib/problems";
 import { PROBLEM_STATUSES, STATUS_LABEL, STATUS_ORDER, isProblem, statusRank } from "../../lib/status";
-import { RANGES, formatClock, parseTime } from "../../lib/time";
+import { RANGES, formatDuration, formatFull, formatHm, formatSpan, formatTick } from "../../lib/time";
 import { mergeTrouble, type Trouble } from "../../lib/trouble";
 import { useTimeline } from "../../lib/useTimeline";
+import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warnings";
 
-// ---------- 클러스터 활동 ----------
+const section = "min-w-0 rounded-xl border border-line bg-surface";
+const openBtn =
+  "inline-flex h-9 shrink-0 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold whitespace-nowrap text-ink group-hover:border-accent group-hover:bg-accent group-hover:text-accent-ink";
 
-const ActivityChart = memo(function ActivityChart({ data, from, to }: { data: TimelineResponse; from: number; to: number }) {
-  const span = to - from;
-  const { items, maxE, maxC } = useMemo(() => {
-    let e = 4;
-    let c = 4;
-    for (const b of data.buckets) {
-      e = Math.max(e, b.events);
-      c = Math.max(c, b.changes);
-    }
-    const w = (data.bucketSeconds * 1000) / span;
-    return {
-      maxE: e,
-      maxC: c,
-      items: data.buckets.map((b) => ({ b, x: ((parseTime(b.t) ?? 0) - from) / span, w })).filter((it) => it.x + it.w > 0 && it.x < 1),
-    };
-  }, [data, from, span]);
+// ---------- 지금 무엇이 잘못됐나 ----------
 
-  // 위로는 이벤트, 아래로는 리소스 변화 — 둘이 같이 솟는 구간이 "무슨 일이 있었던" 때다.
+const STATUS_BAR: Record<Status, string> = {
+  error: "bg-st-error",
+  degraded: "bg-st-degraded",
+  pending: "bg-st-pending",
+  terminating: "bg-st-terminating",
+  healthy: "bg-st-healthy",
+  unknown: "bg-st-unknown",
+};
+
+const ProblemRow = memo(function ProblemRow({ group, event, search, refTime }: { group: ProblemGroup; event: KubeEvent | null; search: string; refTime: number }) {
+  const first = group.reasons[0];
+  const words = first ? explainReason(first.reason) : null;
+  const what = summarize(group);
   return (
-    <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="h-full w-full" role="img" aria-label="시간대별 이벤트 수와 리소스 변화 수">
-      <line x1="0" x2="1000" y1="50" y2="50" stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      {items.map(({ b, x, w }) => {
-        const px = x * 1000 + 0.8;
-        const pw = Math.max(1.2, w * 1000 - 1.6);
-        const eh = (b.events / maxE) * 46;
-        const wh = (b.warnings / maxE) * 46;
-        const ch = (b.changes / maxC) * 46;
-        return (
-          <g key={b.t}>
-            {b.events > 0 ? <rect x={px} y={49 - eh} width={pw} height={eh} fill="var(--ink-3)" opacity="0.55" /> : null}
-            {b.warnings > 0 ? <rect x={px} y={49 - wh} width={pw} height={wh} fill="var(--st-degraded)" /> : null}
-            {b.changes > 0 ? <rect x={px} y={51} width={pw} height={ch} fill="var(--accent)" opacity="0.8" /> : null}
-          </g>
-        );
-      })}
-    </svg>
+    <li className="border-t border-line first:border-t-0">
+      <Link to={{ pathname: "/explore", search }} className="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-4 pr-5 pl-7 hover:bg-raised focus-visible:relative">
+        <span className={`absolute top-3 bottom-3 left-2.5 w-1.5 rounded-full ${STATUS_BAR[group.worst]}`} aria-hidden />
+        <span className="flex min-w-0 flex-col gap-1.5">
+          <span className="flex min-w-0 items-center gap-2.5">
+            <KindBadge kind={group.root.kind} />
+            <span className="truncate text-lg font-bold text-ink" title={group.root.name}>
+              {group.root.name}
+            </span>
+            <span className="shrink-0 text-sm text-ink-3">{namespaceLabel(group.root.namespace)}</span>
+          </span>
+          <span className={`flex min-w-0 items-baseline gap-2 text-base font-semibold ${STATUS_TEXT[group.worst]}`}>
+            <StatusIcon status={group.worst} size={16} decorative className="translate-y-0.5" />
+            <span className="min-w-0">
+              {words ?? what}
+              {words ? <span className="ml-2 font-medium text-ink-2">{what}</span> : null}
+            </span>
+          </span>
+          {event ? (
+            <span className="flex min-w-0 items-baseline gap-2 text-sm text-ink-2">
+              <span className="shrink-0 text-ink-3">최근 경고</span>
+              <span className="line-clamp-2 min-w-0" title={event.message}>
+                {event.message}
+              </span>
+            </span>
+          ) : null}
+        </span>
+        <span className="flex shrink-0 items-center gap-5">
+          {group.since !== null ? (
+            <span className="flex flex-col items-end" title={`${formatFull(group.since)}에 이 상태가 관측됐습니다`}>
+              <span className="tnum text-lg font-bold text-ink">{formatDuration(refTime - group.since)}</span>
+              <span className="tnum text-xs text-ink-3">{formatHm(group.since, refTime)}부터</span>
+            </span>
+          ) : null}
+          <span className={openBtn}>탐색기에서 열기</span>
+        </span>
+      </Link>
+    </li>
   );
 });
 
-function Stat({ label, value, tone }: { label: string; value: number; tone?: string }) {
+const SHOWN_GROUPS = 12;
+
+function Problems() {
+  const [url] = useUrlState();
+  const refTime = useRefTime();
+  const q = useQuery(problemsQuery(url.namespace, url.at));
+  const events = useInfiniteQuery(eventsQuery({ namespace: url.namespace, at: url.at, severity: "WARN" }));
+  const warnEvents = events.data?.pages[0]?.items;
+  const [showAll, setShowAll] = useState(false);
+
+  const groups = useMemo(() => (q.data ? groupProblems(q.data.items, new Map(q.data.ancestors)) : []), [q.data]);
+  const namespaces = useMemo(() => new Set(groups.map((g) => g.root.namespace)).size, [groups]);
+  const scope = url.namespace ? `${namespaceLabel(url.namespace)}에 ` : "";
+  const when = url.atMs === null ? "지금" : "이 시점에";
+  const shown = showAll ? groups : groups.slice(0, SHOWN_GROUPS);
+
+  if (q.isPending) {
+    return (
+      <section aria-busy="true" className="flex flex-col gap-4">
+        <SkeletonBlock className="h-11 w-[420px] max-w-full" />
+        <div className={section}>
+          <SkeletonRows rows={3} height={84} />
+        </div>
+      </section>
+    );
+  }
+  if (q.isError && !q.data) {
+    return (
+      <section className={section}>
+        <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+      </section>
+    );
+  }
+
+  if (groups.length === 0) {
+    return (
+      <section aria-labelledby="headline" className="flex items-center gap-4 py-2">
+        <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-st-healthy-soft text-st-healthy">
+          <StatusIcon status="healthy" size={30} decorative />
+        </span>
+        <div className="min-w-0">
+          <h2 id="headline" className="display text-3xl text-balance">
+            {url.namespace ? `${namespaceLabel(url.namespace)}의 모든 리소스가 정상입니다` : "모든 리소스가 정상입니다"}
+          </h2>
+          <p className="mt-1 text-base text-ink-2">
+            {url.atMs === null ? "오류, 저하, 대기 상태인 리소스가 하나도 없습니다." : "이 시점에는 오류, 저하, 대기 상태인 리소스가 없었습니다."}
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  const worst = groups[0]?.worst ?? "degraded";
   return (
-    <div className="flex min-w-0 flex-col">
-      <span className={`tnum text-xl font-semibold ${tone ?? "text-ink"}`}>{value.toLocaleString("ko-KR")}</span>
-      <span className="truncate text-xs text-ink-3">{label}</span>
-    </div>
+    <section aria-labelledby="headline" className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
+        <h2 id="headline" className="display text-3xl">
+          {when} {scope}
+          <span className={STATUS_TEXT[worst]}>문제 {groups.length.toLocaleString("ko-KR")}건</span>
+          {!url.namespace && namespaces > 1 ? `, ${namespaces}개 네임스페이스` : ""}
+        </h2>
+        <p className="pb-1 text-base text-ink-2">
+          같은 워크로드에 속한 리소스는 한 건으로 묶었습니다. 리소스로는 {q.data.total.toLocaleString("ko-KR")}개입니다.
+        </p>
+        <Link to={{ pathname: "/explore", search: carrySearch(url, { problemsOnly: true }) }} className="mb-0.5 ml-auto inline-flex h-9 items-center rounded-md px-3 text-sm font-bold text-accent hover:bg-accent-soft">
+          그래프에서 문제만 보기
+        </Link>
+      </div>
+      <ul className={`${section} overflow-hidden`}>
+        {shown.map((g) => (
+          <ProblemRow
+            key={g.key}
+            group={g}
+            event={warnEvents ? latestEventFor(g, warnEvents) : null}
+            refTime={refTime}
+            search={carrySearch(url, { namespace: url.namespace ?? namespaceParam(g.root.namespace), uid: g.focusUid, tab: "graph" })}
+          />
+        ))}
+      </ul>
+      {groups.length > SHOWN_GROUPS ? (
+        <button type="button" onClick={() => setShowAll(!showAll)} className="h-9 self-start rounded-md border border-line-strong bg-surface px-3 text-sm font-bold hover:bg-raised">
+          {showAll ? "위의 12건만 보기" : `나머지 ${groups.length - SHOWN_GROUPS}건 더 보기`}
+        </button>
+      ) : null}
+    </section>
   );
 }
 
-function ActivityStrip() {
+// ---------- 경고 이벤트 추이 ----------
+
+const CHART_H = 132;
+
+function WarningChart() {
   const [url] = useUrlState();
   const { win, timeline, now } = useTimeline();
-  const totals = useMemo(() => {
-    const t = { warnings: 0, events: 0, changes: 0, bad: 0 };
-    for (const b of timeline.data?.buckets ?? []) {
-      t.warnings += b.warnings;
-      t.events += b.events;
-      t.changes += b.changes;
-      t.bad += b.bad;
-    }
-    return t;
-  }, [timeline.data]);
+  const [hover, setHover] = useState<number | null>(null);
   const rangeLabel = RANGES.find((r) => r.key === url.range)?.label ?? "";
 
+  const bars = useMemo(() => {
+    const d = timeline.data;
+    return d ? warnBars(d.buckets, d.bucketSeconds, groupSize(d.buckets.length, d.bucketSeconds)) : [];
+  }, [timeline.data]);
+  const max = useMemo(() => niceMax(bars.reduce((m, b) => Math.max(m, b.warnings), 0)), [bars]);
+  const barSeconds = bars[0] ? (bars[0].end - bars[0].start) / 1000 : 0;
+  const span = win.to - win.from;
+  const hovered = hover === null ? null : (bars[hover] ?? null);
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
+
   return (
-    <section aria-labelledby="activity-title" className="rounded-lg border border-line bg-surface">
-      <div className="flex items-baseline gap-2 px-4 pt-3">
-        <h2 id="activity-title" className="text-base font-semibold">
-          클러스터 활동
-        </h2>
-        <span className="tnum text-xs text-ink-3">
-          {url.namespace ? `${namespaceLabel(url.namespace)} · ` : ""}
-          {formatClock(win.from, now)} ~ {win.anchoredToNow && url.atMs === null ? "지금" : formatClock(win.to, now)} ({rangeLabel} 범위)
-        </span>
-      </div>
+    <section aria-labelledby="warn-title" className={`${section} flex flex-col px-5 py-4`}>
+      <h2 id="warn-title" className="display text-lg">
+        {barSeconds > 0 ? `${formatSpan(barSeconds)}마다 발생한 경고 이벤트` : "경고 이벤트 추이"}
+      </h2>
       {timeline.isError && !timeline.data ? (
         <ErrorState compact error={timeline.error} onRetry={() => void timeline.refetch()} />
+      ) : !timeline.data ? (
+        <SkeletonBlock className="mt-3 h-[180px] w-full" />
       ) : (
-        <div className="flex items-stretch gap-6 px-4 pt-2 pb-3">
-          <div className="grid shrink-0 grid-cols-2 content-center gap-x-6 gap-y-2">
-            {timeline.data ? (
-              <>
-                <Stat label="경고 이벤트" value={totals.warnings} tone={totals.warnings > 0 ? "text-st-degraded" : undefined} />
-                <Stat label="나빠진 리소스" value={totals.bad} tone={totals.bad > 0 ? "text-st-error" : undefined} />
-                <Stat label="전체 이벤트" value={totals.events} />
-                <Stat label="리소스 변화" value={totals.changes} />
-              </>
-            ) : (
-              Array.from({ length: 4 }, (_, i) => <SkeletonBlock key={i} className="h-10 w-24" />)
-            )}
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="h-[84px]">{timeline.data ? <ActivityChart data={timeline.data} from={win.from} to={win.to} /> : <SkeletonBlock className="h-full w-full" />}</div>
-            <div className="flex items-center gap-4 text-2xs text-ink-3">
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-2 w-2 bg-ink-3 opacity-60" aria-hidden />위: 이벤트
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-2 w-2 bg-st-degraded" aria-hidden />그중 경고
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-block h-2 w-2 bg-accent opacity-80" aria-hidden />아래: 리소스 변화
-              </span>
+        <>
+          <p className="mt-0.5 text-base text-ink-2">{warningTakeaway(bars, rangeLabel, now)}</p>
+          <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+            <div className="tnum relative w-9 text-right text-2xs text-ink-3" style={{ height: CHART_H }} aria-hidden>
+              <span className="absolute top-0 right-0 -translate-y-1/2">{max}건</span>
+              <span className="absolute top-1/2 right-0 -translate-y-1/2">{max / 2}</span>
+              <span className="absolute right-0 bottom-0 translate-y-1/2">0</span>
+            </div>
+            <div
+              className="relative border-b border-line-strong"
+              style={{ height: CHART_H }}
+              role="img"
+              aria-label={warningTakeaway(bars, rangeLabel, now)}
+              onPointerLeave={() => setHover(null)}
+            >
+              <span className="absolute inset-x-0 top-0 border-t border-dashed border-line" aria-hidden />
+              <span className="absolute inset-x-0 top-1/2 border-t border-dashed border-line" aria-hidden />
+              <div className="absolute inset-0 flex items-end">
+                {bars.map((b, i) => (
+                  <div key={b.start} className="flex h-full min-w-0 flex-1 items-end px-px" onPointerEnter={() => setHover(i)}>
+                    <div
+                      className={`w-full rounded-t-[2px] ${hover === i ? "bg-ink" : "bg-st-degraded"}`}
+                      style={{ height: b.warnings > 0 ? `${Math.max(3, (b.warnings / max) * 100)}%` : hover === i ? 2 : 0 }}
+                    />
+                  </div>
+                ))}
+              </div>
+              {hovered !== null && hover !== null ? (
+                <div
+                  className={`tnum pointer-events-none absolute bottom-full z-10 mb-1 rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm whitespace-nowrap shadow-pop ${hover > bars.length / 2 ? "right-0" : "left-0"}`}
+                >
+                  <span className="font-bold">
+                    {formatHm(hovered.start, now)} ~ {formatHm(hovered.end, now)}
+                  </span>
+                  <span className="ml-2 text-ink-2">경고 {hovered.warnings}건</span>
+                </div>
+              ) : null}
+            </div>
+            <span />
+            <div className="tnum relative mt-1.5 h-4 text-2xs text-ink-3" aria-hidden>
+              {ticks.map((f, i) => (
+                <span key={f} className={`absolute top-0 whitespace-nowrap ${i === 0 ? "" : i === ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: `${f * 100}%` }}>
+                  {i === ticks.length - 1 && win.anchoredToNow && url.atMs === null ? "지금" : formatTick(win.from + span * f, span)}
+                </span>
+              ))}
             </div>
           </div>
-        </div>
+        </>
       )}
     </section>
   );
@@ -130,7 +254,7 @@ function ActivityStrip() {
 
 // ---------- 네임스페이스 상태 ----------
 
-const NS_GRID = "grid grid-cols-[92px_minmax(120px,1.4fr)_minmax(90px,1fr)_minmax(150px,1.2fr)_56px_72px] items-center gap-3 px-4";
+const NS_GRID = "grid grid-cols-[84px_minmax(120px,1.4fr)_minmax(56px,0.7fr)_minmax(150px,1.3fr)_52px_84px] items-center gap-3 px-5";
 
 function sortNamespaces(items: readonly NamespaceSummary[]): NamespaceSummary[] {
   return [...items].sort(
@@ -144,39 +268,40 @@ function sortNamespaces(items: readonly NamespaceSummary[]): NamespaceSummary[] 
 
 const NamespaceRow = memo(function NamespaceRow({ item, search }: { item: NamespaceSummary; search: string }) {
   const problems: Status[] = STATUS_ORDER.filter((s) => s !== "healthy" && s !== "unknown" && item.byStatus[s] > 0);
+  const quiet = !isProblem(item.worst);
   return (
     <Link
       to={{ pathname: "/explore", search }}
-      className={`${NS_GRID} h-10 border-t border-line hover:bg-raised focus-visible:relative`}
+      className={`${NS_GRID} h-11 border-t border-line hover:bg-raised focus-visible:relative`}
       aria-label={`${namespaceLabel(item.namespace)} 탐색기로 열기. 상태 ${STATUS_LABEL[item.worst]}, 리소스 ${item.total}개, 최근 1시간 경고 ${item.warnings}건`}
     >
-      <span className={`flex items-center gap-1.5 text-xs font-medium ${STATUS_TEXT[item.worst]}`}>
+      <span className={`flex items-center gap-2 text-sm font-semibold ${STATUS_TEXT[item.worst]}`}>
         <StatusIcon status={item.worst} decorative />
         {STATUS_LABEL[item.worst]}
       </span>
-      <span className="truncate font-mono text-sm text-ink" title={namespaceLabel(item.namespace)}>
+      <span className={`truncate text-base ${quiet ? "font-medium text-ink-2" : "font-bold text-ink"}`} title={namespaceLabel(item.namespace)}>
         {namespaceLabel(item.namespace)}
       </span>
-      <span className="flex h-2 overflow-hidden rounded-full bg-sunken" aria-hidden>
+      <span className="flex h-2.5 overflow-hidden rounded-full bg-sunken" aria-hidden>
         {STATUS_ORDER.map((s) =>
-          item.byStatus[s] > 0 ? <span key={s} className={`${STATUS_BG[s]} ${s === "unknown" ? "opacity-35" : ""}`} style={{ flexGrow: item.byStatus[s], minWidth: isProblem(s) ? 4 : 0 }} /> : null,
+          item.byStatus[s] > 0 ? <span key={s} className={`${STATUS_BG[s]} ${s === "unknown" ? "opacity-35" : s === "healthy" ? "opacity-70" : ""}`} style={{ flexGrow: item.byStatus[s], minWidth: isProblem(s) ? 6 : 0 }} /> : null,
         )}
       </span>
-      <span className="flex min-w-0 items-center gap-2.5 overflow-hidden">
+      <span className="flex min-w-0 items-center gap-3 overflow-hidden">
         {problems.length === 0 ? (
-          <span className="text-xs text-ink-3">문제 없음</span>
+          <span className="text-sm text-ink-3">문제 없음</span>
         ) : (
           problems.map((s) => (
-            <span key={s} className={`tnum inline-flex shrink-0 items-center gap-1 text-xs font-medium ${STATUS_TEXT[s]}`} title={`${STATUS_LABEL[s]} ${item.byStatus[s]}개`}>
-              <StatusIcon status={s} size={12} decorative />
+            <span key={s} className={`tnum inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold ${STATUS_TEXT[s]}`} title={`${STATUS_LABEL[s]} ${item.byStatus[s]}개`}>
+              <StatusIcon status={s} size={14} decorative />
               {STATUS_LABEL[s]} {item.byStatus[s]}
             </span>
           ))
         )}
       </span>
-      <span className="tnum text-right text-xs text-ink-2">{item.total}</span>
-      <span className={`tnum inline-flex items-center justify-end gap-1 text-right text-xs ${item.warnings > 0 ? "font-medium text-st-degraded" : "text-ink-3"}`}>
-        {item.warnings > 0 ? <WarnIcon width={12} height={12} /> : null}
+      <span className="tnum text-right text-sm text-ink-2">{item.total}</span>
+      <span className={`tnum inline-flex items-center justify-end gap-1.5 text-right text-sm ${item.warnings > 0 ? "font-bold text-st-degraded" : "text-ink-3"}`}>
+        {item.warnings > 0 ? <WarnIcon width={14} height={14} /> : null}
         {item.warnings}
       </span>
     </Link>
@@ -187,54 +312,44 @@ function NamespaceTable() {
   const [url] = useUrlState();
   const q = useQuery(namespacesQuery(url.at));
   const items = useMemo(() => sortNamespaces(q.data?.items ?? []), [q.data]);
-  const totals = useMemo(() => {
-    let total = 0;
-    let bad = 0;
-    for (const it of items) {
-      total += it.total;
-      bad += it.byStatus.error + it.byStatus.degraded + it.byStatus.pending;
-    }
-    return { total, bad };
-  }, [items]);
+  const total = useMemo(() => items.reduce((n, it) => n + it.total, 0), [items]);
 
   return (
-    <section aria-labelledby="ns-title" className="flex min-h-0 min-w-0 flex-col rounded-lg border border-line bg-surface">
-      <div className="flex items-baseline gap-2 px-4 pt-3 pb-2">
-        <h2 id="ns-title" className="text-base font-semibold">
-          네임스페이스 상태
+    <section aria-labelledby="ns-title" className={`${section} flex flex-col`}>
+      <div className="flex flex-wrap items-baseline gap-x-3 px-5 pt-4 pb-2">
+        <h2 id="ns-title" className="display text-lg">
+          네임스페이스
         </h2>
         {q.data ? (
-          <span className="tnum text-xs text-ink-3">
-            {items.length}개 · 리소스 {totals.total.toLocaleString("ko-KR")}개 · 문제 {totals.bad}개
+          <span className="tnum text-sm text-ink-2">
+            {items.length}개, 리소스 {total.toLocaleString("ko-KR")}개. 문제가 있는 곳이 위에 옵니다.
           </span>
         ) : null}
       </div>
-      <div className={`${NS_GRID} h-7 text-2xs text-ink-3`} aria-hidden>
-        <span>가장 나쁜 상태</span>
+      <div className={`${NS_GRID} h-8 text-xs font-medium text-ink-3`} aria-hidden>
+        <span>상태</span>
         <span>네임스페이스</span>
         <span>상태 분포</span>
         <span>문제 리소스</span>
         <span className="text-right">리소스</span>
         <span className="text-right">경고 (1시간)</span>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div>
         {q.isPending ? (
-          <SkeletonRows rows={10} height={40} />
+          <SkeletonRows rows={10} height={44} />
         ) : q.isError && !q.data ? (
           <ErrorState error={q.error} onRetry={() => void q.refetch()} />
         ) : items.length === 0 ? (
           <EmptyState title="이 시점에 수집된 리소스가 없습니다" hint="에이전트가 아직 데이터를 보내지 않았거나, 수집 시작 전의 시점입니다." />
         ) : (
-          items.map((it) => (
-            <NamespaceRow key={it.namespace} item={it} search={carrySearch(url, { namespace: namespaceParam(it.namespace) })} />
-          ))
+          items.map((it) => <NamespaceRow key={it.namespace} item={it} search={carrySearch(url, { namespace: namespaceParam(it.namespace) })} />)
         )}
       </div>
     </section>
   );
 }
 
-// ---------- 최근 문제 ----------
+// ---------- 최근에 일어난 일 ----------
 
 function troubleSearch(url: UrlState, t: Trouble): string {
   return carrySearch(url, {
@@ -246,18 +361,18 @@ function troubleSearch(url: UrlState, t: Trouble): string {
 
 const TroubleRow = memo(function TroubleRow({ item, search }: { item: Trouble; search: string }) {
   return (
-    <Link to={{ pathname: "/explore", search }} className="grid grid-cols-[68px_minmax(0,1fr)] gap-x-3 border-t border-line px-4 py-2 hover:bg-raised focus-visible:relative">
+    <Link to={{ pathname: "/explore", search }} className="grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 border-t border-line px-5 py-2.5 hover:bg-raised focus-visible:relative">
       <TimeText iso={item.iso} stacked />
-      <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-col gap-1">
         <ResourceName resource={item.resource} showNamespace />
         {item.type === "event" ? (
-          <span className="flex min-w-0 items-center gap-1.5 text-xs">
-            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-st-degraded">
-              <WarnIcon width={12} height={12} />
+          <span className="min-w-0 text-sm text-ink-2">
+            <span className="mr-1.5 inline-flex items-center gap-1 font-semibold text-st-degraded">
+              <WarnIcon width={14} height={14} />
               {item.event.reason}
+              {item.event.count > 1 ? <span className="tnum font-medium">{item.event.count}회</span> : null}
             </span>
-            {item.event.count > 1 ? <span className="tnum shrink-0 rounded bg-raised px-1 text-2xs text-ink-2">×{item.event.count}</span> : null}
-            <span className="truncate text-ink-2" title={item.event.message}>
+            <span className="line-clamp-2" title={item.event.message}>
               {item.event.message}
             </span>
           </span>
@@ -275,21 +390,21 @@ function RecentTrouble() {
   const changes = useInfiniteQuery(changesQuery({ namespace: url.namespace, at: url.at, onlyStatus: true }));
   const firstEvents = events.data?.pages[0]?.items;
   const firstChanges = changes.data?.pages[0]?.items;
-  const items = useMemo(() => mergeTrouble(firstEvents ?? [], firstChanges ?? [], 60), [firstEvents, firstChanges]);
+  const items = useMemo(() => mergeTrouble(firstEvents ?? [], firstChanges ?? [], 12), [firstEvents, firstChanges]);
   const pending = events.isPending || changes.isPending;
   const error = events.error ?? changes.error;
 
   return (
-    <section aria-labelledby="trouble-title" className="flex min-h-0 min-w-0 flex-col rounded-lg border border-line bg-surface">
-      <div className="flex items-baseline gap-2 px-4 pt-3 pb-2">
-        <h2 id="trouble-title" className="text-base font-semibold">
-          최근 문제
+    <section aria-labelledby="trouble-title" className={`${section} flex flex-col`}>
+      <div className="px-5 pt-4 pb-3">
+        <h2 id="trouble-title" className="display text-lg">
+          방금 일어난 일
         </h2>
-        <span className="text-xs text-ink-3">경고 이벤트와 오류·저하·대기로 바뀐 리소스{url.namespace ? ` · ${namespaceLabel(url.namespace)}` : ""}</span>
+        <p className="text-sm text-ink-2">경고 이벤트와, 나쁜 상태로 바뀐 리소스를 최근 것부터 12개까지 보여 줍니다.</p>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div>
         {pending ? (
-          <SkeletonRows rows={8} height={52} />
+          <SkeletonRows rows={6} height={60} />
         ) : error && items.length === 0 ? (
           <ErrorState
             error={error}
@@ -310,12 +425,16 @@ function RecentTrouble() {
 
 export default function OverviewPage() {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-4">
-      <h1 className="sr-only">개요</h1>
-      <ActivityStrip />
-      <div className="grid min-h-[420px] flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <NamespaceTable />
-        <RecentTrouble />
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-[1560px] flex-col gap-6 px-6 pt-6 pb-8">
+        <Problems />
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+          <NamespaceTable />
+          <div className="flex min-w-0 flex-col gap-6">
+            <WarningChart />
+            <RecentTrouble />
+          </div>
+        </div>
       </div>
     </div>
   );
