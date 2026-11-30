@@ -1,0 +1,60 @@
+# 네임스페이스 기준선(전부 차단, DNS 와 모니터링 스크레이프만 허용) 위에 필요한 길만 연다.
+#   agent   → backend:9090, kube-apiserver
+#   backend → postgres:5432
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: agent, namespace: kubescope }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: agent }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: backend }
+      ports:
+        - { port: 9090, protocol: TCP }
+---
+# API 서버는 파드가 아니라서 NetworkPolicy 로 고를 수 없다 → Cilium 예약 신원
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: agent-apiserver, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: agent }
+  egress:
+    - toEntities: [kube-apiserver]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: backend, namespace: kubescope }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: agent }
+      ports:
+        - { port: 9090, protocol: TCP }
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: postgres }
+      ports:
+        - { port: 5432, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: postgres, namespace: kubescope }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: backend }
+      ports:
+        - { port: 5432, protocol: TCP }

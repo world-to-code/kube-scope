@@ -1,0 +1,69 @@
+# 백엔드: 에이전트의 gRPC 스트림(9090)을 받아 PostgreSQL 에 저장한다. 상태·지표는 8080.
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: kubescope }
+spec:
+  selector: { app.kubernetes.io/name: backend }
+  ports:
+    - { name: grpc, port: 9090, targetPort: grpc }
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: kubescope }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: kubescope }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: backend
+          image: ghcr.io/world-to-code/kube-scope/backend:4cdee09eccf1b63438165fe9194ce3880bec11d7
+          ports:
+            - { name: grpc, containerPort: 9090 }
+            - { name: http, containerPort: 8080 }
+          env:
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: kubescope-postgres, key: password } }
+            - { name: DATABASE_URL, value: "postgres://kubescope:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable" }
+            - name: INGEST_API_KEY
+              valueFrom: { secretKeyRef: { name: kubescope-ingest, key: api-key } }
+            - { name: RETENTION_DAYS, value: "7" }
+            - { name: GOMAXPROCS, value: "2" }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend
+  namespace: kubescope
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  endpoints:
+    - { port: http, path: /metrics, interval: 30s }

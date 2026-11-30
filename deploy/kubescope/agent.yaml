@@ -1,0 +1,77 @@
+# 에이전트: 클러스터의 리소스와 Event 를 읽어 백엔드로 보낸다. 읽기 전용이고 한 개만 띄운다.
+# Secret 은 수집하지 않는다 (KUBESCOPE_EXCLUDE_RESOURCES). ClusterRole 에도 secrets 권한이 없다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubescope-agent
+  namespace: kubescope
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: agent, app.kubernetes.io/part-of: kubescope }
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # 두 개가 같이 뜨면 같은 관측을 두 번 보낸다 (저장은 멱등이지만 낭비)
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: agent, app.kubernetes.io/part-of: kubescope }
+    spec:
+      serviceAccountName: kubescope-agent
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: agent
+          image: ghcr.io/world-to-code/kube-scope/agent:4cdee09eccf1b63438165fe9194ce3880bec11d7
+          ports:
+            - { name: metrics, containerPort: 9090 }
+          env:
+            - { name: KUBESCOPE_CLUSTER_ID, value: default }
+            - { name: KUBESCOPE_BACKEND_ADDRESS, value: "backend.kubescope.svc:9090" }
+            - { name: KUBESCOPE_BACKEND_TLS_ENABLED, value: "false" } # 같은 네임스페이스 안이고 네트워크 정책으로 막혀 있다
+            - name: KUBESCOPE_BACKEND_API_KEY
+              valueFrom: { secretKeyRef: { name: kubescope-ingest, key: api-key } }
+            - { name: KUBESCOPE_EXCLUDE_RESOURCES, value: secrets }
+            - { name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public,kube-node-lease" }
+            - { name: KUBESCOPE_METRICS_PORT, value: "9090" }
+            - { name: GOMAXPROCS, value: "2" }
+          readinessProbe:
+            httpGet: { path: /readyz, port: metrics }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: metrics }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: agent, app.kubernetes.io/part-of: kubescope }
+spec:
+  selector: { app.kubernetes.io/name: agent }
+  ports:
+    - { name: metrics, port: 9090, targetPort: metrics }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: agent
+  namespace: kubescope
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent }
+  endpoints:
+    - { port: metrics, path: /metrics, interval: 30s }
