@@ -18,6 +18,12 @@ type Config struct {
 	// Defaults to [kube-system, kube-public, kube-node-lease].
 	ExcludeNamespaces []string
 
+	// ExcludeResources lists resource types (plural, lower-case, e.g. "secrets")
+	// that must not be watched at all. No informer is created for them, so the
+	// agent never lists or receives those objects and the ClusterRole does not
+	// need to grant access to them. The Event APIs cannot be excluded.
+	ExcludeResources []string
+
 	// Informer holds SharedInformer-specific settings.
 	Informer InformerConfig
 
@@ -121,6 +127,7 @@ func DefaultConfig() Config {
 //	KUBESCOPE_BACKEND_TLS_ENABLED    → Backend.TLSEnabled ("true"|"false")
 //	KUBESCOPE_RESYNC_PERIOD_MINUTES  → Informer.ResyncPeriodMinutes (integer > 0)
 //	KUBESCOPE_EXCLUDE_NAMESPACES     → ExcludeNamespaces (comma-separated list)
+//	KUBESCOPE_EXCLUDE_RESOURCES      → ExcludeResources (comma-separated list, e.g. "secrets")
 //	KUBESCOPE_BUFFER_MAX_RECORDS     → Buffer.MaxRecords (integer > 0)
 //	KUBESCOPE_FLUSH_INTERVAL_SECONDS → Flush.IntervalSeconds (integer > 0)
 //	KUBESCOPE_FLUSH_MAX_RECORDS      → Flush.MaxRecords (integer > 0)
@@ -163,6 +170,13 @@ func FromEnv() Config {
 		}
 		if len(filtered) > 0 {
 			cfg.ExcludeNamespaces = filtered
+		}
+	}
+	if v := os.Getenv("KUBESCOPE_EXCLUDE_RESOURCES"); v != "" {
+		for _, p := range strings.Split(v, ",") {
+			if t := strings.ToLower(strings.TrimSpace(p)); t != "" {
+				cfg.ExcludeResources = append(cfg.ExcludeResources, t)
+			}
 		}
 	}
 	if v := os.Getenv("KUBESCOPE_BUFFER_MAX_RECORDS"); v != "" {

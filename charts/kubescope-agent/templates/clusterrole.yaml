@@ -32,8 +32,12 @@ rules:
       - services
       - endpoints
       # Config (metadata-only; .data/.stringData are stripped in the normalizer)
+      {{- if not (has "configmaps" .Values.excludeResources) }}
       - configmaps
+      {{- end }}
+      {{- if not (has "secrets" .Values.excludeResources) }}
       - secrets
+      {{- end }}
       # Storage
       - persistentvolumeclaims
       - persistentvolumes

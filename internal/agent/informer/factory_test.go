@@ -469,3 +469,27 @@ func TestFactory_IsClusterScoped(t *testing.T) {
 		})
 	}
 }
+
+// ExcludeResources 에 든 종류는 informer 를 만들지 않는다 (list/watch 자체를 하지 않는다).
+// Event API 는 제외할 수 없다.
+func TestRegisterHandlers_ExcludeResources(t *testing.T) {
+	f := NewFactory(fake.NewSimpleDynamicClient(runtime.NewScheme()), FactoryConfig{ExcludeResources: []string{"secrets", "events"}})
+	if err := f.RegisterHandlers(&recordingHandler{}); err != nil {
+		t.Fatal(err)
+	}
+	events := 0
+	for _, gvr := range f.RegisteredGVRs() {
+		if gvr.Resource == "secrets" {
+			t.Fatalf("secrets informer 가 만들어졌다: %v", gvr)
+		}
+		if gvr.Resource == "events" {
+			events++
+		}
+	}
+	if events != 2 {
+		t.Fatalf("Event API 는 둘 다 남아야 한다: %d", events)
+	}
+	if got, want := len(f.RegisteredGVRs()), len(AllWatchedGVRs())-1; got != want {
+		t.Fatalf("등록된 종류 수: %d, 기대 %d", got, want)
+	}
+}

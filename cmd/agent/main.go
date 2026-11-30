@@ -166,6 +166,7 @@ func main() {
 		"flush_max_bytes", cfg.Flush.MaxBytes,
 		"resync_period_minutes", cfg.Informer.ResyncPeriodMinutes,
 		"exclude_namespaces", cfg.ExcludeNamespaces,
+		"exclude_resources", cfg.ExcludeResources,
 		"metrics_port", cfg.MetricsPort,
 	)
 
@@ -221,7 +222,11 @@ func main() {
 			return nil
 		}
 		var records []flusher.Record
-		for _, gvr := range informer.WatchedGVRs {
+		// 등록된 종류만 돈다. 제외한 종류에 ForResource 를 부르면 그 informer 가 새로 만들어진다.
+		for _, gvr := range factory.RegisteredGVRs() {
+			if gvr.Resource == "events" {
+				continue
+			}
 			lister := factory.DynFactory().ForResource(gvr).Lister()
 			objs, listErr := lister.List(labels.Everything())
 			if listErr != nil {
@@ -280,6 +285,7 @@ func main() {
 	// Kubernetes Event API GVRs.  Namespace exclusion is applied in the filteredHandler.
 	factory = informer.NewFactory(dynClient, informer.FactoryConfig{
 		ExcludeNamespaces: cfg.ExcludeNamespaces,
+		ExcludeResources:  cfg.ExcludeResources,
 		ResyncPeriod:      cfg.Informer.ResyncPeriod(),
 	})
 

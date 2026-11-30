@@ -1,0 +1,200 @@
+// Package store 는 에이전트가 보낸 두 스트림을 PostgreSQL 에 저장한다.
+//
+//   - runtime_event        쿠버네티스 Event. 같은 Event 는 한 행이고 count·마지막 시각이 갱신된다 (upsert).
+//   - resource_observation 리소스 상태 관측. 추가만 한다. 임의 시각의 상태는 이 표를 그 시각까지 읽어 재구성한다.
+//
+// 에이전트는 at-least-once 로 보내므로 같은 레코드가 여러 번 올 수 있다. 두 표 모두 멱등 키로 중복을 흡수한다.
+package store
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
+)
+
+//go:embed schema.sql
+var schemaSQL string
+
+// Store 는 수신 경로가 쓰는 저장소다.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+// Open 은 연결 풀을 만들고 스키마를 맞춘다 (없으면 만들고, 있으면 그대로 둔다).
+func Open(ctx context.Context, dsn string) (*Store, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("연결 풀 생성: %w", err)
+	}
+	s := &Store{pool: pool}
+	if err := s.Migrate(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Migrate 는 스키마를 적용한다. 여러 번 불러도 결과가 같다.
+func (s *Store) Migrate(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, schemaSQL); err != nil {
+		return fmt.Errorf("스키마 적용: %w", err)
+	}
+	return nil
+}
+
+// Close 는 연결 풀을 닫는다.
+func (s *Store) Close() { s.pool.Close() }
+
+// Ping 은 DB 에 닿는지 본다 (준비 상태 확인용).
+func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
+
+// Counts 는 한 번의 Write 가 실제로 바꾼 행 수다. 중복으로 무시된 레코드는 들어가지 않는다.
+type Counts struct {
+	Events       int64
+	Observations int64
+}
+
+const upsertEvent = `
+insert into runtime_event (id, cluster_id, ts, observed_at, first_ts, last_ts, type, severity,
+  object_kind, object_name, namespace, uid, reason, message, count, reporting_component, snapshot)
+values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+on conflict (cluster_id, id) do update set
+  ts = greatest(runtime_event.ts, excluded.ts),
+  observed_at = greatest(runtime_event.observed_at, excluded.observed_at),
+  last_ts = greatest(runtime_event.last_ts, excluded.last_ts),
+  count = greatest(runtime_event.count, excluded.count),
+  message = excluded.message
+where excluded.count > runtime_event.count or excluded.ts > runtime_event.ts`
+
+const insertObservation = `
+insert into resource_observation (cluster_id, idempotency_key, event_type, uid, resource_version, observed_at,
+  kind, namespace, name, snapshot, derived_status, status_reason, owner_refs, status_json, truncated)
+values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+on conflict (cluster_id, idempotency_key, event_type) do nothing`
+
+// Write 는 한 배치를 한 트랜잭션으로 저장한다. 전부 들어가거나 전부 안 들어간다:
+// 실패하면 에이전트에 ack 를 보내지 않고, 에이전트가 같은 배치를 다시 보낸다.
+func (s *Store) Write(ctx context.Context, events []normalizer.RuntimeEvent, obs []normalizer.ResourceObservation) (Counts, error) {
+	var n Counts
+	if len(events) == 0 && len(obs) == 0 {
+		return n, nil
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return n, fmt.Errorf("트랜잭션 시작: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // 커밋된 뒤의 Rollback 은 아무 일도 하지 않는다
+
+	b := &pgx.Batch{}
+	for i := range events {
+		e := &events[i]
+		b.Queue(upsertEvent, e.IdempotencyKey, clusterOf(e.ClusterID), e.Timestamp, orTime(e.ObservedAt, e.Timestamp),
+			nullTime(e.FirstTimestamp), nullTime(e.LastTimestamp), e.Type, e.Severity,
+			e.InvolvedObjectRef.Kind, e.InvolvedObjectRef.Name, e.InvolvedObjectRef.Namespace, e.InvolvedObjectRef.UID,
+			e.Reason, e.Message, max64(e.Count, 1), e.ReportingComponent, e.Snapshot)
+	}
+	for i := range obs {
+		o := &obs[i]
+		owners, err := json.Marshal(o.OwnerReferences)
+		if err != nil {
+			return n, fmt.Errorf("소유자 참조 직렬화 (%s): %w", o.IdempotencyKey, err)
+		}
+		b.Queue(insertObservation, clusterOf(o.ClusterID), o.IdempotencyKey, string(o.EventType), o.UID, o.ResourceVersion,
+			o.ObservedAt, o.Kind, o.Namespace, o.Name, o.Snapshot, string(o.DerivedStatus), o.StatusReason,
+			owners, nullJSON(o.StatusJSON), o.Truncated)
+	}
+	res := tx.SendBatch(ctx, b)
+	for range events {
+		tag, err := res.Exec()
+		if err != nil {
+			res.Close() //nolint:errcheck
+			return Counts{}, fmt.Errorf("이벤트 저장: %w", err)
+		}
+		n.Events += tag.RowsAffected()
+	}
+	for range obs {
+		tag, err := res.Exec()
+		if err != nil {
+			res.Close() //nolint:errcheck
+			return Counts{}, fmt.Errorf("관측 저장: %w", err)
+		}
+		n.Observations += tag.RowsAffected()
+	}
+	if err := res.Close(); err != nil {
+		return Counts{}, fmt.Errorf("배치 종료: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Counts{}, fmt.Errorf("커밋: %w", err)
+	}
+	return n, nil
+}
+
+// Purge 는 보존 기간이 지난 행을 지우고 지운 수를 돌려준다.
+// 관측은 리소스마다 가장 최근 것 하나는 남긴다: 오래 변하지 않은 리소스의 현재 상태가 사라지면 안 된다.
+func (s *Store) Purge(ctx context.Context, olderThan time.Time) (Counts, error) {
+	var n Counts
+	tag, err := s.pool.Exec(ctx, `delete from runtime_event where ts < $1`, olderThan)
+	if err != nil {
+		return n, fmt.Errorf("이벤트 정리: %w", err)
+	}
+	n.Events = tag.RowsAffected()
+	tag, err = s.pool.Exec(ctx, `
+delete from resource_observation o
+where o.observed_at < $1
+  and exists (select 1 from resource_observation n
+              where n.cluster_id = o.cluster_id and n.uid = o.uid
+                and (n.observed_at, n.seq) > (o.observed_at, o.seq))`, olderThan)
+	if err != nil {
+		return n, fmt.Errorf("관측 정리: %w", err)
+	}
+	n.Observations = tag.RowsAffected()
+	// 지워진 리소스는 마지막 관측(Deleted)만 남는다. 보존 기간이 지나면 그것도 지운다.
+	tag, err = s.pool.Exec(ctx, `delete from resource_observation where observed_at < $1 and event_type = 'Deleted'`, olderThan)
+	if err != nil {
+		return n, fmt.Errorf("지워진 리소스 정리: %w", err)
+	}
+	n.Observations += tag.RowsAffected()
+	return n, nil
+}
+
+func clusterOf(id string) string {
+	if id == "" {
+		return "default"
+	}
+	return id
+}
+
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
+}
+
+func orTime(t, fallback time.Time) time.Time {
+	if t.IsZero() {
+		return fallback
+	}
+	return t
+}
+
+func nullJSON(raw json.RawMessage) any {
+	if len(raw) == 0 {
+		return nil
+	}
+	return []byte(raw)
+}
+
+func max64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}

@@ -121,6 +121,10 @@ spec:
               value: {{ .Values.resyncPeriodMinutes | quote }}
             - name: KUBESCOPE_EXCLUDE_NAMESPACES
               value: {{ .Values.excludeNamespaces | join "," | quote }}
+            {{- if .Values.excludeResources }}
+            - name: KUBESCOPE_EXCLUDE_RESOURCES
+              value: {{ .Values.excludeResources | join "," | quote }}
+            {{- end }}
             - name: KUBESCOPE_BUFFER_MAX_RECORDS
               value: {{ include "kubescope-agent.bufferMaxRecords" . | quote }}
             - name: KUBESCOPE_FLUSH_INTERVAL_SECONDS

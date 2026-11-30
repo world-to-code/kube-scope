@@ -21,6 +21,9 @@ type FactoryConfig struct {
 	// Cluster-scoped resources (Node, PV) ignore this list.
 	// Default (from AGENT.md): kube-system, kube-public, kube-node-lease.
 	ExcludeNamespaces []string
+	// ExcludeResources lists resource types (plural, e.g. "secrets") for which
+	// no informer is created. Event APIs are never excluded.
+	ExcludeResources []string
 
 	// ResyncPeriod is the SharedInformer resync period.
 	// Zero → DefaultResyncPeriod (10 minutes).
@@ -66,12 +69,20 @@ func (f *Factory) RegisterHandlers(handler ResourceHandler) error {
 		excludedNS[ns] = true
 	}
 
+	excludedRes := make(map[string]bool, len(f.config.ExcludeResources))
+	for _, r := range f.config.ExcludeResources {
+		excludedRes[r] = true
+	}
+
 	allGVRs := AllWatchedGVRs()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	for _, gvr := range allGVRs {
 		gvr := gvr // capture loop variable for closure safety
+		if excludedRes[gvr.Resource] && gvr.Resource != "events" {
+			continue // 만들지 않은 informer 는 list/watch 도 하지 않는다
+		}
 		inf := f.dynFactory.ForResource(gvr)
 		filtered := newFilteredHandler(gvr, excludedNS, handler)
 		if _, err := inf.Informer().AddEventHandler(filtered); err != nil {

@@ -1,0 +1,187 @@
+// kubescope 백엔드: 에이전트의 스트림을 받아 PostgreSQL 에 저장한다.
+//
+// 설정은 환경 변수로 받는다.
+//
+//	DATABASE_URL     PostgreSQL 연결 문자열 (필수)
+//	INGEST_API_KEY   에이전트가 보내는 키 (필수)
+//	INGEST_ADDR      gRPC 수신 주소 (기본 :9090)
+//	HTTP_ADDR        상태·지표 주소 (기본 :8080)
+//	RETENTION_DAYS   보존 일수 (기본 7, 0 이면 정리하지 않음)
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/keepalive"
+
+	"github.com/world-to-code/kube-scope/internal/agent/transport"
+	"github.com/world-to-code/kube-scope/internal/backend/ingest"
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+type config struct {
+	databaseURL   string
+	apiKey        string
+	ingestAddr    string
+	httpAddr      string
+	retentionDays int
+}
+
+func loadConfig(getenv func(string) string) (config, error) {
+	c := config{
+		databaseURL: getenv("DATABASE_URL"),
+		apiKey:      getenv("INGEST_API_KEY"),
+		ingestAddr:  orDefault(getenv("INGEST_ADDR"), ":9090"),
+		httpAddr:    orDefault(getenv("HTTP_ADDR"), ":8080"),
+	}
+	if c.databaseURL == "" {
+		return c, errors.New("DATABASE_URL 이 비어 있다")
+	}
+	if c.apiKey == "" {
+		return c, errors.New("INGEST_API_KEY 가 비어 있다")
+	}
+	days, err := strconv.Atoi(orDefault(getenv("RETENTION_DAYS"), "7"))
+	if err != nil || days < 0 {
+		return c, fmt.Errorf("RETENTION_DAYS 가 올바르지 않다: %q", getenv("RETENTION_DAYS"))
+	}
+	c.retentionDays = days
+	return c, nil
+}
+
+func orDefault(v, d string) string {
+	if v == "" {
+		return d
+	}
+	return v
+}
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("종료", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := loadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	st, err := store.Open(openCtx, cfg.databaseURL)
+	cancel()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	purged := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "kubescope_purged_rows_total", Help: "보존 기간이 지나 지운 행 수"}, []string{"table"})
+	purgeErrors := prometheus.NewCounter(prometheus.CounterOpts{Name: "kubescope_purge_errors_total", Help: "정리 실패 횟수"})
+	reg.MustRegister(purged, purgeErrors)
+
+	srv, err := ingest.New(st, cfg.apiKey, ingest.NewMetrics(reg), log)
+	if err != nil {
+		return err
+	}
+	gs := grpc.NewServer(
+		grpc.MaxRecvMsgSize(16<<20),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 10 * time.Second, PermitWithoutStream: true}),
+		grpc.KeepaliveParams(keepalive.ServerParameters{Time: 30 * time.Second, Timeout: 10 * time.Second}),
+	)
+	transport.RegisterIngestServiceServer(gs, srv)
+	lis, err := net.Listen("tcp", cfg.ingestAddr)
+	if err != nil {
+		return fmt.Errorf("수신 주소 열기: %w", err)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		pctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := st.Ping(pctx); err != nil {
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	hs := &http.Server{Addr: cfg.httpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+
+	errc := make(chan error, 2)
+	go func() { errc <- gs.Serve(lis) }()
+	go func() {
+		if err := hs.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			errc <- err
+		}
+	}()
+	if cfg.retentionDays > 0 {
+		go purgeLoop(ctx, st, time.Duration(cfg.retentionDays)*24*time.Hour, purged, purgeErrors, log)
+	}
+	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays)
+
+	select {
+	case <-ctx.Done():
+	case err := <-errc:
+		if err != nil {
+			return err
+		}
+	}
+	log.Info("종료 중")
+	sctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = hs.Shutdown(sctx)
+	done := make(chan struct{})
+	go func() { gs.GracefulStop(); close(done) }()
+	select {
+	case <-done:
+	case <-sctx.Done():
+		gs.Stop() // 에이전트 스트림은 끝나지 않으므로 기다리다 끊는다. 에이전트가 다시 연결한다.
+	}
+	return nil
+}
+
+func purgeLoop(ctx context.Context, st *store.Store, keep time.Duration, purged *prometheus.CounterVec, errs prometheus.Counter, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		pctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		n, err := st.Purge(pctx, time.Now().Add(-keep))
+		cancel()
+		if err != nil {
+			errs.Inc()
+			log.Error("정리 실패", "error", err)
+		} else {
+			purged.WithLabelValues("runtime_event").Add(float64(n.Events))
+			purged.WithLabelValues("resource_observation").Add(float64(n.Observations))
+			if n.Events+n.Observations > 0 {
+				log.Info("보존 기간 정리", "events", n.Events, "observations", n.Observations)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

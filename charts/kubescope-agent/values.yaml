@@ -58,6 +58,12 @@ excludeNamespaces:
   - kube-public
   - kube-node-lease
 
+# excludeResources: resource types (plural, lower-case) the agent must not
+# watch at all. No informer is created for them and the ClusterRole does not
+# grant access to them. Example: ["secrets"] for clusters where even a
+# metadata-only watch on Secrets is not acceptable.
+excludeResources: []
+
 # ── Cluster size profile ──────────────────────────────────────────────────────
 # clusterSize selects a preset bundle of buffer/flush/resource defaults.
 #   small  — up to ~50 nodes,   ≤5 000 pods   (default)
