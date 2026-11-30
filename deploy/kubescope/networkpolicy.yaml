@@ -1,6 +1,7 @@
 # 네임스페이스 기준선(전부 차단, DNS 와 모니터링 스크레이프만 허용) 위에 필요한 길만 연다.
 #   agent   → backend:9090, kube-apiserver
 #   backend → postgres:5432
+#   gateway → web:8080, backend:8080
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: agent, namespace: kubescope }
@@ -58,3 +59,18 @@ spec:
             matchLabels: { app.kubernetes.io/name: backend }
       ports:
         - { port: 5432, protocol: TCP }
+---
+# Cilium Gateway 트래픽은 예약 신원 ingress 로 들어온다 (네임스페이스 셀렉터로는 안 잡힘).
+# 게이트웨이 → web:8080, backend:8080(조회 API). 백엔드의 gRPC(9090)는 열지 않는다.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: gateway, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [web, backend] }
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "8080", protocol: TCP }

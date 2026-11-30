@@ -1,0 +1,18 @@
+# admin-gateway 는 Cloudflare Access 뒤에 있다. 조회 API 에는 자체 인증이 없으므로 이 경로 말고는 밖에 내놓지 않는다.
+# 백엔드의 /metrics, /healthz 는 내보내지 않는다 (/api 만 넘긴다).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kubescope
+  namespace: kubescope
+spec:
+  parentRefs:
+    - { name: admin-gateway, namespace: ingress }
+  hostnames: [scope.ascode.click]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /api/ }
+      backendRefs:
+        - { name: backend, port: 8080 }
+    - backendRefs:
+        - { name: web, port: 8080 }
