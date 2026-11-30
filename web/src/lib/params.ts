@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import type { Kind, Status } from "../api/types";
 import { isKind } from "./kinds";
 import { isStatus } from "./status";
+import { parseClip, type Clip } from "./moments";
 import { DEFAULT_RANGE, isRangeKey, parseTime, toIso, type RangeKey } from "./time";
 
 export type ExplorerTab = "graph" | "changes" | "events";
@@ -16,6 +17,8 @@ export interface UrlState {
   at: string | null;
   atMs: number | null;
   range: RangeKey;
+  /** 시간 막대에서 고른 구간. null = 고르지 않음 */
+  clip: Clip | null;
   uid: string | null;
   tab: ExplorerTab;
   kinds: readonly Kind[];
@@ -53,6 +56,7 @@ export function parseUrlState(sp: URLSearchParams): UrlState {
     at: atMs === null ? null : toIso(atMs),
     atMs,
     range: isRangeKey(range) ? range : DEFAULT_RANGE,
+    clip: parseClip(sp.get("clip")),
     uid: sp.get("uid") || null,
     tab: TABS.find((t) => t === tab) ?? "graph",
     kinds: parseList(sp.get("kind"), isKind),
@@ -79,6 +83,7 @@ export function patchSearchParams(prev: URLSearchParams, patch: UrlPatch): URLSe
   if ("namespace" in patch) setOrDelete(sp, "namespace", patch.namespace);
   if ("at" in patch) setOrDelete(sp, "at", patch.at);
   if (patch.range !== undefined) setOrDelete(sp, "range", patch.range === DEFAULT_RANGE ? null : patch.range);
+  if ("clip" in patch) setOrDelete(sp, "clip", patch.clip ? `${toIso(patch.clip.from)}~${toIso(patch.clip.to)}` : null);
   if ("uid" in patch) setOrDelete(sp, "uid", patch.uid);
   if (patch.tab !== undefined) setOrDelete(sp, "tab", patch.tab === "graph" ? null : patch.tab);
   if (patch.kinds !== undefined) setOrDelete(sp, "kind", patch.kinds.join(","));
@@ -94,12 +99,13 @@ export function patchSearchParams(prev: URLSearchParams, patch: UrlPatch): URLSe
   return sp;
 }
 
-/** 화면을 옮겨도 따라가야 하는 것: 네임스페이스, 시각, 범위. */
-export function carrySearch(state: Pick<UrlState, "namespace" | "at" | "range">, patch: UrlPatch = {}): string {
+/** 화면을 옮겨도 따라가야 하는 것: 네임스페이스, 시각, 범위, 고른 구간. */
+export function carrySearch(state: Pick<UrlState, "namespace" | "at" | "range"> & Partial<Pick<UrlState, "clip">>, patch: UrlPatch = {}): string {
   const sp = patchSearchParams(new URLSearchParams(), {
     namespace: state.namespace,
     at: state.at,
     range: state.range,
+    clip: state.clip ?? null,
     ...patch,
   });
   const s = sp.toString();

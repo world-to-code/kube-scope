@@ -1,7 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { TimelineBucket, TimelineResponse } from "../api/types";
 import { errorMessage } from "../lib/errors";
-import { useUrlState } from "../lib/params";
+import type { Clip } from "../lib/moments";
+import { formatElapsed } from "../lib/replay";
+import { useUrlState, type UrlPatch } from "../lib/params";
 import { refreshLabel, useRefreshSetting } from "../lib/refresh";
 import { useStoredFlag } from "../lib/storage";
 import {
@@ -24,10 +26,15 @@ import {
 } from "../lib/time";
 import { useTimeline } from "../lib/useTimeline";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, RewindIcon } from "./icons";
+import { MomentPanel } from "./MomentPanel";
 
 const KEY_COMMIT_MS = 220;
-const LANE_H = 34;
-const LANE_GAP = 6;
+/** 이만큼 넘게 끌면 구간 선택, 덜 움직였으면 시점 클릭으로 본다 (px). */
+const DRAG_PX = 5;
+/** 손잡이를 잡은 것으로 볼 거리 (px). */
+const GRAB_PX = 7;
+const LANE_H = 24;
+const LANE_GAP = 4;
 
 interface Draft {
   /** null = LIVE */
@@ -98,7 +105,9 @@ export function TimeBar() {
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const dragging = useRef(false);
+  // scrub = 손잡이를 끌어 시점을 옮긴다, select = 빈 곳을 끌어 구간을 고른다 (덜 움직였으면 클릭)
+  const drag = useRef<{ mode: "scrub" | "select"; x: number; t: number; moved: boolean } | null>(null);
+  const [picking, setPicking] = useState<Clip | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const keyTimer = useRef<number | null>(null);
   const [openPref, setOpenPref] = useStoredFlag("kubescope.timebar.open", false);
@@ -112,9 +121,18 @@ export function TimeBar() {
   const open = openPref || url.atMs !== null || !isLive;
 
   const commit = useCallback(
-    (value: number | null) => {
+    (value: number | null, patch?: UrlPatch) => {
       setDraft({ value, committedFrom: url.atMs });
-      update({ at: value === null ? null : toIso(value) }, { replace: true });
+      // 구간 밖으로 나가면(지금으로 돌아가는 것 포함) 구간을 놓는다.
+      const leaves = url.clip !== null && (value === null || value < url.clip.from || value > url.clip.to);
+      update({ at: value === null ? null : toIso(value), ...(leaves ? { clip: null } : {}), ...patch }, { replace: true });
+    },
+    [update, url.atMs, url.clip],
+  );
+  const commitClip = useCallback(
+    (clip: Clip) => {
+      setDraft({ value: clip.from, committedFrom: url.atMs });
+      update({ clip, at: toIso(clip.from) }, { replace: true });
     },
     [update, url.atMs],
   );
@@ -144,27 +162,54 @@ export function TimeBar() {
     return timeAtFraction(win, (clientX - rect.left) / rect.width);
   };
 
+  const second = (t: number) => Math.round(t / 1000) * 1000;
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     const t = timeFromPointer(e.clientX);
-    if (t === null) return;
-    dragging.current = true;
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (t === null || !rect) return;
+    const handleX = rect.left + rect.width * (cursor === null ? 1 : fractionOfTime(win, cursor));
+    const onHandle = Math.abs(e.clientX - handleX) <= GRAB_PX || (e.target as Element).closest("[data-handle]") !== null;
+    drag.current = { mode: onHandle ? "scrub" : "select", x: e.clientX, t, moved: false };
     setHover(null);
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    setDraft({ value: snapCursor(win, Math.round(t / 1000) * 1000, stepMs), committedFrom: undefined });
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const t = timeFromPointer(e.clientX);
     if (t === null) return;
-    if (dragging.current) setDraft({ value: snapCursor(win, Math.round(t / 1000) * 1000, stepMs), committedFrom: undefined });
-    else setHover(t);
+    const d = drag.current;
+    if (!d) {
+      setHover(t);
+      return;
+    }
+    if (Math.abs(e.clientX - d.x) > DRAG_PX) d.moved = true;
+    if (!d.moved) return;
+    if (d.mode === "scrub") setDraft({ value: snapCursor(win, second(t), stepMs), committedFrom: undefined });
+    else setPicking({ from: second(Math.min(d.t, t)), to: second(Math.max(d.t, t)) });
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
-    if (!dragging.current) return;
-    dragging.current = false;
+    const d = drag.current;
+    if (!d) return;
+    drag.current = null;
+    setPicking(null);
     e.currentTarget.releasePointerCapture?.(e.pointerId);
     const t = timeFromPointer(e.clientX);
-    commit(t === null ? cursor : snapCursor(win, Math.round(t / 1000) * 1000, stepMs));
+    if (t === null) {
+      setDraft(null);
+      return;
+    }
+    if (d.mode === "select" && d.moved) {
+      const clip = { from: second(Math.min(d.t, t)), to: second(Math.max(d.t, t)) };
+      if (clip.to > clip.from) commitClip(clip);
+      return;
+    }
+    if (d.mode === "scrub" && !d.moved) return; // 손잡이를 누르기만 했다
+    commit(snapCursor(win, second(t), stepMs));
+  };
+  const onPointerCancel = () => {
+    if (drag.current?.mode === "scrub") setDraft(null);
+    drag.current = null;
+    setPicking(null);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -207,6 +252,7 @@ export function TimeBar() {
 
   const ranges = availableRanges(now, oldest);
   const rangeLabel = RANGES.find((r) => r.key === url.range)?.label ?? "";
+  const shownClip = picking ?? url.clip;
   const cursorFraction = cursor === null ? 1 : fractionOfTime(win, cursor);
   const ticks = useMemo(() => axisTicks(win, 6), [win]);
   const hoverBucket = hover === null ? null : findBucket(timeline.data, hover);
@@ -255,11 +301,11 @@ export function TimeBar() {
         <span className="text-sm text-ink-2">{summary}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1" role="group" aria-label="문제가 생긴 시점으로 이동">
-            <button type="button" className={btn} disabled={prevBad === null} onClick={() => jump(prevBad)} title="리소스가 나빠진 바로 앞 시점으로 갑니다">
+            <button type="button" className={btn} disabled={prevBad === null} onClick={() => jump(prevBad)} title="경고가 있었거나 리소스가 나빠진 바로 앞 시점으로 갑니다">
               <ChevronLeftIcon width={14} height={14} />
               이전 문제 시점
             </button>
-            <button type="button" className={btn} disabled={nextBad === null} onClick={() => jump(nextBad)} title="리소스가 나빠진 바로 다음 시점으로 갑니다">
+            <button type="button" className={btn} disabled={nextBad === null} onClick={() => jump(nextBad)} title="경고가 있었거나 리소스가 나빠진 바로 다음 시점으로 갑니다">
               다음 문제 시점
               <ChevronRightIcon width={14} height={14} />
             </button>
@@ -304,7 +350,7 @@ export function TimeBar() {
 
       {!hintSeen ? (
         <p className="mt-1.5 flex items-center gap-2 rounded-md bg-accent-soft px-3 py-1.5 text-sm font-medium text-accent">
-          <span className="min-w-0">막대를 끌거나 클릭하면 그 시각의 클러스터 상태를 봅니다. 키보드로는 ←/→ 로 한 칸씩, End 로 지금으로 돌아옵니다.</span>
+          <span className="min-w-0">막대를 클릭하면 그 시각의 클러스터와 그 무렵 일어난 일을 봅니다. 빈 곳을 끌면 구간을 골라 재생할 수 있고, 손잡이를 끌면 시점만 옮깁니다. 키보드로는 ←/→ 로 한 칸씩, End 로 지금으로 돌아옵니다.</span>
           <button type="button" onClick={() => setHintSeen(true)} aria-label="안내 닫기" className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-surface">
             <CloseIcon width={14} height={14} />
           </button>
@@ -312,7 +358,7 @@ export function TimeBar() {
       ) : null}
 
       {/* 줄 이름 + 막대 */}
-      <div className="mt-8 flex items-stretch gap-3">
+      <div className="mt-7 flex items-stretch gap-3">
         <div className="flex w-[132px] shrink-0 flex-col text-sm font-semibold" style={{ gap: LANE_GAP }} aria-hidden>
           <span className="flex items-center gap-2 text-st-degraded" style={{ height: LANE_H }}>
             <span className="inline-block h-3 w-3 shrink-0 bg-st-degraded" />
@@ -335,12 +381,12 @@ export function TimeBar() {
             aria-valuemax={Math.floor(win.to / 1000)}
             aria-valuenow={Math.floor((cursor ?? win.to) / 1000)}
             aria-valuetext={cursorLabel}
-            className="relative cursor-ew-resize touch-none select-none"
+            className="relative cursor-crosshair touch-none select-none"
             style={{ height: trackH }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
+            onPointerCancel={onPointerCancel}
             onPointerLeave={() => setHover(null)}
             onKeyDown={onKeyDown}
           >
@@ -356,6 +402,22 @@ export function TimeBar() {
             ) : null}
             {/* 커서 오른쪽(고른 시점 이후)은 흐리게 */}
             {!isLive ? <div className="past-stripes pointer-events-none absolute inset-y-0 right-0 bg-surface/75" style={{ left: `${cursorFraction * 100}%` }} aria-hidden /> : null}
+
+            {/* 고른 구간 (끄는 중이면 그 구간) */}
+            {shownClip ? (
+              <div
+                className="pointer-events-none absolute -inset-y-1 z-10 rounded-sm border-x-2 border-accent bg-accent/20"
+                style={{ left: `${fractionOfTime(win, shownClip.from) * 100}%`, width: `${(fractionOfTime(win, shownClip.to) - fractionOfTime(win, shownClip.from)) * 100}%` }}
+                data-testid="clip"
+                aria-hidden
+              >
+                {picking ? (
+                  <span className="tnum absolute top-full left-0 mt-1 rounded-md border border-line-strong bg-surface px-2.5 py-1 text-sm font-semibold whitespace-nowrap text-ink shadow-pop">
+                    {formatClock(picking.from, now)} ~ {formatClock(picking.to, now)} ({formatElapsed(picking.to - picking.from)})
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
 
             {hover !== null ? (
               <div className="pointer-events-none absolute inset-y-0 z-10 w-px bg-ink-3" style={{ left: `${fractionOfTime(win, hover) * 100}%` }} aria-hidden>
@@ -377,7 +439,8 @@ export function TimeBar() {
             {/* 손잡이: 고른 시각이 적혀 있다 */}
             <div className={`pointer-events-none absolute -top-1 -bottom-1 z-20 w-[3px] -translate-x-1/2 rounded-full ${isLive ? "bg-live" : "bg-past"}`} style={{ left: `${cursorFraction * 100}%` }} aria-hidden>
               <div
-                className={`tnum absolute bottom-full mb-0.5 flex h-6 items-center gap-1 rounded-md px-2 text-sm font-bold whitespace-nowrap text-surface ${isLive ? "bg-live" : "bg-past"} ${
+                data-handle
+                className={`tnum pointer-events-auto absolute bottom-full mb-0.5 flex h-6 cursor-ew-resize items-center gap-1 rounded-md px-2 text-sm font-bold whitespace-nowrap text-surface ${isLive ? "bg-live" : "bg-past"} ${
                   cursorFraction > 0.9 ? "right-[-6px]" : cursorFraction < 0.1 ? "left-[-6px]" : "left-1/2 -translate-x-1/2"
                 }`}
               >
@@ -407,6 +470,7 @@ export function TimeBar() {
           </div>
         </div>
       </div>
+      {!isLive ? <MomentPanel now={now} cursor={cursor} onSeek={commit} /> : null}
       {!isLive ? <p className="sr-only">고른 시점은 {formatRelative(cursor, now)}입니다.</p> : null}
     </footer>
   );

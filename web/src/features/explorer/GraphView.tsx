@@ -17,7 +17,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { graphQuery } from "../../api/queries";
 import type { EdgeType, GraphEdge, GraphNode, Kind, Status } from "../../api/types";
-import { ChevronLeftIcon, ChevronRightIcon, FitIcon } from "../../components/icons";
+import { ChevronLeftIcon, ChevronRightIcon, FitIcon, WarnIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonBlock, Toggle } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_BG, STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
@@ -27,6 +27,7 @@ import { useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions } from "./layout";
 import { NODE_H, NODE_W } from "./layout";
+import { useMoments } from "../../lib/useMoments";
 import { useGraphLayout } from "./useGraphLayout";
 
 interface KData extends Record<string, unknown> {
@@ -37,6 +38,8 @@ interface KData extends Record<string, unknown> {
   reason: string;
   /** 스스로는 멀쩡하지만 아래에 문제가 있으면, 그 아래에서 가장 나쁜 상태 */
   chain: Status | null;
+  /** 보는 시점 무렵(또는 고른 구간)의 경고 이벤트 건수. 경고는 상태를 바꾸지 않을 수 있어 따로 표시한다 */
+  warnings: number;
 }
 type KNode = Node<KData, "k8s">;
 
@@ -59,6 +62,16 @@ const STATUS_BORDER: Record<Status, string> = {
 };
 const CHAIN_TEXT = "아래에 문제 있음";
 
+function WarnBadge({ n }: { n: number }) {
+  if (n === 0) return null;
+  return (
+    <span title={`이 무렵 경고 이벤트 ${n}건`} className="tnum absolute -top-2.5 -right-2 z-10 inline-flex h-6 items-center gap-1 rounded-full border-2 border-st-degraded bg-surface px-1.5 text-xs font-bold text-st-degraded">
+      <WarnIcon width={12} height={12} />
+      {n}
+    </span>
+  );
+}
+
 const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
   const bad = isProblem(data.status);
   const title = `${data.kind} ${data.namespace ? `${data.namespace}/` : ""}${data.name}, ${STATUS_LABEL[data.status]}${data.reason ? ` (${data.reason})` : ""}`;
@@ -74,6 +87,8 @@ const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
   if (bad) {
     // 문제 리소스: 상태색으로 채운 띠, 굵은 이름, 이유를 글로, 바깥에 후광.
     return (
+      <>
+      <WarnBadge n={data.warnings} />
       <div title={title} className={`halo ${data.status === "error" ? "halo-strong" : ""} flex h-full w-full overflow-hidden border-2 ${shape} ${STATUS_BORDER[data.status]} ${STATUS_TEXT[data.status]} ${STATUS_SOFT_BG[data.status]} ${ring}`}>
         {handles}
         <span className={`flex w-10 shrink-0 items-center justify-center ${STATUS_BG[data.status]}`}>
@@ -87,18 +102,21 @@ const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
           <span className="truncate text-sm leading-[18px] font-bold">{data.reason || STATUS_LABEL[data.status]}</span>
         </span>
       </div>
+      </>
     );
   }
 
   const chain = data.chain;
   return (
     <div
+      data-warnings={data.warnings || undefined}
       title={chain ? `${title}. ${CHAIN_TEXT}` : title}
       className={`flex h-full w-full items-center gap-2.5 px-3 ${shape} ${
         chain ? `border-2 bg-surface ${STATUS_BORDER[chain]}` : data.status === "terminating" ? `border border-dashed bg-surface ${STATUS_BORDER[data.status]}` : "border border-line bg-surface"
       } ${ring}`}
     >
       {handles}
+      <WarnBadge n={data.warnings} />
       <StatusIcon status={data.status} size={chain ? 16 : 14} className={chain || data.status !== "healthy" ? "" : "opacity-60"} />
       <span className="flex min-w-0 flex-1 flex-col justify-center">
         <span className={`line-clamp-2 text-sm leading-[18px] break-all ${chain ? "font-bold text-ink" : "font-medium text-ink-2"}`}>
@@ -137,7 +155,7 @@ const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "selects", "runsOn", "bin
  * 전부 그대로면 배열 자체도 이전 것을 돌려준다.
  */
 /* eslint-disable react-hooks/refs -- 이전 결과와 비교하려는 캐시다. 같은 입력이면 같은 출력이라 렌더 결과에는 영향이 없다. */
-function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selectedUid: string | null, chains: ReadonlyMap<string, Status>): KNode[] {
+function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selectedUid: string | null, chains: ReadonlyMap<string, Status>, warnings: ReadonlyMap<string, number>): KNode[] {
   const cache = useRef<{ byId: Map<string, KNode>; list: KNode[] }>({ byId: new Map(), list: [] });
   return useMemo(() => {
     const prev = cache.current;
@@ -149,6 +167,7 @@ function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selec
       if (!pos) continue; // 새 배치를 기다리는 노드
       const selected = n.uid === selectedUid;
       const chain = chains.get(n.uid) ?? null;
+      const warned = warnings.get(n.uid) ?? 0;
       const old = prev.byId.get(n.uid);
       let node: KNode;
       if (
@@ -159,6 +178,7 @@ function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selec
         old.data.status === n.status &&
         old.data.reason === n.reason &&
         old.data.chain === chain &&
+        old.data.warnings === warned &&
         old.data.name === n.name
       ) {
         node = old;
@@ -175,7 +195,7 @@ function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selec
           targetPosition: Position.Left,
           selected,
           zIndex: isProblem(n.status) ? 2 : 0,
-          data: { kind: n.kind, name: n.name, namespace: n.namespace, status: n.status, reason: n.reason, chain },
+          data: { kind: n.kind, name: n.name, namespace: n.namespace, status: n.status, reason: n.reason, chain, warnings: warned },
         };
       }
       byId.set(n.uid, node);
@@ -184,7 +204,7 @@ function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selec
     if (!changed && list.length === prev.list.length && list.every((n, i) => n === prev.list[i])) return prev.list;
     cache.current = { byId, list };
     return list;
-  }, [nodes, positions, selectedUid, chains]);
+  }, [nodes, positions, selectedUid, chains, warnings]);
 }
 /* eslint-enable react-hooks/refs */
 
@@ -203,7 +223,9 @@ function highlight(e: Edge): Edge {
 
 function Legend() {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 border-t border-line bg-surface px-5 py-2 text-xs text-ink-2" aria-label="범례">
+    <details className="absolute top-2 left-2 z-10 rounded-md border border-line bg-surface text-xs text-ink-2 shadow-pop">
+      <summary className="cursor-pointer px-2.5 py-1.5 text-sm font-semibold text-ink select-none">범례</summary>
+      <div className="flex flex-col gap-1.5 border-t border-line px-3 py-2">
       {EDGE_TYPES_ORDER.map((t) => (
         <span key={t} className="inline-flex items-center gap-2 whitespace-nowrap">
           <svg width="30" height="8" aria-hidden>
@@ -218,7 +240,14 @@ function Legend() {
         </svg>
         문제까지 이어지는 소유 관계
       </span>
-    </div>
+      <span className="inline-flex items-center gap-2 whitespace-nowrap">
+        <span className="inline-flex w-[30px] justify-center text-st-degraded">
+          <WarnIcon width={13} height={13} />
+        </span>
+        숫자: 보는 시점 무렵의 경고 이벤트 수
+      </span>
+      </div>
+    </details>
   );
 }
 
@@ -262,7 +291,9 @@ function GraphInner() {
 
   const chains = useMemo(() => problemChains(filtered.nodes, filtered.edges), [filtered.nodes, filtered.edges]);
   const problems = useMemo(() => problemOrder(filtered.nodes), [filtered.nodes]);
-  const nodes = useStableNodes(filtered.nodes, layout.positions, url.uid, chains);
+  const around = useMoments();
+  const nodes = useStableNodes(filtered.nodes, layout.positions, url.uid, chains, around.warnings);
+  const warnTotal = useMemo(() => [...around.warnings.values()].reduce((a, b) => a + b, 0), [around.warnings]);
 
   // 간선은 배치(=구조)가 바뀔 때만 다시 만든다. 선택된 노드에 닿은 간선만 굵게 바꾼다.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 구조 키가 같으면 간선 집합도 같다
@@ -403,9 +434,15 @@ function GraphInner() {
           ) : (
             <span className="inline-flex h-8 items-center gap-2 rounded-md bg-st-healthy-soft px-3 text-sm font-bold text-st-healthy">
               <StatusIcon status="healthy" size={16} decorative />
-              문제 없음
+              {url.at === null ? "문제 없음" : "이 시각에 문제 상태인 리소스 없음"}
             </span>
           )
+        ) : null}
+        {warnTotal > 0 ? (
+          <span className="inline-flex h-8 items-center gap-2 rounded-md bg-st-degraded-soft px-3 text-sm font-bold text-st-degraded" title="경고 이벤트는 리소스의 상태를 바꾸지 않을 수 있습니다. 그래프에서는 숫자 표시로, 아래 목록에서는 내용으로 볼 수 있습니다.">
+            <WarnIcon width={15} height={15} />
+            {url.clip ? "이 구간" : "이 무렵"} 경고 {warnTotal.toLocaleString("ko-KR")}건
+          </span>
         ) : null}
         <Toggle checked={url.problemsOnly} onChange={(v) => update({ problemsOnly: v })} title="오류·저하·대기 상태인 리소스와 그 소유자만 봅니다">
           문제 있는 것만
@@ -487,8 +524,8 @@ function GraphInner() {
             {nodes.length > 60 ? <MiniMap<KNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128 }} ariaLabel="미니맵" /> : null}
           </ReactFlow>
         )}
+        <Legend />
       </div>
-      <Legend />
     </div>
   );
 }

@@ -18,9 +18,12 @@ export function useTimeline() {
   const anchor = useRefreshAnchor();
   // 과거 시점을 볼 때도 같은 식을 써서, LIVE 와 과거를 오갈 때 막대의 칸이 밀리지 않게 한다.
   const edge = timelineNow(setting, now, anchor);
+  // 구간을 골랐으면 창은 구간을 기준으로 잡는다. 재생하면서 커서가 움직여도 막대가 밀리지 않는다.
+  const { clip } = url;
+  const focus = clip ? (clip.from < edge - span ? (clip.from + clip.to) / 2 : null) : url.atMs;
   const win: TimeWindow = useMemo(
-    () => resolveWindow({ now: edge, rangeMs: span, at: url.atMs, oldest }),
-    [edge, span, url.atMs, oldest],
+    () => resolveWindow({ now: edge, rangeMs: span, at: focus, oldest }),
+    [edge, span, focus, oldest],
   );
   const timeline = useQuery(timelineQuery(url.namespace, toIso(win.from), toIso(win.to), TIMELINE_BUCKETS));
   return { win, timeline, now, oldest };

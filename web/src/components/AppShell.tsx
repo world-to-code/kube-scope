@@ -14,7 +14,6 @@ import {
   ChangesIcon,
   ChevronLeftIcon,
   ClusterIcon,
-  ConfigIcon,
   NetworkIcon,
   StorageIcon,
   ChevronRightIcon,
@@ -40,7 +39,7 @@ const THEME_LABEL: Record<ThemePref, string> = { system: "시스템 설정", lig
 const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => ReactNode> = {
   workloads: (p) => <WorkloadIcon {...p} />,
   network: (p) => <NetworkIcon {...p} />,
-  config: (p) => <ConfigIcon {...p} />,
+  config: (p) => <FileIcon {...p} />,
   storage: (p) => <StorageIcon {...p} />,
   cluster: (p) => <ClusterIcon {...p} />,
 };
@@ -77,7 +76,7 @@ function RailLink({
       to={to}
       aria-current={active ? "page" : undefined}
       className={`relative flex shrink-0 rounded-md font-semibold outline-offset-[-2px] focus-visible:outline-rail-accent ${
-        compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0.5 text-xs" : "h-10 items-center gap-3 px-3 text-base"
+        compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0 text-xs tracking-tighter" : "h-10 items-center gap-3 px-3 text-base"
       } ${active ? "bg-rail-raised text-rail-ink" : "text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink"}`}
     >
       {active ? <span className="absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent" aria-hidden /> : null}

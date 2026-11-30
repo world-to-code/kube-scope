@@ -16,7 +16,7 @@ export interface ResourceGroup {
 export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
   { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"] },
   { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress"] },
-  { key: "config", label: "설정", kinds: ["ConfigMap"] },
+  { key: "config", label: "ConfigMap", kinds: ["ConfigMap"] },
   { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume"] },
   { key: "cluster", label: "클러스터", kinds: ["Node", "Application"] },
 ];

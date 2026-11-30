@@ -183,18 +183,18 @@ export function formatSpan(seconds: number): string {
 }
 
 /**
- * 커서에서 가장 가까운 "문제가 생긴 구간" 의 끝 시각. dir -1 은 이전, +1 은 다음. 없으면 null.
+ * 커서에서 가장 가까운 "경고가 있었거나 리소스가 나빠진 구간" 의 끝 시각. dir -1 은 이전, +1 은 다음. 없으면 null.
  * 구간의 끝으로 가는 이유: 그 구간에서 나빠진 것이 이미 반영된 상태를 보기 위해서다.
  */
 export function adjacentBadTime(
-  buckets: ReadonlyArray<{ t: string; bad: number }>,
+  buckets: ReadonlyArray<{ t: string; bad: number; warnings: number }>,
   bucketMs: number,
   cursor: number,
   dir: -1 | 1,
 ): number | null {
   let best: number | null = null;
   for (const b of buckets) {
-    if (b.bad <= 0) continue;
+    if (b.bad <= 0 && b.warnings <= 0) continue;
     const start = parseTime(b.t);
     if (start === null) continue;
     const end = start + bucketMs;

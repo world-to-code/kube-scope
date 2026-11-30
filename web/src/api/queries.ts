@@ -257,6 +257,21 @@ export const changesQuery = (p: { namespace: string | null; at: string | null; o
   });
 
 /** from/to 가 느린 주기마다 움직이므로(lib/refresh.ts 의 timelineNow) 키가 곧 갱신 주기다. 이전 막대를 그대로 두고 새 값으로 바꾼다. */
+const MOMENT_LIMIT = 200;
+
+/** 구간 [from, to] 의 경고 이벤트와 상태 변화 (각각 최신 200건까지). from 이 비어 있으면 묻지 않는다. */
+export const momentsQuery = (namespace: string | null, from: string, to: string) =>
+  queryOptions({
+    queryKey: ["moments", namespace, from, to] as const,
+    queryFn: async ({ signal }) => {
+      const p = { namespace: opt(namespace), from, to, limit: MOMENT_LIMIT };
+      const [events, changes] = await Promise.all([api.events({ ...p, severity: "WARN" }, signal), api.changes({ ...p, onlyStatus: true }, signal)]);
+      return { events: events.items, changes: changes.items, truncated: events.nextCursor !== null || changes.nextCursor !== null };
+    },
+    enabled: from !== "",
+    staleTime: 30_000,
+  });
+
 export const timelineQuery = (namespace: string | null, from: string, to: string, buckets: number) =>
   queryOptions({
     queryKey: ["timeline", namespace, from, to, buckets] as const,

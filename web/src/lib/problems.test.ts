@@ -135,13 +135,14 @@ describe("시간 막대와 경고 차트의 계산", () => {
   const T0 = Date.parse("2026-11-30T10:00:00Z");
   const bucket = (i: number, warnings: number, bad = 0): TimelineBucket => ({ t: new Date(T0 + i * 30_000).toISOString(), warnings, events: warnings, changes: 0, bad });
 
-  it("adjacentBadTime: 커서 앞뒤에서 가장 가까운 '나빠진' 구간의 끝", () => {
+  it("adjacentBadTime: 커서 앞뒤에서 가장 가까운, 경고가 있었거나 나빠진 구간의 끝", () => {
     const buckets = [bucket(0, 0, 1), bucket(1, 0), bucket(2, 0, 2), bucket(3, 0), bucket(4, 0, 1)];
     const cursor = T0 + 3 * 30_000; // 2번 구간의 끝에 서 있다
     expect(adjacentBadTime(buckets, 30_000, cursor, -1)).toBe(T0 + 30_000);
     expect(adjacentBadTime(buckets, 30_000, cursor, 1)).toBe(T0 + 5 * 30_000);
     expect(adjacentBadTime(buckets, 30_000, T0 + 30_000, -1)).toBeNull();
-    expect(adjacentBadTime([bucket(0, 5)], 30_000, T0 + 10 * MIN, -1)).toBeNull(); // 경고만 있고 나빠진 것은 없다
+    expect(adjacentBadTime([bucket(0, 5)], 30_000, T0 + 10 * MIN, -1)).toBe(T0 + 30_000); // 경고만 있어도 간다
+    expect(adjacentBadTime([bucket(0, 0)], 30_000, T0 + 10 * MIN, -1)).toBeNull();
   });
 
   it("groupSize: 막대가 말하기 쉬운 길이가 되게 합친다", () => {

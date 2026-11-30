@@ -119,15 +119,15 @@ describe("TimeBar", () => {
     await user.click(screen.getByRole("button", { name: "과거 시점 보기" }));
     expect(screen.getByRole("slider", { name: "시점 선택" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "시점 이동" })).toBeInTheDocument();
-    expect(screen.getByText(/막대를 끌거나 클릭하면 그 시각의 클러스터 상태를 봅니다/)).toBeInTheDocument();
+    expect(screen.getByText(/막대를 클릭하면 그 시각의 클러스터와/)).toBeInTheDocument();
     // 안내는 닫으면 다시 나오지 않는다
     await user.click(screen.getByRole("button", { name: "안내 닫기" }));
-    expect(screen.queryByText(/막대를 끌거나 클릭하면/)).toBeNull();
+    expect(screen.queryByText(/막대를 클릭하면 그 시각의/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "시점 이동 접기" }));
     expect(screen.queryByRole("slider")).toBeNull();
   });
 
-  it("'이전 문제 시점' 은 리소스가 나빠진 가장 가까운 과거 구간으로 옮긴다", async () => {
+  it("'이전 문제 시점' 은 경고가 있었거나 리소스가 나빠진 가장 가까운 과거 구간으로 옮긴다", async () => {
     stubTimeline();
     const user = userEvent.setup();
     renderApp(<TimeBar />, "/explore");
@@ -142,7 +142,77 @@ describe("TimeBar", () => {
     expect(Date.now() - first).toBeLessThan(11 * 30_000 + 60_000); // bad 는 11칸마다 하나
     await user.click(prev);
     await waitFor(() => expect(Date.parse(atOf() ?? "")).toBeLessThan(first));
-    expect(first - Date.parse(atOf() ?? "")).toBe(11 * 30_000);
+    expect(first - Date.parse(atOf() ?? "")).toBeLessThanOrEqual(7 * 30_000); // 경고는 7칸마다 하나
     await waitFor(() => expect(next).toBeEnabled());
+  });
+
+  describe("구간", () => {
+    const base = Math.floor((Date.now() - 20 * 60_000) / 1000) * 1000;
+    const iso = (ms: number) => new Date(base + ms).toISOString();
+    const short = (ms: number) => iso(ms).replace(".000Z", "Z");
+    const pod = { uid: "p1", kind: "Pod", namespace: "shop", name: "web-1" };
+
+    function stubMoments() {
+      const meta = { clusterId: "test", oldest: new Date(Date.now() - 26 * 3_600_000).toISOString(), newest: new Date().toISOString(), retentionDays: 14, kinds: [], namespaces: ["shop"] };
+      return stubFetch({
+        "/api/v1/meta": () => meta,
+        "/api/v1/timeline": (url) => ({ from: url.searchParams.get("from"), to: url.searchParams.get("to"), bucketSeconds: 30, buckets: [] }),
+        "/api/v1/events": () => ({ items: [{ id: "1", ts: iso(60_000), firstTs: null, count: 3, severity: "WARN", reason: "Unhealthy", message: "Readiness probe failed", component: "kubelet", object: pod }], nextCursor: null }),
+        "/api/v1/changes": () => ({ items: [{ id: "9", observedAt: iso(120_400), change: "Updated", resource: pod, status: "healthy", reason: "", prevStatus: "degraded" }], nextCursor: null }),
+      });
+    }
+    const track = () => {
+      const el = screen.getByRole("slider", { name: "시점 선택" });
+      el.getBoundingClientRect = () => ({ left: 0, right: 1000, width: 1000, top: 0, bottom: 74, height: 74, x: 0, y: 0, toJSON: () => ({}) });
+      return el;
+    };
+    const clipOf = () => new URLSearchParams((screen.getByTestId("location").textContent ?? "").split("?")[1] ?? "").get("clip");
+
+    it("빈 곳을 끌면 구간이 되고 시점은 구간의 처음으로 간다. 클릭은 시점만 옮기고 구간 밖이면 구간을 놓는다", async () => {
+      stubMoments();
+      renderApp(<TimeBar />, "/explore");
+      const el = track();
+      fireEvent.pointerDown(el, { button: 0, clientX: 600, pointerId: 1 });
+      fireEvent.pointerMove(el, { clientX: 400, pointerId: 1 });
+      fireEvent.pointerUp(el, { clientX: 400, pointerId: 1 });
+      await waitFor(() => expect(clipOf()).not.toBeNull());
+      const [from, to] = (clipOf() ?? "").split("~").map((v) => Date.parse(v));
+      expect((to ?? 0) - (from ?? 0)).toBe(720_000); // 1시간의 20%
+      expect(Date.parse(atOf() ?? "")).toBe(from);
+      expect(await screen.findByRole("button", { name: "구간 재생" })).toBeInTheDocument();
+
+      fireEvent.pointerDown(track(), { button: 0, clientX: 100, pointerId: 2 });
+      fireEvent.pointerUp(track(), { clientX: 101, pointerId: 2 });
+      await waitFor(() => expect(clipOf()).toBeNull());
+      expect(Date.parse(atOf() ?? "")).toBeLessThan(from ?? 0);
+    });
+
+    it("시점만 골라도 그 무렵의 일이 나오고, 누르면 그 시각과 리소스로 간다", async () => {
+      const { calls } = stubMoments();
+      const user = userEvent.setup();
+      renderApp(<TimeBar />, `/explore?namespace=shop&at=${short(90_000)}`);
+      const row = await screen.findByRole("button", { name: /Readiness probe failed/ });
+      expect(screen.getByText("경고 1건, 나빠짐 0건, 회복 1건")).toBeInTheDocument();
+      const q = new URLSearchParams(calls.find((c) => c.startsWith("/api/v1/events?"))?.split("?")[1]);
+      expect([q.get("severity"), q.get("namespace"), q.get("from"), q.get("to")]).toEqual(["WARN", "shop", short(30_000), short(150_000)]);
+      await user.click(row);
+      await waitFor(() => expect(atOf()).toBe(short(60_000)));
+      expect(screen.getByTestId("location")).toHaveTextContent("uid=p1");
+    });
+
+    it("구간 재생은 일이 있었던 시각을 차례로 따라가고 끝에서 멈춘다", async () => {
+      stubMoments();
+      const user = userEvent.setup();
+      renderApp(<TimeBar />, `/explore?at=${short(0)}&clip=${short(0)}~${short(180_000)}`);
+      await screen.findByRole("button", { name: /Readiness probe failed/ });
+      await user.selectOptions(screen.getByRole("combobox", { name: "재생 속도" }), "빠르게");
+      await user.click(screen.getByRole("button", { name: "구간 재생" }));
+      await waitFor(() => expect(atOf()).toBe(short(60_000)), { timeout: 2000 });
+      await waitFor(() => expect(atOf()).toBe(short(121_000)), { timeout: 2000 }); // 120.4초 → 반영된 다음 초
+      expect(screen.getByRole("button", { name: "구간 재생" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "구간 해제" }));
+      await waitFor(() => expect(clipOf()).toBeNull());
+      expect(atOf()).toBe(short(121_000));
+    });
   });
 });

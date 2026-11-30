@@ -125,7 +125,7 @@ describe("열 표기", () => {
   });
 
   it("묶음: 종류가 속한 메뉴와 클러스터 범위 여부", () => {
-    expect(RESOURCE_GROUPS.map((g) => g.label)).toEqual(["워크로드", "네트워크", "설정", "저장소", "클러스터"]);
+    expect(RESOURCE_GROUPS.map((g) => g.label)).toEqual(["워크로드", "네트워크", "ConfigMap", "저장소", "클러스터"]);
     expect(groupOfKind("Pod")?.key).toBe("workloads");
     expect(groupOfKind("PersistentVolume")?.key).toBe("storage");
     expect(groupOfKind("Endpoints")).toBeNull();
