@@ -379,12 +379,15 @@ func (s *podSettings) findings() []Finding {
 // ── 응답 ──────────────────────────────────────────────────────────────────────
 
 // topOwner 는 최상위 소유자다. 소유자가 없으면 nil.
+// static Pod 의 소유자인 Node 는 워크로드가 아니므로 뺀다 (kube-apiserver 가 노드 이름으로 보이게 된다).
 func (s *State) topOwner(uid string) *ResourceRef {
 	owners := s.Owners(uid)
-	if len(owners) == 0 {
-		return nil
+	for i := len(owners) - 1; i >= 0; i-- {
+		if owners[i].Kind != "Node" {
+			return &owners[i].ResourceRef
+		}
 	}
-	return &owners[len(owners)-1].ResourceRef
+	return nil
 }
 
 func refLess(a, b ResourceRef) bool {

@@ -205,6 +205,12 @@ export const RolloutIcon = (p: P) => (
     <path d="M8 13V3.5M4.5 6.5 8 3l3.5 3.5M3 13h10" />
   </svg>
 );
+export const ShieldIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M8 1.8 13 3.6v4c0 3.1-2 5.4-5 6.6-3-1.2-5-3.5-5-6.6v-4z" />
+    <path d="m5.8 7.9 1.6 1.6 2.9-3.1" />
+  </svg>
+);
 export const GearIcon = (p: P) => (
   <svg {...base(p)}>
     <circle cx="8" cy="8" r="2.1" />

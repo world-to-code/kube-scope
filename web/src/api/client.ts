@@ -7,14 +7,17 @@ import type {
   GraphResponse,
   Meta,
   NamespacesResponse,
+  NodeUsage,
   ResourceDetailResponse,
   ResourcesParams,
   ResourcesResponse,
   RolloutsParams,
   RolloutsResponse,
+  SecurityResponse,
   StoryResponse,
   TimelineParams,
-  TimelineResponse, NodeUsage } from "./types";
+  TimelineResponse,
+} from "./types";
 
 export const API_BASE = "/api/v1";
 
@@ -102,6 +105,9 @@ export const api = {
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
 
   nodeUsage: (signal?: AbortSignal) => getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),
+
+  security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
+    getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),
 
   namespaces: (p: { at?: string }, signal?: AbortSignal) =>
     getJson<NamespacesResponse>("/namespaces", { at: p.at }, signal),

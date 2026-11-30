@@ -20,6 +20,7 @@ import { parseTime, toIso } from "../../lib/time";
 import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
+import { PodSecuritySection } from "../security/PodSecuritySection";
 import { SeverityReason } from "./EventsFeed";
 
 const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
@@ -445,6 +446,12 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         {data.related.length > 0 ? (
           <Section id="related" title="관련 리소스" count={data.related.length}>
             <RelatedList related={data.related} onSelect={onSelect} />
+          </Section>
+        ) : null}
+
+        {r.kind === "Pod" && !r.deleted ? (
+          <Section id="security" title="보안">
+            <PodSecuritySection pod={r} />
           </Section>
         ) : null}
 

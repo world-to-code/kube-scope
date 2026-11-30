@@ -303,6 +303,72 @@ export interface StoryMember extends ResourceRef {
   points: StoryPoint[];
 }
 
+/** 한 방향의 통신을 다루는 네트워크 정책이 있는지. unknown 은 "없음" 이 아니다. */
+export type Coverage = "covered" | "none" | "exempt" | "unknown";
+
+/** 정책처럼 일반 목록에는 없는 종류도 가리킨다. */
+export interface AnyRef {
+  uid: string;
+  kind: string;
+  namespace: string;
+  name: string;
+}
+
+export interface SecurityFinding {
+  code: string;
+  severity: "high" | "low";
+  /** Pod 전체의 설정이면 비어 있다 */
+  containers: string[];
+}
+
+export interface PodSecurity {
+  pod: ResourceRef;
+  /** 최상위 소유자 */
+  owner: ResourceRef | null;
+  ingress: Coverage;
+  egress: Coverage;
+  policies: AnyRef[];
+  findings: SecurityFinding[];
+  /** 권한 설정이 수집됐나 */
+  settings: boolean;
+  /** 컨테이너가 많아 일부만 봤다 */
+  partial: boolean;
+}
+
+export interface NetworkPolicyInfo extends AnyRef {
+  /** 고르는 Pod 의 uid */
+  pods: string[];
+  readable: boolean;
+  detail: Record<string, unknown>;
+}
+
+export interface AdmissionPolicy extends AnyRef {
+  actions: string[];
+  resources: string[];
+}
+
+export interface Violation {
+  policy: string;
+  rule: string;
+  result: string;
+  severity: string;
+  resource: ResourceRef;
+  exists: boolean;
+  owner: ResourceRef | null;
+}
+
+export interface SecurityResponse {
+  at: string;
+  /** false 는 "없다" 가 아니라 "모른다" */
+  collected: { networkPolicies: boolean; podSettings: boolean; reports: boolean };
+  pods: PodSecurity[];
+  policies: NetworkPolicyInfo[];
+  admission: AdmissionPolicy[];
+  results: { policy: string; counts: Record<string, number> }[];
+  resultsOmitted: number;
+  violations: Violation[];
+}
+
 export interface NodeUsage {
   node: string;
   cpuMilli: number;

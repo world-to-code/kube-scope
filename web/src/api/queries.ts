@@ -44,6 +44,14 @@ export const nodeUsageQuery = (at: string | null, enabled: boolean) =>
     staleTime: 10_000,
   });
 
+export const securityQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["security", namespace, at] as const,
+    queryFn: ({ signal }) => api.security({ namespace: opt(namespace), at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+  });
+
 export const namespacesQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["namespaces", at] as const,

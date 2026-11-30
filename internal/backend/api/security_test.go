@@ -140,6 +140,15 @@ func TestSecurityReportsAndIsolation(t *testing.T) {
 	}
 }
 
+func TestSecurityStaticPodOwner(t *testing.T) {
+	static := secPod("kube-apiserver-n1", "kube-system", `{}`, plain)
+	static.OwnerRefs = []store.OwnerRef{{UID: "n1", Controller: true}}
+	p := NewState(t0, []store.ResourceRow{row("n1", "Node", "", "n1", "healthy"), static}).Security(nil).Pods[0]
+	if p.Owner != nil {
+		t.Fatalf("Node 는 워크로드가 아니다: %+v", p.Owner)
+	}
+}
+
 func TestSecurityEndpoint(t *testing.T) {
 	_, h := newTestServer(&fakeReader{rows: sample().Rows})
 	w := httptest.NewRecorder()

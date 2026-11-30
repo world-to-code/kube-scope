@@ -27,6 +27,7 @@ import {
   OverviewIcon,
   RewindIcon,
   RolloutIcon,
+  ShieldIcon,
   SunIcon,
   WorkloadIcon,
 } from "./icons";
@@ -141,6 +142,9 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || location.pathname.startsWith("/replay/")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
         </RailLink>
+        <RailLink to={{ pathname: "/security", search: carry }} active={location.pathname === "/security"} compact={compact} icon={<ShieldIcon {...iconSize} />}>
+          보안
+        </RailLink>
 
         <RailSection compact={compact}>리소스</RailSection>
         {RESOURCE_GROUPS.map((g) => (
@@ -209,6 +213,8 @@ function TopBar() {
           ? "배포 기록"
           : location.pathname.startsWith("/replay/")
             ? "재연"
+            : location.pathname === "/security"
+              ? "보안"
             : location.pathname === "/settings"
               ? "설정"
             : (group?.label ?? "KubeScope");
