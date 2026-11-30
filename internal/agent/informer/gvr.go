@@ -1,0 +1,69 @@
+// Package informer implements cluster-wide SharedInformers for the 16 KubeScope
+// resource types plus both Kubernetes Event APIs.
+package informer
+
+import "k8s.io/apimachinery/pkg/runtime/schema"
+
+// WatchedGVRs contains the 16 resource types that the KubeScope agent watches.
+// The order follows the owner→dependent relationship (owners first) so that
+// startup snapshot ordering can respect ownership chains.
+//
+// Cluster-scoped resources (Node, PV) bypass namespace exclusion filtering.
+var WatchedGVRs = []schema.GroupVersionResource{
+	// ── Workloads ──────────────────────────────────────────────────────────
+	{Group: "apps", Version: "v1", Resource: "deployments"},
+	{Group: "apps", Version: "v1", Resource: "replicasets"},
+	{Group: "apps", Version: "v1", Resource: "statefulsets"},
+	{Group: "apps", Version: "v1", Resource: "daemonsets"},
+	{Group: "", Version: "v1", Resource: "pods"},
+	{Group: "batch", Version: "v1", Resource: "jobs"},
+	{Group: "batch", Version: "v1", Resource: "cronjobs"},
+
+	// ── Networking ─────────────────────────────────────────────────────────
+	{Group: "", Version: "v1", Resource: "services"},
+	{Group: "", Version: "v1", Resource: "endpoints"},
+	{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"},
+	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"},
+
+	// ── Config (metadata only; .data/.stringData filtered in normalizer) ───
+	{Group: "", Version: "v1", Resource: "configmaps"},
+	{Group: "", Version: "v1", Resource: "secrets"},
+
+	// ── Storage ────────────────────────────────────────────────────────────
+	{Group: "", Version: "v1", Resource: "persistentvolumeclaims"},
+	{Group: "", Version: "v1", Resource: "persistentvolumes"}, // cluster-scoped
+
+	// ── Node (cluster-scoped) ──────────────────────────────────────────────
+	{Group: "", Version: "v1", Resource: "nodes"},
+}
+
+// EventGVRs contains the two Kubernetes Event API GVRs watched in addition to
+// the 16 resource types above.  Both schemas are normalised to a single
+// RuntimeEvent shape by the normalizer.
+var EventGVRs = []schema.GroupVersionResource{
+	// events.k8s.io/v1 — structured, preferred in k8s ≥ 1.19
+	{Group: "events.k8s.io", Version: "v1", Resource: "events"},
+	// core v1 Event — legacy; still emitted by many controllers
+	{Group: "", Version: "v1", Resource: "events"},
+}
+
+// clusterScopedResources maps GVRs that have no namespace to true.
+// These resources always bypass namespace exclusion filtering.
+var clusterScopedResources = map[schema.GroupVersionResource]bool{
+	{Group: "", Version: "v1", Resource: "nodes"}:             true,
+	{Group: "", Version: "v1", Resource: "persistentvolumes"}: true,
+	{Group: "", Version: "v1", Resource: "namespaces"}:        true,
+}
+
+// IsClusterScoped reports whether gvr is a cluster-scoped (non-namespaced) resource.
+func IsClusterScoped(gvr schema.GroupVersionResource) bool {
+	return clusterScopedResources[gvr]
+}
+
+// AllWatchedGVRs returns WatchedGVRs concatenated with EventGVRs (18 total).
+func AllWatchedGVRs() []schema.GroupVersionResource {
+	all := make([]schema.GroupVersionResource, 0, len(WatchedGVRs)+len(EventGVRs))
+	all = append(all, WatchedGVRs...)
+	all = append(all, EventGVRs...)
+	return all
+}

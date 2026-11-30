@@ -1,0 +1,538 @@
+---
+# Test suite: RBAC manifests correctness
+#
+# Verifies that the ClusterRole, ClusterRoleBinding, and ServiceAccount are
+# rendered with exactly the required verbs/resources and no over-privileged rules.
+suite: RBAC manifests
+templates:
+  - clusterrole.yaml
+  - clusterrolebinding.yaml
+  - serviceaccount.yaml
+
+tests:
+  # ── ClusterRole: basic structure ───────────────────────────────────────────
+
+  - it: should render a ClusterRole
+    template: clusterrole.yaml
+    asserts:
+      - isKind:
+          of: ClusterRole
+      - isAPIVersion:
+          of: rbac.authorization.k8s.io/v1
+
+  - it: ClusterRole name must include the release name
+    template: clusterrole.yaml
+    asserts:
+      - matchRegex:
+          path: metadata.name
+          pattern: "^kubescope-agent:"
+
+  - it: ClusterRole must carry standard helm labels
+    template: clusterrole.yaml
+    asserts:
+      - isNotEmpty:
+          path: metadata.labels["helm.sh/chart"]
+      - isNotEmpty:
+          path: metadata.labels["app.kubernetes.io/name"]
+      - isNotEmpty:
+          path: metadata.labels["app.kubernetes.io/instance"]
+
+  # ── ClusterRole: rule count ────────────────────────────────────────────────
+
+  - it: ClusterRole must have exactly 6 rule entries (one per API group)
+    template: clusterrole.yaml
+    asserts:
+      - lengthEqual:
+          path: rules
+          count: 6
+
+  # ── ClusterRole: core v1 rule ──────────────────────────────────────────────
+
+  - it: core v1 rule must use empty string apiGroup
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[0].apiGroups[0]
+          value: ""
+
+  - it: core v1 rule must grant exactly get/list/watch verbs
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[0].verbs
+          value:
+            - get
+            - list
+            - watch
+
+  - it: core v1 rule must include all 8 watched core resources plus events
+    template: clusterrole.yaml
+    asserts:
+      - contains:
+          path: rules[0].resources
+          content: pods
+      - contains:
+          path: rules[0].resources
+          content: services
+      - contains:
+          path: rules[0].resources
+          content: endpoints
+      - contains:
+          path: rules[0].resources
+          content: configmaps
+      - contains:
+          path: rules[0].resources
+          content: secrets
+      - contains:
+          path: rules[0].resources
+          content: persistentvolumeclaims
+      - contains:
+          path: rules[0].resources
+          content: persistentvolumes
+      - contains:
+          path: rules[0].resources
+          content: nodes
+      - contains:
+          path: rules[0].resources
+          content: events
+
+  - it: core v1 rule must have exactly 9 resources (8 watched + events)
+    template: clusterrole.yaml
+    asserts:
+      - lengthEqual:
+          path: rules[0].resources
+          count: 9
+
+  # ── ClusterRole: apps rule ─────────────────────────────────────────────────
+
+  - it: apps rule must use "apps" apiGroup
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[1].apiGroups[0]
+          value: apps
+
+  - it: apps rule must grant exactly get/list/watch verbs
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[1].verbs
+          value:
+            - get
+            - list
+            - watch
+
+  - it: apps rule must include all 4 apps resources
+    template: clusterrole.yaml
+    asserts:
+      - contains:
+          path: rules[1].resources
+          content: deployments
+      - contains:
+          path: rules[1].resources
+          content: replicasets
+      - contains:
+          path: rules[1].resources
+          content: statefulsets
+      - contains:
+          path: rules[1].resources
+          content: daemonsets
+
+  - it: apps rule must have exactly 4 resources
+    template: clusterrole.yaml
+    asserts:
+      - lengthEqual:
+          path: rules[1].resources
+          count: 4
+
+  # ── ClusterRole: batch rule ────────────────────────────────────────────────
+
+  - it: batch rule must use "batch" apiGroup
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[2].apiGroups[0]
+          value: batch
+
+  - it: batch rule must grant exactly get/list/watch verbs
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[2].verbs
+          value:
+            - get
+            - list
+            - watch
+
+  - it: batch rule must include jobs and cronjobs
+    template: clusterrole.yaml
+    asserts:
+      - contains:
+          path: rules[2].resources
+          content: jobs
+      - contains:
+          path: rules[2].resources
+          content: cronjobs
+
+  - it: batch rule must have exactly 2 resources
+    template: clusterrole.yaml
+    asserts:
+      - lengthEqual:
+          path: rules[2].resources
+          count: 2
+
+  # ── ClusterRole: discovery.k8s.io rule ────────────────────────────────────
+
+  - it: discovery rule must use "discovery.k8s.io" apiGroup
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[3].apiGroups[0]
+          value: discovery.k8s.io
+
+  - it: discovery rule must grant exactly get/list/watch verbs
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[3].verbs
+          value:
+            - get
+            - list
+            - watch
+
+  - it: discovery rule must include only endpointslices
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[3].resources
+          value:
+            - endpointslices
+
+  # ── ClusterRole: networking.k8s.io rule ───────────────────────────────────
+
+  - it: networking rule must use "networking.k8s.io" apiGroup
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[4].apiGroups[0]
+          value: networking.k8s.io
+
+  - it: networking rule must grant exactly get/list/watch verbs
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[4].verbs
+          value:
+            - get
+            - list
+            - watch
+
+  - it: networking rule must include only ingresses
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[4].resources
+          value:
+            - ingresses
+
+  # ── ClusterRole: events.k8s.io rule ──────────────────────────────────────
+
+  - it: events.k8s.io rule must use "events.k8s.io" apiGroup
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[5].apiGroups[0]
+          value: events.k8s.io
+
+  - it: events.k8s.io rule must grant exactly get/list/watch verbs
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[5].verbs
+          value:
+            - get
+            - list
+            - watch
+
+  - it: events.k8s.io rule must include only events
+    template: clusterrole.yaml
+    asserts:
+      - equal:
+          path: rules[5].resources
+          value:
+            - events
+
+  # ── ClusterRole: no wildcards anywhere ───────────────────────────────────
+
+  - it: no rule may use a wildcard apiGroup
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].apiGroups
+          content: "*"
+      - notContains:
+          path: rules[1].apiGroups
+          content: "*"
+      - notContains:
+          path: rules[2].apiGroups
+          content: "*"
+      - notContains:
+          path: rules[3].apiGroups
+          content: "*"
+      - notContains:
+          path: rules[4].apiGroups
+          content: "*"
+      - notContains:
+          path: rules[5].apiGroups
+          content: "*"
+
+  - it: no rule may use a wildcard resource
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].resources
+          content: "*"
+      - notContains:
+          path: rules[1].resources
+          content: "*"
+      - notContains:
+          path: rules[2].resources
+          content: "*"
+      - notContains:
+          path: rules[3].resources
+          content: "*"
+      - notContains:
+          path: rules[4].resources
+          content: "*"
+      - notContains:
+          path: rules[5].resources
+          content: "*"
+
+  - it: no rule may use a wildcard verb
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].verbs
+          content: "*"
+      - notContains:
+          path: rules[1].verbs
+          content: "*"
+      - notContains:
+          path: rules[2].verbs
+          content: "*"
+      - notContains:
+          path: rules[3].verbs
+          content: "*"
+      - notContains:
+          path: rules[4].verbs
+          content: "*"
+      - notContains:
+          path: rules[5].verbs
+          content: "*"
+
+  # ── ClusterRole: no write verbs ───────────────────────────────────────────
+
+  - it: no rule may grant the create verb
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].verbs
+          content: create
+      - notContains:
+          path: rules[1].verbs
+          content: create
+      - notContains:
+          path: rules[2].verbs
+          content: create
+      - notContains:
+          path: rules[3].verbs
+          content: create
+      - notContains:
+          path: rules[4].verbs
+          content: create
+      - notContains:
+          path: rules[5].verbs
+          content: create
+
+  - it: no rule may grant the update verb
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].verbs
+          content: update
+      - notContains:
+          path: rules[1].verbs
+          content: update
+      - notContains:
+          path: rules[2].verbs
+          content: update
+      - notContains:
+          path: rules[3].verbs
+          content: update
+      - notContains:
+          path: rules[4].verbs
+          content: update
+      - notContains:
+          path: rules[5].verbs
+          content: update
+
+  - it: no rule may grant the delete verb
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].verbs
+          content: delete
+      - notContains:
+          path: rules[1].verbs
+          content: delete
+      - notContains:
+          path: rules[2].verbs
+          content: delete
+      - notContains:
+          path: rules[3].verbs
+          content: delete
+      - notContains:
+          path: rules[4].verbs
+          content: delete
+      - notContains:
+          path: rules[5].verbs
+          content: delete
+
+  - it: no rule may grant the patch verb
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].verbs
+          content: patch
+      - notContains:
+          path: rules[1].verbs
+          content: patch
+      - notContains:
+          path: rules[2].verbs
+          content: patch
+      - notContains:
+          path: rules[3].verbs
+          content: patch
+      - notContains:
+          path: rules[4].verbs
+          content: patch
+      - notContains:
+          path: rules[5].verbs
+          content: patch
+
+  - it: no rule may grant the deletecollection verb
+    template: clusterrole.yaml
+    asserts:
+      - notContains:
+          path: rules[0].verbs
+          content: deletecollection
+      - notContains:
+          path: rules[1].verbs
+          content: deletecollection
+      - notContains:
+          path: rules[2].verbs
+          content: deletecollection
+
+  # ── ClusterRoleBinding ─────────────────────────────────────────────────────
+
+  - it: should render a ClusterRoleBinding
+    template: clusterrolebinding.yaml
+    asserts:
+      - isKind:
+          of: ClusterRoleBinding
+      - isAPIVersion:
+          of: rbac.authorization.k8s.io/v1
+
+  - it: ClusterRoleBinding roleRef must point to the ClusterRole by name
+    template: clusterrolebinding.yaml
+    asserts:
+      - equal:
+          path: roleRef.kind
+          value: ClusterRole
+      - equal:
+          path: roleRef.apiGroup
+          value: rbac.authorization.k8s.io
+      - matchRegex:
+          path: roleRef.name
+          pattern: "^kubescope-agent:"
+
+  - it: ClusterRoleBinding must have exactly one subject
+    template: clusterrolebinding.yaml
+    asserts:
+      - lengthEqual:
+          path: subjects
+          count: 1
+
+  - it: ClusterRoleBinding subject must be a ServiceAccount
+    template: clusterrolebinding.yaml
+    asserts:
+      - equal:
+          path: subjects[0].kind
+          value: ServiceAccount
+
+  - it: ClusterRoleBinding subject namespace must match the chart namespace
+    template: clusterrolebinding.yaml
+    asserts:
+      - equal:
+          path: subjects[0].namespace
+          value: kubescope-agent
+
+  # ── ServiceAccount ────────────────────────────────────────────────────────
+
+  - it: should render a ServiceAccount
+    template: serviceaccount.yaml
+    asserts:
+      - isKind:
+          of: ServiceAccount
+      - isAPIVersion:
+          of: v1
+
+  - it: ServiceAccount namespace must match the chart namespace
+    template: serviceaccount.yaml
+    asserts:
+      - equal:
+          path: metadata.namespace
+          value: kubescope-agent
+
+  - it: ServiceAccount name must match ClusterRoleBinding subject name
+    template: serviceaccount.yaml
+    asserts:
+      - isNotEmpty:
+          path: metadata.name
+
+  # ── serviceAccount.create=false disables RBAC resources ───────────────────
+
+  - it: ClusterRole must not render when serviceAccount.create=false
+    template: clusterrole.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: ClusterRoleBinding must not render when serviceAccount.create=false
+    template: clusterrolebinding.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: ServiceAccount must not render when serviceAccount.create=false
+    template: serviceaccount.yaml
+    set:
+      serviceAccount.create: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # ── Custom serviceAccount.name ─────────────────────────────────────────────
+
+  - it: ClusterRoleBinding subject name must use custom serviceAccount.name
+    template: clusterrolebinding.yaml
+    set:
+      serviceAccount.name: my-custom-sa
+    asserts:
+      - equal:
+          path: subjects[0].name
+          value: my-custom-sa

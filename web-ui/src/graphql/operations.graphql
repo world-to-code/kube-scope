@@ -1,0 +1,167 @@
+# KubeScope GraphQL Operations — v1.0
+# All typed operations consumed by the demo-mock adapter and (future) live client.
+
+# ─── Fragments ──────────────────────────────────────────────────────────────
+
+fragment KubeEventFields on KubeEvent {
+  id
+  timestamp
+  source
+  type
+  objectKind
+  objectName
+  namespace
+  uid
+  parentId
+  reason
+  message
+  severity
+  metadata
+}
+
+fragment GraphNodeFields on GraphNode {
+  id
+  kind
+  name
+  namespace
+  status
+  meta
+}
+
+fragment GraphEdgeFields on GraphEdge {
+  source
+  target
+  type
+}
+
+fragment ResourceGraphFields on ResourceGraph {
+  at
+  namespaces
+  nodes {
+    ...GraphNodeFields
+  }
+  edges {
+    ...GraphEdgeFields
+  }
+}
+
+fragment FrameNodeStatusFields on FrameNodeStatus {
+  resourceId
+  status
+}
+
+fragment FrameFields on Frame {
+  at
+  label
+  overallStatus
+  errorCount
+  degradedCount
+  nodes {
+    ...FrameNodeStatusFields
+  }
+}
+
+fragment IncidentFields on Incident {
+  id
+  namespace
+  app
+  type
+  severity
+  rootResource
+  startsAt
+  resolvedAt
+  summary
+}
+
+fragment NamespaceSummaryFields on NamespaceSummary {
+  namespace
+  resources
+  incidents
+  openIncidents
+  status
+}
+
+# ─── Queries ────────────────────────────────────────────────────────────────
+
+"""Fetch the full event stream, optionally filtered by namespace/uid/severity/time."""
+query EventsQuery($filter: EventsFilter) {
+  events(filter: $filter) {
+    ...KubeEventFields
+  }
+}
+
+"""Fetch the resource relationship graph, optionally filtered by namespace or pinned to a timestamp."""
+query GraphQuery($namespace: String, $at: DateTime) {
+  graph(namespace: $namespace, at: $at) {
+    ...ResourceGraphFields
+  }
+}
+
+"""Fetch the full snapshot series for the Time Travel bar."""
+query SnapshotsQuery {
+  snapshots {
+    window {
+      from
+      to
+    }
+    frameMinutes
+    frames {
+      ...FrameFields
+    }
+  }
+}
+
+"""Fetch the aggregated incident list, optionally filtered."""
+query IncidentsQuery($filter: IncidentsFilter) {
+  incidents(filter: $filter) {
+    ...IncidentFields
+  }
+}
+
+"""Fetch per-namespace summary rows for the Cluster Overview panel."""
+query NamespacesQuery {
+  namespaces {
+    ...NamespaceSummaryFields
+  }
+}
+
+"""Fetch a full cluster state snapshot pinned to a specific timestamp for Time Travel."""
+query StateQuery($at: DateTime!) {
+  state(at: $at) {
+    at
+    frame {
+      ...FrameFields
+    }
+    graph {
+      ...ResourceGraphFields
+    }
+    activeIncidents {
+      ...IncidentFields
+    }
+  }
+}
+
+# ─── Subscriptions ──────────────────────────────────────────────────────────
+
+"""Live cluster stream — delivers KubeEventPayload, IncidentPayload, and FramePayload events."""
+subscription ClusterStreamSubscription($filter: EventsFilter) {
+  clusterStream(filter: $filter) {
+    __typename
+    ... on KubeEventPayload {
+      event {
+        ...KubeEventFields
+      }
+    }
+    ... on IncidentPayload {
+      incident {
+        ...IncidentFields
+      }
+      isNew
+    }
+    ... on FramePayload {
+      frame {
+        ...FrameFields
+      }
+    }
+  }
+}

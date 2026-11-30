@@ -1,0 +1,446 @@
+package normalizer
+
+import (
+	"bytes"
+	"encoding/json"
+	"time"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/world-to-code/kube-scope/internal/agent/informer"
+	"github.com/world-to-code/kube-scope/internal/agent/metrics"
+)
+
+// maxStatusJSONBytes caps status_json at ~8 KB per observation (AGENT.md §3).
+// When exceeded, the byte slice is truncated and Truncated=true is set.
+const maxStatusJSONBytes = 8 * 1024
+
+// ObservationSink receives ResourceObservation records emitted by the Normalizer.
+// Implementations must be safe for concurrent use from multiple informer goroutines.
+type ObservationSink interface {
+	Push(obs ResourceObservation)
+}
+
+// Normalizer converts informer callbacks for the 16 watched resource types
+// into diff-gated ResourceObservation records.
+//
+// It implements informer.ResourceHandler and is safe for concurrent use.
+//
+// Emission rules (per AGENT.md §2):
+//   - OnAdd:    always emits (EventTypeCreated). Snapshot=true when isInInitialList.
+//   - OnUpdate: emits (EventTypeUpdated) only when whitelisted fields differ.
+//               Suppresses: annotation/label churn, managedFields, resync no-ops.
+//   - OnDelete: always emits (EventTypeDeleted).
+//
+// Security invariants:
+//   - Secret .data/.stringData are never extracted (enforced in whitelist.go).
+//   - ConfigMap .data values are never extracted; only key names are stored.
+type Normalizer struct {
+	clusterID string
+	sink      ObservationSink
+	reporter  metrics.Reporter
+}
+
+// Ensure Normalizer implements informer.ResourceHandler at compile time.
+var _ informer.ResourceHandler = (*Normalizer)(nil)
+
+// NewNormalizer creates a Normalizer that routes observations to sink.
+// clusterID is injected into every emitted ResourceObservation.
+func NewNormalizer(clusterID string, sink ObservationSink) *Normalizer {
+	return &Normalizer{clusterID: clusterID, sink: sink}
+}
+
+// WithReporter attaches a metrics.Reporter to the Normalizer.
+// When attached, observations_produced_total is incremented for every emitted
+// ResourceObservation. Returns n for chaining.
+func (n *Normalizer) WithReporter(r metrics.Reporter) *Normalizer {
+	n.reporter = r
+	return n
+}
+
+// safeReporter returns the reporter, falling back to NopReporter when nil.
+func (n *Normalizer) safeReporter() metrics.Reporter {
+	if n.reporter != nil {
+		return n.reporter
+	}
+	return metrics.NopReporter{}
+}
+
+// OnAdd implements informer.ResourceHandler.
+// Always emits a Created observation. Snapshot=true when this is part of the
+// initial informer list (startup snapshot) — the backend uses this to
+// reconcile resources deleted during an agent downtime.
+// Increments observations_produced_total.
+func (n *Normalizer) OnAdd(gvr schema.GroupVersionResource, obj *unstructured.Unstructured, isInInitialList bool) {
+	obs := n.buildObservation(gvr, obj, EventTypeCreated, isInInitialList)
+	n.sink.Push(obs)
+	n.safeReporter().ObservationProduced()
+}
+
+// OnUpdate implements informer.ResourceHandler.
+// Emits an Updated observation only when the whitelisted fields for the given
+// GVR differ between oldObj and newObj. Identical resourceVersions (resync
+// no-ops) are suppressed before the per-field comparison.
+// Increments observations_produced_total when the gate passes.
+func (n *Normalizer) OnUpdate(gvr schema.GroupVersionResource, oldObj, newObj *unstructured.Unstructured) {
+	if !n.hasWhitelistedChange(gvr, oldObj, newObj) {
+		return
+	}
+	obs := n.buildObservation(gvr, newObj, EventTypeUpdated, false)
+	n.sink.Push(obs)
+	n.safeReporter().ObservationProduced()
+}
+
+// OnDelete implements informer.ResourceHandler.
+// Always emits a Deleted observation so the backend can mark the resource gone.
+// Increments observations_produced_total.
+func (n *Normalizer) OnDelete(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) {
+	obs := n.buildObservation(gvr, obj, EventTypeDeleted, false)
+	n.sink.Push(obs)
+	n.safeReporter().ObservationProduced()
+}
+
+// hasWhitelistedChange returns true when the diff-gate should pass
+// (i.e. the observation should be emitted).
+//
+// The gate operates as follows:
+//  1. If resourceVersions are equal → informer resync with no real change → suppress.
+//  2. If no extractor is registered for gvr → unknown type → emit conservatively.
+//  3. Extract whitelisted fields from both objects, serialise to JSON, compare bytes.
+//     If different → emit. If same → suppress (annotation/label/managedFields churn).
+func (n *Normalizer) hasWhitelistedChange(gvr schema.GroupVersionResource, oldObj, newObj *unstructured.Unstructured) bool {
+	// Fast path: same resourceVersion means informer re-listed the same object.
+	if oldObj.GetResourceVersion() == newObj.GetResourceVersion() {
+		return false
+	}
+
+	extractor, ok := gvrExtractors[gvr]
+	if !ok {
+		// Unknown GVR — emit conservatively so we don't silently drop observations.
+		return true
+	}
+
+	oldFields := extractor(oldObj)
+	newFields := extractor(newObj)
+
+	oldJSON, err1 := json.Marshal(oldFields)
+	newJSON, err2 := json.Marshal(newFields)
+	if err1 != nil || err2 != nil {
+		// Serialisation failure — emit conservatively.
+		return true
+	}
+
+	return !bytes.Equal(oldJSON, newJSON)
+}
+
+// buildObservation constructs a ResourceObservation from obj for the given
+// eventType and snapshot flag.
+func (n *Normalizer) buildObservation(
+	gvr schema.GroupVersionResource,
+	obj *unstructured.Unstructured,
+	eventType EventType,
+	snapshot bool,
+) ResourceObservation {
+	uid := string(obj.GetUID())
+	rv := obj.GetResourceVersion()
+
+	obs := ResourceObservation{
+		ClusterID:       n.clusterID,
+		UID:             uid,
+		Kind:            obj.GetKind(),
+		Namespace:       obj.GetNamespace(),
+		Name:            obj.GetName(),
+		ResourceVersion: rv,
+		ObservedAt:      time.Now().UTC(),
+		EventType:       eventType,
+		Snapshot:        snapshot,
+		IdempotencyKey:  uid + "/" + rv,
+		OwnerReferences: extractOwnerRefs(obj),
+	}
+
+	// Populate status_json from whitelisted fields.
+	if extractor, ok := gvrExtractors[gvr]; ok {
+		fields := extractor(obj)
+		if data, err := json.Marshal(fields); err == nil {
+			if len(data) > maxStatusJSONBytes {
+				data = data[:maxStatusJSONBytes]
+				obs.Truncated = true
+			}
+			obs.StatusJSON = json.RawMessage(data)
+		}
+	}
+
+	// Compute derived health status.
+	obs.DerivedStatus, obs.StatusReason = computeDerivedStatus(gvr, obj)
+
+	return obs
+}
+
+// BuildObservation is an exported wrapper around buildObservation for use by
+// the reconnect snapshot function in cmd/agent/main.go.  All normalizer rules
+// (whitelist extraction, derived-status computation, owner-ref extraction) are
+// applied identically to the regular incremental observation path.
+func (n *Normalizer) BuildObservation(
+	gvr schema.GroupVersionResource,
+	obj *unstructured.Unstructured,
+	eventType EventType,
+	snapshot bool,
+) ResourceObservation {
+	return n.buildObservation(gvr, obj, eventType, snapshot)
+}
+
+// extractOwnerRefs normalises the Kubernetes ownerReferences list from obj.
+func extractOwnerRefs(obj *unstructured.Unstructured) []OwnerRef {
+	raw := obj.GetOwnerReferences()
+	if len(raw) == 0 {
+		return nil
+	}
+	refs := make([]OwnerRef, 0, len(raw))
+	for _, ref := range raw {
+		controller := ref.Controller != nil && *ref.Controller
+		refs = append(refs, OwnerRef{
+			APIVersion: ref.APIVersion,
+			Kind:       ref.Kind,
+			Name:       ref.Name,
+			UID:        string(ref.UID),
+			Controller: controller,
+		})
+	}
+	return refs
+}
+
+// ────────────────────────── derived status ────────────────────────────────────
+
+var (
+	podGVR        = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	deploymentGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	replicaSetGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
+	statefulSetGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "statefulsets"}
+	daemonSetGVR  = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}
+	jobGVR        = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
+	nodeGVR       = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "nodes"}
+	pvcGVR        = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumeclaims"}
+	pvGVR         = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumes"}
+)
+
+// computeDerivedStatus maps a resource's current state to the normalised
+// DerivedStatus + StatusReason pair (BACKEND.md §4.2).
+func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) (DerivedStatus, string) {
+	switch gvr {
+	case podGVR:
+		return podDerivedStatus(obj)
+	case deploymentGVR, replicaSetGVR:
+		return replicasDerivedStatus(obj)
+	case statefulSetGVR:
+		return statefulSetDerivedStatus(obj)
+	case daemonSetGVR:
+		return daemonSetDerivedStatus(obj)
+	case jobGVR:
+		return jobDerivedStatus(obj)
+	case nodeGVR:
+		return nodeDerivedStatus(obj)
+	case pvcGVR, pvGVR:
+		return phaseDerivedStatus(obj)
+	}
+	return DerivedStatusUnknown, ""
+}
+
+// podDerivedStatus implements the Pod status mapping from BACKEND.md §4.2.
+func podDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	raw := obj.Object
+
+	phase, _, _ := unstructured.NestedString(raw, "status", "phase")
+	switch phase {
+	case "Succeeded":
+		return DerivedStatusHealthy, ""
+	case "Failed":
+		return DerivedStatusError, "PodFailed"
+	case "Unknown":
+		return DerivedStatusUnknown, "Unknown"
+	}
+
+	// Check container statuses for hard error reasons.
+	css, _, _ := unstructured.NestedSlice(raw, "status", "containerStatuses")
+	for _, csRaw := range css {
+		cs, ok := csRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		// waiting reason
+		reason, _, _ := unstructured.NestedString(cs, "state", "waiting", "reason")
+		switch reason {
+		case "CrashLoopBackOff", "ImagePullBackOff", "ErrImagePull",
+			"CreateContainerConfigError", "InvalidImageName":
+			return DerivedStatusError, reason
+		}
+		// OOMKilled in lastState
+		lastReason, _, _ := unstructured.NestedString(cs, "lastState", "terminated", "reason")
+		if lastReason == "OOMKilled" {
+			return DerivedStatusDegraded, "OOMKilled"
+		}
+	}
+
+	// Check for scheduling failure.
+	conds, _, _ := unstructured.NestedSlice(raw, "status", "conditions")
+	for _, condRaw := range conds {
+		cond, ok := condRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if t, _ := cond["type"].(string); t == "PodScheduled" {
+			if s, _ := cond["status"].(string); s == "False" {
+				reason, _ := cond["reason"].(string)
+				if reason == "Unschedulable" {
+					return DerivedStatusPending, "FailedScheduling"
+				}
+			}
+		}
+	}
+
+	switch phase {
+	case "Pending":
+		return DerivedStatusPending, "Pending"
+	case "Running":
+		// Ready only when all containers report ready.
+		allReady := true
+		hasContainers := false
+		for _, csRaw := range css {
+			cs, ok := csRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			hasContainers = true
+			if ready, _ := cs["ready"].(bool); !ready {
+				allReady = false
+				break
+			}
+		}
+		if hasContainers && allReady {
+			return DerivedStatusHealthy, ""
+		}
+		return DerivedStatusDegraded, "ContainersNotReady"
+	}
+
+	return DerivedStatusUnknown, ""
+}
+
+// replicasDerivedStatus handles Deployment and ReplicaSet.
+func replicasDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	raw := obj.Object
+	desired, _ := nestedInt64(raw, "spec", "replicas")
+	available, _ := nestedInt64(raw, "status", "availableReplicas")
+	if desired == 0 {
+		return DerivedStatusHealthy, ""
+	}
+	if available == 0 {
+		return DerivedStatusError, "NoAvailableReplicas"
+	}
+	if available < desired {
+		return DerivedStatusDegraded, "InsufficientReplicas"
+	}
+	return DerivedStatusHealthy, ""
+}
+
+func statefulSetDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	raw := obj.Object
+	desired, _ := nestedInt64(raw, "spec", "replicas")
+	ready, _ := nestedInt64(raw, "status", "readyReplicas")
+	if desired == 0 {
+		return DerivedStatusHealthy, ""
+	}
+	if ready == 0 {
+		return DerivedStatusError, "NoReadyReplicas"
+	}
+	if ready < desired {
+		return DerivedStatusDegraded, "InsufficientReadyReplicas"
+	}
+	return DerivedStatusHealthy, ""
+}
+
+func daemonSetDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	raw := obj.Object
+	desired, _ := nestedInt64(raw, "status", "desiredNumberScheduled")
+	ready, _ := nestedInt64(raw, "status", "numberReady")
+	if desired == 0 {
+		return DerivedStatusHealthy, ""
+	}
+	if ready == 0 {
+		return DerivedStatusError, "NoReadyNodes"
+	}
+	if ready < desired {
+		return DerivedStatusDegraded, "InsufficientReadyNodes"
+	}
+	return DerivedStatusHealthy, ""
+}
+
+func jobDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	raw := obj.Object
+	// Check conditions for Complete / Failed.
+	conds, _, _ := unstructured.NestedSlice(raw, "status", "conditions")
+	for _, condRaw := range conds {
+		cond, ok := condRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		t, _ := cond["type"].(string)
+		s, _ := cond["status"].(string)
+		if s != "True" {
+			continue
+		}
+		switch t {
+		case "Complete":
+			return DerivedStatusHealthy, "Complete"
+		case "Failed":
+			return DerivedStatusError, "Failed"
+		}
+	}
+	failed, _ := nestedInt64(raw, "status", "failed")
+	if failed > 0 {
+		return DerivedStatusDegraded, "SomePodsFailed"
+	}
+	return DerivedStatusPending, "Active"
+}
+
+func nodeDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	raw := obj.Object
+	conds, _, _ := unstructured.NestedSlice(raw, "status", "conditions")
+	for _, condRaw := range conds {
+		cond, ok := condRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		t, _ := cond["type"].(string)
+		s, _ := cond["status"].(string)
+		if t == "Ready" {
+			switch s {
+			case "True":
+				return DerivedStatusHealthy, ""
+			case "False":
+				return DerivedStatusError, "NodeNotReady"
+			case "Unknown":
+				return DerivedStatusUnknown, "NodeStatusUnknown"
+			}
+		}
+	}
+	return DerivedStatusUnknown, ""
+}
+
+// phaseDerivedStatus maps PVC/PV .status.phase to DerivedStatus.
+func phaseDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	phase, _, _ := unstructured.NestedString(obj.Object, "status", "phase")
+	switch phase {
+	case "Bound":
+		return DerivedStatusHealthy, ""
+	case "Available":
+		return DerivedStatusPending, "Available"
+	case "Pending":
+		return DerivedStatusPending, "Pending"
+	case "Released":
+		return DerivedStatusDegraded, "Released"
+	case "Failed":
+		return DerivedStatusError, "Failed"
+	}
+	return DerivedStatusUnknown, ""
+}
+

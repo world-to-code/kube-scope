@@ -1,0 +1,1483 @@
+package normalizer
+
+import (
+	"encoding/json"
+	"sync"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+)
+
+// ─────────────────────────── test sink ───────────────────────────────────────
+
+// capturingSink collects emitted ResourceObservations for assertion.
+// Safe for concurrent use.
+type capturingSink struct {
+	mu  sync.Mutex
+	got []ResourceObservation
+}
+
+func (s *capturingSink) Push(obs ResourceObservation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.got = append(s.got, obs)
+}
+
+func (s *capturingSink) drain() []ResourceObservation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.got
+	s.got = nil
+	return out
+}
+
+func (s *capturingSink) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.got)
+}
+
+// ─────────────────────────── test helpers ────────────────────────────────────
+
+// makeObj creates a minimal *unstructured.Unstructured for testing.
+func makeObj(apiVersion, kind, ns, name string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetAPIVersion(apiVersion)
+	u.SetKind(kind)
+	u.SetNamespace(ns)
+	u.SetName(name)
+	u.SetUID(types.UID("uid-" + name))
+	u.SetResourceVersion("1")
+	return u
+}
+
+// bumpRV creates a deep copy of u with an incremented resource version.
+func bumpRV(u *unstructured.Unstructured, rv string) *unstructured.Unstructured {
+	c := u.DeepCopy()
+	c.SetResourceVersion(rv)
+	return c
+}
+
+// withAnnotation creates a deep copy of u with an added annotation (and new RV).
+// Used to simulate annotation-only changes (non-whitelisted).
+func withAnnotation(u *unstructured.Unstructured) *unstructured.Unstructured {
+	c := bumpRV(u, "99")
+	ann := c.GetAnnotations()
+	if ann == nil {
+		ann = make(map[string]string)
+	}
+	ann["test.kubescope.io/noise"] = "ignore-me"
+	c.SetAnnotations(ann)
+	return c
+}
+
+// withLabel creates a deep copy of u with an added label (and new RV).
+// Used to simulate label-only changes (non-whitelisted).
+func withLabel(u *unstructured.Unstructured) *unstructured.Unstructured {
+	c := bumpRV(u, "98")
+	labels := c.GetLabels()
+	if labels == nil {
+		labels = make(map[string]string)
+	}
+	labels["test.kubescope.io/noise"] = "ignore-me"
+	c.SetLabels(labels)
+	return c
+}
+
+// mustUnmarshalStatusJSON unmarshals obs.StatusJSON into a map; fails the test on error.
+func mustUnmarshalStatusJSON(t *testing.T, obs ResourceObservation) map[string]interface{} {
+	t.Helper()
+	if len(obs.StatusJSON) == 0 {
+		t.Fatal("StatusJSON is empty")
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(obs.StatusJSON, &m); err != nil {
+		t.Fatalf("unmarshal StatusJSON: %v", err)
+	}
+	return m
+}
+
+// newNorm creates a fresh Normalizer + capturingSink pair for each sub-test.
+func newNorm() (*Normalizer, *capturingSink) {
+	sink := &capturingSink{}
+	return NewNormalizer("test-cluster", sink), sink
+}
+
+// ─────────────────────────── core behaviour ──────────────────────────────────
+
+func TestNormalizer_OnAdd_AlwaysEmits(t *testing.T) {
+	n, sink := newNorm()
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	obj := makeObj("v1", "Pod", "default", "my-pod")
+
+	n.OnAdd(gvr, obj, false)
+	obs := sink.drain()
+
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(obs))
+	}
+	if obs[0].EventType != EventTypeCreated {
+		t.Errorf("want EventType=Created, got %s", obs[0].EventType)
+	}
+	if obs[0].Snapshot {
+		t.Error("Snapshot should be false when isInInitialList=false")
+	}
+}
+
+func TestNormalizer_OnAdd_SnapshotFlagPropagated(t *testing.T) {
+	n, sink := newNorm()
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	obj := makeObj("v1", "Pod", "default", "my-pod")
+
+	n.OnAdd(gvr, obj, true)
+	obs := sink.drain()
+
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(obs))
+	}
+	if !obs[0].Snapshot {
+		t.Error("Snapshot should be true when isInInitialList=true")
+	}
+}
+
+func TestNormalizer_OnDelete_AlwaysEmits(t *testing.T) {
+	n, sink := newNorm()
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	obj := makeObj("v1", "Pod", "default", "my-pod")
+
+	n.OnDelete(gvr, obj)
+	obs := sink.drain()
+
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(obs))
+	}
+	if obs[0].EventType != EventTypeDeleted {
+		t.Errorf("want EventType=Deleted, got %s", obs[0].EventType)
+	}
+}
+
+func TestNormalizer_OnUpdate_ResyncSuppressed(t *testing.T) {
+	n, sink := newNorm()
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	obj := makeObj("v1", "Pod", "default", "my-pod")
+
+	// Same resourceVersion = informer resync; must not emit.
+	n.OnUpdate(gvr, obj, obj.DeepCopy())
+	if got := sink.count(); got != 0 {
+		t.Errorf("resync: expected 0 observations, got %d", got)
+	}
+}
+
+func TestNormalizer_IdempotencyKey(t *testing.T) {
+	n, sink := newNorm()
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	obj := makeObj("v1", "Pod", "default", "my-pod")
+
+	n.OnAdd(gvr, obj, false)
+	obs := sink.drain()
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(obs))
+	}
+	want := string(obj.GetUID()) + "/" + obj.GetResourceVersion()
+	if obs[0].IdempotencyKey != want {
+		t.Errorf("IdempotencyKey: want %q, got %q", want, obs[0].IdempotencyKey)
+	}
+}
+
+func TestNormalizer_CoreFields(t *testing.T) {
+	n, sink := newNorm()
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	obj := makeObj("v1", "Pod", "mynamespace", "my-pod")
+
+	n.OnAdd(gvr, obj, false)
+	obs := sink.drain()
+	if len(obs) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(obs))
+	}
+	o := obs[0]
+	if o.ClusterID != "test-cluster" {
+		t.Errorf("ClusterID: want test-cluster, got %q", o.ClusterID)
+	}
+	if o.Namespace != "mynamespace" {
+		t.Errorf("Namespace: want mynamespace, got %q", o.Namespace)
+	}
+	if o.Name != "my-pod" {
+		t.Errorf("Name: want my-pod, got %q", o.Name)
+	}
+	if o.Kind != "Pod" {
+		t.Errorf("Kind: want Pod, got %q", o.Kind)
+	}
+}
+
+// ─────────────────────────── per-resource-type tests ─────────────────────────
+
+// resourceTypeTest is the common structure for all 16 resource type scenarios.
+type resourceTypeTest struct {
+	name string
+	gvr  schema.GroupVersionResource
+
+	// makeBase returns the baseline object.
+	makeBase func() *unstructured.Unstructured
+
+	// makeWhitelisted returns a copy of base with ONLY a whitelisted field changed
+	// and a bumped resourceVersion.
+	makeWhitelisted func(base *unstructured.Unstructured) *unstructured.Unstructured
+
+	// makeNonWhitelisted returns a copy of base with ONLY a non-whitelisted field
+	// changed (e.g. annotation) and a bumped resourceVersion.
+	makeNonWhitelisted func(base *unstructured.Unstructured) *unstructured.Unstructured
+
+	// checkPayload optionally inspects the StatusJSON of the emitted observation
+	// for the whitelisted-change scenario. May be nil to skip payload inspection.
+	checkPayload func(t *testing.T, obs ResourceObservation)
+}
+
+// runResourceTypeTests runs the three standard sub-tests for a resourceTypeTest.
+func runResourceTypeTests(t *testing.T, tc resourceTypeTest) {
+	t.Helper()
+	t.Run(tc.name, func(t *testing.T) {
+		t.Parallel()
+
+		// ── Sub-test 1: OnAdd always emits ────────────────────────────────────
+		t.Run("OnAdd_Emits", func(t *testing.T) {
+			n, sink := newNorm()
+			base := tc.makeBase()
+			n.OnAdd(tc.gvr, base, false)
+			got := sink.drain()
+			if len(got) != 1 {
+				t.Fatalf("OnAdd: expected 1 observation, got %d", len(got))
+			}
+			if got[0].EventType != EventTypeCreated {
+				t.Errorf("OnAdd: want EventTypeCreated, got %s", got[0].EventType)
+			}
+		})
+
+		// ── Sub-test 2: OnUpdate with whitelisted change emits ────────────────
+		t.Run("WhitelistedChange_Emits", func(t *testing.T) {
+			n, sink := newNorm()
+			base := tc.makeBase()
+			updated := tc.makeWhitelisted(base)
+			n.OnUpdate(tc.gvr, base, updated)
+			got := sink.drain()
+			if len(got) != 1 {
+				t.Fatalf("OnUpdate(whitelist change): expected 1 observation, got %d", len(got))
+			}
+			if got[0].EventType != EventTypeUpdated {
+				t.Errorf("OnUpdate(whitelist change): want EventTypeUpdated, got %s", got[0].EventType)
+			}
+			if tc.checkPayload != nil {
+				tc.checkPayload(t, got[0])
+			}
+		})
+
+		// ── Sub-test 3: OnUpdate with non-whitelisted change suppresses ───────
+		t.Run("NonWhitelistedChange_Suppressed", func(t *testing.T) {
+			n, sink := newNorm()
+			base := tc.makeBase()
+			noisy := tc.makeNonWhitelisted(base)
+			n.OnUpdate(tc.gvr, base, noisy)
+			got := sink.drain()
+			if len(got) != 0 {
+				t.Fatalf("OnUpdate(non-whitelisted change): expected 0 observations, got %d: %+v", len(got), got)
+			}
+		})
+	})
+}
+
+// ── Deployment ────────────────────────────────────────────────────────────────
+
+func makeDeployment(ns, name string) *unstructured.Unstructured {
+	u := makeObj("apps/v1", "Deployment", ns, name)
+	u.Object["spec"] = map[string]interface{}{"replicas": int64(3)}
+	u.Object["status"] = map[string]interface{}{
+		"replicas":          int64(3),
+		"availableReplicas": int64(3),
+		"readyReplicas":     int64(3),
+		"updatedReplicas":   int64(3),
+	}
+	return u
+}
+
+// ── ReplicaSet ────────────────────────────────────────────────────────────────
+
+func makeReplicaSet(ns, name string) *unstructured.Unstructured {
+	u := makeObj("apps/v1", "ReplicaSet", ns, name)
+	u.Object["spec"] = map[string]interface{}{"replicas": int64(3)}
+	u.Object["status"] = map[string]interface{}{
+		"replicas":          int64(3),
+		"availableReplicas": int64(3),
+		"readyReplicas":     int64(3),
+	}
+	return u
+}
+
+// ── StatefulSet ───────────────────────────────────────────────────────────────
+
+func makeStatefulSet(ns, name string) *unstructured.Unstructured {
+	u := makeObj("apps/v1", "StatefulSet", ns, name)
+	u.Object["spec"] = map[string]interface{}{"replicas": int64(2)}
+	u.Object["status"] = map[string]interface{}{
+		"replicas":        int64(2),
+		"readyReplicas":   int64(2),
+		"currentReplicas": int64(2),
+	}
+	return u
+}
+
+// ── DaemonSet ─────────────────────────────────────────────────────────────────
+
+func makeDaemonSet(ns, name string) *unstructured.Unstructured {
+	u := makeObj("apps/v1", "DaemonSet", ns, name)
+	u.Object["status"] = map[string]interface{}{
+		"desiredNumberScheduled": int64(3),
+		"numberReady":            int64(3),
+		"numberAvailable":        int64(3),
+	}
+	return u
+}
+
+// ── Pod ───────────────────────────────────────────────────────────────────────
+
+func makePod(ns, name, phase string) *unstructured.Unstructured {
+	u := makeObj("v1", "Pod", ns, name)
+	u.Object["spec"] = map[string]interface{}{"nodeName": "worker-1"}
+	u.Object["status"] = map[string]interface{}{
+		"phase": phase,
+		"podIP": "10.0.0.1",
+		"containerStatuses": []interface{}{
+			map[string]interface{}{
+				"name":         "app",
+				"ready":        true,
+				"restartCount": int64(0),
+				"state": map[string]interface{}{
+					"running": map[string]interface{}{},
+				},
+			},
+		},
+	}
+	return u
+}
+
+// ── Job ───────────────────────────────────────────────────────────────────────
+
+func makeJob(ns, name string) *unstructured.Unstructured {
+	u := makeObj("batch/v1", "Job", ns, name)
+	u.Object["status"] = map[string]interface{}{
+		"active":    int64(1),
+		"succeeded": int64(0),
+		"failed":    int64(0),
+	}
+	return u
+}
+
+// ── CronJob ───────────────────────────────────────────────────────────────────
+
+func makeCronJob(ns, name string) *unstructured.Unstructured {
+	u := makeObj("batch/v1", "CronJob", ns, name)
+	u.Object["status"] = map[string]interface{}{
+		"lastScheduleTime": "2024-01-01T00:00:00Z",
+	}
+	return u
+}
+
+// ── Service ───────────────────────────────────────────────────────────────────
+
+func makeService(ns, name string) *unstructured.Unstructured {
+	u := makeObj("v1", "Service", ns, name)
+	u.Object["spec"] = map[string]interface{}{
+		"type":      "ClusterIP",
+		"clusterIP": "10.96.0.1",
+		"selector":  map[string]interface{}{"app": "myapp"},
+	}
+	return u
+}
+
+// ── Endpoints ─────────────────────────────────────────────────────────────────
+
+func makeEndpoints(ns, name string) *unstructured.Unstructured {
+	u := makeObj("v1", "Endpoints", ns, name)
+	u.Object["subsets"] = []interface{}{
+		map[string]interface{}{
+			"addresses": []interface{}{
+				map[string]interface{}{"ip": "10.0.0.1"},
+				map[string]interface{}{"ip": "10.0.0.2"},
+			},
+		},
+	}
+	return u
+}
+
+// ── EndpointSlice ─────────────────────────────────────────────────────────────
+
+func makeEndpointSlice(ns, name string) *unstructured.Unstructured {
+	u := makeObj("discovery.k8s.io/v1", "EndpointSlice", ns, name)
+	u.Object["endpoints"] = []interface{}{
+		map[string]interface{}{
+			"addresses":  []interface{}{"10.0.0.1", "10.0.0.2"},
+			"conditions": map[string]interface{}{"ready": true},
+		},
+	}
+	return u
+}
+
+// ── Ingress ───────────────────────────────────────────────────────────────────
+
+func makeIngress(ns, name string) *unstructured.Unstructured {
+	u := makeObj("networking.k8s.io/v1", "Ingress", ns, name)
+	u.Object["spec"] = map[string]interface{}{
+		"rules": []interface{}{
+			map[string]interface{}{
+				"host": "example.com",
+				"http": map[string]interface{}{
+					"paths": []interface{}{
+						map[string]interface{}{
+							"path": "/",
+							"backend": map[string]interface{}{
+								"service": map[string]interface{}{
+									"name": "my-svc",
+									"port": map[string]interface{}{"number": int64(80)},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	return u
+}
+
+// ── ConfigMap ─────────────────────────────────────────────────────────────────
+
+func makeConfigMap(ns, name string) *unstructured.Unstructured {
+	u := makeObj("v1", "ConfigMap", ns, name)
+	// Values MUST NOT appear in status_json; only key names should be captured.
+	u.Object["data"] = map[string]interface{}{
+		"key1": "SENSITIVE_VALUE_1",
+		"key2": "SENSITIVE_VALUE_2",
+	}
+	return u
+}
+
+// ── Secret ────────────────────────────────────────────────────────────────────
+
+func makeSecret(ns, name string) *unstructured.Unstructured {
+	u := makeObj("v1", "Secret", ns, name)
+	u.Object["type"] = "kubernetes.io/service-account-token"
+	// .data and .stringData MUST NEVER appear in status_json.
+	u.Object["data"] = map[string]interface{}{
+		"token":  "dG9rZW4=", // base64("token")
+		"ca.crt": "Y2VydA==", // base64("cert")
+	}
+	u.Object["stringData"] = map[string]interface{}{
+		"password": "super-secret",
+	}
+	return u
+}
+
+// ── PVC ───────────────────────────────────────────────────────────────────────
+
+func makePVC(ns, name string) *unstructured.Unstructured {
+	u := makeObj("v1", "PersistentVolumeClaim", ns, name)
+	u.Object["spec"] = map[string]interface{}{
+		"storageClassName": "standard",
+		"volumeName":       "",
+	}
+	u.Object["status"] = map[string]interface{}{"phase": "Pending"}
+	return u
+}
+
+// ── PV ────────────────────────────────────────────────────────────────────────
+
+func makePV(name string) *unstructured.Unstructured {
+	u := makeObj("v1", "PersistentVolume", "", name)
+	u.Object["spec"] = map[string]interface{}{
+		"storageClassName": "standard",
+		"claimRef": map[string]interface{}{
+			"namespace": "default",
+			"name":      "my-pvc",
+			"uid":       "uid-my-pvc",
+		},
+	}
+	u.Object["status"] = map[string]interface{}{"phase": "Available"}
+	return u
+}
+
+// ── Node ──────────────────────────────────────────────────────────────────────
+
+func makeNode(name string) *unstructured.Unstructured {
+	u := makeObj("v1", "Node", "", name)
+	u.Object["status"] = map[string]interface{}{
+		"conditions": []interface{}{
+			map[string]interface{}{"type": "Ready", "status": "True"},
+			map[string]interface{}{"type": "MemoryPressure", "status": "False"},
+			map[string]interface{}{"type": "DiskPressure", "status": "False"},
+			map[string]interface{}{"type": "PIDPressure", "status": "False"},
+			// This non-whitelisted condition must be filtered out:
+			map[string]interface{}{"type": "NetworkUnavailable", "status": "False"},
+		},
+		"allocatable": map[string]interface{}{
+			"cpu":    "4",
+			"memory": "8Gi",
+		},
+	}
+	return u
+}
+
+// ─────────────────────────── table-driven test runner ─────────────────────────
+
+func TestNormalizer_ResourceTypes(t *testing.T) {
+	deployGVR := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	rsGVR := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
+	stsGVR := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "statefulsets"}
+	dsGVR := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}
+	podGVRt := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	jobGVR := schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
+	cjGVR := schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "cronjobs"}
+	svcGVR := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "services"}
+	epGVR := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "endpoints"}
+	epsGVR := schema.GroupVersionResource{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"}
+	ingGVR := schema.GroupVersionResource{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}
+	cmGVR := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}
+	secGVR := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "secrets"}
+	pvcGVRt := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumeclaims"}
+	pvGVRt := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumes"}
+	nodeGVRt := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "nodes"}
+
+	cases := []resourceTypeTest{
+		// ── 1. Deployment ─────────────────────────────────────────────────────
+		{
+			name: "Deployment",
+			gvr:  deployGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeDeployment("default", "my-deploy")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["availableReplicas"] = int64(1)
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if got, _ := st["availableReplicas"].(float64); int64(got) != 1 {
+					t.Errorf("availableReplicas: want 1, got %v", got)
+				}
+			},
+		},
+		// ── 2. ReplicaSet ─────────────────────────────────────────────────────
+		{
+			name: "ReplicaSet",
+			gvr:  rsGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeReplicaSet("default", "my-rs")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["availableReplicas"] = int64(1)
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if got, _ := st["availableReplicas"].(float64); int64(got) != 1 {
+					t.Errorf("availableReplicas: want 1, got %v", got)
+				}
+			},
+		},
+		// ── 3. StatefulSet ────────────────────────────────────────────────────
+		{
+			name: "StatefulSet",
+			gvr:  stsGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeStatefulSet("default", "my-sts")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["readyReplicas"] = int64(1)
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if got, _ := st["readyReplicas"].(float64); int64(got) != 1 {
+					t.Errorf("readyReplicas: want 1, got %v", got)
+				}
+			},
+		},
+		// ── 4. DaemonSet ──────────────────────────────────────────────────────
+		{
+			name: "DaemonSet",
+			gvr:  dsGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeDaemonSet("default", "my-ds")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["numberReady"] = int64(2)
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if got, _ := st["numberReady"].(float64); int64(got) != 2 {
+					t.Errorf("numberReady: want 2, got %v", got)
+				}
+			},
+		},
+		// ── 5. Pod ────────────────────────────────────────────────────────────
+		{
+			name: "Pod",
+			gvr:  podGVRt,
+			makeBase: func() *unstructured.Unstructured {
+				return makePod("default", "my-pod", "Running")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["phase"] = "Failed"
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if phase, _ := st["phase"].(string); phase != "Failed" {
+					t.Errorf("phase: want Failed, got %q", phase)
+				}
+			},
+		},
+		// ── 6. Job ────────────────────────────────────────────────────────────
+		{
+			name: "Job",
+			gvr:  jobGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeJob("default", "my-job")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["succeeded"] = int64(1)
+				c.Object["status"].(map[string]interface{})["active"] = int64(0)
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if got, _ := st["succeeded"].(float64); int64(got) != 1 {
+					t.Errorf("succeeded: want 1, got %v", got)
+				}
+			},
+		},
+		// ── 7. CronJob ────────────────────────────────────────────────────────
+		{
+			name: "CronJob",
+			gvr:  cjGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeCronJob("default", "my-cj")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["lastScheduleTime"] = "2024-01-02T00:00:00Z"
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if ts, _ := st["lastScheduleTime"].(string); ts != "2024-01-02T00:00:00Z" {
+					t.Errorf("lastScheduleTime: want 2024-01-02T00:00:00Z, got %q", ts)
+				}
+			},
+		},
+		// ── 8. Service ────────────────────────────────────────────────────────
+		{
+			name: "Service",
+			gvr:  svcGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeService("default", "my-svc")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["spec"].(map[string]interface{})["type"] = "NodePort"
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				sp := m["spec"].(map[string]interface{})
+				if t2, _ := sp["type"].(string); t2 != "NodePort" {
+					t.Errorf("spec.type: want NodePort, got %q", t2)
+				}
+			},
+		},
+		// ── 9. Endpoints ──────────────────────────────────────────────────────
+		{
+			name: "Endpoints",
+			gvr:  epGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeEndpoints("default", "my-ep")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				// Change: remove one ready address (readyAddressCount: 2 → 1).
+				c := bumpRV(base, "2")
+				c.Object["subsets"] = []interface{}{
+					map[string]interface{}{
+						"addresses": []interface{}{
+							map[string]interface{}{"ip": "10.0.0.1"},
+						},
+						"notReadyAddresses": []interface{}{
+							map[string]interface{}{"ip": "10.0.0.2"},
+						},
+					},
+				}
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				if got, _ := m["readyAddressCount"].(float64); int64(got) != 1 {
+					t.Errorf("readyAddressCount: want 1, got %v", got)
+				}
+				if got, _ := m["notReadyAddressCount"].(float64); int64(got) != 1 {
+					t.Errorf("notReadyAddressCount: want 1, got %v", got)
+				}
+			},
+		},
+		// ── 10. EndpointSlice ─────────────────────────────────────────────────
+		{
+			name: "EndpointSlice",
+			gvr:  epsGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeEndpointSlice("default", "my-eps")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				// Move one endpoint to not-ready.
+				c := bumpRV(base, "2")
+				c.Object["endpoints"] = []interface{}{
+					map[string]interface{}{
+						"addresses":  []interface{}{"10.0.0.1"},
+						"conditions": map[string]interface{}{"ready": true},
+					},
+					map[string]interface{}{
+						"addresses":  []interface{}{"10.0.0.2"},
+						"conditions": map[string]interface{}{"ready": false},
+					},
+				}
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				if got, _ := m["readyEndpointCount"].(float64); int64(got) != 1 {
+					t.Errorf("readyEndpointCount: want 1, got %v", got)
+				}
+				if got, _ := m["notReadyEndpointCount"].(float64); int64(got) != 1 {
+					t.Errorf("notReadyEndpointCount: want 1, got %v", got)
+				}
+			},
+		},
+		// ── 11. Ingress ───────────────────────────────────────────────────────
+		{
+			name: "Ingress",
+			gvr:  ingGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeIngress("default", "my-ing")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				// Add a second rule.
+				c := bumpRV(base, "2")
+				c.Object["spec"].(map[string]interface{})["rules"] = []interface{}{
+					map[string]interface{}{"host": "example.com"},
+					map[string]interface{}{"host": "api.example.com"},
+				}
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				sp := m["spec"].(map[string]interface{})
+				rules, _ := sp["rules"].([]interface{})
+				if len(rules) != 2 {
+					t.Errorf("spec.rules: want 2 rules, got %d", len(rules))
+				}
+			},
+		},
+		// ── 12. ConfigMap ─────────────────────────────────────────────────────
+		{
+			name: "ConfigMap",
+			gvr:  cmGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeConfigMap("default", "my-cm")
+			},
+			// Adding a new key is a whitelisted change (key set changes).
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["data"] = map[string]interface{}{
+					"key1": "SENSITIVE_VALUE_1",
+					"key2": "SENSITIVE_VALUE_2",
+					"key3": "SENSITIVE_VALUE_3", // new key
+				}
+				return c
+			},
+			// Changing a VALUE is a non-whitelisted change (only key names are tracked).
+			makeNonWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["data"] = map[string]interface{}{
+					"key1": "CHANGED_BUT_NOT_TRACKED",
+					"key2": "ALSO_CHANGED",
+				}
+				return c
+			},
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				// Should have key names only, not values.
+				keys, _ := m["dataKeys"].([]interface{})
+				if len(keys) != 3 {
+					t.Errorf("dataKeys: want 3 keys, got %d", len(keys))
+				}
+				// Verify values are not present.
+				raw := string(obs.StatusJSON)
+				for _, sensitive := range []string{"SENSITIVE_VALUE", "CHANGED_BUT_NOT_TRACKED"} {
+					if contains(raw, sensitive) {
+						t.Errorf("StatusJSON contains sensitive value %q", sensitive)
+					}
+				}
+			},
+		},
+		// ── 13. Secret ────────────────────────────────────────────────────────
+		{
+			name: "Secret",
+			gvr:  secGVR,
+			makeBase: func() *unstructured.Unstructured {
+				return makeSecret("default", "my-secret")
+			},
+			// Only the type field is whitelisted for Secrets.
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["type"] = "Opaque"
+				return c
+			},
+			// Changing .data is non-whitelisted (always suppressed for Secrets).
+			makeNonWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["data"] = map[string]interface{}{
+					"token":      "bmV3dG9rZW4=", // different base64 value
+					"ca.crt":     "bmV3Y2VydA==",
+					"extra-key":  "ZXh0cmE=",
+				}
+				return c
+			},
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				// type field should be present.
+				if typ, _ := m["type"].(string); typ != "Opaque" {
+					t.Errorf("type: want Opaque, got %q", typ)
+				}
+				// data and stringData must NEVER appear.
+				raw := string(obs.StatusJSON)
+				for _, forbidden := range []string{`"data"`, `"stringData"`, "dG9rZW4", "super-secret", "bmV3dG9rZW4"} {
+					if contains(raw, forbidden) {
+						t.Errorf("Secret StatusJSON contains forbidden field/value %q: %s", forbidden, raw)
+					}
+				}
+			},
+		},
+		// ── 14. PVC ───────────────────────────────────────────────────────────
+		{
+			name: "PVC",
+			gvr:  pvcGVRt,
+			makeBase: func() *unstructured.Unstructured {
+				return makePVC("default", "my-pvc")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["phase"] = "Bound"
+				c.Object["spec"].(map[string]interface{})["volumeName"] = "pvc-abc123"
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if phase, _ := st["phase"].(string); phase != "Bound" {
+					t.Errorf("phase: want Bound, got %q", phase)
+				}
+			},
+		},
+		// ── 15. PV ────────────────────────────────────────────────────────────
+		{
+			name: "PV",
+			gvr:  pvGVRt,
+			makeBase: func() *unstructured.Unstructured {
+				return makePV("my-pv")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["phase"] = "Bound"
+				return c
+			},
+			makeNonWhitelisted: withAnnotation,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				if phase, _ := st["phase"].(string); phase != "Bound" {
+					t.Errorf("phase: want Bound, got %q", phase)
+				}
+			},
+		},
+		// ── 16. Node ──────────────────────────────────────────────────────────
+		{
+			name: "Node",
+			gvr:  nodeGVRt,
+			makeBase: func() *unstructured.Unstructured {
+				return makeNode("worker-1")
+			},
+			makeWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
+				// Flip Ready condition to False (node becomes NotReady).
+				c := bumpRV(base, "2")
+				c.Object["status"].(map[string]interface{})["conditions"] = []interface{}{
+					map[string]interface{}{"type": "Ready", "status": "False", "reason": "KubeletNotReady"},
+					map[string]interface{}{"type": "MemoryPressure", "status": "False"},
+					map[string]interface{}{"type": "DiskPressure", "status": "False"},
+					map[string]interface{}{"type": "PIDPressure", "status": "False"},
+					// NetworkUnavailable is still non-whitelisted and should remain filtered.
+					map[string]interface{}{"type": "NetworkUnavailable", "status": "False"},
+				}
+				return c
+			},
+			makeNonWhitelisted: withLabel,
+			checkPayload: func(t *testing.T, obs ResourceObservation) {
+				t.Helper()
+				m := mustUnmarshalStatusJSON(t, obs)
+				st := m["status"].(map[string]interface{})
+				conds, _ := st["conditions"].([]interface{})
+
+				// NetworkUnavailable must NOT appear in the extracted conditions.
+				for _, raw := range conds {
+					c := raw.(map[string]interface{})
+					if typ, _ := c["type"].(string); typ == "NetworkUnavailable" {
+						t.Error("NetworkUnavailable condition leaked into Node whitelist")
+					}
+				}
+
+				// Ready condition with new status must be present.
+				foundReady := false
+				for _, raw := range conds {
+					c := raw.(map[string]interface{})
+					if typ, _ := c["type"].(string); typ == "Ready" {
+						foundReady = true
+						if s, _ := c["status"].(string); s != "False" {
+							t.Errorf("Ready condition status: want False, got %q", s)
+						}
+					}
+				}
+				if !foundReady {
+					t.Error("Ready condition not found in Node whitelist output")
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		runResourceTypeTests(t, tc)
+	}
+}
+
+// ─────────────────────── derived status tests ─────────────────────────────────
+
+func TestNormalizer_DerivedStatus_Pod(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+
+	tests := []struct {
+		name         string
+		obj          *unstructured.Unstructured
+		wantStatus   DerivedStatus
+		wantReason   string
+	}{
+		{
+			name: "Running_AllReady_Healthy",
+			obj: func() *unstructured.Unstructured {
+				u := makeObj("v1", "Pod", "default", "pod-1")
+				u.Object["status"] = map[string]interface{}{
+					"phase": "Running",
+					"containerStatuses": []interface{}{
+						map[string]interface{}{"name": "app", "ready": true},
+					},
+				}
+				return u
+			}(),
+			wantStatus: DerivedStatusHealthy,
+			wantReason: "",
+		},
+		{
+			name: "CrashLoopBackOff_Error",
+			obj: func() *unstructured.Unstructured {
+				u := makeObj("v1", "Pod", "default", "pod-2")
+				u.Object["status"] = map[string]interface{}{
+					"phase": "Running",
+					"containerStatuses": []interface{}{
+						map[string]interface{}{
+							"name":  "app",
+							"ready": false,
+							"state": map[string]interface{}{
+								"waiting": map[string]interface{}{
+									"reason": "CrashLoopBackOff",
+								},
+							},
+						},
+					},
+				}
+				return u
+			}(),
+			wantStatus: DerivedStatusError,
+			wantReason: "CrashLoopBackOff",
+		},
+		{
+			name: "ImagePullBackOff_Error",
+			obj: func() *unstructured.Unstructured {
+				u := makeObj("v1", "Pod", "default", "pod-3")
+				u.Object["status"] = map[string]interface{}{
+					"phase": "Pending",
+					"containerStatuses": []interface{}{
+						map[string]interface{}{
+							"name":  "app",
+							"ready": false,
+							"state": map[string]interface{}{
+								"waiting": map[string]interface{}{
+									"reason": "ImagePullBackOff",
+								},
+							},
+						},
+					},
+				}
+				return u
+			}(),
+			wantStatus: DerivedStatusError,
+			wantReason: "ImagePullBackOff",
+		},
+		{
+			name: "OOMKilled_lastState_Degraded",
+			obj: func() *unstructured.Unstructured {
+				u := makeObj("v1", "Pod", "default", "pod-4")
+				u.Object["status"] = map[string]interface{}{
+					"phase": "Running",
+					"containerStatuses": []interface{}{
+						map[string]interface{}{
+							"name":  "app",
+							"ready": true,
+							"lastState": map[string]interface{}{
+								"terminated": map[string]interface{}{
+									"reason":   "OOMKilled",
+									"exitCode": int64(137),
+								},
+							},
+						},
+					},
+				}
+				return u
+			}(),
+			wantStatus: DerivedStatusDegraded,
+			wantReason: "OOMKilled",
+		},
+		{
+			name: "Pending_FailedScheduling",
+			obj: func() *unstructured.Unstructured {
+				u := makeObj("v1", "Pod", "default", "pod-5")
+				u.Object["status"] = map[string]interface{}{
+					"phase": "Pending",
+					"conditions": []interface{}{
+						map[string]interface{}{
+							"type":   "PodScheduled",
+							"status": "False",
+							"reason": "Unschedulable",
+						},
+					},
+				}
+				return u
+			}(),
+			wantStatus: DerivedStatusPending,
+			wantReason: "FailedScheduling",
+		},
+		{
+			name: "Succeeded_Healthy",
+			obj: func() *unstructured.Unstructured {
+				u := makeObj("v1", "Pod", "default", "pod-6")
+				u.Object["status"] = map[string]interface{}{"phase": "Succeeded"}
+				return u
+			}(),
+			wantStatus: DerivedStatusHealthy,
+			wantReason: "",
+		},
+		{
+			name: "Failed_Error",
+			obj: func() *unstructured.Unstructured {
+				u := makeObj("v1", "Pod", "default", "pod-7")
+				u.Object["status"] = map[string]interface{}{"phase": "Failed"}
+				return u
+			}(),
+			wantStatus: DerivedStatusError,
+			wantReason: "PodFailed",
+		},
+	}
+
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			n, sink := newNorm()
+			n.OnAdd(gvr, tc.obj, false)
+			got := sink.drain()
+			if len(got) != 1 {
+				t.Fatalf("expected 1 observation, got %d", len(got))
+			}
+			o := got[0]
+			if o.DerivedStatus != tc.wantStatus {
+				t.Errorf("DerivedStatus: want %s, got %s", tc.wantStatus, o.DerivedStatus)
+			}
+			if o.StatusReason != tc.wantReason {
+				t.Errorf("StatusReason: want %q, got %q", tc.wantReason, o.StatusReason)
+			}
+		})
+	}
+}
+
+func TestNormalizer_DerivedStatus_Deployment(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+
+	tests := []struct {
+		name       string
+		desired    int64
+		available  int64
+		wantStatus DerivedStatus
+	}{
+		{"Healthy", 3, 3, DerivedStatusHealthy},
+		{"Degraded", 3, 1, DerivedStatusDegraded},
+		{"Error_Zero", 3, 0, DerivedStatusError},
+	}
+
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			u := makeObj("apps/v1", "Deployment", "default", "my-deploy")
+			u.Object["spec"] = map[string]interface{}{"replicas": tc.desired}
+			u.Object["status"] = map[string]interface{}{
+				"replicas":          tc.desired,
+				"availableReplicas": tc.available,
+			}
+
+			n, sink := newNorm()
+			n.OnAdd(gvr, u, false)
+			got := sink.drain()
+			if len(got) != 1 {
+				t.Fatalf("expected 1 observation, got %d", len(got))
+			}
+			if got[0].DerivedStatus != tc.wantStatus {
+				t.Errorf("DerivedStatus: want %s, got %s", tc.wantStatus, got[0].DerivedStatus)
+			}
+		})
+	}
+}
+
+func TestNormalizer_DerivedStatus_Node(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "nodes"}
+
+	tests := []struct {
+		name         string
+		readyStatus  string
+		wantStatus   DerivedStatus
+	}{
+		{"Ready_True_Healthy", "True", DerivedStatusHealthy},
+		{"Ready_False_Error", "False", DerivedStatusError},
+		{"Ready_Unknown_Unknown", "Unknown", DerivedStatusUnknown},
+	}
+
+	for _, tc := range tests {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			u := makeNode("node-1")
+			u.Object["status"].(map[string]interface{})["conditions"] = []interface{}{
+				map[string]interface{}{"type": "Ready", "status": tc.readyStatus},
+			}
+
+			n, sink := newNorm()
+			n.OnAdd(gvr, u, false)
+			got := sink.drain()
+			if len(got) != 1 {
+				t.Fatalf("expected 1 observation, got %d", len(got))
+			}
+			if got[0].DerivedStatus != tc.wantStatus {
+				t.Errorf("DerivedStatus: want %s, got %s", tc.wantStatus, got[0].DerivedStatus)
+			}
+		})
+	}
+}
+
+// ──────────────────────────── security tests ─────────────────────────────────
+
+// TestNormalizer_SecretDataNeverInStatusJSON verifies the OSS trust boundary:
+// Secret .data and .stringData values must never appear in the emitted StatusJSON.
+func TestNormalizer_SecretDataNeverInStatusJSON(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "secrets"}
+	sec := makeSecret("default", "my-secret")
+
+	n, sink := newNorm()
+	n.OnAdd(gvr, sec, false)
+	got := sink.drain()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(got))
+	}
+
+	raw := string(got[0].StatusJSON)
+	for _, forbidden := range []string{
+		"dG9rZW4=",     // base64("token")
+		"Y2VydA==",     // base64("cert")
+		"super-secret", // stringData value
+		`"data"`,
+		`"stringData"`,
+	} {
+		if contains(raw, forbidden) {
+			t.Errorf("Secret StatusJSON contains forbidden token %q\nStatusJSON: %s", forbidden, raw)
+		}
+	}
+
+	// Only the 'type' field should appear.
+	var m map[string]interface{}
+	if err := json.Unmarshal(got[0].StatusJSON, &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if typ, _ := m["type"].(string); typ != "kubernetes.io/service-account-token" {
+		t.Errorf("type: want kubernetes.io/service-account-token, got %q", typ)
+	}
+}
+
+// TestNormalizer_ConfigMapValuesNeverInStatusJSON verifies that ConfigMap .data
+// values are suppressed and only key names are stored.
+func TestNormalizer_ConfigMapValuesNeverInStatusJSON(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "configmaps"}
+	cm := makeConfigMap("default", "my-cm")
+
+	n, sink := newNorm()
+	n.OnAdd(gvr, cm, false)
+	got := sink.drain()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(got))
+	}
+
+	raw := string(got[0].StatusJSON)
+	for _, forbidden := range []string{"SENSITIVE_VALUE_1", "SENSITIVE_VALUE_2"} {
+		if contains(raw, forbidden) {
+			t.Errorf("ConfigMap StatusJSON contains forbidden value %q\nStatusJSON: %s", forbidden, raw)
+		}
+	}
+
+	// Key names should be present.
+	var m map[string]interface{}
+	if err := json.Unmarshal(got[0].StatusJSON, &m); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	keys, _ := m["dataKeys"].([]interface{})
+	if len(keys) != 2 {
+		t.Errorf("dataKeys: want 2, got %d: %v", len(keys), keys)
+	}
+}
+
+// ──────────────────── container status whitelist test ────────────────────────
+
+// TestNormalizer_PodContainerStatus_CrashLoopExtracted verifies that the
+// container waiting reason appears in the Pod's StatusJSON.
+func TestNormalizer_PodContainerStatus_CrashLoopExtracted(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+
+	base := makeObj("v1", "Pod", "default", "crashy")
+	base.Object["status"] = map[string]interface{}{
+		"phase": "Running",
+		"containerStatuses": []interface{}{
+			map[string]interface{}{
+				"name":         "app",
+				"ready":        false,
+				"restartCount": int64(5),
+				"state": map[string]interface{}{
+					"waiting": map[string]interface{}{
+						"reason":  "CrashLoopBackOff",
+						"message": "back-off 5m0s restarting failed container",
+					},
+				},
+				"lastState": map[string]interface{}{
+					"terminated": map[string]interface{}{
+						"reason":   "Error",
+						"exitCode": int64(1),
+					},
+				},
+			},
+		},
+	}
+
+	n, sink := newNorm()
+	n.OnAdd(gvr, base, false)
+	got := sink.drain()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(got))
+	}
+
+	m := mustUnmarshalStatusJSON(t, got[0])
+	st := m["status"].(map[string]interface{})
+	css, _ := st["containerStatuses"].([]interface{})
+	if len(css) != 1 {
+		t.Fatalf("containerStatuses: want 1, got %d", len(css))
+	}
+	cs := css[0].(map[string]interface{})
+
+	// waiting.reason must be extracted.
+	stateMap := cs["state"].(map[string]interface{})
+	waitMap := stateMap["waiting"].(map[string]interface{})
+	if reason, _ := waitMap["reason"].(string); reason != "CrashLoopBackOff" {
+		t.Errorf("waiting.reason: want CrashLoopBackOff, got %q", reason)
+	}
+
+	// message must NOT be extracted (not in whitelist).
+	if _, hasMsg := waitMap["message"]; hasMsg {
+		t.Error("waiting.message leaked into Pod whitelist output (not whitelisted)")
+	}
+
+	// lastState.terminated.exitCode must be extracted.
+	lastState := cs["lastState"].(map[string]interface{})
+	term := lastState["terminated"].(map[string]interface{})
+	if ec, _ := term["exitCode"].(float64); int64(ec) != 1 {
+		t.Errorf("lastState.terminated.exitCode: want 1, got %v", ec)
+	}
+}
+
+// ─────────────────── node condition filtering test ───────────────────────────
+
+// TestNormalizer_NodeConditionFiltering verifies that non-whitelisted Node
+// conditions (e.g. NetworkUnavailable) are excluded from the extracted fields.
+func TestNormalizer_NodeConditionFiltering(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "nodes"}
+	node := makeNode("worker-1")
+
+	n, sink := newNorm()
+	n.OnAdd(gvr, node, false)
+	got := sink.drain()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(got))
+	}
+
+	m := mustUnmarshalStatusJSON(t, got[0])
+	st := m["status"].(map[string]interface{})
+	conds, _ := st["conditions"].([]interface{})
+
+	for _, raw := range conds {
+		c := raw.(map[string]interface{})
+		if typ, _ := c["type"].(string); typ == "NetworkUnavailable" {
+			t.Error("NetworkUnavailable condition leaked into Node whitelist")
+		}
+	}
+
+	// The 4 whitelisted condition types must all be present.
+	found := make(map[string]bool)
+	for _, raw := range conds {
+		c := raw.(map[string]interface{})
+		if typ, _ := c["type"].(string); nodeConditionTypes[typ] {
+			found[typ] = true
+		}
+	}
+	for _, want := range []string{"Ready", "MemoryPressure", "DiskPressure", "PIDPressure"} {
+		if !found[want] {
+			t.Errorf("Node condition %q not found in whitelist output", want)
+		}
+	}
+}
+
+// ─────────────────────────── OwnerRef test ───────────────────────────────────
+
+func TestNormalizer_OwnerReferences_Extracted(t *testing.T) {
+	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	pod := makeObj("v1", "Pod", "default", "my-pod")
+
+	// Use the typed metav1.OwnerReference so SetOwnerReferences is satisfied.
+	isController := true
+	pod.SetOwnerReferences([]metav1.OwnerReference{
+		{
+			APIVersion: "apps/v1",
+			Kind:       "ReplicaSet",
+			Name:       "my-rs",
+			UID:        "uid-rs",
+			Controller: &isController,
+		},
+	})
+
+	n, sink := newNorm()
+	n.OnAdd(gvr, pod, false)
+	got := sink.drain()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 observation, got %d", len(got))
+	}
+
+	refs := got[0].OwnerReferences
+	if len(refs) != 1 {
+		t.Fatalf("OwnerReferences: want 1, got %d", len(refs))
+	}
+	if refs[0].Kind != "ReplicaSet" {
+		t.Errorf("OwnerRef.Kind: want ReplicaSet, got %q", refs[0].Kind)
+	}
+	if refs[0].UID != "uid-rs" {
+		t.Errorf("OwnerRef.UID: want uid-rs, got %q", refs[0].UID)
+	}
+	if !refs[0].Controller {
+		t.Error("OwnerRef.Controller: want true, got false")
+	}
+}
+
+// ─────────────────────── unknown GVR conservative emit ───────────────────────
+
+func TestNormalizer_UnknownGVR_ConservativeEmit(t *testing.T) {
+	n, sink := newNorm()
+	unknownGVR := schema.GroupVersionResource{Group: "custom.io", Version: "v1", Resource: "widgets"}
+	old := makeObj("custom.io/v1", "Widget", "default", "w1")
+	new_ := bumpRV(old, "2")
+	// Even with no extractor registered, OnUpdate must emit (conservative).
+	n.OnUpdate(unknownGVR, old, new_)
+	got := sink.drain()
+	if len(got) != 1 {
+		t.Fatalf("unknown GVR: expected 1 (conservative) observation, got %d: %+v", len(got), got)
+	}
+}
+
+// ─────────────────────────── helper ──────────────────────────────────────────
+
+// contains checks if s contains substr (simple string scan).
+func contains(s, substr string) bool {
+	return len(s) >= len(substr) && func() bool {
+		for i := 0; i <= len(s)-len(substr); i++ {
+			if s[i:i+len(substr)] == substr {
+				return true
+			}
+		}
+		return false
+	}()
+}

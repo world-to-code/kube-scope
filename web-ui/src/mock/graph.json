@@ -1,0 +1,8091 @@
+{
+ "at": "2026-06-26T09:20:00Z",
+ "namespaces": [
+  "prod",
+  "staging",
+  "payments",
+  "data",
+  "monitoring"
+ ],
+ "nodes": [
+  {
+   "id": "node-1",
+   "kind": "Node",
+   "name": "node-1",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "node-2",
+   "kind": "Node",
+   "name": "node-2",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "node-3",
+   "kind": "Node",
+   "name": "node-3",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "node-4",
+   "kind": "Node",
+   "name": "node-4",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "node-5",
+   "kind": "Node",
+   "name": "node-5",
+   "namespace": "cluster",
+   "status": "error"
+  },
+  {
+   "id": "prod/Deployment/web",
+   "kind": "Deployment",
+   "name": "web",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ReplicaSet/web-v1",
+   "kind": "ReplicaSet",
+   "name": "web-7d9f",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/web-0",
+   "kind": "Pod",
+   "name": "web-7d9f-a86",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/web-1",
+   "kind": "Pod",
+   "name": "web-7d9f-b25",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/web-2",
+   "kind": "Pod",
+   "name": "web-7d9f-c34",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ConfigMap/web-config",
+   "kind": "ConfigMap",
+   "name": "web-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/web-secret",
+   "kind": "Secret",
+   "name": "web-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/web",
+   "kind": "Service",
+   "name": "web",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Deployment/api",
+   "kind": "Deployment",
+   "name": "api",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ReplicaSet/api-v1",
+   "kind": "ReplicaSet",
+   "name": "api-7d9f",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/api-0",
+   "kind": "Pod",
+   "name": "api-7d9f-a89",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/api-1",
+   "kind": "Pod",
+   "name": "api-7d9f-b37",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ConfigMap/api-config",
+   "kind": "ConfigMap",
+   "name": "api-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/api-secret",
+   "kind": "Secret",
+   "name": "api-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/api",
+   "kind": "Service",
+   "name": "api",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Ingress/api",
+   "kind": "Ingress",
+   "name": "api",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Deployment/auth",
+   "kind": "Deployment",
+   "name": "auth",
+   "namespace": "prod",
+   "status": "degraded"
+  },
+  {
+   "id": "prod/ReplicaSet/auth-v1",
+   "kind": "ReplicaSet",
+   "name": "auth-7d9f",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/auth-0",
+   "kind": "Pod",
+   "name": "auth-7d9f-a10",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/auth-1",
+   "kind": "Pod",
+   "name": "auth-7d9f-b85",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/auth-2",
+   "kind": "Pod",
+   "name": "auth-7d9f-c63",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ConfigMap/auth-config",
+   "kind": "ConfigMap",
+   "name": "auth-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/auth-secret",
+   "kind": "Secret",
+   "name": "auth-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/auth",
+   "kind": "Service",
+   "name": "auth",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Ingress/auth",
+   "kind": "Ingress",
+   "name": "auth",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/StatefulSet/cart",
+   "kind": "StatefulSet",
+   "name": "cart",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/cart-0",
+   "kind": "Pod",
+   "name": "cart-7d9f-a80",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/cart-1",
+   "kind": "Pod",
+   "name": "cart-7d9f-b12",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ConfigMap/cart-config",
+   "kind": "ConfigMap",
+   "name": "cart-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/cart-secret",
+   "kind": "Secret",
+   "name": "cart-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/PVC/cart-data",
+   "kind": "PVC",
+   "name": "cart-data",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/cart",
+   "kind": "Service",
+   "name": "cart",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Deployment/checkout",
+   "kind": "Deployment",
+   "name": "checkout",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ReplicaSet/checkout-v1",
+   "kind": "ReplicaSet",
+   "name": "checkout-7d9f",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/checkout-0",
+   "kind": "Pod",
+   "name": "checkout-7d9f-a38",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/checkout-1",
+   "kind": "Pod",
+   "name": "checkout-7d9f-b13",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/checkout-2",
+   "kind": "Pod",
+   "name": "checkout-7d9f-c60",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/checkout-3",
+   "kind": "Pod",
+   "name": "checkout-7d9f-d32",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ConfigMap/checkout-config",
+   "kind": "ConfigMap",
+   "name": "checkout-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/checkout-secret",
+   "kind": "Secret",
+   "name": "checkout-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/checkout",
+   "kind": "Service",
+   "name": "checkout",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Ingress/checkout",
+   "kind": "Ingress",
+   "name": "checkout",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Deployment/orders",
+   "kind": "Deployment",
+   "name": "orders",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ReplicaSet/orders-v1",
+   "kind": "ReplicaSet",
+   "name": "orders-7d9f",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/orders-0",
+   "kind": "Pod",
+   "name": "orders-7d9f-a87",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/orders-1",
+   "kind": "Pod",
+   "name": "orders-7d9f-b28",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/orders-2",
+   "kind": "Pod",
+   "name": "orders-7d9f-c36",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/orders-3",
+   "kind": "Pod",
+   "name": "orders-7d9f-d69",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ConfigMap/orders-config",
+   "kind": "ConfigMap",
+   "name": "orders-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/orders-secret",
+   "kind": "Secret",
+   "name": "orders-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/orders",
+   "kind": "Service",
+   "name": "orders",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Deployment/inventory",
+   "kind": "Deployment",
+   "name": "inventory",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ReplicaSet/inventory-v1",
+   "kind": "ReplicaSet",
+   "name": "inventory-7d9f",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/inventory-0",
+   "kind": "Pod",
+   "name": "inventory-7d9f-a94",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/inventory-1",
+   "kind": "Pod",
+   "name": "inventory-7d9f-b94",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ConfigMap/inventory-config",
+   "kind": "ConfigMap",
+   "name": "inventory-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/inventory-secret",
+   "kind": "Secret",
+   "name": "inventory-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/inventory",
+   "kind": "Service",
+   "name": "inventory",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Ingress/inventory",
+   "kind": "Ingress",
+   "name": "inventory",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/StatefulSet/search",
+   "kind": "StatefulSet",
+   "name": "search",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/search-0",
+   "kind": "Pod",
+   "name": "search-7d9f-a53",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/search-1",
+   "kind": "Pod",
+   "name": "search-7d9f-b90",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/search-2",
+   "kind": "Pod",
+   "name": "search-7d9f-c74",
+   "namespace": "prod",
+   "status": "error"
+  },
+  {
+   "id": "prod/ConfigMap/search-config",
+   "kind": "ConfigMap",
+   "name": "search-config",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Secret/search-secret",
+   "kind": "Secret",
+   "name": "search-secret",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/PVC/search-data",
+   "kind": "PVC",
+   "name": "search-data",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Service/search",
+   "kind": "Service",
+   "name": "search",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Ingress/search",
+   "kind": "Ingress",
+   "name": "search",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/notify",
+   "kind": "Deployment",
+   "name": "notify",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ReplicaSet/notify-v1",
+   "kind": "ReplicaSet",
+   "name": "notify-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/notify-0",
+   "kind": "Pod",
+   "name": "notify-7d9f-a56",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/Pod/notify-1",
+   "kind": "Pod",
+   "name": "notify-7d9f-b20",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/ConfigMap/notify-config",
+   "kind": "ConfigMap",
+   "name": "notify-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/notify-secret",
+   "kind": "Secret",
+   "name": "notify-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/notify",
+   "kind": "Service",
+   "name": "notify",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Ingress/notify",
+   "kind": "Ingress",
+   "name": "notify",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/gateway",
+   "kind": "Deployment",
+   "name": "gateway",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ReplicaSet/gateway-v1",
+   "kind": "ReplicaSet",
+   "name": "gateway-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/gateway-0",
+   "kind": "Pod",
+   "name": "gateway-7d9f-a62",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/gateway-1",
+   "kind": "Pod",
+   "name": "gateway-7d9f-b63",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/gateway-2",
+   "kind": "Pod",
+   "name": "gateway-7d9f-c75",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ConfigMap/gateway-config",
+   "kind": "ConfigMap",
+   "name": "gateway-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/gateway-secret",
+   "kind": "Secret",
+   "name": "gateway-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/gateway",
+   "kind": "Service",
+   "name": "gateway",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Ingress/gateway",
+   "kind": "Ingress",
+   "name": "gateway",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/billing",
+   "kind": "Deployment",
+   "name": "billing",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ReplicaSet/billing-v1",
+   "kind": "ReplicaSet",
+   "name": "billing-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/billing-0",
+   "kind": "Pod",
+   "name": "billing-7d9f-a99",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/Pod/billing-1",
+   "kind": "Pod",
+   "name": "billing-7d9f-b48",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/billing-2",
+   "kind": "Pod",
+   "name": "billing-7d9f-c36",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/billing-3",
+   "kind": "Pod",
+   "name": "billing-7d9f-d72",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ConfigMap/billing-config",
+   "kind": "ConfigMap",
+   "name": "billing-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/billing-secret",
+   "kind": "Secret",
+   "name": "billing-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/billing",
+   "kind": "Service",
+   "name": "billing",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/ledger",
+   "kind": "Deployment",
+   "name": "ledger",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ReplicaSet/ledger-v1",
+   "kind": "ReplicaSet",
+   "name": "ledger-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/ledger-0",
+   "kind": "Pod",
+   "name": "ledger-7d9f-a52",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/Pod/ledger-1",
+   "kind": "Pod",
+   "name": "ledger-7d9f-b21",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/ConfigMap/ledger-config",
+   "kind": "ConfigMap",
+   "name": "ledger-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/ledger-secret",
+   "kind": "Secret",
+   "name": "ledger-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/ledger",
+   "kind": "Service",
+   "name": "ledger",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Ingress/ledger",
+   "kind": "Ingress",
+   "name": "ledger",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/worker",
+   "kind": "Deployment",
+   "name": "worker",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ReplicaSet/worker-v1",
+   "kind": "ReplicaSet",
+   "name": "worker-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/worker-0",
+   "kind": "Pod",
+   "name": "worker-7d9f-a30",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/worker-1",
+   "kind": "Pod",
+   "name": "worker-7d9f-b24",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/worker-2",
+   "kind": "Pod",
+   "name": "worker-7d9f-c40",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/worker-3",
+   "kind": "Pod",
+   "name": "worker-7d9f-d66",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/ConfigMap/worker-config",
+   "kind": "ConfigMap",
+   "name": "worker-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/worker-secret",
+   "kind": "Secret",
+   "name": "worker-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/worker",
+   "kind": "Service",
+   "name": "worker",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Ingress/worker",
+   "kind": "Ingress",
+   "name": "worker",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/scheduler",
+   "kind": "Deployment",
+   "name": "scheduler",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ReplicaSet/scheduler-v1",
+   "kind": "ReplicaSet",
+   "name": "scheduler-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/scheduler-0",
+   "kind": "Pod",
+   "name": "scheduler-7d9f-a21",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/Pod/scheduler-1",
+   "kind": "Pod",
+   "name": "scheduler-7d9f-b43",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/scheduler-2",
+   "kind": "Pod",
+   "name": "scheduler-7d9f-c76",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ConfigMap/scheduler-config",
+   "kind": "ConfigMap",
+   "name": "scheduler-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/scheduler-secret",
+   "kind": "Secret",
+   "name": "scheduler-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/scheduler",
+   "kind": "Service",
+   "name": "scheduler",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/reporting",
+   "kind": "Deployment",
+   "name": "reporting",
+   "namespace": "staging",
+   "status": "degraded"
+  },
+  {
+   "id": "staging/ReplicaSet/reporting-v1",
+   "kind": "ReplicaSet",
+   "name": "reporting-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/reporting-0",
+   "kind": "Pod",
+   "name": "reporting-7d9f-a64",
+   "namespace": "staging",
+   "status": "error"
+  },
+  {
+   "id": "staging/Pod/reporting-1",
+   "kind": "Pod",
+   "name": "reporting-7d9f-b26",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ConfigMap/reporting-config",
+   "kind": "ConfigMap",
+   "name": "reporting-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/reporting-secret",
+   "kind": "Secret",
+   "name": "reporting-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/reporting",
+   "kind": "Service",
+   "name": "reporting",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Deployment/cache",
+   "kind": "Deployment",
+   "name": "cache",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ReplicaSet/cache-v1",
+   "kind": "ReplicaSet",
+   "name": "cache-7d9f",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/cache-0",
+   "kind": "Pod",
+   "name": "cache-7d9f-a34",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/cache-1",
+   "kind": "Pod",
+   "name": "cache-7d9f-b12",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ConfigMap/cache-config",
+   "kind": "ConfigMap",
+   "name": "cache-config",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Secret/cache-secret",
+   "kind": "Secret",
+   "name": "cache-secret",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Service/cache",
+   "kind": "Service",
+   "name": "cache",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Deployment/stream",
+   "kind": "Deployment",
+   "name": "stream",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ReplicaSet/stream-v1",
+   "kind": "ReplicaSet",
+   "name": "stream-7d9f",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/stream-0",
+   "kind": "Pod",
+   "name": "stream-7d9f-a24",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/stream-1",
+   "kind": "Pod",
+   "name": "stream-7d9f-b60",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/stream-2",
+   "kind": "Pod",
+   "name": "stream-7d9f-c45",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/stream-3",
+   "kind": "Pod",
+   "name": "stream-7d9f-d47",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ConfigMap/stream-config",
+   "kind": "ConfigMap",
+   "name": "stream-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/stream-secret",
+   "kind": "Secret",
+   "name": "stream-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Service/stream",
+   "kind": "Service",
+   "name": "stream",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Ingress/stream",
+   "kind": "Ingress",
+   "name": "stream",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Deployment/sync",
+   "kind": "Deployment",
+   "name": "sync",
+   "namespace": "payments",
+   "status": "degraded"
+  },
+  {
+   "id": "payments/ReplicaSet/sync-v1",
+   "kind": "ReplicaSet",
+   "name": "sync-7d9f",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/sync-0",
+   "kind": "Pod",
+   "name": "sync-7d9f-a39",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/sync-1",
+   "kind": "Pod",
+   "name": "sync-7d9f-b64",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/sync-2",
+   "kind": "Pod",
+   "name": "sync-7d9f-c63",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/sync-3",
+   "kind": "Pod",
+   "name": "sync-7d9f-d39",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ConfigMap/sync-config",
+   "kind": "ConfigMap",
+   "name": "sync-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/sync-secret",
+   "kind": "Secret",
+   "name": "sync-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Service/sync",
+   "kind": "Service",
+   "name": "sync",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Ingress/sync",
+   "kind": "Ingress",
+   "name": "sync",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Deployment/export",
+   "kind": "Deployment",
+   "name": "export",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ReplicaSet/export-v1",
+   "kind": "ReplicaSet",
+   "name": "export-7d9f",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/export-0",
+   "kind": "Pod",
+   "name": "export-7d9f-a25",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/export-1",
+   "kind": "Pod",
+   "name": "export-7d9f-b38",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ConfigMap/export-config",
+   "kind": "ConfigMap",
+   "name": "export-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/export-secret",
+   "kind": "Secret",
+   "name": "export-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Service/export",
+   "kind": "Service",
+   "name": "export",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Ingress/export",
+   "kind": "Ingress",
+   "name": "export",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/StatefulSet/admin",
+   "kind": "StatefulSet",
+   "name": "admin",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/admin-0",
+   "kind": "Pod",
+   "name": "admin-7d9f-a28",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/admin-1",
+   "kind": "Pod",
+   "name": "admin-7d9f-b44",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/admin-2",
+   "kind": "Pod",
+   "name": "admin-7d9f-c92",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/ConfigMap/admin-config",
+   "kind": "ConfigMap",
+   "name": "admin-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/admin-secret",
+   "kind": "Secret",
+   "name": "admin-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/PVC/admin-data",
+   "kind": "PVC",
+   "name": "admin-data",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Service/admin",
+   "kind": "Service",
+   "name": "admin",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Ingress/admin",
+   "kind": "Ingress",
+   "name": "admin",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/StatefulSet/web-1",
+   "kind": "StatefulSet",
+   "name": "web-1",
+   "namespace": "payments",
+   "status": "degraded"
+  },
+  {
+   "id": "payments/Pod/web-1-0",
+   "kind": "Pod",
+   "name": "web-1-7d9f-a57",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/Pod/web-1-1",
+   "kind": "Pod",
+   "name": "web-1-7d9f-b90",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/web-1-2",
+   "kind": "Pod",
+   "name": "web-1-7d9f-c23",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/web-1-3",
+   "kind": "Pod",
+   "name": "web-1-7d9f-d82",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ConfigMap/web-1-config",
+   "kind": "ConfigMap",
+   "name": "web-1-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/web-1-secret",
+   "kind": "Secret",
+   "name": "web-1-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/PVC/web-1-data",
+   "kind": "PVC",
+   "name": "web-1-data",
+   "namespace": "payments",
+   "status": "pending"
+  },
+  {
+   "id": "payments/Service/web-1",
+   "kind": "Service",
+   "name": "web-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Ingress/web-1",
+   "kind": "Ingress",
+   "name": "web-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Deployment/api-1",
+   "kind": "Deployment",
+   "name": "api-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ReplicaSet/api-1-v1",
+   "kind": "ReplicaSet",
+   "name": "api-1-7d9f",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/api-1-0",
+   "kind": "Pod",
+   "name": "api-1-7d9f-a54",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/Pod/api-1-1",
+   "kind": "Pod",
+   "name": "api-1-7d9f-b85",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/api-1-2",
+   "kind": "Pod",
+   "name": "api-1-7d9f-c14",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/api-1-3",
+   "kind": "Pod",
+   "name": "api-1-7d9f-d25",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ConfigMap/api-1-config",
+   "kind": "ConfigMap",
+   "name": "api-1-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/api-1-secret",
+   "kind": "Secret",
+   "name": "api-1-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Service/api-1",
+   "kind": "Service",
+   "name": "api-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Deployment/auth-1",
+   "kind": "Deployment",
+   "name": "auth-1",
+   "namespace": "payments",
+   "status": "degraded"
+  },
+  {
+   "id": "payments/ReplicaSet/auth-1-v1",
+   "kind": "ReplicaSet",
+   "name": "auth-1-7d9f",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/auth-1-0",
+   "kind": "Pod",
+   "name": "auth-1-7d9f-a83",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/auth-1-1",
+   "kind": "Pod",
+   "name": "auth-1-7d9f-b85",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/Pod/auth-1-2",
+   "kind": "Pod",
+   "name": "auth-1-7d9f-c63",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/auth-1-3",
+   "kind": "Pod",
+   "name": "auth-1-7d9f-d50",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/ConfigMap/auth-1-config",
+   "kind": "ConfigMap",
+   "name": "auth-1-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/auth-1-secret",
+   "kind": "Secret",
+   "name": "auth-1-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Service/auth-1",
+   "kind": "Service",
+   "name": "auth-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Deployment/cart-1",
+   "kind": "Deployment",
+   "name": "cart-1",
+   "namespace": "payments",
+   "status": "degraded"
+  },
+  {
+   "id": "payments/ReplicaSet/cart-1-v1",
+   "kind": "ReplicaSet",
+   "name": "cart-1-7d9f",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/cart-1-0",
+   "kind": "Pod",
+   "name": "cart-1-7d9f-a66",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/cart-1-1",
+   "kind": "Pod",
+   "name": "cart-1-7d9f-b86",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/cart-1-2",
+   "kind": "Pod",
+   "name": "cart-1-7d9f-c42",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/Pod/cart-1-3",
+   "kind": "Pod",
+   "name": "cart-1-7d9f-d17",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ConfigMap/cart-1-config",
+   "kind": "ConfigMap",
+   "name": "cart-1-config",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Secret/cart-1-secret",
+   "kind": "Secret",
+   "name": "cart-1-secret",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Service/cart-1",
+   "kind": "Service",
+   "name": "cart-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Deployment/checkout-1",
+   "kind": "Deployment",
+   "name": "checkout-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ReplicaSet/checkout-1-v1",
+   "kind": "ReplicaSet",
+   "name": "checkout-1-7d9f",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/checkout-1-0",
+   "kind": "Pod",
+   "name": "checkout-1-7d9f-a51",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/checkout-1-1",
+   "kind": "Pod",
+   "name": "checkout-1-7d9f-b23",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/checkout-1-2",
+   "kind": "Pod",
+   "name": "checkout-1-7d9f-c22",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/checkout-1-3",
+   "kind": "Pod",
+   "name": "checkout-1-7d9f-d36",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ConfigMap/checkout-1-config",
+   "kind": "ConfigMap",
+   "name": "checkout-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/checkout-1-secret",
+   "kind": "Secret",
+   "name": "checkout-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/checkout-1",
+   "kind": "Service",
+   "name": "checkout-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Ingress/checkout-1",
+   "kind": "Ingress",
+   "name": "checkout-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Deployment/orders-1",
+   "kind": "Deployment",
+   "name": "orders-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ReplicaSet/orders-1-v1",
+   "kind": "ReplicaSet",
+   "name": "orders-1-7d9f",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/orders-1-0",
+   "kind": "Pod",
+   "name": "orders-1-7d9f-a80",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/orders-1-1",
+   "kind": "Pod",
+   "name": "orders-1-7d9f-b69",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/orders-1-2",
+   "kind": "Pod",
+   "name": "orders-1-7d9f-c49",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/orders-1-3",
+   "kind": "Pod",
+   "name": "orders-1-7d9f-d51",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ConfigMap/orders-1-config",
+   "kind": "ConfigMap",
+   "name": "orders-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/orders-1-secret",
+   "kind": "Secret",
+   "name": "orders-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/orders-1",
+   "kind": "Service",
+   "name": "orders-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Ingress/orders-1",
+   "kind": "Ingress",
+   "name": "orders-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Deployment/inventory-1",
+   "kind": "Deployment",
+   "name": "inventory-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ReplicaSet/inventory-1-v1",
+   "kind": "ReplicaSet",
+   "name": "inventory-1-7d9f",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/inventory-1-0",
+   "kind": "Pod",
+   "name": "inventory-1-7d9f-a55",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/inventory-1-1",
+   "kind": "Pod",
+   "name": "inventory-1-7d9f-b57",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ConfigMap/inventory-1-config",
+   "kind": "ConfigMap",
+   "name": "inventory-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/inventory-1-secret",
+   "kind": "Secret",
+   "name": "inventory-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/inventory-1",
+   "kind": "Service",
+   "name": "inventory-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Deployment/search-1",
+   "kind": "Deployment",
+   "name": "search-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ReplicaSet/search-1-v1",
+   "kind": "ReplicaSet",
+   "name": "search-1-7d9f",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/search-1-0",
+   "kind": "Pod",
+   "name": "search-1-7d9f-a10",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/search-1-1",
+   "kind": "Pod",
+   "name": "search-1-7d9f-b94",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ConfigMap/search-1-config",
+   "kind": "ConfigMap",
+   "name": "search-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/search-1-secret",
+   "kind": "Secret",
+   "name": "search-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/search-1",
+   "kind": "Service",
+   "name": "search-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Deployment/notify-1",
+   "kind": "Deployment",
+   "name": "notify-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ReplicaSet/notify-1-v1",
+   "kind": "ReplicaSet",
+   "name": "notify-1-7d9f",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/notify-1-0",
+   "kind": "Pod",
+   "name": "notify-1-7d9f-a18",
+   "namespace": "data",
+   "status": "error"
+  },
+  {
+   "id": "data/Pod/notify-1-1",
+   "kind": "Pod",
+   "name": "notify-1-7d9f-b15",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/notify-1-2",
+   "kind": "Pod",
+   "name": "notify-1-7d9f-c30",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ConfigMap/notify-1-config",
+   "kind": "ConfigMap",
+   "name": "notify-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/notify-1-secret",
+   "kind": "Secret",
+   "name": "notify-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/notify-1",
+   "kind": "Service",
+   "name": "notify-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Ingress/notify-1",
+   "kind": "Ingress",
+   "name": "notify-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/StatefulSet/gateway-1",
+   "kind": "StatefulSet",
+   "name": "gateway-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/gateway-1-0",
+   "kind": "Pod",
+   "name": "gateway-1-7d9f-a77",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/gateway-1-1",
+   "kind": "Pod",
+   "name": "gateway-1-7d9f-b81",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/gateway-1-2",
+   "kind": "Pod",
+   "name": "gateway-1-7d9f-c82",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/gateway-1-3",
+   "kind": "Pod",
+   "name": "gateway-1-7d9f-d25",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ConfigMap/gateway-1-config",
+   "kind": "ConfigMap",
+   "name": "gateway-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/gateway-1-secret",
+   "kind": "Secret",
+   "name": "gateway-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/PVC/gateway-1-data",
+   "kind": "PVC",
+   "name": "gateway-1-data",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/gateway-1",
+   "kind": "Service",
+   "name": "gateway-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Ingress/gateway-1",
+   "kind": "Ingress",
+   "name": "gateway-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/StatefulSet/billing-1",
+   "kind": "StatefulSet",
+   "name": "billing-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/billing-1-0",
+   "kind": "Pod",
+   "name": "billing-1-7d9f-a70",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/billing-1-1",
+   "kind": "Pod",
+   "name": "billing-1-7d9f-b60",
+   "namespace": "data",
+   "status": "error"
+  },
+  {
+   "id": "data/ConfigMap/billing-1-config",
+   "kind": "ConfigMap",
+   "name": "billing-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/billing-1-secret",
+   "kind": "Secret",
+   "name": "billing-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/PVC/billing-1-data",
+   "kind": "PVC",
+   "name": "billing-1-data",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/billing-1",
+   "kind": "Service",
+   "name": "billing-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Ingress/billing-1",
+   "kind": "Ingress",
+   "name": "billing-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Deployment/ledger-1",
+   "kind": "Deployment",
+   "name": "ledger-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ReplicaSet/ledger-1-v1",
+   "kind": "ReplicaSet",
+   "name": "ledger-1-7d9f",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/ledger-1-0",
+   "kind": "Pod",
+   "name": "ledger-1-7d9f-a35",
+   "namespace": "data",
+   "status": "error"
+  },
+  {
+   "id": "data/Pod/ledger-1-1",
+   "kind": "Pod",
+   "name": "ledger-1-7d9f-b58",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/ledger-1-2",
+   "kind": "Pod",
+   "name": "ledger-1-7d9f-c94",
+   "namespace": "data",
+   "status": "error"
+  },
+  {
+   "id": "data/ConfigMap/ledger-1-config",
+   "kind": "ConfigMap",
+   "name": "ledger-1-config",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Secret/ledger-1-secret",
+   "kind": "Secret",
+   "name": "ledger-1-secret",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Service/ledger-1",
+   "kind": "Service",
+   "name": "ledger-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Ingress/ledger-1",
+   "kind": "Ingress",
+   "name": "ledger-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Deployment/worker-1",
+   "kind": "Deployment",
+   "name": "worker-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ReplicaSet/worker-1-v1",
+   "kind": "ReplicaSet",
+   "name": "worker-1-7d9f",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/worker-1-0",
+   "kind": "Pod",
+   "name": "worker-1-7d9f-a94",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/worker-1-1",
+   "kind": "Pod",
+   "name": "worker-1-7d9f-b61",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/Pod/worker-1-2",
+   "kind": "Pod",
+   "name": "worker-1-7d9f-c38",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/worker-1-3",
+   "kind": "Pod",
+   "name": "worker-1-7d9f-d77",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ConfigMap/worker-1-config",
+   "kind": "ConfigMap",
+   "name": "worker-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/worker-1-secret",
+   "kind": "Secret",
+   "name": "worker-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/worker-1",
+   "kind": "Service",
+   "name": "worker-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Deployment/scheduler-1",
+   "kind": "Deployment",
+   "name": "scheduler-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ReplicaSet/scheduler-1-v1",
+   "kind": "ReplicaSet",
+   "name": "scheduler-1-7d9f",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/scheduler-1-0",
+   "kind": "Pod",
+   "name": "scheduler-1-7d9f-a97",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/Pod/scheduler-1-1",
+   "kind": "Pod",
+   "name": "scheduler-1-7d9f-b78",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/scheduler-1-2",
+   "kind": "Pod",
+   "name": "scheduler-1-7d9f-c66",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ConfigMap/scheduler-1-config",
+   "kind": "ConfigMap",
+   "name": "scheduler-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/scheduler-1-secret",
+   "kind": "Secret",
+   "name": "scheduler-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/scheduler-1",
+   "kind": "Service",
+   "name": "scheduler-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Deployment/reporting-1",
+   "kind": "Deployment",
+   "name": "reporting-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ReplicaSet/reporting-1-v1",
+   "kind": "ReplicaSet",
+   "name": "reporting-1-7d9f",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/reporting-1-0",
+   "kind": "Pod",
+   "name": "reporting-1-7d9f-a38",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/Pod/reporting-1-1",
+   "kind": "Pod",
+   "name": "reporting-1-7d9f-b47",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/reporting-1-2",
+   "kind": "Pod",
+   "name": "reporting-1-7d9f-c57",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/Pod/reporting-1-3",
+   "kind": "Pod",
+   "name": "reporting-1-7d9f-d65",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/ConfigMap/reporting-1-config",
+   "kind": "ConfigMap",
+   "name": "reporting-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/reporting-1-secret",
+   "kind": "Secret",
+   "name": "reporting-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/reporting-1",
+   "kind": "Service",
+   "name": "reporting-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/StatefulSet/cache-1",
+   "kind": "StatefulSet",
+   "name": "cache-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/cache-1-0",
+   "kind": "Pod",
+   "name": "cache-1-7d9f-a96",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/cache-1-1",
+   "kind": "Pod",
+   "name": "cache-1-7d9f-b34",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ConfigMap/cache-1-config",
+   "kind": "ConfigMap",
+   "name": "cache-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/cache-1-secret",
+   "kind": "Secret",
+   "name": "cache-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/PVC/cache-1-data",
+   "kind": "PVC",
+   "name": "cache-1-data",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/cache-1",
+   "kind": "Service",
+   "name": "cache-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Deployment/stream-1",
+   "kind": "Deployment",
+   "name": "stream-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ReplicaSet/stream-1-v1",
+   "kind": "ReplicaSet",
+   "name": "stream-1-7d9f",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/stream-1-0",
+   "kind": "Pod",
+   "name": "stream-1-7d9f-a26",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/Pod/stream-1-1",
+   "kind": "Pod",
+   "name": "stream-1-7d9f-b91",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/stream-1-2",
+   "kind": "Pod",
+   "name": "stream-1-7d9f-c52",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/stream-1-3",
+   "kind": "Pod",
+   "name": "stream-1-7d9f-d54",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/ConfigMap/stream-1-config",
+   "kind": "ConfigMap",
+   "name": "stream-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/stream-1-secret",
+   "kind": "Secret",
+   "name": "stream-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/stream-1",
+   "kind": "Service",
+   "name": "stream-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Deployment/sync-1",
+   "kind": "Deployment",
+   "name": "sync-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ReplicaSet/sync-1-v1",
+   "kind": "ReplicaSet",
+   "name": "sync-1-7d9f",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/sync-1-0",
+   "kind": "Pod",
+   "name": "sync-1-7d9f-a65",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/sync-1-1",
+   "kind": "Pod",
+   "name": "sync-1-7d9f-b56",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/sync-1-2",
+   "kind": "Pod",
+   "name": "sync-1-7d9f-c25",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ConfigMap/sync-1-config",
+   "kind": "ConfigMap",
+   "name": "sync-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/sync-1-secret",
+   "kind": "Secret",
+   "name": "sync-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/sync-1",
+   "kind": "Service",
+   "name": "sync-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Ingress/sync-1",
+   "kind": "Ingress",
+   "name": "sync-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Deployment/export-1",
+   "kind": "Deployment",
+   "name": "export-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ReplicaSet/export-1-v1",
+   "kind": "ReplicaSet",
+   "name": "export-1-7d9f",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/export-1-0",
+   "kind": "Pod",
+   "name": "export-1-7d9f-a85",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/export-1-1",
+   "kind": "Pod",
+   "name": "export-1-7d9f-b17",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/export-1-2",
+   "kind": "Pod",
+   "name": "export-1-7d9f-c34",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/export-1-3",
+   "kind": "Pod",
+   "name": "export-1-7d9f-d34",
+   "namespace": "monitoring",
+   "status": "error"
+  },
+  {
+   "id": "monitoring/ConfigMap/export-1-config",
+   "kind": "ConfigMap",
+   "name": "export-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/export-1-secret",
+   "kind": "Secret",
+   "name": "export-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/export-1",
+   "kind": "Service",
+   "name": "export-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Deployment/admin-1",
+   "kind": "Deployment",
+   "name": "admin-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ReplicaSet/admin-1-v1",
+   "kind": "ReplicaSet",
+   "name": "admin-1-7d9f",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/admin-1-0",
+   "kind": "Pod",
+   "name": "admin-1-7d9f-a41",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/admin-1-1",
+   "kind": "Pod",
+   "name": "admin-1-7d9f-b66",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/admin-1-2",
+   "kind": "Pod",
+   "name": "admin-1-7d9f-c53",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/admin-1-3",
+   "kind": "Pod",
+   "name": "admin-1-7d9f-d33",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ConfigMap/admin-1-config",
+   "kind": "ConfigMap",
+   "name": "admin-1-config",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Secret/admin-1-secret",
+   "kind": "Secret",
+   "name": "admin-1-secret",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Service/admin-1",
+   "kind": "Service",
+   "name": "admin-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Ingress/admin-1",
+   "kind": "Ingress",
+   "name": "admin-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/cache-scaleup",
+   "kind": "Pod",
+   "name": "cache-7d9f-z71",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/auth-scaleup",
+   "kind": "Pod",
+   "name": "auth-7d9f-z66",
+   "namespace": "prod",
+   "status": "pending"
+  },
+  {
+   "id": "monitoring/Pod/scheduler-1-scaleup",
+   "kind": "Pod",
+   "name": "scheduler-1-7d9f-z40",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ReplicaSet/auth-1-v2",
+   "kind": "ReplicaSet",
+   "name": "auth-1-8a2c",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/Pod/auth-1-v2-0",
+   "kind": "Pod",
+   "name": "auth-1-8a2c-c97",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/Pod/auth-1-v2-1",
+   "kind": "Pod",
+   "name": "auth-1-8a2c-d64",
+   "namespace": "payments",
+   "status": "error"
+  },
+  {
+   "id": "payments/Pod/sync-scaleup",
+   "kind": "Pod",
+   "name": "sync-7d9f-z69",
+   "namespace": "payments",
+   "status": "pending"
+  },
+  {
+   "id": "cluster/StorageClass/standard",
+   "kind": "StorageClass",
+   "name": "standard",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/Namespace/prod",
+   "kind": "Namespace",
+   "name": "prod",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ServiceAccount/default",
+   "kind": "ServiceAccount",
+   "name": "default",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/ServiceAccount/prod-app",
+   "kind": "ServiceAccount",
+   "name": "prod-app",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Role/app-role",
+   "kind": "Role",
+   "name": "app-role",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/RoleBinding/app-binding",
+   "kind": "RoleBinding",
+   "name": "app-binding",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/NetworkPolicy/default-deny",
+   "kind": "NetworkPolicy",
+   "name": "default-deny",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/DaemonSet/node-agent",
+   "kind": "DaemonSet",
+   "name": "node-agent",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/node-agent-1",
+   "kind": "Pod",
+   "name": "node-agent-1",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/node-agent-2",
+   "kind": "Pod",
+   "name": "node-agent-2",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/node-agent-3",
+   "kind": "Pod",
+   "name": "node-agent-3",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/node-agent-4",
+   "kind": "Pod",
+   "name": "node-agent-4",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/node-agent-5",
+   "kind": "Pod",
+   "name": "node-agent-5",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/CronJob/report",
+   "kind": "CronJob",
+   "name": "report",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Job/report-run",
+   "kind": "Job",
+   "name": "report-run",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Pod/report-run-x1",
+   "kind": "Pod",
+   "name": "report-run-x1",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/Namespace/staging",
+   "kind": "Namespace",
+   "name": "staging",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ServiceAccount/default",
+   "kind": "ServiceAccount",
+   "name": "default",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/ServiceAccount/staging-app",
+   "kind": "ServiceAccount",
+   "name": "staging-app",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Role/app-role",
+   "kind": "Role",
+   "name": "app-role",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/RoleBinding/app-binding",
+   "kind": "RoleBinding",
+   "name": "app-binding",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/NetworkPolicy/default-deny",
+   "kind": "NetworkPolicy",
+   "name": "default-deny",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/DaemonSet/node-agent",
+   "kind": "DaemonSet",
+   "name": "node-agent",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/node-agent-1",
+   "kind": "Pod",
+   "name": "node-agent-1",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/node-agent-2",
+   "kind": "Pod",
+   "name": "node-agent-2",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/node-agent-3",
+   "kind": "Pod",
+   "name": "node-agent-3",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/node-agent-4",
+   "kind": "Pod",
+   "name": "node-agent-4",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/node-agent-5",
+   "kind": "Pod",
+   "name": "node-agent-5",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/CronJob/report",
+   "kind": "CronJob",
+   "name": "report",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Job/report-run",
+   "kind": "Job",
+   "name": "report-run",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Pod/report-run-x1",
+   "kind": "Pod",
+   "name": "report-run-x1",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/Namespace/payments",
+   "kind": "Namespace",
+   "name": "payments",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ServiceAccount/default",
+   "kind": "ServiceAccount",
+   "name": "default",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/ServiceAccount/payments-app",
+   "kind": "ServiceAccount",
+   "name": "payments-app",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Role/app-role",
+   "kind": "Role",
+   "name": "app-role",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/RoleBinding/app-binding",
+   "kind": "RoleBinding",
+   "name": "app-binding",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/NetworkPolicy/default-deny",
+   "kind": "NetworkPolicy",
+   "name": "default-deny",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/DaemonSet/node-agent",
+   "kind": "DaemonSet",
+   "name": "node-agent",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/node-agent-1",
+   "kind": "Pod",
+   "name": "node-agent-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/node-agent-2",
+   "kind": "Pod",
+   "name": "node-agent-2",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/node-agent-3",
+   "kind": "Pod",
+   "name": "node-agent-3",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/node-agent-4",
+   "kind": "Pod",
+   "name": "node-agent-4",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/node-agent-5",
+   "kind": "Pod",
+   "name": "node-agent-5",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/CronJob/report",
+   "kind": "CronJob",
+   "name": "report",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Job/report-run",
+   "kind": "Job",
+   "name": "report-run",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Pod/report-run-x1",
+   "kind": "Pod",
+   "name": "report-run-x1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/Namespace/data",
+   "kind": "Namespace",
+   "name": "data",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ServiceAccount/default",
+   "kind": "ServiceAccount",
+   "name": "default",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/ServiceAccount/data-app",
+   "kind": "ServiceAccount",
+   "name": "data-app",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Role/app-role",
+   "kind": "Role",
+   "name": "app-role",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/RoleBinding/app-binding",
+   "kind": "RoleBinding",
+   "name": "app-binding",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/NetworkPolicy/default-deny",
+   "kind": "NetworkPolicy",
+   "name": "default-deny",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/DaemonSet/node-agent",
+   "kind": "DaemonSet",
+   "name": "node-agent",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/node-agent-1",
+   "kind": "Pod",
+   "name": "node-agent-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/node-agent-2",
+   "kind": "Pod",
+   "name": "node-agent-2",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/node-agent-3",
+   "kind": "Pod",
+   "name": "node-agent-3",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/node-agent-4",
+   "kind": "Pod",
+   "name": "node-agent-4",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/node-agent-5",
+   "kind": "Pod",
+   "name": "node-agent-5",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/CronJob/report",
+   "kind": "CronJob",
+   "name": "report",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Job/report-run",
+   "kind": "Job",
+   "name": "report-run",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Pod/report-run-x1",
+   "kind": "Pod",
+   "name": "report-run-x1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/Namespace/monitoring",
+   "kind": "Namespace",
+   "name": "monitoring",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ServiceAccount/default",
+   "kind": "ServiceAccount",
+   "name": "default",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/ServiceAccount/monitoring-app",
+   "kind": "ServiceAccount",
+   "name": "monitoring-app",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Role/app-role",
+   "kind": "Role",
+   "name": "app-role",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/RoleBinding/app-binding",
+   "kind": "RoleBinding",
+   "name": "app-binding",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/NetworkPolicy/default-deny",
+   "kind": "NetworkPolicy",
+   "name": "default-deny",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/DaemonSet/node-agent",
+   "kind": "DaemonSet",
+   "name": "node-agent",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/node-agent-1",
+   "kind": "Pod",
+   "name": "node-agent-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/node-agent-2",
+   "kind": "Pod",
+   "name": "node-agent-2",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/node-agent-3",
+   "kind": "Pod",
+   "name": "node-agent-3",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/node-agent-4",
+   "kind": "Pod",
+   "name": "node-agent-4",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/node-agent-5",
+   "kind": "Pod",
+   "name": "node-agent-5",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/CronJob/report",
+   "kind": "CronJob",
+   "name": "report",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Job/report-run",
+   "kind": "Job",
+   "name": "report-run",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Pod/report-run-x1",
+   "kind": "Pod",
+   "name": "report-run-x1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/HorizontalPodAutoscaler/web",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "web",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/HorizontalPodAutoscaler/api",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "api",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/HorizontalPodAutoscaler/auth",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "auth",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/HorizontalPodAutoscaler/checkout",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "checkout",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/HorizontalPodAutoscaler/orders",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "orders",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/HorizontalPodAutoscaler/inventory",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "inventory",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/notify",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "notify",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/gateway",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "gateway",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/billing",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "billing",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/ledger",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "ledger",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/worker",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "worker",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/scheduler",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "scheduler",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/reporting",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "reporting",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/HorizontalPodAutoscaler/cache",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "cache",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/HorizontalPodAutoscaler/stream",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "stream",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/HorizontalPodAutoscaler/sync",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "sync",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/HorizontalPodAutoscaler/export",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "export",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/HorizontalPodAutoscaler/api-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "api-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/HorizontalPodAutoscaler/auth-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "auth-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/HorizontalPodAutoscaler/cart-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "cart-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "data/HorizontalPodAutoscaler/checkout-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "checkout-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/HorizontalPodAutoscaler/orders-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "orders-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/HorizontalPodAutoscaler/inventory-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "inventory-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/HorizontalPodAutoscaler/search-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "search-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/HorizontalPodAutoscaler/notify-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "notify-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/HorizontalPodAutoscaler/ledger-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "ledger-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/HorizontalPodAutoscaler/worker-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "worker-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/HorizontalPodAutoscaler/scheduler-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "scheduler-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/HorizontalPodAutoscaler/reporting-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "reporting-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/HorizontalPodAutoscaler/stream-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "stream-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/HorizontalPodAutoscaler/sync-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "sync-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/HorizontalPodAutoscaler/export-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "export-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/HorizontalPodAutoscaler/admin-1",
+   "kind": "HorizontalPodAutoscaler",
+   "name": "admin-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/web",
+   "kind": "Endpoints",
+   "name": "web",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/api",
+   "kind": "Endpoints",
+   "name": "api",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/auth",
+   "kind": "Endpoints",
+   "name": "auth",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/cart",
+   "kind": "Endpoints",
+   "name": "cart",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/checkout",
+   "kind": "Endpoints",
+   "name": "checkout",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/orders",
+   "kind": "Endpoints",
+   "name": "orders",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/inventory",
+   "kind": "Endpoints",
+   "name": "inventory",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "prod/Endpoints/search",
+   "kind": "Endpoints",
+   "name": "search",
+   "namespace": "prod",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/notify",
+   "kind": "Endpoints",
+   "name": "notify",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/gateway",
+   "kind": "Endpoints",
+   "name": "gateway",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/billing",
+   "kind": "Endpoints",
+   "name": "billing",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/ledger",
+   "kind": "Endpoints",
+   "name": "ledger",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/worker",
+   "kind": "Endpoints",
+   "name": "worker",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/scheduler",
+   "kind": "Endpoints",
+   "name": "scheduler",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/reporting",
+   "kind": "Endpoints",
+   "name": "reporting",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "staging/Endpoints/cache",
+   "kind": "Endpoints",
+   "name": "cache",
+   "namespace": "staging",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/stream",
+   "kind": "Endpoints",
+   "name": "stream",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/sync",
+   "kind": "Endpoints",
+   "name": "sync",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/export",
+   "kind": "Endpoints",
+   "name": "export",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/admin",
+   "kind": "Endpoints",
+   "name": "admin",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/web-1",
+   "kind": "Endpoints",
+   "name": "web-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/api-1",
+   "kind": "Endpoints",
+   "name": "api-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/auth-1",
+   "kind": "Endpoints",
+   "name": "auth-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "payments/Endpoints/cart-1",
+   "kind": "Endpoints",
+   "name": "cart-1",
+   "namespace": "payments",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/checkout-1",
+   "kind": "Endpoints",
+   "name": "checkout-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/orders-1",
+   "kind": "Endpoints",
+   "name": "orders-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/inventory-1",
+   "kind": "Endpoints",
+   "name": "inventory-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/search-1",
+   "kind": "Endpoints",
+   "name": "search-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/notify-1",
+   "kind": "Endpoints",
+   "name": "notify-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/gateway-1",
+   "kind": "Endpoints",
+   "name": "gateway-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/billing-1",
+   "kind": "Endpoints",
+   "name": "billing-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "data/Endpoints/ledger-1",
+   "kind": "Endpoints",
+   "name": "ledger-1",
+   "namespace": "data",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/worker-1",
+   "kind": "Endpoints",
+   "name": "worker-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/scheduler-1",
+   "kind": "Endpoints",
+   "name": "scheduler-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/reporting-1",
+   "kind": "Endpoints",
+   "name": "reporting-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/cache-1",
+   "kind": "Endpoints",
+   "name": "cache-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/stream-1",
+   "kind": "Endpoints",
+   "name": "stream-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/sync-1",
+   "kind": "Endpoints",
+   "name": "sync-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/export-1",
+   "kind": "Endpoints",
+   "name": "export-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "monitoring/Endpoints/admin-1",
+   "kind": "Endpoints",
+   "name": "admin-1",
+   "namespace": "monitoring",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/PersistentVolume/pv-cart-data",
+   "kind": "PersistentVolume",
+   "name": "pv-cart-data",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/PersistentVolume/pv-search-data",
+   "kind": "PersistentVolume",
+   "name": "pv-search-data",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/PersistentVolume/pv-admin-data",
+   "kind": "PersistentVolume",
+   "name": "pv-admin-data",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/PersistentVolume/pv-web-1-data",
+   "kind": "PersistentVolume",
+   "name": "pv-web-1-data",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/PersistentVolume/pv-gateway-1-data",
+   "kind": "PersistentVolume",
+   "name": "pv-gateway-1-data",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/PersistentVolume/pv-billing-1-data",
+   "kind": "PersistentVolume",
+   "name": "pv-billing-1-data",
+   "namespace": "cluster",
+   "status": "healthy"
+  },
+  {
+   "id": "cluster/PersistentVolume/pv-cache-1-data",
+   "kind": "PersistentVolume",
+   "name": "pv-cache-1-data",
+   "namespace": "cluster",
+   "status": "healthy"
+  }
+ ],
+ "edges": [
+  {
+   "source": "prod/Deployment/web",
+   "target": "prod/ReplicaSet/web-v1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/ReplicaSet/web-v1",
+   "target": "prod/Pod/web-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/web-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/web-v1",
+   "target": "prod/Pod/web-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/web-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/web-v1",
+   "target": "prod/Pod/web-2",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/web-2",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/web-0",
+   "target": "prod/ConfigMap/web-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/web-0",
+   "target": "prod/Secret/web-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/web-1",
+   "target": "prod/ConfigMap/web-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/web-1",
+   "target": "prod/Secret/web-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/web-2",
+   "target": "prod/ConfigMap/web-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/web-2",
+   "target": "prod/Secret/web-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/web",
+   "target": "prod/Pod/web-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/web",
+   "target": "prod/Pod/web-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/web",
+   "target": "prod/Pod/web-2",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Deployment/api",
+   "target": "prod/ReplicaSet/api-v1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/ReplicaSet/api-v1",
+   "target": "prod/Pod/api-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/api-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/api-v1",
+   "target": "prod/Pod/api-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/api-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/api-0",
+   "target": "prod/ConfigMap/api-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/api-0",
+   "target": "prod/Secret/api-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/api-1",
+   "target": "prod/ConfigMap/api-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/api-1",
+   "target": "prod/Secret/api-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/api",
+   "target": "prod/Pod/api-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/api",
+   "target": "prod/Pod/api-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Ingress/api",
+   "target": "prod/Service/api",
+   "type": "routesTo"
+  },
+  {
+   "source": "prod/Deployment/auth",
+   "target": "prod/ReplicaSet/auth-v1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/ReplicaSet/auth-v1",
+   "target": "prod/Pod/auth-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/auth-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/auth-v1",
+   "target": "prod/Pod/auth-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/auth-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/auth-v1",
+   "target": "prod/Pod/auth-2",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/auth-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/auth-0",
+   "target": "prod/ConfigMap/auth-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/auth-0",
+   "target": "prod/Secret/auth-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/auth-1",
+   "target": "prod/ConfigMap/auth-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/auth-1",
+   "target": "prod/Secret/auth-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/auth-2",
+   "target": "prod/ConfigMap/auth-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/auth-2",
+   "target": "prod/Secret/auth-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/auth",
+   "target": "prod/Pod/auth-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/auth",
+   "target": "prod/Pod/auth-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/auth",
+   "target": "prod/Pod/auth-2",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Ingress/auth",
+   "target": "prod/Service/auth",
+   "type": "routesTo"
+  },
+  {
+   "source": "prod/StatefulSet/cart",
+   "target": "prod/Pod/cart-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/cart-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/StatefulSet/cart",
+   "target": "prod/Pod/cart-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/cart-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/cart-0",
+   "target": "prod/ConfigMap/cart-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/cart-0",
+   "target": "prod/Secret/cart-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/cart-1",
+   "target": "prod/ConfigMap/cart-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/cart-1",
+   "target": "prod/Secret/cart-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/cart-0",
+   "target": "prod/PVC/cart-data",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/cart",
+   "target": "prod/Pod/cart-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/cart",
+   "target": "prod/Pod/cart-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Deployment/checkout",
+   "target": "prod/ReplicaSet/checkout-v1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/ReplicaSet/checkout-v1",
+   "target": "prod/Pod/checkout-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/checkout-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/checkout-v1",
+   "target": "prod/Pod/checkout-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/checkout-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/checkout-v1",
+   "target": "prod/Pod/checkout-2",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/checkout-2",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/checkout-v1",
+   "target": "prod/Pod/checkout-3",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/checkout-3",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/checkout-0",
+   "target": "prod/ConfigMap/checkout-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/checkout-0",
+   "target": "prod/Secret/checkout-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/checkout-1",
+   "target": "prod/ConfigMap/checkout-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/checkout-1",
+   "target": "prod/Secret/checkout-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/checkout-2",
+   "target": "prod/ConfigMap/checkout-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/checkout-2",
+   "target": "prod/Secret/checkout-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/checkout-3",
+   "target": "prod/ConfigMap/checkout-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/checkout-3",
+   "target": "prod/Secret/checkout-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/checkout",
+   "target": "prod/Pod/checkout-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/checkout",
+   "target": "prod/Pod/checkout-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/checkout",
+   "target": "prod/Pod/checkout-2",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/checkout",
+   "target": "prod/Pod/checkout-3",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Ingress/checkout",
+   "target": "prod/Service/checkout",
+   "type": "routesTo"
+  },
+  {
+   "source": "prod/Deployment/orders",
+   "target": "prod/ReplicaSet/orders-v1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/ReplicaSet/orders-v1",
+   "target": "prod/Pod/orders-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/orders-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/orders-v1",
+   "target": "prod/Pod/orders-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/orders-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/orders-v1",
+   "target": "prod/Pod/orders-2",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/orders-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/orders-v1",
+   "target": "prod/Pod/orders-3",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/orders-3",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/orders-0",
+   "target": "prod/ConfigMap/orders-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/orders-0",
+   "target": "prod/Secret/orders-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/orders-1",
+   "target": "prod/ConfigMap/orders-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/orders-1",
+   "target": "prod/Secret/orders-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/orders-2",
+   "target": "prod/ConfigMap/orders-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/orders-2",
+   "target": "prod/Secret/orders-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/orders-3",
+   "target": "prod/ConfigMap/orders-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/orders-3",
+   "target": "prod/Secret/orders-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/orders",
+   "target": "prod/Pod/orders-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/orders",
+   "target": "prod/Pod/orders-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/orders",
+   "target": "prod/Pod/orders-2",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/orders",
+   "target": "prod/Pod/orders-3",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Deployment/inventory",
+   "target": "prod/ReplicaSet/inventory-v1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/ReplicaSet/inventory-v1",
+   "target": "prod/Pod/inventory-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/inventory-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/ReplicaSet/inventory-v1",
+   "target": "prod/Pod/inventory-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/inventory-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/inventory-0",
+   "target": "prod/ConfigMap/inventory-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/inventory-0",
+   "target": "prod/Secret/inventory-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/inventory-1",
+   "target": "prod/ConfigMap/inventory-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/inventory-1",
+   "target": "prod/Secret/inventory-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/inventory",
+   "target": "prod/Pod/inventory-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/inventory",
+   "target": "prod/Pod/inventory-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Ingress/inventory",
+   "target": "prod/Service/inventory",
+   "type": "routesTo"
+  },
+  {
+   "source": "prod/StatefulSet/search",
+   "target": "prod/Pod/search-0",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/search-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/StatefulSet/search",
+   "target": "prod/Pod/search-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/search-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/StatefulSet/search",
+   "target": "prod/Pod/search-2",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/search-2",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/search-0",
+   "target": "prod/ConfigMap/search-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/search-0",
+   "target": "prod/Secret/search-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/search-1",
+   "target": "prod/ConfigMap/search-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/search-1",
+   "target": "prod/Secret/search-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/search-2",
+   "target": "prod/ConfigMap/search-config",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/search-2",
+   "target": "prod/Secret/search-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Pod/search-0",
+   "target": "prod/PVC/search-data",
+   "type": "mounts"
+  },
+  {
+   "source": "prod/Service/search",
+   "target": "prod/Pod/search-0",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/search",
+   "target": "prod/Pod/search-1",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Service/search",
+   "target": "prod/Pod/search-2",
+   "type": "selects"
+  },
+  {
+   "source": "prod/Ingress/search",
+   "target": "prod/Service/search",
+   "type": "routesTo"
+  },
+  {
+   "source": "staging/Deployment/notify",
+   "target": "staging/ReplicaSet/notify-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/notify-v1",
+   "target": "staging/Pod/notify-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/notify-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/notify-v1",
+   "target": "staging/Pod/notify-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/notify-1",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/notify-0",
+   "target": "staging/ConfigMap/notify-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/notify-0",
+   "target": "staging/Secret/notify-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/notify-1",
+   "target": "staging/ConfigMap/notify-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/notify-1",
+   "target": "staging/Secret/notify-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/notify",
+   "target": "staging/Pod/notify-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/notify",
+   "target": "staging/Pod/notify-1",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Ingress/notify",
+   "target": "staging/Service/notify",
+   "type": "routesTo"
+  },
+  {
+   "source": "staging/Deployment/gateway",
+   "target": "staging/ReplicaSet/gateway-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/gateway-v1",
+   "target": "staging/Pod/gateway-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/gateway-0",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/gateway-v1",
+   "target": "staging/Pod/gateway-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/gateway-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/gateway-v1",
+   "target": "staging/Pod/gateway-2",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/gateway-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/gateway-0",
+   "target": "staging/ConfigMap/gateway-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/gateway-0",
+   "target": "staging/Secret/gateway-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/gateway-1",
+   "target": "staging/ConfigMap/gateway-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/gateway-1",
+   "target": "staging/Secret/gateway-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/gateway-2",
+   "target": "staging/ConfigMap/gateway-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/gateway-2",
+   "target": "staging/Secret/gateway-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/gateway",
+   "target": "staging/Pod/gateway-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/gateway",
+   "target": "staging/Pod/gateway-1",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/gateway",
+   "target": "staging/Pod/gateway-2",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Ingress/gateway",
+   "target": "staging/Service/gateway",
+   "type": "routesTo"
+  },
+  {
+   "source": "staging/Deployment/billing",
+   "target": "staging/ReplicaSet/billing-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/billing-v1",
+   "target": "staging/Pod/billing-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/billing-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/billing-v1",
+   "target": "staging/Pod/billing-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/billing-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/billing-v1",
+   "target": "staging/Pod/billing-2",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/billing-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/billing-v1",
+   "target": "staging/Pod/billing-3",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/billing-3",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/billing-0",
+   "target": "staging/ConfigMap/billing-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/billing-0",
+   "target": "staging/Secret/billing-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/billing-1",
+   "target": "staging/ConfigMap/billing-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/billing-1",
+   "target": "staging/Secret/billing-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/billing-2",
+   "target": "staging/ConfigMap/billing-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/billing-2",
+   "target": "staging/Secret/billing-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/billing-3",
+   "target": "staging/ConfigMap/billing-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/billing-3",
+   "target": "staging/Secret/billing-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/billing",
+   "target": "staging/Pod/billing-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/billing",
+   "target": "staging/Pod/billing-1",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/billing",
+   "target": "staging/Pod/billing-2",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/billing",
+   "target": "staging/Pod/billing-3",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Deployment/ledger",
+   "target": "staging/ReplicaSet/ledger-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/ledger-v1",
+   "target": "staging/Pod/ledger-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/ledger-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/ledger-v1",
+   "target": "staging/Pod/ledger-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/ledger-1",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/ledger-0",
+   "target": "staging/ConfigMap/ledger-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/ledger-0",
+   "target": "staging/Secret/ledger-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/ledger-1",
+   "target": "staging/ConfigMap/ledger-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/ledger-1",
+   "target": "staging/Secret/ledger-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/ledger",
+   "target": "staging/Pod/ledger-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/ledger",
+   "target": "staging/Pod/ledger-1",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Ingress/ledger",
+   "target": "staging/Service/ledger",
+   "type": "routesTo"
+  },
+  {
+   "source": "staging/Deployment/worker",
+   "target": "staging/ReplicaSet/worker-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/worker-v1",
+   "target": "staging/Pod/worker-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/worker-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/worker-v1",
+   "target": "staging/Pod/worker-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/worker-1",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/worker-v1",
+   "target": "staging/Pod/worker-2",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/worker-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/worker-v1",
+   "target": "staging/Pod/worker-3",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/worker-3",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/worker-0",
+   "target": "staging/ConfigMap/worker-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/worker-0",
+   "target": "staging/Secret/worker-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/worker-1",
+   "target": "staging/ConfigMap/worker-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/worker-1",
+   "target": "staging/Secret/worker-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/worker-2",
+   "target": "staging/ConfigMap/worker-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/worker-2",
+   "target": "staging/Secret/worker-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/worker-3",
+   "target": "staging/ConfigMap/worker-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/worker-3",
+   "target": "staging/Secret/worker-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/worker",
+   "target": "staging/Pod/worker-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/worker",
+   "target": "staging/Pod/worker-1",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/worker",
+   "target": "staging/Pod/worker-2",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/worker",
+   "target": "staging/Pod/worker-3",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Ingress/worker",
+   "target": "staging/Service/worker",
+   "type": "routesTo"
+  },
+  {
+   "source": "staging/Deployment/scheduler",
+   "target": "staging/ReplicaSet/scheduler-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/scheduler-v1",
+   "target": "staging/Pod/scheduler-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/scheduler-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/scheduler-v1",
+   "target": "staging/Pod/scheduler-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/scheduler-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/scheduler-v1",
+   "target": "staging/Pod/scheduler-2",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/scheduler-2",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/scheduler-0",
+   "target": "staging/ConfigMap/scheduler-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/scheduler-0",
+   "target": "staging/Secret/scheduler-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/scheduler-1",
+   "target": "staging/ConfigMap/scheduler-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/scheduler-1",
+   "target": "staging/Secret/scheduler-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/scheduler-2",
+   "target": "staging/ConfigMap/scheduler-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/scheduler-2",
+   "target": "staging/Secret/scheduler-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/scheduler",
+   "target": "staging/Pod/scheduler-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/scheduler",
+   "target": "staging/Pod/scheduler-1",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/scheduler",
+   "target": "staging/Pod/scheduler-2",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Deployment/reporting",
+   "target": "staging/ReplicaSet/reporting-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/reporting-v1",
+   "target": "staging/Pod/reporting-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/reporting-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/reporting-v1",
+   "target": "staging/Pod/reporting-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/reporting-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/reporting-0",
+   "target": "staging/ConfigMap/reporting-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/reporting-0",
+   "target": "staging/Secret/reporting-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/reporting-1",
+   "target": "staging/ConfigMap/reporting-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/reporting-1",
+   "target": "staging/Secret/reporting-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/reporting",
+   "target": "staging/Pod/reporting-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/reporting",
+   "target": "staging/Pod/reporting-1",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Deployment/cache",
+   "target": "staging/ReplicaSet/cache-v1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/ReplicaSet/cache-v1",
+   "target": "staging/Pod/cache-0",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/cache-0",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/ReplicaSet/cache-v1",
+   "target": "staging/Pod/cache-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/cache-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/cache-0",
+   "target": "staging/ConfigMap/cache-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/cache-0",
+   "target": "staging/Secret/cache-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/cache-1",
+   "target": "staging/ConfigMap/cache-config",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Pod/cache-1",
+   "target": "staging/Secret/cache-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "staging/Service/cache",
+   "target": "staging/Pod/cache-0",
+   "type": "selects"
+  },
+  {
+   "source": "staging/Service/cache",
+   "target": "staging/Pod/cache-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Deployment/stream",
+   "target": "payments/ReplicaSet/stream-v1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/ReplicaSet/stream-v1",
+   "target": "payments/Pod/stream-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/stream-0",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/stream-v1",
+   "target": "payments/Pod/stream-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/stream-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/stream-v1",
+   "target": "payments/Pod/stream-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/stream-2",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/stream-v1",
+   "target": "payments/Pod/stream-3",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/stream-3",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/stream-0",
+   "target": "payments/ConfigMap/stream-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/stream-0",
+   "target": "payments/Secret/stream-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/stream-1",
+   "target": "payments/ConfigMap/stream-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/stream-1",
+   "target": "payments/Secret/stream-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/stream-2",
+   "target": "payments/ConfigMap/stream-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/stream-2",
+   "target": "payments/Secret/stream-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/stream-3",
+   "target": "payments/ConfigMap/stream-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/stream-3",
+   "target": "payments/Secret/stream-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/stream",
+   "target": "payments/Pod/stream-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/stream",
+   "target": "payments/Pod/stream-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/stream",
+   "target": "payments/Pod/stream-2",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/stream",
+   "target": "payments/Pod/stream-3",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Ingress/stream",
+   "target": "payments/Service/stream",
+   "type": "routesTo"
+  },
+  {
+   "source": "payments/Deployment/sync",
+   "target": "payments/ReplicaSet/sync-v1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/ReplicaSet/sync-v1",
+   "target": "payments/Pod/sync-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/sync-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/sync-v1",
+   "target": "payments/Pod/sync-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/sync-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/sync-v1",
+   "target": "payments/Pod/sync-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/sync-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/sync-v1",
+   "target": "payments/Pod/sync-3",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/sync-3",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/sync-0",
+   "target": "payments/ConfigMap/sync-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/sync-0",
+   "target": "payments/Secret/sync-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/sync-1",
+   "target": "payments/ConfigMap/sync-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/sync-1",
+   "target": "payments/Secret/sync-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/sync-2",
+   "target": "payments/ConfigMap/sync-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/sync-2",
+   "target": "payments/Secret/sync-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/sync-3",
+   "target": "payments/ConfigMap/sync-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/sync-3",
+   "target": "payments/Secret/sync-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/sync",
+   "target": "payments/Pod/sync-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/sync",
+   "target": "payments/Pod/sync-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/sync",
+   "target": "payments/Pod/sync-2",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/sync",
+   "target": "payments/Pod/sync-3",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Ingress/sync",
+   "target": "payments/Service/sync",
+   "type": "routesTo"
+  },
+  {
+   "source": "payments/Deployment/export",
+   "target": "payments/ReplicaSet/export-v1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/ReplicaSet/export-v1",
+   "target": "payments/Pod/export-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/export-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/export-v1",
+   "target": "payments/Pod/export-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/export-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/export-0",
+   "target": "payments/ConfigMap/export-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/export-0",
+   "target": "payments/Secret/export-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/export-1",
+   "target": "payments/ConfigMap/export-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/export-1",
+   "target": "payments/Secret/export-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/export",
+   "target": "payments/Pod/export-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/export",
+   "target": "payments/Pod/export-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Ingress/export",
+   "target": "payments/Service/export",
+   "type": "routesTo"
+  },
+  {
+   "source": "payments/StatefulSet/admin",
+   "target": "payments/Pod/admin-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/admin-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/StatefulSet/admin",
+   "target": "payments/Pod/admin-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/admin-1",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/StatefulSet/admin",
+   "target": "payments/Pod/admin-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/admin-2",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/admin-0",
+   "target": "payments/ConfigMap/admin-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/admin-0",
+   "target": "payments/Secret/admin-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/admin-1",
+   "target": "payments/ConfigMap/admin-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/admin-1",
+   "target": "payments/Secret/admin-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/admin-2",
+   "target": "payments/ConfigMap/admin-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/admin-2",
+   "target": "payments/Secret/admin-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/admin-0",
+   "target": "payments/PVC/admin-data",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/admin",
+   "target": "payments/Pod/admin-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/admin",
+   "target": "payments/Pod/admin-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/admin",
+   "target": "payments/Pod/admin-2",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Ingress/admin",
+   "target": "payments/Service/admin",
+   "type": "routesTo"
+  },
+  {
+   "source": "payments/StatefulSet/web-1",
+   "target": "payments/Pod/web-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/web-1-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/StatefulSet/web-1",
+   "target": "payments/Pod/web-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/web-1-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/StatefulSet/web-1",
+   "target": "payments/Pod/web-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/web-1-2",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/StatefulSet/web-1",
+   "target": "payments/Pod/web-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/web-1-3",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/web-1-0",
+   "target": "payments/ConfigMap/web-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-0",
+   "target": "payments/Secret/web-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-1",
+   "target": "payments/ConfigMap/web-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-1",
+   "target": "payments/Secret/web-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-2",
+   "target": "payments/ConfigMap/web-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-2",
+   "target": "payments/Secret/web-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-3",
+   "target": "payments/ConfigMap/web-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-3",
+   "target": "payments/Secret/web-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/web-1-0",
+   "target": "payments/PVC/web-1-data",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/web-1",
+   "target": "payments/Pod/web-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/web-1",
+   "target": "payments/Pod/web-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/web-1",
+   "target": "payments/Pod/web-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/web-1",
+   "target": "payments/Pod/web-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Ingress/web-1",
+   "target": "payments/Service/web-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "payments/Deployment/api-1",
+   "target": "payments/ReplicaSet/api-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/ReplicaSet/api-1-v1",
+   "target": "payments/Pod/api-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/api-1-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/api-1-v1",
+   "target": "payments/Pod/api-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/api-1-1",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/api-1-v1",
+   "target": "payments/Pod/api-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/api-1-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/api-1-v1",
+   "target": "payments/Pod/api-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/api-1-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/api-1-0",
+   "target": "payments/ConfigMap/api-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/api-1-0",
+   "target": "payments/Secret/api-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/api-1-1",
+   "target": "payments/ConfigMap/api-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/api-1-1",
+   "target": "payments/Secret/api-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/api-1-2",
+   "target": "payments/ConfigMap/api-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/api-1-2",
+   "target": "payments/Secret/api-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/api-1-3",
+   "target": "payments/ConfigMap/api-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/api-1-3",
+   "target": "payments/Secret/api-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/api-1",
+   "target": "payments/Pod/api-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/api-1",
+   "target": "payments/Pod/api-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/api-1",
+   "target": "payments/Pod/api-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/api-1",
+   "target": "payments/Pod/api-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Deployment/auth-1",
+   "target": "payments/ReplicaSet/auth-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/ReplicaSet/auth-1-v1",
+   "target": "payments/Pod/auth-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/auth-1-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/auth-1-v1",
+   "target": "payments/Pod/auth-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/auth-1-1",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/auth-1-v1",
+   "target": "payments/Pod/auth-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/auth-1-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/auth-1-v1",
+   "target": "payments/Pod/auth-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/auth-1-3",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/auth-1-0",
+   "target": "payments/ConfigMap/auth-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/auth-1-0",
+   "target": "payments/Secret/auth-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/auth-1-1",
+   "target": "payments/ConfigMap/auth-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/auth-1-1",
+   "target": "payments/Secret/auth-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/auth-1-2",
+   "target": "payments/ConfigMap/auth-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/auth-1-2",
+   "target": "payments/Secret/auth-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/auth-1-3",
+   "target": "payments/ConfigMap/auth-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/auth-1-3",
+   "target": "payments/Secret/auth-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/auth-1",
+   "target": "payments/Pod/auth-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/auth-1",
+   "target": "payments/Pod/auth-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/auth-1",
+   "target": "payments/Pod/auth-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/auth-1",
+   "target": "payments/Pod/auth-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Deployment/cart-1",
+   "target": "payments/ReplicaSet/cart-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/ReplicaSet/cart-1-v1",
+   "target": "payments/Pod/cart-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/cart-1-0",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/cart-1-v1",
+   "target": "payments/Pod/cart-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/cart-1-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/cart-1-v1",
+   "target": "payments/Pod/cart-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/cart-1-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/cart-1-v1",
+   "target": "payments/Pod/cart-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/cart-1-3",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/cart-1-0",
+   "target": "payments/ConfigMap/cart-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/cart-1-0",
+   "target": "payments/Secret/cart-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/cart-1-1",
+   "target": "payments/ConfigMap/cart-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/cart-1-1",
+   "target": "payments/Secret/cart-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/cart-1-2",
+   "target": "payments/ConfigMap/cart-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/cart-1-2",
+   "target": "payments/Secret/cart-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/cart-1-3",
+   "target": "payments/ConfigMap/cart-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Pod/cart-1-3",
+   "target": "payments/Secret/cart-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "payments/Service/cart-1",
+   "target": "payments/Pod/cart-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/cart-1",
+   "target": "payments/Pod/cart-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/cart-1",
+   "target": "payments/Pod/cart-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "payments/Service/cart-1",
+   "target": "payments/Pod/cart-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "data/Deployment/checkout-1",
+   "target": "data/ReplicaSet/checkout-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "data/ReplicaSet/checkout-1-v1",
+   "target": "data/Pod/checkout-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/checkout-1-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/checkout-1-v1",
+   "target": "data/Pod/checkout-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/checkout-1-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/checkout-1-v1",
+   "target": "data/Pod/checkout-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/checkout-1-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/checkout-1-v1",
+   "target": "data/Pod/checkout-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/checkout-1-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/checkout-1-0",
+   "target": "data/ConfigMap/checkout-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/checkout-1-0",
+   "target": "data/Secret/checkout-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/checkout-1-1",
+   "target": "data/ConfigMap/checkout-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/checkout-1-1",
+   "target": "data/Secret/checkout-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/checkout-1-2",
+   "target": "data/ConfigMap/checkout-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/checkout-1-2",
+   "target": "data/Secret/checkout-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/checkout-1-3",
+   "target": "data/ConfigMap/checkout-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/checkout-1-3",
+   "target": "data/Secret/checkout-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/checkout-1",
+   "target": "data/Pod/checkout-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/checkout-1",
+   "target": "data/Pod/checkout-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/checkout-1",
+   "target": "data/Pod/checkout-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/checkout-1",
+   "target": "data/Pod/checkout-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "data/Ingress/checkout-1",
+   "target": "data/Service/checkout-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "data/Deployment/orders-1",
+   "target": "data/ReplicaSet/orders-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "data/ReplicaSet/orders-1-v1",
+   "target": "data/Pod/orders-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/orders-1-0",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/orders-1-v1",
+   "target": "data/Pod/orders-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/orders-1-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/orders-1-v1",
+   "target": "data/Pod/orders-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/orders-1-2",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/orders-1-v1",
+   "target": "data/Pod/orders-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/orders-1-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/orders-1-0",
+   "target": "data/ConfigMap/orders-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/orders-1-0",
+   "target": "data/Secret/orders-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/orders-1-1",
+   "target": "data/ConfigMap/orders-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/orders-1-1",
+   "target": "data/Secret/orders-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/orders-1-2",
+   "target": "data/ConfigMap/orders-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/orders-1-2",
+   "target": "data/Secret/orders-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/orders-1-3",
+   "target": "data/ConfigMap/orders-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/orders-1-3",
+   "target": "data/Secret/orders-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/orders-1",
+   "target": "data/Pod/orders-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/orders-1",
+   "target": "data/Pod/orders-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/orders-1",
+   "target": "data/Pod/orders-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/orders-1",
+   "target": "data/Pod/orders-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "data/Ingress/orders-1",
+   "target": "data/Service/orders-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "data/Deployment/inventory-1",
+   "target": "data/ReplicaSet/inventory-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "data/ReplicaSet/inventory-1-v1",
+   "target": "data/Pod/inventory-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/inventory-1-0",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/inventory-1-v1",
+   "target": "data/Pod/inventory-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/inventory-1-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/inventory-1-0",
+   "target": "data/ConfigMap/inventory-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/inventory-1-0",
+   "target": "data/Secret/inventory-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/inventory-1-1",
+   "target": "data/ConfigMap/inventory-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/inventory-1-1",
+   "target": "data/Secret/inventory-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/inventory-1",
+   "target": "data/Pod/inventory-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/inventory-1",
+   "target": "data/Pod/inventory-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Deployment/search-1",
+   "target": "data/ReplicaSet/search-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "data/ReplicaSet/search-1-v1",
+   "target": "data/Pod/search-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/search-1-0",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/search-1-v1",
+   "target": "data/Pod/search-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/search-1-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/search-1-0",
+   "target": "data/ConfigMap/search-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/search-1-0",
+   "target": "data/Secret/search-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/search-1-1",
+   "target": "data/ConfigMap/search-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/search-1-1",
+   "target": "data/Secret/search-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/search-1",
+   "target": "data/Pod/search-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/search-1",
+   "target": "data/Pod/search-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Deployment/notify-1",
+   "target": "data/ReplicaSet/notify-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "data/ReplicaSet/notify-1-v1",
+   "target": "data/Pod/notify-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/notify-1-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/notify-1-v1",
+   "target": "data/Pod/notify-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/notify-1-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/notify-1-v1",
+   "target": "data/Pod/notify-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/notify-1-2",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/notify-1-0",
+   "target": "data/ConfigMap/notify-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/notify-1-0",
+   "target": "data/Secret/notify-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/notify-1-1",
+   "target": "data/ConfigMap/notify-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/notify-1-1",
+   "target": "data/Secret/notify-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/notify-1-2",
+   "target": "data/ConfigMap/notify-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/notify-1-2",
+   "target": "data/Secret/notify-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/notify-1",
+   "target": "data/Pod/notify-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/notify-1",
+   "target": "data/Pod/notify-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/notify-1",
+   "target": "data/Pod/notify-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "data/Ingress/notify-1",
+   "target": "data/Service/notify-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "data/StatefulSet/gateway-1",
+   "target": "data/Pod/gateway-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/gateway-1-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/StatefulSet/gateway-1",
+   "target": "data/Pod/gateway-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/gateway-1-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/StatefulSet/gateway-1",
+   "target": "data/Pod/gateway-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/gateway-1-2",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/StatefulSet/gateway-1",
+   "target": "data/Pod/gateway-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/gateway-1-3",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/gateway-1-0",
+   "target": "data/ConfigMap/gateway-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-0",
+   "target": "data/Secret/gateway-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-1",
+   "target": "data/ConfigMap/gateway-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-1",
+   "target": "data/Secret/gateway-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-2",
+   "target": "data/ConfigMap/gateway-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-2",
+   "target": "data/Secret/gateway-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-3",
+   "target": "data/ConfigMap/gateway-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-3",
+   "target": "data/Secret/gateway-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/gateway-1-0",
+   "target": "data/PVC/gateway-1-data",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/gateway-1",
+   "target": "data/Pod/gateway-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/gateway-1",
+   "target": "data/Pod/gateway-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/gateway-1",
+   "target": "data/Pod/gateway-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/gateway-1",
+   "target": "data/Pod/gateway-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "data/Ingress/gateway-1",
+   "target": "data/Service/gateway-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "data/StatefulSet/billing-1",
+   "target": "data/Pod/billing-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/billing-1-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/StatefulSet/billing-1",
+   "target": "data/Pod/billing-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/billing-1-1",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/billing-1-0",
+   "target": "data/ConfigMap/billing-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/billing-1-0",
+   "target": "data/Secret/billing-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/billing-1-1",
+   "target": "data/ConfigMap/billing-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/billing-1-1",
+   "target": "data/Secret/billing-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/billing-1-0",
+   "target": "data/PVC/billing-1-data",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/billing-1",
+   "target": "data/Pod/billing-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/billing-1",
+   "target": "data/Pod/billing-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Ingress/billing-1",
+   "target": "data/Service/billing-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "data/Deployment/ledger-1",
+   "target": "data/ReplicaSet/ledger-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "data/ReplicaSet/ledger-1-v1",
+   "target": "data/Pod/ledger-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/ledger-1-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/ledger-1-v1",
+   "target": "data/Pod/ledger-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/ledger-1-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/ReplicaSet/ledger-1-v1",
+   "target": "data/Pod/ledger-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/ledger-1-2",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/ledger-1-0",
+   "target": "data/ConfigMap/ledger-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/ledger-1-0",
+   "target": "data/Secret/ledger-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/ledger-1-1",
+   "target": "data/ConfigMap/ledger-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/ledger-1-1",
+   "target": "data/Secret/ledger-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/ledger-1-2",
+   "target": "data/ConfigMap/ledger-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Pod/ledger-1-2",
+   "target": "data/Secret/ledger-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "data/Service/ledger-1",
+   "target": "data/Pod/ledger-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/ledger-1",
+   "target": "data/Pod/ledger-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "data/Service/ledger-1",
+   "target": "data/Pod/ledger-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "data/Ingress/ledger-1",
+   "target": "data/Service/ledger-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "monitoring/Deployment/worker-1",
+   "target": "monitoring/ReplicaSet/worker-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/worker-1-v1",
+   "target": "monitoring/Pod/worker-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/worker-1-v1",
+   "target": "monitoring/Pod/worker-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-1",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/worker-1-v1",
+   "target": "monitoring/Pod/worker-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-2",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/worker-1-v1",
+   "target": "monitoring/Pod/worker-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-0",
+   "target": "monitoring/ConfigMap/worker-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-0",
+   "target": "monitoring/Secret/worker-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-1",
+   "target": "monitoring/ConfigMap/worker-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-1",
+   "target": "monitoring/Secret/worker-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-2",
+   "target": "monitoring/ConfigMap/worker-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-2",
+   "target": "monitoring/Secret/worker-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-3",
+   "target": "monitoring/ConfigMap/worker-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/worker-1-3",
+   "target": "monitoring/Secret/worker-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/worker-1",
+   "target": "monitoring/Pod/worker-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/worker-1",
+   "target": "monitoring/Pod/worker-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/worker-1",
+   "target": "monitoring/Pod/worker-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/worker-1",
+   "target": "monitoring/Pod/worker-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Deployment/scheduler-1",
+   "target": "monitoring/ReplicaSet/scheduler-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/scheduler-1-v1",
+   "target": "monitoring/Pod/scheduler-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/scheduler-1-v1",
+   "target": "monitoring/Pod/scheduler-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/scheduler-1-v1",
+   "target": "monitoring/Pod/scheduler-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-2",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-0",
+   "target": "monitoring/ConfigMap/scheduler-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-0",
+   "target": "monitoring/Secret/scheduler-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-1",
+   "target": "monitoring/ConfigMap/scheduler-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-1",
+   "target": "monitoring/Secret/scheduler-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-2",
+   "target": "monitoring/ConfigMap/scheduler-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/scheduler-1-2",
+   "target": "monitoring/Secret/scheduler-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/scheduler-1",
+   "target": "monitoring/Pod/scheduler-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/scheduler-1",
+   "target": "monitoring/Pod/scheduler-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/scheduler-1",
+   "target": "monitoring/Pod/scheduler-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Deployment/reporting-1",
+   "target": "monitoring/ReplicaSet/reporting-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/reporting-1-v1",
+   "target": "monitoring/Pod/reporting-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/reporting-1-v1",
+   "target": "monitoring/Pod/reporting-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/reporting-1-v1",
+   "target": "monitoring/Pod/reporting-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-2",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/reporting-1-v1",
+   "target": "monitoring/Pod/reporting-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-3",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-0",
+   "target": "monitoring/ConfigMap/reporting-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-0",
+   "target": "monitoring/Secret/reporting-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-1",
+   "target": "monitoring/ConfigMap/reporting-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-1",
+   "target": "monitoring/Secret/reporting-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-2",
+   "target": "monitoring/ConfigMap/reporting-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-2",
+   "target": "monitoring/Secret/reporting-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-3",
+   "target": "monitoring/ConfigMap/reporting-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/reporting-1-3",
+   "target": "monitoring/Secret/reporting-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/reporting-1",
+   "target": "monitoring/Pod/reporting-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/reporting-1",
+   "target": "monitoring/Pod/reporting-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/reporting-1",
+   "target": "monitoring/Pod/reporting-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/reporting-1",
+   "target": "monitoring/Pod/reporting-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/StatefulSet/cache-1",
+   "target": "monitoring/Pod/cache-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/cache-1-0",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/StatefulSet/cache-1",
+   "target": "monitoring/Pod/cache-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/cache-1-1",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/cache-1-0",
+   "target": "monitoring/ConfigMap/cache-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/cache-1-0",
+   "target": "monitoring/Secret/cache-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/cache-1-1",
+   "target": "monitoring/ConfigMap/cache-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/cache-1-1",
+   "target": "monitoring/Secret/cache-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/cache-1-0",
+   "target": "monitoring/PVC/cache-1-data",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/cache-1",
+   "target": "monitoring/Pod/cache-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/cache-1",
+   "target": "monitoring/Pod/cache-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Deployment/stream-1",
+   "target": "monitoring/ReplicaSet/stream-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/stream-1-v1",
+   "target": "monitoring/Pod/stream-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-0",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/stream-1-v1",
+   "target": "monitoring/Pod/stream-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-1",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/stream-1-v1",
+   "target": "monitoring/Pod/stream-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/stream-1-v1",
+   "target": "monitoring/Pod/stream-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-3",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-0",
+   "target": "monitoring/ConfigMap/stream-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-0",
+   "target": "monitoring/Secret/stream-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-1",
+   "target": "monitoring/ConfigMap/stream-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-1",
+   "target": "monitoring/Secret/stream-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-2",
+   "target": "monitoring/ConfigMap/stream-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-2",
+   "target": "monitoring/Secret/stream-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-3",
+   "target": "monitoring/ConfigMap/stream-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/stream-1-3",
+   "target": "monitoring/Secret/stream-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/stream-1",
+   "target": "monitoring/Pod/stream-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/stream-1",
+   "target": "monitoring/Pod/stream-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/stream-1",
+   "target": "monitoring/Pod/stream-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/stream-1",
+   "target": "monitoring/Pod/stream-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Deployment/sync-1",
+   "target": "monitoring/ReplicaSet/sync-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/sync-1-v1",
+   "target": "monitoring/Pod/sync-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/sync-1-v1",
+   "target": "monitoring/Pod/sync-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/sync-1-v1",
+   "target": "monitoring/Pod/sync-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-2",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-0",
+   "target": "monitoring/ConfigMap/sync-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-0",
+   "target": "monitoring/Secret/sync-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-1",
+   "target": "monitoring/ConfigMap/sync-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-1",
+   "target": "monitoring/Secret/sync-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-2",
+   "target": "monitoring/ConfigMap/sync-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/sync-1-2",
+   "target": "monitoring/Secret/sync-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/sync-1",
+   "target": "monitoring/Pod/sync-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/sync-1",
+   "target": "monitoring/Pod/sync-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/sync-1",
+   "target": "monitoring/Pod/sync-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Ingress/sync-1",
+   "target": "monitoring/Service/sync-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "monitoring/Deployment/export-1",
+   "target": "monitoring/ReplicaSet/export-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/export-1-v1",
+   "target": "monitoring/Pod/export-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/export-1-0",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/export-1-v1",
+   "target": "monitoring/Pod/export-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/export-1-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/export-1-v1",
+   "target": "monitoring/Pod/export-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/export-1-2",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/export-1-v1",
+   "target": "monitoring/Pod/export-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/export-1-3",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/export-1-0",
+   "target": "monitoring/ConfigMap/export-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/export-1-0",
+   "target": "monitoring/Secret/export-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/export-1-1",
+   "target": "monitoring/ConfigMap/export-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/export-1-1",
+   "target": "monitoring/Secret/export-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/export-1-2",
+   "target": "monitoring/ConfigMap/export-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/export-1-2",
+   "target": "monitoring/Secret/export-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/export-1-3",
+   "target": "monitoring/ConfigMap/export-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/export-1-3",
+   "target": "monitoring/Secret/export-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/export-1",
+   "target": "monitoring/Pod/export-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/export-1",
+   "target": "monitoring/Pod/export-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/export-1",
+   "target": "monitoring/Pod/export-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/export-1",
+   "target": "monitoring/Pod/export-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Deployment/admin-1",
+   "target": "monitoring/ReplicaSet/admin-1-v1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/admin-1-v1",
+   "target": "monitoring/Pod/admin-1-0",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-0",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/admin-1-v1",
+   "target": "monitoring/Pod/admin-1-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-1",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/admin-1-v1",
+   "target": "monitoring/Pod/admin-1-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/ReplicaSet/admin-1-v1",
+   "target": "monitoring/Pod/admin-1-3",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-3",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-0",
+   "target": "monitoring/ConfigMap/admin-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-0",
+   "target": "monitoring/Secret/admin-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-1",
+   "target": "monitoring/ConfigMap/admin-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-1",
+   "target": "monitoring/Secret/admin-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-2",
+   "target": "monitoring/ConfigMap/admin-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-2",
+   "target": "monitoring/Secret/admin-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-3",
+   "target": "monitoring/ConfigMap/admin-1-config",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Pod/admin-1-3",
+   "target": "monitoring/Secret/admin-1-secret",
+   "type": "mounts"
+  },
+  {
+   "source": "monitoring/Service/admin-1",
+   "target": "monitoring/Pod/admin-1-0",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/admin-1",
+   "target": "monitoring/Pod/admin-1-1",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/admin-1",
+   "target": "monitoring/Pod/admin-1-2",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Service/admin-1",
+   "target": "monitoring/Pod/admin-1-3",
+   "type": "selects"
+  },
+  {
+   "source": "monitoring/Ingress/admin-1",
+   "target": "monitoring/Service/admin-1",
+   "type": "routesTo"
+  },
+  {
+   "source": "staging/ReplicaSet/cache-v1",
+   "target": "staging/Pod/cache-scaleup",
+   "type": "owns"
+  },
+  {
+   "source": "prod/ReplicaSet/auth-v1",
+   "target": "prod/Pod/auth-scaleup",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/ReplicaSet/scheduler-1-v1",
+   "target": "monitoring/Pod/scheduler-1-scaleup",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Deployment/auth-1",
+   "target": "payments/ReplicaSet/auth-1-v2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/ReplicaSet/auth-1-v2",
+   "target": "payments/Pod/auth-1-v2-0",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/auth-1-v2-0",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/auth-1-v2",
+   "target": "payments/Pod/auth-1-v2-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/auth-1-v2-1",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/ReplicaSet/sync-v1",
+   "target": "payments/Pod/sync-scaleup",
+   "type": "owns"
+  },
+  {
+   "source": "prod/RoleBinding/app-binding",
+   "target": "prod/Role/app-role",
+   "type": "binds"
+  },
+  {
+   "source": "prod/RoleBinding/app-binding",
+   "target": "prod/ServiceAccount/prod-app",
+   "type": "binds"
+  },
+  {
+   "source": "prod/NetworkPolicy/default-deny",
+   "target": "cluster/Namespace/prod",
+   "type": "governs"
+  },
+  {
+   "source": "prod/DaemonSet/node-agent",
+   "target": "prod/Pod/node-agent-1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/node-agent-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/node-agent-1",
+   "target": "prod/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "prod/DaemonSet/node-agent",
+   "target": "prod/Pod/node-agent-2",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/node-agent-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/node-agent-2",
+   "target": "prod/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "prod/DaemonSet/node-agent",
+   "target": "prod/Pod/node-agent-3",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/node-agent-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/node-agent-3",
+   "target": "prod/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "prod/DaemonSet/node-agent",
+   "target": "prod/Pod/node-agent-4",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/node-agent-4",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/node-agent-4",
+   "target": "prod/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "prod/DaemonSet/node-agent",
+   "target": "prod/Pod/node-agent-5",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/node-agent-5",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/Pod/node-agent-5",
+   "target": "prod/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "prod/CronJob/report",
+   "target": "prod/Job/report-run",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Job/report-run",
+   "target": "prod/Pod/report-run-x1",
+   "type": "owns"
+  },
+  {
+   "source": "prod/Pod/report-run-x1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/RoleBinding/app-binding",
+   "target": "staging/Role/app-role",
+   "type": "binds"
+  },
+  {
+   "source": "staging/RoleBinding/app-binding",
+   "target": "staging/ServiceAccount/staging-app",
+   "type": "binds"
+  },
+  {
+   "source": "staging/NetworkPolicy/default-deny",
+   "target": "cluster/Namespace/staging",
+   "type": "governs"
+  },
+  {
+   "source": "staging/DaemonSet/node-agent",
+   "target": "staging/Pod/node-agent-1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/node-agent-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/node-agent-1",
+   "target": "staging/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "staging/DaemonSet/node-agent",
+   "target": "staging/Pod/node-agent-2",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/node-agent-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/node-agent-2",
+   "target": "staging/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "staging/DaemonSet/node-agent",
+   "target": "staging/Pod/node-agent-3",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/node-agent-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/node-agent-3",
+   "target": "staging/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "staging/DaemonSet/node-agent",
+   "target": "staging/Pod/node-agent-4",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/node-agent-4",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/node-agent-4",
+   "target": "staging/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "staging/DaemonSet/node-agent",
+   "target": "staging/Pod/node-agent-5",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/node-agent-5",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "staging/Pod/node-agent-5",
+   "target": "staging/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "staging/CronJob/report",
+   "target": "staging/Job/report-run",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Job/report-run",
+   "target": "staging/Pod/report-run-x1",
+   "type": "owns"
+  },
+  {
+   "source": "staging/Pod/report-run-x1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/RoleBinding/app-binding",
+   "target": "payments/Role/app-role",
+   "type": "binds"
+  },
+  {
+   "source": "payments/RoleBinding/app-binding",
+   "target": "payments/ServiceAccount/payments-app",
+   "type": "binds"
+  },
+  {
+   "source": "payments/NetworkPolicy/default-deny",
+   "target": "cluster/Namespace/payments",
+   "type": "governs"
+  },
+  {
+   "source": "payments/DaemonSet/node-agent",
+   "target": "payments/Pod/node-agent-1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/node-agent-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/node-agent-1",
+   "target": "payments/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "payments/DaemonSet/node-agent",
+   "target": "payments/Pod/node-agent-2",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/node-agent-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/node-agent-2",
+   "target": "payments/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "payments/DaemonSet/node-agent",
+   "target": "payments/Pod/node-agent-3",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/node-agent-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/node-agent-3",
+   "target": "payments/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "payments/DaemonSet/node-agent",
+   "target": "payments/Pod/node-agent-4",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/node-agent-4",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/node-agent-4",
+   "target": "payments/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "payments/DaemonSet/node-agent",
+   "target": "payments/Pod/node-agent-5",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/node-agent-5",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "payments/Pod/node-agent-5",
+   "target": "payments/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "payments/CronJob/report",
+   "target": "payments/Job/report-run",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Job/report-run",
+   "target": "payments/Pod/report-run-x1",
+   "type": "owns"
+  },
+  {
+   "source": "payments/Pod/report-run-x1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/RoleBinding/app-binding",
+   "target": "data/Role/app-role",
+   "type": "binds"
+  },
+  {
+   "source": "data/RoleBinding/app-binding",
+   "target": "data/ServiceAccount/data-app",
+   "type": "binds"
+  },
+  {
+   "source": "data/NetworkPolicy/default-deny",
+   "target": "cluster/Namespace/data",
+   "type": "governs"
+  },
+  {
+   "source": "data/DaemonSet/node-agent",
+   "target": "data/Pod/node-agent-1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/node-agent-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/node-agent-1",
+   "target": "data/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "data/DaemonSet/node-agent",
+   "target": "data/Pod/node-agent-2",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/node-agent-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/node-agent-2",
+   "target": "data/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "data/DaemonSet/node-agent",
+   "target": "data/Pod/node-agent-3",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/node-agent-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/node-agent-3",
+   "target": "data/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "data/DaemonSet/node-agent",
+   "target": "data/Pod/node-agent-4",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/node-agent-4",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/node-agent-4",
+   "target": "data/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "data/DaemonSet/node-agent",
+   "target": "data/Pod/node-agent-5",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/node-agent-5",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "data/Pod/node-agent-5",
+   "target": "data/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "data/CronJob/report",
+   "target": "data/Job/report-run",
+   "type": "owns"
+  },
+  {
+   "source": "data/Job/report-run",
+   "target": "data/Pod/report-run-x1",
+   "type": "owns"
+  },
+  {
+   "source": "data/Pod/report-run-x1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/RoleBinding/app-binding",
+   "target": "monitoring/Role/app-role",
+   "type": "binds"
+  },
+  {
+   "source": "monitoring/RoleBinding/app-binding",
+   "target": "monitoring/ServiceAccount/monitoring-app",
+   "type": "binds"
+  },
+  {
+   "source": "monitoring/NetworkPolicy/default-deny",
+   "target": "cluster/Namespace/monitoring",
+   "type": "governs"
+  },
+  {
+   "source": "monitoring/DaemonSet/node-agent",
+   "target": "monitoring/Pod/node-agent-1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-1",
+   "target": "monitoring/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "monitoring/DaemonSet/node-agent",
+   "target": "monitoring/Pod/node-agent-2",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-2",
+   "target": "node-2",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-2",
+   "target": "monitoring/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "monitoring/DaemonSet/node-agent",
+   "target": "monitoring/Pod/node-agent-3",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-3",
+   "target": "node-3",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-3",
+   "target": "monitoring/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "monitoring/DaemonSet/node-agent",
+   "target": "monitoring/Pod/node-agent-4",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-4",
+   "target": "node-4",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-4",
+   "target": "monitoring/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "monitoring/DaemonSet/node-agent",
+   "target": "monitoring/Pod/node-agent-5",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-5",
+   "target": "node-5",
+   "type": "runsOn"
+  },
+  {
+   "source": "monitoring/Pod/node-agent-5",
+   "target": "monitoring/ServiceAccount/default",
+   "type": "uses"
+  },
+  {
+   "source": "monitoring/CronJob/report",
+   "target": "monitoring/Job/report-run",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Job/report-run",
+   "target": "monitoring/Pod/report-run-x1",
+   "type": "owns"
+  },
+  {
+   "source": "monitoring/Pod/report-run-x1",
+   "target": "node-1",
+   "type": "runsOn"
+  },
+  {
+   "source": "prod/HorizontalPodAutoscaler/web",
+   "target": "prod/Deployment/web",
+   "type": "scales"
+  },
+  {
+   "source": "prod/HorizontalPodAutoscaler/api",
+   "target": "prod/Deployment/api",
+   "type": "scales"
+  },
+  {
+   "source": "prod/HorizontalPodAutoscaler/auth",
+   "target": "prod/Deployment/auth",
+   "type": "scales"
+  },
+  {
+   "source": "prod/HorizontalPodAutoscaler/checkout",
+   "target": "prod/Deployment/checkout",
+   "type": "scales"
+  },
+  {
+   "source": "prod/HorizontalPodAutoscaler/orders",
+   "target": "prod/Deployment/orders",
+   "type": "scales"
+  },
+  {
+   "source": "prod/HorizontalPodAutoscaler/inventory",
+   "target": "prod/Deployment/inventory",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/notify",
+   "target": "staging/Deployment/notify",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/gateway",
+   "target": "staging/Deployment/gateway",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/billing",
+   "target": "staging/Deployment/billing",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/ledger",
+   "target": "staging/Deployment/ledger",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/worker",
+   "target": "staging/Deployment/worker",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/scheduler",
+   "target": "staging/Deployment/scheduler",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/reporting",
+   "target": "staging/Deployment/reporting",
+   "type": "scales"
+  },
+  {
+   "source": "staging/HorizontalPodAutoscaler/cache",
+   "target": "staging/Deployment/cache",
+   "type": "scales"
+  },
+  {
+   "source": "payments/HorizontalPodAutoscaler/stream",
+   "target": "payments/Deployment/stream",
+   "type": "scales"
+  },
+  {
+   "source": "payments/HorizontalPodAutoscaler/sync",
+   "target": "payments/Deployment/sync",
+   "type": "scales"
+  },
+  {
+   "source": "payments/HorizontalPodAutoscaler/export",
+   "target": "payments/Deployment/export",
+   "type": "scales"
+  },
+  {
+   "source": "payments/HorizontalPodAutoscaler/api-1",
+   "target": "payments/Deployment/api-1",
+   "type": "scales"
+  },
+  {
+   "source": "payments/HorizontalPodAutoscaler/auth-1",
+   "target": "payments/Deployment/auth-1",
+   "type": "scales"
+  },
+  {
+   "source": "payments/HorizontalPodAutoscaler/cart-1",
+   "target": "payments/Deployment/cart-1",
+   "type": "scales"
+  },
+  {
+   "source": "data/HorizontalPodAutoscaler/checkout-1",
+   "target": "data/Deployment/checkout-1",
+   "type": "scales"
+  },
+  {
+   "source": "data/HorizontalPodAutoscaler/orders-1",
+   "target": "data/Deployment/orders-1",
+   "type": "scales"
+  },
+  {
+   "source": "data/HorizontalPodAutoscaler/inventory-1",
+   "target": "data/Deployment/inventory-1",
+   "type": "scales"
+  },
+  {
+   "source": "data/HorizontalPodAutoscaler/search-1",
+   "target": "data/Deployment/search-1",
+   "type": "scales"
+  },
+  {
+   "source": "data/HorizontalPodAutoscaler/notify-1",
+   "target": "data/Deployment/notify-1",
+   "type": "scales"
+  },
+  {
+   "source": "data/HorizontalPodAutoscaler/ledger-1",
+   "target": "data/Deployment/ledger-1",
+   "type": "scales"
+  },
+  {
+   "source": "monitoring/HorizontalPodAutoscaler/worker-1",
+   "target": "monitoring/Deployment/worker-1",
+   "type": "scales"
+  },
+  {
+   "source": "monitoring/HorizontalPodAutoscaler/scheduler-1",
+   "target": "monitoring/Deployment/scheduler-1",
+   "type": "scales"
+  },
+  {
+   "source": "monitoring/HorizontalPodAutoscaler/reporting-1",
+   "target": "monitoring/Deployment/reporting-1",
+   "type": "scales"
+  },
+  {
+   "source": "monitoring/HorizontalPodAutoscaler/stream-1",
+   "target": "monitoring/Deployment/stream-1",
+   "type": "scales"
+  },
+  {
+   "source": "monitoring/HorizontalPodAutoscaler/sync-1",
+   "target": "monitoring/Deployment/sync-1",
+   "type": "scales"
+  },
+  {
+   "source": "monitoring/HorizontalPodAutoscaler/export-1",
+   "target": "monitoring/Deployment/export-1",
+   "type": "scales"
+  },
+  {
+   "source": "monitoring/HorizontalPodAutoscaler/admin-1",
+   "target": "monitoring/Deployment/admin-1",
+   "type": "scales"
+  },
+  {
+   "source": "prod/Service/web",
+   "target": "prod/Endpoints/web",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/Service/api",
+   "target": "prod/Endpoints/api",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/Service/auth",
+   "target": "prod/Endpoints/auth",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/Service/cart",
+   "target": "prod/Endpoints/cart",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/Service/checkout",
+   "target": "prod/Endpoints/checkout",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/Service/orders",
+   "target": "prod/Endpoints/orders",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/Service/inventory",
+   "target": "prod/Endpoints/inventory",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/Service/search",
+   "target": "prod/Endpoints/search",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/notify",
+   "target": "staging/Endpoints/notify",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/gateway",
+   "target": "staging/Endpoints/gateway",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/billing",
+   "target": "staging/Endpoints/billing",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/ledger",
+   "target": "staging/Endpoints/ledger",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/worker",
+   "target": "staging/Endpoints/worker",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/scheduler",
+   "target": "staging/Endpoints/scheduler",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/reporting",
+   "target": "staging/Endpoints/reporting",
+   "type": "exposes"
+  },
+  {
+   "source": "staging/Service/cache",
+   "target": "staging/Endpoints/cache",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/stream",
+   "target": "payments/Endpoints/stream",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/sync",
+   "target": "payments/Endpoints/sync",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/export",
+   "target": "payments/Endpoints/export",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/admin",
+   "target": "payments/Endpoints/admin",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/web-1",
+   "target": "payments/Endpoints/web-1",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/api-1",
+   "target": "payments/Endpoints/api-1",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/auth-1",
+   "target": "payments/Endpoints/auth-1",
+   "type": "exposes"
+  },
+  {
+   "source": "payments/Service/cart-1",
+   "target": "payments/Endpoints/cart-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/checkout-1",
+   "target": "data/Endpoints/checkout-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/orders-1",
+   "target": "data/Endpoints/orders-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/inventory-1",
+   "target": "data/Endpoints/inventory-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/search-1",
+   "target": "data/Endpoints/search-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/notify-1",
+   "target": "data/Endpoints/notify-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/gateway-1",
+   "target": "data/Endpoints/gateway-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/billing-1",
+   "target": "data/Endpoints/billing-1",
+   "type": "exposes"
+  },
+  {
+   "source": "data/Service/ledger-1",
+   "target": "data/Endpoints/ledger-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/worker-1",
+   "target": "monitoring/Endpoints/worker-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/scheduler-1",
+   "target": "monitoring/Endpoints/scheduler-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/reporting-1",
+   "target": "monitoring/Endpoints/reporting-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/cache-1",
+   "target": "monitoring/Endpoints/cache-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/stream-1",
+   "target": "monitoring/Endpoints/stream-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/sync-1",
+   "target": "monitoring/Endpoints/sync-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/export-1",
+   "target": "monitoring/Endpoints/export-1",
+   "type": "exposes"
+  },
+  {
+   "source": "monitoring/Service/admin-1",
+   "target": "monitoring/Endpoints/admin-1",
+   "type": "exposes"
+  },
+  {
+   "source": "prod/PVC/cart-data",
+   "target": "cluster/PersistentVolume/pv-cart-data",
+   "type": "binds"
+  },
+  {
+   "source": "cluster/PersistentVolume/pv-cart-data",
+   "target": "cluster/StorageClass/standard",
+   "type": "binds"
+  },
+  {
+   "source": "prod/PVC/search-data",
+   "target": "cluster/PersistentVolume/pv-search-data",
+   "type": "binds"
+  },
+  {
+   "source": "cluster/PersistentVolume/pv-search-data",
+   "target": "cluster/StorageClass/standard",
+   "type": "binds"
+  },
+  {
+   "source": "payments/PVC/admin-data",
+   "target": "cluster/PersistentVolume/pv-admin-data",
+   "type": "binds"
+  },
+  {
+   "source": "cluster/PersistentVolume/pv-admin-data",
+   "target": "cluster/StorageClass/standard",
+   "type": "binds"
+  },
+  {
+   "source": "payments/PVC/web-1-data",
+   "target": "cluster/PersistentVolume/pv-web-1-data",
+   "type": "binds"
+  },
+  {
+   "source": "cluster/PersistentVolume/pv-web-1-data",
+   "target": "cluster/StorageClass/standard",
+   "type": "binds"
+  },
+  {
+   "source": "data/PVC/gateway-1-data",
+   "target": "cluster/PersistentVolume/pv-gateway-1-data",
+   "type": "binds"
+  },
+  {
+   "source": "cluster/PersistentVolume/pv-gateway-1-data",
+   "target": "cluster/StorageClass/standard",
+   "type": "binds"
+  },
+  {
+   "source": "data/PVC/billing-1-data",
+   "target": "cluster/PersistentVolume/pv-billing-1-data",
+   "type": "binds"
+  },
+  {
+   "source": "cluster/PersistentVolume/pv-billing-1-data",
+   "target": "cluster/StorageClass/standard",
+   "type": "binds"
+  },
+  {
+   "source": "monitoring/PVC/cache-1-data",
+   "target": "cluster/PersistentVolume/pv-cache-1-data",
+   "type": "binds"
+  },
+  {
+   "source": "cluster/PersistentVolume/pv-cache-1-data",
+   "target": "cluster/StorageClass/standard",
+   "type": "binds"
+  }
+ ]
+}

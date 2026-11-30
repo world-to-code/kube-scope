@@ -1,0 +1,126 @@
+{
+  "namespace": "prod",
+  "note": "Time Travel snapshots. Each frame = cluster state at time `at`. The UI slider scrubs through frames; node `status` drives color. Statuses: healthy | degraded | error | pending | terminating | gone",
+  "frames": [
+    {
+      "at": "2026-06-26T08:50:00Z",
+      "label": "Healthy — v1 running, 2/2",
+      "overallStatus": "healthy",
+      "nodes": {
+        "deploy-web": "healthy",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "pod-v1-b": "healthy",
+        "svc-web": "healthy",
+        "ing-web": "healthy"
+      }
+    },
+    {
+      "at": "2026-06-26T09:01:00Z",
+      "label": "New deploy v2 — RS web-8a2c created",
+      "overallStatus": "healthy",
+      "nodes": {
+        "deploy-web": "degraded",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "pod-v1-b": "healthy",
+        "rs-v2": "pending",
+        "pod-v2-c": "pending",
+        "pod-v2-d": "pending",
+        "svc-web": "healthy",
+        "ing-web": "healthy"
+      }
+    },
+    {
+      "at": "2026-06-26T09:03:00Z",
+      "label": "Rolling update — old pod-bb terminating",
+      "overallStatus": "degraded",
+      "nodes": {
+        "deploy-web": "degraded",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "pod-v1-b": "terminating",
+        "rs-v2": "pending",
+        "pod-v2-c": "pending",
+        "pod-v2-d": "pending",
+        "svc-web": "healthy",
+        "ing-web": "healthy"
+      }
+    },
+    {
+      "at": "2026-06-26T09:05:12Z",
+      "label": "ImagePullBackOff — web:v2 not found",
+      "overallStatus": "degraded",
+      "nodes": {
+        "deploy-web": "degraded",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "rs-v2": "error",
+        "pod-v2-c": "error",
+        "pod-v2-d": "error",
+        "svc-web": "healthy",
+        "ing-web": "healthy"
+      }
+    },
+    {
+      "at": "2026-06-26T09:06:00Z",
+      "label": "CrashLoopBackOff",
+      "overallStatus": "degraded",
+      "nodes": {
+        "deploy-web": "degraded",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "rs-v2": "error",
+        "pod-v2-c": "error",
+        "pod-v2-d": "error",
+        "svc-web": "degraded",
+        "ing-web": "healthy"
+      }
+    },
+    {
+      "at": "2026-06-26T09:08:00Z",
+      "label": "Ingress 503 — insufficient healthy upstreams",
+      "overallStatus": "error",
+      "nodes": {
+        "deploy-web": "degraded",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "rs-v2": "error",
+        "pod-v2-c": "error",
+        "pod-v2-d": "error",
+        "svc-web": "degraded",
+        "ing-web": "error"
+      }
+    },
+    {
+      "at": "2026-06-26T09:09:00Z",
+      "label": "Rollback to v1 in progress",
+      "overallStatus": "degraded",
+      "nodes": {
+        "deploy-web": "degraded",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "pod-v1-e": "pending",
+        "rs-v2": "terminating",
+        "pod-v2-c": "terminating",
+        "pod-v2-d": "terminating",
+        "svc-web": "degraded",
+        "ing-web": "degraded"
+      }
+    },
+    {
+      "at": "2026-06-26T09:10:30Z",
+      "label": "Recovered — v1 restored, 2/2",
+      "overallStatus": "healthy",
+      "nodes": {
+        "deploy-web": "healthy",
+        "rs-v1": "healthy",
+        "pod-v1-a": "healthy",
+        "pod-v1-e": "healthy",
+        "rs-v2": "gone",
+        "svc-web": "healthy",
+        "ing-web": "healthy"
+      }
+    }
+  ]
+}

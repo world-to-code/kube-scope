@@ -1,0 +1,220 @@
+goal: Execute a production-grade overhaul of the KubeScope web-ui (Vite+React operator
+  console) optimizing for the Detect→Relate→Time-Travel incident workflow, aligning
+  the data layer to a documented GraphQL contract with demo-mock adapter, fixing typography
+  hierarchy and noise, adding graph auto-layout, completing dark theme and WCAG AA
+  accessibility, and shipping with automated tests — ready for open-source launch.
+task_type: code
+brownfield_context:
+  project_type: brownfield
+  context_references:
+  - path: web-ui/
+    role: primary
+    summary: Existing React+Vite web-ui scaffolded with Lovable using TanStack Router,
+      shadcn/ui, Tailwind, ReactFlow, Zustand — runs on mock data with pillar components
+      (ClusterOverview, GraphTab, TimelineTab, TimeTravelBar, IncidentsPanel, DetailPanel)
+  - path: BACKEND.md
+    role: reference
+    summary: Backend API specification defining the two-stream model (diff-gated ResourceObservation
+      + RuntimeEvent), Postgres storage, and REST endpoint contract (events, graph,
+      snapshots, incidents, namespaces, state, stream) that grounds the GraphQL schema
+  - path: agent/
+    role: reference
+    summary: In-cluster Go agent that produces ResourceObservation and RuntimeEvent
+      data consumed by the backend
+  - path: src/mock/
+    role: reference
+    summary: Current mock JSON data files (snapshots, events, incidents, graph, namespaces)
+      that must be rewritten to match GraphQL type shapes
+  - path: src/lib/kubescope-data.ts
+    role: reference
+    summary: Current data access layer that imports mock JSON directly with no adapter
+      boundary — the seam where the swappable adapter must be introduced
+  existing_patterns:
+  - Vite + React + TanStack Router file-based routing
+  - shadcn/ui component primitives + Tailwind CSS utility classes
+  - ReactFlow for graph canvas rendering
+  - Zustand store with centerTab, selectedId, frameIndex, traceActive, traceSteps
+    state shape
+  - Mock JSON imported directly in src/lib/kubescope-data.ts as data source
+  - Vitest + Testing Library for component testing (2 existing tests)
+  existing_dependencies:
+  - React
+  - Vite
+  - TanStack Router
+  - shadcn/ui
+  - Tailwind CSS
+  - ReactFlow
+  - Zustand
+  - Vitest
+  - '@testing-library/react'
+constraints:
+- Desktop-only operator console — no responsive/mobile layout this round
+- WCAG AA accessibility floor (keyboard nav, aria-labels, visible focus rings, AA
+  contrast) — not AAA
+- Dark-first theme with all colors tokenized to CSS variables — no hardcoded hex
+- English-only at launch — no i18n/Korean localization
+- API contract authored as GraphQL SDL schema — not REST
+- Client stack = urql + graphql-codegen (typed-document-node)
+- Demo mode must work with zero backend (mock data is the launch default)
+- Keep information density (dense ops console) — do not remove operational data, only
+  demote/restructure noise
+- Resource name + status are the strongest visual elements; metadata is the weakest
+- Default timeline severity = WARN/ERROR only; INFO behind opt-in toggle
+- Graph must render legibly at 50+ nodes via auto-layout — no overlap/clipping
+- Do not ship the fake hardcoded workflow stage mode — remove or hide it
+- Remove the empty mobile DetailPanel drawer (desktop-only) — do not complete it
+- No live GraphQL fetch client against a real backend this round
+- 'Out of scope: forward causal trace, CI pipeline, in-app guided tour, WCAG AAA'
+acceptance_criteria:
+- 'A documented GraphQL SDL schema defines the API contract (queries for events, graph,
+  snapshots, incidents, namespaces, state with at: argument; subscription for live
+  stream), codegen generates TypeScript types, and a swappable adapter serves demo-mock
+  data conforming to those types so mock↔live is a single switch'
+- 'A design system is applied across all pillar screens: a defined type scale (display/heading/body/label/caption
+  with weight rules) replaces all hardcoded pixel font sizes, an emphasis hierarchy
+  makes resource name and status the loudest and metadata the quietest, and all colors
+  are tokenized to CSS variables for a complete dark theme'
+- 'Noise is editorially demoted: TimelineTab defaults to WARN/ERROR with INFO opt-in,
+  DetailPanel shows semantically grouped collapsible sections instead of raw metadata
+  dumps, cards show standardized fields without decorative counts, and long messages/UIDs
+  show concise summaries with copy-to-clipboard'
+- GraphTab uses a real auto-layout engine (dagre or ELK) so nodes render legibly without
+  overlap at realistic cluster scale, and the misleading fake workflow mode is removed
+- 'The Detect→Relate→Time-Travel flow is continuous: selecting a failing resource
+  in ClusterOverview or IncidentsPanel carries the selection context into GraphTab
+  and TimeTravelBar without manual re-navigation'
+- 'All pillar screens meet WCAG AA accessibility: keyboard navigation, icon-button
+  aria-labels, visible focus rings, and sufficient contrast, machine-verified by eslint-plugin-jsx-a11y
+  in lint and axe-core assertions in tests'
+- 'Automated test coverage guards the overhaul: adapter unit tests verify contract
+  conformance against the generated GraphQL types, and component tests cover the changed
+  behaviors (typography/emphasis rendering, WARN/ERROR severity default, DetailPanel
+  collapsible grouping, and graph auto-layout non-overlap)'
+ontology_schema:
+  name: KubeScopeWebUI
+  description: Domain model for the KubeScope web-ui operator console, covering UI
+    screens mapped to product pillars, Kubernetes resources with status, incidents
+    and events from the two-stream backend, the GraphQL API contract, design system
+    tokens, and data adapter configuration.
+  fields:
+  - name: screenName
+    type: string
+    description: Name of a UI screen or panel component (ClusterOverview, GraphTab,
+      TimelineTab, TimeTravelBar, IncidentsPanel, DetailPanel, ResourceTree)
+    required: true
+  - name: pillarRole
+    type: string
+    description: Which product pillar the screen serves (detect, relate, timetravel,
+      supporting)
+    required: true
+  - name: resourceId
+    type: string
+    description: Unique identifier for a Kubernetes resource displayed in the UI
+    required: true
+  - name: resourceStatus
+    type: string
+    description: Current health status of a resource as used by the app (healthy, degraded,
+      error, pending, terminating, gone)
+    required: true
+  - name: incidentId
+    type: string
+    description: Unique identifier for an incident (a grouped error/degraded condition)
+      surfaced in IncidentsPanel and used as a Detect-step entry point
+    required: true
+  - name: eventReason
+    type: string
+    description: Reason/type of a RuntimeEvent rendered in the timeline (e.g. CrashLoopBackOff,
+      ImagePullBackOff, Scheduled), carrying a severity for the WARN/ERROR default filter
+    required: true
+  - name: graphqlField
+    type: string
+    description: GraphQL query or subscription field name from the SDL schema contract
+    required: true
+  - name: typeScaleLevel
+    type: string
+    description: Typography scale level applied to a text element (display, heading,
+      body, label, caption)
+    required: true
+  - name: designToken
+    type: string
+    description: CSS variable token name for theming (color, typography, spacing)
+    required: true
+  - name: severityFilter
+    type: string
+    description: Event severity filter level for timeline display (error, warn, info)
+    required: true
+  - name: adapterMode
+    type: string
+    description: Active data source mode for the swappable adapter (demo-mock, graphql-live)
+    required: true
+  - name: frameIndex
+    type: number
+    description: Current time-travel frame index in the snapshot series
+    required: true
+  - name: selectedId
+    type: string
+    description: Currently selected resource ID shared across pillar screens for flow
+      continuity
+    required: true
+evaluation_principles:
+- name: detect_relate_timetravel_flow
+  description: The UI enables and optimizes for the Detect→Relate→Time-Travel operator
+    workflow with seamless selection handoff between pillar screens
+  weight: 0.25
+- name: information_hierarchy
+  description: Dense operational data is preserved but organized with clear typographic
+    emphasis hierarchy and editorially demoted noise
+  weight: 0.25
+- name: contract_fidelity
+  description: GraphQL SDL schema, generated TypeScript types, demo-mock data, and
+    UI components all conform to a single documented contract with no shape mismatches
+  weight: 0.2
+- name: accessibility_compliance
+  description: WCAG AA contrast, keyboard navigation, aria-labels, and visible focus
+    rings are present on all interactive elements and machine-verified
+  weight: 0.15
+- name: open_source_readiness
+  description: Demo mode works standalone with zero backend, dark theme is complete,
+    tests pass, and the project is ready for GitHub discovery
+  weight: 0.15
+exit_conditions:
+- name: contract_complete
+  description: GraphQL SDL schema is authored and codegen produces TypeScript types
+    consumed by the adapter without errors
+  criteria: SDL file exists, graphql-codegen runs cleanly, adapter and components
+    import generated types with no type errors
+- name: design_system_applied
+  description: Type scale and color tokens are defined and applied across all pillar
+    and supporting screens
+  criteria: Zero hardcoded hex colors and zero hardcoded pixel font sizes remain in
+    component files
+- name: noise_demoted
+  description: Timeline defaults to WARN/ERROR, DetailPanel uses collapsible groups,
+    cards are standardized, long strings are truncated
+  criteria: Visual and behavioral verification that noise items identified in the
+    plan are demoted
+- name: graph_legible
+  description: GraphTab renders 50+ nodes without overlap using auto-layout and workflow
+    mode is removed
+  criteria: Auto-layout engine produces non-overlapping positions at test node counts,
+    WORKFLOW_STAGES code is removed
+- name: accessibility_passing
+  description: eslint-plugin-jsx-a11y reports zero errors and axe-core test assertions
+    pass for all pillar screens
+  criteria: Lint and test suite pass with a11y rules active
+- name: tests_green
+  description: Adapter unit tests, component behavior tests, and a11y audit tests
+    all pass
+  criteria: Vitest suite passes covering adapter contract conformance, overhaul behaviors,
+    and accessibility
+metadata:
+  seed_id: seed_3f4a19cce3f6
+  version: 1.0.1
+  created_at: '2026-06-28T10:23:14.090664Z'
+  ambiguity_score: 0.132
+  interview_id: interview_20260628_095127
+  parent_seed_id: null
+  generation_mode: normal
+  degraded: false
+  unresolved_slots: []
+  recovery_reason: null

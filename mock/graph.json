@@ -1,0 +1,35 @@
+{
+  "at": "2026-06-26T09:08:00Z",
+  "namespace": "prod",
+  "note": "Relationship graph at peak-degraded state. Statuses: healthy | degraded | error | pending | terminating",
+  "nodes": [
+    { "id": "deploy-web", "kind": "Deployment", "name": "web", "status": "degraded", "meta": { "image": "web:v2", "available": "1/2" } },
+    { "id": "rs-v1", "kind": "ReplicaSet", "name": "web-7d9f", "status": "healthy", "meta": { "image": "web:v1", "replicas": "1/1" } },
+    { "id": "rs-v2", "kind": "ReplicaSet", "name": "web-8a2c", "status": "error", "meta": { "image": "web:v2", "replicas": "0/2" } },
+    { "id": "pod-v1-a", "kind": "Pod", "name": "web-7d9f-aa", "status": "healthy", "meta": { "node": "node-1", "restarts": 0 } },
+    { "id": "pod-v2-c", "kind": "Pod", "name": "web-8a2c-cc", "status": "error", "meta": { "node": "node-2", "reason": "CrashLoopBackOff", "restarts": 3 } },
+    { "id": "pod-v2-d", "kind": "Pod", "name": "web-8a2c-dd", "status": "error", "meta": { "node": "node-1", "reason": "ImagePullBackOff", "restarts": 0 } },
+    { "id": "cm-web", "kind": "ConfigMap", "name": "web-config", "status": "healthy", "meta": {} },
+    { "id": "sec-web", "kind": "Secret", "name": "web-secret", "status": "healthy", "meta": {} },
+    { "id": "svc-web", "kind": "Service", "name": "web", "status": "degraded", "meta": { "readyEndpoints": "1/2" } },
+    { "id": "ing-web", "kind": "Ingress", "name": "web", "status": "error", "meta": { "statusCode": 503 } },
+    { "id": "node-1", "kind": "Node", "name": "node-1", "status": "healthy", "meta": {} },
+    { "id": "node-2", "kind": "Node", "name": "node-2", "status": "healthy", "meta": {} }
+  ],
+  "edges": [
+    { "source": "deploy-web", "target": "rs-v1", "type": "owns" },
+    { "source": "deploy-web", "target": "rs-v2", "type": "owns" },
+    { "source": "rs-v1", "target": "pod-v1-a", "type": "owns" },
+    { "source": "rs-v2", "target": "pod-v2-c", "type": "owns" },
+    { "source": "rs-v2", "target": "pod-v2-d", "type": "owns" },
+    { "source": "pod-v1-a", "target": "cm-web", "type": "mounts" },
+    { "source": "pod-v1-a", "target": "sec-web", "type": "mounts" },
+    { "source": "pod-v2-c", "target": "cm-web", "type": "mounts" },
+    { "source": "pod-v2-c", "target": "sec-web", "type": "mounts" },
+    { "source": "pod-v1-a", "target": "node-1", "type": "runsOn" },
+    { "source": "pod-v2-c", "target": "node-2", "type": "runsOn" },
+    { "source": "pod-v2-d", "target": "node-1", "type": "runsOn" },
+    { "source": "svc-web", "target": "pod-v1-a", "type": "selects" },
+    { "source": "ing-web", "target": "svc-web", "type": "routesTo" }
+  ]
+}

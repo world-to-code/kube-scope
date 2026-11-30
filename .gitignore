@@ -1,0 +1,16 @@
+# 로컬 도구 설정과 실행 산출물
+.claude/
+.ouroboros/
+.ouroboros_eval_artifact.md
+.lovable/
+/bin/
+*.test
+*.out
+node_modules/
+dist/
+.output/
+.wrangler/
+.tanstack/
+*.local
+.env
+.env.*

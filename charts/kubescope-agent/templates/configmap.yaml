@@ -1,0 +1,51 @@
+---
+# ConfigMap: kubescope-agent resolved runtime configuration.
+#
+# Stores all clusterSize-profile-resolved operational settings so that
+# operators can inspect the active configuration with:
+#   kubectl get cm -n kubescope-agent <release>-kubescope-agent-config -o yaml
+#
+# The Deployment pod reads these values via envFrom so that adding a new knob
+# only requires updating this ConfigMap template (no Deployment diff required
+# for env-only changes).
+#
+# Note: secrets (API key) are intentionally excluded from this ConfigMap and
+# are injected directly into the Deployment via secretKeyRef.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-config" (include "kubescope-agent.fullname" .) | quote }}
+  namespace: {{ include "kubescope-agent.namespace" . | quote }}
+  labels:
+    {{- include "kubescope-agent.labels" . | nindent 4 }}
+data:
+  # ── Cluster identity ──────────────────────────────────────────────────────
+  KUBESCOPE_CLUSTER_ID: {{ .Values.clusterID | quote }}
+
+  # ── Active cluster-size profile ───────────────────────────────────────────
+  KUBESCOPE_CLUSTER_SIZE: {{ .Values.clusterSize | quote }}
+
+  # ── In-memory ring buffer ─────────────────────────────────────────────────
+  # Resolved from clusterSize profile unless buffer.maxRecords is set explicitly.
+  # Profiles: small=10000, medium=50000, large=200000
+  KUBESCOPE_BUFFER_MAX_RECORDS: {{ include "kubescope-agent.bufferMaxRecords" . | quote }}
+
+  # ── Flush thresholds ──────────────────────────────────────────────────────
+  # Resolved from clusterSize profile unless flush.* knobs are set explicitly.
+  KUBESCOPE_FLUSH_INTERVAL_SECONDS: {{ include "kubescope-agent.flushIntervalSeconds" . | quote }}
+  KUBESCOPE_FLUSH_MAX_RECORDS: {{ include "kubescope-agent.flushMaxRecords" . | quote }}
+  KUBESCOPE_FLUSH_MAX_BYTES: {{ include "kubescope-agent.flushMaxBytes" . | quote }}
+
+  # ── Backend transport ─────────────────────────────────────────────────────
+  KUBESCOPE_BACKEND_ADDRESS: {{ .Values.backend.address | quote }}
+  KUBESCOPE_BACKEND_TLS_ENABLED: {{ .Values.backend.tlsEnabled | quote }}
+
+  # ── Informer settings ─────────────────────────────────────────────────────
+  KUBESCOPE_RESYNC_PERIOD_MINUTES: {{ .Values.resyncPeriodMinutes | quote }}
+  KUBESCOPE_EXCLUDE_NAMESPACES: {{ .Values.excludeNamespaces | join "," | quote }}
+
+  # ── Structured logging ────────────────────────────────────────────────────
+  KUBESCOPE_LOG_LEVEL: {{ .Values.logLevel | quote }}
+
+  # ── Observability HTTP server ─────────────────────────────────────────────
+  KUBESCOPE_METRICS_PORT: {{ .Values.metrics.port | quote }}

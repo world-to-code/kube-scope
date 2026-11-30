@@ -1,0 +1,743 @@
+package normalizer
+
+import (
+	"sort"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+)
+
+// extractorFn is a function that extracts the whitelisted fields from an
+// unstructured Kubernetes object into a plain map for diff-gate comparison
+// and status_json serialisation.
+//
+// Each resource type has its own extractor that knows which fields to include.
+// Fields NOT in the extractor's output are invisible to the diff-gate —
+// changes to those fields (annotations, labels, managedFields, resourceVersion)
+// are silently suppressed.
+//
+// SECURITY INVARIANTS (enforced here, never in Helm):
+//   - Secret extractors MUST NOT access .data or .stringData.
+//   - ConfigMap extractors MUST NOT include .data values — only key names.
+type extractorFn func(obj *unstructured.Unstructured) map[string]interface{}
+
+// gvrExtractors maps each of the 16 watched resource GVRs to its extractor.
+// Event GVRs are handled by the event normalizer and are not listed here.
+var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
+	// Workloads
+	{Group: "apps", Version: "v1", Resource: "deployments"}: extractDeployment,
+	{Group: "apps", Version: "v1", Resource: "replicasets"}:  extractReplicaSet,
+	{Group: "apps", Version: "v1", Resource: "statefulsets"}: extractStatefulSet,
+	{Group: "apps", Version: "v1", Resource: "daemonsets"}:   extractDaemonSet,
+	{Group: "", Version: "v1", Resource: "pods"}:              extractPod,
+	{Group: "batch", Version: "v1", Resource: "jobs"}:        extractJob,
+	{Group: "batch", Version: "v1", Resource: "cronjobs"}:    extractCronJob,
+	// Networking
+	{Group: "", Version: "v1", Resource: "services"}:                          extractService,
+	{Group: "", Version: "v1", Resource: "endpoints"}:                         extractEndpoints,
+	{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"}:   extractEndpointSlice,
+	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}:        extractIngress,
+	// Config (security-sensitive)
+	{Group: "", Version: "v1", Resource: "configmaps"}: extractConfigMap,
+	{Group: "", Version: "v1", Resource: "secrets"}:    extractSecret,
+	// Storage
+	{Group: "", Version: "v1", Resource: "persistentvolumeclaims"}: extractPVC,
+	{Group: "", Version: "v1", Resource: "persistentvolumes"}:      extractPV,
+	// Node
+	{Group: "", Version: "v1", Resource: "nodes"}: extractNode,
+}
+
+// ExtractorFor returns the whitelist extractor for gvr, or nil if unknown.
+// Exposed for testing; production code uses gvrExtractors directly.
+func ExtractorFor(gvr schema.GroupVersionResource) extractorFn {
+	return gvrExtractors[gvr]
+}
+
+// ────────────────────────────── helpers ──────────────────────────────────────
+
+// getInt64Field extracts an integer field from a map, accepting int64, int,
+// int32, and float64 (the latter emitted by standard encoding/json).
+func getInt64Field(m map[string]interface{}, key string) (int64, bool) {
+	v, ok := m[key]
+	if !ok {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	}
+	return 0, false
+}
+
+// nestedInt64 wraps unstructured.NestedFieldNoCopy to handle both int64 and
+// float64, making it safe for both live cluster objects and hand-crafted test maps.
+func nestedInt64(obj map[string]interface{}, fields ...string) (int64, bool) {
+	val, found, _ := unstructured.NestedFieldNoCopy(obj, fields...)
+	if !found {
+		return 0, false
+	}
+	switch n := val.(type) {
+	case int64:
+		return n, true
+	case int:
+		return int64(n), true
+	case int32:
+		return int64(n), true
+	case float64:
+		return int64(n), true
+	}
+	return 0, false
+}
+
+// extractConditionSummary distils a slice of raw condition maps to
+// [{type, status, reason}] — the minimum needed for diff-gating and
+// DerivedStatus computation. Omits empty reason strings.
+func extractConditionSummary(conds []interface{}) []map[string]interface{} {
+	if len(conds) == 0 {
+		return nil
+	}
+	out := make([]map[string]interface{}, 0, len(conds))
+	for _, raw := range conds {
+		c, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		entry := make(map[string]interface{}, 3)
+		if t, _ := c["type"].(string); t != "" {
+			entry["type"] = t
+		}
+		if s, _ := c["status"].(string); s != "" {
+			entry["status"] = s
+		}
+		if r, _ := c["reason"].(string); r != "" {
+			entry["reason"] = r
+		}
+		if len(entry) > 0 {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// extractContainerStatuses extracts the whitelisted per-container fields
+// (name, ready, restartCount, state.waiting.reason, state.running,
+// state.terminated.{reason,exitCode}, lastState.terminated.{reason,exitCode}).
+func extractContainerStatuses(css []interface{}) []map[string]interface{} {
+	out := make([]map[string]interface{}, 0, len(css))
+	for _, raw := range css {
+		cs, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		entry := make(map[string]interface{})
+
+		if name, _ := cs["name"].(string); name != "" {
+			entry["name"] = name
+		}
+		if ready, ok := cs["ready"].(bool); ok {
+			entry["ready"] = ready
+		}
+		if rc, ok := getInt64Field(cs, "restartCount"); ok {
+			entry["restartCount"] = rc
+		}
+
+		// state: waiting / running / terminated
+		if stateRaw, ok := cs["state"].(map[string]interface{}); ok {
+			stateEntry := make(map[string]interface{})
+			if waitRaw, ok := stateRaw["waiting"].(map[string]interface{}); ok {
+				w := make(map[string]interface{})
+				if r, _ := waitRaw["reason"].(string); r != "" {
+					w["reason"] = r
+				}
+				if len(w) > 0 {
+					stateEntry["waiting"] = w
+				}
+			}
+			if _, ok := stateRaw["running"]; ok {
+				stateEntry["running"] = map[string]interface{}{}
+			}
+			if termRaw, ok := stateRaw["terminated"].(map[string]interface{}); ok {
+				t := make(map[string]interface{})
+				if r, _ := termRaw["reason"].(string); r != "" {
+					t["reason"] = r
+				}
+				if ec, ok := getInt64Field(termRaw, "exitCode"); ok {
+					t["exitCode"] = ec
+				}
+				if len(t) > 0 {
+					stateEntry["terminated"] = t
+				}
+			}
+			if len(stateEntry) > 0 {
+				entry["state"] = stateEntry
+			}
+		}
+
+		// lastState: terminated only (the source of OOMKilled signals)
+		if lastRaw, ok := cs["lastState"].(map[string]interface{}); ok {
+			if termRaw, ok := lastRaw["terminated"].(map[string]interface{}); ok {
+				t := make(map[string]interface{})
+				if r, _ := termRaw["reason"].(string); r != "" {
+					t["reason"] = r
+				}
+				if ec, ok := getInt64Field(termRaw, "exitCode"); ok {
+					t["exitCode"] = ec
+				}
+				if len(t) > 0 {
+					entry["lastState"] = map[string]interface{}{"terminated": t}
+				}
+			}
+		}
+
+		out = append(out, entry)
+	}
+	return out
+}
+
+// nodeConditionTypes is the set of Node condition types relevant for health.
+var nodeConditionTypes = map[string]bool{
+	"Ready":          true,
+	"MemoryPressure": true,
+	"DiskPressure":   true,
+	"PIDPressure":    true,
+}
+
+// ────────────────────────────── extractors ───────────────────────────────────
+
+func extractDeployment(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	for _, field := range []string{"replicas", "availableReplicas", "readyReplicas", "updatedReplicas"} {
+		if v, ok := nestedInt64(raw, "status", field); ok {
+			status[field] = v
+		}
+	}
+	if conds, ok, _ := unstructured.NestedSlice(raw, "status", "conditions"); ok {
+		if s := extractConditionSummary(conds); len(s) > 0 {
+			status["conditions"] = s
+		}
+	}
+	if v, ok := nestedInt64(raw, "spec", "replicas"); ok {
+		spec["replicas"] = v
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}
+
+func extractReplicaSet(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	for _, field := range []string{"replicas", "availableReplicas", "readyReplicas"} {
+		if v, ok := nestedInt64(raw, "status", field); ok {
+			status[field] = v
+		}
+	}
+	if v, ok := nestedInt64(raw, "spec", "replicas"); ok {
+		spec["replicas"] = v
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}
+
+func extractStatefulSet(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	for _, field := range []string{"replicas", "readyReplicas", "currentReplicas"} {
+		if v, ok := nestedInt64(raw, "status", field); ok {
+			status[field] = v
+		}
+	}
+	if v, ok := nestedInt64(raw, "spec", "replicas"); ok {
+		spec["replicas"] = v
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}
+
+func extractDaemonSet(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+
+	for _, field := range []string{
+		"desiredNumberScheduled",
+		"numberReady",
+		"numberAvailable",
+		"numberUnavailable",
+		"currentNumberScheduled",
+		"updatedNumberScheduled",
+	} {
+		if v, ok := nestedInt64(raw, "status", field); ok {
+			status[field] = v
+		}
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	return result
+}
+
+func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	if v, ok, _ := unstructured.NestedString(raw, "status", "phase"); ok {
+		status["phase"] = v
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "status", "podIP"); ok {
+		status["podIP"] = v
+	}
+	if conds, ok, _ := unstructured.NestedSlice(raw, "status", "conditions"); ok {
+		// For pods: extract only type and status (reason comes through events)
+		reduced := make([]map[string]interface{}, 0, len(conds))
+		for _, raw := range conds {
+			c, ok := raw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			entry := make(map[string]interface{})
+			if t, _ := c["type"].(string); t != "" {
+				entry["type"] = t
+			}
+			if s, _ := c["status"].(string); s != "" {
+				entry["status"] = s
+			}
+			if len(entry) > 0 {
+				reduced = append(reduced, entry)
+			}
+		}
+		if len(reduced) > 0 {
+			status["conditions"] = reduced
+		}
+	}
+	if css, ok, _ := unstructured.NestedSlice(raw, "status", "containerStatuses"); ok {
+		if extracted := extractContainerStatuses(css); len(extracted) > 0 {
+			status["containerStatuses"] = extracted
+		}
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "nodeName"); ok {
+		spec["nodeName"] = v
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}
+
+func extractJob(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+
+	for _, field := range []string{"active", "succeeded", "failed"} {
+		if v, ok := nestedInt64(raw, "status", field); ok {
+			status[field] = v
+		}
+	}
+	if conds, ok, _ := unstructured.NestedSlice(raw, "status", "conditions"); ok {
+		if s := extractConditionSummary(conds); len(s) > 0 {
+			status["conditions"] = s
+		}
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "status", "completionTime"); ok {
+		status["completionTime"] = v
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	return result
+}
+
+func extractCronJob(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+
+	if v, ok, _ := unstructured.NestedString(raw, "status", "lastScheduleTime"); ok {
+		status["lastScheduleTime"] = v
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "status", "lastSuccessfulTime"); ok {
+		status["lastSuccessfulTime"] = v
+	}
+	// active: count of currently running job refs (not the refs themselves)
+	if active, ok, _ := unstructured.NestedSlice(raw, "status", "active"); ok {
+		status["activeCount"] = int64(len(active))
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	return result
+}
+
+func extractService(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "type"); ok {
+		spec["type"] = v
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "clusterIP"); ok {
+		spec["clusterIP"] = v
+	}
+	if sel, ok, _ := unstructured.NestedStringMap(raw, "spec", "selector"); ok {
+		spec["selector"] = sel
+	}
+
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}
+
+// extractEndpoints derives ready/notReady address counts from Endpoints subsets.
+// Raw addresses are not stored (they can be large and contain PII-adjacent data).
+func extractEndpoints(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	var ready, notReady int
+	if subsets, ok, _ := unstructured.NestedSlice(raw, "subsets"); ok {
+		for _, subRaw := range subsets {
+			sub, ok := subRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if addrs, ok, _ := unstructured.NestedSlice(sub, "addresses"); ok {
+				ready += len(addrs)
+			}
+			if addrs, ok, _ := unstructured.NestedSlice(sub, "notReadyAddresses"); ok {
+				notReady += len(addrs)
+			}
+		}
+	}
+	return map[string]interface{}{
+		"readyAddressCount":    int64(ready),
+		"notReadyAddressCount": int64(notReady),
+	}
+}
+
+// extractEndpointSlice derives ready/notReady endpoint counts from an EndpointSlice.
+// Raw addresses are not stored.
+func extractEndpointSlice(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	var ready, notReady int
+	if eps, ok, _ := unstructured.NestedSlice(raw, "endpoints"); ok {
+		for _, epRaw := range eps {
+			ep, ok := epRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			addrs, ok, _ := unstructured.NestedSlice(ep, "addresses")
+			if !ok {
+				continue
+			}
+			// conditions.ready defaults to true when absent
+			isReady := true
+			if condRaw, ok := ep["conditions"].(map[string]interface{}); ok {
+				if r, ok := condRaw["ready"].(bool); ok {
+					isReady = r
+				}
+			}
+			if isReady {
+				ready += len(addrs)
+			} else {
+				notReady += len(addrs)
+			}
+		}
+	}
+	return map[string]interface{}{
+		"readyEndpointCount":    int64(ready),
+		"notReadyEndpointCount": int64(notReady),
+	}
+}
+
+func extractIngress(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	spec := make(map[string]interface{})
+	status := make(map[string]interface{})
+
+	// spec.rules: only host + http.paths[].{path, backend.service.{name,port}}
+	if rules, ok, _ := unstructured.NestedSlice(raw, "spec", "rules"); ok {
+		reduced := make([]map[string]interface{}, 0, len(rules))
+		for _, ruleRaw := range rules {
+			rule, ok := ruleRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			entry := make(map[string]interface{})
+			if host, _ := rule["host"].(string); host != "" {
+				entry["host"] = host
+			}
+			if httpRaw, ok := rule["http"].(map[string]interface{}); ok {
+				if pathsRaw, ok, _ := unstructured.NestedSlice(httpRaw, "paths"); ok {
+					paths := make([]map[string]interface{}, 0, len(pathsRaw))
+					for _, pathRaw := range pathsRaw {
+						p, ok := pathRaw.(map[string]interface{})
+						if !ok {
+							continue
+						}
+						pe := make(map[string]interface{})
+						if path, _ := p["path"].(string); path != "" {
+							pe["path"] = path
+						}
+						if backRaw, ok := p["backend"].(map[string]interface{}); ok {
+							if svcRaw, ok := backRaw["service"].(map[string]interface{}); ok {
+								svc := make(map[string]interface{})
+								if name, _ := svcRaw["name"].(string); name != "" {
+									svc["name"] = name
+								}
+								if port, ok := svcRaw["port"].(map[string]interface{}); ok {
+									if n, ok := getInt64Field(port, "number"); ok {
+										svc["port"] = n
+									}
+								}
+								if len(svc) > 0 {
+									pe["backend"] = map[string]interface{}{"service": svc}
+								}
+							}
+						}
+						if len(pe) > 0 {
+							paths = append(paths, pe)
+						}
+					}
+					if len(paths) > 0 {
+						entry["http"] = map[string]interface{}{"paths": paths}
+					}
+				}
+			}
+			if len(entry) > 0 {
+				reduced = append(reduced, entry)
+			}
+		}
+		if len(reduced) > 0 {
+			spec["rules"] = reduced
+		}
+	}
+
+	// status.loadBalancer.ingress (IPs/hostnames of the LB)
+	if lbIngress, ok, _ := unstructured.NestedSlice(raw, "status", "loadBalancer", "ingress"); ok {
+		reduced := make([]map[string]interface{}, 0, len(lbIngress))
+		for _, raw := range lbIngress {
+			entry, ok := raw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			e := make(map[string]interface{})
+			if ip, _ := entry["ip"].(string); ip != "" {
+				e["ip"] = ip
+			}
+			if hostname, _ := entry["hostname"].(string); hostname != "" {
+				e["hostname"] = hostname
+			}
+			if len(e) > 0 {
+				reduced = append(reduced, e)
+			}
+		}
+		if len(reduced) > 0 {
+			status["loadBalancer"] = map[string]interface{}{"ingress": reduced}
+		}
+	}
+
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	return result
+}
+
+// extractConfigMap stores ONLY the key names from .data and .binaryData.
+// Values are NEVER extracted — this is a security invariant enforced here.
+func extractConfigMap(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+
+	if data, ok, _ := unstructured.NestedMap(raw, "data"); ok {
+		keys := make([]string, 0, len(data))
+		for k := range data {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		result["dataKeys"] = keys
+	}
+	if data, ok, _ := unstructured.NestedMap(raw, "binaryData"); ok {
+		keys := make([]string, 0, len(data))
+		for k := range data {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		result["binaryDataKeys"] = keys
+	}
+	return result
+}
+
+// extractSecret stores ONLY the secret type — no .data, no .stringData.
+// This is the OSS trust boundary enforced at the code level (AGENT.md §8).
+func extractSecret(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	// Only the Secret type field is safe to store.
+	if t, ok, _ := unstructured.NestedString(raw, "type"); ok {
+		result["type"] = t
+	}
+	// INVARIANT: .data and .stringData are deliberately not extracted.
+	return result
+}
+
+func extractPVC(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	if v, ok, _ := unstructured.NestedString(raw, "status", "phase"); ok {
+		status["phase"] = v
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "storageClassName"); ok {
+		spec["storageClassName"] = v
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "volumeName"); ok {
+		spec["volumeName"] = v
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}
+
+func extractPV(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	if v, ok, _ := unstructured.NestedString(raw, "status", "phase"); ok {
+		status["phase"] = v
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "storageClassName"); ok {
+		spec["storageClassName"] = v
+	}
+
+	// spec.claimRef: namespace + name of the bound PVC
+	if claimRef, ok, _ := unstructured.NestedMap(raw, "spec", "claimRef"); ok {
+		ref := make(map[string]interface{})
+		if ns, _ := claimRef["namespace"].(string); ns != "" {
+			ref["namespace"] = ns
+		}
+		if name, _ := claimRef["name"].(string); name != "" {
+			ref["name"] = name
+		}
+		if uid, _ := claimRef["uid"].(string); uid != "" {
+			ref["uid"] = uid
+		}
+		if len(ref) > 0 {
+			spec["claimRef"] = ref
+		}
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}
+
+func extractNode(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	result := make(map[string]interface{})
+	status := make(map[string]interface{})
+	spec := make(map[string]interface{})
+
+	// Filter conditions to the four health-relevant types.
+	if conds, ok, _ := unstructured.NestedSlice(raw, "status", "conditions"); ok {
+		filtered := make([]map[string]interface{}, 0, 4)
+		for _, raw := range conds {
+			c, ok := raw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			condType, _ := c["type"].(string)
+			if !nodeConditionTypes[condType] {
+				continue
+			}
+			entry := map[string]interface{}{"type": condType}
+			if s, _ := c["status"].(string); s != "" {
+				entry["status"] = s
+			}
+			if r, _ := c["reason"].(string); r != "" {
+				entry["reason"] = r
+			}
+			filtered = append(filtered, entry)
+		}
+		if len(filtered) > 0 {
+			status["conditions"] = filtered
+		}
+	}
+
+	// status.allocatable: CPU/memory/pods capacity
+	if alloc, ok, _ := unstructured.NestedMap(raw, "status", "allocatable"); ok {
+		status["allocatable"] = alloc
+	}
+
+	// spec.unschedulable (node cordon state)
+	if v, ok, _ := unstructured.NestedBool(raw, "spec", "unschedulable"); ok {
+		spec["unschedulable"] = v
+	}
+
+	if len(status) > 0 {
+		result["status"] = status
+	}
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+	return result
+}

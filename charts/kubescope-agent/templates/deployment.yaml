@@ -1,0 +1,156 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "kubescope-agent.fullname" . | quote }}
+  namespace: {{ include "kubescope-agent.namespace" . | quote }}
+  labels:
+    {{- include "kubescope-agent.labels" . | nindent 4 }}
+spec:
+  # Single-replica deployment — leader-elected HA is deferred to v2.
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "kubescope-agent.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kubescope-agent.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "kubescope-agent.serviceAccountName" . | quote }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      # ── Pod-level security context (restricted PSA) ─────────────────────────
+      # These settings satisfy the "restricted" Pod Security Standard:
+      # https://kubernetes.io/docs/concepts/security/pod-security-standards/
+      securityContext:
+        runAsNonRoot: true
+        # seccompProfile.RuntimeDefault satisfies the restricted standard.
+        seccompProfile:
+          type: RuntimeDefault
+
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      {{- with .Values.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+
+      containers:
+        - name: agent
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy | quote }}
+
+          # ── Container-level security context (restricted PSA) ───────────────
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.metrics.port }}
+              protocol: TCP
+
+          # ── Liveness probe ─────────────────────────────────────────────────
+          # Returns 200 while the process is alive.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 3
+
+          # ── Readiness probe ────────────────────────────────────────────────
+          # Returns 200 only when informers are synced AND the gRPC stream is
+          # connected.  Traffic (if any) is only routed to a ready pod.
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 3
+
+          env:
+            - name: KUBESCOPE_CLUSTER_ID
+              value: {{ .Values.clusterID | quote }}
+            - name: KUBESCOPE_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            - name: KUBESCOPE_BACKEND_ADDRESS
+              value: {{ .Values.backend.address | quote }}
+            - name: KUBESCOPE_BACKEND_TLS_ENABLED
+              value: {{ .Values.backend.tlsEnabled | quote }}
+            - name: KUBESCOPE_METRICS_PORT
+              value: {{ .Values.metrics.port | quote }}
+            - name: KUBESCOPE_RESYNC_PERIOD_MINUTES
+              value: {{ .Values.resyncPeriodMinutes | quote }}
+            - name: KUBESCOPE_EXCLUDE_NAMESPACES
+              value: {{ .Values.excludeNamespaces | join "," | quote }}
+            - name: KUBESCOPE_BUFFER_MAX_RECORDS
+              value: {{ include "kubescope-agent.bufferMaxRecords" . | quote }}
+            - name: KUBESCOPE_FLUSH_INTERVAL_SECONDS
+              value: {{ include "kubescope-agent.flushIntervalSeconds" . | quote }}
+            - name: KUBESCOPE_FLUSH_MAX_RECORDS
+              value: {{ include "kubescope-agent.flushMaxRecords" . | quote }}
+            - name: KUBESCOPE_FLUSH_MAX_BYTES
+              value: {{ include "kubescope-agent.flushMaxBytes" . | quote }}
+            # ── API key from Secret ──────────────────────────────────────────
+            {{- if .Values.backend.apiKeySecretName }}
+            - name: KUBESCOPE_BACKEND_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.backend.apiKeySecretName | quote }}
+                  key: api-key
+            {{- else if .Values.backend.apiKey }}
+            - name: KUBESCOPE_BACKEND_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-backend" (include "kubescope-agent.fullname" .) | quote }}
+                  key: api-key
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+
+          resources:
+            {{- include "kubescope-agent.resources" . | nindent 12 }}
+
+          {{- with .Values.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}

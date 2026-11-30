@@ -1,0 +1,146 @@
+# ─── Comprehensive override values file ────────────────────────────────────
+# Used by `helm template` integration tests to assert that every values.yaml
+# knob propagates correctly into the rendered Deployment and ConfigMap.
+# Every field in values.yaml with a non-trivial knob is overridden here.
+
+# ── Namespace ────────────────────────────────────────────────────────────────
+namespace:
+  create: true
+  name: kubescope-test
+
+# ── Image ────────────────────────────────────────────────────────────────────
+image:
+  repository: ghcr.io/kubescope/agent
+  tag: "1.2.3"
+  pullPolicy: Always
+
+imagePullSecrets:
+  - name: my-pull-secret
+
+# ── ServiceAccount ───────────────────────────────────────────────────────────
+serviceAccount:
+  create: true
+  name: custom-sa
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/kubescope
+
+# ── Cluster identity ─────────────────────────────────────────────────────────
+clusterID: "prod-cluster-east-1"
+
+# ── Backend gRPC transport ───────────────────────────────────────────────────
+backend:
+  address: "grpc.backend.internal:9443"
+  apiKey: "super-secret-key-abc123"
+  apiKeySecretName: ""
+  tlsEnabled: false
+
+# ── Informer settings ────────────────────────────────────────────────────────
+resyncPeriodMinutes: 30
+
+excludeNamespaces:
+  - kube-system
+  - kube-public
+  - kube-node-lease
+  - monitoring
+  - logging
+
+# ── Cluster size profile ─────────────────────────────────────────────────────
+clusterSize: medium
+
+# ── In-memory ring buffer ────────────────────────────────────────────────────
+buffer:
+  maxRecords: 75000
+
+# ── Flush thresholds ─────────────────────────────────────────────────────────
+flush:
+  intervalSeconds: 10
+  maxRecords: 750
+  maxBytes: 3145728
+
+# ── Structured logging ───────────────────────────────────────────────────────
+logLevel: debug
+
+# ── Observability HTTP server ─────────────────────────────────────────────────
+metrics:
+  port: 9091
+
+# ── Pod scheduling ───────────────────────────────────────────────────────────
+priorityClassName: system-cluster-critical
+
+nodeSelector:
+  disktype: ssd
+  worker-pool: dedicated
+
+tolerations:
+  - key: node.kubernetes.io/not-ready
+    operator: Exists
+    effect: NoExecute
+    tolerationSeconds: 300
+  - key: dedicated
+    operator: Equal
+    value: kubescope
+    effect: NoSchedule
+
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: topology.kubernetes.io/zone
+              operator: In
+              values:
+                - us-east-1a
+                - us-east-1b
+  podAntiAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        podAffinityTerm:
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: kubescope-agent
+          topologyKey: kubernetes.io/hostname
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: kubescope-agent
+
+# ── Resource requests / limits ───────────────────────────────────────────────
+resources:
+  requests:
+    cpu: "200m"
+    memory: "384Mi"
+  limits:
+    cpu: "800m"
+    memory: "768Mi"
+
+# ── Extra pod labels / annotations ───────────────────────────────────────────
+podLabels:
+  team: platform
+  environment: production
+  cost-center: "1234"
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "9091"
+  prometheus.io/path: /metrics
+  checksum/config: "abc123def456"
+
+# ── Extra environment variables ──────────────────────────────────────────────
+extraEnv:
+  - name: MY_CUSTOM_VAR
+    value: "custom-value"
+  - name: HTTP_PROXY
+    value: "http://proxy.internal:8080"
+
+# ── Extra volumes / volumeMounts ─────────────────────────────────────────────
+extraVolumes:
+  - name: tmp-dir
+    emptyDir: {}
+
+extraVolumeMounts:
+  - name: tmp-dir
+    mountPath: /tmp

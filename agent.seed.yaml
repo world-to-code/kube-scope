@@ -1,0 +1,243 @@
+goal: Build the in-cluster Kubernetes agent component of KubeScope — a Go binary deployed
+  as a single-replica Deployment via Helm that watches 16 resource types via cluster-wide
+  SharedInformers, normalizes data into a two-stream model (ResourceObservation for
+  diff-gated state changes, RuntimeEvent for k8s Events), buffers in-memory with drop-oldest
+  backpressure, and ships batches reliably to the backend via gRPC streaming with
+  at-least-once delivery, startup snapshots, and graceful shutdown.
+task_type: code
+brownfield_context:
+  project_type: brownfield
+  context_references:
+  - path: SPEC.md
+    role: reference
+    summary: Product specification defining KubeScope's purpose, UI components (Timeline,
+      Relationship Graph, Time Travel, Detail Panel), differentiators, MVP scope,
+      and demo scenario (ImagePull→CrashLoop→recovery)
+  - path: BACKEND.md
+    role: primary
+    summary: Backend architecture specification defining the two-stream data model
+      (RuntimeEvent + ResourceObservation), Postgres schema, core logic modules (State/Graph/Incident/Causal-chain
+      builders), REST API contract, agent→backend transport requirements, and the
+      16 resource type informer set
+  existing_patterns:
+  - 'Two-stream data model: RuntimeEvent (what happened) + ResourceObservation (resource
+    state at a point in time) as the canonical data shape'
+  - Event sourcing with append-only observations replayed to time t for Time Travel
+  - Idempotent upsert deduplication at the backend using agent-supplied idempotency
+    keys
+  - Postgres schema with runtime_event, resource_observation, and incident tables
+    as the persistence layer
+  - REST API contract matching frontend mock for events/graph/snapshots/incidents/namespaces/causes
+    endpoints
+  - Derived status mapping from Pod waiting reasons and termination states to error/degraded/pending
+    status categories per BACKEND.md §4.2
+  existing_dependencies:
+  - Go (language choice, locked)
+  - Kubernetes client-go (SharedInformers, Watch/List API)
+  - gRPC + Protocol Buffers (agent→backend transport)
+  - PostgreSQL (backend persistence, schema already defined)
+  - Helm (deployment and configuration)
+  - Prometheus client_golang (metrics exposition)
+constraints:
+- Language is Go
+- Read-only agent — never writes to the Kubernetes cluster
+- Never collect Secret .data/.stringData or ConfigMap .data values (metadata and key
+  names only)
+- ClusterRole strictly enumerates only the 16 whitelisted resource types with get/list/watch
+  verbs — no wildcards
+- Field whitelist for diff-gate is hardcoded in the agent binary, not Helm-configurable
+- In-memory buffer only — no disk-backed WAL or PVC (agent remains a Deployment, not
+  StatefulSet)
+- At-least-once delivery guaranteed only while the agent process is alive; cross-restart
+  durability deferred to v2
+- Single-replica Deployment — leader-elected HA deferred to v2
+- Restricted Pod Security Admission posture (runAsNonRoot, readOnlyRootFilesystem,
+  drop ALL capabilities, RuntimeDefault seccomp)
+- gRPC streaming transport with static API-key auth; mTLS is opt-in, not default
+- status_json capped at ~8KB per observation with truncation flag
+- gRPC max batch byte size ~2MB; client/server MaxRecvMsgSize raised to 8MB
+- Must conform to data model and REST API contract defined in BACKEND.md
+acceptance_criteria:
+- Agent watches all 16 resource types plus both Event APIs via cluster-wide SharedInformers
+  with configurable namespace exclusion and 10m resync, producing diff-gated ResourceObservations
+  (emit only when per-resource-type whitelisted fields change) and upsert-keyed RuntimeEvents
+  normalized from both Event API schemas into the unified two-stream model
+- Agent buffers unsent records in an in-memory ring buffer with drop-oldest backpressure
+  and ships multiplexed batches to the backend via a single gRPC stream using whichever-comes-first
+  flush policy (5s / 500 records / ~2MB), with exponential-backoff reconnection (1s→30s
+  with jitter) that sends a fresh snapshot from live informer cache before resuming
+  incremental flushing
+- Agent handles startup and shutdown lifecycle correctly — initial List produces a
+  snapshot=true batch with immediate flush bypassing normal gates, and SIGTERM triggers
+  a 25s final flush attempt before exit with lost records accepted on failure
+- Agent deploys via Helm chart with a least-privilege ClusterRole, restricted PSA
+  defaults, clusterSize profiles (small/medium/large with concrete resource and buffer
+  defaults), and the full configurable values.yaml surface including excludeNamespaces,
+  backend address/apiKey/TLS, flush/buffer overrides, resync period, log level, pod
+  metadata, scheduling constraints, and priority class
+- Agent exposes operational observability through HTTP liveness and readiness probes
+  (informers synced AND gRPC connected), a Prometheus /metrics endpoint with counters
+  and gauges for observations, events, flushes, failures, buffer utilization, and
+  dropped records, plus structured JSON logging at a Helm-configurable level
+ontology_schema:
+  name: KubeScopeAgentDataModel
+  description: The two-stream data model produced by the KubeScope in-cluster agent
+    — ResourceObservation captures diff-gated resource state snapshots and RuntimeEvent
+    captures normalized Kubernetes events, both keyed for idempotent backend upsert
+  fields:
+  - name: resource_uid
+    type: string
+    description: Kubernetes UID of the observed resource
+    required: true
+  - name: kind
+    type: string
+    description: Kubernetes resource kind (Pod, Deployment, Node, etc.)
+    required: true
+  - name: namespace
+    type: string
+    description: Namespace of the resource (empty for cluster-scoped resources like
+      Node, PV)
+    required: true
+  - name: name
+    type: string
+    description: Name of the resource
+    required: true
+  - name: cluster_id
+    type: string
+    description: Cluster identifier seeded in the data model (single cluster for MVP)
+    required: true
+  - name: resource_version
+    type: string
+    description: Kubernetes resourceVersion used in observation idempotency key
+    required: true
+  - name: event_type
+    type: string
+    description: Discriminator for record type — Created, Updated, Deleted for observations
+      or EventLogged for runtime events
+    required: true
+  - name: timestamp
+    type: string
+    description: ISO-8601 timestamp of the observation or event occurrence
+    required: true
+  - name: status_json
+    type: object
+    description: Whitelisted subset of the resource status fields per the per-resource-type
+      field whitelist, capped at ~8KB
+    required: true
+  - name: owner_references
+    type: array
+    description: Kubernetes ownerReferences for relationship graph construction
+    required: true
+  - name: idempotency_key
+    type: string
+    description: Deduplication key — resource_uid+resourceVersion for observations,
+      event_uid for events
+    required: true
+  - name: snapshot
+    type: boolean
+    description: Flag indicating whether the record is part of a point-in-time full
+      state snapshot (startup or reconnect) vs incremental change
+    required: true
+  - name: reason
+    type: string
+    description: Event reason field (e.g., CrashLoopBackOff, ImagePullBackOff, OOMKilled)
+      for RuntimeEvent records
+    required: true
+  - name: message
+    type: string
+    description: Human-readable event message for RuntimeEvent records
+    required: true
+  - name: involved_object_ref
+    type: object
+    description: Reference to the resource the event pertains to, normalized from
+      involvedObject (core v1) or regarding/related (events.k8s.io/v1)
+    required: true
+  - name: event_count
+    type: number
+    description: Mutable recurrence count for RuntimeEvent records, updated via upsert
+      on count bumps
+    required: true
+  - name: event_first_timestamp
+    type: string
+    description: First occurrence timestamp for recurring events
+    required: true
+  - name: event_last_timestamp
+    type: string
+    description: Most recent occurrence timestamp for recurring events
+    required: true
+  - name: record_type
+    type: string
+    description: Discriminator field in the multiplexed gRPC stream — observation
+      or event
+    required: true
+evaluation_principles:
+- name: data_fidelity
+  description: The agent captures all meaningful state transitions for the 16 resource
+    types without missing changes that would affect Timeline, Graph, or Time Travel
+    replay — the diff-gate whitelist is complete and correctly implemented for every
+    resource type
+  weight: 0.25
+- name: reliability
+  description: At-least-once delivery is maintained while the agent is alive — buffer
+    backpressure, idempotency keys, reconnection with fresh snapshot, and graceful
+    shutdown flush all work correctly under failure scenarios (backend outage, slow
+    backend, agent restart)
+  weight: 0.25
+- name: operational_readiness
+  description: The agent deploys cleanly via Helm with correct RBAC, restricted PSA,
+    working probes, Prometheus metrics, structured logging, and all values.yaml knobs
+    functioning — an operator can install, monitor, and tune it without reading source
+    code
+  weight: 0.2
+- name: resource_efficiency
+  description: The agent minimizes CPU, memory, and network overhead through diff-gating
+    (no noise from annotation churn, resync no-ops, or label changes), bounded buffers,
+    batched flushes, and the clusterSize profile system — it does not degrade the
+    cluster it observes
+  weight: 0.15
+- name: security_posture
+  description: The agent follows least-privilege principles — read-only ClusterRole
+    with no wildcards, never captures secret data or configmap values, restricted
+    PSA, API-key auth on the gRPC channel, optional TLS — suitable for OSS distribution
+    into production clusters
+  weight: 0.15
+exit_conditions:
+- name: two_stream_normalization_complete
+  description: Agent correctly normalizes all 16 resource types plus both Event APIs
+    into ResourceObservation and RuntimeEvent streams with the full per-resource-type
+    field whitelist implemented and diff-gate suppressing noise
+  criteria: All whitelisted fields for every resource type are extracted, diff-compared,
+    and emitted only on meaningful change; both Event API schemas are normalized to
+    a single RuntimeEvent shape with upsert-keyed deduplication
+- name: reliable_delivery_operational
+  description: Agent buffers, batches, ships, reconnects, and handles lifecycle edges
+    correctly
+  criteria: In-memory ring buffer with drop-oldest works under backpressure; gRPC
+    streaming flushes at max(5s, 500 records, ~2MB); exponential backoff reconnection
+    sends snapshot-first; startup emits snapshot=true with immediate flush; SIGTERM
+    triggers 25s final flush; idempotency keys are attached to all records
+- name: helm_chart_deployable
+  description: Agent installs into a Kubernetes cluster via Helm with all configuration
+    knobs functional
+  criteria: Helm chart produces a Deployment with correct ClusterRole/ClusterRoleBinding/ServiceAccount,
+    restricted PSA security context, all 16+ values.yaml knobs (clusterSize, excludeNamespaces,
+    backend config, flush/buffer overrides, resync period, log level, scheduling,
+    priority class) render correctly, and clusterSize profiles map to concrete resource/buffer/flush
+    defaults
+- name: observability_verified
+  description: Agent health and performance are monitorable in production
+  criteria: Liveness probe at /healthz returns healthy when process is alive; readiness
+    probe at /readyz returns ready only when informers are synced AND gRPC stream
+    is connected; Prometheus /metrics exposes all specified counters and gauges; structured
+    JSON logs emit at the configured level
+metadata:
+  seed_id: seed_16da2a5bedb5
+  version: 1.0.0
+  created_at: '2026-06-27T07:30:36.006922Z'
+  ambiguity_score: 0.131
+  interview_id: interview_20260626_122252
+  parent_seed_id: null
+  generation_mode: normal
+  degraded: false
+  unresolved_slots: []
+  recovery_reason: null

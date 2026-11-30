@@ -1,0 +1,133 @@
+# KubeScope Agent — Helm Values
+# All configuration knobs with their documented defaults.
+
+# ── Namespace ──────────────────────────────────────────────────────────────────
+namespace:
+  # create: when true, the chart manages a Namespace resource with PSA labels.
+  # Set to false to install into a pre-existing namespace.
+  create: true
+  # name: target namespace; defaults to "kubescope-agent".
+  name: kubescope-agent
+
+# ── Image ──────────────────────────────────────────────────────────────────────
+image:
+  repository: ghcr.io/kubescope/agent
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# ── ServiceAccount ────────────────────────────────────────────────────────────
+serviceAccount:
+  # create: when true, the chart creates a ServiceAccount.
+  create: true
+  # name: overrides the auto-generated name when non-empty.
+  name: ""
+  # annotations: extra annotations added to the ServiceAccount (e.g. IAM roles).
+  annotations: {}
+
+# ── Cluster identity ──────────────────────────────────────────────────────────
+# clusterID is injected into every record as the cluster identifier.
+# Override when running multiple agents in different clusters that share a backend.
+clusterID: "default"
+
+# ── Backend gRPC transport ────────────────────────────────────────────────────
+backend:
+  # address: host:port of the KubeScope backend ingest gRPC server.
+  address: "kubescope-backend:9443"
+  # apiKey: static API key sent as gRPC metadata. Store in a Secret in production.
+  # When set here it is rendered into a Kubernetes Secret named kubescope-agent-backend.
+  apiKey: ""
+  # apiKeySecretName: name of an *existing* Secret that provides the API key.
+  # Takes precedence over apiKey when non-empty.
+  # The Secret must have a key named "api-key".
+  apiKeySecretName: ""
+  # tlsEnabled: enable TLS for the gRPC connection to the backend.
+  tlsEnabled: true
+
+# ── Informer settings ─────────────────────────────────────────────────────────
+# resyncPeriodMinutes: how often SharedInformers force a full re-list.
+# Shorter periods increase API server load; longer periods delay detecting
+# deletions that are missed due to watch connection resets.
+resyncPeriodMinutes: 10
+
+# excludeNamespaces: list of namespaces whose events are silently dropped.
+# Cluster-scoped resources (Node, PV) are never filtered.
+excludeNamespaces:
+  - kube-system
+  - kube-public
+  - kube-node-lease
+
+# ── Cluster size profile ──────────────────────────────────────────────────────
+# clusterSize selects a preset bundle of buffer/flush/resource defaults.
+#   small  — up to ~50 nodes,   ≤5 000 pods   (default)
+#   medium — up to ~200 nodes,  ≤20 000 pods
+#   large  — up to ~500 nodes,  ≤50 000 pods
+# Individual buffer/flush/resources knobs override the profile when set
+# to a non-zero / non-empty value.
+clusterSize: small
+
+# ── In-memory ring buffer ─────────────────────────────────────────────────────
+buffer:
+  # maxRecords: maximum number of records held in the ring buffer.
+  # When full, oldest records are dropped (drop-oldest backpressure).
+  # 0 = use clusterSize profile default.
+  maxRecords: 0
+
+# ── Flush thresholds ──────────────────────────────────────────────────────────
+flush:
+  # intervalSeconds: maximum seconds between flushes (time-based trigger).
+  # 0 = use clusterSize profile default.
+  intervalSeconds: 0
+  # maxRecords: flush when the batch reaches this many records.
+  # 0 = use clusterSize profile default.
+  maxRecords: 0
+  # maxBytes: flush when the batch reaches this size in bytes (~2 MB default).
+  # 0 = use clusterSize profile default.
+  maxBytes: 0
+
+# ── Structured logging ────────────────────────────────────────────────────────
+# logLevel: debug | info | warn | error
+logLevel: info
+
+# ── Observability HTTP server ─────────────────────────────────────────────────
+metrics:
+  # port: HTTP port that serves /healthz, /readyz, and /metrics.
+  port: 9090
+
+# ── Pod scheduling ────────────────────────────────────────────────────────────
+# priorityClassName: assign a PriorityClass to the agent pod.
+priorityClassName: ""
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+# topologySpreadConstraints: optional pod topology spread constraints.
+topologySpreadConstraints: []
+
+# ── Resource requests / limits ────────────────────────────────────────────────
+# 0 or "" means "use clusterSize profile default".
+resources:
+  requests:
+    cpu: ""
+    memory: ""
+  limits:
+    cpu: ""
+    memory: ""
+
+# ── Extra pod labels / annotations ───────────────────────────────────────────
+podLabels: {}
+podAnnotations: {}
+
+# ── Extra environment variables ───────────────────────────────────────────────
+# Useful for injecting cluster-specific variables without touching the chart.
+extraEnv: []
+# - name: MY_VAR
+#   value: "my-value"
+
+# ── Extra volumes / volumeMounts ──────────────────────────────────────────────
+extraVolumes: []
+extraVolumeMounts: []

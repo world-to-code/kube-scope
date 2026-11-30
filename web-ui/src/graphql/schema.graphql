@@ -1,0 +1,522 @@
+# KubeScope GraphQL API Contract — v1.0
+# ======================================
+# Two-stream observability model:
+#   ResourceObservation stream  -> periodic graph snapshots (snapshots / state queries)
+#   RuntimeEvent stream         -> live Kubernetes events (events query + clusterStream subscription)
+#
+# All DateTime values are ISO-8601 UTC strings (e.g. 2026-06-26T09:00:00Z).
+# All JSON values are arbitrary key-value metadata bags.
+
+# ─── Scalars ─────────────────────────────────────────────────────────────────
+
+"ISO-8601 UTC timestamp string (e.g. 2026-06-26T09:00:00Z)."
+scalar DateTime
+
+"""Arbitrary JSON object used for event and node metadata."""
+scalar JSON
+
+# ─── Enumerations ────────────────────────────────────────────────────────────
+
+"""Event severity level — aligns with the RuntimeEvent stream severity field."""
+enum Severity {
+  INFO
+  WARN
+  ERROR
+}
+
+"""
+Kubernetes resource health status.
+Ordered from worst to best: error > degraded > pending > terminating > gone > healthy.
+"""
+enum ResourceStatus {
+  healthy
+  degraded
+  error
+  pending
+  terminating
+  gone
+}
+
+"""
+Kubernetes object kinds modelled in KubeScope.
+Covers the workload, networking, storage, and RBAC resource families.
+"""
+enum ObjectKind {
+  Deployment
+  ReplicaSet
+  StatefulSet
+  DaemonSet
+  Pod
+  Job
+  CronJob
+  HorizontalPodAutoscaler
+  ConfigMap
+  Secret
+  Service
+  Endpoints
+  Ingress
+  NetworkPolicy
+  ServiceAccount
+  Role
+  RoleBinding
+  PVC
+  PersistentVolume
+  StorageClass
+  Namespace
+  Node
+}
+
+"""
+Graph edge relationship type.
+Describes how one Kubernetes resource relates to another.
+"""
+enum EdgeType {
+  """Ownership (e.g. Deployment → ReplicaSet, ReplicaSet → Pod)."""
+  owns
+  """Volume mount relationship (Pod → PVC)."""
+  mounts
+  """Pod is scheduled on Node."""
+  runsOn
+  """Service selects Pods."""
+  selects
+  """Ingress routes traffic to Service."""
+  routesTo
+  """HPA scales a workload."""
+  scales
+  """ServiceAccount binds to Role/ClusterRole."""
+  binds
+  """Service exposes a workload."""
+  exposes
+  """NetworkPolicy governs a workload."""
+  governs
+  """Generic usage relationship."""
+  uses
+}
+
+# ─── Core Object Types ────────────────────────────────────────────────────────
+
+"""
+A Kubernetes runtime event from the RuntimeEvent observation stream.
+Corresponds to a Kubernetes Event object or a controller-emitted signal.
+"""
+type KubeEvent {
+  """Stable, opaque identifier for this event (e.g. "evt-00123")."""
+  id: ID!
+
+  """UTC timestamp when this event was recorded."""
+  timestamp: DateTime!
+
+  """Originating controller or component (e.g. "kubernetes", "kubelet")."""
+  source: String!
+
+  """
+  High-level event category (e.g. "LIFECYCLE", "WARNING", "STATE_CHANGE").
+  Distinct from `severity` — this is the Kubernetes event type string.
+  """
+  type: String!
+
+  """Kind of the Kubernetes object that produced this event."""
+  objectKind: ObjectKind!
+
+  """Name of the Kubernetes object that produced this event."""
+  objectName: String!
+
+  """Namespace of the object (use "cluster" for Node-level resources)."""
+  namespace: String!
+
+  """
+  Composite resource identifier: "namespace/Kind/name" for namespaced resources
+  or just "name" for cluster-scoped resources (e.g. Nodes).
+  Matches GraphNode.id for cross-linking with the resource graph.
+  """
+  uid: String!
+
+  """
+  Composite uid of the parent resource if this event is from a child object
+  (e.g. a Pod event whose parent is a ReplicaSet).
+  Null for top-level resources.
+  """
+  parentId: String
+
+  """
+  Kubernetes event reason code (e.g. "CrashLoopBackOff", "OOMKilled",
+  "ImagePullBackOff", "FailedScheduling", "NodeNotReady").
+  """
+  reason: String!
+
+  """Human-readable event message from the Kubernetes controller."""
+  message: String!
+
+  """Severity classification derived from event type and reason."""
+  severity: Severity!
+
+  """Arbitrary structured metadata (e.g. restartCount, memoryLimit)."""
+  metadata: JSON!
+}
+
+"""A node (resource) in the Kubernetes resource relationship graph."""
+type GraphNode {
+  """
+  Composite resource identifier: "namespace/Kind/name" for namespaced resources,
+  or just "name" for cluster-scoped resources.
+  Matches KubeEvent.uid for cross-linking.
+  """
+  id: ID!
+
+  """Kubernetes object kind."""
+  kind: ObjectKind!
+
+  """Kubernetes object name."""
+  name: String!
+
+  """
+  Namespace this resource belongs to.
+  Use "cluster" for Node-level / cluster-scoped resources.
+  """
+  namespace: String!
+
+  """Current health status (or status at the queried snapshot time)."""
+  status: ResourceStatus!
+
+  """Optional extra metadata (e.g. replica counts, image tags)."""
+  meta: JSON
+}
+
+"""A directed relationship edge in the resource graph."""
+type GraphEdge {
+  """GraphNode.id of the source (parent / referencing) resource."""
+  source: String!
+
+  """GraphNode.id of the target (child / referenced) resource."""
+  target: String!
+
+  """Semantic relationship type."""
+  type: EdgeType!
+}
+
+"""
+A snapshot of the full Kubernetes resource relationship graph at a point in time.
+Returned by the `graph` query and embedded in `ClusterState`.
+"""
+type ResourceGraph {
+  """UTC timestamp this graph snapshot was captured."""
+  at: DateTime!
+
+  """Active namespaces represented by nodes in this graph."""
+  namespaces: [String!]!
+
+  """All resource nodes in the graph."""
+  nodes: [GraphNode!]!
+
+  """All directed edges (relationships) between nodes."""
+  edges: [GraphEdge!]!
+}
+
+"""Status entry for a single resource within a time-travel frame."""
+type FrameNodeStatus {
+  """GraphNode.id of the resource."""
+  resourceId: String!
+
+  """Resource status at this frame's timestamp."""
+  status: ResourceStatus!
+}
+
+"""
+A single time-travel snapshot frame.
+Frames are spaced by `SnapshotSeries.frameMinutes` and together form
+the playback timeline for the Time Travel feature.
+"""
+type Frame {
+  """UTC timestamp this frame represents."""
+  at: DateTime!
+
+  """Human-readable label describing the frame's overall health summary."""
+  label: String!
+
+  """Worst-case overall cluster status at this frame."""
+  overallStatus: ResourceStatus!
+
+  """Number of resources in `error` status at this frame."""
+  errorCount: Int!
+
+  """Number of resources in `degraded` status at this frame."""
+  degradedCount: Int!
+
+  """
+  Per-resource status map for resources that changed in this frame.
+  Resources absent from this list retain their baseline graph status.
+  """
+  nodes: [FrameNodeStatus!]!
+}
+
+"""
+The full snapshot series covering the incident observation window.
+Used to drive the Time Travel playback slider.
+"""
+type SnapshotSeries {
+  """Start and end of the observation window."""
+  window: TimeWindow!
+
+  """Interval between consecutive frames in minutes."""
+  frameMinutes: Int!
+
+  """Ordered frames (ascending by `at`)."""
+  frames: [Frame!]!
+}
+
+"""An inclusive time window used by SnapshotSeries."""
+type TimeWindow {
+  """Start of the observation window (inclusive)."""
+  from: DateTime!
+
+  """End of the observation window (inclusive)."""
+  to: DateTime!
+}
+
+"""
+A grouped incident — the entry point for the Detect workflow pillar.
+Aggregates related error/degraded events into a single actionable unit.
+"""
+type Incident {
+  """Stable incident identifier (e.g. "inc-007")."""
+  id: ID!
+
+  """Namespace where the incident originated."""
+  namespace: String!
+
+  """
+  Application / workload name that owns the affected resources
+  (matches the Deployment or StatefulSet name).
+  """
+  app: String!
+
+  """
+  Incident type code corresponding to the primary event reason
+  (e.g. "OOMKilled", "ImagePullBackOff", "NodeNotReady").
+  """
+  type: String!
+
+  """Severity of the incident (WARN for scheduling issues, ERROR for crashes)."""
+  severity: Severity!
+
+  """
+  GraphNode.id of the root Kubernetes resource that triggered this incident
+  (e.g. "payments/Pod/cart-1-2" or "node-5").
+  """
+  rootResource: String!
+
+  """UTC timestamp when the first event in this incident was observed."""
+  startsAt: DateTime!
+
+  """UTC timestamp when the incident was resolved, or null if still open."""
+  resolvedAt: DateTime
+
+  """One-line human-readable summary describing the incident."""
+  summary: String!
+}
+
+"""Per-namespace aggregate summary for the Cluster Overview panel."""
+type NamespaceSummary {
+  """Kubernetes namespace name."""
+  namespace: String!
+
+  """Total number of tracked resources in this namespace."""
+  resources: Int!
+
+  """Total number of incidents (open + resolved) in this namespace."""
+  incidents: Int!
+
+  """Number of currently open (unresolved) incidents."""
+  openIncidents: Int!
+
+  """Worst-case status across all resources in this namespace."""
+  status: ResourceStatus!
+}
+
+"""
+Combined cluster state at a specific point in time.
+Used by the Time Travel `state` query to provide a consistent
+cross-pillar snapshot — graph topology, frame data, and active incidents —
+all pinned to the same timestamp.
+"""
+type ClusterState {
+  """
+  Effective timestamp for this state snapshot.
+  May be rounded to the nearest frame boundary.
+  """
+  at: DateTime!
+
+  """
+  The time-travel frame at or immediately before `at`.
+  Null if `at` is before the first snapshot frame.
+  """
+  frame: Frame
+
+  """Resource graph topology as of `at`."""
+  graph: ResourceGraph!
+
+  """
+  Incidents that were open (started before `at` and not yet resolved) at `at`.
+  """
+  activeIncidents: [Incident!]!
+}
+
+# ─── Input Types ─────────────────────────────────────────────────────────────
+
+"""
+Optional filter applied to the `events` query and the `clusterStream` subscription.
+All fields are optional — omitting a field means no restriction on that dimension.
+"""
+input EventsFilter {
+  """
+  Restrict to a single namespace.
+  Omit (or pass null) to include all namespaces.
+  Use "cluster" for Node-level resource events.
+  """
+  namespace: String
+
+  """
+  Restrict to a specific resource uid (KubeEvent.uid / GraphNode.id).
+  Useful for loading the event history of a single resource.
+  """
+  uid: String
+
+  """
+  Include only events whose severity is in this list.
+  Default (empty list or null): all severities.
+  Example: [WARN, ERROR] gives the default timeline view.
+  """
+  severities: [Severity!]
+
+  """Include only events at or after this timestamp."""
+  since: DateTime
+
+  """Include only events at or before this timestamp."""
+  until: DateTime
+}
+
+"""Optional filter applied to the `incidents` query."""
+input IncidentsFilter {
+  """
+  Restrict to a single namespace.
+  Omit (or pass null) to include all namespaces.
+  """
+  namespace: String
+
+  """Include only incidents with these severity levels."""
+  severities: [Severity!]
+
+  """When true, return only open (unresolved) incidents."""
+  openOnly: Boolean
+}
+
+# ─── Subscription Payload Union ──────────────────────────────────────────────
+
+"""
+Discriminated union of payload types pushed over the live-stream subscription.
+Subscribers inspect the concrete type to determine which handler to invoke.
+"""
+union StreamEvent = KubeEventPayload | IncidentPayload | FramePayload
+
+"""Payload wrapping a new or updated RuntimeEvent from the event bus."""
+type KubeEventPayload {
+  """The newly arrived or updated KubeEvent."""
+  event: KubeEvent!
+}
+
+"""Payload wrapping a new or updated Incident from the aggregator."""
+type IncidentPayload {
+  """The newly detected or updated Incident."""
+  incident: Incident!
+
+  """
+  True if this is the first time this incident has been observed (created).
+  False if an existing incident was updated (e.g. resolved).
+  """
+  isNew: Boolean!
+}
+
+"""
+Payload wrapping a newly completed snapshot Frame.
+Emitted once per frame window boundary by the ResourceObservation stream.
+"""
+type FramePayload {
+  """The completed time-travel frame."""
+  frame: Frame!
+}
+
+# ─── Root Types ──────────────────────────────────────────────────────────────
+
+type Query {
+  """
+  Full time-ordered event stream, optionally filtered.
+  Results are sorted ascending by `timestamp` (oldest first).
+
+  Workflow role: Timeline tab — the primary signal source for the Detect pillar.
+  Default timeline filter is WARN + ERROR; INFO events are opt-in.
+  """
+  events(filter: EventsFilter): [KubeEvent!]!
+
+  """
+  Kubernetes resource relationship graph.
+  Defaults to the most recent snapshot topology.
+  Pass `at` to retrieve the graph as of that timestamp (time-travel graph view).
+  Pass `namespace` to restrict nodes to a single namespace.
+
+  Workflow role: Graph tab — the Relate pillar visualization.
+  """
+  graph(namespace: String, at: DateTime): ResourceGraph!
+
+  """
+  Full snapshot series covering the incident observation window.
+  Provides all frames required for Time Travel playback.
+
+  Workflow role: TimeTravelBar — drives the slider stop positions and frame colors.
+  """
+  snapshots: SnapshotSeries!
+
+  """
+  Aggregated incident list, optionally filtered.
+  Sorted descending by `startsAt` (most recent first).
+
+  Workflow role: IncidentsPanel — the primary entry point for the Detect pillar.
+  """
+  incidents(filter: IncidentsFilter): [Incident!]!
+
+  """
+  Per-namespace aggregate summary rows.
+  Used by the Cluster Overview panel to render namespace status cards.
+
+  Workflow role: ClusterOverview — supporting overview pillar.
+  """
+  namespaces: [NamespaceSummary!]!
+
+  """
+  Full cluster state snapshot at an arbitrary point in time.
+  The `at` argument is required — pass the current time-travel cursor value.
+  The returned `frame` is the nearest frame at or before `at`.
+  The returned `activeIncidents` are incidents open at `at`.
+
+  Workflow role: Time Travel pillar — unified state for graph + timeline + incidents
+  all pinned to the same timestamp.
+  """
+  state(at: DateTime!): ClusterState!
+}
+
+type Subscription {
+  """
+  Live cluster event stream delivering real-time observations.
+  Pushes three event types:
+    • KubeEventPayload  — new runtime events as they arrive
+    • IncidentPayload   — new or updated incident aggregations
+    • FramePayload      — completed snapshot frames (end of each window)
+
+  The optional `filter` is applied server-side to reduce client traffic.
+  In demo-mock adapter mode this subscription replays the mock event dataset
+  at accelerated speed to simulate a live cluster.
+
+  Workflow role: live "detect" feed; enables real-time Timeline updates and
+  auto-advancing graph status without polling.
+  """
+  clusterStream(filter: EventsFilter): StreamEvent!
+}
