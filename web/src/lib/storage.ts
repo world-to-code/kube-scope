@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
@@ -34,4 +34,34 @@ export function useStoredFlag(key: string, fallback: boolean): [boolean, (v: boo
     [key],
   );
   return [value, set];
+}
+
+/** localStorage 에 기억하는 이름의 집합 (접어 둔 묶음 등). 깨진 값은 빈 집합으로 본다. */
+export function useStoredSet(key: string): [ReadonlySet<string>, (name: string) => void, (names: readonly string[]) => void] {
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => read(key),
+    () => null,
+  );
+  const value = useMemo<ReadonlySet<string>>(() => {
+    try {
+      const parsed: unknown = JSON.parse(raw ?? "[]");
+      return new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []);
+    } catch {
+      return new Set<string>();
+    }
+  }, [raw]);
+  const set = useCallback(
+    (names: readonly string[]) => {
+      try {
+        localStorage.setItem(key, JSON.stringify([...new Set(names)]));
+      } catch {
+        // 무시
+      }
+      listeners.forEach((l) => l());
+    },
+    [key],
+  );
+  const toggle = useCallback((name: string) => set(value.has(name) ? [...value].filter((v) => v !== name) : [...value, name]), [set, value]);
+  return [value, toggle, set];
 }

@@ -10,10 +10,12 @@ import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../compo
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
+import { detailBlocks, type DetailBlock } from "../../lib/detail";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { canReplay, replaySearch } from "../../lib/replay";
 import { summaryFacts } from "../../lib/resourceTable";
+import { useStoredFlag } from "../../lib/storage";
 import { parseTime, toIso } from "../../lib/time";
 import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
@@ -36,16 +38,79 @@ function relationLabel(type: EdgeType, direction: "out" | "in"): string {
   }
 }
 
-function Section({ title, count, children, action }: { title: string; count?: number; children: ReactNode; action?: ReactNode }) {
+/** 접고 펼 수 있는 묶음. 어느 묶음을 펼쳐 뒀는지는 리소스를 바꿔도, 다시 열어도 기억한다. */
+function Section({ id, title, count, open: initial = true, children }: { id: string; title: string; count?: number; open?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useStoredFlag(`kubescope.detail.${id}`, initial);
   return (
-    <section className="border-t border-line px-5 py-4">
-      <div className="mb-2 flex items-baseline gap-2">
-        <h3 className="text-base font-bold text-ink">{title}</h3>
-        {count !== undefined ? <span className="tnum text-xs text-ink-3">{count}</span> : null}
-        {action ? <span className="ml-auto">{action}</span> : null}
-      </div>
-      {children}
+    <section className="border-t border-line">
+      <h3>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-11 w-full items-center gap-2 px-5 py-2 text-left hover:bg-raised focus-visible:outline-offset-[-2px]">
+          <ChevronRightIcon width={14} height={14} className={`shrink-0 text-ink-3 ${open ? "rotate-90" : ""}`} />
+          <span className="text-base font-bold text-ink">{title}</span>
+          {count !== undefined ? <span className="tnum ml-auto text-xs text-ink-3">{count}</span> : null}
+        </button>
+      </h3>
+      {open ? <div className="px-5 pb-4">{children}</div> : null}
     </section>
+  );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  const copy = () => {
+    // 보안 연결(https, localhost)이 아니면 clipboard 가 없다.
+    const done = navigator.clipboard?.writeText(text);
+    if (!done) {
+      setState("failed");
+      return;
+    }
+    done.then(
+      () => setState("done"),
+      () => setState("failed"),
+    );
+  };
+  return (
+    <button
+      type="button"
+      onClick={copy}
+      onBlur={() => setState("idle")}
+      aria-label={`${label} 복사`}
+      title={text}
+      className="shrink-0 rounded border border-line px-1.5 text-xs font-semibold text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-raised hover:text-ink focus-visible:opacity-100"
+    >
+      {state === "done" ? "복사됨" : state === "failed" ? "실패" : "복사"}
+    </button>
+  );
+}
+
+function DetailBlockView({ block }: { block: DetailBlock }) {
+  return (
+    <Section id={block.id} title={block.title} count={block.count} open={block.open}>
+      {block.count === 0 ? <p className="text-sm text-ink-3">{block.empty}</p> : null}
+      <div className="flex flex-col gap-3">
+        {block.groups.map((g, gi) => (
+          <div key={g.title ?? gi}>
+            {g.title ? <p className="mb-1 text-sm font-semibold text-ink-2">{g.title}</p> : null}
+            <dl className="flex flex-col">
+              {g.rows.map((r, i) => (
+                <div key={`${r.key}-${i}`} className="group border-b border-line py-1.5 last:border-b-0">
+                  <dt className="flex items-center gap-2 text-xs break-all text-ink-3">
+                    <span className="min-w-0">{r.key}</span>
+                    <span className="ml-auto shrink-0">
+                      <CopyButton text={r.raw ?? r.value} label={r.key} />
+                    </span>
+                  </dt>
+                  <dd className={`flex items-start gap-1.5 text-sm break-all whitespace-pre-wrap ${r.tone === "warn" ? "font-bold text-st-degraded" : "text-ink"}`}>
+                    {r.tone === "warn" ? <WarnIcon width={14} height={14} className="mt-0.5 shrink-0" /> : null}
+                    <span className="min-w-0">{r.value || <span className="text-ink-3">(빈 값)</span>}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+    </Section>
   );
 }
 
@@ -269,7 +334,9 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const r = data.resource;
   const why = isProblem(r.status) ? explainReason(r.reason) : null;
   const facts = summaryFacts(r, { refTime });
-  const images = r.summary?.images ?? [];
+  const blocks = detailBlocks(r.kind, r.detail);
+  // 컨테이너 묶음이 있으면 이미지가 거기 나온다.
+  const images = blocks.some((b) => b.id === "containers") ? [] : (r.summary?.images ?? []);
   const created = parseTime(r.summary?.createdAt);
 
   return (
@@ -340,7 +407,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         </div>
 
         {images.length > 0 ? (
-          <Section title="컨테이너 이미지" count={images.length}>
+          <Section id="images" title="컨테이너 이미지" count={images.length}>
             <ul className="flex flex-col gap-1.5">
               {images.map((image, i) => (
                 <li key={`${image}-${i}`} className="rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all text-ink">
@@ -352,43 +419,41 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         ) : null}
 
         {data.owners.length > 0 ? (
-          <Section title="소유 사슬">
+          <Section id="owners" title="소유 사슬">
             <OwnerChain owners={data.owners} current={r} onSelect={onSelect} />
           </Section>
         ) : null}
 
         {data.children.length > 0 ? (
-          <Section title="소유한 리소스" count={data.children.length}>
+          <Section id="children" title="소유한 리소스" count={data.children.length}>
             <Collapsible items={data.children} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
           </Section>
         ) : null}
 
         {data.related.length > 0 ? (
-          <Section title="관련 리소스" count={data.related.length}>
+          <Section id="related" title="관련 리소스" count={data.related.length}>
             <RelatedList related={data.related} onSelect={onSelect} />
           </Section>
         ) : null}
 
-        <Section title="상태 기록" count={data.history.length}>
+        {blocks.map((b) => (
+          <DetailBlockView key={b.id} block={b} />
+        ))}
+
+        <Section id="history" title="상태 기록" count={data.history.length}>
           {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
         </Section>
 
-        <Section title="이벤트" count={data.events.length}>
+        <Section id="events" title="이벤트" count={data.events.length}>
           {data.events.length === 0 ? <p className="text-sm text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
         </Section>
 
-        <section className="border-t border-line px-5 py-4">
-          <details className="group">
-            <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 text-base font-bold select-none">
-              <ChevronRightIcon width={14} height={14} className="text-ink-3 transition-transform group-open:rotate-90" />
-              원본 detail (JSON)
-            </summary>
-            {r.truncated ? <p className="mt-1.5 text-xs text-st-degraded">내용이 커서 수집할 때 일부가 잘렸습니다.</p> : null}
-            <pre className="mt-1.5 max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink-2">
-              {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
-            </pre>
-          </details>
-        </section>
+        <Section id="raw" title="수집한 원본 (JSON)" open={false}>
+          {r.truncated ? <p className="mb-1.5 text-xs text-st-degraded">내용이 커서 수집할 때 일부를 덜어 냈습니다.</p> : null}
+          <pre className="max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink-2">
+            {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
+          </pre>
+        </Section>
       </div>
     </div>
   );

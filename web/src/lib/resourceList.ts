@@ -25,8 +25,9 @@ export function filterResources(items: readonly Resource[], f: ResourceFilter): 
 /**
  * 종류별로 묶어 가상 목록에 넣을 납작한 행으로 만든다.
  * 문제가 있는 종류가 위로 오고, 한 종류 안에서는 나쁜 상태가 먼저 온다.
+ * 접어 둔 종류(`collapsed`)는 머리글만 남기되, 고른 리소스(`keepUid`)는 어디 있는지 보이게 남긴다.
  */
-export function buildRows(items: readonly Resource[]): ListRow[] {
+export function buildRows(items: readonly Resource[], collapsed: ReadonlySet<string> = new Set(), keepUid: string | null = null): ListRow[] {
   const groups = new Map<Kind, Resource[]>();
   for (const r of items) {
     const g = groups.get(r.kind);
@@ -45,7 +46,8 @@ export function buildRows(items: readonly Resource[]): ListRow[] {
   const rows: ListRow[] = [];
   for (const g of ordered) {
     rows.push({ type: "group", key: `g:${g.kind}`, kind: g.kind, count: g.list.length, problems: g.problems, worst: g.worst });
-    for (const r of g.list) rows.push({ type: "item", key: r.uid, resource: r });
+    const folded = collapsed.has(g.kind);
+    for (const r of g.list) if (!folded || r.uid === keepUid) rows.push({ type: "item", key: r.uid, resource: r });
   }
   return rows;
 }

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { resourcesQuery } from "../../api/queries";
 import type { Kind, Resource, Status } from "../../api/types";
-import { CloseIcon, SearchIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, SearchIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
@@ -13,8 +13,10 @@ import { KIND_ORDER, isKind, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { buildRows, countByKind, filterResources, type ListRow } from "../../lib/resourceList";
 import { STATUS_LABEL, STATUS_ORDER, countByStatus, isProblem } from "../../lib/status";
+import { useStoredSet } from "../../lib/storage";
 
 const ROW_HEIGHT = 38;
+const NONE: ReadonlySet<string> = new Set();
 
 const ItemRow = memo(function ItemRow({
   resource,
@@ -51,16 +53,23 @@ const ItemRow = memo(function ItemRow({
   );
 });
 
-function GroupRow({ row }: { row: Extract<ListRow, { type: "group" }> }) {
+function GroupRow({ row, folded, onToggle }: { row: Extract<ListRow, { type: "group" }>; folded: boolean; onToggle: (kind: string) => void }) {
   return (
-    <div role="presentation" className="flex h-full items-center gap-2.5 border-t border-line bg-raised px-3 text-sm">
+    <button
+      type="button"
+      aria-expanded={!folded}
+      onClick={() => onToggle(row.kind)}
+      title={folded ? `${row.kind} 펼치기` : `${row.kind} 접기`}
+      className="flex h-full w-full items-center gap-2 border-t border-line bg-raised px-3 text-left text-sm hover:bg-sunken focus-visible:outline-offset-[-2px]"
+    >
+      <ChevronRightIcon width={14} height={14} className={`shrink-0 text-ink-3 ${folded ? "" : "rotate-90"}`} />
       <KindBadge kind={row.kind} className="bg-surface" />
       <span className="truncate font-bold text-ink">{row.kind}</span>
       <span className="tnum ml-auto shrink-0 text-xs text-ink-3">
         {row.problems > 0 ? <span className={`mr-2 font-bold ${STATUS_TEXT[row.worst]}`}>문제 {row.problems}</span> : null}
         {row.count}개
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -84,6 +93,11 @@ export function ResourceList() {
     update({ q }, { replace: true });
   }, 200);
 
+  const [collapsed, toggleKind, setCollapsed] = useStoredSet("kubescope.list.collapsed");
+  // 찾거나 종류를 고르는 중에는 결과가 접힌 채 숨지 않게 모두 펼친다.
+  const searching = url.q !== "" || url.kinds.length > 0 || url.statuses.length > 0;
+  const folded = searching ? NONE : collapsed;
+
   const filter = useMemo(() => ({ kinds: url.kinds, statuses: url.statuses, q: url.q }), [url.kinds, url.statuses, url.q]);
   const { rows, shown, kindCounts, statusCounts } = useMemo(() => {
     const items = all ?? [];
@@ -91,8 +105,10 @@ export function ResourceList() {
     const forKinds = filterResources(items, { ...filter, kinds: [] });
     const forStatuses = filterResources(items, { ...filter, statuses: [] });
     const filtered = filterResources(items, filter);
-    return { rows: buildRows(filtered), shown: filtered.length, kindCounts: countByKind(forKinds), statusCounts: countByStatus(forStatuses) };
-  }, [all, filter]);
+    return { rows: buildRows(filtered, folded, url.uid), shown: filtered.length, kindCounts: countByKind(forKinds), statusCounts: countByStatus(forStatuses) };
+  }, [all, filter, folded, url.uid]);
+  const kindsShown = [...kindCounts.keys()];
+  const allFolded = kindsShown.length > 0 && kindsShown.every((k) => collapsed.has(k));
 
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -238,7 +254,7 @@ export function ResourceList() {
               return (
                 <div key={v.key} className="absolute top-0 left-0 w-full" style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
                   {row.type === "group" ? (
-                    <GroupRow row={row} />
+                    <GroupRow row={row} folded={folded.has(row.kind)} onToggle={toggleKind} />
                   ) : (
                     <ItemRow resource={row.resource} selected={row.resource.uid === url.uid} showNamespace={showNamespace} onSelect={select} />
                   )}
@@ -259,6 +275,11 @@ export function ResourceList() {
               <span className="truncate text-st-degraded" title="네임스페이스를 골라 범위를 좁히면 전부 볼 수 있습니다.">
                 앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴
               </span>
+            ) : null}
+            {!searching && kindsShown.length > 1 ? (
+              <button type="button" onClick={() => setCollapsed(allFolded ? [] : kindsShown)} className="ml-auto shrink-0 font-semibold text-accent hover:underline">
+                {allFolded ? "모두 펼치기" : "모두 접기"}
+              </button>
             ) : null}
             {query.isError ? <span className="ml-auto truncate text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
           </>
