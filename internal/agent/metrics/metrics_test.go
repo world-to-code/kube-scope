@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -441,8 +442,8 @@ func TestMetricsEndToEnd(t *testing.T) {
 	assertGauge(t, metricMap, "observations_produced_total", 3)
 	assertGauge(t, metricMap, "events_produced_total", 2)
 	assertGauge(t, metricMap, "dropped_records_total", 1)
-	assertGauge(t, metricMap, "flush_batches_sent_total", 2)   // flush 1 + flush 3 succeed
-	assertGauge(t, metricMap, "flush_failures_total", 1)        // flush 2 fails
+	assertGauge(t, metricMap, "flush_batches_sent_total", 2) // flush 1 + flush 3 succeed
+	assertGauge(t, metricMap, "flush_failures_total", 1)     // flush 2 fails
 	assertGauge(t, metricMap, "informers_synced", 1)
 
 	// buffer_utilization_pct must be ≥ 0 (was sampled at least once).
@@ -466,23 +467,37 @@ type eventSink struct{}
 func (e *eventSink) PushEvent(_ normalizer.RuntimeEvent) {}
 
 // controlledSink is a flusher.Sink whose responses are pre-programmed.
+// SendBatch runs on the flusher goroutine while the test goroutine reads the
+// call count, so both are guarded by mu.
 type controlledSink struct {
-	responses []error
-	calls     int
-	notify    chan struct{}
+	mu         sync.Mutex
+	responses  []error
+	calls      int
+	notifyOnce sync.Once
+	notify     chan struct{}
+}
+
+func (s *controlledSink) ch() chan struct{} {
+	s.notifyOnce.Do(func() { s.notify = make(chan struct{}, 128) })
+	return s.notify
+}
+
+func (s *controlledSink) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls
 }
 
 func (s *controlledSink) SendBatch(_ context.Context, _ flusher.Batch) error {
-	if s.notify == nil {
-		s.notify = make(chan struct{}, 128)
-	}
+	s.mu.Lock()
 	var err error
 	if s.calls < len(s.responses) {
 		err = s.responses[s.calls]
 	}
 	s.calls++
+	s.mu.Unlock()
 	select {
-	case s.notify <- struct{}{}:
+	case s.ch() <- struct{}{}:
 	default:
 	}
 	return err
@@ -492,15 +507,12 @@ func (s *controlledSink) SendBatch(_ context.Context, _ flusher.Batch) error {
 // deadline is exceeded.
 func waitSinkCalls(t *testing.T, s *controlledSink, n int, deadline time.Duration) {
 	t.Helper()
-	if s.notify == nil {
-		s.notify = make(chan struct{}, 128)
-	}
 	timeout := time.After(deadline)
-	for s.calls < n {
+	for s.count() < n {
 		select {
-		case <-s.notify:
+		case <-s.ch():
 		case <-timeout:
-			t.Fatalf("timeout waiting for %d sink calls (got %d)", n, s.calls)
+			t.Fatalf("timeout waiting for %d sink calls (got %d)", n, s.count())
 		}
 	}
 }
