@@ -404,3 +404,46 @@ func (q *query) and(first string, parts ...any) {
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
+
+// ObservationRow 는 관측 한 건이다 (지워진 것 포함, 시간순 조회용).
+type ObservationRow struct {
+	ResourceRow
+	Change   string
+	Snapshot bool
+}
+
+// Observations 는 [from, to] 의 관측을 오래된 것부터 돌려준다. namespace 가 nil 이면 전체.
+func (s *Store) Observations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]ObservationRow, error) {
+	q := newQuery(`select uid, kind, namespace, name, derived_status, status_reason, observed_at, resource_version, deleted, truncated,
+  owner_refs, status_json, event_type, snapshot from resource_observation where cluster_id = `, cluster)
+	q.and("observed_at >= ", from)
+	q.and("observed_at <= ", to)
+	if namespace != nil {
+		q.and("namespace = ", *namespace)
+	}
+	q.sql.WriteString(" order by observed_at, seq limit ")
+	q.arg(limit)
+	rows, err := s.pool.Query(ctx, q.sql.String(), q.args...)
+	if err != nil {
+		return nil, fmt.Errorf("관측 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ObservationRow, error) {
+		var o ObservationRow
+		var owners, status []byte
+		if err := row.Scan(&o.UID, &o.Kind, &o.Namespace, &o.Name, &o.Status, &o.Reason, &o.ObservedAt, &o.ResourceVersion,
+			&o.Deleted, &o.Truncated, &owners, &status, &o.Change, &o.Snapshot); err != nil {
+			return o, err
+		}
+		if len(owners) > 0 && string(owners) != "null" {
+			if err := json.Unmarshal(owners, &o.OwnerRefs); err != nil {
+				return o, fmt.Errorf("소유자 참조 해석 (%s): %w", o.UID, err)
+			}
+		}
+		o.StatusJSON, o.FirstSeenAt = status, o.ObservedAt
+		return o, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("관측 조회: %w", err)
+	}
+	return out, nil
+}

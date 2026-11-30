@@ -1,0 +1,131 @@
+package api
+
+import (
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+func obsRow(r store.ResourceRow, min int, change string) store.ObservationRow {
+	r.ObservedAt = t0.Add(time.Duration(min) * time.Minute)
+	return store.ObservationRow{ResourceRow: r, Change: change, Snapshot: false}
+}
+
+func ownedBy(r store.ResourceRow, kind, name string) store.ResourceRow {
+	r.OwnerRefs[0].Kind, r.OwnerRefs[0].Name = kind, name
+	return r
+}
+
+// 롤아웃 하나: 새 ReplicaSet → 새 Pod 가 뜨고 준비 → 옛 Pod 종료 → Deployment 가 다시 안정.
+func rolloutFixture() *fakeReader {
+	dep := func(reason string, ready int) store.ResourceRow {
+		return withJSON(row("d1", "Deployment", "demo", "web", "healthy"), map[string]any{
+			"spec": map[string]any{"replicas": 1}, "status": map[string]any{"readyReplicas": ready, "updatedReplicas": 1, "availableReplicas": 1}})
+	}
+	rolling := dep("", 2)
+	rolling.Reason = "RollingUpdate"
+	rs1 := ownedBy(row("rs1", "ReplicaSet", "demo", "web-1", "pending", "d1"), "Deployment", "web")
+	p1 := func(status string) store.ResourceRow {
+		return withJSON(row("p1", "Pod", "demo", "web-1-a", status, "rs1"), map[string]any{"spec": map[string]any{"nodeName": "n1"}})
+	}
+	p0 := func(status string) store.ResourceRow { return row("p0", "Pod", "demo", "web-0-a", status, "rs0") }
+	gone := p0("terminating")
+	gone.Deleted = true
+	f := &fakeReader{
+		rows: []store.ResourceRow{dep("", 1), row("rs0", "ReplicaSet", "demo", "web-0", "healthy", "d1"), p0("healthy"),
+			row("x", "Pod", "demo", "other", "healthy", "rsx")},
+		obs: []store.ObservationRow{
+			obsRow(rolling, 1, "Updated"),
+			obsRow(rs1, 1, "Created"),
+			obsRow(p1("pending"), 1, "Created"),
+			obsRow(row("x", "Pod", "demo", "other", "error", "rsx"), 2, "Updated"),
+			obsRow(p1("healthy"), 2, "Updated"),
+			obsRow(p0("terminating"), 2, "Updated"),
+			obsRow(gone, 3, "Deleted"),
+			obsRow(dep("", 1), 3, "Updated"),
+		},
+	}
+	ev := func(id, uid, name, reason, component string, min int) store.EventRow {
+		return store.EventRow{ID: id, UID: uid, Kind: "Pod", Namespace: "demo", Name: name, Reason: reason, Component: component,
+			TS: t0.Add(time.Duration(min)*time.Minute + 10*time.Second), Count: 1, Severity: "INFO"}
+	}
+	// 저장소는 최신순으로 돌려준다
+	f.events = []store.EventRow{ev("e4", "p0", "web-0-a", "Killing", "kubelet", 2), ev("e3", "p1", "web-1-a", "Started", "kubelet", 1),
+		ev("e2", "x", "other", "BackOff", "kubelet", 1), ev("e1", "p1", "web-1-a", "Scheduled", "default-scheduler", 1)}
+	return f
+}
+
+func TestStory(t *testing.T) {
+	s, h := newTestServer(rolloutFixture())
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	var out struct {
+		Workload storyMember
+		Members  []storyMember
+		Steps    []storyStep
+	}
+	if code := get(t, h, "/api/v1/resources/d1/story?from=2026-11-30T10:00:00Z", &out); code != 200 {
+		t.Fatal(code)
+	}
+	by := map[string]storyMember{}
+	for _, m := range out.Members {
+		by[m.UID] = m
+	}
+	if len(by) != 4 || by["x"].UID != "" {
+		t.Fatalf("워크로드 아래 것만: %v", by)
+	}
+	// 워크로드의 파드 수 흐름: 시작(준비 1) → 롤아웃 중(준비 2) → 안정(준비 1)
+	if p := out.Workload.Points; len(p) != 3 || p[1].Reason != "RollingUpdate" || *p[1].Ready != 2 || *p[2].Ready != 1 {
+		t.Fatalf("워크로드 흐름: %+v", p)
+	}
+	p1 := by["p1"]
+	if p1.CreatedAt == nil || p1.Node != "n1" || p1.Owner != "rs1" || len(p1.Phases) != 3 ||
+		p1.Phases[0].Name != "scheduled" || p1.Phases[1].Name != "started" || p1.Phases[2].Name != "ready" {
+		t.Fatalf("새 Pod 의 생애: %+v", p1)
+	}
+	p0 := by["p0"]
+	if p0.CreatedAt != nil || p0.DeletedAt == nil || len(p0.Phases) != 1 || p0.Phases[0].Name != "killing" {
+		t.Fatalf("옛 Pod: %+v", p0)
+	}
+	for i := 1; i < len(out.Steps); i++ {
+		if out.Steps[i].At.Before(out.Steps[i-1].At) {
+			t.Fatal("단계는 시간순이어야 한다")
+		}
+	}
+	events, changes := 0, 0
+	for _, st := range out.Steps {
+		if st.Object.UID == "x" {
+			t.Fatal("다른 워크로드의 단계가 섞였다")
+		}
+		if st.Type == "event" {
+			events++
+		} else {
+			changes++
+		}
+	}
+	// 변화: rs1 생성, p1 생성, p1 정상, p0 종료 중, p0 삭제 (Deployment 는 상태가 그대로라 points 에만 있다)
+	if events != 3 || changes != 5 {
+		t.Fatalf("이벤트 %d, 변화 %d: %+v", events, changes, out.Steps)
+	}
+	if code := get(t, h, "/api/v1/resources/nope/story", nil); code != 404 {
+		t.Fatalf("없는 리소스: %d", code)
+	}
+	if code := get(t, h, "/api/v1/resources/d1/story?from=2026-11-01T00:00:00Z", nil); code != 400 {
+		t.Fatalf("너무 긴 구간: %d", code)
+	}
+}
+
+func TestRollouts(t *testing.T) {
+	s, h := newTestServer(rolloutFixture())
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	var out struct{ Items []rolloutItem }
+	get(t, h, "/api/v1/rollouts", &out)
+	if len(out.Items) != 1 {
+		t.Fatalf("%+v", out.Items)
+	}
+	it := out.Items[0]
+	if it.Workload.Name != "web" || it.Workload.UID != "d1" || it.ReplicaSet.UID != "rs1" || it.Pods != 1 ||
+		it.FinishedAt == nil || !it.FinishedAt.Equal(t0.Add(3*time.Minute)) {
+		t.Fatalf("%+v", it)
+	}
+}

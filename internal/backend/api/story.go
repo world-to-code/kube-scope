@@ -1,0 +1,347 @@
+package api
+
+import (
+	"net/http"
+	"sort"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+// 재연: 워크로드 하나에 일어난 일을 시간순으로 다시 본다.
+// 새로 수집하는 것은 없다. 이미 쌓인 관측(상태 변화)과 Event(컨트롤러·스케줄러·kubelet 이 남긴 기록)를 묶을 뿐이다.
+
+const (
+	maxStoryWindow       = 24 * time.Hour
+	maxStoryObservations = 50000
+	maxStoryEvents       = 5000
+	maxStorySteps        = 2000
+)
+
+// podPhase 는 Event 이유를 Pod 생애의 단계로 옮긴다.
+var podPhase = map[string]string{
+	"Scheduled": "scheduled", // 스케줄러가 노드를 배정
+	"Pulling":   "pulling",   // kubelet 이 이미지를 받기 시작
+	"Pulled":    "pulled",
+	"Created":   "created", // 컨테이너 생성
+	"Started":   "started",
+	"Killing":   "killing",
+}
+
+var phaseOrder = map[string]int{"scheduled": 0, "pulling": 1, "pulled": 2, "created": 3, "started": 4, "ready": 5, "killing": 6}
+
+type storyPoint struct {
+	At        time.Time `json:"at"`
+	Status    string    `json:"status"`
+	Reason    string    `json:"reason"`
+	Desired   *int64    `json:"desired,omitempty"`
+	Ready     *int64    `json:"ready,omitempty"`
+	UpToDate  *int64    `json:"upToDate,omitempty"`
+	Available *int64    `json:"available,omitempty"`
+}
+
+type storyPhase struct {
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
+}
+
+type storyMember struct {
+	ResourceRef
+	Owner     string       `json:"owner"`     // 직속 소유자 uid ("" 이면 워크로드 자신)
+	CreatedAt *time.Time   `json:"createdAt"` // 구간 안에서 만들어졌으면 그 시각, 그 전부터 있었으면 null
+	DeletedAt *time.Time   `json:"deletedAt"` // 구간 안에서 지워졌으면 그 시각
+	Node      string       `json:"node,omitempty"`
+	Images    []string     `json:"images,omitempty"`
+	Phases    []storyPhase `json:"phases"` // Pod: 단계가 처음 일어난 시각. ready 는 처음 정상이 된 시각
+	Points    []storyPoint `json:"points"` // 상태(와 워크로드·ReplicaSet 의 파드 수)가 바뀐 시점들
+}
+
+type storyStep struct {
+	At         time.Time   `json:"at"`
+	Type       string      `json:"type"`   // event | change
+	Source     string      `json:"source"` // event: 보고한 구성요소 (deployment-controller, default-scheduler, kubelet ...)
+	Object     ResourceRef `json:"object"`
+	Reason     string      `json:"reason"`
+	Message    string      `json:"message,omitempty"`
+	Severity   string      `json:"severity,omitempty"`
+	Count      int64       `json:"count,omitempty"`
+	Change     string      `json:"change,omitempty"` // change: Created | Updated | Deleted
+	Status     string      `json:"status,omitempty"`
+	PrevStatus *string     `json:"prevStatus,omitempty"`
+}
+
+func controllerOf(refs []store.OwnerRef) string {
+	uid := ""
+	for _, o := range refs {
+		if uid == "" || o.Controller {
+			uid = o.UID
+		}
+	}
+	return uid
+}
+
+func (s *Server) window(r *http.Request, def time.Duration) (from, to time.Time, err error) {
+	now := s.now().UTC()
+	if from, err = parseTime(r, "from"); err != nil {
+		return
+	}
+	if to, err = parseTime(r, "to"); err != nil {
+		return
+	}
+	if to.IsZero() || to.After(now) {
+		to = now
+	}
+	if from.IsZero() {
+		from = to.Add(-def)
+	}
+	if !from.Before(to) {
+		return from, to, badRequest("from 은 to 보다 앞서야 한다")
+	}
+	if to.Sub(from) > maxStoryWindow {
+		return from, to, badRequest("구간은 24시간을 넘을 수 없다")
+	}
+	return from, to, nil
+}
+
+func pointOf(at time.Time, r store.ResourceRow) storyPoint {
+	p := storyPoint{At: at.UTC(), Status: normStatus(r.Status), Reason: r.Reason}
+	if sm := summarize(r); sm != nil && r.Kind != "Pod" {
+		p.Desired, p.Ready, p.UpToDate, p.Available = sm.Desired, sm.Ready, sm.UpToDate, sm.Available
+	}
+	return p
+}
+
+func samePoint(a, b storyPoint) bool {
+	eq := func(x, y *int64) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+	return a.Status == b.Status && a.Reason == b.Reason && eq(a.Desired, b.Desired) && eq(a.Ready, b.Ready) &&
+		eq(a.UpToDate, b.UpToDate) && eq(a.Available, b.Available)
+}
+
+func (s *Server) story(r *http.Request) (any, error) {
+	uid := r.PathValue("uid")
+	from, to, err := s.window(r, time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	ctx := r.Context()
+	root, err := s.store.ResourceAt(ctx, s.cluster, uid, to)
+	if err != nil {
+		return nil, err
+	}
+	base, err := s.state(ctx, from)
+	if err != nil {
+		return nil, err
+	}
+	ns := root.Namespace
+	obs, err := s.store.Observations(ctx, s.cluster, &ns, from, to, maxStoryObservations)
+	if err != nil {
+		return nil, err
+	}
+
+	// 소유 관계: 구간이 시작할 때 있던 것 + 구간 안에서 본 것
+	owner := map[string]string{}
+	for _, row := range base.Rows {
+		if row.Namespace == ns {
+			owner[row.UID] = controllerOf(row.OwnerRefs)
+		}
+	}
+	for _, o := range obs {
+		owner[o.UID] = controllerOf(o.OwnerRefs)
+	}
+	in := map[string]bool{uid: true}
+	for grew := true; grew; {
+		grew = false
+		for child, parent := range owner {
+			if !in[child] && in[parent] {
+				in[child], grew = true, true
+			}
+		}
+	}
+
+	members := map[string]*storyMember{}
+	order := []string{}
+	member := func(row store.ResourceRow) *storyMember {
+		m := members[row.UID]
+		if m == nil {
+			m = &storyMember{ResourceRef: refOf(row), Phases: []storyPhase{}, Points: []storyPoint{}}
+			if row.UID != uid {
+				m.Owner = owner[row.UID]
+			}
+			members[row.UID] = m
+			order = append(order, row.UID)
+		}
+		if sm := summarize(row); sm != nil && row.Kind == "Pod" {
+			if sm.Node != "" {
+				m.Node = sm.Node
+			}
+			if len(sm.Images) > 0 {
+				m.Images = sm.Images
+			}
+		}
+		return m
+	}
+	addPoint := func(m *storyMember, p storyPoint) bool {
+		if n := len(m.Points); n > 0 && samePoint(m.Points[n-1], p) {
+			return false
+		}
+		m.Points = append(m.Points, p)
+		return true
+	}
+	firstPhase := func(m *storyMember, name string, at time.Time) {
+		for _, p := range m.Phases {
+			if p.Name == name {
+				return
+			}
+		}
+		m.Phases = append(m.Phases, storyPhase{Name: name, At: at.UTC()})
+	}
+
+	for _, row := range base.Rows {
+		if in[row.UID] {
+			addPoint(member(row), pointOf(from, row))
+		}
+	}
+	steps := []storyStep{}
+	for _, o := range obs {
+		if !in[o.UID] {
+			continue
+		}
+		m := member(o.ResourceRow)
+		at := o.ObservedAt.UTC()
+		var prev *string
+		if n := len(m.Points); n > 0 {
+			p := m.Points[n-1].Status
+			prev = &p
+		}
+		created := o.Change == "Created" && !o.Snapshot
+		if created {
+			m.CreatedAt = &at
+		}
+		if o.Deleted {
+			m.DeletedAt = &at
+		}
+		changed := addPoint(m, pointOf(at, o.ResourceRow))
+		st := normStatus(o.Status)
+		if o.Kind == "Pod" && st == StatusHealthy && !o.Deleted {
+			firstPhase(m, "ready", at)
+		}
+		// 단계에는 생성·삭제와 상태가 바뀐 것만 싣는다 (파드 수만 바뀐 것은 points 에 있다)
+		if created || o.Deleted || (changed && (prev == nil || *prev != st)) {
+			change := o.Change
+			if o.Snapshot && prev != nil {
+				change = "Updated"
+			}
+			steps = append(steps, storyStep{At: at, Type: "change", Object: m.ResourceRef, Reason: o.Reason, Change: change, Status: st, PrevStatus: prev})
+		}
+	}
+
+	evs, err := s.store.Events(ctx, s.cluster, store.EventFilter{Namespace: &ns, From: from, To: to, Limit: maxStoryEvents})
+	if err != nil {
+		return nil, err
+	}
+	for i := len(evs) - 1; i >= 0; i-- { // 저장소는 최신순으로 준다. 오래된 것부터 본다.
+		e := evs[i]
+		if !in[e.UID] {
+			continue
+		}
+		at := e.TS
+		if e.FirstTS != nil && !e.FirstTS.Before(from) {
+			at = *e.FirstTS // 반복된 Event 는 처음 일어난 때가 단계의 시각이다
+		}
+		ref := ResourceRef{UID: e.UID, Kind: e.Kind, Namespace: e.Namespace, Name: e.Name}
+		if m := members[e.UID]; m != nil {
+			ref = m.ResourceRef
+			if name, ok := podPhase[e.Reason]; ok && e.Kind == "Pod" {
+				firstPhase(m, name, at)
+			}
+		}
+		sev := "INFO"
+		if e.Severity == "WARN" {
+			sev = "WARN"
+		}
+		steps = append(steps, storyStep{At: at.UTC(), Type: "event", Source: e.Component, Object: ref, Reason: e.Reason, Message: e.Message, Severity: sev, Count: e.Count})
+	}
+	sort.SliceStable(steps, func(i, j int) bool { return steps[i].At.Before(steps[j].At) })
+	truncated := len(obs) == maxStoryObservations || len(evs) == maxStoryEvents
+	if len(steps) > maxStorySteps {
+		steps, truncated = steps[len(steps)-maxStorySteps:], true
+	}
+
+	out := make([]*storyMember, 0, len(order))
+	for _, id := range order {
+		m := members[id]
+		sort.SliceStable(m.Phases, func(i, j int) bool {
+			a, b := m.Phases[i], m.Phases[j]
+			if !a.At.Equal(b.At) {
+				return a.At.Before(b.At)
+			}
+			return phaseOrder[a.Name] < phaseOrder[b.Name] // Event 시각은 초 단위라 같은 초의 단계는 정해진 순서로 둔다
+		})
+		if id != uid {
+			out = append(out, m)
+		}
+	}
+	workload := members[uid]
+	if workload == nil { // 구간 내내 변화가 없었고 시작 시점에도 없던 경우 (구간 뒤에 지워진 리소스 등)
+		workload = &storyMember{ResourceRef: refOf(root), Phases: []storyPhase{}, Points: []storyPoint{}}
+	}
+	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "truncated": truncated}, nil
+}
+
+type rolloutItem struct {
+	Workload   ResourceRef `json:"workload"`
+	ReplicaSet ResourceRef `json:"replicaSet"`
+	StartedAt  time.Time   `json:"startedAt"`
+	FinishedAt *time.Time  `json:"finishedAt"` // 롤아웃이 끝난 것으로 보이는 시각. 아직이거나 알 수 없으면 null
+	Pods       int         `json:"pods"`       // 이 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
+}
+
+// rollouts 는 구간 안에서 시작된 배포(Deployment 가 새 ReplicaSet 을 만든 때)를 최신순으로 돌려준다.
+func (s *Server) rollouts(r *http.Request) (any, error) {
+	from, to, err := s.window(r, 6*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	obs, err := s.store.Observations(r.Context(), s.cluster, parseNamespace(r), from, to, maxStoryObservations)
+	if err != nil {
+		return nil, err
+	}
+	items := []*rolloutItem{}
+	byRS := map[string]*rolloutItem{}
+	open := map[string][]*rolloutItem{} // Deployment uid → 아직 끝나지 않은 배포
+	seenPod := map[string]bool{}
+	for _, o := range obs {
+		switch {
+		case o.Kind == "ReplicaSet" && o.Change == "Created" && !o.Snapshot:
+			for _, ref := range o.OwnerRefs {
+				if ref.Kind == "Deployment" && ref.Controller {
+					it := &rolloutItem{Workload: ResourceRef{UID: ref.UID, Kind: "Deployment", Namespace: o.Namespace, Name: ref.Name},
+						ReplicaSet: refOf(o.ResourceRow), StartedAt: o.ObservedAt.UTC()}
+					items, byRS[o.UID] = append(items, it), it
+					open[ref.UID] = append(open[ref.UID], it)
+				}
+			}
+		case o.Kind == "Pod" && o.Change == "Created" && !o.Snapshot && !seenPod[o.UID]:
+			seenPod[o.UID] = true
+			if it := byRS[controllerOf(o.OwnerRefs)]; it != nil {
+				it.Pods++
+			}
+		case o.Kind == "Deployment" && !o.Deleted && normStatus(o.Status) == StatusHealthy && o.Reason != "RollingUpdate":
+			at := o.ObservedAt.UTC()
+			for _, it := range open[o.UID] {
+				if at.After(it.StartedAt) {
+					it.FinishedAt = &at
+				}
+			}
+			kept := open[o.UID][:0]
+			for _, it := range open[o.UID] {
+				if it.FinishedAt == nil {
+					kept = append(kept, it)
+				}
+			}
+			open[o.UID] = kept
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].StartedAt.After(items[j].StartedAt) })
+	return map[string]any{"from": from, "to": to, "items": items, "truncated": len(obs) == maxStoryObservations}, nil
+}

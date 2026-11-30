@@ -23,6 +23,7 @@ type fakeReader struct {
 	events     []store.EventRow
 	changes    []store.ChangeRow
 	buckets    []store.Bucket
+	obs        []store.ObservationRow
 	err        error
 }
 
@@ -33,6 +34,11 @@ func (f *fakeReader) StateAt(context.Context, string, time.Time) ([]store.Resour
 func (f *fakeReader) ResourceAt(_ context.Context, _, uid string, _ time.Time) (store.ResourceRow, error) {
 	if uid == "deleted" {
 		return store.ResourceRow{UID: uid, Kind: "Pod", Namespace: "demo", Name: "old", Status: "error", Deleted: true, ObservedAt: t0, FirstSeenAt: t0}, nil
+	}
+	for _, r := range f.rows {
+		if r.UID == uid {
+			return r, nil
+		}
 	}
 	return store.ResourceRow{}, store.ErrNotFound
 }
@@ -49,6 +55,9 @@ func (f *fakeReader) Events(_ context.Context, _ string, flt store.EventFilter) 
 func (f *fakeReader) Changes(_ context.Context, _ string, flt store.ChangeFilter) ([]store.ChangeRow, error) {
 	f.lastChange = flt
 	return f.changes, nil
+}
+func (f *fakeReader) Observations(context.Context, string, *string, time.Time, time.Time, int) ([]store.ObservationRow, error) {
+	return f.obs, nil
 }
 func (f *fakeReader) Timeline(context.Context, string, *string, time.Time, time.Time, int) ([]store.Bucket, error) {
 	return f.buckets, nil

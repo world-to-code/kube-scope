@@ -230,3 +230,23 @@ func TestSnapshotRefreshesExtractedFields(t *testing.T) {
 		t.Fatalf("내용은 바뀌고 시각은 그대로여야 한다: %s %v", r.StatusJSON, err)
 	}
 }
+
+func TestObservations(t *testing.T) {
+	s, at := seed(t)
+	ctx := context.Background()
+	demo := "demo"
+	got, err := s.Observations(ctx, "default", &demo, at(2), at(8), 100)
+	if err != nil || len(got) != 4 {
+		t.Fatalf("%d건 %v", len(got), err)
+	}
+	if got[0].UID != "b" || got[2].Change != "Deleted" || !got[2].Deleted || !got[3].Snapshot || got[3].OwnerRefs[0].UID != "rs-1" {
+		t.Fatalf("오래된 것부터, 지워진 것과 스냅샷 포함: %+v", got)
+	}
+	other := "other"
+	if got, _ := s.Observations(ctx, "default", &other, at(0), at(20), 100); len(got) != 0 {
+		t.Fatal("네임스페이스 조건")
+	}
+	if got, _ := s.Observations(ctx, "default", nil, at(0), at(20), 3); len(got) != 3 {
+		t.Fatal("상한")
+	}
+}

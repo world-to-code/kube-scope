@@ -152,3 +152,48 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects";
                    bad: number;      // error/degraded/pending 으로 바뀐 관측 수
   }> }
 ```
+
+## GET /api/v1/rollouts?namespace=&from=&to=
+
+구간 안에서 시작된 배포: Deployment 가 새 ReplicaSet 을 만든 때. 최신순. 기본 구간은 최근 6시간, 최대 24시간.
+
+```ts
+{ from: string; to: string; truncated: boolean;
+  items: Array<{ workload: ResourceRef;       // Deployment
+                 replicaSet: ResourceRef;     // 새로 만들어진 ReplicaSet
+                 startedAt: string;
+                 finishedAt: string | null;   // Deployment 가 다시 안정된 시각. 아직이거나 알 수 없으면 null
+                 pods: number }> }            // 그 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
+```
+
+## GET /api/v1/resources/{uid}/story?from=&to=
+
+재연: 워크로드 하나(Deployment, StatefulSet, DaemonSet, Job, CronJob …)와 그 아래 것들에 구간 동안 일어난 일.
+기본 구간은 `to` 이전 1시간, 최대 24시간. 새로 수집하는 것은 없고, 쌓인 관측과 Event 를 묶는다.
+
+```ts
+interface Point { at: string; status: Status; reason: string;
+                  desired?: number; ready?: number; upToDate?: number; available?: number } // 파드 수는 워크로드·ReplicaSet 만
+interface Member extends ResourceRef {
+  owner: string;                 // 직속 소유자 uid. 워크로드 자신은 ""
+  createdAt: string | null;      // 구간 안에서 만들어졌으면 그 시각. 그 전부터 있었으면 null
+  deletedAt: string | null;      // 구간 안에서 지워졌으면 그 시각
+  node?: string; images?: string[];   // Pod
+  phases: Array<{ name: "scheduled" | "pulling" | "pulled" | "created" | "started" | "ready" | "killing"; at: string }>;
+                                 // Pod 의 생애. 단계마다 처음 일어난 시각, 시간순. 일어나지 않은(또는 구간 밖의) 단계는 없다
+  points: Point[];               // 상태나 파드 수가 바뀐 시점들. 첫 점은 구간 시작 때의 상태(그때 있었다면)
+}
+{ from: string; to: string; truncated: boolean;
+  workload: Member;
+  members: Member[];             // 워크로드 아래 전부 (ReplicaSet, Pod, Job …), 구간 안에서 지워진 것 포함
+  steps: Array<{                 // 시간순. 최대 2000개 (넘으면 최근 것만, truncated=true)
+    at: string; type: "event" | "change"; object: ResourceRef; reason: string;
+    // type=event: 구성요소가 남긴 기록
+    source: string;              // deployment-controller, replicaset-controller, default-scheduler, kubelet … ("" 일 수 있다)
+    message?: string; severity?: "INFO" | "WARN"; count?: number;
+    // type=change: 생성·삭제와 상태가 바뀐 관측
+    change?: "Created" | "Updated" | "Deleted"; status?: Status; prevStatus?: Status | null;
+  }> }
+```
+- 단계의 출처: `scheduled` 는 스케줄러의 `Scheduled`, `pulling`·`pulled`·`created`·`started`·`killing` 은 kubelet 의 Event, `ready` 는 Pod 가 처음 정상으로 관측된 때.
+- Event 의 시각은 초 단위다. 같은 초의 단계는 위에 적은 순서로 둔다.
