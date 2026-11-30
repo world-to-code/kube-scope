@@ -880,9 +880,9 @@ func TestNormalizer_ResourceTypes(t *testing.T) {
 			makeNonWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
 				c := bumpRV(base, "2")
 				c.Object["data"] = map[string]interface{}{
-					"token":      "bmV3dG9rZW4=", // different base64 value
-					"ca.crt":     "bmV3Y2VydA==",
-					"extra-key":  "ZXh0cmE=",
+					"token":     "bmV3dG9rZW4=", // different base64 value
+					"ca.crt":    "bmV3Y2VydA==",
+					"extra-key": "ZXh0cmE=",
 				}
 				return c
 			},
@@ -1012,10 +1012,10 @@ func TestNormalizer_DerivedStatus_Pod(t *testing.T) {
 	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
 
 	tests := []struct {
-		name         string
-		obj          *unstructured.Unstructured
-		wantStatus   DerivedStatus
-		wantReason   string
+		name       string
+		obj        *unstructured.Unstructured
+		wantStatus DerivedStatus
+		wantReason string
 	}{
 		{
 			name: "Running_AllReady_Healthy",
@@ -1186,6 +1186,7 @@ func TestNormalizer_DerivedStatus_Deployment(t *testing.T) {
 			u.Object["spec"] = map[string]interface{}{"replicas": tc.desired}
 			u.Object["status"] = map[string]interface{}{
 				"replicas":          tc.desired,
+				"updatedReplicas":   tc.desired, // 롤아웃이 끝난 상태
 				"availableReplicas": tc.available,
 			}
 
@@ -1206,9 +1207,9 @@ func TestNormalizer_DerivedStatus_Node(t *testing.T) {
 	gvr := schema.GroupVersionResource{Group: "", Version: "v1", Resource: "nodes"}
 
 	tests := []struct {
-		name         string
-		readyStatus  string
-		wantStatus   DerivedStatus
+		name        string
+		readyStatus string
+		wantStatus  DerivedStatus
 	}{
 		{"Ready_True_Healthy", "True", DerivedStatusHealthy},
 		{"Ready_False_Error", "False", DerivedStatusError},
@@ -1498,5 +1499,66 @@ func TestExtractEndpointSlice_PodTargets(t *testing.T) {
 	}
 	if _, ok := extractEndpointSlice(makeEndpointSlice("default", "x"))["targets"]; ok {
 		t.Fatal("대상이 없으면 targets 를 넣지 않는다")
+	}
+}
+
+func deployObj(gen, observed, desired, total, updated, available int64, progressing string) *unstructured.Unstructured {
+	u := makeObj("apps/v1", "Deployment", "default", "web")
+	u.SetGeneration(gen)
+	u.Object["spec"] = map[string]interface{}{"replicas": desired}
+	st := map[string]interface{}{"observedGeneration": observed, "replicas": total, "updatedReplicas": updated, "availableReplicas": available}
+	if progressing != "" {
+		st["conditions"] = []interface{}{map[string]interface{}{"type": "Progressing", "status": progressing, "reason": "ProgressDeadlineExceeded"}}
+	}
+	u.Object["status"] = st
+	return u
+}
+
+// 롤아웃 중인 Deployment 는 고장이 아니다. 기한을 넘기거나 롤아웃이 끝났는데 파드가 없을 때만 오류다.
+func TestDeploymentDerivedStatus(t *testing.T) {
+	for name, c := range map[string]struct {
+		obj    *unstructured.Unstructured
+		status DerivedStatus
+		reason string
+	}{
+		"안정":           {deployObj(2, 2, 3, 3, 3, 3, "True"), DerivedStatusHealthy, ""},
+		"롤아웃 중, 일부 가용": {deployObj(3, 3, 3, 4, 1, 3, "True"), DerivedStatusHealthy, "RollingUpdate"},
+		"롤아웃 중, 가용 없음": {deployObj(1, 1, 1, 1, 1, 0, "True"), DerivedStatusError, "NoAvailableReplicas"},
+		"새 세대를 아직 못 봄": {deployObj(3, 2, 1, 1, 1, 0, "True"), DerivedStatusPending, "Progressing"},
+		"새 파드 뜨는 중":    {deployObj(2, 2, 1, 1, 0, 0, "True"), DerivedStatusPending, "Progressing"},
+		"기한 초과":        {deployObj(2, 2, 1, 2, 1, 1, "False"), DerivedStatusError, "ProgressDeadlineExceeded"},
+		"안정인데 파드가 죽음":  {deployObj(2, 2, 3, 3, 3, 1, "True"), DerivedStatusDegraded, "InsufficientReplicas"},
+		"0 개로 줄임":      {deployObj(2, 2, 0, 0, 0, 0, "True"), DerivedStatusHealthy, ""},
+	} {
+		if s, r := computeDerivedStatus(deploymentGVR, c.obj); s != c.status || r != c.reason {
+			t.Errorf("%s: %s/%s (기대 %s/%s)", name, s, r, c.status, c.reason)
+		}
+	}
+}
+
+// 지워지는 중인 Pod 는 phase 가 Failed 여도 종료 중이다. 수집 필드가 같아도 판정이 바뀌면 관측을 내보낸다.
+func TestTerminatingPodIsNotAnError(t *testing.T) {
+	pod := func(rv string, deleting bool) *unstructured.Unstructured {
+		u := makeObj("v1", "Pod", "default", "p")
+		u.SetResourceVersion(rv)
+		u.Object["status"] = map[string]interface{}{"phase": "Failed"}
+		if deleting {
+			now := metav1.Now()
+			u.SetDeletionTimestamp(&now)
+		}
+		return u
+	}
+	if s, r := computeDerivedStatus(podGVR, pod("1", true)); s != DerivedStatusTerminating || r != "Terminating" {
+		t.Fatalf("%s/%s", s, r)
+	}
+	if s, _ := computeDerivedStatus(podGVR, pod("1", false)); s != DerivedStatusError {
+		t.Fatalf("지워지는 중이 아니면 오류다: %s", s)
+	}
+	n := NewNormalizer("c", nil)
+	if !n.hasWhitelistedChange(podGVR, pod("1", false), pod("2", true)) {
+		t.Fatal("판정이 바뀌었는데 내보내지 않았다")
+	}
+	if n.hasWhitelistedChange(podGVR, pod("2", true), pod("3", true)) {
+		t.Fatal("바뀐 것이 없는데 내보냈다")
 	}
 }

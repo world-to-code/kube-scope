@@ -131,7 +131,14 @@ func (n *Normalizer) hasWhitelistedChange(gvr schema.GroupVersionResource, oldOb
 		return true
 	}
 
-	return !bytes.Equal(oldJSON, newJSON)
+	if !bytes.Equal(oldJSON, newJSON) {
+		return true
+	}
+	// 수집 필드는 같아도 판정이 바뀌면 내보낸다: 판정은 수집하지 않는 필드도 본다
+	// (지워지는 중인지, Deployment 의 세대).
+	oldStatus, oldReason := computeDerivedStatus(gvr, oldObj)
+	newStatus, newReason := computeDerivedStatus(gvr, newObj)
+	return oldStatus != newStatus || oldReason != newReason
 }
 
 // buildObservation constructs a ResourceObservation from obj for the given
@@ -230,7 +237,9 @@ func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Uns
 	switch gvr {
 	case podGVR:
 		return podDerivedStatus(obj)
-	case deploymentGVR, replicaSetGVR:
+	case deploymentGVR:
+		return deploymentDerivedStatus(obj)
+	case replicaSetGVR:
 		return replicasDerivedStatus(obj)
 	case statefulSetGVR:
 		return statefulSetDerivedStatus(obj)
@@ -249,6 +258,12 @@ func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Uns
 // podDerivedStatus implements the Pod status mapping from BACKEND.md §4.2.
 func podDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	raw := obj.Object
+
+	// 지워지는 중인 Pod 는 문제가 아니다. 종료 신호를 받고 0 이 아닌 코드로 끝나면 phase 가 Failed 가 되지만
+	// 그것은 정상 종료의 일부다 (롤아웃, 스케일 인, 수동 삭제).
+	if obj.GetDeletionTimestamp() != nil {
+		return DerivedStatusTerminating, "Terminating"
+	}
 
 	phase, _, _ := unstructured.NestedString(raw, "status", "phase")
 	switch phase {
@@ -325,7 +340,48 @@ func podDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	return DerivedStatusUnknown, ""
 }
 
-// replicasDerivedStatus handles Deployment and ReplicaSet.
+// deploymentDerivedStatus 는 롤아웃 중인 Deployment 를 고장과 구분한다.
+//   - 롤아웃이 기한을 넘겼으면(Progressing=False) 오류.
+//   - 롤아웃 중이고 쓸 수 있는 파드가 있으면 정상(RollingUpdate), 하나도 없으면 대기(Progressing).
+//     새 파드가 계속 뜨지 못하면 그 Pod 가 오류로 보이고, 기한(기본 10분)이 지나면 Deployment 도 오류가 된다.
+//   - 롤아웃 중이 아닐 때는 ReplicaSet 과 같은 규칙.
+func deploymentDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	raw := obj.Object
+	desired, _ := nestedInt64(raw, "spec", "replicas")
+	if desired == 0 {
+		return DerivedStatusHealthy, ""
+	}
+	conds, _, _ := unstructured.NestedSlice(raw, "status", "conditions")
+	for _, condRaw := range conds {
+		cond, ok := condRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if t, _ := cond["type"].(string); t == "Progressing" {
+			if s, _ := cond["status"].(string); s == "False" {
+				reason, _ := cond["reason"].(string)
+				if reason == "" {
+					reason = "ProgressDeadlineExceeded"
+				}
+				return DerivedStatusError, reason
+			}
+		}
+	}
+	available, _ := nestedInt64(raw, "status", "availableReplicas")
+	updated, _ := nestedInt64(raw, "status", "updatedReplicas")
+	total, _ := nestedInt64(raw, "status", "replicas")
+	observed, _ := nestedInt64(raw, "status", "observedGeneration")
+	rolling := obj.GetGeneration() > observed || updated < desired || total > updated
+	if !rolling {
+		return replicasDerivedStatus(obj)
+	}
+	if available == 0 {
+		return DerivedStatusPending, "Progressing"
+	}
+	return DerivedStatusHealthy, "RollingUpdate"
+}
+
+// replicasDerivedStatus handles ReplicaSet (and a Deployment that is not rolling out).
 func replicasDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	raw := obj.Object
 	desired, _ := nestedInt64(raw, "spec", "replicas")
