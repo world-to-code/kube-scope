@@ -76,6 +76,20 @@ func (f *fakeReader) Timeline(context.Context, string, *string, time.Time, time.
 func (f *fakeReader) WarningsByNamespace(context.Context, string, time.Time, time.Time) (map[string]int, error) {
 	return map[string]int{"demo": 2}, nil
 }
+func (f *fakeReader) CatalogKinds(context.Context, string) ([]store.CatalogKind, error) {
+	return nil, nil
+}
+
+func (f *fakeReader) CatalogObjects(_ context.Context, _ string, q store.CatalogFilter) ([]store.CatalogObject, error) {
+	var out []store.CatalogObject
+	for _, name := range []string{"a", "b", "c"} {
+		if (q.After == nil || name > q.After.Name) && len(out) < q.Limit {
+			out = append(out, store.CatalogObject{Resource: "pods", Name: name})
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeReader) Range(context.Context, string) (*time.Time, *time.Time, error) {
 	a, b := t0.Add(-time.Hour), t0
 	return &a, &b, nil

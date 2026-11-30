@@ -44,6 +44,28 @@ export const nodeUsageQuery = (at: string | null, enabled: boolean) =>
     staleTime: 10_000,
   });
 
+/** 전체 종류. 에이전트가 10분마다 다시 읽으므로 자주 묻지 않는다. */
+export const catalogKindsQuery = () =>
+  queryOptions({
+    queryKey: ["catalogKinds"] as const,
+    queryFn: ({ signal }) => api.catalogKinds(signal),
+    refetchInterval: () => (getRefresh() === "off" ? false : 60_000),
+    staleTime: 30_000,
+  });
+
+/** 한 종류의 목록, 또는 (resource 가 없으면) 모든 종류에서 이름으로 찾은 것. 갱신할 때는 이미 불러온 쪽을 모두 다시 받아, 펼친 목록이 줄지 않는다. */
+export const catalogObjectsQuery = (p: { group: string | null; resource: string | null; namespace: string | null; q: string }) =>
+  infiniteQueryOptions({
+    queryKey: ["catalogObjects", p.group, p.resource, p.namespace, p.q] as const,
+    queryFn: ({ signal, pageParam }) =>
+      api.catalogObjects({ group: opt(p.group), resource: opt(p.resource), namespace: opt(p.namespace), q: p.q, limit: FEED_PAGE_SIZE, cursor: pageParam }, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    refetchInterval: () => (getRefresh() === "off" ? false : 300_000),
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+  });
+
 export const securityQuery = (namespace: string | null, at: string | null) =>
   queryOptions({
     queryKey: ["security", namespace, at] as const,

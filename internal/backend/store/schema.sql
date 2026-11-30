@@ -61,3 +61,32 @@ end $$;
 create index if not exists resource_observation_uid on resource_observation (cluster_id, uid, observed_at desc, seq desc);
 create index if not exists resource_observation_ns on resource_observation (cluster_id, namespace, observed_at);
 create index if not exists resource_observation_time on resource_observation (observed_at);
+
+-- 전체 목록: API 서버가 제공하는 모든 종류와 그 리소스의 이름. 지금 것만 두고 이력은 남기지 않는다.
+create table if not exists catalog_kind (
+  cluster_id   text        not null,
+  api_group    text        not null,              -- 기본 그룹은 빈 문자열
+  resource     text        not null,              -- 복수형 (pods)
+  version      text        not null,
+  kind         text        not null,
+  namespaced   boolean     not null,
+  access       text        not null,              -- allowed | denied | excluded
+  columns      jsonb       not null default '[]',
+  object_count int,                               -- 아직 끝까지 읽은 적이 없으면 null
+  truncated    boolean     not null default false,
+  listed_at    timestamptz,                       -- 마지막으로 끝까지 읽은 시각
+  scan_at      timestamptz not null,
+  primary key (cluster_id, api_group, resource)
+);
+create table if not exists catalog_object (
+  cluster_id text        not null,
+  api_group  text        not null,
+  resource   text        not null,
+  namespace  text        not null,
+  name       text        not null,
+  uid        text        not null default '',
+  created_at timestamptz,
+  cells      jsonb       not null default '{}',
+  scan_at    timestamptz not null,
+  primary key (cluster_id, api_group, resource, namespace, name)
+);

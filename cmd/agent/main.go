@@ -70,6 +70,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/world-to-code/kube-scope/internal/agent/buffer"
+	"github.com/world-to-code/kube-scope/internal/agent/catalog"
 	"github.com/world-to-code/kube-scope/internal/agent/config"
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
 	"github.com/world-to-code/kube-scope/internal/agent/health"
@@ -360,6 +361,14 @@ func main() {
 			fl.FlushNow() // ship the snapshot batch immediately
 			if cfg.NodeMetrics {
 				go runNodeUsage(mainCtx, dynClient, transportClient.SendBatch, log)
+			}
+			if cfg.Catalog {
+				if col, err := catalog.New(restCfg); err != nil {
+					log.Error("catalog: client setup failed", "err", err)
+				} else {
+					col.ClusterID, col.ExcludeNamespaces, col.Send, col.Log = cfg.ClusterID, cfg.ExcludeNamespaces, transportClient.SendBatch, log
+					go col.Run(mainCtx)
+				}
 			}
 			// 살아 있는 목록을 보낸다: 에이전트가 보지 못한 사이에 지워진 것(재시작 중의 삭제 등)을 백엔드가 삭제로 기록한다.
 			// 시작 직후 한 번, 그 뒤로 주기적으로.

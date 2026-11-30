@@ -1,4 +1,7 @@
 import type {
+  CatalogKind,
+  CatalogObjectsParams,
+  CatalogObjectsResponse,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -105,6 +108,11 @@ export const api = {
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
 
   nodeUsage: (signal?: AbortSignal) => getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),
+
+  catalogKinds: (signal?: AbortSignal) => getJson<{ items: CatalogKind[] }>("/catalog/kinds", {}, signal),
+
+  catalogObjects: (p: CatalogObjectsParams, signal?: AbortSignal) =>
+    getJson<CatalogObjectsResponse>("/catalog/objects", { group: p.group, resource: p.resource, namespace: p.namespace, q: p.q, limit: p.limit, cursor: p.cursor }, signal),
 
   security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),

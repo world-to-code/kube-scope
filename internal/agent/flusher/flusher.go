@@ -67,6 +67,44 @@ type Batch struct {
 	// (metrics.k8s.io). The backend keeps only the latest sample; history is
 	// a metrics system's job.
 	NodeUsage []NodeUsage `json:",omitempty"`
+	// Catalog, when set, is one step of a scan over every API kind.
+	Catalog *Catalog `json:",omitempty"`
+}
+
+// Catalog is one message of a catalog scan. A scan starts with the list of
+// kinds and is followed by the pages of each readable kind. All messages of
+// one scan share ScanAt.
+type Catalog struct {
+	ClusterID string
+	ScanAt    time.Time
+	Kinds     []CatalogKind `json:",omitempty"`
+	// Complete is false when discovery returned only part of the kinds, so
+	// a kind missing from Kinds must not be treated as removed.
+	Complete bool         `json:",omitempty"`
+	Page     *CatalogPage `json:",omitempty"`
+}
+
+// CatalogKind is one listable API kind.
+type CatalogKind struct {
+	Group, Version, Resource, Kind string
+	Namespaced                     bool
+	Access                         string
+}
+
+// CatalogPage is one page of a kind's objects. Done marks the last page:
+// only then may objects not seen in this scan be removed.
+type CatalogPage struct {
+	Group, Resource string
+	Columns         []string
+	Items           []CatalogItem
+	Done, Truncated bool
+}
+
+// CatalogItem is one object: metadata and a few allow-listed table cells.
+type CatalogItem struct {
+	UID, Namespace, Name string
+	CreatedAt            time.Time
+	Cells                map[string]string `json:",omitempty"`
 }
 
 // NodeUsage is one node's resource use at At.

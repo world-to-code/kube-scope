@@ -28,6 +28,7 @@ import {
   OverviewIcon,
   RewindIcon,
   RolloutIcon,
+  SearchIcon,
   ShieldIcon,
   SunIcon,
   WorkloadIcon,
@@ -160,6 +161,9 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
             {g.label}
           </RailLink>
         ))}
+        <RailLink to={{ pathname: "/browse", search: carry }} active={location.pathname === "/browse"} compact={compact} icon={<SearchIcon {...iconSize} />}>
+          전체 종류
+        </RailLink>
         {compact ? null : (
           <>
             <RailSoon icon={<LogIcon {...iconSize} />}>로그</RailSoon>
@@ -223,6 +227,8 @@ function TopBar() {
             ? "재연"
             : location.pathname === "/security"
               ? "보안"
+            : location.pathname === "/browse"
+              ? "전체 종류"
             : location.pathname === "/settings"
               ? "설정"
             : (group?.label ?? "KubeScope");

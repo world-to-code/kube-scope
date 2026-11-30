@@ -28,6 +28,7 @@ function NotFound() {
 const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
 const ExplorerPage = lazy(() => import("./features/explorer/ExplorerPage"));
 const ResourcesPage = lazy(() => import("./features/resources/ResourcesPage"));
+const BrowsePage = lazy(() => import("./features/browse/BrowsePage"));
 const RolloutsPage = lazy(() => import("./features/rollouts/RolloutsPage"));
 const SecurityPage = lazy(() => import("./features/security/SecurityPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
@@ -41,6 +42,7 @@ export const router = createBrowserRouter([
       { index: true, element: <OverviewPage /> },
       { path: "explore", element: <ExplorerPage /> },
       { path: "resources/:group?", element: <ResourcesPage /> },
+      { path: "browse", element: <BrowsePage /> },
       { path: "rollouts", element: <RolloutsPage /> },
       { path: "replay/:uid", element: <ReplayPage /> },
       { path: "security", element: <SecurityPage /> },

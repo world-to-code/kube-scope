@@ -32,6 +32,7 @@ type Writer interface {
 	Write(ctx context.Context, events []normalizer.RuntimeEvent, obs []normalizer.ResourceObservation) (store.Counts, error)
 	// Reconcile 은 살아 있는 목록에 없는 리소스를 삭제로 기록하고 그 수를 돌려준다.
 	Reconcile(ctx context.Context, cluster string, takenAt time.Time, kinds, uids []string) (int64, error)
+	WriteCatalog(ctx context.Context, c flusher.Catalog) error
 }
 
 // Metrics 는 수신 경로의 계측이다.
@@ -153,6 +154,13 @@ func (s *Server) handle(ctx context.Context, payload []byte) error {
 		s.metrics.Records.WithLabelValues("observation", "reconciled_deleted").Add(float64(gone))
 		if gone > 0 {
 			s.log.Info("목록에 없는 리소스를 삭제로 기록", "count", gone, "live", len(inv.UIDs))
+		}
+	}
+	if c := batch.Catalog; c != nil && !c.ScanAt.IsZero() {
+		if err := s.store.WriteCatalog(wctx, *c); err != nil {
+			s.metrics.Batches.WithLabelValues("store_error").Inc()
+			s.log.Error("전체 목록 저장 실패", "error", err)
+			return status.Error(codes.Unavailable, "store unavailable")
 		}
 	}
 	s.metrics.Batches.WithLabelValues("ok").Inc()

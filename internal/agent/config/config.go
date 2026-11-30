@@ -32,6 +32,8 @@ type Config struct {
 	// NodeMetrics enables reading node CPU/memory use from metrics.k8s.io
 	// (metrics-server). Needs get/list on nodes.metrics.k8s.io.
 	NodeMetrics bool
+	// Catalog enables listing every API kind (names and a few status columns).
+	Catalog bool
 
 	// Informer holds SharedInformer-specific settings.
 	Informer InformerConfig
@@ -190,6 +192,9 @@ func FromEnv() Config {
 	}
 	if v := os.Getenv("KUBESCOPE_NODE_METRICS"); v != "" {
 		cfg.NodeMetrics = v == "true"
+	}
+	if v := os.Getenv("KUBESCOPE_CATALOG"); v != "" {
+		cfg.Catalog = v == "true"
 	}
 	if v := os.Getenv("KUBESCOPE_EXTRA_RESOURCES"); v != "" {
 		for _, p := range strings.Split(v, ",") {

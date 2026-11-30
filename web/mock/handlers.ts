@@ -452,6 +452,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/meta") return meta();
     if (path === "/security")
       return { at: new Date(clock()).toISOString(), collected: { networkPolicies: false, podSettings: false, reports: false }, pods: [], policies: [], admission: [], results: [], resultsOmitted: 0, violations: [] };
+    if (path === "/catalog/kinds" || path === "/catalog/objects") return { items: [], nextCursor: null };
     if (path === "/usage/nodes") return { items: [] };
     if (path === "/namespaces") return namespaces(q);
     if (path === "/resources") return resources(q);

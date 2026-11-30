@@ -30,6 +30,8 @@ type Reader interface {
 	Timeline(ctx context.Context, cluster string, namespace *string, from, to time.Time, n int) ([]store.Bucket, error)
 	WarningsByNamespace(ctx context.Context, cluster string, from, to time.Time) (map[string]int, error)
 	Range(ctx context.Context, cluster string) (oldest, newest *time.Time, err error)
+	CatalogKinds(ctx context.Context, cluster string) ([]store.CatalogKind, error)
+	CatalogObjects(ctx context.Context, cluster string, f store.CatalogFilter) ([]store.CatalogObject, error)
 }
 
 // Server 는 /api/v1 핸들러다.
@@ -113,6 +115,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/timeline", h(s.timeline))
 	mux.Handle("GET /api/v1/security", h(s.security))
 	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
+	mux.Handle("GET /api/v1/catalog/kinds", h(s.catalogKinds))
+	mux.Handle("GET /api/v1/catalog/objects", h(s.catalogObjects))
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "없는 경로다")
 	}))

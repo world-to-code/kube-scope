@@ -447,3 +447,44 @@ export interface StoryDeploy {
   automated: boolean | null;
   username?: string;
 }
+
+/** API 서버가 제공하는 종류 하나 (GET /catalog/kinds) */
+export interface CatalogKind {
+  /** 기본 그룹은 빈 문자열 */
+  group: string;
+  version: string;
+  /** 복수형 이름 (pods) */
+  resource: string;
+  kind: string;
+  namespaced: boolean;
+  access: "allowed" | "denied" | "excluded";
+  columns: string[];
+  /** 아직 끝까지 읽은 적이 없으면 null */
+  count: number | null;
+  truncated: boolean;
+  listedAt: string | null;
+}
+
+export interface CatalogObject {
+  group: string;
+  resource: string;
+  namespace: string;
+  name: string;
+  uid: string;
+  createdAt: string | null;
+  cells: Record<string, string>;
+}
+
+export interface CatalogObjectsParams {
+  group?: string;
+  resource?: string;
+  namespace?: string;
+  q?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface CatalogObjectsResponse {
+  items: CatalogObject[];
+  nextCursor: string | null;
+}

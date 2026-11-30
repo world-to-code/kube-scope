@@ -140,6 +140,32 @@ interface KubeEvent {
 - Application(Argo CD) — `spec.source{repoURL,path,targetRevision,chart}`, `status{sync,revision,health,operation,history[],resources[]}`.
 - ConfigMap 은 키 이름만, Secret 은 수집하지 않는다.
 
+## GET /api/v1/catalog/kinds
+
+```ts
+{ items: Array<{
+    group: string;             // 기본 그룹은 ""
+    version: string; resource: string; kind: string; namespaced: boolean;
+    access: "allowed" | "denied" | "excluded";  // 읽음 | 에이전트에 list 권한 없음 | 권한이 있어도 읽지 않음
+    columns: string[];         // objects 의 cells 에 올 수 있는 열
+    count: number | null;      // 아직 끝까지 읽은 적이 없거나 읽지 않는 종류면 null
+    truncated: boolean;        // 2만 개를 넘어 앞부분만 읽었으면 true
+    listedAt: string | null;   // 마지막으로 끝까지 읽은 시각
+  }> }
+```
+- API 서버가 제공하는, 목록을 볼 수 있는 모든 종류다. 자세히 수집하지 않는 종류도 있다. 에이전트가 10분마다 새로 읽고 이력은 남기지 않으므로 `at` 을 받지 않는다 (`KUBESCOPE_CATALOG=true` 일 때만).
+- 에이전트는 표 형식(Table)만 받아 이름, 네임스페이스, UID, 만든 시각과 정해 둔 열(상태, 개수 등)만 보낸다. 문장이나 주소처럼 보이는 값은 버린다. Secret, Event, Role 계열, External Secrets, 인증서 서명 요청 등은 읽지 않는다.
+
+## GET /api/v1/catalog/objects?group=&resource=&namespace=&q=&limit=&cursor=
+
+```ts
+{ items: Array<{ group: string; resource: string; namespace: string; name: string; uid: string;
+                 createdAt: string | null; cells: Record<string, string> }>;
+  nextCursor: string | null }
+```
+- `group`, `resource`, `namespace`, `name` 순서로 정렬하고, 마지막 항목 다음부터 이어 읽는 커서를 쓴다. 뒤쪽을 읽어도 느려지지 않는다.
+- `resource` 를 빼면 모든 종류에서 이름으로 찾는다. 이때 `q` 는 두 글자 이상이어야 한다 (아니면 400).
+
 ## GET /api/v1/graph?namespace=&at=&status=&kind=
 
 ```ts
