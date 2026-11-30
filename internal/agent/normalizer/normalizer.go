@@ -3,6 +3,7 @@ package normalizer
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"sort"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 
 // maxStatusJSONBytes caps status_json at ~8 KB per observation (AGENT.md §3).
 // When exceeded, the byte slice is truncated and Truncated=true is set.
-const maxStatusJSONBytes = 8 * 1024
+const maxStatusJSONBytes = 32 * 1024
 
 // ObservationSink receives ResourceObservation records emitted by the Normalizer.
 // Implementations must be safe for concurrent use from multiple informer goroutines.
@@ -135,6 +136,9 @@ func (n *Normalizer) hasWhitelistedChange(gvr schema.GroupVersionResource, oldOb
 	if !bytes.Equal(oldJSON, newJSON) {
 		return true
 	}
+	if !reflect.DeepEqual(oldObj.GetLabels(), newObj.GetLabels()) {
+		return true // 라벨은 선택자와 스케줄링에 쓰인다
+	}
 	// 수집 필드는 같아도 판정이 바뀌면 내보낸다: 판정은 수집하지 않는 필드도 본다
 	// (지워지는 중인지, Deployment 의 세대).
 	oldStatus, oldReason := computeDerivedStatus(gvr, oldObj)
@@ -184,7 +188,25 @@ func (n *Normalizer) buildObservation(
 			}
 			fields["managers"] = ms
 		}
+		// 라벨과 어노테이션. 라벨이 바뀌면 관측을 내보내지만(hasWhitelistedChange) 어노테이션은 그렇지 않다:
+		// 컨트롤러가 수시로 고쳐 쓰는 값이 많아 다음 관측에 실려 갈 뿐이다.
+		if m := extractMeta(obj); len(m) > 0 {
+			if fields == nil {
+				fields = map[string]interface{}{}
+			}
+			fields["meta"] = m
+		}
 		if data, err := json.Marshal(fields); err == nil {
+			if len(data) > maxStatusJSONBytes {
+				// 먼저 덜 중요한 것(어노테이션)을 덜어 본다.
+				if m, ok := fields["meta"].(map[string]interface{}); ok && m["annotations"] != nil {
+					delete(m, "annotations")
+					m["annotationsDropped"] = true
+					if d, err := json.Marshal(fields); err == nil {
+						data = d
+					}
+				}
+			}
 			if len(data) > maxStatusJSONBytes {
 				// 바이트로 자르면 JSON 이 깨져 백엔드가 배치 전체를 받지 못한다. 내용을 버리고 표시만 남긴다.
 				small := map[string]interface{}{}
@@ -435,26 +457,30 @@ func deploymentDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, str
 		return DerivedStatusHealthy, ""
 	}
 	conds, _, _ := unstructured.NestedSlice(raw, "status", "conditions")
+	stillProgressing := false
 	for _, condRaw := range conds {
 		cond, ok := condRaw.(map[string]interface{})
 		if !ok {
 			continue
 		}
 		if t, _ := cond["type"].(string); t == "Progressing" {
+			reason, _ := cond["reason"].(string)
 			if s, _ := cond["status"].(string); s == "False" {
-				reason, _ := cond["reason"].(string)
 				if reason == "" {
 					reason = "ProgressDeadlineExceeded"
 				}
 				return DerivedStatusError, reason
 			}
+			// 컨트롤러는 새 ReplicaSet 이 다 준비되면 이유를 NewReplicaSetAvailable 로 바꾼다. 그 전까지는 배포가 진행 중이다.
+			stillProgressing = reason != "" && reason != "NewReplicaSetAvailable"
 		}
 	}
 	available, _ := nestedInt64(raw, "status", "availableReplicas")
 	updated, _ := nestedInt64(raw, "status", "updatedReplicas")
 	total, _ := nestedInt64(raw, "status", "replicas")
 	observed, _ := nestedInt64(raw, "status", "observedGeneration")
-	rolling := obj.GetGeneration() > observed || updated < desired || total > updated
+	// 수만 보면 끝난 것처럼 보이는 순간이 있다 (복제본 1개: 새 Pod 는 떴고 예전 Pod 는 사라졌는데 아직 준비 전).
+	rolling := obj.GetGeneration() > observed || updated < desired || total > updated || (stillProgressing && available < desired)
 	if !rolling {
 		return replicasDerivedStatus(obj)
 	}

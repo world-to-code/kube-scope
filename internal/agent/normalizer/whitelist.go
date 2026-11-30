@@ -1,6 +1,7 @@
 package normalizer
 
 import (
+	"encoding/json"
 	"sort"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -359,6 +360,30 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	if cs := extractContainerImages(raw); len(cs) > 0 {
 		spec["containers"] = cs
 	}
+	// 어디에 배정될 수 있나: 스케줄링 조건 (값이 아니라 조건만 있는 필드들)
+	for _, f := range []string{"serviceAccountName", "priorityClassName", "schedulerName"} {
+		if v, ok, _ := unstructured.NestedString(raw, "spec", f); ok && v != "" {
+			spec[f] = v
+		}
+	}
+	if v, ok, _ := unstructured.NestedStringMap(raw, "spec", "nodeSelector"); ok && len(v) > 0 {
+		spec["nodeSelector"] = v
+	}
+	if ts := extractTolerations(raw); len(ts) > 0 {
+		spec["tolerations"] = ts
+	}
+	if aff, ok, _ := unstructured.NestedMap(raw, "spec", "affinity"); ok && len(aff) > 0 {
+		if b, err := json.Marshal(aff); err == nil && len(b) <= maxAffinityBytes {
+			spec["affinity"] = aff
+		} else {
+			spec["affinityOmitted"] = true // 너무 크다
+		}
+	}
+	for _, f := range []string{"qosClass", "hostIP", "startTime"} {
+		if v, ok, _ := unstructured.NestedString(raw, "status", f); ok && v != "" {
+			status[f] = v
+		}
+	}
 
 	if len(status) > 0 {
 		result["status"] = status
@@ -390,7 +415,18 @@ func extractContainerImages(raw map[string]interface{}) []interface{} {
 		if name == "" && image == "" {
 			continue
 		}
-		out = append(out, map[string]interface{}{"name": name, "image": image})
+		entry := map[string]interface{}{"name": name, "image": image}
+		// 요청·제한 (수량만). env, args, 마운트는 읽지 않는다.
+		res := map[string]interface{}{}
+		for _, k := range []string{"requests", "limits"} {
+			if v, ok, _ := unstructured.NestedStringMap(c, "resources", k); ok && len(v) > 0 {
+				res[k] = v
+			}
+		}
+		if len(res) > 0 {
+			entry["resources"] = res
+		}
+		out = append(out, entry)
 		if len(out) == maxPodContainers {
 			break
 		}
@@ -808,6 +844,51 @@ func extractNode(obj *unstructured.Unstructured) map[string]interface{} {
 		status["allocatable"] = alloc
 	}
 
+	if cap, ok, _ := unstructured.NestedMap(raw, "status", "capacity"); ok {
+		status["capacity"] = cap
+	}
+	// 노드 정보: 버전·OS·런타임 (바뀌는 일이 드물다)
+	info := map[string]interface{}{}
+	for _, f := range []string{"kubeletVersion", "osImage", "kernelVersion", "containerRuntimeVersion", "architecture", "operatingSystem"} {
+		if v, ok, _ := unstructured.NestedString(raw, "status", "nodeInfo", f); ok && v != "" {
+			info[f] = v
+		}
+	}
+	if len(info) > 0 {
+		status["nodeInfo"] = info
+	}
+	if addrs, ok, _ := unstructured.NestedSlice(raw, "status", "addresses"); ok {
+		out := make([]interface{}, 0, len(addrs))
+		for _, aRaw := range addrs {
+			if a, ok := aRaw.(map[string]interface{}); ok && len(out) < 8 {
+				t, _ := a["type"].(string)
+				addr, _ := a["address"].(string)
+				out = append(out, map[string]interface{}{"type": t, "address": addr})
+			}
+		}
+		if len(out) > 0 {
+			status["addresses"] = out
+		}
+	}
+	// 테인트: 어떤 Pod 를 받지 않는가
+	if taints, ok, _ := unstructured.NestedSlice(raw, "spec", "taints"); ok {
+		out := make([]interface{}, 0, len(taints))
+		for _, tRaw := range taints {
+			if t, ok := tRaw.(map[string]interface{}); ok && len(out) < maxTolerations {
+				e := map[string]interface{}{}
+				for _, k := range []string{"key", "value", "effect"} {
+					if v, _ := t[k].(string); v != "" {
+						e[k] = v
+					}
+				}
+				out = append(out, e)
+			}
+		}
+		if len(out) > 0 {
+			spec["taints"] = out
+		}
+	}
+
 	// spec.unschedulable (node cordon state)
 	if v, ok, _ := unstructured.NestedBool(raw, "spec", "unschedulable"); ok {
 		spec["unschedulable"] = v
@@ -937,4 +1018,91 @@ func extractApplication(obj *unstructured.Unstructured) map[string]interface{} {
 		result["status"] = status
 	}
 	return result
+}
+
+// 메타데이터·스케줄링 조건의 상한.
+const (
+	maxLabels          = 60
+	maxAnnotations     = 40
+	maxAnnotationValue = 300
+	maxTolerations     = 24
+	maxAffinityBytes   = 4096
+)
+
+// 싣지 않는 어노테이션: 객체 전체의 사본(ConfigMap 이면 데이터까지 들어 있다)과 수시로 바뀌는 리더 기록.
+var skippedAnnotations = map[string]bool{
+	"kubectl.kubernetes.io/last-applied-configuration": true,
+	"control-plane.alpha.kubernetes.io/leader":         true,
+}
+
+// extractMeta 는 라벨과 어노테이션을 돌려준다. 어노테이션 값은 길면 자르고, 객체 사본 같은 것은 뺀다.
+// Secret 의 어노테이션은 싣지 않는다.
+func extractMeta(obj *unstructured.Unstructured) map[string]interface{} {
+	out := map[string]interface{}{}
+	if ls := obj.GetLabels(); len(ls) > 0 {
+		out["labels"] = capMap(ls, maxLabels, 0)
+	}
+	if obj.GetKind() != "Secret" {
+		as := map[string]string{}
+		for k, v := range obj.GetAnnotations() {
+			if !skippedAnnotations[k] {
+				as[k] = v
+			}
+		}
+		if len(as) > 0 {
+			out["annotations"] = capMap(as, maxAnnotations, maxAnnotationValue)
+		}
+	}
+	if fs := obj.GetFinalizers(); len(fs) > 0 {
+		out["finalizers"] = fs
+	}
+	return out
+}
+
+// capMap 은 키 순서로 앞의 max 개만, 값은 maxValue 글자까지만 남긴다 (0 이면 자르지 않는다).
+func capMap(m map[string]string, max, maxValue int) map[string]interface{} {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) > max {
+		keys = keys[:max]
+	}
+	out := make(map[string]interface{}, len(keys))
+	for _, k := range keys {
+		v := m[k]
+		if maxValue > 0 {
+			if r := []rune(v); len(r) > maxValue {
+				v = string(r[:maxValue]) + "…"
+			}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func extractTolerations(raw map[string]interface{}) []interface{} {
+	ts, ok, _ := unstructured.NestedSlice(raw, "spec", "tolerations")
+	if !ok {
+		return nil
+	}
+	out := make([]interface{}, 0, len(ts))
+	for _, tRaw := range ts {
+		t, ok := tRaw.(map[string]interface{})
+		if !ok || len(out) == maxTolerations {
+			continue
+		}
+		e := map[string]interface{}{}
+		for _, k := range []string{"key", "operator", "value", "effect"} {
+			if v, _ := t[k].(string); v != "" {
+				e[k] = v
+			}
+		}
+		if s, ok := t["tolerationSeconds"].(int64); ok {
+			e["tolerationSeconds"] = s
+		}
+		out = append(out, e)
+	}
+	return out
 }

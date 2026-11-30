@@ -77,19 +77,6 @@ func withAnnotation(u *unstructured.Unstructured) *unstructured.Unstructured {
 	return c
 }
 
-// withLabel creates a deep copy of u with an added label (and new RV).
-// Used to simulate label-only changes (non-whitelisted).
-func withLabel(u *unstructured.Unstructured) *unstructured.Unstructured {
-	c := bumpRV(u, "98")
-	labels := c.GetLabels()
-	if labels == nil {
-		labels = make(map[string]string)
-	}
-	labels["test.kubescope.io/noise"] = "ignore-me"
-	c.SetLabels(labels)
-	return c
-}
-
 // mustUnmarshalStatusJSON unmarshals obs.StatusJSON into a map; fails the test on error.
 func mustUnmarshalStatusJSON(t *testing.T, obs ResourceObservation) map[string]interface{} {
 	t.Helper()
@@ -970,7 +957,7 @@ func TestNormalizer_ResourceTypes(t *testing.T) {
 				}
 				return c
 			},
-			makeNonWhitelisted: withLabel,
+			makeNonWhitelisted: withAnnotation, // 라벨 변경은 이제 기록한다 (TestMetaAndSchedulingFields)
 			checkPayload: func(t *testing.T, obs ResourceObservation) {
 				t.Helper()
 				m := mustUnmarshalStatusJSON(t, obs)
@@ -1511,7 +1498,11 @@ func deployObj(gen, observed, desired, total, updated, available int64, progress
 	u.Object["spec"] = map[string]interface{}{"replicas": desired}
 	st := map[string]interface{}{"observedGeneration": observed, "replicas": total, "updatedReplicas": updated, "availableReplicas": available}
 	if progressing != "" {
-		st["conditions"] = []interface{}{map[string]interface{}{"type": "Progressing", "status": progressing, "reason": "ProgressDeadlineExceeded"}}
+		reason := "ProgressDeadlineExceeded"
+		if progressing == "True" {
+			reason = "NewReplicaSetAvailable" // 배포가 끝난 뒤 컨트롤러가 남기는 값
+		}
+		st["conditions"] = []interface{}{map[string]interface{}{"type": "Progressing", "status": progressing, "reason": reason}}
 	}
 	u.Object["status"] = st
 	return u
@@ -1665,5 +1656,85 @@ func TestManagersAndTruncation(t *testing.T) {
 	o := sink.drain()[0]
 	if !o.Truncated || !json.Valid(o.StatusJSON) || !strings.Contains(string(o.StatusJSON), "createdAt") || len(o.StatusJSON) > 200 {
 		t.Fatalf("잘린 상태: truncated=%v %d바이트", o.Truncated, len(o.StatusJSON))
+	}
+}
+
+// 복제본 1개짜리 배포: 새 Pod 가 떴지만 아직 준비 전인 순간은 오류가 아니라 진행 중이다. 배포가 끝난 뒤의 0 은 오류다.
+func TestDeploymentSingleReplicaRolloutIsNotError(t *testing.T) {
+	mk := func(progressReason string) *unstructured.Unstructured {
+		u := makeObj("apps/v1", "Deployment", "default", "one")
+		u.SetGeneration(2)
+		u.Object["spec"] = map[string]interface{}{"replicas": int64(1)}
+		u.Object["status"] = map[string]interface{}{"observedGeneration": int64(2), "replicas": int64(1), "updatedReplicas": int64(1),
+			"conditions": []interface{}{map[string]interface{}{"type": "Progressing", "status": "True", "reason": progressReason}}}
+		return u
+	}
+	gvr := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	if s, r := computeDerivedStatus(gvr, mk("ReplicaSetUpdated")); s != DerivedStatusPending || r != "Progressing" {
+		t.Fatalf("진행 중: %s/%s", s, r)
+	}
+	if s, r := computeDerivedStatus(gvr, mk("NewReplicaSetAvailable")); s != DerivedStatusError || r != "NoAvailableReplicas" {
+		t.Fatalf("끝난 뒤: %s/%s", s, r)
+	}
+}
+
+// 라벨·어노테이션·스케줄링 조건을 싣는다. 객체 사본 어노테이션은 빼고, 긴 값은 자른다. 라벨이 바뀌면 관측을 내보낸다.
+func TestMetaAndSchedulingFields(t *testing.T) {
+	u := makeObj("v1", "Pod", "default", "p")
+	u.SetLabels(map[string]string{"app": "web"})
+	u.SetAnnotations(map[string]string{"kubectl.kubernetes.io/last-applied-configuration": `{"data":{"password":"hunter2"}}`,
+		"note": strings.Repeat("가", 400), "prometheus.io/scrape": "true"})
+	u.Object["spec"] = map[string]interface{}{
+		"nodeName": "w1", "serviceAccountName": "sa", "nodeSelector": map[string]interface{}{"disk": "ssd"},
+		"tolerations": []interface{}{map[string]interface{}{"key": "gpu", "operator": "Exists", "effect": "NoSchedule"}},
+		"affinity":    map[string]interface{}{"podAntiAffinity": map[string]interface{}{"x": "y"}},
+		"containers": []interface{}{map[string]interface{}{"name": "c", "image": "i", "env": []interface{}{map[string]interface{}{"name": "K", "value": "secret-env"}},
+			"resources": map[string]interface{}{"requests": map[string]interface{}{"cpu": "100m"}, "limits": map[string]interface{}{"memory": "1Gi"}}}},
+	}
+	u.Object["status"] = map[string]interface{}{"phase": "Running", "qosClass": "Burstable"}
+	n, sink := newNorm()
+	gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
+	n.OnAdd(gvr, u, false)
+	got := string(sink.drain()[0].StatusJSON)
+	for _, want := range []string{`"labels":{"app":"web"}`, `"prometheus.io/scrape":"true"`, `"nodeSelector":{"disk":"ssd"}`, `"effect":"NoSchedule"`,
+		`"podAntiAffinity"`, `"requests":{"cpu":"100m"}`, `"qosClass":"Burstable"`, `"serviceAccountName":"sa"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s 가 없다", want)
+		}
+	}
+	if strings.Contains(got, "hunter2") || strings.Contains(got, "secret-env") || strings.Count(got, "가") != 300 {
+		t.Fatalf("실으면 안 되는 값이 있거나 긴 값이 잘리지 않았다: %d", strings.Count(got, "가"))
+	}
+
+	relabeled := u.DeepCopy()
+	relabeled.SetResourceVersion("2")
+	relabeled.SetLabels(map[string]string{"app": "web", "tier": "front"})
+	n.OnUpdate(gvr, u, relabeled)
+	if len(sink.drain()) != 1 {
+		t.Fatal("라벨이 바뀌면 관측을 내보내야 한다")
+	}
+	annotated := relabeled.DeepCopy()
+	annotated.SetResourceVersion("3")
+	annotated.SetAnnotations(map[string]string{"x": "y"})
+	n.OnUpdate(gvr, relabeled, annotated)
+	if len(sink.drain()) != 0 {
+		t.Fatal("어노테이션만 바뀐 것은 내보내지 않는다")
+	}
+}
+
+func TestNodeTaintsAndInfo(t *testing.T) {
+	u := makeObj("v1", "Node", "", "w1")
+	u.Object["spec"] = map[string]interface{}{"taints": []interface{}{map[string]interface{}{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}}}
+	u.Object["status"] = map[string]interface{}{"nodeInfo": map[string]interface{}{"kubeletVersion": "v1.33.1", "machineID": "abc"},
+		"addresses": []interface{}{map[string]interface{}{"type": "InternalIP", "address": "10.0.0.1"}}}
+	b, _ := json.Marshal(extractNode(u))
+	got := string(b)
+	for _, want := range []string{`"effect":"NoSchedule"`, `"kubeletVersion":"v1.33.1"`, `"address":"10.0.0.1"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s 가 없다: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "machineID") {
+		t.Fatal("machineID 는 싣지 않는다")
 	}
 }
