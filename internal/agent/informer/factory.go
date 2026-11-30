@@ -2,10 +2,11 @@ package informer
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
-	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
@@ -167,7 +168,27 @@ func (f *Factory) DynFactory() dynamicinformer.DynamicSharedInformerFactory {
 	return f.dynFactory
 }
 
-// LiveUIDs returns the UIDs of every object in the informer caches, and the
+// Objects 는 gvr 의 캐시에 있는 것 중 수집 대상만 돌려준다. 제외한 네임스페이스의 것은 뺀다.
+// 이벤트 핸들러를 거치지 않고 캐시를 직접 읽는 곳(재연결 스냅샷, 살아 있는 목록)은 반드시 이것을 쓴다.
+// 등록된 종류(RegisteredGVRs)에만 불러야 한다: 다른 종류에 부르면 그 informer 가 새로 만들어진다.
+func (f *Factory) Objects(gvr schema.GroupVersionResource) ([]*unstructured.Unstructured, error) {
+	objs, err := f.dynFactory.ForResource(gvr).Lister().List(labels.Everything())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*unstructured.Unstructured, 0, len(objs))
+	for _, o := range objs {
+		u, ok := o.(*unstructured.Unstructured)
+		if !ok || (!IsClusterScoped(gvr) && slices.Contains(f.config.ExcludeNamespaces, u.GetNamespace())) {
+			continue
+		}
+		out = append(out, u)
+	}
+	return out, nil
+}
+
+// LiveUIDs returns the UIDs of every collected object in the informer caches
+// (excluded namespaces are left out, as in Objects), and the
 // kinds those caches cover. Only kinds whose informer has finished its initial
 // list are included, so the result is a complete inventory for the returned
 // kinds. Event GVRs are skipped.
@@ -177,19 +198,16 @@ func (f *Factory) LiveUIDs() (kinds, uids []string) {
 		if gvr.Resource == "events" || kind == "" {
 			continue
 		}
-		inf := f.dynFactory.ForResource(gvr)
-		if !inf.Informer().HasSynced() {
+		if !f.dynFactory.ForResource(gvr).Informer().HasSynced() {
 			continue
 		}
-		objs, err := inf.Lister().List(labels.Everything())
+		objs, err := f.Objects(gvr)
 		if err != nil {
 			continue
 		}
 		kinds = append(kinds, kind)
 		for _, o := range objs {
-			if m, err := meta.Accessor(o); err == nil {
-				uids = append(uids, string(m.GetUID()))
-			}
+			uids = append(uids, string(o.GetUID()))
 		}
 	}
 	return kinds, uids

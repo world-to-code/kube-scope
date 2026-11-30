@@ -64,7 +64,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
@@ -230,17 +229,12 @@ func main() {
 			if gvr.Resource == "events" {
 				continue
 			}
-			lister := factory.DynFactory().ForResource(gvr).Lister()
-			objs, listErr := lister.List(labels.Everything())
+			objs, listErr := factory.Objects(gvr)
 			if listErr != nil {
 				log.Warn("snapshot: lister error", "gvr", gvr, "err", listErr)
 				continue
 			}
-			for _, obj := range objs {
-				u, ok := obj.(*unstructured.Unstructured)
-				if !ok {
-					continue
-				}
+			for _, u := range objs {
 				obs := norm.BuildObservation(gvr, u, normalizer.EventTypeCreated, true)
 				records = append(records, flusher.Record{Observation: &obs})
 			}
