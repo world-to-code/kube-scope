@@ -1,0 +1,78 @@
+# KubeScope web
+
+KubeScope 의 웹 UI. 클러스터에서 "무엇이, 언제, 왜 바뀌었나" 를 시간축과 리소스 관계로 본다.
+백엔드의 읽기 전용 API (`/api/v1`, 계약은 [`../docs/api.md`](../docs/api.md)) 만 쓴다.
+
+Vite · React 19 · TypeScript · TanStack Query · React Router 7 · Tailwind CSS 4 · React Flow + ELK.
+
+## 준비
+
+Node 22 이상, pnpm.
+
+```sh
+pnpm install
+```
+
+## 목 데이터로 실행 (백엔드 없이)
+
+```sh
+KUBESCOPE_MOCK=1 pnpm dev      # 또는 pnpm dev:mock
+```
+
+http://127.0.0.1:5173 에서 열린다. 개발 서버 안의 미들웨어(`mock/`)가 `docs/api.md` 의 모든 엔드포인트를
+메모리 안의 가짜 클러스터로 응답한다.
+
+- 네임스페이스 13개, 리소스 약 630개. 구조는 매번 같고(고정 시드), 시각만 서버를 띄운 때를 기준으로 놓인다.
+- 최근 6시간에 사건이 흩어져 있다: `payments/checkout-api` CrashLoopBackOff(95분 전~), `search/search-api` 이미지 풀 실패(50분 전~),
+  `ml/trainer-gpu` 스케줄 불가(20분 전~), `shop/storefront` 롤아웃(4시간 전), `monitoring/prometheus-0` OOMKilled(3시간 전) 등.
+- `at` 을 바꾸면 답이 실제로 달라지고, LIVE 로 켜 두면 3분마다 흔들리는 Pod 과 30분마다 도는 CronJob 때문에 화면이 계속 바뀐다.
+- 목 코드는 `vite.config.ts` 에서만 불러오므로 프로덕션 번들에 들어가지 않는다.
+
+## 실제 백엔드에 붙여 실행
+
+개발 서버가 `/api` 를 백엔드로 프록시한다. 기본 대상은 `http://127.0.0.1:18080`.
+
+```sh
+pnpm dev                                           # http://127.0.0.1:18080 으로 프록시
+KUBESCOPE_API=http://10.10.10.11:8080 pnpm dev     # 다른 주소
+```
+
+예: `kubectl -n kubescope port-forward svc/<백엔드 서비스> 18080:8080` 을 띄워 두고 `pnpm dev`.
+
+## 검사와 테스트
+
+```sh
+pnpm lint     # eslint + tsc --noEmit
+pnpm test     # vitest (jsdom). 워커는 2개로 제한돼 있다
+```
+
+## 빌드
+
+```sh
+pnpm build    # dist/ 에 정적 파일
+pnpm preview  # 빌드 결과를 로컬에서 확인 (API 프록시는 없다)
+```
+
+## 컨테이너
+
+```sh
+docker build -t kubescope-web .
+docker run --rm -p 8080:8080 --read-only --tmpfs /tmp kubescope-web
+```
+
+- `nginxinc/nginx-unprivileged` (alpine), 8080 포트, 비루트(uid 101). 루트 파일시스템을 읽기 전용으로 써도 되며 `/tmp` 만 쓰기 가능하면 된다.
+- 정적 파일만 서빙한다. **`/api` 는 인그레스(또는 앞단 프록시)가 백엔드로 보내야 한다** — UI 는 같은 출처의 `/api/v1` 을 부른다.
+- `/assets/*` (이름에 해시) 는 1년 캐시, `index.html` 은 캐시하지 않는다. 그 밖의 경로는 `index.html` 로 돌려준다(SPA). 상태 확인은 `/healthz`.
+
+## 구조
+
+```
+src/api/         types.ts(계약 타입) · client.ts(fetch + ApiError) · queries.ts(TanStack Query 옵션)
+src/lib/         순수 함수와 훅: 상태 순서, 시간 창 계산, 그래프 거르기, URL 상태
+src/components/  공용 UI: 시간 막대, 상태 아이콘, 빈/오류/로딩 상태
+src/features/    overview(개요) · explorer(탐색기: 목록, 그래프, 변화, 이벤트, 상세)
+mock/            개발용 목 API (world.ts 가 클러스터를 만들고 handlers.ts 가 엔드포인트를 구현)
+```
+
+화면 상태(네임스페이스, 시점 `at`, 고른 리소스 `uid`, 탭, 필터)는 전부 URL 검색 파라미터에 있어서 링크로 그대로 공유된다.
+LIVE 에서는 목록·그래프를 10초, 네임스페이스·메타를 30초마다 다시 받고, 과거 시점을 볼 때는 갱신하지 않는다.

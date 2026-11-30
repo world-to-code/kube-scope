@@ -1,0 +1,155 @@
+import { Suspense, lazy, useEffect, useRef, type KeyboardEvent } from "react";
+import { PanelIcon } from "../../components/icons";
+import { ResizeHandle } from "../../components/ResizeHandle";
+import { SkeletonBlock } from "../../components/States";
+import { useMediaQuery, usePanelWidth } from "../../lib/hooks";
+import { namespaceLabel } from "../../lib/kinds";
+import { useUrlState, type ExplorerTab } from "../../lib/params";
+import { ChangesFeed } from "./ChangesFeed";
+import { DetailPanel } from "./DetailPanel";
+import { EventsFeed } from "./EventsFeed";
+import { ResourceList } from "./ResourceList";
+
+// React Flow + ELK 는 그래프 탭을 처음 열 때 받는다.
+const GraphView = lazy(() => import("./GraphView"));
+
+const TABS: ReadonlyArray<{ key: ExplorerTab; label: string }> = [
+  { key: "graph", label: "그래프" },
+  { key: "changes", label: "변화" },
+  { key: "events", label: "이벤트" },
+];
+
+const LEFT = { min: 240, max: 520, initial: 312 };
+const RIGHT = { min: 320, max: 680, initial: 392 };
+
+function Tabs({ active, onChange }: { active: ExplorerTab; onChange: (t: ExplorerTab) => void }) {
+  const refs = useRef(new Map<ExplorerTab, HTMLButtonElement>());
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = TABS.findIndex((t) => t.key === active);
+    let next: number;
+    if (e.key === "ArrowRight") next = (i + 1) % TABS.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = TABS.length - 1;
+    else return;
+    e.preventDefault();
+    const tab = TABS[next];
+    if (!tab) return;
+    onChange(tab.key);
+    refs.current.get(tab.key)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label="가운데 보기" onKeyDown={onKeyDown} className="flex h-full items-stretch gap-1">
+      {TABS.map((t) => {
+        const selected = t.key === active;
+        return (
+          <button
+            key={t.key}
+            ref={(el) => {
+              if (el) refs.current.set(t.key, el);
+              else refs.current.delete(t.key);
+            }}
+            type="button"
+            role="tab"
+            id={`tab-${t.key}`}
+            aria-selected={selected}
+            aria-controls="explorer-tabpanel"
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(t.key)}
+            className={`relative px-3 text-sm font-medium focus-visible:outline-offset-[-2px] ${
+              selected ? "text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-accent" : "text-ink-3 hover:text-ink"
+            }`}
+          >
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Drawer({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="absolute inset-0 z-30 flex justify-end">
+      <button type="button" aria-label="상세 닫기" className="absolute inset-0 cursor-default bg-ink/30" onClick={onClose} />
+      <aside role="dialog" aria-label="리소스 상세" className="relative h-full w-[min(420px,92vw)] border-l border-line shadow-pop">
+        {children}
+      </aside>
+    </div>
+  );
+}
+
+export default function ExplorerPage() {
+  const [url, update] = useUrlState();
+  const wide = useMediaQuery("(min-width: 1024px)");
+  const [leftW, setLeftW] = usePanelWidth("kubescope.panel.left", LEFT.initial, LEFT.min, LEFT.max);
+  const [rightW, setRightW] = usePanelWidth("kubescope.panel.right", RIGHT.initial, RIGHT.min, RIGHT.max);
+  const [detailOpen, setDetailOpen] = usePanelWidth("kubescope.panel.detailOpen", 1, 0, 1);
+  const showDetail = wide && detailOpen === 1;
+
+  return (
+    <div className="relative flex h-full min-h-0 min-w-0">
+      <h1 className="sr-only">탐색기 — {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h1>
+      <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 260 }}>
+        <ResourceList />
+      </aside>
+      {wide ? <ResizeHandle label="리소스 목록 너비" side="left" width={leftW} min={LEFT.min} max={LEFT.max} onChange={setLeftW} /> : <div className="w-px shrink-0 bg-line" />}
+
+      <section className="flex h-full min-w-0 flex-1 flex-col bg-surface">
+        <div className="flex h-9 shrink-0 items-stretch border-b border-line pr-2 pl-2">
+          <Tabs active={url.tab} onChange={(tab) => update({ tab }, { replace: false })} />
+          {wide ? (
+            <button
+              type="button"
+              onClick={() => setDetailOpen(detailOpen === 1 ? 0 : 1)}
+              aria-pressed={detailOpen === 1}
+              aria-label={detailOpen === 1 ? "상세 패널 접기" : "상세 패널 펼치기"}
+              title={detailOpen === 1 ? "상세 패널 접기" : "상세 패널 펼치기"}
+              className={`ml-auto inline-flex h-7 w-7 items-center justify-center self-center rounded-md hover:bg-raised ${detailOpen === 1 ? "text-accent" : "text-ink-3"}`}
+            >
+              <PanelIcon width={15} height={15} />
+            </button>
+          ) : null}
+        </div>
+        <div id="explorer-tabpanel" role="tabpanel" aria-labelledby={`tab-${url.tab}`} className="min-h-0 flex-1">
+          {url.tab === "graph" ? (
+            <Suspense
+              fallback={
+                <div className="p-4">
+                  <SkeletonBlock className="h-40 w-full" />
+                </div>
+              }
+            >
+              <GraphView />
+            </Suspense>
+          ) : url.tab === "changes" ? (
+            <ChangesFeed />
+          ) : (
+            <EventsFeed />
+          )}
+        </div>
+      </section>
+
+      {showDetail ? (
+        <>
+          <ResizeHandle label="상세 패널 너비" side="right" width={rightW} min={RIGHT.min} max={RIGHT.max} onChange={setRightW} />
+          <aside aria-label="리소스 상세" className="h-full shrink-0" style={{ width: rightW }}>
+            <DetailPanel />
+          </aside>
+        </>
+      ) : null}
+      {!wide && url.uid ? (
+        <Drawer onClose={() => update({ uid: null }, { replace: false })}>
+          <DetailPanel />
+        </Drawer>
+      ) : null}
+    </div>
+  );
+}

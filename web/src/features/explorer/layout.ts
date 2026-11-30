@@ -1,0 +1,123 @@
+import type { GraphEdge, GraphNode, Kind } from "../../api/types";
+import { kindRank } from "../../lib/kinds";
+import { isProblem } from "../../lib/status";
+
+export const NODE_W = 216;
+export const NODE_H = 36;
+
+export interface LayoutRequest {
+  id: number;
+  nodes: Array<{ id: string; kind: Kind; name: string }>;
+  edges: Array<{ source: string; target: string }>;
+}
+
+export interface LayoutResponse {
+  id: number;
+  positions: Array<[string, number, number]>;
+  error?: string;
+}
+
+export type Positions = ReadonlyMap<string, { x: number; y: number }>;
+
+/**
+ * 배치에 쓰는 간선. Pod → Node(runsOn) 는 뺀다: 모든 Pod 이 몇 안 되는 Node 로 모여서,
+ * 넣으면 클러스터 전체가 한 덩어리의 길쭉한 기둥이 된다. 빼면 워크로드마다 따로 묶여 바둑판처럼 놓인다.
+ */
+export function layoutEdges(edges: readonly GraphEdge[]): GraphEdge[] {
+  return edges.filter((e) => e.type !== "runsOn");
+}
+
+/**
+ * 레이아웃 입력. 순서를 고정해 같은 그래프면 항상 같은 그림이 나오게 하고,
+ * 문제 있는 리소스를 앞에 둬서 그 묶음이 왼쪽 위에 오게 한다.
+ */
+export function toLayoutInput(nodes: readonly GraphNode[], edges: readonly GraphEdge[]): Omit<LayoutRequest, "id"> {
+  const sorted = [...nodes].sort(
+    (a, b) =>
+      Number(isProblem(b.status)) - Number(isProblem(a.status)) ||
+      kindRank(a.kind) - kindRank(b.kind) ||
+      a.namespace.localeCompare(b.namespace) ||
+      a.name.localeCompare(b.name),
+  );
+  return {
+    nodes: sorted.map((n) => ({ id: n.uid, kind: n.kind, name: n.name })),
+    edges: edges.map((e) => ({ source: e.source, target: e.target })),
+  };
+}
+
+// 소유 사슬의 깊이에 맞춘 열. 워커를 쓸 수 없을 때의 대체 배치에 쓴다.
+const TIER: Record<Kind, number> = {
+  Ingress: 0,
+  Deployment: 0,
+  StatefulSet: 0,
+  DaemonSet: 0,
+  CronJob: 0,
+  ReplicaSet: 1,
+  Job: 1,
+  Service: 1,
+  Endpoints: 1,
+  EndpointSlice: 1,
+  ConfigMap: 1,
+  Pod: 2,
+  PersistentVolumeClaim: 2,
+  Node: 3,
+  PersistentVolume: 3,
+};
+
+/** ELK 없이 종류별 열에 쌓는 단순 배치. */
+export function fallbackLayout(nodes: LayoutRequest["nodes"]): Array<[string, number, number]> {
+  const rows = [0, 0, 0, 0];
+  return nodes.map((n) => {
+    const tier = TIER[n.kind] ?? 1;
+    const row = rows[tier] ?? 0;
+    rows[tier] = row + 1;
+    return [n.id, tier * (NODE_W + 90), row * (NODE_H + 10)];
+  });
+}
+
+export interface Viewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/**
+ * 주어진 노드들이 화면에 다 들어오는 시야. 배율은 [minZoom, maxZoom] 안에서 고른다.
+ * minZoom 으로도 다 안 들어오는 방향은 가운데가 아니라 시작(왼쪽/위)에 맞춘다 — 문제 있는 묶음이 거기에 있다.
+ */
+export function fitViewport(
+  positions: Iterable<{ x: number; y: number }>,
+  pane: { width: number; height: number },
+  opts: { padding: number; minZoom: number; maxZoom: number },
+): Viewport | null {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of positions) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x + NODE_W);
+    maxY = Math.max(maxY, p.y + NODE_H);
+  }
+  if (!Number.isFinite(minX) || pane.width <= 0 || pane.height <= 0) return null;
+  const w = maxX - minX;
+  const h = maxY - minY;
+  const usableW = pane.width - opts.padding * 2;
+  const usableH = pane.height - opts.padding * 2;
+  const zoom = Math.min(opts.maxZoom, Math.max(opts.minZoom, Math.min(usableW / w, usableH / h)));
+  const fitsX = w * zoom <= usableW + 0.5;
+  const fitsY = h * zoom <= usableH + 0.5;
+  return {
+    zoom,
+    x: fitsX ? pane.width / 2 - (minX + w / 2) * zoom : opts.padding - minX * zoom,
+    y: fitsY ? pane.height / 2 - (minY + h / 2) * zoom : opts.padding - minY * zoom,
+  };
+}
+
+/** 노드 하나가 시야 안에 온전히 들어와 있는가. */
+export function isNodeVisible(pos: { x: number; y: number }, vp: Viewport, pane: { width: number; height: number }): boolean {
+  const sx = pos.x * vp.zoom + vp.x;
+  const sy = pos.y * vp.zoom + vp.y;
+  return sx >= 0 && sy >= 0 && sx + NODE_W * vp.zoom <= pane.width && sy + NODE_H * vp.zoom <= pane.height;
+}

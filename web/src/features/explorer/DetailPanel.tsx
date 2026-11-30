@@ -1,0 +1,325 @@
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { ApiError } from "../../api/client";
+import { resourceDetailQuery } from "../../api/queries";
+import type { ChangeType, EdgeType, HistoryEntry, KubeEvent, RelatedResource, Resource, ResourceRef } from "../../api/types";
+import { ChevronRightIcon, CloseIcon, RewindIcon } from "../../components/icons";
+import { KindBadge } from "../../components/KindBadge";
+import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
+import { StatusIcon, StatusPill } from "../../components/StatusIcon";
+import { STATUS_TEXT } from "../../components/statusClasses";
+import { TimeText } from "../../components/TimeText";
+import { namespaceLabel } from "../../lib/kinds";
+import { useUrlState } from "../../lib/params";
+import { STATUS_LABEL } from "../../lib/status";
+import { SeverityReason } from "./EventsFeed";
+
+const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
+
+/** 이 리소스에서 본 관계의 이름. */
+function relationLabel(type: EdgeType, direction: "out" | "in"): string {
+  switch (type) {
+    case "runsOn":
+      return direction === "out" ? "실행 중인 Node" : "이 Node 에서 실행 중";
+    case "binds":
+      return direction === "out" ? "묶인 PersistentVolume" : "이 볼륨을 쓰는 PVC";
+    case "selects":
+      return direction === "out" ? "선택한 Pod" : "이 Pod 를 선택한 Service";
+    case "owns":
+      return direction === "out" ? "소유한 리소스" : "소유자";
+  }
+}
+
+function Section({ title, count, children, action }: { title: string; count?: number; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="border-t border-line px-4 py-3">
+      <div className="mb-1.5 flex items-baseline gap-1.5">
+        <h3 className="text-xs font-semibold text-ink">{title}</h3>
+        {count !== undefined ? <span className="tnum text-2xs text-ink-3">{count}</span> : null}
+        {action ? <span className="ml-auto">{action}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { resource: Resource; onSelect: (uid: string) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(resource.uid)}
+      title={`${resource.kind} ${resource.name} — ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`}
+      className="-mx-1.5 flex h-7 w-[calc(100%+0.75rem)] min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left hover:bg-raised"
+    >
+      <StatusIcon status={resource.status} />
+      <KindBadge kind={resource.kind} />
+      <span className="min-w-0 flex-1 truncate font-mono text-xs">{resource.name}</span>
+      {resource.reason && resource.status !== "healthy" ? (
+        <span className={`max-w-[40%] shrink-0 truncate font-mono text-2xs ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
+      ) : null}
+    </button>
+  );
+});
+
+/** 길어질 수 있는 목록은 처음 몇 개만 그리고 나머지는 펼치게 한다. */
+function Collapsible<T>({ items, initial, render, noun }: { items: readonly T[]; initial: number; render: (item: T, i: number) => ReactNode; noun: string }) {
+  const [open, setOpen] = useState(false);
+  const visible = open ? items : items.slice(0, initial);
+  return (
+    <>
+      {visible.map(render)}
+      {items.length > initial ? (
+        <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 text-2xs font-medium text-accent hover:underline">
+          {open ? "접기" : `${noun} ${items.length - initial}개 더 보기`}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]; current: ResourceRef; onSelect: (uid: string) => void }) {
+  // API 는 직속 소유자부터 주므로, 최상위가 왼쪽에 오게 뒤집는다.
+  const chain = useMemo(() => [...owners].reverse(), [owners]);
+  return (
+    <nav aria-label="소유 사슬" className="flex flex-wrap items-center gap-x-1 gap-y-1">
+      {chain.map((o) => (
+        <span key={o.uid} className="flex min-w-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onSelect(o.uid)}
+            title={`${o.kind} ${o.name} — ${STATUS_LABEL[o.status]}`}
+            className="flex h-6 max-w-[200px] min-w-0 items-center gap-1.5 rounded-md border border-line bg-surface pr-2 pl-1 hover:border-line-strong hover:bg-raised"
+          >
+            <StatusIcon status={o.status} size={12} />
+            <KindBadge kind={o.kind} className="border-0 bg-transparent" />
+            <span className="truncate font-mono text-2xs">{o.name}</span>
+          </button>
+          <ChevronRightIcon width={12} height={12} className="shrink-0 text-ink-3" />
+        </span>
+      ))}
+      <span className="flex h-6 items-center gap-1 rounded-md bg-accent-soft px-2 text-2xs font-medium text-accent" aria-current="true">
+        {current.kind} (지금 보는 리소스)
+      </span>
+    </nav>
+  );
+}
+
+function HistoryList({ history, onJump }: { history: readonly HistoryEntry[]; onJump: (iso: string) => void }) {
+  return (
+    <ol className="relative">
+      <Collapsible
+        items={history}
+        initial={8}
+        noun="이전 기록"
+        render={(h, i) => (
+          <li key={`${h.observedAt}-${i}`} className="group grid grid-cols-[14px_auto_minmax(0,1fr)_24px] items-center gap-2 py-1">
+            <StatusIcon status={h.status} size={13} />
+            <TimeText iso={h.observedAt} relative={false} />
+            <span className="flex min-w-0 items-baseline gap-1.5 text-xs">
+              <span className={`shrink-0 font-medium ${STATUS_TEXT[h.status]}`}>{STATUS_LABEL[h.status]}</span>
+              {h.reason ? (
+                <span className="truncate font-mono text-2xs text-ink-2" title={h.reason}>
+                  {h.reason}
+                </span>
+              ) : null}
+              {h.change !== "Updated" ? <span className="shrink-0 text-2xs text-ink-3">{CHANGE_LABEL[h.change]}</span> : null}
+            </span>
+            <button
+              type="button"
+              onClick={() => onJump(h.observedAt)}
+              aria-label="이 시각의 클러스터 상태 보기"
+              title="이 시각의 클러스터 상태 보기"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-past"
+            >
+              <RewindIcon width={13} height={13} />
+            </button>
+          </li>
+        )}
+      />
+    </ol>
+  );
+}
+
+function EventList({ events }: { events: readonly KubeEvent[] }) {
+  return (
+    <ul className="flex flex-col">
+      <Collapsible
+        items={events}
+        initial={6}
+        noun="이벤트"
+        render={(e) => (
+          <li key={e.id} className="flex flex-col gap-0.5 border-b border-line py-1.5 last:border-b-0">
+            <span className="flex min-w-0 items-center gap-2">
+              <SeverityReason event={e} />
+              <TimeText iso={e.ts} className="ml-auto shrink-0" />
+            </span>
+            <span className="text-xs break-words text-ink-2">{e.message}</span>
+            {e.component ? <span className="text-2xs text-ink-3">보고: {e.component}</span> : null}
+          </li>
+        )}
+      />
+    </ul>
+  );
+}
+
+function RelatedList({ related, onSelect }: { related: readonly RelatedResource[]; onSelect: (uid: string) => void }) {
+  const groups = useMemo(() => {
+    const m = new Map<string, Resource[]>();
+    for (const r of related) {
+      const label = relationLabel(r.type, r.direction);
+      const g = m.get(label);
+      if (g) g.push(r.resource);
+      else m.set(label, [r.resource]);
+    }
+    return [...m.entries()];
+  }, [related]);
+  return (
+    <div className="flex flex-col gap-2">
+      {groups.map(([label, list]) => (
+        <div key={label}>
+          <p className="mb-0.5 text-2xs text-ink-3">
+            {label} <span className="tnum">{list.length}</span>
+          </p>
+          <Collapsible items={list} initial={6} noun="리소스" render={(r) => <ResourceButton key={r.uid} resource={r} onSelect={onSelect} />} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PanelHeader({ title, onClose }: { title: ReactNode; onClose: () => void }) {
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
+      <h2 className="min-w-0 flex-1 truncate text-xs font-semibold text-ink-2">{title}</h2>
+      <button type="button" onClick={onClose} aria-label="상세 닫기 (선택 해제)" title="선택 해제" className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-ink">
+        <CloseIcon width={14} height={14} />
+      </button>
+    </div>
+  );
+}
+
+export function DetailPanel() {
+  const [url, update] = useUrlState();
+  const uid = url.uid;
+  const query = useQuery({ ...resourceDetailQuery(uid ?? "", url.at), enabled: uid !== null });
+  const onSelect = useCallback((next: string) => update({ uid: next }, { replace: false }), [update]);
+  const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
+  const onClose = useCallback(() => update({ uid: null }, { replace: false }), [update]);
+
+  if (uid === null) {
+    return (
+      <div className="flex h-full flex-col bg-surface">
+        <div className="flex h-9 shrink-0 items-center border-b border-line px-4">
+          <h2 className="text-xs font-semibold text-ink-2">상세</h2>
+        </div>
+        <EmptyState title="리소스를 고르면 여기에 상세가 나옵니다" hint="왼쪽 목록, 그래프의 노드, 변화와 이벤트의 행에서 고를 수 있습니다." />
+      </div>
+    );
+  }
+
+  if (query.isPending) {
+    return (
+      <div className="flex h-full flex-col bg-surface">
+        <PanelHeader title="상세" onClose={onClose} />
+        <div className="flex flex-col gap-3 p-4" aria-hidden>
+          <SkeletonBlock className="h-5 w-3/4" />
+          <SkeletonBlock className="h-6 w-32 rounded-full" />
+          <SkeletonBlock className="h-4 w-1/2" />
+        </div>
+        <SkeletonRows rows={6} />
+      </div>
+    );
+  }
+
+  if (query.isError && !query.data) {
+    const notFound = query.error instanceof ApiError && query.error.isNotFound;
+    return (
+      <div className="flex h-full flex-col bg-surface">
+        <PanelHeader title="상세" onClose={onClose} />
+        {notFound ? (
+          <EmptyState
+            title={url.at ? "이 시점에는 없는 리소스입니다" : "수집된 적 없는 리소스입니다"}
+            hint={
+              url.at
+                ? "보고 있는 시점보다 나중에 생겼을 수 있습니다. 시점을 뒤로 옮기거나 지금(LIVE)으로 돌아가 보세요."
+                : "KubeScope 가 수집하지 않는 종류의 리소스이거나, 보존 기간이 지나 지워졌습니다."
+            }
+          />
+        ) : (
+          <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+        )}
+      </div>
+    );
+  }
+
+  const data = query.data;
+  if (!data) return null;
+  const r = data.resource;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <PanelHeader title={`${r.kind} · ${namespaceLabel(r.namespace)}`} onClose={onClose} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex flex-col gap-2 px-4 py-3">
+          <p className="font-mono text-base leading-snug font-medium break-all text-ink">{r.name}</p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusPill status={r.status} reason={r.reason} className="max-w-full" />
+            {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-xs font-medium text-st-terminating">삭제됨 — 마지막 상태</span> : null}
+          </div>
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+            <dt className="text-ink-3">이 상태가 된 때</dt>
+            <dd>
+              <TimeText iso={r.observedAt} />
+            </dd>
+            <dt className="text-ink-3">처음 본 때</dt>
+            <dd>
+              <TimeText iso={r.firstSeenAt} />
+            </dd>
+            <dt className="text-ink-3">resourceVersion</dt>
+            <dd className="truncate font-mono text-2xs text-ink-2">{r.resourceVersion || "—"}</dd>
+          </dl>
+          {query.isError ? <p className="text-2xs text-st-error">갱신 실패 — 이전 결과를 보여 주는 중</p> : null}
+        </div>
+
+        {data.owners.length > 0 ? (
+          <Section title="소유 사슬">
+            <OwnerChain owners={data.owners} current={r} onSelect={onSelect} />
+          </Section>
+        ) : null}
+
+        {data.children.length > 0 ? (
+          <Section title="소유한 리소스" count={data.children.length}>
+            <Collapsible items={data.children} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
+          </Section>
+        ) : null}
+
+        {data.related.length > 0 ? (
+          <Section title="관련 리소스" count={data.related.length}>
+            <RelatedList related={data.related} onSelect={onSelect} />
+          </Section>
+        ) : null}
+
+        <Section title="상태 기록" count={data.history.length}>
+          {data.history.length === 0 ? <p className="text-xs text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
+        </Section>
+
+        <Section title="이벤트" count={data.events.length}>
+          {data.events.length === 0 ? <p className="text-xs text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
+        </Section>
+
+        <section className="border-t border-line px-4 py-3">
+          <details className="group">
+            <summary className="flex cursor-pointer list-none items-center gap-1 text-xs font-semibold select-none">
+              <ChevronRightIcon width={12} height={12} className="text-ink-3 transition-transform group-open:rotate-90" />
+              원본 detail (JSON)
+            </summary>
+            {r.truncated ? <p className="mt-1.5 text-2xs text-st-degraded">내용이 커서 수집할 때 일부가 잘렸습니다.</p> : null}
+            <pre className="mt-1.5 max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-2xs leading-relaxed text-ink-2">
+              {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
+            </pre>
+          </details>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,435 @@
+// docs/api.md 의 모든 엔드포인트를 목 클러스터 위에서 구현한다.
+import type {
+  Change,
+  ChangesResponse,
+  EventsResponse,
+  GraphResponse,
+  Kind,
+  KubeEvent,
+  Meta,
+  NamespacesResponse,
+  Resource,
+  ResourceDetailResponse,
+  ResourcesResponse,
+  Status,
+  TimelineResponse,
+} from "../src/api/types";
+import type { MockResource, Obs, World } from "./world.ts";
+
+export class MockHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const RANK: Record<Status, number> = { error: 0, degraded: 1, pending: 2, terminating: 3, healthy: 4, unknown: 5 };
+const KINDS: Kind[] = [
+  "Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service",
+  "Endpoints", "EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node",
+];
+const BAD = new Set<Status>(["error", "degraded", "pending"]);
+
+const iso = (ms: number) => new Date(Math.floor(ms / 1000) * 1000).toISOString().replace(".000Z", "Z");
+
+function badRequest(message: string): never {
+  throw new MockHttpError(400, "bad_request", message);
+}
+
+function parseTimeParam(q: URLSearchParams, key: string): number | null {
+  const raw = q.get(key);
+  if (!raw) return null;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) badRequest(`${key} 은(는) RFC 3339 시각이어야 합니다: ${raw}`);
+  return ms;
+}
+
+function parseLimit(q: URLSearchParams): number {
+  const raw = q.get("limit");
+  if (!raw) return 100;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1) badRequest(`limit 은 1 이상의 정수여야 합니다: ${raw}`);
+  return Math.min(n, 500);
+}
+
+function parseCursor(q: URLSearchParams): number {
+  const raw = q.get("cursor");
+  if (!raw) return 0;
+  const n = Number(raw.replace(/^o:/, ""));
+  if (!raw.startsWith("o:") || !Number.isInteger(n) || n < 0) badRequest(`잘못된 cursor: ${raw}`);
+  return n;
+}
+
+function page<T>(all: T[], q: URLSearchParams): { items: T[]; nextCursor: string | null } {
+  const limit = parseLimit(q);
+  const offset = parseCursor(q);
+  const items = all.slice(offset, offset + limit);
+  return { items, nextCursor: offset + limit < all.length ? `o:${offset + limit}` : null };
+}
+
+function csv(q: URLSearchParams, key: string): Set<string> | null {
+  const raw = q.get(key);
+  return raw ? new Set(raw.split(",").filter(Boolean)) : null;
+}
+
+function nsMatcher(q: URLSearchParams): (ns: string) => boolean {
+  const ns = q.get("namespace");
+  if (!ns) return () => true;
+  if (ns === "_cluster") return (v) => v === "";
+  return (v) => v === ns;
+}
+
+/** t 시점의 마지막 관측. 아직 없으면 null. */
+function obsAt(res: MockResource, t: number): Obs | null {
+  let found: Obs | null = null;
+  for (const o of res.obs) {
+    if (o.t > t) break;
+    found = o;
+  }
+  return found;
+}
+
+function alive(res: MockResource, t: number): Obs | null {
+  const o = obsAt(res, t);
+  return o && o.change !== "Deleted" ? o : null;
+}
+
+function toResource(w: World, res: MockResource, o: Obs): Resource {
+  const owner = res.ownerUid ? w.resources.get(res.ownerUid) : undefined;
+  return {
+    ...res.ref,
+    status: o.status,
+    reason: o.reason,
+    observedAt: iso(o.t),
+    firstSeenAt: iso(res.obs[0]?.t ?? o.t),
+    owner: owner ? owner.ref : null,
+  };
+}
+
+function compareResources(a: Resource, b: Resource): number {
+  return RANK[a.status] - RANK[b.status] || a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name) || a.namespace.localeCompare(b.namespace);
+}
+
+export function createHandlers(w: World, clock: () => number = Date.now) {
+  function resolveAt(q: URLSearchParams): number {
+    const now = clock();
+    const at = parseTimeParam(q, "at");
+    return at === null ? now : Math.min(at, now);
+  }
+
+  function materializeEvent(e: World["events"][number], until: number): (KubeEvent & { tsMs: number }) | null {
+    let count = 0;
+    for (const t of e.occurrences) {
+      if (t > until) break;
+      count += 1;
+    }
+    if (count === 0) return null;
+    const first = e.occurrences[0] as number;
+    const last = e.occurrences[count - 1] as number;
+    return {
+      id: e.id,
+      ts: iso(last),
+      firstTs: iso(first),
+      count,
+      severity: e.severity,
+      reason: e.reason,
+      message: e.message,
+      component: e.component,
+      object: e.object,
+      tsMs: last,
+    };
+  }
+
+  function listEvents(filter: (e: World["events"][number]) => boolean, from: number | null, to: number | null): KubeEvent[] {
+    const now = clock();
+    const until = to === null ? now : Math.min(to, now);
+    const out: Array<KubeEvent & { tsMs: number }> = [];
+    for (const e of w.events) {
+      if (!filter(e)) continue;
+      const m = materializeEvent(e, until);
+      if (!m) continue;
+      if (from !== null && m.tsMs < from) continue;
+      out.push(m);
+    }
+    out.sort((a, b) => b.tsMs - a.tsMs || (a.id < b.id ? 1 : -1));
+    return out.map((e) => ({
+      id: e.id,
+      ts: e.ts,
+      firstTs: e.firstTs,
+      count: e.count,
+      severity: e.severity,
+      reason: e.reason,
+      message: e.message,
+      component: e.component,
+      object: e.object,
+    }));
+  }
+
+  function meta(): Meta {
+    const namespaces = [...new Set(w.list.map((r) => r.ref.namespace).filter((ns) => ns !== ""))].sort();
+    return { clusterId: w.clusterId, oldest: iso(w.oldest), newest: iso(clock()), retentionDays: 14, kinds: KINDS, namespaces };
+  }
+
+  function namespaces(q: URLSearchParams): NamespacesResponse {
+    const at = resolveAt(q);
+    const map = new Map<string, NamespacesResponse["items"][number]>();
+    for (const res of w.list) {
+      const o = alive(res, at);
+      if (!o) continue;
+      let item = map.get(res.ref.namespace);
+      if (!item) {
+        item = {
+          namespace: res.ref.namespace,
+          total: 0,
+          byStatus: { healthy: 0, degraded: 0, error: 0, pending: 0, terminating: 0, unknown: 0 },
+          worst: "unknown",
+          warnings: 0,
+        };
+        map.set(res.ref.namespace, item);
+      }
+      item.total += 1;
+      item.byStatus[o.status] += 1;
+      if (RANK[o.status] < RANK[item.worst]) item.worst = o.status;
+    }
+    for (const e of w.events) {
+      if (e.severity !== "WARN") continue;
+      const m = materializeEvent(e, at);
+      if (!m || m.tsMs < at - 3_600_000) continue;
+      const item = map.get(e.object.namespace);
+      if (item) item.warnings += 1;
+    }
+    return { at: iso(at), items: [...map.values()].sort((a, b) => a.namespace.localeCompare(b.namespace)) };
+  }
+
+  function resources(q: URLSearchParams): ResourcesResponse {
+    const at = resolveAt(q);
+    const inNs = nsMatcher(q);
+    const kinds = csv(q, "kind");
+    const statuses = csv(q, "status");
+    const needle = (q.get("q") ?? "").toLowerCase();
+    const all: Resource[] = [];
+    for (const res of w.list) {
+      if (!inNs(res.ref.namespace)) continue;
+      if (kinds && !kinds.has(res.ref.kind)) continue;
+      if (needle && !res.ref.name.toLowerCase().includes(needle)) continue;
+      const o = alive(res, at);
+      if (!o) continue;
+      if (statuses && !statuses.has(o.status)) continue;
+      all.push(toResource(w, res, o));
+    }
+    all.sort(compareResources);
+    return { at: iso(at), ...page(all, q), total: all.length };
+  }
+
+  function resource(uid: string, q: URLSearchParams): ResourceDetailResponse {
+    const at = resolveAt(q);
+    const res = w.resources.get(uid);
+    const o = res ? obsAt(res, at) : null;
+    if (!res || !o) throw new MockHttpError(404, "not_found", `리소스를 찾을 수 없습니다: ${uid}`);
+
+    const owners: Resource[] = [];
+    let cur = res.ownerUid ? w.resources.get(res.ownerUid) : undefined;
+    while (cur) {
+      const co = obsAt(cur, at);
+      if (co) owners.push(toResource(w, cur, co));
+      cur = cur.ownerUid ? w.resources.get(cur.ownerUid) : undefined;
+    }
+
+    const children: Resource[] = [];
+    for (const cuid of w.children.get(uid) ?? []) {
+      const c = w.resources.get(cuid);
+      const co = c ? alive(c, at) : null;
+      if (c && co) children.push(toResource(w, c, co));
+    }
+    children.sort(compareResources);
+
+    const related: ResourceDetailResponse["related"] = [];
+    for (const e of w.edges) {
+      const otherUid = e.source === uid ? e.target : e.target === uid ? e.source : null;
+      if (!otherUid) continue;
+      const other = w.resources.get(otherUid);
+      const oo = other ? alive(other, at) : null;
+      if (other && oo) related.push({ type: e.type, direction: e.source === uid ? "out" : "in", resource: toResource(w, other, oo) });
+    }
+    related.sort((a, b) => a.type.localeCompare(b.type) || compareResources(a.resource, b.resource));
+
+    const history = res.obs
+      .filter((h) => h.t <= at)
+      .reverse()
+      .slice(0, 200)
+      .map((h) => ({ observedAt: iso(h.t), change: h.change, status: h.status, reason: h.reason }));
+
+    return {
+      at: iso(at),
+      resource: {
+        ...toResource(w, res, o),
+        resourceVersion: String(100_000 + res.obs.filter((h) => h.t <= at).length * 37 + (uid.charCodeAt(0) % 50)),
+        deleted: o.change === "Deleted",
+        truncated: false,
+        detail: res.detail,
+      },
+      owners,
+      children: children.slice(0, 200),
+      related,
+      history,
+      events: listEvents((e) => e.object.uid === uid, null, at).slice(0, 100),
+    };
+  }
+
+  function graph(q: URLSearchParams): GraphResponse {
+    const at = resolveAt(q);
+    const inNs = nsMatcher(q);
+    const scoped = q.get("namespace") !== null && q.get("namespace") !== "";
+    const kinds = csv(q, "kind");
+    const statuses = csv(q, "status");
+
+    const state = new Map<string, Obs>();
+    for (const res of w.list) {
+      const o = alive(res, at);
+      if (o) state.set(res.ref.uid, o);
+    }
+
+    const include = new Set<string>();
+    for (const res of w.list) {
+      if (!state.has(res.ref.uid) || !inNs(res.ref.namespace)) continue;
+      if (kinds && !kinds.has(res.ref.kind)) continue;
+      include.add(res.ref.uid);
+    }
+    if (statuses) {
+      const keep = new Set<string>();
+      for (const uid of include) {
+        const o = state.get(uid);
+        if (!o || !statuses.has(o.status)) continue;
+        keep.add(uid);
+        // 소유 사슬(조상)
+        let owner = w.resources.get(uid)?.ownerUid ?? null;
+        while (owner && state.has(owner)) {
+          keep.add(owner);
+          owner = w.resources.get(owner)?.ownerUid ?? null;
+        }
+      }
+      include.clear();
+      keep.forEach((u) => include.add(u));
+    } else if (scoped) {
+      // 네임스페이스 리소스가 가리키는 클러스터 범위 리소스(Node, PV)
+      for (const e of w.edges) {
+        if (include.has(e.source) && state.has(e.target) && w.resources.get(e.target)?.ref.namespace === "") include.add(e.target);
+      }
+    }
+
+    const edges: GraphResponse["edges"] = [];
+    for (const uid of include) {
+      const owner = w.resources.get(uid)?.ownerUid;
+      if (owner && include.has(owner)) edges.push({ source: owner, target: uid, type: "owns" });
+    }
+    for (const e of w.edges) {
+      if (include.has(e.source) && include.has(e.target)) edges.push({ source: e.source, target: e.target, type: e.type });
+    }
+
+    const nodes: GraphResponse["nodes"] = [];
+    for (const res of w.list) {
+      const o = state.get(res.ref.uid);
+      if (o && include.has(res.ref.uid)) nodes.push({ ...res.ref, status: o.status, reason: o.reason });
+    }
+    const truncated = nodes.length > 2000;
+    return { at: iso(at), nodes: truncated ? nodes.slice(0, 2000) : nodes, edges, truncated };
+  }
+
+  function events(q: URLSearchParams): EventsResponse {
+    const inNs = nsMatcher(q);
+    const uid = q.get("uid");
+    const severity = q.get("severity");
+    if (severity && severity !== "INFO" && severity !== "WARN") badRequest(`severity 는 INFO 또는 WARN 이어야 합니다: ${severity}`);
+    const reason = q.get("reason");
+    const needle = (q.get("q") ?? "").toLowerCase();
+    const all = listEvents(
+      (e) =>
+        inNs(e.object.namespace) &&
+        (!uid || e.object.uid === uid) &&
+        (!severity || e.severity === severity) &&
+        (!reason || e.reason === reason) &&
+        (!needle || e.message.toLowerCase().includes(needle)),
+      parseTimeParam(q, "from"),
+      parseTimeParam(q, "to"),
+    );
+    return page(all, q);
+  }
+
+  function changes(q: URLSearchParams): ChangesResponse {
+    const now = clock();
+    const inNs = nsMatcher(q);
+    const uid = q.get("uid");
+    const kinds = csv(q, "kind");
+    const from = parseTimeParam(q, "from");
+    const to = Math.min(parseTimeParam(q, "to") ?? now, now);
+    const onlyStatus = q.get("onlyStatus") === "true";
+    const all: Change[] = [];
+    for (const c of w.changes) {
+      if (c.t > to) continue;
+      if (from !== null && c.t < from) break;
+      if (uid && c.uid !== uid) continue;
+      const res = w.resources.get(c.uid);
+      if (!res || !inNs(res.ref.namespace)) continue;
+      if (kinds && !kinds.has(res.ref.kind)) continue;
+      if (onlyStatus && c.change === "Updated" && c.status === c.prevStatus) continue;
+      all.push({ id: c.id, observedAt: iso(c.t), change: c.change, resource: res.ref, status: c.status, reason: c.reason, prevStatus: c.prevStatus });
+    }
+    return page(all, q);
+  }
+
+  function timeline(q: URLSearchParams): TimelineResponse {
+    const now = clock();
+    const inNs = nsMatcher(q);
+    const to = parseTimeParam(q, "to") ?? now;
+    const from = parseTimeParam(q, "from") ?? to - 3_600_000;
+    if (from >= to) badRequest("from 은 to 보다 앞서야 합니다");
+    const rawBuckets = q.get("buckets");
+    const n = rawBuckets ? Number(rawBuckets) : 120;
+    if (!Number.isInteger(n) || n < 1) badRequest(`buckets 는 1 이상의 정수여야 합니다: ${rawBuckets}`);
+    const count = Math.min(n, 300);
+    const bucketSeconds = Math.max(1, Math.ceil((to - from) / 1000 / count));
+    const buckets = Array.from({ length: count }, (_, i) => ({ t: iso(from + i * bucketSeconds * 1000), warnings: 0, events: 0, changes: 0, bad: 0 }));
+    const index = (t: number) => Math.floor((t - from) / (bucketSeconds * 1000));
+    const visibleUntil = Math.min(to, now);
+
+    for (const e of w.events) {
+      if (!inNs(e.object.namespace)) continue;
+      for (const t of e.occurrences) {
+        if (t > visibleUntil) break;
+        if (t < from) continue;
+        const b = buckets[index(t)];
+        if (!b) continue;
+        b.events += 1;
+        if (e.severity === "WARN") b.warnings += 1;
+      }
+    }
+    for (const c of w.changes) {
+      if (c.t > visibleUntil) continue;
+      if (c.t < from) break;
+      const res = w.resources.get(c.uid);
+      if (!res || !inNs(res.ref.namespace)) continue;
+      const b = buckets[index(c.t)];
+      if (!b) continue;
+      b.changes += 1;
+      if (BAD.has(c.status) && c.status !== c.prevStatus && c.change !== "Deleted") b.bad += 1;
+    }
+    return { from: iso(from), to: iso(to), bucketSeconds, buckets };
+  }
+
+  /** 경로와 질의를 받아 JSON 으로 내보낼 값을 돌려준다. 없는 경로는 404. */
+  return function handle(pathname: string, q: URLSearchParams): unknown {
+    const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
+    if (path === "/meta") return meta();
+    if (path === "/namespaces") return namespaces(q);
+    if (path === "/resources") return resources(q);
+    if (path.startsWith("/resources/")) return resource(decodeURIComponent(path.slice("/resources/".length)), q);
+    if (path === "/graph") return graph(q);
+    if (path === "/events") return events(q);
+    if (path === "/changes") return changes(q);
+    if (path === "/timeline") return timeline(q);
+    throw new MockHttpError(404, "not_found", `없는 경로입니다: ${pathname}`);
+  };
+}

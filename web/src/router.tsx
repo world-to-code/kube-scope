@@ -1,0 +1,41 @@
+import { lazy } from "react";
+import { createBrowserRouter, Link, useRouteError } from "react-router";
+import { AppShell } from "./components/AppShell";
+import { ErrorState } from "./components/States";
+
+function RouteError() {
+  const error = useRouteError();
+  return (
+    <div className="flex h-full items-center justify-center">
+      <ErrorState title="화면을 그리다가 문제가 생겼습니다" error={error} onRetry={() => window.location.reload()} />
+    </div>
+  );
+}
+
+function NotFound() {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2">
+      <p className="text-lg font-semibold">없는 주소입니다</p>
+      <Link to="/" className="text-sm text-accent underline underline-offset-2">
+        개요로 가기
+      </Link>
+    </div>
+  );
+}
+
+// 화면 단위로 코드를 나눈다. 그래프 라이브러리는 탐색기 안에서 한 번 더 늦게 불러온다.
+// (AppShell 의 Suspense 가 받으므로, 화면 코드를 받는 동안에도 상단 바와 시간 막대는 보인다.)
+const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
+const ExplorerPage = lazy(() => import("./features/explorer/ExplorerPage"));
+
+export const router = createBrowserRouter([
+  {
+    element: <AppShell />,
+    errorElement: <RouteError />,
+    children: [
+      { index: true, element: <OverviewPage /> },
+      { path: "explore", element: <ExplorerPage /> },
+      { path: "*", element: <NotFound /> },
+    ],
+  },
+]);

@@ -1,0 +1,268 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { resourcesQuery } from "../../api/queries";
+import type { Kind, Resource, Status } from "../../api/types";
+import { CloseIcon, SearchIcon } from "../../components/icons";
+import { KindBadge } from "../../components/KindBadge";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { StatusIcon } from "../../components/StatusIcon";
+import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
+import { useDebouncedCallback } from "../../lib/hooks";
+import { KIND_ORDER, isKind, namespaceLabel } from "../../lib/kinds";
+import { useUrlState } from "../../lib/params";
+import { buildRows, countByKind, filterResources, type ListRow } from "../../lib/resourceList";
+import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
+
+const ROW_HEIGHT = 28;
+
+const ItemRow = memo(function ItemRow({
+  resource,
+  selected,
+  showNamespace,
+  onSelect,
+}: {
+  resource: Resource;
+  selected: boolean;
+  showNamespace: boolean;
+  onSelect: (uid: string) => void;
+}) {
+  const title = `${resource.kind} ${resource.namespace ? `${resource.namespace}/` : ""}${resource.name} — ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`;
+  return (
+    <div
+      id={`res-${resource.uid}`}
+      role="option"
+      aria-selected={selected}
+      title={title}
+      onClick={() => onSelect(resource.uid)}
+      className={`flex h-full cursor-pointer items-center gap-2 border-l-2 pr-3 pl-2.5 ${
+        selected ? "border-accent bg-accent-soft" : "border-transparent hover:bg-raised"
+      }`}
+    >
+      <StatusIcon status={resource.status} />
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink">{resource.name}</span>
+      {resource.reason && resource.status !== "healthy" && resource.status !== "unknown" ? (
+        <span className={`max-w-[42%] shrink-0 truncate font-mono text-2xs ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
+      ) : showNamespace && resource.namespace ? (
+        <span className="max-w-[38%] shrink-0 truncate text-2xs text-ink-3">{resource.namespace}</span>
+      ) : null}
+    </div>
+  );
+});
+
+function GroupRow({ row }: { row: Extract<ListRow, { type: "group" }> }) {
+  return (
+    <div role="presentation" className="flex h-full items-center gap-2 border-t border-line bg-raised px-3 text-xs">
+      <KindBadge kind={row.kind} className="bg-surface" />
+      <span className="truncate font-medium text-ink-2">{row.kind}</span>
+      <span className="tnum ml-auto shrink-0 text-2xs text-ink-3">
+        {row.problems > 0 ? <span className={`mr-1.5 font-medium ${STATUS_TEXT[row.worst]}`}>문제 {row.problems}</span> : null}
+        {row.count}개
+      </span>
+    </div>
+  );
+}
+
+export function ResourceList() {
+  const [url, update] = useUrlState();
+  const query = useQuery(resourcesQuery(url.namespace, url.at));
+  const all = query.data?.items;
+
+  // 입력은 바로 보이고, URL(=필터)에는 잠깐 멈췄을 때 반영한다.
+  // URL 이 밖에서 바뀌면(뒤로 가기, 필터 지우기) 입력란을 맞추되, 방금 우리가 보낸 값이면 건드리지 않는다
+  // — 그 사이에 더 친 글자가 지워지면 안 된다.
+  const [text, setText] = useState(url.q);
+  const [syncedQ, setSyncedQ] = useState(url.q);
+  const [pushedQ, setPushedQ] = useState(url.q);
+  if (syncedQ !== url.q) {
+    setSyncedQ(url.q);
+    if (url.q !== pushedQ) setText(url.q);
+  }
+  const pushQ = useDebouncedCallback((q: string) => {
+    setPushedQ(q);
+    update({ q }, { replace: true });
+  }, 200);
+
+  const filter = useMemo(() => ({ kinds: url.kinds, statuses: url.statuses, q: url.q }), [url.kinds, url.statuses, url.q]);
+  const { rows, shown, kindCounts, statusCounts } = useMemo(() => {
+    const items = all ?? [];
+    // 종류 개수는 상태·검색 필터를 거친 뒤, 상태 개수는 종류·검색 필터를 거친 뒤의 값이다.
+    const forKinds = filterResources(items, { ...filter, kinds: [] });
+    const forStatuses = filterResources(items, { ...filter, statuses: [] });
+    const filtered = filterResources(items, filter);
+    return { rows: buildRows(filtered), shown: filtered.length, kindCounts: countByKind(forKinds), statusCounts: countByStatus(forStatuses) };
+  }, [all, filter]);
+
+  const parentRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 14,
+    getItemKey: (i) => rows[i]?.key ?? i,
+  });
+
+  const select = useCallback((uid: string) => update({ uid }, { replace: false }), [update]);
+
+  const selectedIndex = useMemo(() => (url.uid ? rows.findIndex((r) => r.type === "item" && r.resource.uid === url.uid) : -1), [rows, url.uid]);
+
+  // 다른 곳(그래프, 이벤트)에서 고른 리소스가 목록에서도 보이게 한다.
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (selectedIndex < 0 || scrolledFor.current === url.uid) return;
+    scrolledFor.current = url.uid;
+    virtualizer.scrollToIndex(selectedIndex, { align: "auto" });
+  }, [selectedIndex, url.uid, virtualizer]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    let i: number;
+    if (step !== 0) i = selectedIndex < 0 ? (step > 0 ? 0 : rows.length - 1) : selectedIndex + step;
+    else if (e.key === "Home") i = 0;
+    else if (e.key === "End") i = rows.length - 1;
+    else return;
+    e.preventDefault();
+    const dir = step !== 0 ? step : e.key === "Home" ? 1 : -1;
+    while (i >= 0 && i < rows.length && rows[i]?.type !== "item") i += dir;
+    const row = rows[i];
+    if (!row || row.type !== "item") return;
+    scrolledFor.current = row.resource.uid;
+    update({ uid: row.resource.uid }, { replace: true });
+    virtualizer.scrollToIndex(i, { align: "auto" });
+  };
+
+  const toggleStatus = (s: Status) => {
+    const next = url.statuses.includes(s) ? url.statuses.filter((x) => x !== s) : [...url.statuses, s];
+    update({ statuses: next }, { replace: true });
+  };
+  const filtersActive = url.kinds.length > 0 || url.statuses.length > 0 || url.q !== "";
+  const kindValue = url.kinds.length === 1 ? (url.kinds[0] as Kind) : "";
+  const showNamespace = url.namespace === null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line p-2.5">
+        <div className="flex items-center gap-1.5">
+          <div className="relative min-w-0 flex-1">
+            <SearchIcon width={13} height={13} className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-ink-3" />
+            <input
+              type="search"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                pushQ(e.target.value);
+              }}
+              placeholder="이름으로 찾기"
+              aria-label="리소스 이름으로 찾기"
+              className="h-7 w-full rounded-md border border-line bg-surface pr-2 pl-7 font-mono text-xs placeholder:font-sans placeholder:text-ink-3 hover:border-line-strong"
+            />
+          </div>
+          <select
+            value={kindValue}
+            onChange={(e) => update({ kinds: isKind(e.target.value) ? [e.target.value] : [] }, { replace: true })}
+            aria-label="종류로 거르기"
+            className="h-7 w-[118px] shrink-0 rounded-md border border-line bg-surface px-1.5 text-xs hover:border-line-strong"
+          >
+            <option value="">모든 종류</option>
+            {KIND_ORDER.filter((k) => kindCounts.has(k) || k === kindValue).map((k) => (
+              <option key={k} value={k}>
+                {k} ({kindCounts.get(k) ?? 0})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center gap-1" role="group" aria-label="상태로 거르기">
+          {STATUS_ORDER.map((s) => {
+            const active = url.statuses.includes(s);
+            return (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={active}
+                aria-label={`${STATUS_LABEL[s]} ${statusCounts[s]}개${active ? " (거르는 중)" : ""}`}
+                title={`${STATUS_LABEL[s]} ${statusCounts[s]}개`}
+                onClick={() => toggleStatus(s)}
+                className={`tnum inline-flex h-6 min-w-0 flex-1 items-center justify-center gap-1 rounded-md border text-2xs font-medium ${
+                  active ? `border-current ${STATUS_SOFT_BG[s]} ${STATUS_TEXT[s]}` : "border-line text-ink-2 hover:bg-raised"
+                } ${statusCounts[s] === 0 && !active ? "opacity-50" : ""}`}
+              >
+                <StatusIcon status={s} size={12} decorative />
+                {statusCounts[s]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div
+        ref={parentRef}
+        role="listbox"
+        tabIndex={0}
+        aria-label="리소스 목록"
+        aria-activedescendant={selectedIndex >= 0 && url.uid ? `res-${url.uid}` : undefined}
+        onKeyDown={onKeyDown}
+        className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-offset-[-2px]"
+      >
+        {query.isPending ? (
+          <SkeletonRows rows={16} height={ROW_HEIGHT} />
+        ) : query.isError && !query.data ? (
+          <ErrorState compact error={query.error} onRetry={() => void query.refetch()} />
+        ) : rows.length === 0 ? (
+          filtersActive ? (
+            <EmptyState
+              title="조건에 맞는 리소스가 없습니다"
+              hint="검색어나 종류·상태 필터를 풀어 보세요."
+              action={
+                <button
+                  type="button"
+                  onClick={() => {
+                    setText("");
+                    update({ q: "", kinds: [], statuses: [] }, { replace: true });
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-line-strong px-2.5 text-xs font-medium hover:bg-raised"
+                >
+                  <CloseIcon width={12} height={12} />
+                  필터 모두 지우기
+                </button>
+              }
+            />
+          ) : (
+            <EmptyState title="이 시점에 리소스가 없습니다" hint={url.namespace ? `${namespaceLabel(url.namespace)} 에 수집된 리소스가 없습니다.` : "수집된 리소스가 없습니다."} />
+          )
+        ) : (
+          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((v) => {
+              const row = rows[v.index];
+              if (!row) return null;
+              return (
+                <div key={v.key} className="absolute top-0 left-0 w-full" style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
+                  {row.type === "group" ? (
+                    <GroupRow row={row} />
+                  ) : (
+                    <ItemRow resource={row.resource} selected={row.resource.uid === url.uid} showNamespace={showNamespace} onSelect={select} />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="tnum flex h-7 shrink-0 items-center gap-2 border-t border-line px-3 text-2xs text-ink-3">
+        {query.data ? (
+          <>
+            <span>
+              {filtersActive ? `${shown.toLocaleString("ko-KR")}개 표시 / ` : ""}전체 {query.data.total.toLocaleString("ko-KR")}개
+            </span>
+            {query.data.truncated ? (
+              <span className="truncate text-st-degraded" title="네임스페이스를 골라 범위를 좁히면 전부 볼 수 있습니다.">
+                앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴
+              </span>
+            ) : null}
+            {query.isError ? <span className="ml-auto truncate text-st-error">갱신 실패 — 이전 결과 표시 중</span> : null}
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}

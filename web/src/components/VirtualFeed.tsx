@@ -1,0 +1,62 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+
+/** 높이가 같은 행의 가상 목록. 끝에 닿으면 다음 쪽을 부른다. */
+export function VirtualFeed<T>({
+  items,
+  rowHeight,
+  getKey,
+  renderRow,
+  hasMore,
+  loadingMore,
+  onLoadMore,
+  label,
+}: {
+  items: readonly T[];
+  rowHeight: number;
+  getKey: (item: T) => string;
+  renderRow: (item: T) => ReactNode;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onLoadMore: () => void;
+  label: string;
+}) {
+  const parentRef = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => parentRef.current,
+    estimateSize: () => rowHeight,
+    overscan: 10,
+    getItemKey: (i) => {
+      const item = items[i];
+      return item === undefined ? i : getKey(item);
+    },
+  });
+  const virtualItems = virtualizer.getVirtualItems();
+  const lastIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
+
+  useEffect(() => {
+    if (hasMore && !loadingMore && lastIndex >= items.length - 8) onLoadMore();
+  }, [hasMore, loadingMore, lastIndex, items.length, onLoadMore]);
+
+  return (
+    <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto" role="list" aria-label={label}>
+      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() + (hasMore ? 32 : 0) }}>
+        {virtualItems.map((v) => {
+          const item = items[v.index];
+          if (item === undefined) return null;
+          return (
+            <div key={v.key} role="listitem" className="absolute top-0 left-0 w-full" style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
+              {renderRow(item)}
+            </div>
+          );
+        })}
+        {hasMore ? (
+          <div className="absolute bottom-0 left-0 flex h-8 w-full items-center justify-center text-xs text-ink-3">
+            {loadingMore ? "이전 기록을 불러오는 중…" : "아래로 내리면 더 불러옵니다"}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

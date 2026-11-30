@@ -1,0 +1,157 @@
+import type {
+  ChangesParams,
+  ChangesResponse,
+  EventsParams,
+  EventsResponse,
+  GraphParams,
+  GraphResponse,
+  Meta,
+  NamespacesResponse,
+  ResourceDetailResponse,
+  ResourcesParams,
+  ResourcesResponse,
+  TimelineParams,
+  TimelineResponse,
+} from "./types";
+
+export const API_BASE = "/api/v1";
+
+/** 모든 API 실패가 이 한 가지 타입으로 나온다. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+
+  get isNotFound(): boolean {
+    return this.status === 404;
+  }
+}
+
+type QueryValue = string | number | boolean | readonly string[] | null | undefined;
+
+/**
+ * 질의 문자열을 만든다. undefined / null / "" / 빈 배열은 빼고, 배열은 쉼표로 잇는다.
+ * 키를 정렬해 같은 파라미터면 항상 같은 URL 이 나오게 한다.
+ */
+export function buildQuery(params: Record<string, QueryValue>): string {
+  const sp = new URLSearchParams();
+  for (const key of Object.keys(params).sort()) {
+    const value = params[key];
+    if (value === undefined || value === null) continue;
+    if (typeof value === "string") {
+      if (value !== "") sp.set(key, value);
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      sp.set(key, String(value));
+    } else if (value.length > 0) {
+      sp.set(key, value.join(","));
+    }
+  }
+  const qs = sp.toString();
+  return qs ? `?${qs}` : "";
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null;
+}
+
+/** 오류 응답 본문 `{"error": {"code", "message"}}` 을 ApiError 로 바꾼다. */
+export async function toApiError(res: Response): Promise<ApiError> {
+  let code = `http_${res.status}`;
+  let message = `요청이 실패했습니다 (HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ""})`;
+  try {
+    const body: unknown = await res.json();
+    if (isRecord(body) && isRecord(body.error)) {
+      if (typeof body.error.code === "string") code = body.error.code;
+      if (typeof body.error.message === "string" && body.error.message) message = body.error.message;
+    }
+  } catch {
+    // JSON 이 아닌 오류 본문(프록시 502 등)은 기본 메시지를 쓴다.
+  }
+  return new ApiError(res.status, code, message);
+}
+
+async function getJson<T>(path: string, params: Record<string, QueryValue>, signal?: AbortSignal): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}${buildQuery(params)}`, {
+      signal,
+      headers: { Accept: "application/json" },
+    });
+  } catch (err) {
+    // 질의가 취소된 것은 오류가 아니다 (TanStack Query 가 처리한다).
+    if (isRecord(err) && err.name === "AbortError") throw err;
+    throw new ApiError(0, "network_error", "백엔드에 연결하지 못했습니다. 네트워크나 서버 상태를 확인하세요.");
+  }
+  if (!res.ok) throw await toApiError(res);
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new ApiError(res.status, "invalid_response", "서버 응답을 해석하지 못했습니다 (JSON 아님).");
+  }
+}
+
+export const api = {
+  meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
+
+  namespaces: (p: { at?: string }, signal?: AbortSignal) =>
+    getJson<NamespacesResponse>("/namespaces", { at: p.at }, signal),
+
+  resources: (p: ResourcesParams, signal?: AbortSignal) =>
+    getJson<ResourcesResponse>(
+      "/resources",
+      { namespace: p.namespace, kind: p.kind, status: p.status, q: p.q, at: p.at, limit: p.limit, cursor: p.cursor },
+      signal,
+    ),
+
+  resource: (uid: string, p: { at?: string }, signal?: AbortSignal) =>
+    getJson<ResourceDetailResponse>(`/resources/${encodeURIComponent(uid)}`, { at: p.at }, signal),
+
+  graph: (p: GraphParams, signal?: AbortSignal) =>
+    getJson<GraphResponse>("/graph", { namespace: p.namespace, at: p.at, status: p.status, kind: p.kind }, signal),
+
+  events: (p: EventsParams, signal?: AbortSignal) =>
+    getJson<EventsResponse>(
+      "/events",
+      {
+        namespace: p.namespace,
+        uid: p.uid,
+        severity: p.severity,
+        reason: p.reason,
+        q: p.q,
+        from: p.from,
+        to: p.to,
+        limit: p.limit,
+        cursor: p.cursor,
+      },
+      signal,
+    ),
+
+  changes: (p: ChangesParams, signal?: AbortSignal) =>
+    getJson<ChangesResponse>(
+      "/changes",
+      {
+        namespace: p.namespace,
+        uid: p.uid,
+        kind: p.kind,
+        from: p.from,
+        to: p.to,
+        onlyStatus: p.onlyStatus,
+        limit: p.limit,
+        cursor: p.cursor,
+      },
+      signal,
+    ),
+
+  timeline: (p: TimelineParams, signal?: AbortSignal) =>
+    getJson<TimelineResponse>(
+      "/timeline",
+      { namespace: p.namespace, from: p.from, to: p.to, buckets: p.buckets },
+      signal,
+    ),
+};

@@ -1,0 +1,111 @@
+import { memo, useCallback, useMemo } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { changesQuery } from "../../api/queries";
+import type { Change, ChangeType } from "../../api/types";
+import { RewindIcon } from "../../components/icons";
+import { ResourceName, StatusTransition } from "../../components/ResourceBits";
+import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
+import { TimeText } from "../../components/TimeText";
+import { VirtualFeed } from "../../components/VirtualFeed";
+import { useUrlState } from "../../lib/params";
+
+const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
+const CHANGE_CLASS: Record<ChangeType, string> = {
+  Created: "border-st-healthy text-st-healthy",
+  Updated: "border-line-strong text-ink-2",
+  Deleted: "border-st-terminating text-st-terminating",
+};
+const ROW_HEIGHT = 44;
+
+export function JumpButton({ iso, onJump }: { iso: string; onJump: (iso: string) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onJump(iso)}
+      aria-label="이 시각의 클러스터 상태 보기"
+      title="이 시각의 클러스터 상태 보기"
+      className="mr-2 inline-flex h-7 w-7 shrink-0 items-center justify-center self-center rounded-md text-ink-3 hover:bg-sunken hover:text-past"
+    >
+      <RewindIcon width={14} height={14} />
+    </button>
+  );
+}
+
+export const ChangeRow = memo(function ChangeRow({
+  change,
+  selected,
+  showNamespace,
+  onSelect,
+  onJump,
+}: {
+  change: Change;
+  selected: boolean;
+  showNamespace: boolean;
+  onSelect: (uid: string) => void;
+  onJump: (iso: string) => void;
+}) {
+  return (
+    <div className={`flex h-full items-stretch border-b border-line ${selected ? "bg-accent-soft" : "hover:bg-raised"}`}>
+      <button
+        type="button"
+        onClick={() => onSelect(change.resource.uid)}
+        aria-current={selected ? "true" : undefined}
+        className="grid min-w-0 flex-1 grid-cols-[76px_40px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3 pr-2 pl-4 text-left focus-visible:outline-offset-[-2px]"
+      >
+        <TimeText iso={change.observedAt} stacked />
+        <span className={`inline-flex h-[18px] items-center justify-center rounded-[4px] border text-2xs font-medium ${CHANGE_CLASS[change.change]}`}>
+          {CHANGE_LABEL[change.change]}
+        </span>
+        <ResourceName resource={change.resource} showNamespace={showNamespace} />
+        <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
+      </button>
+      <JumpButton iso={change.observedAt} onJump={onJump} />
+    </div>
+  );
+});
+
+export function ChangesFeed() {
+  const [url, update] = useUrlState();
+  const query = useInfiniteQuery(changesQuery({ namespace: url.namespace, at: url.at, onlyStatus: !url.allChanges }));
+  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const onSelect = useCallback((uid: string) => update({ uid }, { replace: false }), [update]);
+  const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
+  const { fetchNextPage } = query;
+  const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
+  const showNamespace = url.namespace === null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-9 shrink-0 items-center gap-4 border-b border-line px-4">
+        <Toggle checked={!url.allChanges} onChange={(v) => update({ allChanges: !v })} title="끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다">
+          상태가 바뀐 것만
+        </Toggle>
+        <span className="tnum ml-auto text-2xs text-ink-3">
+          {query.data ? `${items.length.toLocaleString("ko-KR")}건${query.hasNextPage ? "+" : ""}` : ""}
+          {query.isError && query.data ? <span className="ml-2 text-st-error">갱신 실패 — 이전 결과 표시 중</span> : null}
+        </span>
+      </div>
+      {query.isPending ? (
+        <SkeletonRows rows={12} height={ROW_HEIGHT} />
+      ) : query.isError && !query.data ? (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyState
+          title={url.at ? "이 시점까지 기록된 변화가 없습니다" : "아직 기록된 변화가 없습니다"}
+          hint={url.allChanges ? "리소스 상태가 관측되면 여기에 쌓입니다." : "상태가 그대로인 갱신도 보려면 '상태가 바뀐 것만' 을 끄세요."}
+        />
+      ) : (
+        <VirtualFeed
+          items={items}
+          rowHeight={ROW_HEIGHT}
+          label="리소스 변화"
+          getKey={(c) => c.id}
+          hasMore={query.hasNextPage}
+          loadingMore={query.isFetchingNextPage}
+          onLoadMore={loadMore}
+          renderRow={(c) => <ChangeRow change={c} selected={c.resource.uid === url.uid} showNamespace={showNamespace} onSelect={onSelect} onJump={onJump} />}
+        />
+      )}
+    </div>
+  );
+}
