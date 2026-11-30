@@ -39,6 +39,8 @@ spec:
             - { name: KUBESCOPE_EXCLUDE_RESOURCES, value: secrets }
             # Argo CD Application: 어떤 커밋이 언제 배포됐나 (재연). 권한은 homelab 의 ClusterRole kubescope-agent.
             - { name: KUBESCOPE_EXTRA_RESOURCES, value: applications.argoproj.io }
+            # 노드의 현재 CPU·메모리 사용량 (metrics-server)
+            - { name: KUBESCOPE_NODE_METRICS, value: "true" }
             - { name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public,kube-node-lease" }
             - { name: KUBESCOPE_METRICS_PORT, value: "9090" }
             - { name: GOMAXPROCS, value: "2" }

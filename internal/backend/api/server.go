@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/world-to-code/kube-scope/internal/agent/flusher"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -40,6 +41,50 @@ type Server struct {
 
 	mu    sync.Mutex
 	cache map[int64]*cached // 초 단위 시각 → 상태
+
+	usageMu sync.Mutex
+	usage   map[string]NodeUsage // 노드 이름 → 가장 최근 사용량
+}
+
+// NodeUsage 는 노드 하나의 현재 사용량이다.
+type NodeUsage struct {
+	Node        string    `json:"node"`
+	CPUMilli    int64     `json:"cpuMilli"`
+	MemoryBytes int64     `json:"memoryBytes"`
+	At          time.Time `json:"at"`
+}
+
+// usageFresh 보다 오래된 표본은 "지금" 이 아니므로 돌려주지 않는다.
+const usageFresh = 3 * time.Minute
+
+// SetNodeUsage 는 에이전트가 보낸 최신 사용량을 기억한다. 이력은 남기지 않는다.
+func (s *Server) SetNodeUsage(items []flusher.NodeUsage) {
+	s.usageMu.Lock()
+	defer s.usageMu.Unlock()
+	if s.usage == nil {
+		s.usage = map[string]NodeUsage{}
+	}
+	for _, u := range items {
+		if u.Node != "" {
+			s.usage[u.Node] = NodeUsage{Node: u.Node, CPUMilli: u.CPUMilli, MemoryBytes: u.MemoryBytes, At: u.At.UTC()}
+		}
+	}
+}
+
+func (s *Server) nodeUsage(*http.Request) (any, error) {
+	now := s.now()
+	s.usageMu.Lock()
+	out := make([]NodeUsage, 0, len(s.usage))
+	for name, u := range s.usage {
+		if now.Sub(u.At) > usageFresh {
+			delete(s.usage, name)
+			continue
+		}
+		out = append(out, u)
+	}
+	s.usageMu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Node < out[j].Node })
+	return map[string]any{"items": out}, nil
 }
 
 type cached struct {
@@ -65,6 +110,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/events", h(s.events))
 	mux.Handle("GET /api/v1/changes", h(s.changes))
 	mux.Handle("GET /api/v1/timeline", h(s.timeline))
+	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "없는 경로다")
 	}))

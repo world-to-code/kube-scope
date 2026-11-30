@@ -154,6 +154,15 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects";
   }> }
 ```
 
+## GET /api/v1/usage/nodes
+
+```ts
+{ items: Array<{ node: string; cpuMilli: number; memoryBytes: number; at: string }> }  // 노드 이름순
+```
+노드의 **현재** CPU·메모리 사용량 (metrics-server). 에이전트에서 `KUBESCOPE_NODE_METRICS=true` 일 때만 채워지고, 3분 넘게
+갱신되지 않은 노드는 빠진다. 가장 최근 값만 있다 — 과거 시점(`at`)의 사용량은 없다. 비율은 `Resource.summary.cpu`/`memory`
+(할당 가능량)로 나눠 구한다.
+
 ## GET /api/v1/rollouts?namespace=&from=&to=
 
 구간 안에서 시작된 배포: Deployment 가 새 ReplicaSet 을 만든 때. 최신순. 기본 구간은 최근 6시간, 최대 24시간.

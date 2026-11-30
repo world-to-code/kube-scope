@@ -71,6 +71,10 @@ excludeResources: []
 # commit was deployed when; Helm values and parameters are never read).
 extraResources: []
 
+# nodeMetrics: read each node's current CPU/memory use from metrics.k8s.io
+# (requires metrics-server). Grants get/list on nodes.metrics.k8s.io.
+nodeMetrics: false
+
 # ── Cluster size profile ──────────────────────────────────────────────────────
 # clusterSize selects a preset bundle of buffer/flush/resource defaults.
 #   small  — up to ~50 nodes,   ≤5 000 pods   (default)

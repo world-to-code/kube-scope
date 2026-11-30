@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/world-to-code/kube-scope/internal/agent/flusher"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -251,5 +252,18 @@ func TestTimelineFillsEmptyBuckets(t *testing.T) {
 	}
 	if !out.Buckets[1].T.Equal(time.Date(2026, 11, 30, 9, 1, 0, 0, time.UTC)) {
 		t.Fatalf("칸 시작: %s", out.Buckets[1].T)
+	}
+}
+
+// 노드 사용량: 가장 최근 표본만, 오래된 것은 빼고 돌려준다.
+func TestNodeUsage(t *testing.T) {
+	s, h := newTestServer(&fakeReader{})
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	s.SetNodeUsage([]flusher.NodeUsage{{Node: "w2", CPUMilli: 100, MemoryBytes: 1, At: t0.Add(9 * time.Minute)}, {Node: "old", At: t0}})
+	s.SetNodeUsage([]flusher.NodeUsage{{Node: "w2", CPUMilli: 900, MemoryBytes: 2, At: t0.Add(10 * time.Minute)}, {Node: "w1", CPUMilli: 5, At: t0.Add(10 * time.Minute)}})
+	var out struct{ Items []NodeUsage }
+	get(t, h, "/api/v1/usage/nodes", &out)
+	if len(out.Items) != 2 || out.Items[0].Node != "w1" || out.Items[1].CPUMilli != 900 {
+		t.Fatalf("%+v", out.Items)
 	}
 }

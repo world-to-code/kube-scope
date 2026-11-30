@@ -63,6 +63,18 @@ type Batch struct {
 	// Inventory, when set, lists everything that is alive right now so the
 	// backend can mark what it still believes alive but is gone as deleted.
 	Inventory *Inventory `json:",omitempty"`
+	// NodeUsage, when set, is the current CPU/memory use of each node
+	// (metrics.k8s.io). The backend keeps only the latest sample; history is
+	// a metrics system's job.
+	NodeUsage []NodeUsage `json:",omitempty"`
+}
+
+// NodeUsage is one node's resource use at At.
+type NodeUsage struct {
+	Node        string
+	CPUMilli    int64
+	MemoryBytes int64
+	At          time.Time
 }
 
 // Inventory is the complete set of live objects for the listed kinds at

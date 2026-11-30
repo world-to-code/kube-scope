@@ -64,6 +64,8 @@ type Server struct {
 	log     *slog.Logger
 	// WriteTimeout 은 배치 하나를 저장하는 데 주는 시간이다.
 	WriteTimeout time.Duration
+	// OnNodeUsage 는 노드 사용량 표본을 받는다 (저장하지 않고 최신 값만 쓴다). nil 이면 버린다.
+	OnNodeUsage func([]flusher.NodeUsage)
 }
 
 // New 는 수신 서버를 만든다. apiKey 가 비어 있으면 만들지 않는다: 인증 없는 수신은 허용하지 않는다.
@@ -115,6 +117,9 @@ func (s *Server) handle(ctx context.Context, payload []byte) error {
 		s.metrics.Batches.WithLabelValues("bad_payload").Inc()
 		s.log.Error("배치 해석 실패, 버림", "error", err, "bytes", len(payload))
 		return nil
+	}
+	if len(batch.NodeUsage) > 0 && s.OnNodeUsage != nil {
+		s.OnNodeUsage(batch.NodeUsage)
 	}
 	events := make([]normalizer.RuntimeEvent, 0, len(batch.Records))
 	obs := make([]normalizer.ResourceObservation, 0, len(batch.Records))

@@ -129,6 +129,10 @@ spec:
             - name: KUBESCOPE_EXTRA_RESOURCES
               value: {{ .Values.extraResources | join "," | quote }}
             {{- end }}
+            {{- if .Values.nodeMetrics }}
+            - name: KUBESCOPE_NODE_METRICS
+              value: "true"
+            {{- end }}
             - name: KUBESCOPE_BUFFER_MAX_RECORDS
               value: {{ include "kubescope-agent.bufferMaxRecords" . | quote }}
             - name: KUBESCOPE_FLUSH_INTERVAL_SECONDS

@@ -131,7 +131,9 @@ func run(log *slog.Logger) error {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
-	api.New(st, cfg.clusterID, cfg.retentionDays, log).Routes(mux)
+	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
+	srv.OnNodeUsage = apiSrv.SetNodeUsage
+	apiSrv.Routes(mux)
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 
 	errc := make(chan error, 2)

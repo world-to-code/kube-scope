@@ -364,6 +364,9 @@ func main() {
 			log.Info("all informer caches synced; flushing startup snapshot")
 			m.SetInformersSynced(true)
 			fl.FlushNow() // ship the snapshot batch immediately
+			if cfg.NodeMetrics {
+				go runNodeUsage(mainCtx, dynClient, transportClient.SendBatch, log)
+			}
 			// 살아 있는 목록을 보낸다: 에이전트가 보지 못한 사이에 지워진 것(재시작 중의 삭제 등)을 백엔드가 삭제로 기록한다.
 			// 시작 직후 한 번, 그 뒤로 주기적으로.
 			go func() {

@@ -55,6 +55,13 @@ rules:
     verbs: ["get", "list", "watch"]
   {{- end }}
 
+  {{- if .Values.nodeMetrics }}
+  # ── Optional: node CPU/memory use (metrics-server) ──
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+  {{- end }}
+
   # ── Apps — 4 watched resource types ────────────────────────────────────────
   - apiGroups: ["apps"]
     resources:
