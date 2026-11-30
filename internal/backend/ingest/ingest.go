@@ -30,6 +30,8 @@ import (
 // Writer 는 수신 경로가 저장소에 요구하는 것이다.
 type Writer interface {
 	Write(ctx context.Context, events []normalizer.RuntimeEvent, obs []normalizer.ResourceObservation) (store.Counts, error)
+	// Reconcile 은 살아 있는 목록에 없는 리소스를 삭제로 기록하고 그 수를 돌려준다.
+	Reconcile(ctx context.Context, cluster string, takenAt time.Time, kinds, uids []string) (int64, error)
 }
 
 // Metrics 는 수신 경로의 계측이다.
@@ -135,6 +137,18 @@ func (s *Server) handle(ctx context.Context, payload []byte) error {
 		s.metrics.Batches.WithLabelValues("store_error").Inc()
 		s.log.Error("배치 저장 실패", "error", err, "events", len(events), "observations", len(obs))
 		return status.Error(codes.Unavailable, "store unavailable")
+	}
+	if inv := batch.Inventory; inv != nil && len(inv.Kinds) > 0 && !inv.TakenAt.IsZero() {
+		gone, err := s.store.Reconcile(wctx, inv.ClusterID, inv.TakenAt, inv.Kinds, inv.UIDs)
+		if err != nil {
+			s.metrics.Batches.WithLabelValues("store_error").Inc()
+			s.log.Error("살아 있는 목록 대조 실패", "error", err)
+			return status.Error(codes.Unavailable, "store unavailable")
+		}
+		s.metrics.Records.WithLabelValues("observation", "reconciled_deleted").Add(float64(gone))
+		if gone > 0 {
+			s.log.Info("목록에 없는 리소스를 삭제로 기록", "count", gone, "live", len(inv.UIDs))
+		}
 	}
 	s.metrics.Batches.WithLabelValues("ok").Inc()
 	s.metrics.Records.WithLabelValues("event", "stored").Add(float64(n.Events))

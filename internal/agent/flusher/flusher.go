@@ -60,6 +60,21 @@ func (r Record) IsEvent() bool { return r.Event != nil }
 type Batch struct {
 	Records  []Record
 	ByteSize int // estimated serialised byte size
+	// Inventory, when set, lists everything that is alive right now so the
+	// backend can mark what it still believes alive but is gone as deleted.
+	Inventory *Inventory `json:",omitempty"`
+}
+
+// Inventory is the complete set of live objects for the listed kinds at
+// TakenAt. A delete that happened while the agent was not watching (restart,
+// dropped buffer) never arrives as an event; this is how the backend learns
+// of it. Kinds lists only kinds whose informer cache was fully synced, so a
+// kind with zero live objects is still reconciled and an unsynced kind never is.
+type Inventory struct {
+	ClusterID string
+	TakenAt   time.Time
+	Kinds     []string
+	UIDs      []string
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -28,6 +28,8 @@ type fakeStore struct {
 	events []normalizer.RuntimeEvent
 	obs    []normalizer.ResourceObservation
 	err    error
+
+	inventories [][2][]string
 }
 
 func (f *fakeStore) Write(_ context.Context, e []normalizer.RuntimeEvent, o []normalizer.ResourceObservation) (store.Counts, error) {
@@ -39,6 +41,13 @@ func (f *fakeStore) Write(_ context.Context, e []normalizer.RuntimeEvent, o []no
 	f.events = append(f.events, e...)
 	f.obs = append(f.obs, o...)
 	return store.Counts{Events: int64(len(e)), Observations: int64(len(o))}, nil
+}
+
+func (f *fakeStore) Reconcile(_ context.Context, _ string, _ time.Time, kinds, uids []string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inventories = append(f.inventories, [2][]string{kinds, uids})
+	return 0, f.err
 }
 
 func (f *fakeStore) counts() (int, int) {
@@ -195,3 +204,21 @@ func TestRecordsWithoutKeyAreDropped(t *testing.T) {
 }
 
 func noSnapshot() []flusher.Record { return nil }
+
+// 살아 있는 목록이 실린 배치는 저장소의 대조로 이어진다. 종류가 비었거나 시각이 없으면 대조하지 않는다.
+func TestInventoryIsReconciled(t *testing.T) {
+	fs := &fakeStore{}
+	s, _ := newServer(t, fs, "k")
+	send := func(inv *flusher.Inventory) {
+		b, _ := json.Marshal(flusher.Batch{Inventory: inv})
+		if err := s.handle(context.Background(), b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(&flusher.Inventory{TakenAt: time.Now(), Kinds: []string{"Pod"}, UIDs: []string{"a"}})
+	send(&flusher.Inventory{TakenAt: time.Now()})
+	send(&flusher.Inventory{Kinds: []string{"Pod"}})
+	if len(fs.inventories) != 1 || fs.inventories[0][0][0] != "Pod" || fs.inventories[0][1][0] != "a" {
+		t.Fatalf("%v", fs.inventories)
+	}
+}

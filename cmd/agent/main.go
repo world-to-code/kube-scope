@@ -145,6 +145,9 @@ func (h *muxHandler) OnDelete(gvr schema.GroupVersionResource, obj *unstructured
 // main
 // ─────────────────────────────────────────────────────────────────────────────
 
+// inventoryInterval 은 살아 있는 목록을 다시 보내는 간격이다.
+const inventoryInterval = 5 * time.Minute
+
 func main() {
 	// ── 1. Configuration ──────────────────────────────────────────────────────
 	// Load all application-level tunables from environment variables injected by
@@ -361,6 +364,27 @@ func main() {
 			log.Info("all informer caches synced; flushing startup snapshot")
 			m.SetInformersSynced(true)
 			fl.FlushNow() // ship the snapshot batch immediately
+			// 살아 있는 목록을 보낸다: 에이전트가 보지 못한 사이에 지워진 것(재시작 중의 삭제 등)을 백엔드가 삭제로 기록한다.
+			// 시작 직후 한 번, 그 뒤로 주기적으로.
+			go func() {
+				tick := time.NewTicker(inventoryInterval)
+				defer tick.Stop()
+				for {
+					taken := time.Now().UTC() // 목록을 읽기 전의 시각: 그 뒤에 생긴 것은 건드리지 않는다
+					kinds, uids := factory.LiveUIDs()
+					if len(kinds) > 0 {
+						inv := &flusher.Inventory{ClusterID: cfg.ClusterID, TakenAt: taken, Kinds: kinds, UIDs: uids}
+						if err := transportClient.SendBatch(mainCtx, flusher.Batch{Inventory: inv}); err != nil {
+							log.Warn("inventory: send failed", "err", err)
+						}
+					}
+					select {
+					case <-mainCtx.Done():
+						return
+					case <-tick.C:
+					}
+				}
+			}()
 		} else {
 			log.Warn("informer cache sync incomplete (context cancelled before full sync)")
 			m.SetInformersSynced(false)

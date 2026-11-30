@@ -5,6 +5,8 @@ import (
 	"sync"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/dynamic/dynamicinformer"
@@ -163,4 +165,32 @@ func (f *Factory) Shutdown() {
 // This is provided for advanced use-cases (e.g. accessing listers).
 func (f *Factory) DynFactory() dynamicinformer.DynamicSharedInformerFactory {
 	return f.dynFactory
+}
+
+// LiveUIDs returns the UIDs of every object in the informer caches, and the
+// kinds those caches cover. Only kinds whose informer has finished its initial
+// list are included, so the result is a complete inventory for the returned
+// kinds. Event GVRs are skipped.
+func (f *Factory) LiveUIDs() (kinds, uids []string) {
+	for _, gvr := range f.RegisteredGVRs() {
+		kind := KindOf(gvr)
+		if gvr.Resource == "events" || kind == "" {
+			continue
+		}
+		inf := f.dynFactory.ForResource(gvr)
+		if !inf.Informer().HasSynced() {
+			continue
+		}
+		objs, err := inf.Lister().List(labels.Everything())
+		if err != nil {
+			continue
+		}
+		kinds = append(kinds, kind)
+		for _, o := range objs {
+			if m, err := meta.Accessor(o); err == nil {
+				uids = append(uids, string(m.GetUID()))
+			}
+		}
+	}
+	return kinds, uids
 }

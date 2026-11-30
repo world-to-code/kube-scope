@@ -204,3 +204,29 @@ func max64(a, b int64) int64 {
 	}
 	return b
 }
+
+// Reconcile 은 에이전트가 보낸 "지금 살아 있는 것" 목록과 저장된 상태를 맞춘다. 주어진 종류에서, 저장된 마지막 상태가
+// 살아 있는데 목록에 없는 리소스에 삭제 관측을 넣는다 (에이전트가 보지 못한 사이에 지워진 것). takenAt 이후에 관측된
+// 리소스는 목록보다 새것이므로 건드리지 않는다. 삭제 시각은 알 수 없어 확인한 시각(takenAt)으로 적고 이유를 남긴다.
+func (s *Store) Reconcile(ctx context.Context, cluster string, takenAt time.Time, kinds, uids []string) (int64, error) {
+	if len(kinds) == 0 {
+		return 0, nil
+	}
+	if uids == nil {
+		uids = []string{}
+	}
+	tag, err := s.pool.Exec(ctx, `
+insert into resource_observation (cluster_id, idempotency_key, event_type, uid, resource_version, observed_at,
+  kind, namespace, name, snapshot, derived_status, status_reason, owner_refs, status_json, truncated)
+select l.cluster_id, l.uid || '/gone', 'Deleted', l.uid, l.resource_version, $2,
+  l.kind, l.namespace, l.name, true, l.derived_status, 'GoneWhileUnwatched', l.owner_refs, l.status_json, l.truncated
+from (select distinct on (uid) * from resource_observation
+       where cluster_id = $1 and kind = any($3)
+       order by uid, observed_at desc, seq desc) l
+where not l.deleted and l.observed_at < $2 and not (l.uid = any($4))
+on conflict do nothing`, clusterOf(cluster), takenAt, kinds, uids)
+	if err != nil {
+		return 0, fmt.Errorf("목록 대조: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}

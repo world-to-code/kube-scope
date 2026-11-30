@@ -53,6 +53,18 @@ var OptionalGVRs = map[string]schema.GroupVersionResource{
 	"applications.argoproj.io": {Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"},
 }
 
+// kindOf 는 복수형 리소스 이름의 Kind 다. 관측의 kind 와 같은 값이어야 한다 (살아 있는 목록 대조에 쓴다).
+var kindOf = map[string]string{
+	"deployments": "Deployment", "replicasets": "ReplicaSet", "statefulsets": "StatefulSet", "daemonsets": "DaemonSet",
+	"pods": "Pod", "jobs": "Job", "cronjobs": "CronJob", "services": "Service", "endpoints": "Endpoints",
+	"endpointslices": "EndpointSlice", "ingresses": "Ingress", "configmaps": "ConfigMap", "secrets": "Secret",
+	"persistentvolumeclaims": "PersistentVolumeClaim", "persistentvolumes": "PersistentVolume", "nodes": "Node",
+	"applications": "Application",
+}
+
+// KindOf returns the Kind for gvr, or "" when unknown.
+func KindOf(gvr schema.GroupVersionResource) string { return kindOf[gvr.Resource] }
+
 // clusterScopedResources maps GVRs that have no namespace to true.
 // These resources always bypass namespace exclusion filtering.
 var clusterScopedResources = map[schema.GroupVersionResource]bool{

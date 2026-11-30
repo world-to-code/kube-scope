@@ -256,3 +256,44 @@ func TestMigrateFromOldKey(t *testing.T) {
 		t.Fatalf("남은 행: %v", left)
 	}
 }
+
+// 에이전트가 보지 못한 사이에 지워진 리소스: 살아 있는 목록에 없으면 삭제로 기록한다.
+// 목록보다 나중에 관측된 것, 대조하지 않는 종류, 이미 지워진 것은 건드리지 않는다. 다시 해도 한 번만 기록된다.
+func TestReconcileMarksMissingAsDeleted(t *testing.T) {
+	s, ctx := open(t)
+	taken := t0.Add(10 * time.Minute)
+	late := obs("pod-late", "1", normalizer.EventTypeCreated, taken.Add(time.Second))
+	cm := obs("cm-1", "1", normalizer.EventTypeCreated, t0)
+	cm.Kind = "ConfigMap"
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{
+		obs("pod-live", "1", normalizer.EventTypeCreated, t0), obs("pod-gone", "1", normalizer.EventTypeCreated, t0),
+		obs("pod-del", "1", normalizer.EventTypeCreated, t0), obs("pod-del", "2", normalizer.EventTypeDeleted, t0.Add(time.Minute)),
+		late, cm,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		n, err := s.Reconcile(ctx, "", taken, []string{"Pod"}, []string{"pod-live"})
+		if want := int64(1 - i); err != nil || n != want {
+			t.Fatalf("%d번째: %d건, %v", i+1, n, err)
+		}
+	}
+	rows, err := s.StateAt(ctx, "default", taken.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	alive := map[string]bool{}
+	for _, r := range rows {
+		alive[r.UID] = true
+	}
+	if !alive["pod-live"] || !alive["pod-late"] || !alive["cm-1"] || alive["pod-gone"] || alive["pod-del"] {
+		t.Fatalf("%v", alive)
+	}
+	if before, _ := s.StateAt(ctx, "default", taken.Add(-time.Second)); len(before) != 3 { // 확인한 시각 전에는 살아 있던 것으로 남는다
+		t.Fatalf("확인 전 상태 %d", len(before))
+	}
+	r, err := s.ResourceAt(ctx, "default", "pod-gone", taken)
+	if err != nil || !r.Deleted || r.Reason != "GoneWhileUnwatched" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
