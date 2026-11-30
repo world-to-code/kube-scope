@@ -34,7 +34,7 @@ function SearchBox({ value, onChange, label, className = "" }: { value: string; 
 }
 
 function KindCount({ kind }: { kind: CatalogKind }) {
-  if (kind.access !== "allowed") return <span className="shrink-0 text-xs text-ink-3">{kind.access === "denied" ? "권한 없음" : "읽지 않음"}</span>;
+  if (kind.access !== "allowed") return <span className="shrink-0 text-xs text-ink-3">{kind.access === "excluded" ? "읽지 않음" : "권한 없음"}</span>;
   return <span className="tnum shrink-0 text-xs text-ink-3">{kind.count === null ? "확인 중" : `${num(kind.count)}${kind.truncated ? "+" : ""}`}</span>;
 }
 

@@ -132,10 +132,46 @@ func (s *Store) CatalogKinds(ctx context.Context, cluster string) ([]CatalogKind
 	if err != nil {
 		return nil, fmt.Errorf("종류 조회: %w", err)
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (k CatalogKind, err error) {
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (k CatalogKind, err error) {
 		err = r.Scan(&k.Group, &k.Version, &k.Resource, &k.Kind, &k.Namespaced, &k.Access, &k.Columns, &k.Count, &k.Truncated, &k.ListedAt)
 		return k, err
 	})
+	if err != nil {
+		return nil, fmt.Errorf("종류 조회: %w", err)
+	}
+	return s.scopeCatalogKinds(ctx, cluster, out)
+}
+
+// scopeCatalogKinds 는 개수를 사용자가 볼 수 있는 것만 센 값으로 바꾼다. 전체 개수도 정보이기 때문이다.
+// 종류 이름은 API 서버가 로그인한 누구에게나 알려 주므로 남긴다.
+func (s *Store) scopeCatalogKinds(ctx context.Context, cluster string, kinds []CatalogKind) ([]CatalogKind, error) {
+	sc := ScopeFrom(ctx)
+	if sc == nil {
+		return kinds, nil
+	}
+	args := []any{cluster}
+	cond := scopeCatalog(ctx, &args)
+	rows, err := s.pool.Query(ctx, `select api_group || '/' || resource, count(*)::int from catalog_object where cluster_id = $1`+cond+` group by 1`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("종류별 개수 조회: %w", err)
+	}
+	counts := map[string]int{}
+	var name string
+	var n int
+	if _, err := pgx.ForEachRow(rows, []any{&name, &n}, func() error { counts[name] = n; return nil }); err != nil {
+		return nil, fmt.Errorf("종류별 개수 조회: %w", err)
+	}
+	for i := range kinds {
+		k := &kinds[i]
+		key := k.Group + "/" + k.Resource
+		if k.Access == "allowed" && !sc.partial[key] {
+			k.Access, k.Count, k.Truncated, k.ListedAt = "forbidden", nil, false, nil
+		} else if k.Count != nil {
+			c := counts[key]
+			k.Count = &c
+		}
+	}
+	return kinds, nil
 }
 
 // CatalogObjects 는 커서 다음의 리소스를 정렬 순서대로 돌려준다. 앞쪽을 건너뛰며 세지 않으므로 뒤쪽도 느려지지 않는다.
@@ -162,6 +198,7 @@ func (s *Store) CatalogObjects(ctx context.Context, cluster string, f CatalogFil
 	if a := f.After; a != nil {
 		add("(api_group, resource, namespace, name) > ($%d, $%d, $%d, $%d)", a.Group, a.Resource, a.Namespace, a.Name)
 	}
+	sql += scopeCatalog(ctx, &args)
 	args = append(args, f.Limit)
 	sql += fmt.Sprintf(" order by api_group, resource, namespace, name limit $%d", len(args))
 	rows, err := s.pool.Query(ctx, sql, args...)

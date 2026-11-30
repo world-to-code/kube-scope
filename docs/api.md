@@ -152,13 +152,25 @@ interface KubeEvent {
 - `POST /auth/logout` → 204. `Origin` 이 `PUBLIC_URL` 과 같아야 한다. KubeScope 세션만 끝내고 IdP 의 로그인은 그대로 둔다.
 - 세션은 8시간이고 늘어나지 않는다. 그룹은 로그인한 때의 ID 토큰 `groups` 값이며, 바뀐 그룹은 다시 로그인해야 적용된다.
 
+### 권한
+
+로그인을 켜면 모든 조회가 쿠버네티스 RBAC 을 따른다. 백엔드가 종류(와 네임스페이스)마다 `list` 할 수 있는지 `SubjectAccessReview` 로 묻고, 볼 수 없는 것은 목록·관계·개수·차트에서 모두 뺀다.
+
+- 사용자는 `oidc:<sub>`, 그룹은 `oidc:<그룹>` 과 `system:authenticated` 로 묻는다.
+- 답은 1분 동안 기억한다. 하나라도 답을 받지 못하면 예전 답을 쓰지 않고 503 `authz_unavailable`.
+- 볼 수 없는 리소스의 상세는 없는 리소스와 똑같이 404 다.
+- Event 는 그 네임스페이스의 Event 를 볼 수 있고, 대상이 자세히 수집하는 종류면 그 종류도 볼 수 있어야 나온다. 클러스터 범위 리소스의 Event 는 Event 를 클러스터 전체에서 볼 수 있어야 한다.
+- 자세히 수집하지 않는 종류는 클러스터 전체에서 `list` 할 수 있을 때만 전체 종류 화면에 나온다.
+- `/security` 는 Pod 와 모든 정책 종류를, `/usage/nodes` 는 Node 를 클러스터 전체에서 볼 수 있어야 한다. 아니면 각각 403 과 빈 목록이다.
+- 과거 기록도 **지금** 권한으로 판단한다.
+
 ## GET /api/v1/catalog/kinds
 
 ```ts
 { items: Array<{
     group: string;             // 기본 그룹은 ""
     version: string; resource: string; kind: string; namespaced: boolean;
-    access: "allowed" | "denied" | "excluded";  // 읽음 | 에이전트에 list 권한 없음 | 권한이 있어도 읽지 않음
+    access: "allowed" | "denied" | "excluded" | "forbidden";  // 읽음 | 에이전트에 list 권한 없음 | 권한이 있어도 읽지 않음 | 로그인한 사용자에게 권한 없음
     columns: string[];         // objects 의 cells 에 올 수 있는 열
     count: number | null;      // 아직 끝까지 읽은 적이 없거나 읽지 않는 종류면 null
     truncated: boolean;        // 2만 개를 넘어 앞부분만 읽었으면 true

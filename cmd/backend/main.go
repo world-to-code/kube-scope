@@ -35,6 +35,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/agent/transport"
 	"github.com/world-to-code/kube-scope/internal/backend/api"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/authz"
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -137,6 +138,14 @@ func run(log *slog.Logger) error {
 	})
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
+	if cfg.auth.Enabled() {
+		// 로그인을 켜면 권한 확인도 함께 켠다. 준비하지 못하면 시작하지 않는다.
+		review, err := authz.InCluster()
+		if err != nil {
+			return err
+		}
+		apiSrv.Authz = authz.New(review, st, cfg.clusterID)
+	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)
 	au := auth.New(cfg.auth, st, log)

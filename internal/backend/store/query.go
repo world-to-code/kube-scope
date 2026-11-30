@@ -57,6 +57,8 @@ func scanResource(row pgx.Row) (ResourceRow, error) {
 
 // StateAt 은 at 시각에 살아 있던 리소스 전부를 돌려준다: 리소스마다 at 이전의 마지막 관측을 고르고, 그것이 삭제면 뺀다.
 func (s *Store) StateAt(ctx context.Context, cluster string, at time.Time) ([]ResourceRow, error) {
+	args := []any{cluster, at}
+	scope := scopeKinds(ctx, &args)
 	rows, err := s.pool.Query(ctx, `
 with l as (
   select distinct on (uid) * from resource_observation
@@ -64,7 +66,7 @@ with l as (
    order by uid, observed_at desc, seq desc),
 f as (
   select uid, min(observed_at) as first_seen from resource_observation where cluster_id = $1 group by uid)
-select `+stateColumns+` from l join f using (uid) where not l.deleted`, cluster, at)
+select `+stateColumns+` from l join f using (uid) where not l.deleted`+scope, args...)
 	if err != nil {
 		return nil, fmt.Errorf("상태 조회: %w", err)
 	}
@@ -80,13 +82,15 @@ var ErrNotFound = errors.New("not found")
 
 // ResourceAt 은 리소스 하나의 at 시각 상태를 돌려준다. 지워진 리소스도 마지막 상태로 돌려준다 (Deleted=true).
 func (s *Store) ResourceAt(ctx context.Context, cluster, uid string, at time.Time) (ResourceRow, error) {
+	args := []any{cluster, uid, at}
+	scope := scopeKinds(ctx, &args)
 	row := s.pool.QueryRow(ctx, `
 with l as (
   select * from resource_observation where cluster_id = $1 and uid = $2 and observed_at <= $3
    order by observed_at desc, seq desc limit 1),
 f as (
   select uid, min(observed_at) as first_seen from resource_observation where cluster_id = $1 and uid = $2 group by uid)
-select `+stateColumns+` from l join f using (uid)`, cluster, uid, at)
+select `+stateColumns+` from l join f using (uid) where true`+scope, args...)
 	r, err := scanResource(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound
@@ -107,10 +111,12 @@ type HistoryRow struct {
 
 // History 는 리소스의 관측 기록을 최신순으로 돌려준다.
 func (s *Store) History(ctx context.Context, cluster, uid string, until time.Time, limit int) ([]HistoryRow, error) {
+	args := []any{cluster, uid, until, limit}
+	scope := scopeKinds(ctx, &args)
 	rows, err := s.pool.Query(ctx, `
 select observed_at, event_type, derived_status, status_reason from resource_observation
- where cluster_id = $1 and uid = $2 and observed_at <= $3
- order by observed_at desc, seq desc limit $4`, cluster, uid, until, limit)
+ where cluster_id = $1 and uid = $2 and observed_at <= $3`+scope+`
+ order by observed_at desc, seq desc limit $4`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("기록 조회: %w", err)
 	}
@@ -179,6 +185,7 @@ func (s *Store) Events(ctx context.Context, cluster string, f EventFilter) ([]Ev
 	if !f.BeforeTS.IsZero() {
 		q.and("(ts, id) < (", f.BeforeTS, ", ", f.BeforeID, ")")
 	}
+	q.sql.WriteString(scopeEvents(ctx, &q.args))
 	q.sql.WriteString(" order by ts desc, id desc limit ")
 	q.arg(f.Limit)
 	rows, err := s.pool.Query(ctx, q.sql.String(), q.args...)
@@ -254,6 +261,7 @@ func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]
 	if !f.BeforeTS.IsZero() {
 		q.and("(observed_at, seq) < (", f.BeforeTS, ", ", f.BeforeSeq, ")")
 	}
+	q.sql.WriteString(scopeKinds(ctx, &q.args))
 	q.sql.WriteString(" order by observed_at desc, seq desc limit ")
 	q.arg(f.Limit)
 	rows, err := s.pool.Query(ctx, q.sql.String(), q.args...)
@@ -297,6 +305,7 @@ func (s *Store) Timeline(ctx context.Context, cluster string, namespace *string,
 	if namespace != nil {
 		ev.and("namespace = ", *namespace)
 	}
+	ev.sql.WriteString(scopeEvents(ctx, &ev.args))
 	ev.sql.WriteString(" group by 1")
 	rows, err := s.pool.Query(ctx, ev.sql.String(), ev.args...)
 	if err != nil {
@@ -321,6 +330,7 @@ func (s *Store) Timeline(ctx context.Context, cluster string, namespace *string,
 	if namespace != nil {
 		ch.and("namespace = ", *namespace)
 	}
+	ch.sql.WriteString(scopeKinds(ctx, &ch.args))
 	ch.sql.WriteString(" group by 1")
 	rows, err = s.pool.Query(ctx, ch.sql.String(), ch.args...)
 	if err != nil {
@@ -344,8 +354,10 @@ func (s *Store) Timeline(ctx context.Context, cluster string, namespace *string,
 
 // WarningsByNamespace 는 [from, to] 의 WARN 이벤트 수를 네임스페이스별로 센다.
 func (s *Store) WarningsByNamespace(ctx context.Context, cluster string, from, to time.Time) (map[string]int, error) {
+	args := []any{cluster, from, to}
+	scope := scopeEvents(ctx, &args)
 	rows, err := s.pool.Query(ctx, `select namespace, count(*) from runtime_event
- where cluster_id = $1 and severity = 'WARN' and ts > $2 and ts <= $3 group by 1`, cluster, from, to)
+ where cluster_id = $1 and severity = 'WARN' and ts > $2 and ts <= $3`+scope+` group by 1`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("경고 수 조회: %w", err)
 	}
@@ -429,6 +441,7 @@ func (s *Store) Observations(ctx context.Context, cluster string, namespace *str
 	if namespace != nil {
 		q.and("namespace = ", *namespace)
 	}
+	q.sql.WriteString(scopeKinds(ctx, &q.args))
 	q.sql.WriteString(" order by observed_at, seq limit ")
 	q.arg(limit)
 	rows, err := s.pool.Query(ctx, q.sql.String(), q.args...)
@@ -452,6 +465,22 @@ func (s *Store) Observations(ctx context.Context, cluster string, namespace *str
 	})
 	if err != nil {
 		return nil, fmt.Errorf("관측 조회: %w", err)
+	}
+	return out, nil
+}
+
+// NamespaceNames 는 기록에 나오는 모든 네임스페이스다. 권한을 물어볼 대상이며 사용자에게 그대로 보여 주지 않는다.
+func (s *Store) NamespaceNames(ctx context.Context, cluster string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+select namespace from resource_observation where cluster_id = $1 and namespace <> ''
+union select namespace from runtime_event where cluster_id = $1 and namespace <> ''
+union select namespace from catalog_object where cluster_id = $1 and namespace <> ''`, cluster)
+	if err != nil {
+		return nil, fmt.Errorf("네임스페이스 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("네임스페이스 조회: %w", err)
 	}
 	return out, nil
 }

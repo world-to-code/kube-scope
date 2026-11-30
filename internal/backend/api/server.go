@@ -42,8 +42,11 @@ type Server struct {
 	log           *slog.Logger
 	now           func() time.Time
 
+	// Authz 는 요청한 사용자가 볼 수 있는 범위를 정한다. nil 이면 제한하지 않는다 (로그인을 쓰지 않을 때).
+	Authz Authorizer
+
 	mu    sync.Mutex
-	cache map[int64]*cached // 초 단위 시각 → 상태
+	cache map[stateKey]*cached
 
 	usageMu sync.Mutex
 	usage   map[string]NodeUsage // 노드 이름 → 가장 최근 사용량
@@ -74,7 +77,11 @@ func (s *Server) SetNodeUsage(items []flusher.NodeUsage) {
 	}
 }
 
-func (s *Server) nodeUsage(*http.Request) (any, error) {
+func (s *Server) nodeUsage(r *http.Request) (any, error) {
+	// DB 를 거치지 않으므로 여기서 따로 확인한다.
+	if !store.ScopeFrom(r.Context()).SeesAll("Node") {
+		return map[string]any{"items": []NodeUsage{}}, nil
+	}
 	now := s.now()
 	s.usageMu.Lock()
 	out := make([]NodeUsage, 0, len(s.usage))
@@ -90,6 +97,17 @@ func (s *Server) nodeUsage(*http.Request) (any, error) {
 	return map[string]any{"items": out}, nil
 }
 
+// Authorizer 는 요청한 사용자의 범위를 정한다. 정하지 못하면 오류를 돌려주고, 그 요청은 거절된다.
+type Authorizer interface {
+	Scope(ctx context.Context) (*store.Scope, error)
+}
+
+// stateKey 에 범위를 넣어, 다른 권한으로 만든 상태를 돌려주지 않는다.
+type stateKey struct {
+	at    int64 // 초 단위 시각
+	scope string
+}
+
 type cached struct {
 	state   *State
 	expires time.Time
@@ -97,7 +115,7 @@ type cached struct {
 
 // New 는 API 서버를 만든다.
 func New(r Reader, cluster string, retentionDays int, log *slog.Logger) *Server {
-	return &Server{store: r, cluster: cluster, retentionDays: retentionDays, log: log, now: time.Now, cache: map[int64]*cached{}}
+	return &Server{store: r, cluster: cluster, retentionDays: retentionDays, log: log, now: time.Now, cache: map[stateKey]*cached{}}
 }
 
 // Routes 는 mux 에 엔드포인트를 단다.
@@ -144,6 +162,15 @@ func (s *Server) wrap(f func(*http.Request) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
+		if s.Authz != nil {
+			scope, err := s.Authz.Scope(ctx)
+			if err != nil || scope == nil {
+				s.log.Error("권한 확인 실패", "path", r.URL.Path, "error", err)
+				writeError(w, http.StatusServiceUnavailable, "authz_unavailable", "볼 수 있는 범위를 확인하지 못했습니다")
+				return
+			}
+			ctx = store.WithScope(ctx, scope)
+		}
 		out, err := f(r.WithContext(ctx))
 		var ae *apiError
 		switch {
@@ -299,7 +326,7 @@ func decodeCursor(v string) (time.Time, string, error) {
 // state 는 at 시각의 상태를 돌려준다. 같은 초의 요청은 한 번 읽은 것을 같이 쓴다:
 // 화면 하나가 네임스페이스·목록·그래프를 한꺼번에 묻는다. 지금에 가까운 시각은 곧 바뀌므로 짧게, 과거는 길게 둔다.
 func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
-	key := at.Unix()
+	key := stateKey{at: at.Unix(), scope: store.ScopeFrom(ctx).Key()}
 	now := s.now()
 	s.mu.Lock()
 	if c, ok := s.cache[key]; ok && now.Before(c.expires) {

@@ -457,7 +457,7 @@ export interface CatalogKind {
   resource: string;
   kind: string;
   namespaced: boolean;
-  access: "allowed" | "denied" | "excluded";
+  access: "allowed" | "denied" | "excluded" | "forbidden";
   columns: string[];
   /** 아직 끝까지 읽은 적이 없으면 null */
   count: number | null;
