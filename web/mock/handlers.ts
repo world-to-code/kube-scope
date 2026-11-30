@@ -15,6 +15,7 @@ import type {
   TimelineResponse,
 } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
+import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
 export class MockHttpError extends Error {
@@ -421,12 +422,35 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     return { from: iso(from), to: iso(to), bucketSeconds, buckets };
   }
 
+  const HOUR = 3_600_000;
+  function span(q: URLSearchParams, fallbackMs: number): { from: number; to: number } {
+    const now = clock();
+    const to = Math.min(parseTimeParam(q, "to") ?? now, now);
+    const from = parseTimeParam(q, "from") ?? to - fallbackMs;
+    if (from >= to) badRequest("from 은 to 보다 앞이어야 합니다");
+    return { from: Math.max(from, to - 24 * HOUR), to };
+  }
+
+  function rollouts(q: URLSearchParams) {
+    const { from, to } = span(q, 6 * HOUR);
+    return buildRollouts(w, nsMatcher(q), from, to, clock());
+  }
+
+  function story(uid: string, q: URLSearchParams) {
+    const { from, to } = span(q, HOUR);
+    const out = buildStory(w, uid, from, to);
+    if (!out) throw new MockHttpError(404, "not_found", "없는 리소스다");
+    return out;
+  }
+
   /** 경로와 질의를 받아 JSON 으로 내보낼 값을 돌려준다. 없는 경로는 404. */
   return function handle(pathname: string, q: URLSearchParams): unknown {
     const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
     if (path === "/meta") return meta();
     if (path === "/namespaces") return namespaces(q);
     if (path === "/resources") return resources(q);
+    if (path === "/rollouts") return rollouts(q);
+    if (path.startsWith("/resources/") && path.endsWith("/story")) return story(decodeURIComponent(path.slice("/resources/".length, -"/story".length)), q);
     if (path.startsWith("/resources/")) return resource(decodeURIComponent(path.slice("/resources/".length)), q);
     if (path === "/graph") return graph(q);
     if (path === "/events") return events(q);

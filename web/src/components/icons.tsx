@@ -170,3 +170,38 @@ export const SortIcon = ({ dir, ...p }: P & { dir: "asc" | "desc" | null }) => (
     <path d="m5 9.5 3 3 3-3" opacity={dir === "asc" ? 0.25 : 1} />
   </svg>
 );
+export const PlayIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4.5 3v10l8.5-5z" fill="currentColor" />
+  </svg>
+);
+export const PauseIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 3.5v9M11 3.5v9" strokeWidth={2.2} />
+  </svg>
+);
+export const StepBackIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 3.5v9" />
+    <path d="M12.5 3.5 6.5 8l6 4.5z" fill="currentColor" />
+  </svg>
+);
+export const StepForwardIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3.5v9" />
+    <path d="M3.5 3.5 9.5 8l-6 4.5z" fill="currentColor" />
+  </svg>
+);
+/** 필름 한 칸: "재연" */
+export const ReplayIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M7 6v4l3.2-2z" fill="currentColor" />
+  </svg>
+);
+/** 위로 뻗는 화살표 묶음: "배포 기록" */
+export const RolloutIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M8 13V3.5M4.5 6.5 8 3l3.5 3.5M3 13h10" />
+  </svg>
+);

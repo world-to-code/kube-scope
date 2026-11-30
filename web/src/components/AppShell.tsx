@@ -26,6 +26,7 @@ import {
   MoonIcon,
   OverviewIcon,
   RewindIcon,
+  RolloutIcon,
   SunIcon,
   WorkloadIcon,
 } from "./icons";
@@ -137,6 +138,10 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
           이벤트
         </RailLink>
 
+        <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || location.pathname.startsWith("/replay/")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
+          배포 기록
+        </RailLink>
+
         <RailSection compact={compact}>리소스</RailSection>
         {RESOURCE_GROUPS.map((g) => (
           <RailLink key={g.key} to={{ pathname: `/resources/${g.key}`, search: carry }} active={location.pathname === `/resources/${g.key}`} compact={compact} icon={GROUP_ICON[g.key](iconSize)}>
@@ -190,7 +195,16 @@ function TopBar() {
   const newest = parseTime(meta.data?.newest);
   const lag = newest === null ? null : now - newest;
   const group = location.pathname.startsWith("/resources/") ? findGroup(location.pathname.split("/")[2]) : null;
-  const title = location.pathname === "/" ? "개요" : location.pathname.startsWith("/explore") ? EXPLORER_TITLE[url.tab] : (group?.label ?? "KubeScope");
+  const title =
+    location.pathname === "/"
+      ? "개요"
+      : location.pathname.startsWith("/explore")
+        ? EXPLORER_TITLE[url.tab]
+        : location.pathname === "/rollouts"
+          ? "배포 기록"
+          : location.pathname.startsWith("/replay/")
+            ? "재연"
+            : (group?.label ?? "KubeScope");
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-surface px-5">
@@ -293,7 +307,8 @@ export function AppShell() {
               <Outlet />
             </Suspense>
           </main>
-          <TimeBar />
+          {/* 재연 화면은 자기 시간 축을 가지므로, 클러스터 전체의 시점 이동 막대는 두지 않는다. */}
+          {location.pathname.startsWith("/replay/") ? null : <TimeBar />}
         </div>
       </div>
     </ClockProvider>

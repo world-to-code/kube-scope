@@ -416,6 +416,8 @@ export function buildWorld(now: number): World {
     const pod = addPod("search", `search-api-${hash}-${str(ALNUM, 5)}`, newRs, "search-api", badImage, { t: t + 2000, status: "pending", reason: "ContainerCreating" });
     event([t], "INFO", "ScalingReplicaSet", `Scaled up replica set search-api-${hash} from 0 to 1`, a.deploy, "deployment-controller");
     event([t + 2000], "INFO", "SuccessfulCreate", `Created pod: ${pod.ref.name}`, newRs, "replicaset-controller");
+    event([t + 2000], "INFO", "Scheduled", `Successfully assigned search/${pod.ref.name} to worker-2`, pod, "default-scheduler");
+    event([t + 3000, t + 24_000, t + 62_000], "INFO", "Pulling", `Pulling image "${badImage}"`, pod, "kubelet");
     event([t + 9000, t + 30_000, t + 70_000], "WARN", "Failed", `Failed to pull image "${badImage}": rpc error: code = NotFound desc = failed to pull and unpack image: not found`, pod, "kubelet");
     observe(pod, t + 12_000, "error", "ErrImagePull");
     observe(pod, t + 45_000, "error", "ImagePullBackOff");
@@ -543,6 +545,49 @@ export function buildWorld(now: number): World {
     event([ago(12)], "INFO", "Killing", "Stopping container argocd-repo-server", pod, "kubelet");
     event(every(ago(10), 4 * MIN), "WARN", "FailedKillPod", "error killing pod: failed to \"KillPodSandbox\": rpc error: code = DeadlineExceeded", pod, "kubelet");
   }
+
+  // ---- 사건 11·12: 깨끗한 배포 두 건 (재연 화면용). 스케줄러와 kubelet 의 Event 까지 남긴다 ----
+  function cleanRollout(key: string, t: number, opts: { gapMs: number; pullMs: number }): void {
+    const a = getApp(key);
+    const hash = str(ALNUM, 9);
+    const replicas = a.pods.length;
+    const image = a.image.replace(/\.(\d+)$/, (_m, patch: string) => `.${Number(patch) + 1}`);
+    const newRs = add("ReplicaSet", a.ns, `${a.name}-${hash}`, { owner: a.deploy, app: a.name, t, status: replicas > 0 ? "pending" : "healthy", reason: "NoAvailableReplicas", detail: { replicas, readyReplicas: replicas, revision: 4, image } });
+    observe(a.deploy, t, "healthy", "RollingUpdate");
+    a.pods.forEach((old, i) => {
+      const start = t + i * opts.gapMs;
+      const node = nodeOf(i + 1);
+      const pod = addPod(a.ns, `${a.name}-${hash}-${str(ALNUM, 5)}`, newRs, a.name, image, { t: start + 200, status: "pending", reason: "Pending", node });
+      if (a.svc) edges.push({ source: a.svc.ref.uid, target: pod.ref.uid, type: "selects" });
+      event([start], "INFO", "ScalingReplicaSet", `Scaled up replica set ${newRs.ref.name} from ${i} to ${i + 1}`, a.deploy, "deployment-controller");
+      event([start], "INFO", "SuccessfulCreate", `Created pod: ${pod.ref.name}`, newRs, "replicaset-controller");
+      event([start], "INFO", "Scheduled", `Successfully assigned ${a.ns}/${pod.ref.name} to ${node.ref.name}`, pod, "default-scheduler");
+      let at = start + 1000;
+      if (opts.pullMs > 0) {
+        event([at], "INFO", "Pulling", `Pulling image "${image}"`, pod, "kubelet");
+        at += opts.pullMs;
+        event([at], "INFO", "Pulled", `Successfully pulled image "${image}" in ${(opts.pullMs / 1000).toFixed(1)}s. Image size: 148213904 bytes.`, pod, "kubelet");
+      } else {
+        event([at], "INFO", "Pulled", `Container image "${image}" already present on machine`, pod, "kubelet");
+      }
+      event([at], "INFO", "Created", `Created container ${a.name}`, pod, "kubelet");
+      event([at + 1000], "INFO", "Started", `Started container ${a.name}`, pod, "kubelet");
+      const ready = at + 8400;
+      observe(pod, ready, "healthy", "");
+      if (i === 0) observe(newRs, ready + 100, "healthy", "");
+      const kill = ready + 1000;
+      event([kill], "INFO", "ScalingReplicaSet", `Scaled down replica set ${a.rs.ref.name} from ${replicas - i} to ${replicas - i - 1}`, a.deploy, "deployment-controller");
+      event([kill], "INFO", "SuccessfulDelete", `Deleted pod: ${old.ref.name}`, a.rs, "replicaset-controller");
+      event([kill], "INFO", "Killing", `Stopping container ${a.name}`, old, "kubelet");
+      observe(old, kill + 300, "terminating", "Terminating");
+      remove(old, kill + 31_000);
+      if (i === replicas - 1) observe(a.deploy, kill + 400, "healthy", "");
+    });
+  }
+  // 3개짜리 Deployment 의 순차 교체 (22분 전, 이미지 받는 데 4초)
+  cleanRollout("shop/catalog", ago(22), { gapMs: 24_000, pullMs: 4000 });
+  // 1개짜리의 재시작 (8분 전, 이미지는 이미 노드에 있다)
+  cleanRollout("shop/notification", ago(8), { gapMs: 0, pullMs: 0 });
 
   // ---- 배경 소음: 상태가 안 바뀌는 갱신과 INFO 이벤트 ----
   {

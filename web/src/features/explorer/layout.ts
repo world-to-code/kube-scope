@@ -124,6 +124,9 @@ export function isNodeVisible(pos: { x: number; y: number }, vp: Viewport, pane:
 
 /** 소유 사슬을 한 화면에 넣으려고 줄일 수 있는 배율의 하한. 이보다 작아지면 글자를 읽기 어렵다. */
 export const FOCUS_MIN_ZOOM = 0.8;
+/** 소유 사슬을 넣기 위해서만 허용하는 더 작은 배율과 여백. */
+export const FOCUS_CHAIN_MIN_ZOOM = 0.62;
+export const FOCUS_TIGHT_PADDING = 12;
 
 /**
  * 고른 리소스를 볼 때의 시야. 소유 사슬(왼쪽에 놓인 소유자들)이 같이 들어오면 묶음 전체를 가운데에 둔다.
@@ -143,11 +146,12 @@ export function focusViewport(
     minX = Math.min(minX, p.x);
     maxX = Math.max(maxX, p.x + NODE_W);
   }
-  const usable = pane.width - padding * 2;
-  const needed = usable / (maxX - minX);
-  if (needed >= Math.min(zoom, FOCUS_MIN_ZOOM)) {
-    const z = Math.min(zoom, needed);
-    return { zoom: z, x: pane.width / 2 - ((minX + maxX) / 2) * z, y: pane.height / 2 - (target.y + NODE_H / 2) * z };
-  }
+  const center = (z: number): Viewport => ({ zoom: z, x: pane.width / 2 - ((minX + maxX) / 2) * z, y: pane.height / 2 - (target.y + NODE_H / 2) * z });
+  const needed = (pane.width - padding * 2) / (maxX - minX);
+  if (needed >= Math.min(zoom, FOCUS_MIN_ZOOM)) return center(Math.min(zoom, needed));
+  // 좁은 시야(상세 패널이 열린 1440px 등): 사슬을 넣는 데에 한해 여백을 줄이고 더 작게도 허용한다.
+  // 소유자가 화면 밖에 있는 것보다 조금 작게라도 보이는 편이 낫다.
+  const tight = (pane.width - FOCUS_TIGHT_PADDING * 2) / (maxX - minX);
+  if (chain.length > 0 && tight >= FOCUS_CHAIN_MIN_ZOOM) return center(Math.min(zoom, tight));
   return { zoom, x: pane.width - padding - (target.x + NODE_W) * zoom, y: pane.height / 2 - (target.y + NODE_H / 2) * zoom };
 }

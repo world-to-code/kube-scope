@@ -57,7 +57,8 @@ describe("OverviewPage", () => {
     // 멀쩡한 ReplicaSet 의 조상을 물어서 Deployment 이름으로 보여 준다
     expect(calls.some((c) => c.startsWith("/api/v1/resources/rs-cart"))).toBe(true);
     expect(calls.find((c) => c.startsWith("/api/v1/resources?"))).toContain("status=error%2Cdegraded%2Cpending");
-    const row = within(screen.getAllByRole("list")[0] as HTMLElement).getByRole("link");
+    const list = screen.getAllByRole("list")[0] as HTMLElement;
+    const row = within(list).getByRole("link", { name: /탐색기에서 열기/ });
     expect(within(row).getByText("cart")).toBeInTheDocument();
     expect(within(row).getByText("컨테이너가 시작하자마자 죽기를 반복합니다")).toBeInTheDocument();
     expect(within(row).getByText("Pod 2개 CrashLoopBackOff")).toBeInTheDocument();
@@ -65,6 +66,13 @@ describe("OverviewPage", () => {
     expect(within(row).getByText("Back-off restarting failed container cart")).toBeInTheDocument();
     expect(row.getAttribute("href")).toBe("/explore?namespace=shop&uid=p-cart-7d9-a");
     expect(within(row).getByText("탐색기에서 열기")).toBeInTheDocument();
+    // 묶인 워크로드의 재연으로: 문제가 시작되기 5분 전부터 지금까지
+    const replay = new URL(within(list).getByRole("link", { name: "cart 재연" }).getAttribute("href") ?? "", "http://x");
+    expect(replay.pathname).toBe("/replay/d-cart");
+    expect(replay.searchParams.get("to")).toBeNull();
+    const from = Date.parse(replay.searchParams.get("from") ?? "");
+    expect(Date.now() - from).toBeGreaterThan(39 * 60_000);
+    expect(Date.now() - from).toBeLessThan(41.5 * 60_000);
   });
 
   it("문제가 없으면 그렇다고 말한다", async () => {

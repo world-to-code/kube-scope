@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChangesResponse, GraphResponse, NamespacesResponse, ResourceDetailResponse, ResourcesResponse, TimelineResponse } from "../src/api/types";
+import type { ChangesResponse, GraphResponse, NamespacesResponse, ResourceDetailResponse, ResourcesResponse, RolloutsResponse, StoryResponse, TimelineResponse } from "../src/api/types";
 import { createHandlers, MockHttpError } from "./handlers";
 import { buildWorld } from "./world";
 
@@ -129,5 +129,63 @@ describe("summary", () => {
     expect((byKind.get("PersistentVolume") ?? []).some((v) => /^[a-z-]+\/.+/.test(v.summary?.claim ?? ""))).toBe(true);
     expect((byKind.get("CronJob") ?? []).some((c) => c.summary?.lastSchedule)).toBe(true);
     expect((byKind.get("Job") ?? []).some((j) => j.summary?.completedAt)).toBe(true);
+  });
+});
+
+describe("배포 기록과 재연", () => {
+  const rollouts = get<RolloutsResponse>("/rollouts");
+  const byName = (name: string) => rollouts.items.find((r) => r.workload.name === name);
+
+  it("최근 6시간의 배포를 최신순으로 준다: 1개짜리 재시작, 3개짜리 순차 교체, 멈춘 배포, 예전 배포", () => {
+    expect(rollouts.items.map((r) => r.workload.name)).toEqual(["notification", "catalog", "search-api", "storefront"]);
+    expect(byName("notification")).toMatchObject({ pods: 1 });
+    expect(byName("catalog")).toMatchObject({ pods: 3 });
+    expect(byName("catalog")?.finishedAt).not.toBeNull();
+    expect(Date.parse(byName("catalog")?.finishedAt ?? "") - Date.parse(byName("catalog")?.startedAt ?? "")).toBeGreaterThan(48_000);
+    // 이미지를 못 받아 멈춘 배포는 끝난 시각이 없다
+    expect(byName("search-api")?.finishedAt).toBeNull();
+    expect(get<RolloutsResponse>("/rollouts", "namespace=search").items).toHaveLength(1);
+    expect(get<RolloutsResponse>("/rollouts", `from=${iso(15)}`).items.map((r) => r.workload.name)).toEqual(["notification"]);
+  });
+
+  it("3개짜리 순차 교체의 재연: Pod 마다 생애 단계가 있고, 단계 기록은 시간순이다", () => {
+    const r = byName("catalog");
+    const story = get<StoryResponse>(`/resources/${r?.workload.uid}/story`, `from=${iso(24)}&to=${iso(16)}`);
+    expect(story.workload).toMatchObject({ kind: "Deployment", name: "catalog", owner: "", createdAt: null });
+    expect(story.workload.points[0]).toMatchObject({ desired: 3, ready: 3, upToDate: 3, available: 3 });
+    expect(story.workload.points.at(-1)).toMatchObject({ desired: 3, ready: 3, upToDate: 3 });
+    expect(story.workload.points.some((p) => p.ready === 4)).toBe(true); // 교체 중에는 잠깐 하나 더 있다
+
+    const pods = story.members.filter((m) => m.kind === "Pod");
+    const fresh = pods.filter((p) => p.owner === r?.replicaSet.uid);
+    const old = pods.filter((p) => p.owner !== r?.replicaSet.uid);
+    expect(fresh).toHaveLength(3);
+    expect(old).toHaveLength(3);
+    for (const p of fresh) {
+      expect(p.createdAt).not.toBeNull();
+      expect(p.phases.map((x) => x.name)).toEqual(["scheduled", "pulling", "pulled", "created", "started", "ready"]);
+      expect(p.node).toMatch(/^worker-/);
+      expect(p.images?.[0]).toContain("shop/catalog");
+    }
+    for (const p of old) {
+      expect(p.createdAt).toBeNull();
+      expect(p.deletedAt).not.toBeNull();
+      expect(p.phases.map((x) => x.name)).toEqual(["killing"]);
+    }
+    const times = story.steps.map((s) => Date.parse(s.at));
+    expect([...times].sort((a, b) => a - b)).toEqual(times);
+    expect(new Set(story.steps.map((s) => s.source))).toEqual(new Set(["deployment-controller", "replicaset-controller", "default-scheduler", "kubelet", ""]));
+    expect(story.steps[0]).toMatchObject({ type: "event", source: "deployment-controller", reason: "ScalingReplicaSet" });
+  });
+
+  it("멈춘 배포: 새 Pod 는 준비되지 못하고 경고가 남는다. 없는 리소스는 404", () => {
+    const r = byName("search-api");
+    const story = get<StoryResponse>(`/resources/${r?.workload.uid}/story`, `from=${iso(52)}&to=${iso(35)}`);
+    const pod = story.members.find((m) => m.kind === "Pod" && m.owner === r?.replicaSet.uid);
+    expect(pod?.phases.map((x) => x.name)).toEqual(["scheduled", "pulling"]);
+    expect(pod?.points.at(-1)).toMatchObject({ status: "error", reason: "ImagePullBackOff" });
+    expect(story.steps.some((s) => s.severity === "WARN" && s.reason === "Failed")).toBe(true);
+    expect(story.workload.points.at(-1)?.status).toBe("degraded");
+    expect(() => get("/resources/nope/story")).toThrow(MockHttpError);
   });
 });

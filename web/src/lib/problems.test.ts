@@ -98,6 +98,37 @@ describe("그래프의 문제 사슬", () => {
     const tight = focusViewport(target, [{ x: 0, y: 0 }], { width: 500, height: 600 }, 1, 32);
     expect((target.x + NODE_W) * 1 + tight.x).toBeCloseTo(500 - 32); // 고른 리소스의 오른쪽 끝이 여백 안쪽에 온다
   });
+
+  it("focusViewport: 사슬이 지금 배율로 안 들어오면 줄여서 넣는다 (0.8 까지는 보통 여백, 좁으면 0.62 까지 좁은 여백으로)", () => {
+    const PITCH = NODE_W + 73; // 열 사이 간격
+    const target = { x: 2 * PITCH, y: 200 };
+    const chain = [{ x: 0, y: 200 }, { x: PITCH, y: 190 }]; // Deployment → ReplicaSet → Pod
+    const chainWidth = 2 * PITCH + NODE_W;
+    const visible = (vp: { zoom: number; x: number }, width: number) => vp.x >= 0 && chainWidth * vp.zoom + vp.x <= width + 0.001;
+
+    // 0.9 배율이면 들어온다 → 그 배율로 줄이고 가운데에
+    const wide = (chainWidth * 0.9 + 64) | 0;
+    const a = focusViewport(target, chain, { width: wide, height: 600 }, 1);
+    expect(a.zoom).toBeGreaterThanOrEqual(0.8);
+    expect(a.zoom).toBeLessThan(1);
+    expect(visible(a, wide)).toBe(true);
+    expect(a.x + (chainWidth / 2) * a.zoom).toBeCloseTo(wide / 2);
+
+    // 상세 패널이 열린 1440px 의 그래프 폭(약 620px): 0.8 로는 안 되지만 0.62 이상이면 사슬 전체가 보인다
+    const b = focusViewport(target, chain, { width: 620, height: 600 }, 1);
+    expect(b.zoom).toBeLessThan(0.8);
+    expect(b.zoom).toBeGreaterThanOrEqual(0.62);
+    expect(visible(b, 620)).toBe(true);
+    expect(b.y).toBeCloseTo(300 - (200 + NODE_H / 2) * b.zoom);
+
+    // 그보다도 좁으면 배율을 건드리지 않고 고른 리소스를 오른쪽에 붙인다
+    const c = focusViewport(target, chain, { width: 480, height: 600 }, 1);
+    expect(c.zoom).toBe(1);
+    expect((target.x + NODE_W) + c.x).toBeCloseTo(480 - 32);
+
+    // 이미 작게 보고 있으면 키우지 않는다
+    expect(focusViewport(target, chain, { width: 2000, height: 600 }, 0.7).zoom).toBe(0.7);
+  });
 });
 
 describe("시간 막대와 경고 차트의 계산", () => {

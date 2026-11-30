@@ -255,3 +255,39 @@ export const timelineQuery = (namespace: string | null, from: string, to: string
     gcTime: 30_000,
     placeholderData: keepPreviousData,
   });
+
+/** 끝이 "지금" 인 구간의 최대 길이: 서버 한도(24시간)에서 시계 차이를 뺀 것. */
+export const MAX_LIVE_SPAN_MS = 24 * 3_600_000 - 2 * 60_000;
+
+/**
+ * 배포 기록. `live` 는 구간의 끝이 "지금" 인가 — 그럴 때만 전역 갱신 설정을 따르고(느린 묶음), 고정된 과거 구간은 다시 받지 않는다.
+ * live 일 때는 to 를 보내지 않아 서버가 지금까지를 돌려주게 하고, 키도 움직이지 않게 한다.
+ */
+export const rolloutsQuery = (p: { namespace: string | null; spanMs: number; at: string | null }) =>
+  queryOptions({
+    queryKey: ["rollouts", p.namespace, p.spanMs, p.at] as const,
+    queryFn: ({ signal }) => {
+      const to = p.at === null ? Date.now() : Date.parse(p.at);
+      // 서버는 24시간을 넘는 구간을 거절한다. "지금까지" 는 서버 시계로 끝나므로, 시계 차이만큼 여유를 둔다.
+      const span = p.at === null ? Math.min(p.spanMs, MAX_LIVE_SPAN_MS) : p.spanMs;
+      return api.rollouts(
+        { namespace: opt(p.namespace), from: new Date(to - span).toISOString(), to: p.at === null ? undefined : p.at },
+        signal,
+      );
+    },
+    refetchInterval: slow(p.at),
+    staleTime: stale(p.at),
+    placeholderData: keepPreviousData,
+  });
+
+/** 재연. `live` 가 아니면(끝이 고정된 구간) 다시 받지 않는다. */
+export const storyQuery = (p: { uid: string; from: string; to: string | null }) =>
+  queryOptions({
+    queryKey: ["story", p.uid, p.from, p.to] as const,
+    queryFn: ({ signal }) => api.story(p.uid, { from: p.from, to: opt(p.to) }, signal),
+    // to 가 null 이면 "지금까지" — 전역 설정의 빠른 묶음을 따른다.
+    refetchInterval: fast(p.to),
+    staleTime: stale(p.to),
+    placeholderData: (prev) => (prev?.workload.uid === p.uid ? prev : undefined),
+    retry: (count, err) => !(err instanceof Error && "status" in err && err.status === 404) && count < 1,
+  });

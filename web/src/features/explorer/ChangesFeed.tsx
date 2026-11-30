@@ -1,13 +1,17 @@
 import { memo, useCallback, useMemo } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
-import { changesQuery } from "../../api/queries";
+import { Link } from "react-router";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { changesQuery, resourcesQuery } from "../../api/queries";
 import type { Change, ChangeType } from "../../api/types";
-import { RewindIcon } from "../../components/icons";
+import { ReplayIcon, RewindIcon } from "../../components/icons";
 import { ResourceName, StatusTransition } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { TimeText } from "../../components/TimeText";
 import { VirtualFeed } from "../../components/VirtualFeed";
+import { useNow } from "../../lib/clock";
 import { useUrlState } from "../../lib/params";
+import { aroundWindow, canReplay, replaySearch, rootWorkload } from "../../lib/replay";
+import { parseTime } from "../../lib/time";
 
 const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
 const CHANGE_CLASS: Record<ChangeType, string> = {
@@ -36,12 +40,15 @@ export const ChangeRow = memo(function ChangeRow({
   change,
   selected,
   showNamespace,
+  replayTo,
   onSelect,
   onJump,
 }: {
   change: Change;
   selected: boolean;
   showNamespace: boolean;
+  /** 이 리소스가 속한 워크로드의 재연 화면 (알 때만) */
+  replayTo?: { pathname: string; search: string } | null;
   onSelect: (uid: string) => void;
   onJump: (iso: string) => void;
 }) {
@@ -60,6 +67,17 @@ export const ChangeRow = memo(function ChangeRow({
         <ResourceName resource={change.resource} showNamespace={showNamespace} />
         <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
       </button>
+      {replayTo ? (
+        <Link
+          to={replayTo}
+          aria-label="이 변화 앞뒤를 재연으로 보기"
+          title="이 리소스가 속한 워크로드에 이때 앞뒤 10분 동안 일어난 일을 순서대로 봅니다"
+          className="mr-2 inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-accent"
+        >
+          <ReplayIcon width={14} height={14} />
+          <span className="hidden 2xl:inline">재연</span>
+        </Link>
+      ) : null}
       <JumpButton iso={change.observedAt} onJump={onJump} />
     </div>
   );
@@ -74,6 +92,22 @@ export function ChangesFeed() {
   const { fetchNextPage } = query;
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const showNamespace = url.namespace === null;
+
+  // 변화에는 소유자가 실려 오지 않는다. 탐색기 목록이 이미 받아 둔 리소스에서 소유 사슬을 따라가
+  // 맨 위 워크로드를 찾고, 못 찾으면(지워진 Pod 등) 링크를 달지 않는다.
+  const resources = useQuery(resourcesQuery(url.namespace, url.at));
+  const byUid = useMemo(() => new Map((resources.data?.items ?? []).map((r) => [r.uid, r])), [resources.data]);
+  const now = useNow();
+  const replayFor = useCallback(
+    (c: Change) => {
+      const root = canReplay(c.resource.kind) ? c.resource : rootWorkload(c.resource.uid, byUid);
+      const t = parseTime(c.observedAt);
+      if (!root || t === null) return null;
+      const win = aroundWindow(t, now);
+      return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, t: c.observedAt }) };
+    },
+    [byUid, now, url.namespace],
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -104,7 +138,7 @@ export function ChangesFeed() {
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={(c) => <ChangeRow change={c} selected={c.resource.uid === url.uid} showNamespace={showNamespace} onSelect={onSelect} onJump={onJump} />}
+          renderRow={(c) => <ChangeRow change={c} selected={c.resource.uid === url.uid} showNamespace={showNamespace} replayTo={replayFor(c)} onSelect={onSelect} onJump={onJump} />}
         />
       )}
     </div>

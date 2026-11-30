@@ -300,3 +300,53 @@
   border-radius: 6px;
   overflow: hidden;
 }
+
+/* ---- 재연: Pod 생애 막대의 칸. 색만으로 구분하지 않도록 칸마다 무늬가 다르다. ---- */
+.seg {
+  box-sizing: border-box;
+  min-width: 2px;
+}
+.seg-prior {
+  background: var(--st-unknown-soft);
+  border: 1px solid var(--st-unknown);
+}
+.seg-waiting {
+  background: var(--surface);
+  border: 1.5px dashed var(--ink-3);
+}
+.seg-scheduled {
+  background-color: var(--st-pending-soft);
+  background-image: radial-gradient(var(--st-pending) 1.1px, transparent 1.3px);
+  background-size: 5px 5px;
+  border: 1px solid var(--st-pending);
+}
+.seg-pulling {
+  background: repeating-linear-gradient(135deg, var(--st-pending) 0 3px, var(--st-pending-soft) 3px 7px);
+  border: 1px solid var(--st-pending);
+}
+.seg-pulled {
+  background: var(--st-pending-soft);
+  border: 1px solid var(--st-pending);
+}
+.seg-created {
+  background: repeating-linear-gradient(90deg, var(--accent) 0 2px, var(--accent-soft) 2px 6px);
+  border: 1px solid var(--accent);
+}
+.seg-started {
+  background: var(--st-healthy-soft);
+  border: 1.5px solid var(--st-healthy);
+}
+.seg-ready {
+  background: var(--st-healthy);
+}
+.seg-killing {
+  background: repeating-linear-gradient(45deg, var(--st-terminating) 0 3px, var(--st-terminating-soft) 3px 7px);
+  border: 1px solid var(--st-terminating);
+}
+/* 문제 상태였던 시간대: 막대 위쪽의 띠. 오류는 꽉 찬 띠, 저하는 끊긴 띠. */
+.seg-problem-error {
+  background: var(--st-error);
+}
+.seg-problem-degraded {
+  background: repeating-linear-gradient(90deg, var(--st-degraded) 0 6px, transparent 6px 9px);
+}

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { resourceDetailQuery } from "../../api/queries";
 import type { ChangeType, EdgeType, HistoryEntry, KubeEvent, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, GraphIcon, RewindIcon, WarnIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, GraphIcon, ReplayIcon, RewindIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
@@ -12,8 +12,9 @@ import { STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
+import { canReplay, replaySearch } from "../../lib/replay";
 import { summaryFacts } from "../../lib/resourceTable";
-import { parseTime } from "../../lib/time";
+import { parseTime, toIso } from "../../lib/time";
 import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
@@ -282,14 +283,29 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-sm font-medium text-st-terminating">삭제됨, 마지막 상태</span> : null}
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
-          {graphLink ? (
-            <Link
-              to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid }) }}
-              className="inline-flex h-9 items-center gap-2 self-start rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
-            >
-              <GraphIcon width={16} height={16} />
-              관계 그래프에서 보기
-            </Link>
+          {graphLink || canReplay(r.kind) ? (
+            <div className="flex flex-wrap gap-2">
+              {graphLink ? (
+                <Link
+                  to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid }) }}
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                >
+                  <GraphIcon width={16} height={16} />
+                  관계 그래프에서 보기
+                </Link>
+              ) : null}
+              {canReplay(r.kind) ? (
+                <Link
+                  // LIVE 면 최근 1시간(지금까지), 과거 시점을 보는 중이면 그 시점까지의 1시간.
+                  to={{ pathname: `/replay/${encodeURIComponent(r.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at }) }}
+                  title={url.at ? "이 시점까지 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다" : "최근 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다"}
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                >
+                  <ReplayIcon width={16} height={16} />
+                  재연 보기
+                </Link>
+              ) : null}
+            </div>
           ) : null}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-ink-3">이 상태가 된 때</dt>

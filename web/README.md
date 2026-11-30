@@ -77,6 +77,13 @@ mock/            개발용 목 API (world.ts 가 클러스터를 만들고 handl
 화면 상태(네임스페이스, 시점 `at`, 고른 리소스 `uid`, 탭, 필터)는 전부 URL 검색 파라미터에 있어서 링크로 그대로 공유된다.
 LIVE 에서의 폴링 주기는 상단 바의 "자동 갱신" 설정 하나에서 나온다 (`src/lib/refresh.ts`, 끔 / 5초 / 10초(기본) / 30초 / 1분 / 5분, localStorage `kubescope.refresh`). 목록·그래프·변화·이벤트는 고른 주기 그대로, 네임스페이스·메타·타임라인은 30초보다 짧아지지 않는다. 과거 시점을 볼 때와 탭이 가려져 있을 때는 갱신하지 않고, "새로고침" 버튼은 언제나 동작한다.
 
+### 배포 기록과 재연
+
+- `/rollouts` (`src/features/rollouts/`): `GET /rollouts` 의 목록. 행을 누르면 그 배포 앞뒤(시작 2분 전 ~ 끝 2분 뒤)의 재연으로 간다.
+- `/replay/:uid?from=&to=&t=` (`src/features/replay/`): `GET /resources/{uid}/story` 하나로 한 줄 요약, 파드 수 흐름, Pod 별 생애, 단계 기록, 재생을 그린다. `to` 가 없으면 "지금까지" 이고 그때만 자동 갱신 설정을 따른다. `t` 는 커서 시각.
+- 계산은 전부 `src/lib/replay.ts` 에 있다 (칸 나누기 `phaseSegments`, 요약 문장 `buildHeadline`, reason 풀이 `describeStep`, 커서 시각의 상태 `stateAt`). 새 reason 을 한국어로 풀려면 `describeEvent` 에 더한다.
+- 서버는 24시간을 넘는 구간을 거절한다. 끝이 "지금" 인 구간은 시계 차이를 감안해 2분 짧게 잡는다.
+
 ### 리소스 표
 
 `/resources/:group?kind=…` (`src/features/resources/`). 묶음과 종류별 열은 `src/lib/resourceTable.ts` 의 `RESOURCE_GROUPS`, `columnsFor` 에 있고, 값은 API 의 `Resource.summary` 에서 온다. `summary` 가 없는 응답(옛 백엔드)에서는 빈 칸을 "—" 로, 나이를 `firstSeenAt` 으로 대신한다. 행을 누르면 탐색기와 같은 `DetailPanel` 이 열린다.

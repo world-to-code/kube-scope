@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { changesQuery, eventsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
 import type { KubeEvent, NamespaceSummary, Status } from "../../api/types";
-import { WarnIcon } from "../../components/icons";
+import { ReplayIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { ResourceName, StatusTransition } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
@@ -14,8 +14,9 @@ import { useRefTime } from "../../lib/useRefTime";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
 import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, type ProblemGroup } from "../../lib/problems";
+import { canReplay, replaySearch } from "../../lib/replay";
 import { PROBLEM_STATUSES, STATUS_LABEL, STATUS_ORDER, isProblem, statusRank } from "../../lib/status";
-import { RANGES, formatDuration, formatFull, formatHm, formatSpan, formatTick, parseTime } from "../../lib/time";
+import { RANGES, formatDuration, formatFull, formatHm, formatSpan, formatTick, parseTime, toIso } from "../../lib/time";
 import { mergeTrouble, type Trouble } from "../../lib/trouble";
 import { useTimeline } from "../../lib/useTimeline";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warnings";
@@ -35,13 +36,22 @@ const STATUS_BAR: Record<Status, string> = {
   unknown: "bg-st-unknown",
 };
 
-const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, oldest }: { group: ProblemGroup; event: KubeEvent | null; search: string; refTime: number; oldest: number | null }) {
+const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, oldest, namespace, at }: { group: ProblemGroup; event: KubeEvent | null; search: string; refTime: number; oldest: number | null; namespace: string | null; at: string | null }) {
   const first = group.reasons[0];
   const words = first ? explainReason(first.reason) : null;
   const what = summarize(group);
+  // 문제가 시작된 때가 6시간 안이면 그 조금 전부터, 아니면 최근 1시간을 재연한다 (끝은 보고 있는 시각).
+  const replay = useMemo(() => {
+    if (!canReplay(group.root.kind)) return null;
+    const recent = group.since !== null && refTime - group.since < 6 * 3_600_000;
+    const atMs = parseTime(at);
+    const from = recent && group.since !== null ? toIso(group.since - 5 * 60_000) : atMs !== null ? toIso(atMs - 3_600_000) : null;
+    return { pathname: `/replay/${encodeURIComponent(group.root.uid)}`, search: replaySearch({ namespace, from, to: at }) };
+    // refTime 은 10초마다 움직인다. "6시간 안인가" 만 쓰므로 링크는 그대로다.
+  }, [group.root.kind, group.root.uid, group.since, refTime, namespace, at]);
   return (
-    <li className="border-t border-line first:border-t-0">
-      <Link to={{ pathname: "/explore", search }} className="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-4 pr-5 pl-7 hover:bg-raised focus-visible:relative">
+    <li className="flex items-stretch border-t border-line first:border-t-0">
+      <Link to={{ pathname: "/explore", search }} className={`group relative grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-4 pl-7 hover:bg-raised focus-visible:relative ${replay ? "pr-3" : "pr-5"}`}>
         <span className={`absolute top-3 bottom-3 left-2.5 w-1.5 rounded-full ${STATUS_BAR[group.worst]}`} aria-hidden />
         <span className="flex min-w-0 flex-col gap-1.5">
           <span className="flex min-w-0 items-center gap-2.5">
@@ -82,6 +92,17 @@ const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, old
           <span className={openBtn}>탐색기에서 열기</span>
         </span>
       </Link>
+      {replay ? (
+        <Link
+          to={replay}
+          aria-label={`${group.root.name} 재연`}
+          title={`${group.root.name} 에 일어난 일을 순서대로 다시 봅니다`}
+          className="mr-5 inline-flex h-9 shrink-0 items-center gap-1.5 self-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold whitespace-nowrap text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+        >
+          <ReplayIcon width={15} height={15} />
+          재연
+        </Link>
+      ) : null}
     </li>
   );
 });
@@ -161,6 +182,8 @@ function Problems() {
           <ProblemRow
             key={g.key}
             group={g}
+            namespace={url.namespace}
+            at={url.at}
             event={warnEvents ? latestEventFor(g, warnEvents) : null}
             refTime={refTime}
             oldest={oldest}

@@ -246,3 +246,81 @@ export interface TimelineParams {
   to?: string;
   buckets?: number;
 }
+
+// ---- 배포 기록과 재연 ----
+
+export interface Rollout {
+  /** Deployment */
+  workload: ResourceRef;
+  /** 새로 만들어진 ReplicaSet */
+  replicaSet: ResourceRef;
+  startedAt: string;
+  /** Deployment 가 다시 안정된 시각. 아직이거나 알 수 없으면 null */
+  finishedAt: string | null;
+  /** 그 ReplicaSet 아래 구간 안에서 만들어진 Pod 수 */
+  pods: number;
+}
+
+export interface RolloutsResponse {
+  from: string;
+  to: string;
+  truncated: boolean;
+  items: Rollout[];
+}
+
+export interface RolloutsParams {
+  namespace?: string;
+  from?: string;
+  to?: string;
+}
+
+/** 상태나 파드 수가 바뀐 시점. 파드 수는 워크로드·ReplicaSet 만 온다. */
+export interface StoryPoint {
+  at: string;
+  status: Status;
+  reason: string;
+  desired?: number;
+  ready?: number;
+  upToDate?: number;
+  available?: number;
+}
+
+export type PhaseName = "scheduled" | "pulling" | "pulled" | "created" | "started" | "ready" | "killing";
+
+export interface StoryMember extends ResourceRef {
+  /** 직속 소유자 uid. 워크로드 자신은 "" */
+  owner: string;
+  /** 구간 안에서 만들어졌으면 그 시각. 그 전부터 있었으면 null */
+  createdAt: string | null;
+  /** 구간 안에서 지워졌으면 그 시각 */
+  deletedAt: string | null;
+  node?: string;
+  images?: string[];
+  /** Pod 의 생애. 단계마다 처음 일어난 시각, 시간순 */
+  phases: Array<{ name: PhaseName; at: string }>;
+  points: StoryPoint[];
+}
+
+export interface StoryStep {
+  at: string;
+  type: "event" | "change";
+  object: ResourceRef;
+  reason: string;
+  /** deployment-controller, replicaset-controller, default-scheduler, kubelet … ("" 일 수 있다) */
+  source: string;
+  message?: string;
+  severity?: Severity;
+  count?: number;
+  change?: ChangeType;
+  status?: Status;
+  prevStatus?: Status | null;
+}
+
+export interface StoryResponse {
+  from: string;
+  to: string;
+  truncated: boolean;
+  workload: StoryMember;
+  members: StoryMember[];
+  steps: StoryStep[];
+}
