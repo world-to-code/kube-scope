@@ -26,6 +26,25 @@ interface Resource extends ResourceRef {
   observedAt: string;        // 이 상태가 관측된 시각 (마지막 변화)
   firstSeenAt: string;       // 이 리소스를 처음 본 시각
   owner: ResourceRef | null; // 직속 소유자 (controller ownerReference). 수집되지 않은 종류면 null
+  summary: Summary | null;   // 표의 열로 쓰는 종류별 요약. 읽을 것이 없으면 null
+}
+
+// 해당하는 필드만 온다 (나머지는 키 자체가 없다). 예전에 수집된 관측에는 createdAt, images 가 없을 수 있다.
+interface Summary {
+  createdAt?: string;        // 쿠버네티스가 만든 시각 (나이). 없으면 firstSeenAt 을 대신 쓴다
+  // Pod: 준비된 컨테이너 수 / 컨테이너 수. Deployment·ReplicaSet·StatefulSet·DaemonSet: 준비된 파드 / 원하는 파드.
+  // EndpointSlice: 준비된 엔드포인트 / 전체
+  ready?: number; desired?: number;
+  upToDate?: number; available?: number;        // Deployment, DaemonSet
+  restarts?: number; node?: string; ip?: string; images?: string[];   // Pod (restarts 는 컨테이너 합)
+  phase?: string;                               // Pod, PersistentVolumeClaim, PersistentVolume
+  succeeded?: number; failed?: number; completedAt?: string;          // Job
+  lastSchedule?: string;                        // CronJob
+  type?: string; clusterIP?: string;            // Service
+  storageClass?: string; volume?: string;       // PersistentVolumeClaim (volume = PV 이름)
+  claim?: string;                               // PersistentVolume ("네임스페이스/PVC 이름")
+  cpu?: string; memory?: string;                // Node (allocatable, 쿠버네티스 수량 표기 그대로: "8", "29336340Ki")
+  keys?: number;                                // ConfigMap 의 키 수
 }
 
 interface KubeEvent {

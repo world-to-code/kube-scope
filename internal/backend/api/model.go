@@ -56,6 +56,7 @@ type Resource struct {
 	ObservedAt  time.Time    `json:"observedAt"`
 	FirstSeenAt time.Time    `json:"firstSeenAt"`
 	Owner       *ResourceRef `json:"owner"`
+	Summary     *Summary     `json:"summary"`
 }
 
 // Edge 는 리소스 사이의 관계다.
@@ -67,22 +68,25 @@ type Edge struct {
 
 // State 는 한 시각에 살아 있던 리소스 전부와 그 사이의 관계다. 만든 뒤에는 바꾸지 않는다 (여러 요청이 같이 읽는다).
 type State struct {
-	At       time.Time
-	Rows     []store.ResourceRow
-	byUID    map[string]int
-	Edges    []Edge              // owns 포함 전부
-	owner    map[string]string   // 자식 uid → 직속 소유자 uid (State 안에 있는 것만)
-	children map[string][]string // 소유자 uid → 자식 uid
-	out, in  map[string][]Edge   // owns 가 아닌 관계
+	At        time.Time
+	Rows      []store.ResourceRow
+	byUID     map[string]int
+	Edges     []Edge              // owns 포함 전부
+	owner     map[string]string   // 자식 uid → 직속 소유자 uid (State 안에 있는 것만)
+	children  map[string][]string // 소유자 uid → 자식 uid
+	out, in   map[string][]Edge   // owns 가 아닌 관계
+	summaries []*Summary          // Rows 와 같은 순서
 }
 
 // NewState 는 행들로 State 를 만든다: 색인과 관계를 한 번 계산해 둔다.
 func NewState(at time.Time, rows []store.ResourceRow) *State {
 	s := &State{At: at, Rows: rows, byUID: make(map[string]int, len(rows)), owner: map[string]string{},
 		children: map[string][]string{}, out: map[string][]Edge{}, in: map[string][]Edge{}}
+	s.summaries = make([]*Summary, len(rows))
 	nodeByName, pvByName := map[string]string{}, map[string]string{}
 	for i, r := range rows {
 		s.byUID[r.UID] = i
+		s.summaries[i] = summarize(r)
 		switch r.Kind {
 		case "Node":
 			nodeByName[r.Name] = r.UID
@@ -185,6 +189,11 @@ func (s *State) Resource(r store.ResourceRow) Resource {
 	if o, ok := s.owner[r.UID]; ok {
 		ref := refOf(s.Rows[s.byUID[o]])
 		out.Owner = &ref
+	}
+	if i, ok := s.byUID[r.UID]; ok {
+		out.Summary = s.summaries[i]
+	} else {
+		out.Summary = summarize(r) // 지워진 리소스: 상태에 없다
 	}
 	return out
 }

@@ -25,18 +25,18 @@ type extractorFn func(obj *unstructured.Unstructured) map[string]interface{}
 // Event GVRs are handled by the event normalizer and are not listed here.
 var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 	// Workloads
-	{Group: "apps", Version: "v1", Resource: "deployments"}: extractDeployment,
+	{Group: "apps", Version: "v1", Resource: "deployments"}:  extractDeployment,
 	{Group: "apps", Version: "v1", Resource: "replicasets"}:  extractReplicaSet,
 	{Group: "apps", Version: "v1", Resource: "statefulsets"}: extractStatefulSet,
 	{Group: "apps", Version: "v1", Resource: "daemonsets"}:   extractDaemonSet,
-	{Group: "", Version: "v1", Resource: "pods"}:              extractPod,
+	{Group: "", Version: "v1", Resource: "pods"}:             extractPod,
 	{Group: "batch", Version: "v1", Resource: "jobs"}:        extractJob,
 	{Group: "batch", Version: "v1", Resource: "cronjobs"}:    extractCronJob,
 	// Networking
-	{Group: "", Version: "v1", Resource: "services"}:                          extractService,
-	{Group: "", Version: "v1", Resource: "endpoints"}:                         extractEndpoints,
-	{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"}:   extractEndpointSlice,
-	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}:        extractIngress,
+	{Group: "", Version: "v1", Resource: "services"}:                       extractService,
+	{Group: "", Version: "v1", Resource: "endpoints"}:                      extractEndpoints,
+	{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"}: extractEndpointSlice,
+	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}:     extractIngress,
 	// Config (security-sensitive)
 	{Group: "", Version: "v1", Resource: "configmaps"}: extractConfigMap,
 	{Group: "", Version: "v1", Resource: "secrets"}:    extractSecret,
@@ -354,6 +354,9 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	if v, ok, _ := unstructured.NestedString(raw, "spec", "nodeName"); ok {
 		spec["nodeName"] = v
 	}
+	if cs := extractContainerImages(raw); len(cs) > 0 {
+		spec["containers"] = cs
+	}
 
 	if len(status) > 0 {
 		result["status"] = status
@@ -362,6 +365,35 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 		result["spec"] = spec
 	}
 	return result
+}
+
+// maxPodContainers caps how many containers are recorded per Pod.
+const maxPodContainers = 16
+
+// extractContainerImages returns name and image of each container in
+// spec.containers (not init containers). Env, args and mounts are never read.
+func extractContainerImages(raw map[string]interface{}) []interface{} {
+	cs, ok, _ := unstructured.NestedSlice(raw, "spec", "containers")
+	if !ok {
+		return nil
+	}
+	out := make([]interface{}, 0, len(cs))
+	for _, cRaw := range cs {
+		c, ok := cRaw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		name, _ := c["name"].(string)
+		image, _ := c["image"].(string)
+		if name == "" && image == "" {
+			continue
+		}
+		out = append(out, map[string]interface{}{"name": name, "image": image})
+		if len(out) == maxPodContainers {
+			break
+		}
+	}
+	return out
 }
 
 func extractJob(obj *unstructured.Unstructured) map[string]interface{} {

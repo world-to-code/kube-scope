@@ -30,7 +30,7 @@ type ObservationSink interface {
 // Emission rules (per AGENT.md §2):
 //   - OnAdd:    always emits (EventTypeCreated). Snapshot=true when isInInitialList.
 //   - OnUpdate: emits (EventTypeUpdated) only when whitelisted fields differ.
-//               Suppresses: annotation/label churn, managedFields, resync no-ops.
+//     Suppresses: annotation/label churn, managedFields, resync no-ops.
 //   - OnDelete: always emits (EventTypeDeleted).
 //
 // Security invariants:
@@ -169,6 +169,13 @@ func (n *Normalizer) buildObservation(
 	// Populate status_json from whitelisted fields.
 	if extractor, ok := gvrExtractors[gvr]; ok {
 		fields := extractor(obj)
+		// 만들어진 시각은 종류와 상관없이 싣는다 (나이 표시용). 바뀌지 않는 값이라 변경 감지에는 넣지 않는다.
+		if ts := obj.GetCreationTimestamp(); !ts.IsZero() {
+			if fields == nil {
+				fields = map[string]interface{}{}
+			}
+			fields["createdAt"] = ts.UTC().Format(time.RFC3339)
+		}
 		if data, err := json.Marshal(fields); err == nil {
 			if len(data) > maxStatusJSONBytes {
 				data = data[:maxStatusJSONBytes]
@@ -220,15 +227,15 @@ func extractOwnerRefs(obj *unstructured.Unstructured) []OwnerRef {
 // ────────────────────────── derived status ────────────────────────────────────
 
 var (
-	podGVR        = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
-	deploymentGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
-	replicaSetGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
+	podGVR         = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "pods"}
+	deploymentGVR  = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+	replicaSetGVR  = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
 	statefulSetGVR = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "statefulsets"}
-	daemonSetGVR  = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}
-	jobGVR        = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
-	nodeGVR       = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "nodes"}
-	pvcGVR        = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumeclaims"}
-	pvGVR         = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumes"}
+	daemonSetGVR   = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}
+	jobGVR         = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
+	nodeGVR        = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "nodes"}
+	pvcGVR         = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumeclaims"}
+	pvGVR          = schema.GroupVersionResource{Group: "", Version: "v1", Resource: "persistentvolumes"}
 )
 
 // computeDerivedStatus maps a resource's current state to the normalised
@@ -504,4 +511,3 @@ func phaseDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) 
 	}
 	return DerivedStatusUnknown, ""
 }
-

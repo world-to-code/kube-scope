@@ -2,8 +2,10 @@ package normalizer
 
 import (
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -1579,5 +1581,25 @@ func TestReplicaSetWithoutPodsIsPending(t *testing.T) {
 	}
 	if s, _ := computeDerivedStatus(replicaSetGVR, rs(0, 0)); s != DerivedStatusHealthy {
 		t.Fatalf("%s", s)
+	}
+}
+
+// Pod 는 컨테이너 이름·이미지를, 모든 종류는 만들어진 시각을 싣는다. 환경 변수 같은 것은 싣지 않는다.
+func TestObservationCarriesImagesAndCreatedAt(t *testing.T) {
+	u := makeObj("v1", "Pod", "default", "p")
+	u.SetCreationTimestamp(metav1.NewTime(time.Date(2026, 11, 30, 1, 2, 3, 0, time.UTC)))
+	u.Object["spec"] = map[string]interface{}{"nodeName": "n1", "containers": []interface{}{
+		map[string]interface{}{"name": "app", "image": "repo/app:1", "env": []interface{}{map[string]interface{}{"name": "TOKEN", "value": "s3cret"}}},
+	}}
+	n, sink := newNorm()
+	n.OnAdd(podGVR, u, false)
+	got := string(sink.drain()[0].StatusJSON)
+	for _, want := range []string{`"createdAt":"2026-11-30T01:02:03Z"`, `"image":"repo/app:1"`, `"name":"app"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s 가 없다: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "s3cret") || strings.Contains(got, "TOKEN") {
+		t.Fatalf("환경 변수가 들어갔다: %s", got)
 	}
 }

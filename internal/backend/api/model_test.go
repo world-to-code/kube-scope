@@ -169,3 +169,38 @@ func TestGraphTruncates(t *testing.T) {
 		t.Fatalf("truncated=%v nodes=%d", g.Truncated, len(g.Nodes))
 	}
 }
+
+func TestSummary(t *testing.T) {
+	pod := withJSON(row("p", "Pod", "demo", "p", "degraded"), map[string]any{
+		"createdAt": "2026-11-30T01:02:03Z",
+		"spec":      map[string]any{"nodeName": "n1", "containers": []map[string]any{{"name": "a", "image": "img:1"}, {"name": "b", "image": "img:2"}}},
+		"status": map[string]any{"podIP": "10.0.0.1", "phase": "Running", "containerStatuses": []map[string]any{
+			{"ready": true, "restartCount": 3}, {"ready": false, "restartCount": 2}}},
+	})
+	dep := withJSON(row("d", "Deployment", "demo", "d", "healthy"), map[string]any{
+		"spec": map[string]any{"replicas": 3}, "status": map[string]any{"readyReplicas": 2, "updatedReplicas": 3}})
+	pv := withJSON(row("v", "PersistentVolume", "", "v", "degraded"), map[string]any{
+		"spec": map[string]any{"storageClassName": "fast", "claimRef": map[string]any{"namespace": "db", "name": "data"}}, "status": map[string]any{"phase": "Released"}})
+	bad := row("x", "Pod", "demo", "x", "healthy")
+	bad.StatusJSON = []byte(`{"spec":{"nodeNa`)
+	st := NewState(t0, []store.ResourceRow{pod, dep, pv, bad, row("c", "ConfigMap", "demo", "c", "")})
+	get := func(uid string) *Summary { r, _ := st.Get(uid); return st.Resource(r).Summary }
+
+	p := get("p")
+	if *p.Ready != 1 || *p.Desired != 2 || *p.Restarts != 5 || p.Node != "n1" || p.IP != "10.0.0.1" || len(p.Images) != 2 || p.CreatedAt.Hour() != 1 {
+		t.Fatalf("Pod: %+v", p)
+	}
+	if d := get("d"); *d.Ready != 2 || *d.Desired != 3 || *d.UpToDate != 3 || *d.Available != 0 {
+		t.Fatalf("Deployment: %+v", d)
+	}
+	if v := get("v"); v.Claim != "db/data" || v.Phase != "Released" || v.StorageClass != "fast" {
+		t.Fatalf("PV: %+v", v)
+	}
+	if get("x") != nil || get("c") != nil {
+		t.Fatal("읽을 수 없거나 없는 JSON 은 요약이 없다")
+	}
+	b, _ := json.Marshal(get("d"))
+	if string(b) != `{"ready":2,"desired":3,"upToDate":3,"available":0}` {
+		t.Fatalf("해당하지 않는 필드는 빠진다: %s", b)
+	}
+}
