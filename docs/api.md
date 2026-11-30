@@ -105,6 +105,26 @@ interface KubeEvent {
 ```
 없는 uid 는 404. `at` 이전에 지워진 리소스는 `deleted: true` 로 마지막 상태를 돌려준다.
 
+`resource.detail` 은 에이전트가 수집한 필드 그대로다 (종류마다 다르고, 옛 관측에는 없는 필드가 있다). 모든 종류에 공통인 것:
+
+```ts
+{ createdAt?: string;
+  meta?: { labels?: Record<string,string>;        // 최대 60개
+           annotations?: Record<string,string>;   // 최대 40개, 값은 300자에서 "…" 로 자른다. last-applied-configuration 은 없다
+           annotationsDropped?: true;             // 너무 커서 어노테이션을 덜어 냈다
+           finalizers?: string[] };
+  managers?: Array<{ manager: string; operation: "Apply" | "Update"; time: string }>;  // 내용을 바꾼 도구, 최신순 5개
+  spec?: {...}; status?: {...} }
+```
+
+종류별로 눈여겨볼 것:
+- Pod — `spec`: `nodeName`, `serviceAccountName`, `priorityClassName`, `nodeSelector`, `tolerations[{key,operator,value,effect,tolerationSeconds}]`,
+  `affinity`(원본, 4KB 넘으면 `affinityOmitted: true`), `containers[{name,image,resources:{requests,limits}}]`.
+  `status`: `phase`, `podIP`, `hostIP`, `qosClass`, `startTime`, `conditions[{type,status}]`, `containerStatuses`. env·args·마운트는 수집하지 않는다.
+- Node — `spec`: `taints[{key,value,effect}]`, `unschedulable`. `status`: `allocatable`, `capacity`, `nodeInfo{kubeletVersion,osImage,kernelVersion,containerRuntimeVersion,architecture,operatingSystem}`, `addresses[{type,address}]`, `conditions[{type,status,reason}]`.
+- Application(Argo CD) — `spec.source{repoURL,path,targetRevision,chart}`, `status{sync,revision,health,operation,history[],resources[]}`.
+- ConfigMap 은 키 이름만, Secret 은 수집하지 않는다.
+
 ## GET /api/v1/graph?namespace=&at=&status=&kind=
 
 ```ts
