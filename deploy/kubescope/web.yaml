@@ -1,0 +1,50 @@
+# 웹 UI: 정적 파일만 내는 nginx. API 는 같은 호스트의 /api 로 백엔드에 간다 (route.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: web, app.kubernetes.io/part-of: kubescope }
+spec:
+  selector: { app.kubernetes.io/name: web }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: web, app.kubernetes.io/part-of: kubescope }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: web }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: web, app.kubernetes.io/part-of: kubescope }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: web
+          image: ghcr.io/world-to-code/kube-scope/web:c7fab2882e57e98e887eefc36bd53f9f68907847
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 5m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 16Mi }
