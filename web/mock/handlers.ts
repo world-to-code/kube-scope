@@ -449,6 +449,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
   /** 경로와 질의를 받아 JSON 으로 내보낼 값을 돌려준다. 없는 경로는 404. */
   return function handle(pathname: string, q: URLSearchParams): unknown {
     const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
+    if (path === "/auth/me") return { enabled: false, user: null };
     if (path === "/meta") return meta();
     if (path === "/security")
       return { at: new Date(clock()).toISOString(), collected: { networkPolicies: false, podSettings: false, reports: false }, pods: [], policies: [], admission: [], results: [], resultsOmitted: 0, violations: [] };

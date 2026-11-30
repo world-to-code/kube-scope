@@ -8,6 +8,7 @@ import type {
   EventsResponse,
   GraphParams,
   GraphResponse,
+  Me,
   Meta,
   NamespacesResponse,
   NodeUsage,
@@ -105,6 +106,13 @@ async function getJson<T>(path: string, params: Record<string, QueryValue>, sign
 }
 
 export const api = {
+  me: (signal?: AbortSignal) => getJson<Me>("/auth/me", {}, signal),
+
+  logout: async () => {
+    const res = await fetch(`${API_BASE}/auth/logout`, { method: "POST" });
+    if (!res.ok) throw await toApiError(res);
+  },
+
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
 
   nodeUsage: (signal?: AbortSignal) => getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),

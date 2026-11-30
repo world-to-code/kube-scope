@@ -1,12 +1,21 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "react-router";
+import { ApiError } from "./api/client";
+import { meQuery } from "./api/queries";
+import { LoginGate } from "./features/auth/LoginGate";
 import { getRefresh } from "./lib/refresh";
 import { router } from "./router";
 import "./styles.css";
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({
+    // 세션이 끝났으면 로그인 상태를 다시 물어 로그인 화면으로 바꾼다.
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 401) void queryClient.invalidateQueries({ queryKey: meQuery().queryKey });
+    },
+  }),
   defaultOptions: {
     queries: {
       retry: 1,
@@ -23,7 +32,9 @@ if (!root) throw new Error("#root 가 없습니다");
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <LoginGate>
+        <RouterProvider router={router} />
+      </LoginGate>
     </QueryClientProvider>
   </StrictMode>,
 );

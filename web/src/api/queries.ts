@@ -25,6 +25,10 @@ export interface AllResources {
   truncated: boolean;
 }
 
+/** 로그인 상태. 세션이 끝난 것은 다른 API 의 401 로 알게 된다 (main.tsx). */
+export const meQuery = () =>
+  queryOptions({ queryKey: ["me"] as const, queryFn: ({ signal }) => api.me(signal), staleTime: 300_000, retry: false });
+
 export const metaQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["meta"] as const,

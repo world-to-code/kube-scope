@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { metaQuery } from "../../api/queries";
+import { api } from "../../api/client";
+import { meQuery, metaQuery } from "../../api/queries";
 import { Toggle } from "../../components/States";
 import { loadDismissed } from "../../lib/dismissed";
 import { DEFAULT_REFRESH, REFRESH_OPTIONS, isRefreshKey, setRefresh, useRefreshSetting } from "../../lib/refresh";
@@ -56,7 +57,39 @@ function resetCount(item: ResetItem): number {
   return item.id === "dismissed" ? Object.keys(loadDismissed()).length : storedKeys(item.prefixes).length;
 }
 
-/** 이 사이트 자체의 설정. 모두 이 브라우저에만 저장하고 클러스터는 건드리지 않는다. */
+function Account() {
+  const me = useQuery(meQuery());
+  const [failed, setFailed] = useState(false);
+  const user = me.data?.user;
+  if (!user) return null;
+  const expires = parseTime(user.expiresAt);
+  const logout = async () => {
+    setFailed(false);
+    try {
+      await api.logout();
+      // 화면에 남아 있는 데이터까지 비우려고 페이지를 새로 연다.
+      window.location.assign("/");
+    } catch {
+      setFailed(true);
+    }
+  };
+  return (
+    <Card title="계정">
+      <Row title={user.name} hint={expires === null ? undefined : `${formatFull(expires)}까지 로그인이 유지됩니다.`}>
+        <button type="button" onClick={() => void logout()} className={BUTTON}>
+          로그아웃
+        </button>
+      </Row>
+      {failed ? (
+        <p role="alert" className="px-5 py-3 text-sm font-semibold text-st-error">
+          로그아웃하지 못했습니다. 아직 로그인된 상태입니다.
+        </p>
+      ) : null}
+    </Card>
+  );
+}
+
+/** 이 사이트 자체의 설정. 계정 말고는 모두 이 브라우저에만 저장하고 클러스터는 건드리지 않는다. */
 export default function SettingsPage() {
   const { pref, setPref } = useTheme();
   const refresh = useRefreshSetting();
@@ -84,6 +117,7 @@ export default function SettingsPage() {
       <div className="mx-auto flex max-w-[860px] flex-col gap-5 p-6">
         <p className="text-sm text-ink-2">여기서 바꾼 것은 이 브라우저에만 저장됩니다. 클러스터나 다른 사람의 화면에는 영향이 없습니다.</p>
 
+        <Account />
         <Card title="화면">
           <Row title="테마">
             <div role="radiogroup" aria-label="테마" className="flex overflow-hidden rounded-md border border-line-strong">

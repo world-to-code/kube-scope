@@ -140,6 +140,18 @@ interface KubeEvent {
 - Application(Argo CD) — `spec.source{repoURL,path,targetRevision,chart}`, `status{sync,revision,health,operation,history[],resources[]}`.
 - ConfigMap 은 키 이름만, Secret 은 수집하지 않는다.
 
+## 로그인 /api/v1/auth/*
+
+환경 변수 `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `PUBLIC_URL`, `OIDC_ALLOWED_GROUP` 을 모두 주면 켜진다. 일부만 있으면 백엔드가 시작하지 않고, 모두 없으면 로그인 없이 쓴다.
+
+켜면 `/healthz`, `/readyz`, `/metrics` 와 아래 네 경로 말고는 모두 세션이 필요하다. 세션이 없으면 401 `unauthenticated`, 세션을 확인하지 못하면 503 `auth_unavailable`.
+
+- `GET /auth/me` → `{ enabled: boolean; user: { name: string; groups: string[]; expiresAt: string } | null }`
+- `GET /auth/login?next=/경로` → IdP 로 이동 (Authorization Code + PKCE). `next` 는 이 사이트의 화면 경로만 받는다.
+- `GET /auth/callback` → 성공하면 `next` 로, 실패하면 `/?login=denied|expired|failed|unavailable` 로 이동한다.
+- `POST /auth/logout` → 204. `Origin` 이 `PUBLIC_URL` 과 같아야 한다. KubeScope 세션만 끝내고 IdP 의 로그인은 그대로 둔다.
+- 세션은 8시간이고 늘어나지 않는다. 그룹은 로그인한 때의 ID 토큰 `groups` 값이며, 바뀐 그룹은 다시 로그인해야 적용된다.
+
 ## GET /api/v1/catalog/kinds
 
 ```ts

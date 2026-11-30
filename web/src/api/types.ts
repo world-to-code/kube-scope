@@ -488,3 +488,10 @@ export interface CatalogObjectsResponse {
   items: CatalogObject[];
   nextCursor: string | null;
 }
+
+/** GET /auth/me */
+export interface Me {
+  /** 로그인을 쓰는 설치인가 */
+  enabled: boolean;
+  user: { name: string; groups: string[]; expiresAt: string } | null;
+}

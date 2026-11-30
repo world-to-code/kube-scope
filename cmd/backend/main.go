@@ -34,6 +34,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/agent/transport"
 	"github.com/world-to-code/kube-scope/internal/backend/api"
+	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -45,6 +46,7 @@ type config struct {
 	httpAddr      string
 	retentionDays int
 	clusterID     string
+	auth          auth.Config
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -66,6 +68,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, fmt.Errorf("RETENTION_DAYS 가 올바르지 않다: %q", getenv("RETENTION_DAYS"))
 	}
 	c.retentionDays = days
+	if c.auth, err = auth.LoadConfig(getenv); err != nil {
+		return c, err
+	}
 	return c, nil
 }
 
@@ -134,7 +139,9 @@ func run(log *slog.Logger) error {
 	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)
-	hs := &http.Server{Addr: cfg.httpAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
+	au := auth.New(cfg.auth, st, log)
+	au.Routes(mux)
+	hs := &http.Server{Addr: cfg.httpAddr, Handler: au.Protect(mux), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 
 	errc := make(chan error, 2)
 	go func() { errc <- gs.Serve(lis) }()
@@ -146,7 +153,7 @@ func run(log *slog.Logger) error {
 	if cfg.retentionDays > 0 {
 		go purgeLoop(ctx, st, time.Duration(cfg.retentionDays)*24*time.Hour, purged, purgeErrors, log)
 	}
-	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays)
+	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays, "login", cfg.auth.Enabled())
 
 	select {
 	case <-ctx.Done():

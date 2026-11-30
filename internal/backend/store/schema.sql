@@ -90,3 +90,15 @@ create table if not exists catalog_object (
   scan_at    timestamptz not null,
   primary key (cluster_id, api_group, resource, namespace, name)
 );
+
+-- 로그인 세션. 쿠키 값이 아니라 그 해시만 두어, DB 를 읽어도 세션을 쓸 수 없다. IdP 토큰은 저장하지 않는다.
+create table if not exists auth_session (
+  id_hash    bytea       primary key,
+  issuer     text        not null,
+  subject    text        not null,
+  username   text        not null,
+  groups     jsonb       not null default '[]',
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+create index if not exists auth_session_expires on auth_session (expires_at);
