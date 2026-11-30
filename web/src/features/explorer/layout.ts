@@ -63,6 +63,11 @@ const TIER: Record<Kind, number> = {
   Node: 3,
   PersistentVolume: 3,
   Application: 0,
+  HorizontalPodAutoscaler: 0,
+  Gateway: 0,
+  HTTPRoute: 0,
+  Namespace: 3,
+  ServiceAccount: 2,
 };
 
 /** ELK 없이 종류별 열에 쌓는 단순 배치. */

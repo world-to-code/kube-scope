@@ -9,14 +9,19 @@ export const KIND_ORDER: readonly Kind[] = [
   "Pod",
   "Job",
   "CronJob",
+  "HorizontalPodAutoscaler",
+  "Gateway",
+  "HTTPRoute",
   "Service",
   "Ingress",
   "Endpoints",
   "EndpointSlice",
   "ConfigMap",
+  "ServiceAccount",
   "PersistentVolumeClaim",
   "PersistentVolume",
   "Node",
+  "Namespace",
   "Application",
 ];
 
@@ -39,6 +44,11 @@ export const KIND_SHORT: Record<Kind, string> = {
   PersistentVolume: "PV",
   Node: "Node",
   Application: "App",
+  HorizontalPodAutoscaler: "HPA",
+  Gateway: "GW",
+  HTTPRoute: "Route",
+  Namespace: "NS",
+  ServiceAccount: "SA",
 };
 
 export function kindRank(kind: string): number {

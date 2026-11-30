@@ -18,10 +18,15 @@ export type Kind =
   | "PersistentVolumeClaim"
   | "PersistentVolume"
   | "Node"
-  /** Argo CD. 에이전트에서 켠 클러스터에서만 온다 */
-  | "Application";
+  // 아래는 에이전트에서 켠 클러스터에서만 온다
+  | "Application"
+  | "HorizontalPodAutoscaler"
+  | "Gateway"
+  | "HTTPRoute"
+  | "Namespace"
+  | "ServiceAccount";
 
-export type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses";
+export type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes";
 export type Severity = "INFO" | "WARN";
 export type ChangeType = "Created" | "Updated" | "Deleted";
 
@@ -64,6 +69,16 @@ export interface Summary {
   cpu?: string;
   memory?: string;
   keys?: number;
+  /** HorizontalPodAutoscaler (ready = 지금 개수, desired = 원하는 개수) */
+  min?: number;
+  max?: number;
+  /** "종류/이름" */
+  target?: string;
+  /** Gateway 에 붙은 경로 수 (type = GatewayClass, ip = 주소) */
+  routes?: number;
+  hosts?: string[];
+  /** HTTPRoute 가 붙은 Gateway: "네임스페이스/이름" */
+  gateways?: string[];
 }
 
 export interface Resource extends ResourceRef {

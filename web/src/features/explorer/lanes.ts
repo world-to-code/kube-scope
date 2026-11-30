@@ -55,7 +55,7 @@ const LANE_GAP = 24;
 /** Service 아래에 달린 Endpoints/EndpointSlice 를 들여 쓰는 폭 */
 export const TREE_INDENT = 28;
 
-const FIRST_COLUMN = new Set<Kind>(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Ingress", "Application", "ConfigMap", "PersistentVolumeClaim"]);
+const FIRST_COLUMN = new Set<Kind>(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Ingress", "Gateway", "HTTPRoute", "HorizontalPodAutoscaler", "Application", "ConfigMap", "PersistentVolumeClaim"]);
 export const FRAME_HEADER = 76;
 const FRAME_PAD = 24;
 const FRAME_GAP = 56;
@@ -156,6 +156,15 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
     return bad(b) - bad(a) || x.namespace.localeCompare(y.namespace) || kindRank(x.kind) - kindRank(y.kind) || x.name.localeCompare(y.name) || x.uid.localeCompare(y.uid);
   });
 
+  // HPA 는 그것이 늘리고 줄이는 워크로드 바로 밑에 들여서 놓는다.
+  const scalersOf = new Map<string, string[]>();
+  const scalers = new Set<string>();
+  for (const e of edges) {
+    if (e.type !== "scales" || !byUid.has(e.source) || !byUid.has(e.target) || scalers.has(e.source)) continue;
+    scalers.add(e.source);
+    scalersOf.set(e.target, [...(scalersOf.get(e.target) ?? []), e.source]);
+  }
+
   const layoutGroup = (group: readonly GraphNode[]): Block => {
     const cells: Cell[] = [];
     const pods: Block["pods"] = [];
@@ -176,10 +185,18 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
       let next = at;
       // 열은 둘뿐이라, 둘째 열의 리소스가 Pod 아닌 것을 또 거느리면 아래 행에 놓는다.
       for (const c of ownedBy.get(n.uid) ?? []) next = place(c, depth + 1, depth >= 1 && c.kind !== "Pod" ? Math.max(next, at + 1) : next);
-      return Math.max(at + 1, next);
+      let below = at + 1;
+      for (const hpa of scalersOf.get(n.uid) ?? []) {
+        if (placed.has(hpa)) continue;
+        placed.add(hpa);
+        cells.push({ uid: hpa, row: below, x: Math.min(depth, 1) * COL + TREE_INDENT });
+        below += 1;
+      }
+      free = Math.max(free, below);
+      return Math.max(below, next);
     };
 
-    const roots = group.filter((n) => !owned.has(n.uid) && n.kind !== "Service" && !isSlice(n.kind));
+    const roots = group.filter((n) => !owned.has(n.uid) && !scalers.has(n.uid) && n.kind !== "Service" && !isSlice(n.kind));
     for (const n of roots) if (n.kind !== "Pod" && n.kind !== "PersistentVolume") row = place(n, FIRST_COLUMN.has(n.kind) ? 0 : 1, row);
     for (const n of roots) if (n.kind === "Pod") row = place(n, 2, row);
     // PV 는 자기를 쓰는 PVC 의 오른쪽

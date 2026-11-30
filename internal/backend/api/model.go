@@ -40,7 +40,8 @@ func normStatus(s string) string {
 // Kinds 는 에이전트가 수집하는 종류다.
 var Kinds = []string{"Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service", "Endpoints",
 	"EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node",
-	"Application"} // Application(Argo CD)은 에이전트에서 켰을 때만 온다
+	// 아래는 에이전트에서 켰을 때만 온다 (KUBESCOPE_EXTRA_RESOURCES)
+	"Application", "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "Namespace", "ServiceAccount"}
 
 // ResourceRef 는 리소스를 가리키는 최소 정보다.
 type ResourceRef struct {
@@ -97,7 +98,7 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 	s.security = security
 	s.summaries = make([]*Summary, len(rows))
 	nodeByName, pvByName := map[string]string{}, map[string]string{}
-	named := map[[3]string]string{} // 종류, 네임스페이스, 이름 → uid (PVC, ConfigMap)
+	named := map[[3]string]string{} // 종류, 네임스페이스, 이름 → uid (이름으로 가리키는 대상)
 	for i, r := range rows {
 		s.byUID[r.UID] = i
 		s.summaries[i] = summarize(r)
@@ -106,7 +107,7 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 			nodeByName[r.Name] = r.UID
 		case "PersistentVolume":
 			pvByName[r.Name] = r.UID
-		case "PersistentVolumeClaim", "ConfigMap":
+		case "PersistentVolumeClaim", "ConfigMap", "ServiceAccount", "Service", "Gateway", "Deployment", "StatefulSet", "ReplicaSet":
 			named[[3]string{r.Kind, r.Namespace, r.Name}] = r.UID
 		}
 	}
@@ -138,8 +139,9 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 		case "Pod":
 			var d struct {
 				Spec struct {
-					NodeName string `json:"nodeName"`
-					Uses     struct {
+					NodeName       string `json:"nodeName"`
+					ServiceAccount string `json:"serviceAccountName"`
+					Uses           struct {
 						PVCs       []string `json:"persistentVolumeClaims"`
 						ConfigMaps []string `json:"configMaps"`
 					} `json:"uses"`
@@ -158,6 +160,7 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 				}
 				uses("PersistentVolumeClaim", d.Spec.Uses.PVCs)
 				uses("ConfigMap", d.Spec.Uses.ConfigMaps)
+				uses("ServiceAccount", []string{d.Spec.ServiceAccount})
 			}
 		case "PersistentVolumeClaim":
 			var d struct {
@@ -169,6 +172,17 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 				if pv, ok := pvByName[d.Spec.VolumeName]; ok {
 					add(Edge{Source: r.UID, Target: pv, Type: "binds"})
 				}
+			}
+		}
+	}
+	for _, l := range platformLinks(rows) {
+		if t, ok := named[l.target]; ok {
+			e := Edge{Source: l.uid, Target: t, Type: l.edge}
+			if l.incoming {
+				e.Source, e.Target = t, l.uid
+			}
+			if !slices.Contains(s.out[e.Source], e) { // 규칙 여러 개가 같은 Service 를 가리킬 수 있다
+				add(e)
 			}
 		}
 	}
@@ -417,6 +431,18 @@ func (s *State) Graph(f Filter) Graph {
 		for _, e := range s.Edges {
 			if e.Type != "owns" && keep[e.Source] && s.Rows[s.byUID[e.Target]].Namespace == "" {
 				keep[e.Target] = true
+			}
+		}
+		// 들어오는 경로는 네임스페이스를 넘는다 (Gateway 와 HTTPRoute 는 보통 따로 있다). 바로 이어진 상대까지만 함께 준다.
+		if f.Statuses == nil && f.Kinds == nil && f.Query == "" {
+			var across []string
+			for _, e := range s.Edges {
+				if e.Type == "routes" && keep[e.Source] != keep[e.Target] {
+					across = append(across, e.Source, e.Target)
+				}
+			}
+			for _, uid := range across {
+				keep[uid] = true
 			}
 		}
 	}

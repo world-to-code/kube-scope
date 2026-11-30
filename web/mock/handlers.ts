@@ -31,7 +31,8 @@ export class MockHttpError extends Error {
 const RANK: Record<Status, number> = { error: 0, degraded: 1, pending: 2, terminating: 3, healthy: 4, unknown: 5 };
 const KINDS: Kind[] = [
   "Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service",
-  "Endpoints", "EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node",
+  "Endpoints", "EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node", "Namespace", "Application",
+  "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "ServiceAccount",
 ];
 const BAD = new Set<Status>(["error", "degraded", "pending"]);
 

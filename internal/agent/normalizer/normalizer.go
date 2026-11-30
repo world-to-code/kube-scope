@@ -300,6 +300,14 @@ func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Uns
 		return phaseDerivedStatus(obj)
 	case applicationGVR:
 		return applicationDerivedStatus(obj)
+	case hpaGVR:
+		return hpaDerivedStatus(obj)
+	case gatewayGVR:
+		return gatewayDerivedStatus(obj)
+	case httpRouteGVR:
+		return httpRouteDerivedStatus(obj)
+	case namespaceGVR:
+		return namespaceDerivedStatus(obj)
 	}
 	return DerivedStatusUnknown, ""
 }

@@ -45,6 +45,16 @@ type Summary struct {
 
 	// ConfigMap
 	Keys *int64 `json:"keys,omitempty"`
+
+	// HorizontalPodAutoscaler (Ready = 지금 개수, Desired = 원하는 개수)
+	Min    *int64 `json:"min,omitempty"`
+	Max    *int64 `json:"max,omitempty"`
+	Target string `json:"target,omitempty"` // "종류/이름"
+
+	// Gateway (Type = GatewayClass, IP = 주소), HTTPRoute
+	Routes   *int64   `json:"routes,omitempty"`
+	Hosts    []string `json:"hosts,omitempty"`
+	Gateways []string `json:"gateways,omitempty"` // "네임스페이스/이름"
 }
 
 // detail 은 에이전트가 싣는 status_json 중 요약에 쓰는 부분이다.
@@ -156,6 +166,10 @@ func summarize(r store.ResourceRow) *Summary {
 	case "ConfigMap":
 		n := int64(len(d.DataKeys))
 		s.Keys = &n
+	case "Namespace":
+		s.Phase = d.Status.Phase
+	case "HorizontalPodAutoscaler", "Gateway", "HTTPRoute":
+		summarizePlatform(s, r)
 	}
 	return s
 }

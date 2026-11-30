@@ -274,15 +274,19 @@ const EDGE_STYLE: Record<EdgeType, { stroke: string; strokeWidth: number; stroke
   runsOn: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "2 5" },
   binds: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "12 4 2 4" },
   uses: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "1 4" },
+  scales: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "8 3" },
+  routes: { stroke: "var(--ink-3)", strokeWidth: 2.5 },
 };
 const EDGE_LABEL: Record<EdgeType, string> = {
   owns: "소유",
   selects: "Service 가 Pod 선택",
   runsOn: "Pod 이 Node 에서 실행 (Node 상자를 껐을 때, 고른 리소스만)",
   binds: "PVC 와 PV 연결",
-  uses: "Pod 가 쓰는 PVC·ConfigMap",
+  uses: "Pod 가 쓰는 PVC·ConfigMap·ServiceAccount",
+  scales: "HPA 가 개수 조절",
+  routes: "들어오는 경로 (다른 네임스페이스로 가는 선은 고르거나 집중해서 볼 때만)",
 };
-const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "selects", "uses", "binds", "runsOn"];
+const EDGE_TYPES_ORDER: readonly EdgeType[] = ["owns", "routes", "selects", "scales", "uses", "binds", "runsOn"];
 
 /**
  * 갱신마다 노드 객체를 새로 만들면 React Flow 가 전부 다시 그린다.
@@ -351,16 +355,18 @@ function buildLaneEdges(edges: readonly GraphEdge[], layout: LaneLayout, kinds: 
     const target = kinds.get(e.target);
     // Node 와 Pod 의 관계는 상자 안에 있는 것으로 보여 준다.
     if (!source || !target || source === "Node" || target === "Node") continue;
-    const from = layout.positions.get(e.source);
-    const to = layout.positions.get(e.target);
+    // HPA 는 워크로드 밑에 있으므로 워크로드에서 내려오게 그린다 (화살표가 없는 선이라 방향은 보이지 않는다).
+    const [upper, lower] = e.type === "scales" ? [e.target, e.source] : [e.source, e.target];
+    const from = layout.positions.get(upper);
+    const to = layout.positions.get(lower);
     if (!from || !to) continue;
-    // 바로 밑에 들여서 놓은 것 (Service 의 EndpointSlice, PVC 의 PV)
+    // 바로 밑에 들여서 놓은 것 (Service 의 EndpointSlice, PVC 의 PV, 워크로드의 HPA)
     const tree = to.y > from.y && to.x === from.x + TREE_INDENT;
     const data: ElbowData = { type: e.type };
     if (tree) data.tree = true;
     else if (target === "Pod") data.midX = (layout.gutters.get(e.target) ?? 0) + (e.type === "selects" ? 50 : 25);
     else if (e.type === "uses") data.midX = (layout.exits.get(e.source) ?? 0) + (target === "ConfigMap" ? 50 : 25);
-    out.push({ id: edgeId(e), type: "elbow", source: e.source, target: e.target, ...(tree ? { sourceHandle: TREE_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });
+    out.push({ id: edgeId(e), type: "elbow", source: upper, target: lower, ...(tree ? { sourceHandle: TREE_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });
   }
   return out;
 }
@@ -564,9 +570,13 @@ function GraphInner() {
   const baseEdges = useMemo(() => (lanes ? buildLaneEdges(structural, lanes, new Map(filtered.nodes.map((n) => [n.uid, n.kind]))) : buildEdges(structural, layout.positions)), [layout.key, layout.positions, lanes]);
   const allEdges = filtered.edges;
   const statusOf = useMemo(() => new Map(filtered.nodes.map((n) => [n.uid, n.status])), [filtered.nodes]);
+  const spaceOf = useMemo(() => new Map(filtered.nodes.map((n) => [n.uid, n.namespace])), [filtered.nodes]);
   const edges = useMemo(() => {
     const uid = url.uid;
-    const out = baseEdges.map((e) => {
+    // 네임스페이스를 넘는 경로(Gateway → HTTPRoute)를 다 그리면 긴 선이 다른 상자 위를 지난다. 고르거나 집중해서 볼 때만 그린다.
+    const far = (e: Edge) => e.data?.type === "routes" && spaceOf.get(e.source) !== spaceOf.get(e.target);
+    const shown = !lanes || focus ? baseEdges : baseEdges.filter((e) => !far(e) || e.source === uid || e.target === uid);
+    const out = shown.map((e) => {
       if (uid && (e.source === uid || e.target === uid)) return highlight(e);
       // 문제 리소스까지 내려가는 소유 관계는 그 상태색으로 굵게 그린다.
       if (e.data?.type !== "owns") return e;
@@ -579,7 +589,7 @@ function GraphInner() {
     const runsOn = allEdges.filter((e) => e.type === "runsOn" && (e.source === uid || e.target === uid));
     for (const e of buildEdges(runsOn, layout.positions)) out.push(highlight(e));
     return out;
-  }, [baseEdges, allEdges, layout.positions, lanes, url.uid, statusOf, chains]);
+  }, [baseEdges, allEdges, layout.positions, lanes, url.uid, focus, statusOf, spaceOf, chains]);
 
   // --- 화면 맞춤: 범위(네임스페이스/필터)가 바뀐 뒤 첫 배치에서만 자동으로 맞춘다. 갱신 때는 사용자의 시야를 건드리지 않는다.
   const scopeToken = `${url.namespace ?? ""}|${url.problemsOnly}|${url.showEmptyRs}|${url.showIsolated}|${url.showDetails}|${focus ?? ""}|${byNode}`;
@@ -770,7 +780,7 @@ function GraphInner() {
               네임스페이스와 Node 를 상자로
             </Toggle>
             <Toggle checked={url.showDetails} onChange={(v) => update({ showDetails: v })} title="하나를 더블클릭하면 이 스위치와 상관없이 그 리소스의 것이 나옵니다">
-              세부 리소스 (EndpointSlice, ConfigMap, PVC, PV)
+              세부 리소스 (EndpointSlice, ConfigMap, ServiceAccount, PVC, PV)
             </Toggle>
             <Toggle checked={url.showIsolated} onChange={(v) => update({ showIsolated: v })} title="워크로드나 Pod 와 이어지지 않은 리소스">
               연결 없는 리소스

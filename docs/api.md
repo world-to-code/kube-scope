@@ -6,18 +6,19 @@
 - `at` 을 받는 엔드포인트는 "그 시각의 상태" 를 돌려준다. 없으면 지금이다. 응답의 `at` 은 실제로 쓴 시각이다.
 - 목록은 `limit`(기본 100, 최대 500)과 `cursor` 로 넘긴다. 응답의 `nextCursor` 가 `null` 이면 끝이다.
 - 오류는 HTTP 상태 코드와 `{"error": {"code": "bad_request", "message": "..."}}`.
-- 클러스터 범위 리소스(Node, PersistentVolume)의 `namespace` 는 빈 문자열이다. 질의에서 빈 네임스페이스만 고르려면 `namespace=_cluster`.
+- 클러스터 범위 리소스(Node, PersistentVolume, Namespace)의 `namespace` 는 빈 문자열이다. 질의에서 빈 네임스페이스만 고르려면 `namespace=_cluster`.
 
 ## 공통 타입
 
 ```ts
 type Status = "healthy" | "degraded" | "error" | "pending" | "terminating" | "unknown";
-// unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob). 문제로 세지 않는다.
+// unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob, Ingress, ServiceAccount). 문제로 세지 않는다.
 
 type Kind = "Pod" | "Deployment" | "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob"
   | "Service" | "Endpoints" | "EndpointSlice" | "Ingress" | "ConfigMap"
   | "PersistentVolumeClaim" | "PersistentVolume" | "Node"
-  | "Application";   // Argo CD. 에이전트에서 켰을 때만 온다 (KUBESCOPE_EXTRA_RESOURCES)
+  // 아래는 에이전트에서 켰을 때만 온다 (KUBESCOPE_EXTRA_RESOURCES). Application 은 Argo CD, Gateway·HTTPRoute 는 Gateway API
+  | "Application" | "HorizontalPodAutoscaler" | "Gateway" | "HTTPRoute" | "Namespace" | "ServiceAccount";
 
 interface ResourceRef { uid: string; kind: Kind; namespace: string; name: string; }
 
@@ -46,6 +47,9 @@ interface Summary {
   claim?: string;                               // PersistentVolume ("네임스페이스/PVC 이름")
   cpu?: string; memory?: string;                // Node (allocatable, 쿠버네티스 수량 표기 그대로: "8", "29336340Ki")
   keys?: number;                                // ConfigMap 의 키 수
+  min?: number; max?: number; target?: string;  // HorizontalPodAutoscaler (target = "종류/이름", ready = 지금 개수, desired = 원하는 개수)
+  routes?: number;                              // Gateway 에 붙은 경로 수 (type = GatewayClass, ip = 첫 주소)
+  hosts?: string[]; gateways?: string[];        // HTTPRoute (gateways = "네임스페이스/이름"). phase 는 Namespace 에도 온다
 }
 
 interface KubeEvent {
@@ -128,14 +132,16 @@ interface KubeEvent {
 ## GET /api/v1/graph?namespace=&at=&status=&kind=
 
 ```ts
-type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses";
+type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes";
 { at: string;
   nodes: Array<ResourceRef & { status: Status; reason: string }>;
   edges: Array<{ source: string; target: string; type: EdgeType }>;  // uid
   truncated: boolean;   // 노드가 2000개를 넘어 잘렸으면 true
 }
 ```
-- `owns`: 소유자 → 소유물. `runsOn`: Pod → Node. `binds`: PersistentVolumeClaim → PersistentVolume. `selects`: Service → Pod. `uses`: Pod → PersistentVolumeClaim·ConfigMap (볼륨, env, envFrom 이 가리키는 것. 모든 Pod 에 붙는 `kube-root-ca.crt` 는 뺀다).
+- `owns`: 소유자 → 소유물. `runsOn`: Pod → Node. `binds`: PersistentVolumeClaim → PersistentVolume. `selects`: Service → Pod. `uses`: Pod → PersistentVolumeClaim·ConfigMap (볼륨, env, envFrom 이 가리키는 것. 모든 Pod 에 붙는 `kube-root-ca.crt` 는 뺀다)·ServiceAccount. `scales`: HorizontalPodAutoscaler → 워크로드. `routes`: Gateway → HTTPRoute → Service, Ingress → Service.
+- `routes` 는 설정에 적힌 연결이다. Gateway 가 실제로 받았는지는 HTTPRoute 의 상태(Accepted, ResolvedRefs)로 본다. 네임스페이스를 고르고 종류·상태·이름 조건이 없으면, `routes` 로 바로 이어진 다른 네임스페이스의 리소스도 함께 온다.
+- 새 종류에서 수집하지 않는 것: HPA 의 현재 측정값, HTTPRoute 의 헤더·쿼리 값과 필터 내용, Gateway 의 인증서 참조, ServiceAccount 의 Secret 이름과 어노테이션.
 - `namespace` 를 주면 그 네임스페이스의 리소스와, 그것이 가리키는 클러스터 범위 리소스(Node, PV)가 함께 온다.
 - `status` 를 주면 그 상태인 노드와 그 소유 사슬(조상)만 온다 (예: `status=error,degraded,pending`).
 

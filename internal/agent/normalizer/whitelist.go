@@ -47,6 +47,12 @@ var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:      extractAdmissionPolicy,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}: extractAdmissionPolicy,
 	{Group: "wgpolicyk8s.io", Version: "v1alpha2", Resource: "policyreports"}:          extractPolicyReport,
+	// 자동 확장, Gateway API 등 (선택: KUBESCOPE_EXTRA_RESOURCES). 추출기는 platform.go
+	hpaGVR:            extractHPA,
+	gatewayGVR:        extractGateway,
+	httpRouteGVR:      extractHTTPRoute,
+	namespaceGVR:      extractNamespace,
+	serviceAccountGVR: extractServiceAccount,
 	// Config (security-sensitive)
 	{Group: "", Version: "v1", Resource: "configmaps"}: extractConfigMap,
 	{Group: "", Version: "v1", Resource: "secrets"}:    extractSecret,
@@ -1101,13 +1107,13 @@ var skippedAnnotations = map[string]bool{
 }
 
 // extractMeta 는 라벨과 어노테이션을 돌려준다. 어노테이션 값은 길면 자르고, 객체 사본 같은 것은 뺀다.
-// Secret 의 어노테이션은 싣지 않는다.
+// Secret 과 ServiceAccount 의 어노테이션은 싣지 않는다 (ServiceAccount 에는 Secret 이름이 적히기도 한다: cnpg.io/managedSecrets).
 func extractMeta(obj *unstructured.Unstructured) map[string]interface{} {
 	out := map[string]interface{}{}
 	if ls := obj.GetLabels(); len(ls) > 0 {
 		out["labels"] = capMap(ls, maxLabels, 0)
 	}
-	if obj.GetKind() != "Secret" {
+	if k := obj.GetKind(); k != "Secret" && k != "ServiceAccount" {
 		as := map[string]string{}
 		for k, v := range obj.GetAnnotations() {
 			if !skippedAnnotations[k] {

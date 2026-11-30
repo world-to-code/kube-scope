@@ -48,9 +48,14 @@ var EventGVRs = []schema.GroupVersionResource{
 }
 
 // OptionalGVRs 는 설정으로 켜야 보는 종류다 (KUBESCOPE_EXTRA_RESOURCES). 클러스터에 그 CRD 가 없으면
-// informer 가 끝내 동기화되지 않으므로 기본으로는 보지 않는다. 키는 "<복수형>.<그룹>".
+// informer 가 끝내 동기화되지 않으므로 기본으로는 보지 않는다. 키는 "<복수형>.<그룹>" (core 그룹은 복수형만).
 var OptionalGVRs = map[string]schema.GroupVersionResource{
-	"applications.argoproj.io": {Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"},
+	"applications.argoproj.io":             {Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"},
+	"horizontalpodautoscalers.autoscaling": {Group: "autoscaling", Version: "v2", Resource: "horizontalpodautoscalers"},
+	"gateways.gateway.networking.k8s.io":   {Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gateways"},
+	"httproutes.gateway.networking.k8s.io": {Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"},
+	"namespaces":                           {Group: "", Version: "v1", Resource: "namespaces"},
+	"serviceaccounts":                      {Group: "", Version: "v1", Resource: "serviceaccounts"},
 	// 보안 보기: 네트워크 정책, 어드미션 정책, 정책 검사 결과
 	"networkpolicies.networking.k8s.io":           {Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"},
 	"ciliumnetworkpolicies.cilium.io":             {Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"},
@@ -69,6 +74,8 @@ var kindOf = map[string]string{
 	"applications": "Application", "networkpolicies": "NetworkPolicy", "ciliumnetworkpolicies": "CiliumNetworkPolicy",
 	"ciliumclusterwidenetworkpolicies": "CiliumClusterwideNetworkPolicy", "validatingpolicies": "ValidatingPolicy",
 	"imagevalidatingpolicies": "ImageValidatingPolicy", "policyreports": "PolicyReport",
+	"horizontalpodautoscalers": "HorizontalPodAutoscaler", "gateways": "Gateway", "httproutes": "HTTPRoute",
+	"namespaces": "Namespace", "serviceaccounts": "ServiceAccount",
 }
 
 // KindOf returns the Kind for gvr, or "" when unknown.

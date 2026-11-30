@@ -2,7 +2,7 @@ import type { GraphEdge, GraphNode, Kind, Status } from "../api/types";
 import { isProblem, statusRank } from "./status";
 
 /** 전체 그림에서는 숨기고, 리소스 하나를 자세히 볼 때 나오는 종류. */
-export const DETAIL_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Endpoints", "EndpointSlice", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume"]);
+export const DETAIL_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Endpoints", "EndpointSlice", "ConfigMap", "ServiceAccount", "PersistentVolumeClaim", "PersistentVolume"]);
 /** 이 중 하나라도 이어져 있으면 "연결된" 묶음으로 본다. */
 const MAIN_KINDS: ReadonlySet<Kind> = new Set<Kind>(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob"]);
 
@@ -44,6 +44,9 @@ export function filterGraph(nodes: readonly GraphNode[], edges: readonly GraphEd
       hiddenDetails += 1;
     }
   }
+
+  // Namespace 는 그 안의 것을 담는 상자로 그린다. 표에는 있다. 지워지는 중이어도 상자가 따로 생기지 않게 늘 뺀다.
+  for (const n of nodes) if (n.kind === "Namespace" && n.uid !== opts.keep) hidden.add(n.uid);
 
   if (opts.hideEmptyReplicaSets) {
     const hasPod = new Set<string>();
@@ -161,7 +164,16 @@ export function focusGraph(nodes: readonly GraphNode[], edges: readonly GraphEdg
   addDown(uid);
   addUp(uid);
   // EndpointSlice → 그 Service, PV → 그 PVC 로 한 걸음 옮긴 뒤 Pod 를 찾는다.
-  const hubs = new Set<string>([uid, ...(DETAIL_KINDS.has(start.kind) ? sources(uid, "owns") : []), ...sources(uid, "binds")]);
+  // HPA 는 늘리고 줄이는 워크로드에서, Gateway·HTTPRoute·Ingress 는 보내는 Service 에서 이어 간다.
+  for (const t of targets(uid, "scales")) {
+    addDown(t);
+    addUp(t);
+  }
+  const routed = targets(uid, "routes");
+  for (const t of routed) kept.add(t);
+  // Gateway 는 Service 까지만. 경로마다 Pod 까지 펼치면 클러스터 대부분이 딸려 온다.
+  if (start.kind === "Gateway") for (const r of routed) for (const svc of targets(r, "routes")) kept.add(svc);
+  const hubs = new Set<string>([uid, ...(start.kind === "Gateway" ? [] : routed), ...(DETAIL_KINDS.has(start.kind) ? sources(uid, "owns") : []), ...sources(uid, "binds")]);
   for (const h of hubs) {
     kept.add(h);
     for (const t of targets(h, "owns")) kept.add(t);
@@ -176,7 +188,15 @@ export function focusGraph(nodes: readonly GraphNode[], edges: readonly GraphEdg
   }
   for (const id of [...kept]) {
     const kind = byUid.get(id)?.kind;
-    if (kind === "Service") for (const slice of targets(id, "owns")) kept.add(slice);
+    if (kind === "Service") {
+      for (const slice of targets(id, "owns")) kept.add(slice);
+      for (const route of sources(id, "routes")) {
+        kept.add(route);
+        for (const gw of sources(route, "routes")) kept.add(gw);
+      }
+    }
+    if (kind === "HTTPRoute") for (const gw of sources(id, "routes")) kept.add(gw);
+    for (const hpa of sources(id, "scales")) kept.add(hpa);
     if (kind === "PersistentVolumeClaim") for (const pv of targets(id, "binds")) kept.add(pv);
   }
   return { nodes: nodes.filter((n) => kept.has(n.uid)), edges: edges.filter((e) => kept.has(e.source) && kept.has(e.target)) };

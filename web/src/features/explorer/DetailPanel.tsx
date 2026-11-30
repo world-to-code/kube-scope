@@ -35,7 +35,11 @@ function relationLabel(type: EdgeType, direction: "out" | "in"): string {
     case "selects":
       return direction === "out" ? "선택한 Pod" : "이 Pod 를 선택한 Service";
     case "uses":
-      return direction === "out" ? "쓰는 PVC 와 ConfigMap" : "이것을 쓰는 Pod";
+      return direction === "out" ? "쓰는 PVC, ConfigMap, ServiceAccount" : "이것을 쓰는 Pod";
+    case "scales":
+      return direction === "out" ? "개수를 조절하는 워크로드" : "개수를 조절하는 HPA";
+    case "routes":
+      return direction === "out" ? "요청을 보내는 곳" : "요청이 들어오는 곳";
     case "owns":
       return direction === "out" ? "소유한 리소스" : "소유자";
   }

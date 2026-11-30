@@ -237,7 +237,7 @@ function TopBar() {
               {ns}
             </option>
           ))}
-          <option value={CLUSTER_NAMESPACE_PARAM}>클러스터 공통 (Node, PV)</option>
+          <option value={CLUSTER_NAMESPACE_PARAM}>클러스터 공통 (Node, PV 등)</option>
         </select>
       </label>
       {url.namespace && location.pathname !== "/settings" ? (

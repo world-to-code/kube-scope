@@ -74,6 +74,16 @@ export function kindShape(kind: Kind, w: number, h: number): KindShape {
       const tab = Math.min(w * 0.34, 72); // 폴더
       return shape(poly([l, t], [l + tab, t], [l + tab + step, t + 2 * step], [r, t + 2 * step], [r, b], [l, b]), 14);
     }
+    case "HorizontalPodAutoscaler": // 위아래로 늘어나는 것을 나타내는 가로줄 두 개
+      return shape(roundRect(l, t, r - l, b - t, round), 14, [], [`M${l} ${t + 2 * step}H${r}`, `M${l} ${b - 2 * step}H${r}`]);
+    case "Gateway": // 들어오는 문: 위가 둥근 아치
+      return shape(`M${l} ${b}V${t + half}A${half} ${half} 0 0 1 ${l + half} ${t}H${r - half}A${half} ${half} 0 0 1 ${r} ${t + half}V${b}Z`, 16);
+    case "HTTPRoute": // 양쪽이 파여 이어지는 길
+      return shape(poly([l, t], [r - cut, t], [r, mid], [r - cut, b], [l, b], [l + cut / 2, mid]), cut + 4, [], [`M${r - 2 * cut} ${t}L${r - cut} ${mid}L${r - 2 * cut} ${b}`]);
+    case "ServiceAccount": // 왼쪽에 사진 칸이 있는 신분증
+      return shape(roundRect(l, t, r - l, b - t, round), h * 0.4 + 6, [], [`M${l + h * 0.4} ${t}V${b}`]);
+    case "Namespace": // 점선 대신 안쪽에 테두리가 하나 더 있는 영역
+      return shape(roundRect(l, t, r - l, b - t, round), 14, [], [roundRect(l + step, t + step, r - l - 2 * step, b - t - 2 * step, round / 2)]);
     case "Node":
     default: // Node 는 Pod 를 담는 상자. 모르는 종류도 네모로 그린다.
       return shape(poly([l, t], [r, t], [r, b], [l, b]), 14, [], kind === "Node" ? [`M${l} ${t + h * 0.26}H${r}`] : []);

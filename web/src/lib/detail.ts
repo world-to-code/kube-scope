@@ -62,7 +62,7 @@ function conditionRows(conds: readonly Obj[], finished: boolean): DetailRow[] {
     // *Pressure·ReplicaFailure·Failed 는 True 가 나쁘고, 나머지는 False 가 나쁘다. 끝난 Pod 의 Ready=False 는 정상이다.
     const badWhen = /Pressure$|Failure$|^Failed$|Unavailable$/.test(type) ? "True" : "False";
     const reason = str(c.reason);
-    const bad = status === badWhen && !finished && !/^(Complete|SuccessCriteriaMet|Suspended|FailureTarget)$/.test(type);
+    const bad = status === badWhen && !finished && !/^(Complete|SuccessCriteriaMet|Suspended|FailureTarget|ScalingLimited)$/.test(type);
     return { key: type, value: reason ? `${status} (${reason})` : status, ...(bad ? { tone: "warn" as const } : {}) };
   });
 }
@@ -119,6 +119,92 @@ function capacityRows(status: Obj): DetailRow[] {
     .map((n) => ({ key: n, value: `${fmt(n, alloc[n])} / ${fmt(n, cap[n])}`, raw: `${str(alloc[n])} / ${str(cap[n])}` }));
 }
 
+const names = (v: unknown): string => (Array.isArray(v) ? v.map(str).join(", ") : "");
+const where = (r: Obj): string => [str(r.namespace), str(r.name)].filter(Boolean).join("/") + (r.sectionName ? ` (${str(r.sectionName)})` : "");
+
+/** HPA, Gateway, HTTPRoute, ServiceAccount 의 설정. */
+function platformBlocks(kind: string, spec: Obj, status: Obj): Array<DetailBlock | null> {
+  if (kind === "HorizontalPodAutoscaler") {
+    const ref = obj(spec.scaleTargetRef);
+    const goals = list(spec.metrics).map((m) => {
+      const t = obj(m.target);
+      const goal = str(t.averageUtilization) ? `평균 사용률 ${str(t.averageUtilization)}%` : str(t.averageValue) ? `Pod 평균 ${str(t.averageValue)}` : str(t.value);
+      return { key: str(m.name) || str(m.type), value: goal || "—" };
+    });
+    return [
+      block(
+        "hpa",
+        "자동 확장",
+        [
+          { rows: rowsOf(["대상", `${str(ref.kind)} ${str(ref.name)}`.trim()], ["최소 / 최대", `${str(spec.minReplicas) || "1"} / ${str(spec.maxReplicas)}`], ["지금 개수", status.currentReplicas], ["원하는 개수", status.desiredReplicas]) },
+          { title: "목표", rows: goals },
+        ],
+        true,
+      ),
+    ];
+  }
+  if (kind === "Gateway") {
+    const live = new Map(list(status.listeners).map((l) => [str(l.name), l]));
+    return [
+      block(
+        "gateway",
+        "Gateway",
+        [
+          { rows: [...rowsOf(["GatewayClass", spec.gatewayClassName]), ...list(status.addresses).map((a) => ({ key: "주소", value: str(a.value) }))] },
+          ...list(spec.listeners).map((l) => ({
+            title: `리스너 ${str(l.name)}`,
+            rows: [
+              ...rowsOf(
+                ["받는 곳", `${str(l.protocol)} ${str(l.port)}`.trim()],
+                ["호스트", l.hostname ?? "모두"],
+                ["TLS", l.tlsMode],
+                ["경로를 받는 네임스페이스", { All: "전체", Same: "같은 네임스페이스", Selector: "라벨로 고른 네임스페이스" }[str(l.allowedFrom)] ?? l.allowedFrom],
+                ["붙은 경로", live.get(str(l.name))?.attachedRoutes],
+              ),
+              ...conditionRows(list(live.get(str(l.name))?.conditions), false),
+            ],
+          })),
+        ],
+        true,
+      ),
+    ];
+  }
+  if (kind === "HTTPRoute") {
+    const match = (m: Obj): string => {
+      const path = obj(m.path);
+      const extra = [names(m.headers) && `헤더 ${names(m.headers)}`, names(m.queryParams) && `쿼리 ${names(m.queryParams)}`].filter(Boolean).join(", ");
+      const head = `${str(m.method)} ${str(path.value) || "/"}${path.type === "Exact" ? " (정확히)" : path.type === "RegularExpression" ? " (정규식)" : ""}`.trim();
+      return extra ? `${head}, ${extra}` : head;
+    };
+    return [
+      block(
+        "route",
+        "경로",
+        [
+          { rows: rowsOf(["호스트", names(spec.hostnames) || "모두"]) },
+          ...list(spec.rules).map((r, i) => ({
+            title: `규칙 ${i + 1}`,
+            rows: [
+              ...(list(r.matches).length > 0 ? list(r.matches).map((m) => ({ key: "조건", value: match(m) })) : [{ key: "조건", value: "모든 요청" }]),
+              ...rowsOf(["처리", names(r.filters)]),
+              ...list(r.backendRefs).map((b) => ({ key: "보내는 곳", value: `${where(b)}${b.port ? `:${str(b.port)}` : ""}${list(r.backendRefs).length > 1 ? ` (비중 ${str(b.weight) || "1"})` : ""}` })),
+            ],
+          })),
+          ...list(status.parents).map((p) => ({ title: `Gateway ${where(obj(p.parentRef))}`, rows: conditionRows(list(p.conditions), false) })),
+        ],
+        true,
+      ),
+    ];
+  }
+  if (kind === "ServiceAccount") {
+    const auto = spec.automountServiceAccountToken;
+    const note = "걸려 있는 권한(Role, ClusterRole)은 로그인 기능이 생긴 뒤에 보여 줄 예정입니다.";
+    const b = block("sa", "ServiceAccount", [{ rows: [{ key: "토큰 자동 연결", value: auto === false ? "끔 (Pod 설정이 우선)" : auto === true ? "켬 (Pod 설정이 우선)" : "지정 안 함 (기본은 켬)" }] }], true);
+    return [b && { ...b, note }];
+  }
+  return [];
+}
+
 /** 수집한 상세(detail)를 읽기 좋은 묶음들로 나눈다. 옛 관측처럼 없는 필드는 건너뛴다. */
 export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
   const d = obj(detail);
@@ -167,6 +253,7 @@ export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
     out.push(b && { ...b, note: "값은 비밀이 섞일 수 있어 저장하지 않습니다. 로그인 기능이 생기면 권한이 있는 사람만 눌러서 볼 수 있게 할 예정입니다." });
   }
 
+  out.push(...platformBlocks(kind, spec, status));
   out.push(block("containers", "컨테이너", containerGroups(spec, status), true));
   if (kind === "Node") {
     out.push(block("taints", "테인트", [{ rows: list(spec.taints).map(taintRow) }], true, "테인트가 없습니다."));
@@ -192,7 +279,7 @@ export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
       "어노테이션",
       [{ rows: pairs(meta.annotations) }],
       false,
-      meta.annotationsDropped === true ? "내용이 너무 커서 수집하지 않았습니다." : hasMeta ? "어노테이션이 없습니다." : undefined,
+      meta.annotationsDropped === true ? "내용이 너무 커서 수집하지 않았습니다." : kind === "ServiceAccount" ? "Secret 이름이 적히기도 해서 수집하지 않습니다." : hasMeta ? "어노테이션이 없습니다." : undefined,
     ),
   );
   if (kind === "Pod") {

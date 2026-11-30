@@ -340,7 +340,7 @@ const NamespaceRow = memo(function NamespaceRow({ item, search }: { item: Namesp
   );
 });
 
-/** Node 와 PV. 네임스페이스가 아니므로 목록과 개수에 넣지 않고 아래에 따로 둔다. */
+/** Node, PV, Namespace. 네임스페이스 안에 있지 않으므로 목록과 개수에 넣지 않고 아래에 따로 둔다. */
 function ClusterResources({ item }: { item: NamespaceSummary }) {
   const [url] = useUrlState();
   const counts = useQuery(kindCountsQuery(CLUSTER_SCOPES, url.at));
@@ -357,6 +357,11 @@ function ClusterResources({ item }: { item: NamespaceSummary }) {
       <Link className={link} to={{ pathname: "/resources/storage", search: carrySearch(url, { kinds: ["PersistentVolume"] }) }}>
         {label("PV", total.get("PersistentVolume")?.total)}
       </Link>
+      {(total.get("Namespace")?.total ?? 0) > 0 ? (
+        <Link className={link} to={{ pathname: "/resources/cluster", search: carrySearch(url, { kinds: ["Namespace"] }) }}>
+          {label("Namespace", total.get("Namespace")?.total)}
+        </Link>
+      ) : null}
       <span className={problems > 0 ? `font-bold ${STATUS_TEXT[item.worst]}` : "text-ink-3"}>{problems > 0 ? `문제 ${problems}개` : "문제 없음"}</span>
       {item.warnings > 0 ? (
         <Link
@@ -372,7 +377,7 @@ function ClusterResources({ item }: { item: NamespaceSummary }) {
   );
 }
 
-const CLUSTER_SCOPES: Parameters<typeof kindCountsQuery>[0] = [{ kinds: ["Node", "PersistentVolume"], namespace: null }];
+const CLUSTER_SCOPES: Parameters<typeof kindCountsQuery>[0] = [{ kinds: ["Node", "PersistentVolume", "Namespace"], namespace: null }];
 
 function NamespaceTable() {
   const [url] = useUrlState();

@@ -14,15 +14,15 @@ export interface ResourceGroup {
 
 /** 왼쪽 메뉴의 "리소스" 묶음과 그 안의 종류. 순서가 곧 탭 순서다. */
 export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
-  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"] },
-  { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress"] },
+  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob", "HorizontalPodAutoscaler"] },
+  { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Gateway", "HTTPRoute", "Ingress"] },
   { key: "config", label: "ConfigMap", kinds: ["ConfigMap"] },
   { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume"] },
-  { key: "cluster", label: "클러스터", kinds: ["Node", "Application"] },
+  { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application"] },
 ];
 
 /** 하나도 없으면 탭을 숨기는 종류. */
-export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>(["Ingress", "Application"]);
+export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>(["Ingress", "Application", "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "Namespace", "ServiceAccount"]);
 
 export function findGroup(key: string | undefined): ResourceGroup | null {
   return RESOURCE_GROUPS.find((g) => g.key === key) ?? null;
@@ -32,7 +32,7 @@ export function groupOfKind(kind: string): ResourceGroup | null {
   return RESOURCE_GROUPS.find((g) => g.kinds.some((k) => k === kind)) ?? null;
 }
 
-const CLUSTER_SCOPED: ReadonlySet<Kind> = new Set<Kind>(["Node", "PersistentVolume"]);
+const CLUSTER_SCOPED: ReadonlySet<Kind> = new Set<Kind>(["Node", "PersistentVolume", "Namespace"]);
 /** 네임스페이스가 없는 종류. 네임스페이스 필터를 적용하지 않는다. */
 export function isClusterScoped(kind: Kind): boolean {
   return CLUSTER_SCOPED.has(kind);
@@ -264,6 +264,36 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
   PersistentVolumeClaim: [COL.status, COL.name, COL.namespace, COL.phase, { id: "volume", label: "볼륨", track: "minmax(160px, 1.6fr)", cell: (r) => text(r.summary?.volume) }, COL.storageClass, COL.age],
   PersistentVolume: [COL.status, COL.name, COL.phase, { id: "claim", label: "클레임", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.claim) }, COL.storageClass, COL.age],
   Application: [COL.status, COL.name, COL.namespace, COL.age],
+  HorizontalPodAutoscaler: [
+    COL.status,
+    COL.name,
+    COL.namespace,
+    { id: "target", label: "대상", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.target) },
+    { id: "current", label: "지금", track: "64px", align: "right", cell: (r) => count(r.summary?.ready) },
+    { id: "wanted", label: "원하는 수", track: "84px", align: "right", cell: (r) => count(r.summary?.desired) },
+    { id: "min", label: "최소", track: "64px", align: "right", cell: (r) => count(r.summary?.min) },
+    { id: "max", label: "최대", track: "64px", align: "right", cell: (r) => count(r.summary?.max) },
+    COL.age,
+  ],
+  Gateway: [
+    COL.status,
+    COL.name,
+    COL.namespace,
+    { id: "class", label: "GatewayClass", track: "minmax(110px, 0.8fr)", cell: (r) => text(r.summary?.type) },
+    { id: "ip", label: "주소", track: "minmax(120px, 0.8fr)", cell: (r) => text(r.summary?.ip) },
+    { id: "routes", label: "경로 수", track: "80px", align: "right", cell: (r) => count(r.summary?.routes) },
+    COL.age,
+  ],
+  HTTPRoute: [
+    COL.status,
+    COL.name,
+    COL.namespace,
+    { id: "hosts", label: "호스트", track: "minmax(180px, 1.6fr)", cell: (r) => text(r.summary?.hosts?.join(", ")) },
+    { id: "gateways", label: "Gateway", track: "minmax(160px, 1.2fr)", cell: (r) => text(r.summary?.gateways?.join(", ")) },
+    COL.age,
+  ],
+  Namespace: [COL.status, COL.name, COL.phase, COL.age],
+  ServiceAccount: [COL.name, COL.namespace, COL.age],
   Node: [
     COL.status,
     COL.name,
