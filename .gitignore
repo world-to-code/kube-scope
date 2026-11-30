@@ -14,3 +14,6 @@ dist/
 *.local
 .env
 .env.*
+# 저장소 루트에 생기는 빌드 산출물
+/backend
+/agent-bin
