@@ -1738,3 +1738,36 @@ func TestNodeTaintsAndInfo(t *testing.T) {
 		t.Fatal("machineID 는 싣지 않는다")
 	}
 }
+
+// Pod 가 쓰는 PVC·ConfigMap 은 이름만 싣는다. Secret 이름, env 값, 마운트 경로는 싣지 않는다.
+func TestExtractPodUses(t *testing.T) {
+	type m = map[string]interface{}
+	type l = []interface{}
+	u := makeObj("v1", "Pod", "default", "web-0")
+	u.Object["spec"] = m{
+		"volumes": l{
+			m{"name": "data", "persistentVolumeClaim": m{"claimName": "data-web-0"}},
+			m{"name": "scratch", "ephemeral": m{"volumeClaimTemplate": m{}}},
+			m{"name": "conf", "configMap": m{"name": "conf"}},
+			m{"name": "token", "projected": m{"sources": l{m{"configMap": m{"name": "kube-root-ca.crt"}}, m{"configMap": m{"name": "extra"}}, m{"secret": m{"name": "hidden-a"}}}}},
+			m{"name": "s", "secret": m{"secretName": "hidden-b"}},
+			"잘못된 값",
+		},
+		"containers": l{m{"name": "c", "image": "i",
+			"envFrom":      l{m{"configMapRef": m{"name": "env"}}, m{"secretRef": m{"name": "hidden-c"}}},
+			"env":          l{m{"name": "A", "value": "hidden-d"}, m{"name": "B", "valueFrom": m{"configMapKeyRef": m{"name": "conf", "key": "hidden-e"}}}},
+			"volumeMounts": l{m{"name": "data", "mountPath": "/hidden-f"}}}},
+		"initContainers": l{m{"name": "i", "envFrom": l{m{"configMapRef": m{"name": "init"}}}}},
+	}
+	b, err := json.Marshal(extractPod(u))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"uses":{"configMaps":["conf","env","extra","init"],"persistentVolumeClaims":["data-web-0","web-0-scratch"]}`
+	if !strings.Contains(string(b), want) {
+		t.Errorf("%s 가 없다: %s", want, b)
+	}
+	if strings.Contains(string(b), "hidden") || strings.Contains(string(b), rootCAConfigMap) {
+		t.Errorf("싣지 말아야 할 것이 있다: %s", b)
+	}
+}

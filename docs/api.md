@@ -120,7 +120,7 @@ interface KubeEvent {
 종류별로 눈여겨볼 것:
 - Pod — `spec`: `nodeName`, `serviceAccountName`, `priorityClassName`, `nodeSelector`, `tolerations[{key,operator,value,effect,tolerationSeconds}]`,
   `affinity`(원본, 4KB 넘으면 `affinityOmitted: true`), `containers[{name,image,resources:{requests,limits}}]`.
-  `status`: `phase`, `podIP`, `hostIP`, `qosClass`, `startTime`, `conditions[{type,status}]`, `containerStatuses`. env·args·마운트는 수집하지 않는다.
+  `status`: `phase`, `podIP`, `hostIP`, `qosClass`, `startTime`, `conditions[{type,status}]`, `containerStatuses`. `uses{persistentVolumeClaims[],configMaps[]}`(쓰는 것의 이름만). env 의 값·args·마운트 경로는 수집하지 않는다.
 - Node — `spec`: `taints[{key,value,effect}]`, `unschedulable`. `status`: `allocatable`, `capacity`, `nodeInfo{kubeletVersion,osImage,kernelVersion,containerRuntimeVersion,architecture,operatingSystem}`, `addresses[{type,address}]`, `conditions[{type,status,reason}]`.
 - Application(Argo CD) — `spec.source{repoURL,path,targetRevision,chart}`, `status{sync,revision,health,operation,history[],resources[]}`.
 - ConfigMap 은 키 이름만, Secret 은 수집하지 않는다.
@@ -128,14 +128,14 @@ interface KubeEvent {
 ## GET /api/v1/graph?namespace=&at=&status=&kind=
 
 ```ts
-type EdgeType = "owns" | "runsOn" | "binds" | "selects";
+type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses";
 { at: string;
   nodes: Array<ResourceRef & { status: Status; reason: string }>;
   edges: Array<{ source: string; target: string; type: EdgeType }>;  // uid
   truncated: boolean;   // 노드가 2000개를 넘어 잘렸으면 true
 }
 ```
-- `owns`: 소유자 → 소유물. `runsOn`: Pod → Node. `binds`: PersistentVolumeClaim → PersistentVolume. `selects`: Service → Pod.
+- `owns`: 소유자 → 소유물. `runsOn`: Pod → Node. `binds`: PersistentVolumeClaim → PersistentVolume. `selects`: Service → Pod. `uses`: Pod → PersistentVolumeClaim·ConfigMap (볼륨, env, envFrom 이 가리키는 것. 모든 Pod 에 붙는 `kube-root-ca.crt` 는 뺀다).
 - `namespace` 를 주면 그 네임스페이스의 리소스와, 그것이 가리키는 클러스터 범위 리소스(Node, PV)가 함께 온다.
 - `status` 를 주면 그 상태인 노드와 그 소유 사슬(조상)만 온다 (예: `status=error,degraded,pending`).
 

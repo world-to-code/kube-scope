@@ -65,6 +65,21 @@ func TestEdges(t *testing.T) {
 	}
 }
 
+// uses: 같은 네임스페이스에 있는 것만 잇는다.
+func TestUsesEdges(t *testing.T) {
+	pod := withJSON(row("p", "Pod", "a", "p", "healthy"), map[string]any{"spec": map[string]any{"uses": map[string]any{
+		"persistentVolumeClaims": []string{"data"}, "configMaps": []string{"conf", "missing"}}}})
+	got := edgeSet(NewState(t0, []store.ResourceRow{pod,
+		row("pvc", "PersistentVolumeClaim", "a", "data", "healthy"),
+		row("cm", "ConfigMap", "a", "conf", ""),
+		row("cm-b", "ConfigMap", "b", "conf", ""),
+		row("pvc-conf", "PersistentVolumeClaim", "a", "conf", ""),
+	}).Edges)
+	if len(got) != 2 || !got["p uses pvc"] || !got["p uses cm"] {
+		t.Fatalf("관계: %v", got)
+	}
+}
+
 func TestOwnersAndChildren(t *testing.T) {
 	s := sample()
 	owners := s.Owners("p2")

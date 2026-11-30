@@ -85,6 +85,7 @@ func NewState(at time.Time, rows []store.ResourceRow) *State {
 		children: map[string][]string{}, out: map[string][]Edge{}, in: map[string][]Edge{}}
 	s.summaries = make([]*Summary, len(rows))
 	nodeByName, pvByName := map[string]string{}, map[string]string{}
+	named := map[[3]string]string{} // 종류, 네임스페이스, 이름 → uid (PVC, ConfigMap)
 	for i, r := range rows {
 		s.byUID[r.UID] = i
 		s.summaries[i] = summarize(r)
@@ -93,6 +94,8 @@ func NewState(at time.Time, rows []store.ResourceRow) *State {
 			nodeByName[r.Name] = r.UID
 		case "PersistentVolume":
 			pvByName[r.Name] = r.UID
+		case "PersistentVolumeClaim", "ConfigMap":
+			named[[3]string{r.Kind, r.Namespace, r.Name}] = r.UID
 		}
 	}
 	add := func(e Edge) {
@@ -124,12 +127,25 @@ func NewState(at time.Time, rows []store.ResourceRow) *State {
 			var d struct {
 				Spec struct {
 					NodeName string `json:"nodeName"`
+					Uses     struct {
+						PVCs       []string `json:"persistentVolumeClaims"`
+						ConfigMaps []string `json:"configMaps"`
+					} `json:"uses"`
 				} `json:"spec"`
 			}
 			if json.Unmarshal(r.StatusJSON, &d) == nil {
 				if n, ok := nodeByName[d.Spec.NodeName]; ok {
 					add(Edge{Source: r.UID, Target: n, Type: "runsOn"})
 				}
+				uses := func(kind string, names []string) {
+					for _, name := range names {
+						if t, ok := named[[3]string{kind, r.Namespace, name}]; ok {
+							add(Edge{Source: r.UID, Target: t, Type: "uses"})
+						}
+					}
+				}
+				uses("PersistentVolumeClaim", d.Spec.Uses.PVCs)
+				uses("ConfigMap", d.Spec.Uses.ConfigMaps)
 			}
 		case "PersistentVolumeClaim":
 			var d struct {

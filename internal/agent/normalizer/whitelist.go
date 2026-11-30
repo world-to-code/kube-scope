@@ -314,6 +314,60 @@ func extractDaemonSet(obj *unstructured.Unstructured) map[string]interface{} {
 	return result
 }
 
+// rootCAConfigMap 은 모든 Pod 에 자동으로 붙는다. 관계로 그리면 전부 이어지므로 뺀다.
+const rootCAConfigMap = "kube-root-ca.crt"
+
+// extractPodUses 는 Pod 가 쓰는 PVC 와 ConfigMap 의 이름만 모은다 (볼륨, env, envFrom).
+// 값, 키, 마운트 경로는 읽지 않고, Secret 은 이름도 모으지 않는다.
+func extractPodUses(raw map[string]interface{}) map[string]interface{} {
+	pvcs, cms := map[string]bool{}, map[string]bool{}
+	addCM := func(m map[string]interface{}, path ...string) {
+		if n, ok, _ := unstructured.NestedString(m, path...); ok && n != "" && n != rootCAConfigMap {
+			cms[n] = true
+		}
+	}
+	each := func(m map[string]interface{}, fn func(map[string]interface{}), path ...string) {
+		list, _, _ := unstructured.NestedSlice(m, path...)
+		for _, item := range list {
+			if o, ok := item.(map[string]interface{}); ok {
+				fn(o)
+			}
+		}
+	}
+	podName, _, _ := unstructured.NestedString(raw, "metadata", "name")
+	each(raw, func(v map[string]interface{}) {
+		if n, ok, _ := unstructured.NestedString(v, "persistentVolumeClaim", "claimName"); ok && n != "" {
+			pvcs[n] = true
+		}
+		if _, ok := v["ephemeral"].(map[string]interface{}); ok {
+			if n, _ := v["name"].(string); n != "" {
+				pvcs[podName+"-"+n] = true // 쿠버네티스가 정하는 이름
+			}
+		}
+		addCM(v, "configMap", "name")
+		each(v, func(src map[string]interface{}) { addCM(src, "configMap", "name") }, "projected", "sources")
+	}, "spec", "volumes")
+	for _, f := range []string{"containers", "initContainers"} {
+		each(raw, func(c map[string]interface{}) {
+			each(c, func(e map[string]interface{}) { addCM(e, "configMapRef", "name") }, "envFrom")
+			each(c, func(e map[string]interface{}) { addCM(e, "valueFrom", "configMapKeyRef", "name") }, "env")
+		}, "spec", f)
+	}
+	out := map[string]interface{}{}
+	for key, set := range map[string]map[string]bool{"persistentVolumeClaims": pvcs, "configMaps": cms} {
+		if len(set) == 0 {
+			continue
+		}
+		names := make([]string, 0, len(set))
+		for n := range set {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		out[key] = names
+	}
+	return out
+}
+
 func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	raw := obj.Object
 	result := make(map[string]interface{})
@@ -359,6 +413,9 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	}
 	if cs := extractContainerImages(raw); len(cs) > 0 {
 		spec["containers"] = cs
+	}
+	if uses := extractPodUses(raw); len(uses) > 0 {
+		spec["uses"] = uses
 	}
 	// 어디에 배정될 수 있나: 스케줄링 조건 (값이 아니라 조건만 있는 필드들)
 	for _, f := range []string{"serviceAccountName", "priorityClassName", "schedulerName"} {
