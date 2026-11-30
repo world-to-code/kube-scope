@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: agent
-          image: ghcr.io/world-to-code/kube-scope/agent:5883a22cfe1b673a1108e343dc3424519d39e199
+          image: ghcr.io/world-to-code/kube-scope/agent:8a582517907e9869b33879cd01dd6c7cf5eed236
           ports:
             - { name: metrics, containerPort: 9090 }
           env:
