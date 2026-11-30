@@ -16,7 +16,7 @@ import {
   timeAtFraction,
   toIso,
 } from "./time";
-import { mergeTrouble } from "./trouble";
+import { groupTrouble, mergeTrouble } from "./trouble";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -341,5 +341,21 @@ describe("mergeTrouble", () => {
       10,
     );
     expect(out.map((t) => t.key)).toEqual(["c:c1", "e:e1", "c:c5"]);
+  });
+
+  it("같은 워크로드에서 잇따라 일어난 일만 묶고, 사이가 벌어지거나 워크로드가 다르면 나눈다", () => {
+    const dep = { uid: "dep", kind: "Deployment" as const, namespace: "ns", name: "web" };
+    const at = (id: string, time: string, uid: string, root?: typeof dep): Change => ({ ...ch(id, `2026-11-30T${time}Z`, "healthy", "degraded"), resource: { ...ref, uid }, ...(root ? { root } : {}) });
+    const changes = [
+      at("5", "10:20:00", "pod-2", dep),
+      at("4", "10:15:00", "dep"), // 맨 위 자신의 변화에는 root 가 없다
+      at("other", "10:14:00", "x"),
+      at("3", "10:06:00", "pod-1", dep),
+      at("2", "09:30:00", "pod-0", dep),
+    ];
+    const groups = groupTrouble(mergeTrouble([], changes, Infinity), 10);
+    expect(groups.map((g) => g.items.map((t) => t.key))).toEqual([["c:5", "c:4", "c:3"], ["c:other"], ["c:2"]]);
+    expect(groups[0]).toMatchObject({ key: "c:3", root: dep, latest: { key: "c:5" }, first: { key: "c:3" } });
+    expect(groupTrouble(mergeTrouble([], changes, Infinity), 1)).toHaveLength(1);
   });
 });

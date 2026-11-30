@@ -25,6 +25,7 @@ type Reader interface {
 	History(ctx context.Context, cluster, uid string, until time.Time, limit int) ([]store.HistoryRow, error)
 	Events(ctx context.Context, cluster string, f store.EventFilter) ([]store.EventRow, error)
 	Changes(ctx context.Context, cluster string, f store.ChangeFilter) ([]store.ChangeRow, error)
+	Owners(ctx context.Context, cluster string, uids []string) (map[string]store.OwnerRow, error)
 	Observations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]store.ObservationRow, error)
 	Timeline(ctx context.Context, cluster string, namespace *string, from, to time.Time, n int) ([]store.Bucket, error)
 	WarningsByNamespace(ctx context.Context, cluster string, from, to time.Time) (map[string]int, error)
@@ -495,6 +496,8 @@ type eventItem struct {
 	Message   string      `json:"message"`
 	Component string      `json:"component"`
 	Object    ResourceRef `json:"object"`
+	// Root 는 GET /events 에서만 채운다.
+	Root *ResourceRef `json:"root,omitempty"`
 }
 
 func toEvents(rows []store.EventRow) []eventItem {
@@ -543,17 +546,30 @@ func (s *Server) events(r *http.Request) (any, error) {
 		c := encodeCursor(rows[limit-1].TS, rows[limit-1].ID)
 		next = &c
 	}
-	return map[string]any{"items": toEvents(rows), "nextCursor": next}, nil
+	items := toEvents(rows)
+	uids := make([]string, len(items))
+	for i, e := range items {
+		uids[i] = e.Object.UID
+	}
+	roots, err := s.rootsOf(r.Context(), uids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Root = rootRef(roots, items[i].Object.UID)
+	}
+	return map[string]any{"items": items, "nextCursor": next}, nil
 }
 
 type changeItem struct {
-	ID         string      `json:"id"`
-	ObservedAt time.Time   `json:"observedAt"`
-	Change     string      `json:"change"`
-	Resource   ResourceRef `json:"resource"`
-	Status     string      `json:"status"`
-	Reason     string      `json:"reason"`
-	PrevStatus *string     `json:"prevStatus"`
+	ID         string       `json:"id"`
+	ObservedAt time.Time    `json:"observedAt"`
+	Change     string       `json:"change"`
+	Resource   ResourceRef  `json:"resource"`
+	Status     string       `json:"status"`
+	Reason     string       `json:"reason"`
+	PrevStatus *string      `json:"prevStatus"`
+	Root       *ResourceRef `json:"root,omitempty"`
 }
 
 func (s *Server) changes(r *http.Request) (any, error) {
@@ -592,6 +608,14 @@ func (s *Server) changes(r *http.Request) (any, error) {
 		c := encodeCursor(rows[limit-1].ObservedAt, strconv.FormatInt(rows[limit-1].Seq, 10))
 		next = &c
 	}
+	uids := make([]string, len(rows))
+	for i, c := range rows {
+		uids[i] = c.UID
+	}
+	roots, err := s.rootsOf(r.Context(), uids)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]changeItem, len(rows))
 	for i, c := range rows {
 		var prev *string
@@ -601,7 +625,7 @@ func (s *Server) changes(r *http.Request) (any, error) {
 		}
 		items[i] = changeItem{ID: strconv.FormatInt(c.Seq, 10), ObservedAt: c.ObservedAt.UTC(), Change: c.Change,
 			Resource: ResourceRef{UID: c.UID, Kind: c.Kind, Namespace: c.Namespace, Name: c.Name},
-			Status:   normStatus(c.Status), Reason: c.Reason, PrevStatus: prev}
+			Status:   normStatus(c.Status), Reason: c.Reason, PrevStatus: prev, Root: rootRef(roots, c.UID)}
 	}
 	return map[string]any{"items": items, "nextCursor": next}, nil
 }

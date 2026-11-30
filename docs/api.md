@@ -161,9 +161,12 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 ```ts
 { items: Array<{ id: string; observedAt: string; change: "Created" | "Updated" | "Deleted";
                  resource: ResourceRef; status: Status; reason: string;
-                 prevStatus: Status | null }>;   // 직전 관측의 상태. 첫 관측이면 null
+                 prevStatus: Status | null;      // 직전 관측의 상태. 첫 관측이면 null
+                 root?: ResourceRef }>;          // 소유 사슬의 맨 위
   nextCursor: string | null }
 ```
+`root` 는 관측 이력을 따라 찾으므로 이미 지워진 Pod 에도 온다. 수집하지 않는 소유자에서 멈추고 Node 는 소유자로 보지 않는다. 자신이 맨 위거나 모르면 없다. `GET /events` 의 항목에도 대상(`object`)의 `root` 가 같은 규칙으로 온다.
+
 에이전트가 뜰 때 보내는 현재 상태 스냅샷은 `change: "Created"` 로 오지만 이 목록에서는 뺀다 (실제 변화가 아니다).
 
 ## GET /api/v1/timeline?namespace=&from=&to=&buckets=

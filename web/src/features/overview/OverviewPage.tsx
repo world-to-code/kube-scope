@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { changesQuery, eventsQuery, kindCountsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
@@ -15,9 +15,9 @@ import { CLUSTER_NAMESPACE_PARAM, namespaceLabel, namespaceParam } from "../../l
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
 import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, type ProblemGroup } from "../../lib/problems";
 import { canReplay, replaySearch } from "../../lib/replay";
-import { PROBLEM_STATUSES, STATUS_LABEL, STATUS_ORDER, isProblem, statusRank } from "../../lib/status";
+import { PROBLEM_STATUSES, STATUS_LABEL, STATUS_ORDER, isProblem, statusRank, worstStatus } from "../../lib/status";
 import { RANGES, formatDuration, formatFull, formatHm, formatSpan, formatTick, parseTime, toIso } from "../../lib/time";
-import { mergeTrouble, type Trouble } from "../../lib/trouble";
+import { groupTrouble, mergeTrouble, type Trouble, type TroubleGroup } from "../../lib/trouble";
 import { dismiss, loadDismissed, saveDismissed } from "../../lib/dismissed";
 import { useTimeline } from "../../lib/useTimeline";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warnings";
@@ -468,12 +468,12 @@ function OutcomeBadge({ outcome, past }: { outcome: Outcome; past: boolean }) {
   );
 }
 
-const TroubleRow = memo(function TroubleRow({ item, search, outcome, past, onDismiss }: { item: Trouble; search: string; outcome: Outcome; past: boolean; onDismiss: (key: string) => void }) {
+const TroubleRow = memo(function TroubleRow({ item, search, outcome, past, onDismiss }: { item: Trouble; search: string; outcome: Outcome; past: boolean; onDismiss: (keys: readonly string[]) => void }) {
   return (
     <div className="group relative border-t border-line">
       <button
         type="button"
-        onClick={() => onDismiss(item.key)}
+        onClick={() => onDismiss([item.key])}
         aria-label={`${item.resource.name} 항목 숨기기 (기록은 지워지지 않습니다)`}
         title="확인했습니다 — 이 화면에서 숨기기. 기록은 변화 기록·이벤트에 그대로 남습니다."
         className="absolute top-2 right-2 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line hover:text-ink focus-visible:opacity-100"
@@ -510,18 +510,68 @@ const TroubleRow = memo(function TroubleRow({ item, search, outcome, past, onDis
   );
 });
 
+const SHOWN_TROUBLE = 12;
+
+/** 일어난 일의 이유. 이유가 없는 변화는 바뀐 상태를 쓴다. */
+const troubleReason = (t: Trouble) => (t.type === "event" ? t.event.reason : t.change.reason || STATUS_LABEL[t.change.status]);
+
+/** 같은 워크로드에서 잇따라 일어난 일. 펼치면 하나씩 보인다. */
+function TroubleGroupRow({ group, outcome, past, onDismiss, children }: { group: TroubleGroup; outcome: Outcome; past: boolean; onDismiss: (keys: readonly string[]) => void; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const reasons = [...new Set(group.items.map(troubleReason))];
+  const { first } = group;
+  return (
+    <div className="relative border-t border-line">
+      <button
+        type="button"
+        onClick={() => onDismiss(group.items.map((it) => it.key))}
+        aria-label={`${group.root.name} 묶음 ${group.items.length}건 숨기기 (기록은 지워지지 않습니다)`}
+        title="확인했습니다 — 이 묶음을 화면에서 숨기기. 새로 생긴 일은 다시 보입니다."
+        className="absolute top-2 right-2 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line hover:text-ink"
+      >
+        <CloseIcon width={15} height={15} />
+      </button>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className={`grid w-full grid-cols-[76px_minmax(0,1fr)] gap-x-3 py-2.5 pr-11 pl-5 text-left hover:bg-raised focus-visible:outline-offset-[-2px] ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
+      >
+        <TimeText iso={group.latest.iso} stacked />
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <ResourceName resource={group.root} showNamespace />
+            <OutcomeBadge outcome={outcome} past={past} />
+          </span>
+          <span className="truncate text-sm text-ink-2" title={reasons.join(", ")}>
+            {reasons.slice(0, 3).join(", ")}
+            {reasons.length > 3 ? ` 외 ${reasons.length - 3}가지` : ""}
+          </span>
+          <span className="text-sm text-ink-3" title="시간 순서일 뿐, 원인이라는 뜻은 아닙니다">
+            가장 먼저: {first.resource.kind} {troubleReason(first)} <TimeText iso={first.iso} />
+          </span>
+          <span className="text-sm font-semibold text-accent">{open ? "접기" : `${group.items.length}건 펼치기`}</span>
+        </span>
+      </button>
+      {open ? <div className="border-l-4 border-line-strong bg-sunken">{children}</div> : null}
+    </div>
+  );
+}
+
 function RecentTrouble() {
   const [url] = useUrlState();
   const events = useInfiniteQuery(eventsQuery({ namespace: url.namespace, at: url.at, severity: "WARN" }));
   const changes = useInfiniteQuery(changesQuery({ namespace: url.namespace, at: url.at, onlyStatus: true }));
   const firstEvents = events.data?.pages[0]?.items;
   const firstChanges = changes.data?.pages[0]?.items;
-  const recent = useMemo(() => mergeTrouble(firstEvents ?? [], firstChanges ?? [], 12), [firstEvents, firstChanges]);
+  const recent = useMemo(() => mergeTrouble(firstEvents ?? [], firstChanges ?? [], Infinity), [firstEvents, firstChanges]);
   // 확인하고 숨긴 항목 (이 브라우저에만 남는다. 기록은 지우지 않는다)
   const [dismissed, setDismissed] = useState(loadDismissed);
   const [showHidden, setShowHidden] = useState(false);
   const hiddenCount = useMemo(() => recent.filter((it) => it.key in dismissed).length, [recent, dismissed]);
-  const items = useMemo(() => (showHidden ? recent : recent.filter((it) => !(it.key in dismissed))), [recent, dismissed, showHidden]);
+  // 숨긴 것을 먼저 빼고 묶는다. 묶음을 숨긴 뒤 같은 워크로드에서 새로 생긴 일은 다시 보인다.
+  const groups = useMemo(() => groupTrouble(showHidden ? recent : recent.filter((it) => !(it.key in dismissed)), SHOWN_TROUBLE), [recent, dismissed, showHidden]);
+  const items = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const hide = useCallback((keys: readonly string[]) => {
     setDismissed((d) => {
       const next = dismiss(d, keys);
@@ -529,7 +579,6 @@ function RecentTrouble() {
       return next;
     });
   }, []);
-  const hideOne = useCallback((key: string) => hide([key]), [hide]);
   const restore = () => {
     saveDismissed({});
     setDismissed({});
@@ -545,7 +594,12 @@ function RecentTrouble() {
     const st = stillBad.get(uid);
     return st ? { still: st } : "cleared";
   };
-  const open = stillBad ? items.filter((it) => stillBad.has(it.resource.uid)).length : null;
+  const groupOutcome = (g: TroubleGroup): Outcome => {
+    if (!stillBad) return undefined;
+    const bad = [g.root.uid, ...g.items.map((it) => it.resource.uid)].flatMap((uid) => stillBad.get(uid) ?? []);
+    return bad.length > 0 ? { still: worstStatus(bad) } : "cleared";
+  };
+  const open = stillBad ? groups.filter((g) => groupOutcome(g) !== "cleared").length : null;
 
   return (
     <section aria-labelledby="trouble-title" className={`${section} flex flex-col`}>
@@ -554,7 +608,7 @@ function RecentTrouble() {
           방금 일어난 일
         </h2>
         <p className="text-sm text-ink-2">
-          경고 이벤트와, 나쁜 상태로 바뀐 리소스를 최근 것부터 12개까지 보여 줍니다.
+          경고 이벤트와, 나쁜 상태로 바뀐 리소스입니다. 같은 워크로드에서 10분 안에 잇따라 일어난 일은 하나로 묶어, 최근 것부터 {SHOWN_TROUBLE}건까지 보여 줍니다.
           {open !== null && items.length > 0 ? (
             <span className={`ml-1 font-semibold ${open > 0 ? "text-st-degraded" : "text-st-healthy"}`} data-testid="trouble-open">
               {open > 0 ? `이 중 ${open}건은 아직 문제 상태입니다.` : "모두 해소됐습니다."}
@@ -600,7 +654,16 @@ function RecentTrouble() {
             <EmptyState title="최근에 생긴 문제가 없습니다" hint="경고 이벤트도, 나쁜 상태로 바뀐 리소스도 없습니다." />
           )
         ) : (
-          items.map((it) => <TroubleRow key={it.key} item={it} search={troubleSearch(url, it)} outcome={outcomeOf(it.resource.uid)} past={url.at !== null} onDismiss={hideOne} />)
+          groups.map((g) => {
+            const row = (it: Trouble) => <TroubleRow key={it.key} item={it} search={troubleSearch(url, it)} outcome={outcomeOf(it.resource.uid)} past={url.at !== null} onDismiss={hide} />;
+            return g.items.length === 1 ? (
+              row(g.latest)
+            ) : (
+              <TroubleGroupRow key={g.key} group={g} outcome={groupOutcome(g)} past={url.at !== null} onDismiss={hide}>
+                {g.items.map(row)}
+              </TroubleGroupRow>
+            );
+          })
         )}
       </div>
     </section>

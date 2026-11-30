@@ -101,6 +101,8 @@ export interface KubeEvent {
   message: string;
   component: string;
   object: ResourceRef;
+  /** 소유 사슬의 맨 위. 목록(/events)에서만 오고, 자신이 맨 위거나 모르면 없다 */
+  root?: ResourceRef;
 }
 
 export interface Meta {
@@ -193,6 +195,8 @@ export interface Change {
   status: Status;
   reason: string;
   prevStatus: Status | null;
+  /** 소유 사슬의 맨 위 (이미 지워진 리소스도). 자신이 맨 위거나 모르면 없다 */
+  root?: ResourceRef;
 }
 
 export interface ChangesResponse {

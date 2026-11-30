@@ -25,6 +25,7 @@ type fakeReader struct {
 	changes    []store.ChangeRow
 	buckets    []store.Bucket
 	obs        []store.ObservationRow
+	owners     map[string]store.OwnerRow
 	err        error
 }
 
@@ -56,6 +57,15 @@ func (f *fakeReader) Events(_ context.Context, _ string, flt store.EventFilter) 
 func (f *fakeReader) Changes(_ context.Context, _ string, flt store.ChangeFilter) ([]store.ChangeRow, error) {
 	f.lastChange = flt
 	return f.changes, nil
+}
+func (f *fakeReader) Owners(_ context.Context, _ string, uids []string) (map[string]store.OwnerRow, error) {
+	out := map[string]store.OwnerRow{}
+	for _, uid := range uids {
+		if r, ok := f.owners[uid]; ok {
+			out[uid] = r
+		}
+	}
+	return out, nil
 }
 func (f *fakeReader) Observations(context.Context, string, *string, time.Time, time.Time, int) ([]store.ObservationRow, error) {
 	return f.obs, nil
