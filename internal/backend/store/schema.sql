@@ -42,10 +42,22 @@ create table if not exists resource_observation (
   status_reason    text        not null default '',
   owner_refs       jsonb,
   status_json      jsonb,
-  truncated        boolean     not null default false,
-  -- 삭제 관측은 마지막 수정과 resourceVersion 이 같을 수 있어 종류를 키에 넣는다
-  primary key (cluster_id, idempotency_key, event_type)
+  truncated        boolean     not null default false
 );
+-- 중복 키: 같은 리소스의 같은 resourceVersion 은 한 행이다. 에이전트가 다시 뜨면 현재 상태를 Created(스냅샷)로 다시 보내는데,
+-- 그 resourceVersion 을 이미 Updated 로 받았으면 같은 상태이므로 버린다. 삭제 관측만은 마지막 수정과 resourceVersion 이
+-- 같을 수 있어 따로 센다.
+alter table resource_observation add column if not exists deleted boolean generated always as (event_type = 'Deleted') stored;
+do $$
+begin
+  if not exists (select 1 from pg_indexes where schemaname = current_schema() and indexname = 'resource_observation_key') then
+    -- 예전 키(종류 포함)로 들어온 중복을 지운다: 먼저 들어온 것을 남긴다
+    delete from resource_observation a using resource_observation b
+     where a.cluster_id = b.cluster_id and a.idempotency_key = b.idempotency_key and a.deleted = b.deleted and a.seq > b.seq;
+    alter table resource_observation drop constraint if exists resource_observation_pkey;
+    create unique index resource_observation_key on resource_observation (cluster_id, idempotency_key, deleted);
+  end if;
+end $$;
 create index if not exists resource_observation_uid on resource_observation (cluster_id, uid, observed_at desc, seq desc);
 create index if not exists resource_observation_ns on resource_observation (cluster_id, namespace, observed_at);
 create index if not exists resource_observation_time on resource_observation (observed_at);

@@ -85,9 +85,7 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	st, err := store.Open(openCtx, cfg.databaseURL)
-	cancel()
+	st, err := openStore(ctx, cfg.databaseURL, 90*time.Second, log)
 	if err != nil {
 		return err
 	}
@@ -159,6 +157,29 @@ func run(log *slog.Logger) error {
 		gs.Stop() // 에이전트 스트림은 끝나지 않으므로 기다리다 끊는다. 에이전트가 다시 연결한다.
 	}
 	return nil
+}
+
+// openStore 는 DB 가 뜰 때까지 다시 시도한다. 같이 배포하면 DB 가 준비되기 전에 백엔드가 먼저 뜬다
+// (처음 올렸을 때 DNS 조회 실패로 네 번 재시작했다).
+func openStore(ctx context.Context, dsn string, wait time.Duration, log *slog.Logger) (*store.Store, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		octx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		st, err := store.Open(octx, dsn)
+		cancel()
+		if err == nil {
+			return st, nil
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return nil, err
+		}
+		log.Warn("DB 연결 실패, 다시 시도", "error", err.Error())
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(3 * time.Second):
+		}
+	}
 }
 
 func purgeLoop(ctx context.Context, st *store.Store, keep time.Duration, purged *prometheus.CounterVec, errs prometheus.Counter, log *slog.Logger) {

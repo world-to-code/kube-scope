@@ -77,7 +77,7 @@ const insertObservation = `
 insert into resource_observation (cluster_id, idempotency_key, event_type, uid, resource_version, observed_at,
   kind, namespace, name, snapshot, derived_status, status_reason, owner_refs, status_json, truncated)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-on conflict (cluster_id, idempotency_key, event_type) do nothing`
+on conflict (cluster_id, idempotency_key, deleted) do nothing`
 
 // Write 는 한 배치를 한 트랜잭션으로 저장한다. 전부 들어가거나 전부 안 들어간다:
 // 실패하면 에이전트에 ack 를 보내지 않고, 에이전트가 같은 배치를 다시 보낸다.

@@ -198,3 +198,47 @@ func TestPurge(t *testing.T) {
 		t.Fatalf("남은 관측: %v", left)
 	}
 }
+
+// 에이전트가 다시 뜨면 현재 상태를 Created(스냅샷)로 다시 보낸다. 같은 resourceVersion 을 이미 받았으면 행이 늘지 않는다.
+// (11-30 클러스터에서 에이전트를 재시작했더니 종류만 다른 중복 행이 생겨 찾았다.)
+func TestSnapshotAfterRestartIsNotDuplicated(t *testing.T) {
+	s, ctx := open(t)
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{obs("pod-1", "10", normalizer.EventTypeUpdated, t0)}); err != nil {
+		t.Fatal(err)
+	}
+	snap := obs("pod-1", "10", normalizer.EventTypeCreated, t0.Add(time.Hour))
+	snap.Snapshot = true
+	n, err := s.Write(ctx, nil, []normalizer.ResourceObservation{snap})
+	if err != nil || n.Observations != 0 {
+		t.Fatalf("같은 resourceVersion 의 스냅샷은 0건이어야 한다: %+v %v", n, err)
+	}
+}
+
+// 예전 키로 만들어진 표(종류가 키에 들어 있어 중복이 있는 상태)를 새 스키마가 정리한다.
+func TestMigrateFromOldKey(t *testing.T) {
+	s, ctx := open(t)
+	for _, q := range []string{
+		"drop index resource_observation_key",
+		"alter table resource_observation add primary key (cluster_id, idempotency_key, event_type)",
+		`insert into resource_observation (idempotency_key, event_type, uid, observed_at, kind, name) values
+		   ('pod-1/10','Updated','pod-1',now(),'Pod','a'), ('pod-1/10','Created','pod-1',now(),'Pod','a'), ('pod-1/10','Deleted','pod-1',now(),'Pod','a')`,
+	} {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.pool.Query(ctx, "select event_type from resource_observation order by seq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(left) != "[Updated Deleted]" {
+		t.Fatalf("남은 행: %v", left)
+	}
+}
