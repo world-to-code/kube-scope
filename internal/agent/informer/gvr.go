@@ -47,6 +47,12 @@ var EventGVRs = []schema.GroupVersionResource{
 	{Group: "", Version: "v1", Resource: "events"},
 }
 
+// OptionalGVRs 는 설정으로 켜야 보는 종류다 (KUBESCOPE_EXTRA_RESOURCES). 클러스터에 그 CRD 가 없으면
+// informer 가 끝내 동기화되지 않으므로 기본으로는 보지 않는다. 키는 "<복수형>.<그룹>".
+var OptionalGVRs = map[string]schema.GroupVersionResource{
+	"applications.argoproj.io": {Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"},
+}
+
 // clusterScopedResources maps GVRs that have no namespace to true.
 // These resources always bypass namespace exclusion filtering.
 var clusterScopedResources = map[schema.GroupVersionResource]bool{

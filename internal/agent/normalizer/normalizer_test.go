@@ -2,6 +2,7 @@ package normalizer
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -1601,5 +1602,68 @@ func TestObservationCarriesImagesAndCreatedAt(t *testing.T) {
 	}
 	if strings.Contains(got, "s3cret") || strings.Contains(got, "TOKEN") {
 		t.Fatalf("환경 변수가 들어갔다: %s", got)
+	}
+}
+
+func TestApplicationExtractAndStatus(t *testing.T) {
+	u := makeObj("argoproj.io/v1alpha1", "Application", "cicd", "shop")
+	u.Object["spec"] = map[string]interface{}{
+		"project": "tenant", "destination": map[string]interface{}{"namespace": "shop"},
+		"source": map[string]interface{}{"repoURL": "https://git/x.git", "path": "deploy", "targetRevision": "main",
+			"helm": map[string]interface{}{"values": "password: hunter2"}},
+	}
+	u.Object["status"] = map[string]interface{}{
+		"sync": map[string]interface{}{"status": "OutOfSync", "revision": "abc"}, "health": map[string]interface{}{"status": "Healthy"},
+		"operationState": map[string]interface{}{"phase": "Succeeded", "finishedAt": "2026-11-30T10:00:00Z",
+			"syncResult": map[string]interface{}{"revision": "abc"},
+			"operation":  map[string]interface{}{"initiatedBy": map[string]interface{}{"automated": true}}},
+		"history":   []interface{}{map[string]interface{}{"revision": "abc", "deployedAt": "2026-11-30T10:00:00Z", "id": int64(3)}},
+		"resources": []interface{}{map[string]interface{}{"kind": "Deployment", "namespace": "shop", "name": "web", "status": "Synced"}},
+	}
+	b, _ := json.Marshal(extractApplication(u))
+	got := string(b)
+	for _, want := range []string{`"repoURL":"https://git/x.git"`, `"automated":true`, `"deployedAt":"2026-11-30T10:00:00Z"`,
+		`{"kind":"Deployment","name":"web","namespace":"shop"}`, `"destinationNamespace":"shop"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s 가 없다: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "hunter2") {
+		t.Fatalf("Helm 값이 들어갔다: %s", got)
+	}
+	if s, r := computeDerivedStatus(applicationGVR, u); s != DerivedStatusDegraded || r != "OutOfSync" {
+		t.Fatalf("%s/%s", s, r)
+	}
+}
+
+// 내용을 바꾼 도구만 최근 순으로 싣는다 (status 같은 하위 리소스 갱신은 뺀다). 큰 상태는 깨진 JSON 이 아니라 표시만 남긴다.
+func TestManagersAndTruncation(t *testing.T) {
+	u := makeObj("v1", "ConfigMap", "default", "big")
+	at := func(m int) *metav1.Time {
+		x := metav1.NewTime(time.Date(2026, 11, 30, 10, m, 0, 0, time.UTC))
+		return &x
+	}
+	u.SetManagedFields([]metav1.ManagedFieldsEntry{
+		{Manager: "argocd-controller", Operation: "Apply", Time: at(1)},
+		{Manager: "kube-controller-manager", Operation: "Update", Time: at(9), Subresource: "status"},
+		{Manager: "kubectl-rollout", Operation: "Update", Time: at(5)},
+	})
+	n, sink := newNorm()
+	n.OnAdd(schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, u, false)
+	got := string(sink.drain()[0].StatusJSON)
+	if i, j := strings.Index(got, "kubectl-rollout"), strings.Index(got, "argocd-controller"); i < 0 || j < 0 || i > j || strings.Contains(got, "kube-controller-manager") {
+		t.Fatalf("managers: %s", got)
+	}
+
+	keys := map[string]interface{}{}
+	for i := 0; i < 2000; i++ {
+		keys[fmt.Sprintf("a-rather-long-configuration-key-number-%04d", i)] = "v"
+	}
+	u.Object["data"] = keys
+	u.SetCreationTimestamp(metav1.NewTime(time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC)))
+	n.OnAdd(schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}, u, false)
+	o := sink.drain()[0]
+	if !o.Truncated || !json.Valid(o.StatusJSON) || !strings.Contains(string(o.StatusJSON), "createdAt") || len(o.StatusJSON) > 200 {
+		t.Fatalf("잘린 상태: truncated=%v %d바이트", o.Truncated, len(o.StatusJSON))
 	}
 }

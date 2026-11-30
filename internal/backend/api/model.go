@@ -38,7 +38,8 @@ func normStatus(s string) string {
 
 // Kinds 는 에이전트가 수집하는 종류다.
 var Kinds = []string{"Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service", "Endpoints",
-	"EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node"}
+	"EndpointSlice", "Ingress", "ConfigMap", "PersistentVolumeClaim", "PersistentVolume", "Node",
+	"Application"} // Application(Argo CD)은 에이전트에서 켰을 때만 온다
 
 // ResourceRef 는 리소스를 가리키는 최소 정보다.
 type ResourceRef struct {

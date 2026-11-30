@@ -191,7 +191,8 @@ func orTime(t, fallback time.Time) time.Time {
 }
 
 func nullJSON(raw json.RawMessage) any {
-	if len(raw) == 0 {
+	if len(raw) == 0 || !json.Valid(raw) {
+		// 깨진 JSON 하나 때문에 배치 전체를 거절하면 에이전트가 같은 배치를 끝없이 다시 보낸다. 내용만 버린다.
 		return nil
 	}
 	return []byte(raw)

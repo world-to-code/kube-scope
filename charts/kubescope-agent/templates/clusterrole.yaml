@@ -47,6 +47,14 @@ rules:
       - events
     verbs: ["get", "list", "watch"]
 
+  {{- range .Values.extraResources }}
+  {{- $parts := splitn "." 2 . }}
+  # ── Optional: {{ . }} ──
+  - apiGroups: [{{ $parts._1 | quote }}]
+    resources: [{{ $parts._0 | quote }}]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+
   # ── Apps — 4 watched resource types ────────────────────────────────────────
   - apiGroups: ["apps"]
     resources:

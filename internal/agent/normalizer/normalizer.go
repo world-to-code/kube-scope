@@ -3,6 +3,7 @@ package normalizer
 import (
 	"bytes"
 	"encoding/json"
+	"sort"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -176,9 +177,21 @@ func (n *Normalizer) buildObservation(
 			}
 			fields["createdAt"] = ts.UTC().Format(time.RFC3339)
 		}
+		// 누가(어떤 도구가) 이 객체의 내용을 마지막으로 바꿨나. 판정과 무관하므로 변경 감지에는 넣지 않는다.
+		if ms := extractManagers(obj); len(ms) > 0 {
+			if fields == nil {
+				fields = map[string]interface{}{}
+			}
+			fields["managers"] = ms
+		}
 		if data, err := json.Marshal(fields); err == nil {
 			if len(data) > maxStatusJSONBytes {
-				data = data[:maxStatusJSONBytes]
+				// 바이트로 자르면 JSON 이 깨져 백엔드가 배치 전체를 받지 못한다. 내용을 버리고 표시만 남긴다.
+				small := map[string]interface{}{}
+				if v, ok := fields["createdAt"]; ok {
+					small["createdAt"] = v
+				}
+				data, _ = json.Marshal(small)
 				obs.Truncated = true
 			}
 			obs.StatusJSON = json.RawMessage(data)
@@ -263,8 +276,66 @@ func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Uns
 		return nodeDerivedStatus(obj)
 	case pvcGVR, pvGVR:
 		return phaseDerivedStatus(obj)
+	case applicationGVR:
+		return applicationDerivedStatus(obj)
 	}
 	return DerivedStatusUnknown, ""
+}
+
+var applicationGVR = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
+
+// applicationDerivedStatus 는 Argo CD Application 의 health 를 옮긴다. 동기화가 어긋나 있으면 이유에 적는다.
+func applicationDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	health, _, _ := unstructured.NestedString(obj.Object, "status", "health", "status")
+	sync, _, _ := unstructured.NestedString(obj.Object, "status", "sync", "status")
+	reason := ""
+	if sync != "" && sync != "Synced" {
+		reason = sync
+	}
+	switch health {
+	case "Healthy":
+		if reason != "" {
+			return DerivedStatusDegraded, reason
+		}
+		return DerivedStatusHealthy, ""
+	case "Progressing":
+		return DerivedStatusPending, "Progressing"
+	case "Degraded":
+		return DerivedStatusError, "Degraded"
+	case "Missing":
+		return DerivedStatusError, "Missing"
+	}
+	return DerivedStatusUnknown, health
+}
+
+// maxManagers caps how many managedFields entries are recorded.
+const maxManagers = 5
+
+// extractManagers returns the most recent managedFields entries that changed
+// the object itself (not a subresource such as status): manager name,
+// operation and time, newest first. Field contents are never read.
+func extractManagers(obj *unstructured.Unstructured) []interface{} {
+	mf := obj.GetManagedFields()
+	type entry struct {
+		manager, op string
+		at          time.Time
+	}
+	es := make([]entry, 0, len(mf))
+	for _, m := range mf {
+		if m.Subresource != "" || m.Time == nil || m.Manager == "" {
+			continue
+		}
+		es = append(es, entry{m.Manager, string(m.Operation), m.Time.UTC()})
+	}
+	sort.SliceStable(es, func(i, j int) bool { return es[i].at.After(es[j].at) })
+	if len(es) > maxManagers {
+		es = es[:maxManagers]
+	}
+	out := make([]interface{}, len(es))
+	for i, e := range es {
+		out[i] = map[string]interface{}{"manager": e.manager, "operation": e.op, "time": e.at.Format(time.RFC3339)}
+	}
+	return out
 }
 
 // podDerivedStatus implements the Pod status mapping from BACKEND.md §4.2.

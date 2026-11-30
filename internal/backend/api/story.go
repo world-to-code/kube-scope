@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"sort"
 	"time"
@@ -58,7 +59,7 @@ type storyMember struct {
 
 type storyStep struct {
 	At         time.Time   `json:"at"`
-	Type       string      `json:"type"`   // event | change
+	Type       string      `json:"type"`   // event | change | edit | deploy
 	Source     string      `json:"source"` // event: 보고한 구성요소 (deployment-controller, default-scheduler, kubelet ...)
 	Object     ResourceRef `json:"object"`
 	Reason     string      `json:"reason"`
@@ -275,6 +276,28 @@ func (s *Server) story(r *http.Request) (any, error) {
 		}
 		steps = append(steps, storyStep{At: at.UTC(), Type: "event", Source: e.Component, Object: ref, Reason: e.Reason, Message: e.Message, Severity: sev, Count: e.Count})
 	}
+	// 누가 시켰나: 워크로드의 내용을 바꾼 도구(managedFields)와 Argo CD 의 배포 이력
+	rootRows := []store.ResourceRow{root}
+	if r, ok := base.Get(uid); ok {
+		rootRows = append(rootRows, r)
+	}
+	for _, o := range obs {
+		if o.UID == uid {
+			rootRows = append(rootRows, o.ResourceRow)
+		}
+	}
+	for _, e := range editsOf(rootRows, from, to) {
+		steps = append(steps, storyStep{At: e.Time, Type: "edit", Source: e.Manager, Object: refOf(root), Reason: e.Operation})
+	}
+	end, err := s.state(ctx, to)
+	if err != nil {
+		return nil, err
+	}
+	deploys := deploysOf(end, root, from, to)
+	for _, d := range deploys {
+		steps = append(steps, storyStep{At: d.DeployedAt, Type: "deploy", Source: "argocd", Object: d.Application, Reason: "Sync", Message: d.Revision})
+	}
+
 	sort.SliceStable(steps, func(i, j int) bool {
 		a, b := steps[i], steps[j]
 		if !a.At.Equal(b.At) {
@@ -306,7 +329,7 @@ func (s *Server) story(r *http.Request) (any, error) {
 	if workload == nil { // 구간 내내 변화가 없었고 시작 시점에도 없던 경우 (구간 뒤에 지워진 리소스 등)
 		workload = &storyMember{ResourceRef: refOf(root), Phases: []storyPhase{}, Points: []storyPoint{}}
 	}
-	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "truncated": truncated}, nil
+	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "deploys": deploys, "truncated": truncated}, nil
 }
 
 type rolloutItem struct {
@@ -365,4 +388,108 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].StartedAt.After(items[j].StartedAt) })
 	return map[string]any{"from": from, "to": to, "items": items, "truncated": len(obs) == maxStoryObservations}, nil
+}
+
+type edit struct {
+	Manager   string    `json:"manager"`
+	Operation string    `json:"operation"`
+	Time      time.Time `json:"time"`
+}
+
+// editsOf 는 관측들에 실린 managedFields 요약에서 구간 안의 "내용을 바꾼 도구" 를 중복 없이 시간순으로 모은다.
+func editsOf(rows []store.ResourceRow, from, to time.Time) []edit {
+	seen := map[edit]bool{}
+	out := []edit{}
+	for _, r := range rows {
+		if len(r.StatusJSON) == 0 {
+			continue
+		}
+		var d struct {
+			Managers []edit `json:"managers"`
+		}
+		if json.Unmarshal(r.StatusJSON, &d) != nil {
+			continue
+		}
+		for _, m := range d.Managers {
+			m.Time = m.Time.UTC()
+			if m.Manager == "" || m.Time.Before(from) || m.Time.After(to) || seen[m] {
+				continue
+			}
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Time.Before(out[j].Time) })
+	return out
+}
+
+type deploy struct {
+	Application ResourceRef `json:"application"` // Argo CD Application
+	Revision    string      `json:"revision"`    // 배포된 커밋
+	DeployedAt  time.Time   `json:"deployedAt"`
+	RepoURL     string      `json:"repoURL,omitempty"`
+	Path        string      `json:"path,omitempty"`
+	Automated   *bool       `json:"automated"`          // 자동 동기화였나. 그 배포의 작업 기록이 남아 있을 때만 안다
+	Username    string      `json:"username,omitempty"` // 수동이면 시작한 사용자
+}
+
+// deploysOf 는 워크로드를 관리하는 Argo CD Application 의 배포 이력 중 구간에 드는 것을 돌려준다.
+// 이력은 Application 의 최신 상태에 들어 있으므로 구간 끝의 상태에서 읽는다.
+func deploysOf(st *State, root store.ResourceRow, from, to time.Time) []deploy {
+	out := []deploy{}
+	for _, r := range st.Rows {
+		if r.Kind != "Application" || len(r.StatusJSON) == 0 {
+			continue
+		}
+		var d struct {
+			Spec struct {
+				Source struct {
+					RepoURL string `json:"repoURL"`
+					Path    string `json:"path"`
+				} `json:"source"`
+			} `json:"spec"`
+			Status struct {
+				Operation struct {
+					Revision   string    `json:"revision"`
+					FinishedAt time.Time `json:"finishedAt"`
+					Automated  *bool     `json:"automated"`
+					Username   string    `json:"username"`
+				} `json:"operation"`
+				History []struct {
+					Revision   string    `json:"revision"`
+					DeployedAt time.Time `json:"deployedAt"`
+				} `json:"history"`
+				Resources []struct {
+					Kind, Namespace, Name string
+				} `json:"resources"`
+			} `json:"status"`
+		}
+		if json.Unmarshal(r.StatusJSON, &d) != nil {
+			continue
+		}
+		manages := false
+		for _, res := range d.Status.Resources {
+			if res.Kind == root.Kind && res.Name == root.Name && (res.Namespace == root.Namespace || res.Namespace == "") {
+				manages = true
+				break
+			}
+		}
+		if !manages {
+			continue
+		}
+		for _, h := range d.Status.History {
+			// 동기화가 끝난 시각이 기록되므로 조금 앞선 것도 넣는다 (롤아웃은 동기화 도중에 시작한다)
+			if h.DeployedAt.Before(from.Add(-2*time.Minute)) || h.DeployedAt.After(to) {
+				continue
+			}
+			dp := deploy{Application: refOf(r), Revision: h.Revision, DeployedAt: h.DeployedAt.UTC(), RepoURL: d.Spec.Source.RepoURL, Path: d.Spec.Source.Path}
+			op := d.Status.Operation
+			if op.Revision == h.Revision && op.FinishedAt.Sub(h.DeployedAt).Abs() < 10*time.Second {
+				dp.Automated, dp.Username = op.Automated, op.Username
+			}
+			out = append(out, dp)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].DeployedAt.Before(out[j].DeployedAt) })
+	return out
 }

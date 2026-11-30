@@ -37,6 +37,8 @@ var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 	{Group: "", Version: "v1", Resource: "endpoints"}:                      extractEndpoints,
 	{Group: "discovery.k8s.io", Version: "v1", Resource: "endpointslices"}: extractEndpointSlice,
 	{Group: "networking.k8s.io", Version: "v1", Resource: "ingresses"}:     extractIngress,
+	// GitOps (선택: KUBESCOPE_EXTRA_RESOURCES)
+	{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}: extractApplication,
 	// Config (security-sensitive)
 	{Group: "", Version: "v1", Resource: "configmaps"}: extractConfigMap,
 	{Group: "", Version: "v1", Resource: "secrets"}:    extractSecret,
@@ -816,6 +818,123 @@ func extractNode(obj *unstructured.Unstructured) map[string]interface{} {
 	}
 	if len(spec) > 0 {
 		result["spec"] = spec
+	}
+	return result
+}
+
+// Argo CD Application 에서 남기는 것의 상한.
+const (
+	maxAppHistory   = 10
+	maxAppResources = 150
+)
+
+// extractApplication 은 Argo CD Application 에서 "무엇을 어디서 가져와 언제 배포했나" 만 남긴다:
+// 소스(저장소·경로·리비전), 동기화·건강 상태, 마지막 작업(누가 시작했나), 배포 이력, 관리하는 리소스의 이름.
+// Helm 값이나 매개변수(비밀이 섞일 수 있다)는 읽지 않는다.
+func extractApplication(obj *unstructured.Unstructured) map[string]interface{} {
+	raw := obj.Object
+	str := func(fields ...string) string {
+		v, _, _ := unstructured.NestedString(raw, fields...)
+		return v
+	}
+	put := func(m map[string]interface{}, k, v string) {
+		if v != "" {
+			m[k] = v
+		}
+	}
+	result := map[string]interface{}{}
+
+	source := map[string]interface{}{}
+	src, ok, _ := unstructured.NestedMap(raw, "spec", "source")
+	if !ok { // 소스가 여럿이면 첫 번째
+		if list, ok, _ := unstructured.NestedSlice(raw, "spec", "sources"); ok && len(list) > 0 {
+			src, _ = list[0].(map[string]interface{})
+		}
+	}
+	for _, k := range []string{"repoURL", "path", "targetRevision", "chart"} {
+		if v, _ := src[k].(string); v != "" {
+			source[k] = v
+		}
+	}
+	spec := map[string]interface{}{}
+	if len(source) > 0 {
+		spec["source"] = source
+	}
+	put(spec, "destinationNamespace", str("spec", "destination", "namespace"))
+	put(spec, "project", str("spec", "project"))
+	if len(spec) > 0 {
+		result["spec"] = spec
+	}
+
+	status := map[string]interface{}{}
+	put(status, "sync", str("status", "sync", "status"))
+	put(status, "revision", str("status", "sync", "revision"))
+	put(status, "health", str("status", "health", "status"))
+
+	if _, ok, _ := unstructured.NestedMap(raw, "status", "operationState"); ok {
+		op := map[string]interface{}{}
+		put(op, "phase", str("status", "operationState", "phase"))
+		put(op, "startedAt", str("status", "operationState", "startedAt"))
+		put(op, "finishedAt", str("status", "operationState", "finishedAt"))
+		put(op, "revision", str("status", "operationState", "syncResult", "revision"))
+		put(op, "username", str("status", "operationState", "operation", "initiatedBy", "username"))
+		if auto, ok, _ := unstructured.NestedBool(raw, "status", "operationState", "operation", "initiatedBy", "automated"); ok {
+			op["automated"] = auto
+		}
+		if len(op) > 0 {
+			status["operation"] = op
+		}
+	}
+
+	if hist, ok, _ := unstructured.NestedSlice(raw, "status", "history"); ok {
+		if len(hist) > maxAppHistory {
+			hist = hist[len(hist)-maxAppHistory:] // 최근 것
+		}
+		out := make([]interface{}, 0, len(hist))
+		for _, hRaw := range hist {
+			h, ok := hRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			e := map[string]interface{}{}
+			for _, k := range []string{"revision", "deployedAt", "deployStartedAt"} {
+				if v, _ := h[k].(string); v != "" {
+					e[k] = v
+				}
+			}
+			if len(e) > 0 {
+				out = append(out, e)
+			}
+		}
+		if len(out) > 0 {
+			status["history"] = out
+		}
+	}
+
+	if res, ok, _ := unstructured.NestedSlice(raw, "status", "resources"); ok {
+		out := make([]interface{}, 0, len(res))
+		for _, rRaw := range res {
+			r, ok := rRaw.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			kind, _ := r["kind"].(string)
+			name, _ := r["name"].(string)
+			ns, _ := r["namespace"].(string)
+			if kind == "" || name == "" {
+				continue
+			}
+			out = append(out, map[string]interface{}{"kind": kind, "namespace": ns, "name": name})
+			if len(out) == maxAppResources {
+				break
+			}
+		}
+		if len(out) > 0 {
+			status["resources"] = out
+		}
+	}
+	if len(status) > 0 {
+		result["status"] = status
 	}
 	return result
 }

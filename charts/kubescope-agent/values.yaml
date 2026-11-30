@@ -64,6 +64,13 @@ excludeNamespaces:
 # metadata-only watch on Secrets is not acceptable.
 excludeResources: []
 
+# extraResources: optional resource types to watch in addition to the built-in
+# ones, as "<plural>.<group>". The ClusterRole grants get/list/watch on each.
+# Only enable types whose CRD exists in the cluster — an informer for a missing
+# CRD never syncs. Supported: ["applications.argoproj.io"] (Argo CD: which
+# commit was deployed when; Helm values and parameters are never read).
+extraResources: []
+
 # ── Cluster size profile ──────────────────────────────────────────────────────
 # clusterSize selects a preset bundle of buffer/flush/resource defaults.
 #   small  — up to ~50 nodes,   ≤5 000 pods   (default)

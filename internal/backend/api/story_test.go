@@ -129,3 +129,60 @@ func TestRollouts(t *testing.T) {
 		t.Fatalf("%+v", it)
 	}
 }
+
+// 누가 시켰나: 워크로드의 내용을 바꾼 도구와, 그 워크로드를 관리하는 Argo CD Application 의 배포 이력이 단계에 들어간다.
+func TestStoryActors(t *testing.T) {
+	f := rolloutFixture()
+	auto := true
+	app := withJSON(row("app1", "Application", "cicd", "shop", "healthy"), map[string]any{
+		"spec": map[string]any{"source": map[string]any{"repoURL": "https://git/x.git", "path": "deploy"}},
+		"status": map[string]any{
+			"resources": []map[string]any{{"kind": "Deployment", "namespace": "demo", "name": "web"}},
+			"operation": map[string]any{"revision": "abc123", "finishedAt": "2026-11-30T10:00:58Z", "automated": auto},
+			"history": []map[string]any{{"revision": "old000", "deployedAt": "2026-11-29T10:00:00Z"},
+				{"revision": "abc123", "deployedAt": "2026-11-30T10:00:58Z"}},
+		}})
+	other := withJSON(row("app2", "Application", "cicd", "else", "healthy"), map[string]any{
+		"status": map[string]any{"resources": []map[string]any{{"kind": "Deployment", "namespace": "demo", "name": "nope"}},
+			"history": []map[string]any{{"revision": "zzz", "deployedAt": "2026-11-30T10:01:00Z"}}}})
+	f.rows = append(f.rows, app, other)
+	// 워크로드의 관측에 실린 도구 기록 (같은 항목이 여러 관측에 반복해 실린다)
+	managers := map[string]any{"spec": map[string]any{"replicas": 1}, "managers": []map[string]any{
+		{"manager": "argocd-controller", "operation": "Apply", "time": "2026-11-30T10:00:57Z"},
+		{"manager": "kubectl-client-side-apply", "operation": "Update", "time": "2026-11-20T00:00:00Z"}}}
+	for i := range f.obs {
+		if f.obs[i].UID == "d1" {
+			f.obs[i].ResourceRow = withJSON(f.obs[i].ResourceRow, managers)
+		}
+	}
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	var out struct {
+		Steps   []storyStep
+		Deploys []deploy
+	}
+	get(t, h, "/api/v1/resources/d1/story?from=2026-11-30T10:00:00Z", &out)
+	if len(out.Deploys) != 1 || out.Deploys[0].Revision != "abc123" || out.Deploys[0].Application.Name != "shop" ||
+		out.Deploys[0].Automated == nil || !*out.Deploys[0].Automated || out.Deploys[0].RepoURL != "https://git/x.git" {
+		t.Fatalf("배포 이력: %+v", out.Deploys)
+	}
+	edits, deploys := 0, 0
+	for _, st := range out.Steps {
+		switch st.Type {
+		case "edit":
+			edits++
+			if st.Source != "argocd-controller" || st.Reason != "Apply" {
+				t.Fatalf("%+v", st)
+			}
+		case "deploy":
+			deploys++
+		}
+	}
+	if edits != 1 || deploys != 1 {
+		t.Fatalf("도구 %d, 배포 %d", edits, deploys)
+	}
+	// 도구가 바꾼 것(10:00:57) → Argo CD 동기화 완료(10:00:58) → 롤아웃(10:01~)
+	if out.Steps[0].Type != "edit" || out.Steps[1].Type != "deploy" {
+		t.Fatalf("순서: %s, %s", out.Steps[0].Type, out.Steps[1].Type)
+	}
+}

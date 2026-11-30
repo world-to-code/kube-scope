@@ -24,6 +24,11 @@ type Config struct {
 	// need to grant access to them. The Event APIs cannot be excluded.
 	ExcludeResources []string
 
+	// ExtraResources lists optional resource types to watch, as
+	// "<plural>.<group>" (e.g. "applications.argoproj.io"). Each needs its own
+	// get/list/watch grant in the ClusterRole.
+	ExtraResources []string
+
 	// Informer holds SharedInformer-specific settings.
 	Informer InformerConfig
 
@@ -176,6 +181,13 @@ func FromEnv() Config {
 		for _, p := range strings.Split(v, ",") {
 			if t := strings.ToLower(strings.TrimSpace(p)); t != "" {
 				cfg.ExcludeResources = append(cfg.ExcludeResources, t)
+			}
+		}
+	}
+	if v := os.Getenv("KUBESCOPE_EXTRA_RESOURCES"); v != "" {
+		for _, p := range strings.Split(v, ",") {
+			if t := strings.ToLower(strings.TrimSpace(p)); t != "" {
+				cfg.ExtraResources = append(cfg.ExtraResources, t)
 			}
 		}
 	}

@@ -25,6 +25,10 @@ type FactoryConfig struct {
 	// no informer is created. Event APIs are never excluded.
 	ExcludeResources []string
 
+	// ExtraResources lists optional resource types to watch in addition to the
+	// built-in ones, by OptionalGVRs key (e.g. "applications.argoproj.io").
+	ExtraResources []string
+
 	// ResyncPeriod is the SharedInformer resync period.
 	// Zero → DefaultResyncPeriod (10 minutes).
 	ResyncPeriod time.Duration
@@ -75,6 +79,13 @@ func (f *Factory) RegisterHandlers(handler ResourceHandler) error {
 	}
 
 	allGVRs := AllWatchedGVRs()
+	for _, name := range f.config.ExtraResources {
+		gvr, ok := OptionalGVRs[name]
+		if !ok {
+			return fmt.Errorf("informer factory: unknown extra resource %q", name)
+		}
+		allGVRs = append(allGVRs, gvr)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 

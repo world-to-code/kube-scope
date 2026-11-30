@@ -16,7 +16,8 @@ type Status = "healthy" | "degraded" | "error" | "pending" | "terminating" | "un
 
 type Kind = "Pod" | "Deployment" | "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob"
   | "Service" | "Endpoints" | "EndpointSlice" | "Ingress" | "ConfigMap"
-  | "PersistentVolumeClaim" | "PersistentVolume" | "Node";
+  | "PersistentVolumeClaim" | "PersistentVolume" | "Node"
+  | "Application";   // Argo CD. 에이전트에서 켰을 때만 온다 (KUBESCOPE_EXTRA_RESOURCES)
 
 interface ResourceRef { uid: string; kind: Kind; namespace: string; name: string; }
 
@@ -193,7 +194,18 @@ interface Member extends ResourceRef {
     message?: string; severity?: "INFO" | "WARN"; count?: number;
     // type=change: 생성·삭제와 상태가 바뀐 관측
     change?: "Created" | "Updated" | "Deleted"; status?: Status; prevStatus?: Status | null;
+    // type=edit: 워크로드의 내용(spec 등)을 바꾼 도구. source = managedFields 의 manager
+    //            (argocd-controller, kubectl-client-side-apply, kubectl-rollout, helm …), reason = "Apply" | "Update"
+    // type=deploy: Argo CD 가 이 워크로드를 관리하는 Application 을 동기화했다. source = "argocd",
+    //              object = Application, message = 커밋(리비전)
+  }>;
+  deploys: Array<{               // 구간 안(과 2분 앞)의 Argo CD 배포, 시간순. Application 을 수집하지 않으면 항상 []
+    application: ResourceRef; revision: string; deployedAt: string;
+    repoURL?: string; path?: string;
+    automated: boolean | null;   // 자동 동기화였나. 그 배포의 작업 기록이 남아 있을 때만 안다 (보통 가장 최근 배포)
+    username?: string;           // 수동이면 시작한 사용자
   }> }
 ```
+- "누가" 의 한계: `edit` 는 도구 이름이지 사람이 아니다. `deploy` 의 `username` 은 Argo CD 가 기록한 수동 동기화의 사용자다. kubectl 로 직접 바꾼 사람은 감사 로그가 있어야 안다.
 - 단계의 출처: `scheduled` 는 스케줄러의 `Scheduled`, `pulling`·`pulled`·`created`·`started`·`killing` 은 kubelet 의 Event, `ready` 는 Pod 가 처음 정상으로 관측된 때.
 - Event 의 시각은 초 단위다. 같은 초의 단계는 위에 적은 순서로 둔다.

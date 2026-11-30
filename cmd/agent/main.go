@@ -286,6 +286,7 @@ func main() {
 	factory = informer.NewFactory(dynClient, informer.FactoryConfig{
 		ExcludeNamespaces: cfg.ExcludeNamespaces,
 		ExcludeResources:  cfg.ExcludeResources,
+		ExtraResources:    cfg.ExtraResources,
 		ResyncPeriod:      cfg.Informer.ResyncPeriod(),
 	})
 
@@ -395,7 +396,7 @@ func main() {
 
 		select {
 		case <-flusherDone: // flusher.Run exited after its final flush completed
-			return 0        // ring buffer is empty; records pushed to transport queue
+			return 0 // ring buffer is empty; records pushed to transport queue
 		case <-ctx.Done(): // 25-second deadline exceeded
 			return buf.Len() // records still in ring buffer (not yet sent)
 		}
