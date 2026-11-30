@@ -75,6 +75,32 @@ describe("OverviewPage", () => {
     expect(Date.now() - from).toBeLessThan(41.5 * 60_000);
   });
 
+  it("Node 와 PV 는 네임스페이스 목록과 개수에 넣지 않고 따로 보여 준다", async () => {
+    const { fn } = stub([]);
+    const inner = fn.getMockImplementation();
+    const zero = { healthy: 0, degraded: 0, error: 0, pending: 0, terminating: 0, unknown: 0 };
+    fn.mockImplementation(async (input) => {
+      const url = new URL(String(input), "http://test.local");
+      const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200 });
+      if (url.pathname === "/api/v1/namespaces")
+        return json({
+          at: iso(0),
+          items: [
+            { namespace: "", total: 28, byStatus: { ...zero, healthy: 28 }, worst: "healthy", warnings: 7 },
+            { namespace: "shop", total: 12, byStatus: { ...zero, healthy: 12 }, worst: "healthy", warnings: 3 },
+          ],
+        });
+      if (url.pathname === "/api/v1/resources" && !url.searchParams.has("status")) return json({ at: iso(0), items: [], nextCursor: null, total: url.searchParams.get("kind") === "Node" ? 2 : 26 });
+      return inner ? inner(input) : json({});
+    });
+    renderApp(page, "/");
+    expect(await screen.findByText(/^1개, 리소스 12개/)).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /탐색기로 열기/ })).toHaveLength(1);
+    expect(await screen.findByRole("link", { name: "Node 2개" })).toHaveAttribute("href", "/resources/cluster?kind=Node");
+    expect(screen.getByRole("link", { name: "PV 26개" })).toHaveAttribute("href", "/resources/storage?kind=PersistentVolume");
+    expect(screen.getByRole("link", { name: "네임스페이스 없는 경고 7건" })).toHaveAttribute("href", "/explore?namespace=_cluster&tab=events");
+  });
+
   it("문제가 없으면 그렇다고 말한다", async () => {
     stub([]);
     renderApp(page, "/");

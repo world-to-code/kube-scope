@@ -205,7 +205,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
                 <span>
                   {filtersActive ? `${rows.length.toLocaleString("ko-KR")}개 표시, ` : ""}전체 {total.toLocaleString("ko-KR")}개
                   {!isClusterScoped(kind) && url.namespace ? ` (${namespaceLabel(url.namespace)})` : ""}
-                  {isClusterScoped(kind) && url.namespace ? " (클러스터 범위라 네임스페이스와 상관없이 전부 표시)" : ""}
+                  {isClusterScoped(kind) && url.namespace ? " (네임스페이스에 속하지 않아 전부 표시)" : ""}
                 </span>
               ) : null}
               {query.data?.truncated ? <span className="font-semibold text-st-degraded">앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴</span> : null}
@@ -243,7 +243,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
                 title={`${url.at ? "이 시점에 " : ""}${kind} 이(가) 없습니다`}
                 hint={
                   url.namespace === CLUSTER_NAMESPACE_PARAM && !isClusterScoped(kind)
-                    ? "클러스터 범위에는 이 종류가 없습니다. 위에서 네임스페이스를 '전체' 로 바꿔 보세요."
+                    ? "이 종류는 네임스페이스 안에 있습니다. 위에서 네임스페이스를 '전체' 로 바꿔 보세요."
                     : url.namespace && !isClusterScoped(kind)
                       ? `${namespaceLabel(url.namespace)} 네임스페이스에는 수집된 ${kind} 이(가) 없습니다.`
                       : "수집된 것이 없습니다."

@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { changesQuery, eventsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
+import { changesQuery, eventsQuery, kindCountsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
 import type { KubeEvent, NamespaceSummary, Status } from "../../api/types";
 import { CloseIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -11,7 +11,7 @@ import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_BG, STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
 import { useRefTime } from "../../lib/useRefTime";
-import { namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { CLUSTER_NAMESPACE_PARAM, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
 import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, type ProblemGroup } from "../../lib/problems";
 import { canReplay, replaySearch } from "../../lib/replay";
@@ -121,7 +121,7 @@ function Problems() {
   const [showAll, setShowAll] = useState(false);
 
   const groups = useMemo(() => (q.data ? groupProblems(q.data.items, new Map(q.data.ancestors)) : []), [q.data]);
-  const namespaces = useMemo(() => new Set(groups.map((g) => g.root.namespace)).size, [groups]);
+  const namespaces = useMemo(() => new Set(groups.map((g) => g.root.namespace).filter((ns) => ns !== "")).size, [groups]);
   const scope = url.namespace ? `${namespaceLabel(url.namespace)}에 ` : "";
   const when = url.atMs === null ? "지금" : "이 시점에";
   const shown = showAll ? groups : groups.slice(0, SHOWN_GROUPS);
@@ -340,10 +340,45 @@ const NamespaceRow = memo(function NamespaceRow({ item, search }: { item: Namesp
   );
 });
 
+/** Node 와 PV. 네임스페이스가 아니므로 목록과 개수에 넣지 않고 아래에 따로 둔다. */
+function ClusterResources({ item }: { item: NamespaceSummary }) {
+  const [url] = useUrlState();
+  const counts = useQuery(kindCountsQuery(CLUSTER_SCOPES, url.at));
+  const total = new Map(counts.data ?? []);
+  const problems = PROBLEM_STATUSES.reduce((n, s) => n + item.byStatus[s], 0);
+  const link = "font-bold text-accent underline-offset-2 hover:underline";
+  const label = (name: string, n: number | undefined) => (n === undefined ? name : `${name} ${n.toLocaleString("ko-KR")}개`);
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line-strong px-5 py-3 text-sm">
+      <span className="text-ink-2">네임스페이스에 속하지 않는 리소스</span>
+      <Link className={link} to={{ pathname: "/resources/cluster", search: carrySearch(url, { kinds: ["Node"] }) }}>
+        {label("Node", total.get("Node")?.total)}
+      </Link>
+      <Link className={link} to={{ pathname: "/resources/storage", search: carrySearch(url, { kinds: ["PersistentVolume"] }) }}>
+        {label("PV", total.get("PersistentVolume")?.total)}
+      </Link>
+      <span className={problems > 0 ? `font-bold ${STATUS_TEXT[item.worst]}` : "text-ink-3"}>{problems > 0 ? `문제 ${problems}개` : "문제 없음"}</span>
+      {item.warnings > 0 ? (
+        <Link
+          className="ml-auto inline-flex items-center gap-1.5 font-semibold text-st-degraded underline-offset-2 hover:underline"
+          title="최근 1시간. Kyverno 정책처럼 네임스페이스가 없는 대상에 남은 이벤트도 들어 있습니다"
+          to={{ pathname: "/explore", search: carrySearch(url, { namespace: CLUSTER_NAMESPACE_PARAM, tab: "events" }) }}
+        >
+          <WarnIcon width={14} height={14} />
+          네임스페이스 없는 경고 {item.warnings}건
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+const CLUSTER_SCOPES: Parameters<typeof kindCountsQuery>[0] = [{ kinds: ["Node", "PersistentVolume"], namespace: null }];
+
 function NamespaceTable() {
   const [url] = useUrlState();
   const q = useQuery(namespacesQuery(url.at));
-  const all = useMemo(() => sortNamespaces(q.data?.items ?? []), [q.data]);
+  const all = useMemo(() => sortNamespaces((q.data?.items ?? []).filter((it) => it.namespace !== "")), [q.data]);
+  const cluster = q.data?.items.find((it) => it.namespace === "");
   const [showOthers, setShowOthers] = useState(false);
   // 네임스페이스를 골랐으면 그 줄만 보여 주고 나머지는 접어 둔다 (다른 곳으로 옮겨 가는 용도로만 남긴다)
   const selected = url.namespace;
@@ -360,11 +395,13 @@ function NamespaceTable() {
         {q.data ? (
           <span className="tnum text-sm text-ink-2">
             {selected && !showOthers
-              ? `${namespaceLabel(selected)}만 보는 중, 리소스 ${total.toLocaleString("ko-KR")}개.`
+              ? selected === CLUSTER_NAMESPACE_PARAM
+                ? "네임스페이스에 속하지 않는 리소스만 보는 중입니다."
+                : `${namespaceLabel(selected)}만 보는 중, 리소스 ${total.toLocaleString("ko-KR")}개.`
               : `${items.length}개, 리소스 ${total.toLocaleString("ko-KR")}개. 문제가 있는 곳이 위에 옵니다.`}
           </span>
         ) : null}
-        {selected && q.data && all.length > 1 ? (
+        {selected && q.data && (all.length > 1 || (selected === CLUSTER_NAMESPACE_PARAM && all.length > 0)) ? (
           <button type="button" className="ml-auto text-sm font-semibold text-accent underline-offset-2 hover:underline" aria-expanded={showOthers} onClick={() => setShowOthers((v) => !v)}>
             {showOthers ? "고른 네임스페이스만 보기" : `다른 네임스페이스 ${others}개 펼치기`}
           </button>
@@ -384,11 +421,12 @@ function NamespaceTable() {
         ) : q.isError && !q.data ? (
           <ErrorState error={q.error} onRetry={() => void q.refetch()} />
         ) : items.length === 0 ? (
-          <EmptyState title="이 시점에 수집된 리소스가 없습니다" hint="에이전트가 아직 데이터를 보내지 않았거나, 수집 시작 전의 시점입니다." />
+          selected === CLUSTER_NAMESPACE_PARAM && cluster ? null : <EmptyState title="이 시점에 수집된 리소스가 없습니다" hint="에이전트가 아직 데이터를 보내지 않았거나, 수집 시작 전의 시점입니다." />
         ) : (
           items.map((it) => <NamespaceRow key={it.namespace} item={it} search={carrySearch(url, { namespace: namespaceParam(it.namespace) })} />)
         )}
       </div>
+      {cluster && (!selected || selected === CLUSTER_NAMESPACE_PARAM || showOthers) ? <ClusterResources item={cluster} /> : null}
     </section>
   );
 }

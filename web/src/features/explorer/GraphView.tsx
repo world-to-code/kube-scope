@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   Background,
@@ -28,9 +29,9 @@ import { StatusIcon } from "../../components/StatusIcon";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { edgeId, filterGraph, focusGraph, problemChains, problemOrder, structureKey } from "../../lib/graph";
-import { KIND_ORDER, KIND_SHORT, namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { KIND_ORDER, KIND_SHORT, CLUSTER_NAMESPACE_PARAM, graphNamespace, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { kindShape } from "../../lib/kindShape";
-import { useUrlState } from "../../lib/params";
+import { carrySearch, useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem, worstStatus } from "../../lib/status";
 import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions } from "./layout";
 import { NODE_H, NODE_W } from "./layout";
@@ -126,6 +127,8 @@ const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
 });
 
 interface LaneData extends Record<string, unknown> {
+  /** 고른 Node 인가 */
+  active: boolean;
   lane: Lane;
   status: Status | null;
   reason: string;
@@ -141,16 +144,16 @@ const LANE_TITLE: Record<Exclude<Lane["kind"], "node">, string> = {
 const laneTitle = (lane: Lane) => (lane.kind === "node" ? (lane.node?.name ?? "") : LANE_TITLE[lane.kind]);
 
 /** Node 상자. 안쪽은 클릭이 지나가서 그래프를 끌 수 있고, 머리글을 누르면 그 Node 를 고른다. */
-const LaneBox = memo(function LaneBox({ data, selected }: NodeProps<LaneNode>) {
-  const { lane, status } = data;
+const LaneBox = memo(function LaneBox({ data }: NodeProps<LaneNode>) {
+  const { lane, status, active } = data;
   const bad = status !== null && isProblem(status);
-  const border = selected ? "border-accent" : lane.kind === "node" ? "border-ink-3" : "border-line-strong border-dashed";
+  const border = active ? "border-accent" : lane.kind === "node" ? "border-ink-3" : "border-line-strong border-dashed";
   return (
-    <div className={`relative flex h-full w-full flex-col rounded-xl border-2 ${lane.kind === "node" ? "bg-sunken" : ""} ${border}`} style={bad && !selected ? { borderColor: STATUS_VAR[status] } : undefined}>
+    <div className={`relative flex h-full w-full flex-col rounded-xl border-2 ${lane.kind === "node" ? "bg-sunken" : ""} ${border}`} style={bad && !active ? { borderColor: STATUS_VAR[status] } : undefined}>
       <WarnBadge n={data.warnings} />
       <div
         title={lane.kind === "node" ? `Node ${laneTitle(lane)}${status ? `, ${STATUS_LABEL[status]}` : ""}${data.reason ? ` (${data.reason})` : ""}` : undefined}
-        className={`flex shrink-0 items-center gap-2 rounded-t-[10px] border-b px-4 ${lane.kind === "node" ? "pointer-events-auto border-line-strong bg-raised" : "border-line"} ${selected ? "bg-accent-soft" : ""}`}
+        className={`flex shrink-0 items-center gap-2 rounded-t-[10px] border-b px-4 ${lane.kind === "node" ? "pointer-events-auto border-line-strong bg-raised" : "border-line"} ${active ? "bg-accent-soft" : ""}`}
         style={{ height: LANE_HEADER - 4 }}
       >
         {status ? <StatusIcon status={status} size={20} /> : null}
@@ -478,7 +481,7 @@ const FULL_FIT = { padding: 28, minZoom: 0.04, maxZoom: 1 };
 
 function GraphInner() {
   const [url, update] = useUrlState();
-  const query = useQuery(graphQuery(url.namespace, url.at, url.problemsOnly && url.focus === null));
+  const query = useQuery(graphQuery(graphNamespace(url.namespace, url.focus), url.at, url.problemsOnly && url.focus === null));
   const flow = useReactFlow<AnyNode, Edge>();
 
   const rawNodes = query.data?.nodes;
@@ -522,11 +525,12 @@ function GraphInner() {
         width: lane.width,
         height: lane.height,
         zIndex: -1,
-        selected: lane.node !== null && lane.node.uid === (url.uid ?? focus),
         focusable: lane.kind === "node",
         selectable: lane.kind === "node",
         style: { pointerEvents: "none" },
-        data: { lane, status: node?.status ?? null, reason: node?.reason ?? "", warnings: lane.node ? (around.warnings.get(lane.node.uid) ?? 0) : 0 },
+        data: { lane, status: node?.status ?? null, reason: node?.reason ?? "", warnings: lane.node ? (around.warnings.get(lane.node.uid) ?? 0) : 0,
+          // React Flow 의 selected 를 쓰면, 고른 채로 처음 그려질 때 elevateNodesOnSelect 와 상관없이 앞으로 올라와 Pod 를 덮는다.
+          active: lane.node !== null && lane.node.uid === (url.uid ?? focus) },
       };
     });
     const bad = new Map<string, Status[]>();
@@ -890,7 +894,38 @@ function GraphInner() {
   );
 }
 
+const NOTICE_LINK = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold hover:bg-raised";
+
+/** 클러스터 공통 리소스끼리는 이어지는 것이 없다. 그대로 그리면 Pod 가 도는 Node 도 빈 상자로 보인다. */
+export function ClusterScopeNotice() {
+  const [url] = useUrlState();
+  const table = (group: string, kind: Kind) => ({ pathname: `/resources/${group}`, search: carrySearch(url, { namespace: null, kinds: [kind] }) });
+  return (
+    <div className="h-full bg-bg">
+      <EmptyState
+        title="Node 와 PV 는 네임스페이스에 속하지 않습니다"
+        hint="'클러스터 공통' 은 실제 네임스페이스가 아니라 이런 리소스를 모아 부르는 이름입니다. Node 에서 도는 Pod 와 PV 를 쓰는 PVC 는 다른 네임스페이스에 있어서, 관계는 전체 그래프에서 보입니다."
+        action={
+          <span className="flex flex-wrap justify-center gap-2">
+            <Link to={table("cluster", "Node")} className={NOTICE_LINK}>
+              Node 표
+            </Link>
+            <Link to={table("storage", "PersistentVolume")} className={NOTICE_LINK}>
+              PV 표
+            </Link>
+            <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: null }) }} className={NOTICE_LINK}>
+              전체 그래프
+            </Link>
+          </span>
+        }
+      />
+    </div>
+  );
+}
+
 export default function GraphView() {
+  const [url] = useUrlState();
+  if (url.namespace === CLUSTER_NAMESPACE_PARAM && url.focus === null) return <ClusterScopeNotice />;
   return (
     <ReactFlowProvider>
       <GraphInner />
