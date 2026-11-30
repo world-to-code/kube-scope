@@ -144,7 +144,7 @@ func TestChanges(t *testing.T) {
 			c2 = &all[i]
 		}
 	}
-	if c2 == nil || c2.PrevStatus == nil || *c2.PrevStatus != "healthy" || c2.Status != "error" {
+	if c2 == nil || c2.Change != "Updated" || c2.PrevStatus == nil || *c2.PrevStatus != "healthy" || c2.Status != "error" {
 		t.Fatalf("꺼져 있는 동안 바뀐 상태: %+v", c2)
 	}
 	only, _ := s.Changes(ctx, "default", ChangeFilter{OnlyStatus: true, Limit: 20})
@@ -205,5 +205,28 @@ func TestTimelineAndWarnings(t *testing.T) {
 	}
 	if o, n, err := s.Range(ctx, "nope"); err != nil || o != nil || n != nil {
 		t.Fatalf("빈 범위: %v %v %v", o, n, err)
+	}
+}
+
+// 에이전트가 새 버전으로 떠서 같은 resourceVersion 의 내용을 더 자세히 보내면 그 행의 내용만 바뀐다. 행은 늘지 않는다.
+func TestSnapshotRefreshesExtractedFields(t *testing.T) {
+	s, ctx := open(t)
+	first := obs("a", "1", normalizer.EventTypeUpdated, t0)
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{first}); err != nil {
+		t.Fatal(err)
+	}
+	again := obsWith("a", "1", normalizer.EventTypeCreated, t0.Add(time.Hour), normalizer.DerivedStatusHealthy, true)
+	again.StatusJSON = json.RawMessage(`{"phase":"Running","targets":["p1"]}`)
+	notSnapshot := again
+	notSnapshot.Snapshot, notSnapshot.StatusJSON = false, json.RawMessage(`{"other":1}`)
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{notSnapshot, again, again}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, ctx, "resource_observation"); n != 1 {
+		t.Fatalf("행 %d개", n)
+	}
+	r, err := s.ResourceAt(ctx, "default", "a", t0)
+	if err != nil || string(r.StatusJSON) != `{"phase": "Running", "targets": ["p1"]}` {
+		t.Fatalf("내용은 바뀌고 시각은 그대로여야 한다: %s %v", r.StatusJSON, err)
 	}
 }

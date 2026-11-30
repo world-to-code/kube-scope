@@ -73,11 +73,16 @@ on conflict (cluster_id, id) do update set
   message = excluded.message
 where excluded.count > runtime_event.count or excluded.ts > runtime_event.ts`
 
+// 같은 resourceVersion 을 다시 받으면 버린다. 예외: 에이전트가 새 버전으로 뜨면서 같은 객체에서 뽑는 필드가 달라진 경우
+// (스냅샷인데 내용이 다르다)에는 그 행의 내용만 새로 쓴다. 객체는 같으므로 시각과 종류는 그대로 둔다.
 const insertObservation = `
 insert into resource_observation (cluster_id, idempotency_key, event_type, uid, resource_version, observed_at,
   kind, namespace, name, snapshot, derived_status, status_reason, owner_refs, status_json, truncated)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
-on conflict (cluster_id, idempotency_key, deleted) do nothing`
+on conflict (cluster_id, idempotency_key, deleted) do update
+  set status_json = excluded.status_json, derived_status = excluded.derived_status, status_reason = excluded.status_reason,
+      owner_refs = excluded.owner_refs, truncated = excluded.truncated
+where excluded.snapshot and resource_observation.status_json is distinct from excluded.status_json`
 
 // Write 는 한 배치를 한 트랜잭션으로 저장한다. 전부 들어가거나 전부 안 들어간다:
 // 실패하면 에이전트에 ack 를 보내지 않고, 에이전트가 같은 배치를 다시 보낸다.

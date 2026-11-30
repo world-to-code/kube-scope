@@ -219,9 +219,10 @@ type ChangeFilter struct {
 }
 
 // Changes 는 리소스 변화를 최신순으로 돌려준다.
-// 에이전트가 뜰 때 보내는 현재 상태(스냅샷)는 변화가 아니므로 뺀다. 다만 에이전트가 꺼져 있는 동안 상태가 바뀐 것은 남긴다.
+// 에이전트가 뜰 때 보내는 현재 상태(스냅샷)는 변화가 아니므로 뺀다. 다만 에이전트가 꺼져 있는 동안 상태가 바뀐 것은
+// 변경(Updated)으로 남긴다.
 func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]ChangeRow, error) {
-	q := newQuery(`select seq, observed_at, event_type, uid, kind, namespace, name, derived_status, status_reason, prev from (
+	q := newQuery(`select seq, observed_at, case when snapshot and prev is not null then 'Updated' else event_type end, uid, kind, namespace, name, derived_status, status_reason, prev from (
   select seq, observed_at, event_type, uid, kind, namespace, name, derived_status, status_reason, snapshot,
          lag(derived_status) over (partition by uid order by observed_at, seq) as prev
     from resource_observation where cluster_id = `, cluster)
@@ -242,7 +243,7 @@ func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]
 		q.and("observed_at <= ", f.To)
 	}
 	if f.OnlyStatus {
-		q.sql.WriteString(` and (event_type in ('Created','Deleted') or prev is distinct from derived_status)`)
+		q.sql.WriteString(` and ((event_type in ('Created','Deleted') and not snapshot) or prev is distinct from derived_status)`)
 	}
 	if !f.BeforeTS.IsZero() {
 		q.and("(observed_at, seq) < (", f.BeforeTS, ", ", f.BeforeSeq, ")")
