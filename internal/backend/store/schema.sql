@@ -150,6 +150,14 @@ create table if not exists access_grant (
 );
 create index if not exists access_grant_parent on access_grant (parent_id);
 
+-- 로그인 계정과 사용자의 연결. 이름은 IdP 에서 바꾸거나 다시 만들 수 있어 쓰지 않는다.
+create table if not exists access_identity (
+  issuer  text not null,
+  subject text not null,
+  user_id uuid not null unique references access_user (id) on delete cascade,
+  primary key (issuer, subject)
+);
+
 -- 감사 기록. 대상이 지워져도 남도록 다른 표를 참조하지 않는다.
 create table if not exists audit_log (
   seq       bigint      generated always as identity primary key,

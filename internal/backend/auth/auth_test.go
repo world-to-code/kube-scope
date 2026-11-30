@@ -257,6 +257,13 @@ func TestProtect(t *testing.T) {
 	if res := do(h, "GET", "/api/v1/resources", c, ""); res.StatusCode != 200 {
 		t.Errorf("유효한 세션: %d", res.StatusCode)
 	}
+	for _, origin := range []string{"", "null", "https://evil.example.com"} {
+		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE"} {
+			if res := do(h, method, "/api/v1/resources", c, origin); res.StatusCode != 403 {
+				t.Errorf("%s 를 Origin %q 로 보냈는데 %d", method, origin, res.StatusCode)
+			}
+		}
+	}
 	mem.err = errors.New("db")
 	if res := do(h, "GET", "/api/v1/resources", c, ""); res.StatusCode != 503 {
 		t.Errorf("DB 가 멈췄는데 %d", res.StatusCode)

@@ -152,3 +152,39 @@ func TestAccessConcurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureRootOnce(t *testing.T) {
+	s, ctx := open(t)
+	for i, c := range []struct {
+		subject string
+		made    bool
+	}{{"first", true}, {"first", false}, {"second", false}} {
+		made, err := s.EnsureRoot(ctx, "https://idp", c.subject)
+		if err != nil || made != c.made {
+			t.Fatalf("%d: %v %v", i, made, err)
+		}
+	}
+	a, err := s.ActorFor(ctx, "https://idp", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.LoadAccess(ctx)
+	if err != nil || !st.Root(a.ID) {
+		t.Fatalf("첫 root 가 아니다: %v", err)
+	}
+	for _, c := range [][2]string{{"https://idp", "second"}, {"https://other", "first"}} {
+		if _, err := s.ActorFor(ctx, c[0], c[1]); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%v 가 연결됐다: %v", c, err)
+		}
+	}
+	if _, err := s.pool.Exec(ctx, `update access_user set disabled = true`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ActorFor(ctx, "https://idp", "first"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("사용 중지된 사용자가 들어왔다: %v", err)
+	}
+	got, err := s.Audit(ctx, 0, 10)
+	if err != nil || len(got) != 1 || got[0].Action != "root.bootstrap" {
+		t.Fatalf("감사 기록: %+v %v", got, err)
+	}
+}

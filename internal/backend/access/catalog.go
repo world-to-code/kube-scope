@@ -101,7 +101,8 @@ var Catalog = map[Permission]Info{
 	GrantView:    {Label: "준 권한 보기", Management: true, Ready: true},
 	GrantCreate:  {Label: "권한 주기", Management: true, Implies: []Permission{GrantView}, Ready: true},
 	GrantRevoke:  {Label: "권한 거두기", Management: true, Implies: []Permission{GrantView}, Ready: true},
-	AuditView:    {Label: "감사 기록 보기", Management: true, Ready: true},
+	// 지금은 root 만 본다. 상위였다가 내려온 사람의 옛 기록에 상위 권한이 들어 있을 수 있어, 나눠 주려면 기록마다 보일 범위를 정해야 한다.
+	AuditView: {Label: "감사 기록 보기", Management: true},
 }
 
 // implies 는 have 가 want 를 포함하는지 본다 (이어지는 포함까지).

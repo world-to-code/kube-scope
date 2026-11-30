@@ -135,6 +135,11 @@ func (a *Auth) Protect(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 쿠키는 같은 상위 도메인의 다른 서비스가 보낸 요청에도 실린다. 바꾸는 요청은 이 사이트에서 온 것만 받는다.
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("Origin") != a.cfg.PublicURL {
+			writeJSON(w, http.StatusForbidden, errorBody("bad_origin", "다른 사이트에서 온 요청입니다"))
+			return
+		}
 		v, err := a.session(r)
 		switch {
 		case err == nil:

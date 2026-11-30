@@ -336,3 +336,82 @@ func (s *Store) RevokeGrant(ctx context.Context, who Actor, id string) error {
 		return err
 	}, `delete from access_grant where id = $1`)
 }
+
+// ActorFor 는 로그인 계정에 연결된 사용자다. 없거나 사용 중지됐으면 ErrNotFound.
+func (s *Store) ActorFor(ctx context.Context, issuer, subject string) (Actor, error) {
+	var a Actor
+	err := s.pool.QueryRow(ctx, `
+select u.id::text, u.name from access_identity i join access_user u on u.id = i.user_id
+where i.issuer = $1 and i.subject = $2 and not u.disabled`, issuer, subject).Scan(&a.ID, &a.Name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Actor{}, ErrNotFound
+	}
+	if err != nil {
+		return Actor{}, fmt.Errorf("연결된 사용자 조회: %w", err)
+	}
+	return a, nil
+}
+
+// EnsureRoot 는 root 가 하나도 없을 때만 맨 위 영역과 첫 root 를 만들어 로그인 계정에 연결한다.
+// root 가 있으면 아무 일도 하지 않는다: 설정을 바꿔서 새 root 를 만들 수 없다.
+func (s *Store) EnsureRoot(ctx context.Context, issuer, subject string) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("첫 root 만들기 시작: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, accessLock); err != nil {
+		return false, fmt.Errorf("첫 root 만들기 잠금: %w", err)
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from access_user where root)`).Scan(&exists); err != nil || exists {
+		return false, err
+	}
+	var id string
+	err = tx.QueryRow(ctx, `
+with made as (insert into access_unit (name) select '전체' where not exists (select 1 from access_unit where parent_id is null) returning id),
+     top as (select id from made union all select id from access_unit where parent_id is null)
+insert into access_user (unit_id, name, root) select id, '최고 관리자', true from top returning id::text`).Scan(&id)
+	if err != nil {
+		return false, fmt.Errorf("첫 root 만들기: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `insert into access_identity (issuer, subject, user_id) values ($1,$2,$3)`, issuer, subject, id); err != nil {
+		return false, fmt.Errorf("첫 root 계정 연결: %w", err)
+	}
+	if err := audit(ctx, tx, Actor{ID: "system", Name: "system"}, change{action: "root.bootstrap", target: id}, "allowed"); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("첫 root 저장: %w", err)
+	}
+	return true, nil
+}
+
+// AuditEntry 는 감사 기록 한 줄이다.
+type AuditEntry struct {
+	Seq     int64           `json:"seq"`
+	At      time.Time       `json:"at"`
+	ActorID string          `json:"actorId"`
+	Actor   string          `json:"actor"`
+	Action  string          `json:"action"`
+	Target  string          `json:"target"`
+	Outcome string          `json:"outcome"`
+	Detail  json.RawMessage `json:"detail"`
+}
+
+// Audit 은 before 보다 오래된 기록을 최근 것부터 준다. before 가 0이면 처음부터다. 볼 수 있는지는 부르는 쪽이 확인한다.
+func (s *Store) Audit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
+	rows, err := s.pool.Query(ctx, `
+select seq, ts, actor_id, actor, action, target, outcome, detail from audit_log
+where $1 = 0 or seq < $1 order by seq desc limit $2`, before, limit)
+	if err != nil {
+		return nil, fmt.Errorf("감사 기록 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (v AuditEntry, err error) {
+		return v, r.Scan(&v.Seq, &v.At, &v.ActorID, &v.Actor, &v.Action, &v.Target, &v.Outcome, &v.Detail)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("감사 기록 해석: %w", err)
+	}
+	return out, nil
+}

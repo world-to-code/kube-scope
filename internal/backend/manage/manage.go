@@ -1,0 +1,322 @@
+// Package manage 는 사용자·그룹·권한을 관리하는 API 다. 판정은 모두 access 패키지가 한다.
+package manage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+// Store 는 관리 API 가 쓰는 저장소다.
+type Store interface {
+	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
+	LoadAccess(ctx context.Context) (*access.State, error)
+	Audit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
+	CreateUnit(ctx context.Context, who store.Actor, parent, name string) (string, error)
+	RenameUnit(ctx context.Context, who store.Actor, id, name string) error
+	DeleteUnit(ctx context.Context, who store.Actor, id string) error
+	CreateUser(ctx context.Context, who store.Actor, unit, name string) (string, error)
+	RenameUser(ctx context.Context, who store.Actor, id, name string) error
+	SetUserDisabled(ctx context.Context, who store.Actor, id string, disabled bool) error
+	DeleteUser(ctx context.Context, who store.Actor, id string) error
+	CreateGroup(ctx context.Context, who store.Actor, unit, name string) (string, error)
+	RenameGroup(ctx context.Context, who store.Actor, id, name string) error
+	DeleteGroup(ctx context.Context, who store.Actor, id string) error
+	AddMember(ctx context.Context, who store.Actor, group, user string) error
+	RemoveMember(ctx context.Context, who store.Actor, group, user string) error
+	CreateGrant(ctx context.Context, who store.Actor, g access.Grant) (string, error)
+	RevokeGrant(ctx context.Context, who store.Actor, id string) error
+}
+
+// Server 는 /api/v1/access 핸들러다.
+type Server struct {
+	store Store
+	log   *slog.Logger
+}
+
+// New 는 Server 를 만든다.
+func New(s Store, log *slog.Logger) *Server { return &Server{store: s, log: log} }
+
+type handler func(r *http.Request, who store.Actor) (any, error)
+
+// Routes 는 엔드포인트를 단다. 로그인을 켰을 때만 부른다.
+func (s *Server) Routes(mux *http.ServeMux) {
+	for pattern, h := range map[string]handler{
+		"GET /api/v1/access/me":        s.me,
+		"GET /api/v1/access/directory": s.directory,
+		"GET /api/v1/access/audit":     s.audit,
+
+		"POST /api/v1/access/units":   s.create(s.store.CreateUnit),
+		"POST /api/v1/access/users":   s.create(s.store.CreateUser),
+		"POST /api/v1/access/groups":  s.create(s.store.CreateGroup),
+		"POST /api/v1/access/grants":  s.grant,
+		"POST /api/v1/access/members": s.member(s.store.AddMember),
+
+		"PUT /api/v1/access/units/{id}/name":     s.rename(s.store.RenameUnit),
+		"PUT /api/v1/access/users/{id}/name":     s.rename(s.store.RenameUser),
+		"PUT /api/v1/access/groups/{id}/name":    s.rename(s.store.RenameGroup),
+		"PUT /api/v1/access/users/{id}/disabled": s.disabled,
+
+		"DELETE /api/v1/access/units/{id}":  s.remove(s.store.DeleteUnit),
+		"DELETE /api/v1/access/users/{id}":  s.remove(s.store.DeleteUser),
+		"DELETE /api/v1/access/groups/{id}": s.remove(s.store.DeleteGroup),
+		"DELETE /api/v1/access/grants/{id}": s.remove(s.store.RevokeGrant),
+		"DELETE /api/v1/access/members":     s.member(s.store.RemoveMember),
+	} {
+		mux.Handle(pattern, s.wrap(h))
+	}
+}
+
+func (s *Server) wrap(h handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		session, ok := auth.UserFrom(ctx)
+		if !ok {
+			reply(w, http.StatusUnauthorized, problem("unauthenticated", "로그인이 필요합니다"))
+			return
+		}
+		who, err := s.store.ActorFor(ctx, session.Issuer, session.Subject)
+		if errors.Is(err, store.ErrNotFound) {
+			reply(w, http.StatusForbidden, problem("not_registered", "KubeScope 사용자로 등록되지 않은 계정입니다"))
+			return
+		}
+		var out any
+		if err == nil {
+			r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+			out, err = h(r.WithContext(ctx), who)
+		}
+		switch {
+		case err == nil && out == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case err == nil:
+			reply(w, http.StatusOK, out)
+		// 보이지 않는 대상이면 다른 잘못이 있어도 "없음" 으로만 답한다.
+		case errors.Is(err, access.ErrNotFound):
+			reply(w, http.StatusNotFound, problem("not_found", "대상을 찾을 수 없습니다"))
+		case errors.Is(err, access.ErrDenied):
+			reply(w, http.StatusForbidden, problem("forbidden", "이 작업을 할 권한이 없습니다"))
+		case errors.Is(err, access.ErrInvalid):
+			reply(w, http.StatusBadRequest, problem("bad_request", "입력값이 올바르지 않습니다"))
+		default:
+			s.log.Error("권한 관리 API 오류", "path", r.URL.Path, "error", err)
+			reply(w, http.StatusInternalServerError, problem("internal", "서버 오류"))
+		}
+	})
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v) //nolint:errcheck
+}
+
+func problem(code, msg string) any {
+	return map[string]any{"error": map[string]string{"code": code, "message": msg}}
+}
+
+// decode 는 모르는 필드와 뒤에 붙은 내용을 거부한다. 오타 하나로 다른 뜻의 권한이 저장되면 안 된다.
+func decode(r *http.Request, v any) error {
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return access.ErrInvalid
+	}
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
+		return access.ErrInvalid
+	}
+	return nil
+}
+
+func (s *Server) create(f func(ctx context.Context, who store.Actor, unit, name string) (string, error)) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Unit, Name string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return created(f(r.Context(), who, in.Unit, in.Name))
+	}
+}
+
+func created(id string, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"id": id}, nil
+}
+
+func (s *Server) rename(f func(ctx context.Context, who store.Actor, id, name string) error) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Name string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, f(r.Context(), who, r.PathValue("id"), in.Name)
+	}
+}
+
+func (s *Server) remove(f func(ctx context.Context, who store.Actor, id string) error) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		return nil, f(r.Context(), who, r.PathValue("id"))
+	}
+}
+
+func (s *Server) member(f func(ctx context.Context, who store.Actor, group, user string) error) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Group, User string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, f(r.Context(), who, in.Group, in.User)
+	}
+}
+
+func (s *Server) disabled(r *http.Request, who store.Actor) (any, error) {
+	var in struct{ Disabled *bool }
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Disabled == nil { // 빠뜨린 값을 "다시 켜기" 로 받지 않는다
+		return nil, access.ErrInvalid
+	}
+	return nil, s.store.SetUserDisabled(r.Context(), who, r.PathValue("id"), *in.Disabled)
+}
+
+type grantJSON struct {
+	ID         string            `json:"id,omitempty"`
+	User       string            `json:"user,omitempty"`
+	Group      string            `json:"group,omitempty"`
+	Permission access.Permission `json:"permission"`
+	Scope      access.Scope      `json:"scope"`
+	Delegable  bool              `json:"delegable"`
+	Parent     string            `json:"parent,omitempty"`
+	Expires    *time.Time        `json:"expires,omitempty"`
+}
+
+func toJSON(grants []access.Grant) []grantJSON {
+	out := make([]grantJSON, 0, len(grants))
+	for _, g := range grants {
+		v := grantJSON{ID: g.ID, User: g.User, Group: g.Group, Permission: g.Permission, Scope: g.Scope, Delegable: g.Delegable, Parent: g.Parent}
+		if !g.Expires.IsZero() {
+			t := g.Expires.UTC()
+			v.Expires = &t
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func (s *Server) grant(r *http.Request, who store.Actor) (any, error) {
+	var in struct {
+		User, Group string
+		Permission  access.Permission
+		Scope       access.Scope
+		Delegable   bool
+		Expires     *time.Time
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	g := access.Grant{User: in.User, Group: in.Group, Permission: in.Permission, Scope: in.Scope, Delegable: in.Delegable}
+	if in.Expires != nil {
+		if in.Expires.IsZero() { // 0 시각은 "만료 없음" 으로 읽힌다
+			return nil, access.ErrInvalid
+		}
+		g.Expires = *in.Expires
+	}
+	return created(s.store.CreateGrant(r.Context(), who, g))
+}
+
+// me 는 내 권한과, 줄 수 있는 권한의 설명이다. 누가 줬는지는 들어 있지 않다.
+func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
+	st, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	type item struct {
+		ID         access.Permission   `json:"id"`
+		Label      string              `json:"label"`
+		Management bool                `json:"management"`
+		Keyed      bool                `json:"keyed"`
+		Ready      bool                `json:"ready"`
+		Resources  []string            `json:"resources"`
+		Implies    []access.Permission `json:"implies"`
+	}
+	catalog := []item{}
+	for id, v := range access.Catalog {
+		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Ready,
+			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...)})
+	}
+	slices.SortFunc(catalog, func(a, b item) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	mine := toJSON(st.Effective(who.ID))
+	slices.SortFunc(mine, func(a, b grantJSON) int { return strings.Compare(string(a.Permission), string(b.Permission)) })
+	return map[string]any{"id": who.ID, "name": who.Name, "root": st.Root(who.ID), "grants": mine, "catalog": catalog}, nil
+}
+
+func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
+	st, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	d := st.Directory(who.ID)
+	return map[string]any{"units": objects(d.Units, func(u access.Unit) any {
+		return map[string]any{"id": u.ID, "parent": u.Parent, "name": u.Name}
+	}), "users": objects(d.Users, func(u access.User) any {
+		return map[string]any{"id": u.ID, "unit": u.Unit, "name": u.Name, "root": u.Root, "disabled": u.Disabled}
+	}), "groups": objects(d.Groups, func(g access.Group) any {
+		return map[string]any{"id": g.ID, "unit": g.Unit, "name": g.Name}
+	}), "members": objects(d.Members, func(m access.Member) any {
+		return map[string]any{"group": m.Group, "user": m.User}
+	}), "grants": toJSON(d.Grants)}, nil
+}
+
+func objects[T any](in []T, f func(T) any) []any {
+	out := make([]any, 0, len(in))
+	for _, v := range in {
+		out = append(out, f(v))
+	}
+	return out
+}
+
+const auditPage = 100
+
+func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
+	st, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	if !st.Root(who.ID) {
+		return nil, access.ErrDenied
+	}
+	var before int64
+	if v := r.URL.Query().Get("before"); v != "" {
+		if before, err = strconv.ParseInt(v, 10, 64); err != nil || before <= 0 {
+			return nil, access.ErrInvalid
+		}
+	}
+	items, err := s.store.Audit(r.Context(), before, auditPage+1)
+	if err != nil {
+		return nil, err
+	}
+	var next int64
+	if len(items) > auditPage {
+		items = items[:auditPage]
+		next = items[auditPage-1].Seq
+	}
+	if items == nil {
+		items = []store.AuditEntry{}
+	}
+	return map[string]any{"items": items, "next": next}, nil
+}

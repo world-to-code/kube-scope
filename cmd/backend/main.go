@@ -37,6 +37,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/authz"
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
+	"github.com/world-to-code/kube-scope/internal/backend/manage"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -48,6 +49,7 @@ type config struct {
 	retentionDays int
 	clusterID     string
 	auth          auth.Config
+	rootSubject   string // 첫 최고 관리자가 될 로그인 계정. root 가 이미 있으면 쓰지 않는다.
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -57,6 +59,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		ingestAddr:  orDefault(getenv("INGEST_ADDR"), ":9090"),
 		httpAddr:    orDefault(getenv("HTTP_ADDR"), ":8080"),
 		clusterID:   orDefault(getenv("CLUSTER_ID"), "default"),
+		rootSubject: getenv("ACCESS_ROOT_SUBJECT"),
 	}
 	if c.databaseURL == "" {
 		return c, errors.New("DATABASE_URL 이 비어 있다")
@@ -71,6 +74,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	c.retentionDays = days
 	if c.auth, err = auth.LoadConfig(getenv); err != nil {
 		return c, err
+	}
+	if c.rootSubject != "" && !c.auth.Enabled() {
+		return c, errors.New("ACCESS_ROOT_SUBJECT 는 로그인을 켰을 때만 쓴다")
 	}
 	return c, nil
 }
@@ -145,6 +151,16 @@ func run(log *slog.Logger) error {
 			return err
 		}
 		apiSrv.Authz = authz.New(review, st, cfg.clusterID)
+		if cfg.rootSubject != "" {
+			made, err := st.EnsureRoot(ctx, cfg.auth.Issuer, cfg.rootSubject)
+			if err != nil {
+				return err
+			}
+			if made {
+				log.Info("첫 최고 관리자를 만들었다")
+			}
+		}
+		manage.New(st, log).Routes(mux)
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)
