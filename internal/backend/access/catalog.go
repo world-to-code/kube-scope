@@ -1,0 +1,118 @@
+// Package access 는 누가 무엇을 할 수 있고, 누구에게 나눠 줄 수 있는지 판정한다.
+//
+// DB 나 HTTP 를 모르는 순수 코드다. 허용만 있고, 준 적이 없으면 거부다.
+package access
+
+// Permission 은 동작 하나다.
+type Permission string
+
+// 리소스 권한. 범위는 네임스페이스·리소스·이름(과 키)이다.
+const (
+	ResourceView    Permission = "resource.view"
+	ResourceHistory Permission = "resource.history"
+	ResourceEvents  Permission = "resource.events"
+	ResourceYAML    Permission = "resource.yaml.view"
+	ResourceCreate  Permission = "resource.create"
+	ResourcePatch   Permission = "resource.patch"
+	ResourceDelete  Permission = "resource.delete"
+	WorkloadScale   Permission = "workload.scale"
+	WorkloadRestart Permission = "workload.restart"
+	PodLogs         Permission = "pod.logs"
+	PodMetrics      Permission = "pod.metrics"
+	PodExec         Permission = "pod.exec"
+	ConfigKeys      Permission = "configmap.keys.view"
+	ConfigValues    Permission = "configmap.values.view"
+	ConfigEdit      Permission = "configmap.values.edit"
+)
+
+// 관리 권한. 범위는 관리 영역이다.
+const (
+	UnitView     Permission = "unit.view"
+	UnitCreate   Permission = "unit.create"
+	UnitUpdate   Permission = "unit.update"
+	UnitDelete   Permission = "unit.delete"
+	UserView     Permission = "user.view"
+	UserCreate   Permission = "user.create"
+	UserUpdate   Permission = "user.update"
+	UserDisable  Permission = "user.disable"
+	UserDelete   Permission = "user.delete"
+	GroupView    Permission = "group.view"
+	GroupCreate  Permission = "group.create"
+	GroupUpdate  Permission = "group.update"
+	GroupDelete  Permission = "group.delete"
+	MemberAdd    Permission = "group.member.add"
+	MemberRemove Permission = "group.member.remove"
+	GrantView    Permission = "grant.view"
+	GrantCreate  Permission = "grant.create"
+	GrantRevoke  Permission = "grant.revoke"
+	AuditView    Permission = "audit.view"
+)
+
+// Info 는 권한 하나의 설명이다.
+type Info struct {
+	Label      string
+	Management bool         // 관리 권한이면 범위가 관리 영역이다
+	Keyed      bool         // ConfigMap 의 키까지 나눌 수 있다
+	Resources  []string     // 쓸 수 있는 "그룹/리소스". 비어 있으면 모두
+	Implies    []Permission // 같은 범위에서 함께 허용하는 것
+	// Ready 가 아니면 줄 수 없다. 미리 준 권한이 기능을 배포하는 순간 살아나면 안 된다.
+	Ready bool
+}
+
+var (
+	view    = []Permission{ResourceView}
+	configs = []string{"/configmaps"}
+	podOnly = []string{"/pods"}
+)
+
+// Catalog 는 줄 수 있는 모든 권한이다. 여기 없는 권한은 없다.
+var Catalog = map[Permission]Info{
+	ResourceView:    {Label: "리소스 보기", Ready: true},
+	ResourceHistory: {Label: "변경 이력 보기", Implies: view, Ready: true},
+	ResourceEvents:  {Label: "이벤트 보기", Implies: view, Ready: true},
+	ResourceYAML:    {Label: "YAML 보기", Implies: view},
+	ResourceCreate:  {Label: "만들기"},
+	ResourcePatch:   {Label: "수정(patch)", Implies: view},
+	ResourceDelete:  {Label: "삭제", Implies: view},
+	WorkloadScale:   {Label: "크기 조정", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/replicasets"}},
+	WorkloadRestart: {Label: "재시작", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}},
+	PodLogs:         {Label: "로그 보기", Implies: view, Resources: podOnly},
+	PodMetrics:      {Label: "사용량 보기", Implies: view, Resources: podOnly},
+	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly},
+	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
+	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}},
+	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}},
+
+	UnitView:     {Label: "관리 영역 보기", Management: true, Ready: true},
+	UnitCreate:   {Label: "하위 영역 만들기", Management: true, Implies: []Permission{UnitView}, Ready: true},
+	UnitUpdate:   {Label: "영역 이름 바꾸기", Management: true, Implies: []Permission{UnitView}, Ready: true},
+	UnitDelete:   {Label: "영역 삭제", Management: true, Implies: []Permission{UnitView}, Ready: true},
+	UserView:     {Label: "사용자 보기", Management: true, Ready: true},
+	UserCreate:   {Label: "사용자 만들기", Management: true, Implies: []Permission{UserView}, Ready: true},
+	UserUpdate:   {Label: "사용자 이름 바꾸기", Management: true, Implies: []Permission{UserView}, Ready: true},
+	UserDisable:  {Label: "사용자 사용 중지·재개", Management: true, Implies: []Permission{UserView}, Ready: true},
+	UserDelete:   {Label: "사용자 삭제", Management: true, Implies: []Permission{UserView}, Ready: true},
+	GroupView:    {Label: "그룹 보기", Management: true, Ready: true},
+	GroupCreate:  {Label: "그룹 만들기", Management: true, Implies: []Permission{GroupView}, Ready: true},
+	GroupUpdate:  {Label: "그룹 이름 바꾸기", Management: true, Implies: []Permission{GroupView}, Ready: true},
+	GroupDelete:  {Label: "그룹 삭제", Management: true, Implies: []Permission{GroupView}, Ready: true},
+	MemberAdd:    {Label: "그룹에 사용자 추가", Management: true, Implies: []Permission{GroupView, UserView}, Ready: true},
+	MemberRemove: {Label: "그룹에서 사용자 빼기", Management: true, Implies: []Permission{GroupView, UserView}, Ready: true},
+	GrantView:    {Label: "준 권한 보기", Management: true, Ready: true},
+	GrantCreate:  {Label: "권한 주기", Management: true, Implies: []Permission{GrantView}, Ready: true},
+	GrantRevoke:  {Label: "권한 거두기", Management: true, Implies: []Permission{GrantView}, Ready: true},
+	AuditView:    {Label: "감사 기록 보기", Management: true, Ready: true},
+}
+
+// implies 는 have 가 want 를 포함하는지 본다 (이어지는 포함까지).
+func implies(have, want Permission) bool {
+	if have == want {
+		return true
+	}
+	for _, p := range Catalog[have].Implies {
+		if implies(p, want) {
+			return true
+		}
+	}
+	return false
+}

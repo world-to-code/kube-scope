@@ -102,3 +102,63 @@ create table if not exists auth_session (
   expires_at timestamptz not null
 );
 create index if not exists auth_session_expires on auth_session (expires_at);
+
+-- 권한. 판정은 access 패키지가 하고, 변경은 잠금 하나로 순서를 세운다 (access.go).
+-- ID 는 무작위다: 보이지 않는 대상의 수를 짐작할 수 없다. 이름은 겹칠 수 있다: 겹침 오류로 숨은 이름을 알아낼 수 없다.
+create table if not exists access_unit (
+  id         uuid        primary key default gen_random_uuid(),
+  parent_id  uuid        references access_unit (id),
+  name       text        not null,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists access_unit_one_top on access_unit ((true)) where parent_id is null;
+create table if not exists access_user (
+  id         uuid        primary key default gen_random_uuid(),
+  unit_id    uuid        not null references access_unit (id),
+  name       text        not null,
+  root       boolean     not null default false,
+  disabled   boolean     not null default false,
+  created_at timestamptz not null default now()
+);
+create table if not exists access_group (
+  id         uuid        primary key default gen_random_uuid(),
+  unit_id    uuid        not null references access_unit (id),
+  name       text        not null,
+  created_at timestamptz not null default now()
+);
+create table if not exists access_member (
+  group_id uuid not null references access_group (id) on delete cascade,
+  user_id  uuid not null references access_user (id) on delete cascade,
+  primary key (group_id, user_id)
+);
+create table if not exists access_grant (
+  id         uuid        primary key default gen_random_uuid(),
+  user_id    uuid        references access_user (id) on delete cascade,
+  group_id   uuid        references access_group (id) on delete cascade,
+  permission text        not null,
+  unit_id    uuid        references access_unit (id), -- 관리 권한의 범위
+  namespace  text        not null default '',
+  api_group  text        not null default '',
+  resource   text        not null default '',
+  name       text        not null default '',
+  key        text        not null default '',
+  delegable  boolean     not null default false,
+  parent_id  uuid        references access_grant (id) on delete cascade, -- 근거. 거두면 함께 사라진다
+  expires_at timestamptz,
+  created_at timestamptz not null default now(),
+  check ((user_id is null) <> (group_id is null))
+);
+create index if not exists access_grant_parent on access_grant (parent_id);
+
+-- 감사 기록. 대상이 지워져도 남도록 다른 표를 참조하지 않는다.
+create table if not exists audit_log (
+  seq       bigint      generated always as identity primary key,
+  ts        timestamptz not null default now(),
+  actor_id  text        not null,
+  actor     text        not null,
+  action    text        not null,
+  target    text        not null,
+  outcome   text        not null check (outcome in ('allowed', 'denied')),
+  detail    jsonb       not null default '{}'
+);
+create index if not exists audit_log_ts on audit_log (ts desc);

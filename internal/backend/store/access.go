@@ -1,0 +1,338 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+)
+
+// accessLock 은 권한을 바꾸는 일의 순서를 세운다. 확인한 뒤 저장하기 전에 다른 변경이 끼어들지 못한다.
+const accessLock = 0x6b756265 // "kube"
+
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+// LoadAccess 는 권한 판정에 필요한 전부를 한 시점의 값으로 읽는다.
+func (s *Store) LoadAccess(ctx context.Context) (*access.State, error) {
+	// 여러 표를 따로 읽으므로, 그 사이의 변경이 섞이지 않게 스냅숏 하나로 읽는다.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, fmt.Errorf("권한 읽기 시작: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	return loadAccess(ctx, tx)
+}
+
+func loadAccess(ctx context.Context, q querier) (*access.State, error) {
+	units, err := collect[access.Unit](ctx, q, `select id::text, coalesce(parent_id::text, ''), name from access_unit`,
+		func(r pgx.CollectableRow, v *access.Unit) error { return r.Scan(&v.ID, &v.Parent, &v.Name) })
+	if err != nil {
+		return nil, err
+	}
+	users, err := collect[access.User](ctx, q, `select id::text, unit_id::text, name, root, disabled from access_user`,
+		func(r pgx.CollectableRow, v *access.User) error {
+			return r.Scan(&v.ID, &v.Unit, &v.Name, &v.Root, &v.Disabled)
+		})
+	if err != nil {
+		return nil, err
+	}
+	groups, err := collect[access.Group](ctx, q, `select id::text, unit_id::text, name from access_group`,
+		func(r pgx.CollectableRow, v *access.Group) error { return r.Scan(&v.ID, &v.Unit, &v.Name) })
+	if err != nil {
+		return nil, err
+	}
+	members, err := collect[access.Member](ctx, q, `select group_id::text, user_id::text from access_member`,
+		func(r pgx.CollectableRow, v *access.Member) error { return r.Scan(&v.Group, &v.User) })
+	if err != nil {
+		return nil, err
+	}
+	grants, err := collect[access.Grant](ctx, q, `
+select id::text, coalesce(user_id::text, ''), coalesce(group_id::text, ''), permission, coalesce(unit_id::text, ''),
+  namespace, api_group, resource, name, key, delegable, coalesce(parent_id::text, ''), expires_at from access_grant`,
+		func(r pgx.CollectableRow, v *access.Grant) error {
+			var exp *time.Time
+			if err := r.Scan(&v.ID, &v.User, &v.Group, &v.Permission, &v.Scope.Unit, &v.Scope.Namespace, &v.Scope.Group,
+				&v.Scope.Resource, &v.Scope.Name, &v.Scope.Key, &v.Delegable, &v.Parent, &exp); err != nil {
+				return err
+			}
+			if exp != nil {
+				v.Expires = *exp
+			}
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	return access.NewState(time.Now(), units, users, groups, members, grants), nil
+}
+
+func collect[T any](ctx context.Context, q querier, sql string, scan func(pgx.CollectableRow, *T) error) ([]T, error) {
+	rows, err := q.Query(ctx, sql)
+	if err != nil {
+		return nil, fmt.Errorf("권한 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (v T, err error) { return v, scan(r, &v) })
+	if err != nil {
+		return nil, fmt.Errorf("권한 해석: %w", err)
+	}
+	return out, nil
+}
+
+// Actor 는 변경을 요청한 사람이다. Name 은 감사 기록에만 쓴다.
+type Actor struct{ ID, Name string }
+
+type change struct {
+	action, target string
+	detail         any
+}
+
+// changeAccess 는 잠금, 확인과 변경(do), 감사 기록을 한 트랜잭션으로 한다. do 가 거부하면 거부를 기록한다.
+// do 는 대상의 ID 를 돌려준다 (새로 만든 것이면 새 ID).
+func (s *Store) changeAccess(ctx context.Context, who Actor, c change, do func(tx pgx.Tx, st *access.State) (string, error)) (string, error) {
+	id, err := s.tryAccess(ctx, who, c, do)
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrNotFound) || errors.Is(err, access.ErrInvalid) {
+		if aerr := audit(ctx, s.pool, who, c, "denied"); aerr != nil {
+			return "", errors.Join(err, aerr)
+		}
+	}
+	return id, err
+}
+
+func (s *Store) tryAccess(ctx context.Context, who Actor, c change, do func(tx pgx.Tx, st *access.State) (string, error)) (string, error) {
+	tx, err := s.pool.Begin(ctx) // READ COMMITTED: 잠금을 얻은 뒤의 조회는 앞선 변경을 모두 본다
+	if err != nil {
+		return "", fmt.Errorf("권한 변경 시작: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, accessLock); err != nil {
+		return "", fmt.Errorf("권한 변경 잠금: %w", err)
+	}
+	st, err := loadAccess(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	id, err := do(tx, st)
+	if err != nil {
+		return "", err
+	}
+	if c.target == "" {
+		c.target = id
+	}
+	if err := audit(ctx, tx, who, c, "allowed"); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("권한 변경 저장: %w", err)
+	}
+	return id, nil
+}
+
+func audit(ctx context.Context, q querier, who Actor, c change, outcome string) error {
+	detail := []byte("{}")
+	if c.detail != nil {
+		raw, err := json.Marshal(c.detail)
+		if err != nil {
+			return fmt.Errorf("감사 기록 변환: %w", err)
+		}
+		// 거부된 요청에는 무엇이든 들어올 수 있다. jsonb 가 받지 못하는 값 때문에 기록을 빠뜨리지 않는다.
+		if len(raw) <= 4096 && !strings.Contains(string(raw), `\u0000`) {
+			detail = raw
+		}
+	}
+	rows, err := q.Query(ctx, `insert into audit_log (actor_id, actor, action, target, outcome, detail) values ($1,$2,$3,$4,$5,$6::jsonb)`,
+		clean(who.ID), clean(who.Name), c.action, clean(c.target), outcome, string(detail))
+	if err == nil {
+		rows.Close()
+		err = rows.Err()
+	}
+	if err != nil {
+		return fmt.Errorf("감사 기록 저장: %w", err)
+	}
+	return nil
+}
+
+// clean 은 PostgreSQL text 에 넣을 수 있게 다듬는다.
+func clean(v string) string {
+	v = strings.ReplaceAll(strings.ToValidUTF8(v, "?"), "\x00", "")
+	if r := []rune(v); len(r) > 200 {
+		v = string(r[:200])
+	}
+	return v
+}
+
+// displayName 은 화면에 보일 이름을 확인한다. 보이지 않는 문자로 다른 이름처럼 꾸미지 못하게 한다.
+func displayName(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" || !utf8.ValidString(v) || utf8.RuneCountInString(v) > 100 ||
+		strings.ContainsFunc(v, func(r rune) bool { return r != ' ' && !unicode.IsGraphic(r) }) {
+		return "", access.ErrInvalid
+	}
+	return v, nil
+}
+
+// create 는 unit 안에 하나를 만든다. 영역을 볼 수 없으면 없는 영역과 똑같이 ErrNotFound 다.
+func (s *Store) create(ctx context.Context, who Actor, action string, p access.Permission, unit, name, sql string) (string, error) {
+	return s.changeAccess(ctx, who, change{action: action, detail: map[string]string{"unit": clean(unit), "name": clean(name)}},
+		func(tx pgx.Tx, st *access.State) (string, error) {
+			if err := st.CreateIn(who.ID, p, unit); err != nil {
+				return "", err
+			}
+			name, err := displayName(name)
+			if err != nil {
+				return "", err
+			}
+			var id string
+			if err := tx.QueryRow(ctx, sql, unit, name).Scan(&id); err != nil {
+				return "", fmt.Errorf("%s: %w", action, err)
+			}
+			return id, nil
+		})
+}
+
+// CreateUnit 은 parent 아래에 관리 영역을 만든다.
+func (s *Store) CreateUnit(ctx context.Context, who Actor, parent, name string) (string, error) {
+	return s.create(ctx, who, "unit.create", access.UnitCreate, parent, name, `insert into access_unit (parent_id, name) values ($1,$2) returning id::text`)
+}
+
+// CreateUser 는 사용자를 만든다. 만든 사용자는 아무 권한도 없다.
+func (s *Store) CreateUser(ctx context.Context, who Actor, unit, name string) (string, error) {
+	return s.create(ctx, who, "user.create", access.UserCreate, unit, name, `insert into access_user (unit_id, name) values ($1,$2) returning id::text`)
+}
+
+// CreateGroup 은 그룹을 만든다.
+func (s *Store) CreateGroup(ctx context.Context, who Actor, unit, name string) (string, error) {
+	return s.create(ctx, who, "group.create", access.GroupCreate, unit, name, `insert into access_group (unit_id, name) values ($1,$2) returning id::text`)
+}
+
+// alter 는 check 를 통과하면 sql 을 실행한다. 첫 인자는 대상 ID 다.
+func (s *Store) alter(ctx context.Context, who Actor, c change, check func(*access.State) error, sql string, args ...any) error {
+	_, err := s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		if err := check(st); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, sql, append([]any{c.target}, args...)...); err != nil {
+			return "", fmt.Errorf("%s: %w", c.action, err)
+		}
+		return c.target, nil
+	})
+	return err
+}
+
+func (s *Store) rename(ctx context.Context, who Actor, action, id, name string, visible func(*access.State) error, sql string) error {
+	fixed, nameErr := displayName(name)
+	return s.alter(ctx, who, change{action: action, target: id, detail: map[string]string{"name": clean(name)}}, func(st *access.State) error {
+		return errors.Join(visible(st), nameErr)
+	}, sql, fixed)
+}
+
+// RenameUnit 은 영역의 이름을 바꾼다.
+func (s *Store) RenameUnit(ctx context.Context, who Actor, id, name string) error {
+	return s.rename(ctx, who, "unit.update", id, name, func(st *access.State) error {
+		_, err := st.Unit(who.ID, id, access.UnitUpdate)
+		return err
+	}, `update access_unit set name = $2 where id = $1`)
+}
+
+// RenameUser 는 사용자의 이름을 바꾼다.
+func (s *Store) RenameUser(ctx context.Context, who Actor, id, name string) error {
+	return s.rename(ctx, who, "user.update", id, name, func(st *access.State) error {
+		_, err := st.User(who.ID, id, access.UserUpdate)
+		return err
+	}, `update access_user set name = $2 where id = $1`)
+}
+
+// RenameGroup 은 그룹의 이름을 바꾼다.
+func (s *Store) RenameGroup(ctx context.Context, who Actor, id, name string) error {
+	return s.rename(ctx, who, "group.update", id, name, func(st *access.State) error {
+		_, err := st.Group(who.ID, id, access.GroupUpdate)
+		return err
+	}, `update access_group set name = $2 where id = $1`)
+}
+
+// SetUserDisabled 는 사용자를 중지하거나 다시 켠다.
+func (s *Store) SetUserDisabled(ctx context.Context, who Actor, id string, disabled bool) error {
+	action := "user.enable"
+	if disabled {
+		action = "user.disable"
+	}
+	return s.alter(ctx, who, change{action: action, target: id}, func(st *access.State) error {
+		if disabled {
+			return st.DisableUser(who.ID, id)
+		}
+		return st.EnableUser(who.ID, id)
+	}, `update access_user set disabled = $2 where id = $1`, disabled)
+}
+
+// DeleteUnit 은 빈 영역을 지운다.
+func (s *Store) DeleteUnit(ctx context.Context, who Actor, id string) error {
+	return s.alter(ctx, who, change{action: "unit.delete", target: id},
+		func(st *access.State) error { return st.DeleteUnit(who.ID, id) }, `delete from access_unit where id = $1`)
+}
+
+// DeleteUser 는 사용자와, 그 사용자의 권한에서 나온 권한을 모두 지운다.
+func (s *Store) DeleteUser(ctx context.Context, who Actor, id string) error {
+	return s.alter(ctx, who, change{action: "user.delete", target: id},
+		func(st *access.State) error { return st.DeleteUser(who.ID, id) }, `delete from access_user where id = $1`)
+}
+
+// DeleteGroup 은 그룹과, 그 그룹의 권한에서 나온 권한을 모두 지운다.
+func (s *Store) DeleteGroup(ctx context.Context, who Actor, id string) error {
+	return s.alter(ctx, who, change{action: "group.delete", target: id},
+		func(st *access.State) error { return st.DeleteGroup(who.ID, id) }, `delete from access_group where id = $1`)
+}
+
+// AddMember 는 사용자를 그룹에 넣는다. 이미 있으면 그대로 둔다.
+func (s *Store) AddMember(ctx context.Context, who Actor, group, user string) error {
+	return s.alter(ctx, who, change{action: "group.member.add", target: group, detail: map[string]string{"user": clean(user)}},
+		func(st *access.State) error { return st.AddMember(who.ID, group, user) },
+		`insert into access_member (group_id, user_id) values ($1,$2) on conflict do nothing`, user)
+}
+
+// RemoveMember 는 사용자를 그룹에서 뺀다.
+func (s *Store) RemoveMember(ctx context.Context, who Actor, group, user string) error {
+	return s.alter(ctx, who, change{action: "group.member.remove", target: group, detail: map[string]string{"user": clean(user)}},
+		func(st *access.State) error { return st.RemoveMember(who.ID, group, user) },
+		`delete from access_member where group_id = $1 and user_id = $2`, user)
+}
+
+// CreateGrant 는 권한을 준다. 근거(parent)는 판정 코드가 정한다.
+func (s *Store) CreateGrant(ctx context.Context, who Actor, g access.Grant) (string, error) {
+	detail := map[string]any{"user": g.User, "group": g.Group, "permission": g.Permission, "scope": g.Scope, "delegable": g.Delegable}
+	if !g.Expires.IsZero() {
+		detail["expires"] = g.Expires.UTC()
+	}
+	return s.changeAccess(ctx, who, change{action: "grant.create", detail: detail}, func(tx pgx.Tx, st *access.State) (string, error) {
+		g, err := st.Issue(who.ID, g)
+		if err != nil {
+			return "", err
+		}
+		var id string
+		err = tx.QueryRow(ctx, `
+insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, key, delegable, parent_id, expires_at)
+values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10, nullif($11,'')::uuid, $12) returning id::text`,
+			g.User, g.Group, string(g.Permission), g.Scope.Unit, g.Scope.Namespace, g.Scope.Group, g.Scope.Resource, g.Scope.Name,
+			g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires)).Scan(&id)
+		if err != nil {
+			return "", fmt.Errorf("권한 저장: %w", err)
+		}
+		return id, nil
+	})
+}
+
+// RevokeGrant 는 권한과, 거기서 나온 권한을 모두 지운다.
+func (s *Store) RevokeGrant(ctx context.Context, who Actor, id string) error {
+	return s.alter(ctx, who, change{action: "grant.revoke", target: id}, func(st *access.State) error {
+		_, err := st.Grant(who.ID, id, access.GrantRevoke)
+		return err
+	}, `delete from access_grant where id = $1`)
+}

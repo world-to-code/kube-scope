@@ -1,0 +1,525 @@
+package access
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Any 는 그 칸의 모든 값이다.
+const Any = "*"
+
+var (
+	// ErrNotFound 는 없거나 보이지 않는 대상이다. 둘을 구별하지 않는다.
+	ErrNotFound = errors.New("대상을 찾을 수 없다")
+	// ErrDenied 는 보이지만 할 수 없는 일이다.
+	ErrDenied = errors.New("권한이 없다")
+	// ErrInvalid 는 요청 자체가 틀린 것이다.
+	ErrInvalid = errors.New("올바르지 않은 권한이다")
+)
+
+// Scope 는 권한이 닿는 범위다. 관리 권한은 Unit 만, 리소스 권한은 나머지만 쓴다.
+type Scope struct {
+	Unit string `json:"unit,omitempty"`
+
+	// Namespace 의 빈 값은 클러스터 범위 리소스, Any 는 네임스페이스가 있는 리소스 전부다. 둘은 서로를 포함하지 않는다.
+	Namespace string `json:"namespace"`
+	Group     string `json:"group"`
+	Resource  string `json:"resource"`
+	Name      string `json:"name"`
+	Key       string `json:"key,omitempty"` // Keyed 권한만
+}
+
+// Unit 은 관리 영역이다. Parent 가 비면 맨 위다.
+type Unit struct{ ID, Parent, Name string }
+
+// User 는 사용자다.
+type User struct {
+	ID, Unit, Name string
+	Root, Disabled bool
+}
+
+// Group 은 사용자 묶음이다.
+type Group struct{ ID, Unit, Name string }
+
+// Grant 는 준 권한 하나다. User 와 Group 중 하나만 채운다.
+type Grant struct {
+	ID, User, Group string
+	Permission      Permission
+	Scope           Scope
+	Delegable       bool   // 다른 사람에게 나눠 줄 수 있다
+	Parent          string // 근거가 된 권한. 비면 root 가 줬다.
+	Expires         time.Time
+}
+
+// State 는 판정에 필요한 전부다. 만든 뒤에는 바꾸지 않는다.
+type State struct {
+	units  map[string]Unit
+	users  map[string]User
+	groups map[string]Group
+	member map[string][]string // 사용자 → 그룹
+	people map[string][]string // 그룹 → 사용자
+	grants map[string]Grant
+	now    time.Time
+}
+
+// Member 는 그룹에 든 사용자다.
+type Member struct{ Group, User string }
+
+// NewState 는 저장된 값으로 State 를 만든다.
+func NewState(now time.Time, units []Unit, users []User, groups []Group, members []Member, grants []Grant) *State {
+	s := &State{units: map[string]Unit{}, users: map[string]User{}, groups: map[string]Group{},
+		member: map[string][]string{}, people: map[string][]string{}, grants: map[string]Grant{}, now: now}
+	for _, v := range units {
+		s.units[v.ID] = v
+	}
+	for _, v := range users {
+		s.users[v.ID] = v
+	}
+	for _, v := range groups {
+		s.groups[v.ID] = v
+	}
+	for _, v := range members {
+		s.member[v.User] = append(s.member[v.User], v.Group)
+		s.people[v.Group] = append(s.people[v.Group], v.User)
+	}
+	for _, v := range grants {
+		s.grants[v.ID] = v
+	}
+	return s
+}
+
+// Validate 는 권한과 범위의 모양이 맞는지 본다. 저장하는 권한은 모두 이것을 통과해야 한다.
+func (s *State) Validate(p Permission, sc Scope) error {
+	info, ok := Catalog[p]
+	if !ok || !info.Ready {
+		return ErrInvalid
+	}
+	if info.Management {
+		if _, ok := s.units[sc.Unit]; !ok || sc != (Scope{Unit: sc.Unit}) {
+			return ErrInvalid
+		}
+		return nil
+	}
+	for _, v := range []string{sc.Namespace, sc.Group, sc.Resource, sc.Name, sc.Key} {
+		if len(v) > 253 || strings.ContainsFunc(v, func(r rune) bool { return r <= ' ' || r > '~' }) {
+			return ErrInvalid
+		}
+	}
+	if sc.Unit != "" || sc.Resource == "" || sc.Name == "" || info.Keyed != (sc.Key != "") {
+		return ErrInvalid
+	}
+	if len(info.Resources) > 0 && !slices.Contains(info.Resources, sc.Group+"/"+sc.Resource) {
+		return ErrInvalid
+	}
+	return nil
+}
+
+// active 는 이 권한과 근거가 된 권한이 모두 살아 있는지 본다.
+func (s *State) active(g Grant) bool {
+	for range len(s.grants) + 1 {
+		if !g.Expires.IsZero() && !g.Expires.After(s.now) {
+			return false
+		}
+		if g.Parent == "" {
+			return true
+		}
+		parent, ok := s.grants[g.Parent]
+		if !ok {
+			return false
+		}
+		g = parent
+	}
+	return false // 근거가 돌고 돈다. 저장 과정에서는 생기지 않지만 생겨도 허용하지 않는다.
+}
+
+// held 는 사용자가 직접 또는 그룹으로 가진, 살아 있는 권한이다. 사용 중지된 사용자는 아무것도 없다.
+func (s *State) held(user string) []Grant {
+	u, ok := s.users[user]
+	if !ok || u.Disabled {
+		return nil
+	}
+	return s.assigned(user)
+}
+
+// assigned 는 held 와 같지만 사용 중지 여부를 보지 않는다. 중지된 관리자도 다시 켜면 상위 관리자이므로,
+// 보이는 범위를 정하거나 다시 켤 때는 이것으로 판단한다.
+func (s *State) assigned(user string) []Grant {
+	var out []Grant
+	for _, g := range s.grants {
+		if (g.User == user || g.Group != "" && slices.Contains(s.member[user], g.Group)) && s.active(g) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// Effective 는 사용자에게 실제로 적용되는 권한이다. 준 사람을 짐작할 수 있는 값(근거, 그룹, ID)은 뺀다.
+func (s *State) Effective(user string) []Grant {
+	out := s.held(user)
+	for i := range out {
+		out[i] = Grant{Permission: out[i].Permission, Scope: out[i].Scope, Delegable: out[i].Delegable, Expires: out[i].Expires}
+	}
+	return out
+}
+
+// within 은 unit 이 top 이거나 그 아래인지 본다.
+func (s *State) within(unit, top string) bool {
+	for range len(s.units) + 1 {
+		if unit == "" {
+			return false
+		}
+		if unit == top {
+			_, ok := s.units[unit]
+			return ok
+		}
+		unit = s.units[unit].Parent
+	}
+	return false
+}
+
+func (s *State) below(unit, top string) bool { return unit != top && s.within(unit, top) }
+
+func match(have, want string) bool { return have == want || have == Any }
+
+// matchNamespace: 클러스터 범위(빈 값)는 Any 에 들어가지 않는다.
+func matchNamespace(have, want string) bool { return have == want || have == Any && want != "" }
+
+// covers 는 g 가 (p, sc) 를 전부 포함하는지 본다.
+func (s *State) covers(g Grant, p Permission, sc Scope) bool {
+	if !implies(g.Permission, p) {
+		return false
+	}
+	if Catalog[p].Management {
+		return s.within(sc.Unit, g.Scope.Unit)
+	}
+	return matchNamespace(g.Scope.Namespace, sc.Namespace) && match(g.Scope.Group, sc.Group) &&
+		match(g.Scope.Resource, sc.Resource) && match(g.Scope.Name, sc.Name) &&
+		(!Catalog[p].Keyed || match(g.Scope.Key, sc.Key))
+}
+
+func (s *State) root(user string) bool {
+	u, ok := s.users[user]
+	return ok && u.Root && !u.Disabled
+}
+
+// Can 은 사용자가 이 범위에서 이 동작을 할 수 있는지 판정한다.
+func (s *State) Can(user string, p Permission, sc Scope) bool {
+	if _, ok := Catalog[p]; !ok {
+		return false
+	}
+	if s.root(user) {
+		return true
+	}
+	return slices.ContainsFunc(s.held(user), func(g Grant) bool { return s.covers(g, p, sc) })
+}
+
+// manages 는 actor 가 unit 의 대상에 p 를 할 수 있고, 대상이 actor 보다 확실히 아래인지 본다.
+// targets 는 대상이 가진 권한이다. 대상의 관리 영역이 모두 actor 의 영역보다 아래여야 한다.
+func (s *State) manages(actor string, p Permission, unit string, targets []Grant) bool {
+	if s.root(actor) {
+		return true
+	}
+	return slices.ContainsFunc(s.held(actor), func(g Grant) bool {
+		return s.covers(g, p, Scope{Unit: unit}) && !slices.ContainsFunc(targets, func(t Grant) bool {
+			return Catalog[t.Permission].Management && !s.below(t.Scope.Unit, g.Scope.Unit)
+		})
+	})
+}
+
+func (s *State) groupGrants(group string) []Grant {
+	var out []Grant
+	for _, g := range s.grants {
+		if g.Group == group && s.active(g) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// User 는 actor 가 target 에 p 를 할 수 있으면 target 을 준다. 보이지 않으면 ErrNotFound, 보이지만 못 하면 ErrDenied.
+func (s *State) User(actor, target string, p Permission) (User, error) {
+	u, ok := s.users[target]
+	if !ok {
+		return User{}, ErrNotFound
+	}
+	if !s.root(actor) && (u.Root || actor == target) {
+		return User{}, ErrNotFound
+	}
+	has := s.assigned(target)
+	if !s.manages(actor, UserView, u.Unit, has) {
+		return User{}, ErrNotFound
+	}
+	if !s.manages(actor, p, u.Unit, has) {
+		return User{}, ErrDenied
+	}
+	return u, nil
+}
+
+// Group 은 User 와 같은 규칙으로 그룹을 준다.
+func (s *State) Group(actor, target string, p Permission) (Group, error) {
+	g, ok := s.groups[target]
+	if !ok {
+		return Group{}, ErrNotFound
+	}
+	has := s.groupGrants(target)
+	if !s.manages(actor, GroupView, g.Unit, has) {
+		return Group{}, ErrNotFound
+	}
+	if !s.manages(actor, p, g.Unit, has) {
+		return Group{}, ErrDenied
+	}
+	return g, nil
+}
+
+// Unit 은 actor 가 영역에 p 를 할 수 있으면 그 영역을 준다.
+func (s *State) Unit(actor, target string, p Permission) (Unit, error) {
+	u, ok := s.units[target]
+	if !ok || !s.Can(actor, UnitView, Scope{Unit: target}) {
+		return Unit{}, ErrNotFound
+	}
+	if !s.Can(actor, p, Scope{Unit: target}) {
+		return Unit{}, ErrDenied
+	}
+	return u, nil
+}
+
+// CreateIn 은 actor 가 unit 안에 p(만들기)를 할 수 있는지 본다. 관리하지 않는 영역은 없는 영역과 같다.
+func (s *State) CreateIn(actor string, p Permission, unit string) error {
+	if _, ok := s.units[unit]; !ok {
+		return ErrNotFound
+	}
+	sc := Scope{Unit: unit}
+	if s.Can(actor, p, sc) {
+		return nil
+	}
+	for q, info := range Catalog {
+		if info.Management && s.Can(actor, q, sc) {
+			return ErrDenied
+		}
+	}
+	return ErrNotFound
+}
+
+// subject 는 권한을 받은(받을) 대상에 actor 가 p 를 할 수 있는지 본다.
+func (s *State) subject(actor string, g Grant, p Permission) error {
+	if (g.User == "") == (g.Group == "") {
+		return ErrInvalid
+	}
+	if g.User != "" {
+		_, err := s.User(actor, g.User, p)
+		return err
+	}
+	_, err := s.Group(actor, g.Group, p)
+	return err
+}
+
+// source 는 actor 가 g 를 줄 때 근거가 되는 권한이다. 하나가 전부 포함해야 한다.
+func (s *State) source(actor string, g Grant) (string, bool) {
+	if s.root(actor) {
+		return "", true
+	}
+	var found []string
+	for _, h := range s.held(actor) {
+		switch {
+		case !h.Delegable || !s.covers(h, g.Permission, g.Scope):
+		case Catalog[g.Permission].Management && !s.below(g.Scope.Unit, h.Scope.Unit): // 같은 급의 관리자는 만들 수 없다
+		case !h.Expires.IsZero() && (g.Expires.IsZero() || g.Expires.After(h.Expires)):
+		default:
+			found = append(found, h.ID)
+		}
+	}
+	if len(found) == 0 {
+		return "", false
+	}
+	return slices.Min(found), true // 항상 같은 것을 고른다
+}
+
+// Issue 는 actor 가 이 권한을 줄 수 있는지 확인하고, 근거를 채워 돌려준다. g.Parent 로 받은 값은 쓰지 않는다.
+func (s *State) Issue(actor string, g Grant) (Grant, error) {
+	if err := s.subject(actor, g, GrantCreate); err != nil {
+		return Grant{}, err
+	}
+	// 근거가 없으면 범위가 틀렸는지도 알려 주지 않는다. 알려 주면 보이지 않는 영역이 있는지 알아낼 수 있다.
+	parent, ok := s.source(actor, g)
+	if !ok {
+		return Grant{}, ErrDenied
+	}
+	if err := s.Validate(g.Permission, g.Scope); err != nil {
+		return Grant{}, err
+	}
+	if !g.Expires.IsZero() && !g.Expires.After(s.now) {
+		return Grant{}, ErrInvalid
+	}
+	g.Parent = parent
+	return g, nil
+}
+
+// derived 는 g 가 actor 의 권한에서 (몇 단계를 거쳐서든) 나왔는지 본다.
+func (s *State) derived(actor string, g Grant) bool {
+	if s.root(actor) {
+		return true
+	}
+	mine := map[string]bool{}
+	for _, h := range s.held(actor) {
+		mine[h.ID] = true
+	}
+	for range len(s.grants) {
+		if g.Parent == "" {
+			return false
+		}
+		if mine[g.Parent] {
+			return true
+		}
+		g = s.grants[g.Parent]
+	}
+	return false
+}
+
+// Grant 는 actor 가 이 권한에 p(보기나 거두기)를 할 수 있으면 그 권한을 준다.
+func (s *State) Grant(actor, id string, p Permission) (Grant, error) {
+	g, ok := s.grants[id]
+	if !ok || !s.derived(actor, g) || s.subject(actor, g, GrantView) != nil {
+		return Grant{}, ErrNotFound
+	}
+	if err := s.subject(actor, g, p); err != nil {
+		return Grant{}, err
+	}
+	return g, nil
+}
+
+// AddMember 는 actor 가 user 를 group 에 넣을 수 있는지 본다. 그룹의 모든 권한을 줄 수 있어야 한다.
+func (s *State) AddMember(actor, group, user string) error {
+	if _, err := s.Group(actor, group, MemberAdd); err != nil {
+		return err
+	}
+	if _, err := s.User(actor, user, MemberAdd); err != nil {
+		return err
+	}
+	return s.canIssueAll(actor, func(g Grant) bool { return g.Group == group })
+}
+
+// RemoveMember 는 actor 가 user 를 group 에서 뺄 수 있는지 본다. 빼는 것은 그룹의 권한을 거두는 일이므로,
+// 넣을 때와 같이 그룹의 모든 권한을 줄 수 있어야 한다.
+func (s *State) RemoveMember(actor, group, user string) error {
+	if _, err := s.Group(actor, group, MemberRemove); err != nil {
+		return err
+	}
+	if _, err := s.User(actor, user, MemberRemove); err != nil {
+		return err
+	}
+	if !slices.Contains(s.people[group], user) {
+		return ErrNotFound
+	}
+	return s.canIssueAll(actor, func(g Grant) bool { return g.Group == group })
+}
+
+// canIssueAll 은 고른 권한을 모두 actor 가 줄 수 있는지 본다. 지금 효력이 없는 권한도 확인한다.
+func (s *State) canIssueAll(actor string, pick func(Grant) bool) error {
+	for _, g := range s.grants {
+		if !pick(g) {
+			continue
+		}
+		if _, ok := s.source(actor, g); !ok {
+			return ErrDenied
+		}
+	}
+	return nil
+}
+
+// EnableUser 는 사용 중지된 사용자를 다시 켤 수 있는지 본다. 켜면 가진 권한이 모두 살아나므로, 모두 줄 수 있어야 한다.
+func (s *State) EnableUser(actor, user string) error {
+	if _, err := s.User(actor, user, UserDisable); err != nil {
+		return err
+	}
+	return s.canIssueAll(actor, func(g Grant) bool {
+		return g.User == user || g.Group != "" && slices.Contains(s.member[user], g.Group)
+	})
+}
+
+// DisableUser 는 사용자를 중지할 수 있는지 본다. 쓸 수 있는 마지막 root 는 중지할 수 없다.
+func (s *State) DisableUser(actor, user string) error {
+	if _, err := s.User(actor, user, UserDisable); err != nil {
+		return err
+	}
+	return s.keepRoot(user)
+}
+
+// DeleteUser 는 사용자를 지울 수 있는지 본다. 지우면 그 사람의 권한에서 나온 권한도 함께 사라지므로, 모두 actor 에게서 나온 것이어야 한다.
+func (s *State) DeleteUser(actor, user string) error {
+	if _, err := s.User(actor, user, UserDelete); err != nil {
+		return err
+	}
+	if err := s.keepRoot(user); err != nil {
+		return err
+	}
+	for _, g := range s.grants {
+		if g.User == user && !s.derived(actor, g) {
+			return ErrDenied
+		}
+	}
+	return s.canIssueAll(actor, func(g Grant) bool { return g.Group != "" && slices.Contains(s.member[user], g.Group) })
+}
+
+func (s *State) keepRoot(user string) error {
+	if !s.root(user) {
+		return nil
+	}
+	for id := range s.users {
+		if id != user && s.root(id) {
+			return nil
+		}
+	}
+	return ErrDenied
+}
+
+// DeleteGroup 은 그룹을 지울 수 있는지 본다. 보이지 않는 구성원이나 권한이 있으면 지울 수 없다.
+func (s *State) DeleteGroup(actor, group string) error {
+	if _, err := s.Group(actor, group, GroupDelete); err != nil {
+		return err
+	}
+	for _, u := range s.people[group] {
+		if _, err := s.User(actor, u, UserView); err != nil {
+			return ErrDenied
+		}
+	}
+	for _, g := range s.grants {
+		if g.Group == group && !s.derived(actor, g) {
+			return ErrDenied
+		}
+	}
+	return nil
+}
+
+// DeleteUnit 은 빈 영역만 지울 수 있게 한다. 맨 위 영역과 관리 권한의 범위로 쓰이는 영역은 지울 수 없다.
+func (s *State) DeleteUnit(actor, unit string) error {
+	u, err := s.Unit(actor, unit, UnitDelete)
+	if err != nil {
+		return err
+	}
+	if u.Parent == "" {
+		return ErrDenied
+	}
+	for _, v := range s.units {
+		if v.Parent == unit {
+			return ErrDenied
+		}
+	}
+	for _, v := range s.users {
+		if v.Unit == unit {
+			return ErrDenied
+		}
+	}
+	for _, v := range s.groups {
+		if v.Unit == unit {
+			return ErrDenied
+		}
+	}
+	for _, g := range s.grants {
+		if g.Scope.Unit == unit {
+			return ErrDenied
+		}
+	}
+	return nil
+}
