@@ -40,6 +40,7 @@ type fakeStore struct {
 	root     bool
 	auditErr error
 	audits   []string
+	owners   map[string][]string
 }
 
 func (f *fakeStore) GetSession(context.Context, []byte, time.Time) (store.Session, error) {
@@ -54,6 +55,14 @@ func (f *fakeStore) LoadAccess(context.Context) (*access.State, error) {
 func (f *fakeStore) AuditConfigRead(_ context.Context, who store.Actor, ns, name, key, reason string) error {
 	f.audits = append(f.audits, strings.Join([]string{who.ID, ns, name, key, reason}, "|"))
 	return f.auditErr
+}
+
+func (f *fakeStore) AuditLogRead(_ context.Context, who store.Actor, ns, name, uid, container string, _ bool, reason string) error {
+	f.audits = append(f.audits, strings.Join([]string{who.ID, ns, name, uid, container, reason}, "|"))
+	return f.auditErr
+}
+func (f *fakeStore) OwnerScopes(_ context.Context, _, uid string) ([]string, error) {
+	return f.owners[uid], nil
 }
 
 func grant(p access.Permission, sc access.Scope) access.Grant {
@@ -117,7 +126,7 @@ func TestConfigValue(t *testing.T) {
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))
 			mux := http.NewServeMux()
-			New(f, get, "kubescope-users", log).Routes(mux)
+			New(f, get, nil, "default", "kubescope-users", log).Routes(mux)
 			h := auth.New(auth.Config{Issuer: store.LocalIssuer, PublicURL: origin}, f, log).Protect(mux)
 
 			b, o := c.body, c.origin

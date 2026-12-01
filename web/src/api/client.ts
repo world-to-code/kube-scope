@@ -8,6 +8,7 @@ import type {
   CatalogObjectsParams,
   CatalogObjectsResponse,
   ConfigValue,
+  PodLogs,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -176,6 +177,12 @@ export const api = {
   configValue: async (target: { namespace: string; name: string; key: string }, signal: AbortSignal) => {
     const res = await send("POST", "/live/configmaps/value", target, { signal, cache: "no-store" });
     return (await res.json()) as ConfigValue;
+  },
+
+  /** 로그도 부른 화면에만 둔다. */
+  podLogs: async (target: { namespace: string; name: string; uid: string; container: string; previous: boolean; lines: number }, signal: AbortSignal) => {
+    const res = await send("POST", "/live/pods/logs", target, { signal, cache: "no-store" });
+    return (await res.json()) as PodLogs;
   },
 
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),

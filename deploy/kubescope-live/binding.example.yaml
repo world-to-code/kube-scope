@@ -5,3 +5,10 @@ metadata: { name: kubescope-configmap-read, namespace: demo }
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kubescope-user-configmap-read }
 subjects:
   - { kind: ServiceAccount, name: u-11111111-1111-4111-8111-111111111111, namespace: kubescope-users }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: kubescope-pod-logs, namespace: demo }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kubescope-user-pod-logs }
+subjects:
+  - { kind: ServiceAccount, name: u-11111111-1111-4111-8111-111111111111, namespace: kubescope-users }

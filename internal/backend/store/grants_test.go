@@ -505,14 +505,55 @@ func TestLiveRole(t *testing.T) {
 	if err := l.AuditConfigRead(ctx, Actor{ID: "u1", Name: "u"}, "shop", "conf", "k", ""); err != nil {
 		t.Errorf("감사 기록: %v", err)
 	}
+	if err := l.AuditLogRead(ctx, Actor{ID: "u1", Name: "u"}, "shop", "web-1", "p1", "app", false, ""); err != nil {
+		t.Errorf("로그 감사 기록: %v", err)
+	}
+	if _, err := l.OwnerScopes(ctx, "default", "x"); err != nil {
+		t.Errorf("워크로드 조회: %v", err)
+	}
 	for _, q := range []string{
-		"select * from access_password", "select * from audit_log", "delete from audit_log", "update audit_log set actor = ''",
+		"delete from resource_owner", "select * from access_password", "select * from audit_log", "delete from audit_log", "update audit_log set actor = ''",
 		"insert into auth_session (id_hash) values ('x')", "delete from auth_session", "update access_user set root = true",
 		"insert into access_grant (permission) values ('x')", "select * from resource_observation", "create table x (a int)",
 	} {
 		var pg *pgconn.PgError
 		if _, err := l.pool.Exec(ctx, q); !errors.As(err, &pg) || pg.Code != "42501" {
 			t.Errorf("권한 없이 했다: %s: %v", q, err)
+		}
+	}
+}
+
+func TestOwnerScopes(t *testing.T) {
+	s, ctx := open(t)
+	// 관측마다 컨트롤러를 넣는다. Pod → ReplicaSet → Deployment 로 이어진다. loop 는 서로를 소유자로 가리킨다.
+	for _, v := range []struct{ cluster, uid, refs string }{
+		{"default", "pod", `[{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"web-x","uid":"rs","controller":true}]`},
+		{"default", "rs", `[{"apiVersion":"apps/v1","kind":"Deployment","name":"web","uid":"dep","controller":true}]`},
+		{"default", "dep", `[]`},
+		{"default", "node-pod", `[{"apiVersion":"v1","kind":"Node","name":"n1","uid":"n1","controller":true}]`},
+		{"default", "fake", `[{"apiVersion":"example.com/v1","kind":"Deployment","name":"web","uid":"d2","controller":true}]`},
+		{"default", "not-controller", `[{"apiVersion":"apps/v1","kind":"Deployment","name":"web","uid":"dep"}]`},
+		{"default", "loop-a", `[{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"b","uid":"loop-b","controller":true}]`},
+		{"default", "loop-b", `[{"apiVersion":"apps/v1","kind":"ReplicaSet","name":"a","uid":"loop-a","controller":true}]`},
+	} {
+		if _, err := s.pool.Exec(ctx, `insert into resource_owner select $1, $2, o.*, now() from resource_owner_of($3::jsonb) o`, v.cluster, v.uid, v.refs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		cluster, uid string
+		want         []string
+	}{
+		{"default", "pod", []string{"apps/deployments/web", "apps/replicasets/web-x"}},
+		{"default", "rs", []string{"apps/deployments/web"}},
+		{"default", "dep", nil}, {"default", "node-pod", nil}, {"default", "fake", nil}, {"default", "not-controller", nil},
+		{"default", "loop-a", []string{"apps/replicasets/a", "apps/replicasets/b"}},
+		{"default", "none", nil}, {"default", "", nil}, {"other", "pod", nil},
+	} {
+		got, err := s.OwnerScopes(ctx, c.cluster, c.uid)
+		slices.Sort(got)
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s/%s: %v, 기대 %v, %v", c.cluster, c.uid, got, c.want, err)
 		}
 	}
 }

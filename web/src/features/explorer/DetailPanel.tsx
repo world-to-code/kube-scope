@@ -25,6 +25,7 @@ import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { ConfigValueView } from "./ConfigValue";
+import { PodLogsView } from "./PodLogs";
 import { SchedulingSection } from "./SchedulingSection";
 import { UsageSection } from "./UsageSection";
 import { PodSecuritySection } from "../security/PodSecuritySection";
@@ -436,6 +437,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const why = isProblem(r.status) ? explainReason(r.reason) : null;
   const facts = summaryFacts(r, { refTime });
   const blocks = detailBlocks(r.kind, r.detail);
+  const containers = ["containers", "init-containers"].flatMap((id) => blocks.find((b) => b.id === id)?.groups.flatMap((g) => (g.title ? [g.title] : [])) ?? []);
   const children = withoutOld(data.children, showOld);
   // 컨테이너 묶음이 있으면 이미지가 거기 나온다.
   const images = blocks.some((b) => b.id === "containers") ? [] : (r.summary?.images ?? []);
@@ -574,6 +576,12 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         {blocks.map((b) => (
           <DetailBlockView key={b.id} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />
         ))}
+
+        {live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
+          <Section id="logs" title="로그">
+            <PodLogsView key={r.uid} pod={r} containers={containers} />
+          </Section>
+        ) : null}
 
         <Section id="history" title="상태 기록" count={data.history.length}>
           {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}

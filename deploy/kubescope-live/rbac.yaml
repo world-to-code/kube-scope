@@ -53,3 +53,12 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get]
+---
+# 로그는 따로 준다. Pod 는 읽는 동안 다른 Pod 로 바뀌지 않았는지(UID) 보려고 하나만 읽는다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-pod-logs }
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log]
+    verbs: [get]

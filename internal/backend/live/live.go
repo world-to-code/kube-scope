@@ -17,7 +17,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
@@ -39,6 +38,8 @@ type Store interface {
 	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
 	LoadAccess(ctx context.Context) (*access.State, error)
 	AuditConfigRead(ctx context.Context, who store.Actor, namespace, name, key, reason string) error
+	AuditLogRead(ctx context.Context, who store.Actor, namespace, name, uid, container string, previous bool, reason string) error
+	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 }
 
 // GetConfigMap 은 username 의 신원으로 ConfigMap 을 읽는다.
@@ -47,15 +48,9 @@ type GetConfigMap func(ctx context.Context, username, namespace, name string) (*
 // Impersonate 는 요청마다 그 사용자를 대신하는 GetConfigMap 을 만든다. 대신하지 않는 요청은 보내지 않는다.
 func Impersonate(base *rest.Config) GetConfigMap {
 	return func(ctx context.Context, username, namespace, name string) (*corev1.ConfigMap, error) {
-		if username == "" {
-			return nil, errors.New("대신할 사용자가 없다")
-		}
-		cfg := rest.CopyConfig(base)
-		cfg.Timeout = kubeTimeout
-		cfg.Impersonate = rest.ImpersonationConfig{UserName: username}
-		cs, err := kubernetes.NewForConfig(cfg)
+		cs, err := clientFor(base, username)
 		if err != nil {
-			return nil, fmt.Errorf("API 서버 클라이언트: %w", err)
+			return nil, err
 		}
 		return cs.CoreV1().ConfigMaps(namespace).Get(ctx, name, metav1.GetOptions{})
 	}
@@ -65,19 +60,22 @@ func Impersonate(base *rest.Config) GetConfigMap {
 type Server struct {
 	store      Store
 	get        GetConfigMap
+	pods       Pods
+	cluster    string // 수집한 소유자를 찾을 클러스터
 	identities string // 사용자 신원을 두는 네임스페이스
 	log        *slog.Logger
 	now        func() time.Time
 }
 
-func New(st Store, get GetConfigMap, identities string, log *slog.Logger) *Server {
-	return &Server{store: st, get: get, identities: identities, log: log, now: time.Now}
+func New(st Store, get GetConfigMap, pods Pods, cluster, identities string, log *slog.Logger) *Server {
+	return &Server{store: st, get: get, pods: pods, cluster: cluster, identities: identities, log: log, now: time.Now}
 }
 
 // Routes 는 엔드포인트를 단다. 반드시 auth.Protect 안에 둔다.
 // 키 이름이 주소에 실려 프록시 로그에 남지 않게 본문으로 받는다. POST 라서 다른 사이트에서 온 요청도 걸러진다.
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"configmaps/value", s.configValue)
+	mux.HandleFunc("POST "+Path+"pods/logs", s.podLogs)
 }
 
 type configInput struct {

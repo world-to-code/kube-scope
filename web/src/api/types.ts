@@ -653,6 +653,12 @@ export interface AccessMe {
 }
 
 /** 누른 순간에 읽은 ConfigMap 키 하나의 값. binary 면 value 는 base64. */
+export interface PodLogs {
+  text: string;
+  truncated: boolean;
+  readAt: string;
+}
+
 export interface ConfigValue {
   value: string;
   binary: boolean;

@@ -26,6 +26,7 @@ type config struct {
 	databaseURL string
 	httpAddr    string
 	identities  string
+	cluster     string
 	ipHeader    string
 	auth        auth.Config
 }
@@ -40,6 +41,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.httpAddr == "" {
 		c.httpAddr = ":8080"
+	}
+	if c.cluster = getenv("CLUSTER_ID"); c.cluster == "" {
+		c.cluster = "default" // 백엔드와 같다
 	}
 	var err error
 	if c.identities, err = kubeid.Namespace(c.identities); err != nil {
@@ -88,7 +92,7 @@ func run(log *slog.Logger) error {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		}
 	})
-	live.New(st, live.Impersonate(kube), cfg.identities, log).Routes(mux)
+	live.New(st, live.Impersonate(kube), live.ImpersonatePods(kube), cfg.cluster, cfg.identities, log).Routes(mux)
 	h := manage.RecordClient(cfg.ipHeader, auth.New(cfg.auth, st, log).Protect(mux))
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	errc := make(chan error, 1)
