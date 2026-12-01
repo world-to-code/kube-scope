@@ -33,7 +33,7 @@ function Section({ title, note, children }: { title: string; note?: ReactNode; c
 function Table({ head, children }: { head: readonly string[]; children: ReactNode }) {
   return (
     <div className="overflow-x-auto rounded-md border border-line">
-      <table className="w-full border-collapse">
+      <table className="w-full min-w-[860px] border-collapse">
         <thead className="bg-raised">
           <tr>
             {head.map((h) => (
