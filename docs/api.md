@@ -148,7 +148,7 @@ interface KubeEvent {
   `scheduling{requests,hostPorts,topologySpread,resourceClaims,schedulingGates}`: `requests` 는 초기화 컨테이너·사이드카·overhead 까지 계산한 Pod 전체의 요청량이고, 읽지 못하면 없다.
 - Node — `spec`: `taints[{key,value,effect}]`, `unschedulable`. `status`: `allocatable`, `capacity`, `nodeInfo{kubeletVersion,osImage,kernelVersion,containerRuntimeVersion,architecture,operatingSystem}`, `addresses[{type,address}]`, `conditions[{type,status,reason}]`.
 - Application(Argo CD) — `spec.source{repoURL,path,targetRevision,chart}`, `status{sync,revision,health,operation,history[],resources[]}`.
-- ConfigMap 은 키 이름만, Secret 은 수집하지 않는다.
+- ConfigMap 은 키 이름만, Secret 은 수집하지 않는다. ConfigMap 의 값이 바뀌면 그 관측에만 바뀌거나 생기거나 없어진 키의 이름이 `changedKeys` 로 실린다 (50개까지, 더 있으면 `changedKeysMore: true`). 값과 해시는 싣지 않는다. 값만 바뀐 것은 ConfigMap 하나마다 잇따라 10번까지, 그 뒤로는 1분에 한 번만 남는다.
 
 ## 배정 설명 GET /api/v1/resources/{uid}/scheduling
 
@@ -288,10 +288,14 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 { at: string;
   since: Record<string, string>;   // 문제 리소스의 uid → 시작 시각
   shared: Array<{ resource: Resource; since: string | null;
-                  affected: Array<{ root: ResourceRef; status: Status; pods: number; since: string | null }> }> }
+                  affected: Array<{ root: ResourceRef; status: Status; pods: number; since: string | null }> }>;
+  changed: Array<{ resource: ResourceRef; at: string; keys: string[]; keysMore: boolean; keysHidden: boolean;
+                   affected: Array<{ root: ResourceRef; status: Status; pods: number; since: string | null }> }> }
 ```
 - 문제는 `error`, `degraded`, `pending` 이다. 시작 시각은 **마지막으로 문제가 아니던 기록 다음의 첫 기록**이다. 그 사이에 문제의 종류가 바뀌어도 이어진 것으로 본다. `resource.history` 로 볼 수 없는 리소스는 없고, 여러 Pod 의 시각은 하나라도 모르면 null 이다. 수집을 시작했을 때나 남아 있는 첫 기록에 이미 문제였다면 실제로는 더 먼저 시작했을 수 있다.
 - `shared` 는 문제가 있는 Node·PersistentVolumeClaim·PersistentVolume 과, 그것을 쓰면서 **역시 문제가 있는** Pod 의 워크로드다 (`runsOn`, `uses`, `binds`). PV 가 문제면 그 PVC 는 따로 나오지 않는다. 원인이라는 뜻은 아니다. 볼 수 없는 리소스는 잇지 않는다. `namespace` 는 Pod 의 네임스페이스에 적용한다.
+- `changed` 는 값이 바뀐 ConfigMap 과, 그것을 쓰면서(`uses`) **바뀐 뒤 1시간 안에 문제가 시작된** Pod 의 워크로드다. 워크로드마다 문제가 시작되기 직전의 변경 하나만 잇는다. 시작 시각을 모르면 잇지 않는다. 연결과 시간 순서만 맞는 것이며 원인이라는 뜻은 아니다. ConfigMap 의 `resource.history` 가 있어야 나온다.
+- `keys` 는 바뀐 키 중 볼 수 있는 것이다 (`configmap.keys.view`). 볼 수 없는 키를 뺐으면 `keysHidden`, 에이전트가 다 싣지 못했으면 `keysMore` 가 true 다. 지워지거나 다시 만든 ConfigMap, Secret, 에이전트가 꺼져 있는 동안의 변경은 잇지 못한다.
 
 ## GET /api/v1/graph?namespace=&at=&status=&kind=
 

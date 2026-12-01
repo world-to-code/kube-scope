@@ -135,6 +135,20 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     return cur && cur.ref.uid !== uid ? { root: cur.ref } : {};
   }
 
+  /** 문제가 있는 Pod 의 워크로드 셋이 같은 ConfigMap 을 쓴다고 본다 */
+  function changedConfigs(items: Resource[]) {
+    const config = [...w.resources.values()].find((r) => r.ref.kind === "ConfigMap" && r.ref.name.endsWith("-config"));
+    const affected = items
+      .filter((r) => r.kind === "Pod" && ["error", "degraded", "pending"].includes(r.status))
+      .slice(0, 3)
+      .map((r) => ({ root: rootOf(r.uid).root ?? { uid: r.uid, kind: r.kind, namespace: r.namespace, name: r.name }, status: r.status, pods: 1, since: r.observedAt }));
+    const first = Math.min(...affected.map((a) => Date.parse(a.since)));
+    if (!config || affected.length === 0) return [];
+    const at = first - 4 * 60_000;
+    const within = affected.filter((a) => Date.parse(a.since) - at <= 3_600_000);
+    return [{ resource: config.ref, at: new Date(at).toISOString(), keys: ["application.yaml", "logback.xml"], keysMore: false, keysHidden: true, affected: within }];
+  }
+
   function materializeEvent(e: World["events"][number], until: number): (KubeEvent & { tsMs: number }) | null {
     let count = 0;
     for (const t of e.occurrences) {
@@ -500,7 +514,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path.startsWith("/resources/")) return resource(decodeURIComponent(path.slice("/resources/".length)), q);
     if (path === "/problems/context") {
       const { items } = resources(new URLSearchParams([...q].filter(([k]) => k !== "status" && k !== "limit")));
-      return { at: new Date(clock()).toISOString(), since: Object.fromEntries(items.map((r) => [r.uid, r.observedAt])), shared: [] };
+      return { at: new Date(clock()).toISOString(), since: Object.fromEntries(items.map((r) => [r.uid, r.observedAt])), shared: [], changed: changedConfigs(items) };
     }
     if (path === "/graph") return graph(q);
     if (path === "/events") return events(q);

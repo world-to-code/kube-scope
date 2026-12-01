@@ -1,6 +1,7 @@
 package api
 
 import (
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -55,7 +56,8 @@ func (s *State) sharedBy(pod string) []string {
 	return slices.Compact(out)
 }
 
-func (s *State) sharedProblems(namespace *string) []sharedProblem {
+// problemUsers 는 문제가 있는 Pod 를 by 가 고른 리소스별, 워크로드별로 모은다.
+func (s *State) problemUsers(namespace *string, by func(pod string) []string) map[string]map[string]*sharedWorkload {
 	found := map[string]map[string]*sharedWorkload{}
 	for _, r := range s.Rows {
 		if r.Kind != "Pod" || !isProblem(r) || (namespace != nil && r.Namespace != *namespace) {
@@ -65,7 +67,7 @@ func (s *State) sharedProblems(namespace *string) []sharedProblem {
 		if o := s.topOwner(r.UID); o != nil {
 			root = *o
 		}
-		for _, uid := range s.sharedBy(r.UID) {
+		for _, uid := range by(r.UID) {
 			if found[uid] == nil {
 				found[uid] = map[string]*sharedWorkload{}
 			}
@@ -81,23 +83,31 @@ func (s *State) sharedProblems(namespace *string) []sharedProblem {
 			w.uids = append(w.uids, r.UID)
 		}
 	}
+	return found
+}
+
+func sortWorkloads(ws []sharedWorkload) {
+	sort.Slice(ws, func(i, j int) bool {
+		a, b := ws[i], ws[j]
+		if ra, rb := severityRank[a.Status], severityRank[b.Status]; ra != rb {
+			return ra > rb
+		}
+		if a.Root.Namespace != b.Root.Namespace || a.Root.Name != b.Root.Name {
+			return refLess(a.Root, b.Root)
+		}
+		return a.Root.UID < b.Root.UID
+	})
+}
+
+func (s *State) sharedProblems(namespace *string) []sharedProblem {
 	out := []sharedProblem{}
-	for uid, roots := range found {
+	for uid, roots := range s.problemUsers(namespace, s.sharedBy) {
 		r, _ := s.Get(uid)
 		p := sharedProblem{Resource: s.Resource(r), Affected: make([]sharedWorkload, 0, len(roots))}
 		for _, w := range roots {
 			p.Affected = append(p.Affected, *w)
 		}
-		sort.Slice(p.Affected, func(i, j int) bool {
-			a, b := p.Affected[i], p.Affected[j]
-			if ra, rb := severityRank[a.Status], severityRank[b.Status]; ra != rb {
-				return ra > rb
-			}
-			if a.Root.Namespace != b.Root.Namespace || a.Root.Name != b.Root.Name {
-				return refLess(a.Root, b.Root)
-			}
-			return a.Root.UID < b.Root.UID
-		})
+		sortWorkloads(p.Affected)
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -141,11 +151,19 @@ func (s *Server) problemContext(r *http.Request) (any, error) {
 			shared[i].Affected[j].Since = earliest(since, shared[i].Affected[j].uids...)
 		}
 	}
+	users := st.problemUsers(namespace, st.configMapsOf)
+	var changes []store.ConfigChange
+	if from, to, ok := configWindow(users, since); ok {
+		if changes, err = s.store.ConfigChanges(r.Context(), s.cluster, slices.Sorted(maps.Keys(users)), from, to); err != nil {
+			return nil, err
+		}
+	}
 	return struct {
-		At     time.Time            `json:"at"`
-		Since  map[string]time.Time `json:"since"`
-		Shared []sharedProblem      `json:"shared"`
-	}{st.At, since, shared}, nil
+		At      time.Time            `json:"at"`
+		Since   map[string]time.Time `json:"since"`
+		Shared  []sharedProblem      `json:"shared"`
+		Changed []changedConfig      `json:"changed"`
+	}{st.At, since, shared, st.changedBefore(users, changes)}, nil
 }
 
 // earliest 는 가장 이른 시각이다. 하나라도 모르면 nil: 모르는 것이 더 먼저일 수 있다.

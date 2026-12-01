@@ -459,7 +459,13 @@ export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
     const hidden = d.keysHidden === true;
     const keys = (v: unknown, value: string): DetailRow[] => (Array.isArray(v) ? v.map((k) => ({ key: str(k), value, raw: str(k) })) : []);
     const b = block("config-keys", "데이터 키", [{ rows: [...keys(d.dataKeys, "텍스트"), ...keys(d.binaryDataKeys, "바이너리")] }], true, hidden ? "볼 수 있는 키가 없습니다." : undefined);
-    out.push(b && { ...b, note: hidden ? "볼 권한이 없는 키는 빠져 있습니다." : "값은 비밀이 섞일 수 있어 저장하지 않습니다. 로그인 기능이 생기면 권한이 있는 사람만 눌러서 볼 수 있게 할 예정입니다." });
+    out.push(b && { ...b, note: hidden ? "볼 권한이 없는 키는 빠져 있습니다." : "값은 비밀이 섞일 수 있어 저장하지 않습니다." });
+  }
+
+  if (kind === "ConfigMap" && Array.isArray(d.changedKeys)) {
+    const rows = d.changedKeys.map((k): DetailRow => ({ key: str(k), value: "바뀌었거나 생기거나 없어짐", raw: str(k) }));
+    const b = block("config-changed", "이 기록에서 바뀐 키", [{ rows }], true, "볼 수 있는 키가 없습니다.");
+    out.push(b && { ...b, note: d.changedKeysMore === true ? "바뀐 키가 많아 일부만 기록했습니다." : undefined });
   }
 
   out.push(...platformBlocks(kind, spec, status));

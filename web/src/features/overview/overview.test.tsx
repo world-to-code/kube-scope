@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
-import type { Resource, ResourceRef, SharedProblem } from "../../api/types";
+import type { ChangedConfig, Resource, ResourceRef, SharedProblem } from "../../api/types";
 import { ClockProvider } from "../../lib/clock";
 import { renderApp, stubFetch } from "../../test/utils";
 import OverviewPage from "./OverviewPage";
@@ -15,9 +15,9 @@ function pod(name: string): Resource {
   return { uid: `p-${name}`, kind: "Pod", namespace: "shop", name, status: "error", reason: "CrashLoopBackOff", observedAt: iso(1), firstSeenAt: iso(90), owner: rs };
 }
 
-function stub(problems: Resource[], shared: SharedProblem[] = []) {
+function stub(problems: Resource[], shared: SharedProblem[] = [], changed: ChangedConfig[] = []) {
   return stubFetch({
-    "/api/v1/problems/context": () => ({ at: iso(0), since: Object.fromEntries(problems.map((p) => [p.uid, iso(35.5)])), shared }),
+    "/api/v1/problems/context": () => ({ at: iso(0), since: Object.fromEntries(problems.map((p) => [p.uid, iso(35.5)])), shared, changed }),
     "/api/v1/meta": () => ({ clusterId: "test", oldest: iso(600), newest: iso(0), retentionDays: 14, kinds: [], namespaces: ["shop"] }),
     "/api/v1/resources": () => ({ at: iso(0), items: problems, nextCursor: null, total: problems.length }),
     "/api/v1/resources/rs-cart": () => ({
@@ -112,6 +112,25 @@ describe("OverviewPage", () => {
     expect(within(box).getByRole("link", { name: /cart/ })).toHaveTextContent("시작 시각 모름");
     expect(within(box).getByRole("link", { name: /cart/ }).getAttribute("href")).toContain("uid=d-cart");
     expect(within(box).getByText(/어느 쪽이 원인인지는 판단하지 않습니다/)).toBeInTheDocument();
+  });
+
+  it("문제가 시작되기 전에 바뀐 ConfigMap 을 잇고, 시작 시각을 모르는 것은 잇지 않는다", async () => {
+    const conf: ResourceRef = { uid: "cm", kind: "ConfigMap", namespace: "shop", name: "shared-config" };
+    const other: ResourceRef = { ...deploy, uid: "d-old", name: "since-start" };
+    const affected = (since: number) => [
+      { root: deploy, status: "error" as const, pods: 2, since: iso(since) },
+      { root: other, status: "error" as const, pods: 1, since: iso(600) }, // 수집을 시작할 때 이미 문제였다
+    ];
+    const change = { resource: conf, at: iso(40), keys: ["app.yaml"], keysMore: true, keysHidden: true };
+    stub([pod("cart-7d9-a")], [], [{ ...change, affected: affected(35) }, { ...change, resource: { ...conf, uid: "cm2", name: "unlinked" }, affected: affected(0).slice(1) }]);
+    renderApp(page, "/");
+    const box = (await screen.findByRole("heading", { name: "문제가 시작되기 전에 설정이 바뀌었습니다" })).closest("section") as HTMLElement;
+    await within(box).findByText("이 ConfigMap 을 쓰는 워크로드 1개에서 그 뒤에 문제가 시작됐습니다");
+    expect(within(box).getByText(/바뀐 키: app.yaml 외 더 있음 \(볼 권한이 없는 키는 빠져 있습니다\)/)).toBeInTheDocument();
+    expect(within(box).getByText(/원인이라는 뜻은 아닙니다/)).toBeInTheDocument();
+    expect(within(box).queryByText("since-start")).toBeNull();
+    expect(within(box).queryByText("unlinked")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "함께 쓰는 리소스에도 문제가 있습니다" })).toBeNull();
   });
 
   it("문제가 없으면 그렇다고 말한다", async () => {

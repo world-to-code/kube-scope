@@ -211,11 +211,24 @@ export interface SharedProblem {
   affected: SharedWorkload[];
 }
 
+/** 값이 바뀐 ConfigMap 과, 그 뒤 1시간 안에 문제가 시작된 워크로드 */
+export interface ChangedConfig {
+  resource: ResourceRef;
+  at: string;
+  /** 볼 수 있는 바뀐 키의 이름 */
+  keys: string[];
+  keysMore: boolean;
+  keysHidden: boolean;
+  affected: SharedWorkload[];
+}
+
 export interface ProblemContext {
   at: string;
   /** uid → 끊기지 않고 이어진 문제가 시작된 시각. 이력을 볼 수 없는 리소스는 없다 */
   since: Record<string, string>;
   shared: SharedProblem[];
+  /** 이 필드를 주지 않는 이전 백엔드도 있다 */
+  changed?: ChangedConfig[];
 }
 
 export interface EventsResponse {

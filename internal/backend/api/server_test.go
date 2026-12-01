@@ -71,6 +71,9 @@ func (f *fakeReader) Owners(_ context.Context, _ string, uids []string) (map[str
 func (f *fakeReader) ProblemSince(context.Context, string, []string, time.Time) (map[string]time.Time, error) {
 	return map[string]time.Time{}, nil
 }
+func (f *fakeReader) ConfigChanges(context.Context, string, []string, time.Time, time.Time) ([]store.ConfigChange, error) {
+	return nil, nil
+}
 func (f *fakeReader) Observations(_ context.Context, _ string, ns *string, _, _ time.Time, _ int) ([]store.ObservationRow, error) {
 	var out []store.ObservationRow
 	for _, o := range f.obs {

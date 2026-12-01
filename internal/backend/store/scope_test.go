@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -84,6 +85,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"ConfigChanges": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.ConfigChanges(ctx, c, uids, from, to)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
 		"Events": func(ctx context.Context) (out []string, err error) {
 			rows, err := s.Events(ctx, c, EventFilter{Limit: 100})
 			for _, r := range rows {
@@ -138,9 +146,11 @@ func TestScope(t *testing.T) {
 		e.InvolvedObjectRef = normalizer.ObjectRef{UID: uid, Kind: kind, Namespace: ns, Name: uid}
 		return e
 	}
+	cm := res("cm-a", "ConfigMap", "a")
+	cm.EventType, cm.StatusJSON = normalizer.EventTypeUpdated, json.RawMessage(`{"changedKeys":["k"]}`)
 	if _, err := s.Write(ctx,
 		[]normalizer.RuntimeEvent{ev("pod-a", "Pod", "a"), ev("cm-a", "ConfigMap", "a"), ev("pod-b", "Pod", "b"), ev("node", "Node", ""), ev("other-a", "Widget", "a")},
-		[]normalizer.ResourceObservation{res("pod-a", "Pod", "a"), res("cm-a", "ConfigMap", "a"), res("pod-b", "Pod", "b"), res("node", "Node", "")},
+		[]normalizer.ResourceObservation{res("pod-a", "Pod", "a"), cm, res("pod-b", "Pod", "b"), res("node", "Node", "")},
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -173,6 +183,10 @@ func TestScope(t *testing.T) {
 		out := map[string][]string{}
 		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "ProblemSince"} {
 			out[name] = uids
+		}
+		out["ConfigChanges"] = nil
+		if slices.Contains(uids, "cm-a") {
+			out["ConfigChanges"] = []string{"cm-a"}
 		}
 		for k, v := range more {
 			out[k] = v

@@ -27,6 +27,7 @@ type Reader interface {
 	Changes(ctx context.Context, cluster string, f store.ChangeFilter) ([]store.ChangeRow, error)
 	Owners(ctx context.Context, cluster string, uids []string) (map[string]store.OwnerRow, error)
 	ProblemSince(ctx context.Context, cluster string, uids []string, at time.Time) (map[string]time.Time, error)
+	ConfigChanges(ctx context.Context, cluster string, uids []string, from, to time.Time) ([]store.ConfigChange, error)
 	Observations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]store.ObservationRow, error)
 	Timeline(ctx context.Context, cluster string, namespace *string, from, to time.Time, n int) ([]store.Bucket, error)
 	WarningsByNamespace(ctx context.Context, cluster string, from, to time.Time) (map[string]int, error)
