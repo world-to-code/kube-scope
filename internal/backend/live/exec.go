@@ -368,13 +368,14 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 				stop(err)
 				return 0, err
 			}
+			// 화면에 알리기 전에 표시한다. 나중에 하면 그 사이에 끊겼을 때 열린 셸을 열지 못했다고 남긴다.
+			isReady = true
+			opening.Stop()
+			close(ready)
 			if err := out.event(execEvent{Ready: true}); err != nil {
 				stop(errExecClosed)
 				return 0, err
 			}
-			isReady = true
-			opening.Stop()
-			close(ready)
 		}
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
