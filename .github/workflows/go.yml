@@ -46,7 +46,13 @@ jobs:
           KUBESCOPE_TEST_DSN: postgres://postgres:test@127.0.0.1:5432/postgres?sslmode=disable
       - name: helm unittest
         run: |
-          helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.0.3 --verify=false >/dev/null
+          # 설치 스크립트가 체크섬 파일을 가끔 받지 못한다. 확인을 끄지 않고 다시 시도한다.
+          for i in 1 2 3; do
+            helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.0.3 --verify=false >/dev/null && break
+            [ "$i" = 3 ] && exit 1
+            helm plugin uninstall unittest >/dev/null 2>&1 || true
+            sleep $((i * 10))
+          done
           helm unittest charts/kubescope-agent
 
   image:
