@@ -83,7 +83,8 @@ describe("숨긴 ConfigMap 키", () => {
     const keys = (status: Record<string, unknown>) => detailBlocks("ConfigMap", status).find((b) => b.id === "config-keys");
     expect(keys({ dataKeys: ["a"], keysHidden: true })?.note).toContain("빠져 있습니다");
     expect(JSON.stringify(keys({ dataKeys: [], keysHidden: true }))).toContain("볼 수 있는 키가 없습니다");
-    expect(keys({ dataKeys: ["a"] })?.note).not.toContain("빠져 있습니다");
+    expect(keys({ dataKeys: ["a"] })).toBeDefined();
+    expect(keys({ dataKeys: ["a"] })?.note).toBeUndefined();
     const changed = detailBlocks("ConfigMap", { dataKeys: ["a"], changedKeys: ["a"], changedKeysMore: true }).find((b) => b.id === "config-changed");
     expect(JSON.stringify(changed)).toContain('"key":"a"');
     expect(changed?.note).toContain("일부만");
