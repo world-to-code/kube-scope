@@ -495,3 +495,69 @@ export interface Me {
   enabled: boolean;
   user: { name: string; groups: string[]; expiresAt: string } | null;
 }
+
+/* ---------- 권한 관리 (/access/*) ---------- */
+
+/** 관리 권한이면 unit 만, 리소스 권한이면 나머지를 쓴다. "*" 는 모든 값, namespace 의 "" 는 클러스터 범위 리소스. */
+export interface AccessScope {
+  unit?: string;
+  namespace: string;
+  group: string;
+  resource: string;
+  name: string;
+  key?: string;
+}
+
+export interface AccessPermission {
+  id: string;
+  label: string;
+  management: boolean;
+  keyed: boolean;
+  /** false 면 아직 없는 기능이라 줄 수 없다 */
+  ready: boolean;
+  /** 쓸 수 있는 "그룹/리소스". 비어 있으면 모두 */
+  resources: string[];
+  implies: string[];
+}
+
+export interface AccessGrant {
+  id?: string;
+  user?: string;
+  group?: string;
+  permission: string;
+  scope: AccessScope;
+  delegable: boolean;
+  parent?: string;
+  expires?: string;
+}
+
+export interface AccessMe {
+  id: string;
+  name: string;
+  root: boolean;
+  grants: AccessGrant[];
+  catalog: AccessPermission[];
+}
+
+export interface AccessUnit { id: string; parent: string; name: string; can: string[] }
+export interface AccessUser { id: string; unit: string; name: string; root: boolean; disabled: boolean }
+export interface AccessGroup { id: string; unit: string; name: string }
+
+export interface AccessDirectory {
+  units: AccessUnit[];
+  users: AccessUser[];
+  groups: AccessGroup[];
+  members: { group: string; user: string }[];
+  grants: AccessGrant[];
+}
+
+export interface AuditEntry {
+  seq: number;
+  at: string;
+  actorId: string;
+  actor: string;
+  action: string;
+  target: string;
+  outcome: "allowed" | "denied";
+  detail: Record<string, unknown>;
+}

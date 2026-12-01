@@ -173,7 +173,7 @@ interface KubeEvent {
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
 - `GET /access/me` → `{ id, name, root, grants, catalog }`. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없다.
-- `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다.
+- `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - `GET /access/audit?before=<seq>` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.
 - `POST /access/units|users|groups` `{ unit, name }` → `{ id }`. `units` 의 `unit` 은 상위 영역이다.
 - `PUT /access/units|users|groups/{id}/name` `{ name }`, `PUT /access/users/{id}/disabled` `{ disabled }` → 204

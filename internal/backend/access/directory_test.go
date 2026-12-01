@@ -7,7 +7,6 @@ import (
 
 func TestDirectory(t *testing.T) {
 	s := state([]Member{{Group: "devs", User: "dev"}, {Group: "devs", User: "peer"}},
-		Grant{ID: "lead-units", User: "lead", Permission: UnitView, Scope: Scope{Unit: "team"}},
 		Grant{ID: "given", User: "sub", Permission: ResourceView, Scope: pods("shop", Any), Parent: "lead-pods", Delegable: true},
 		Grant{ID: "given2", Group: "devs", Permission: ResourceView, Scope: pods("shop", "a"), Parent: "given"})
 	d := s.Directory("lead")
@@ -32,6 +31,12 @@ func TestDirectory(t *testing.T) {
 		if !slices.Equal(c.got, c.want) {
 			t.Errorf("%s: %v, 기대 %v", c.name, c.got, c.want)
 		}
+	}
+	if can := s.UnitCan("sub", "part"); !slices.Contains(can, UserView) || slices.Contains(can, UserCreate) || slices.Contains(can, AuditView) {
+		t.Errorf("sub 가 part 에서 할 수 있는 일: %v", can)
+	}
+	if can := append(s.UnitCan("sub", "team"), s.UnitCan("root", "none")...); len(can) != 0 {
+		t.Errorf("보이지 않는 영역에서 할 수 있는 일: %v", can)
 	}
 	if d := s.Directory("far"); len(d.Units)+len(d.Users)+len(d.Groups)+len(d.Members)+len(d.Grants) != 0 {
 		t.Errorf("관리 권한이 없는데 보인다: %+v", d)

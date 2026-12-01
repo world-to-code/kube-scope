@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { metaQuery } from "../api/queries";
+import { meQuery, metaQuery } from "../api/queries";
 import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
@@ -30,6 +30,7 @@ import {
   RolloutIcon,
   SearchIcon,
   ShieldIcon,
+  KeyIcon,
   SunIcon,
   WorkloadIcon,
 } from "./icons";
@@ -48,6 +49,9 @@ const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => 
   operators: (p) => <GearsIcon {...p} />,
   cluster: (p) => <ClusterIcon {...p} />,
 };
+
+/** 네임스페이스나 시점과 무관한 화면 */
+const NO_SCOPE: ReadonlySet<string> = new Set(["/settings", "/access"]);
 
 const EXPLORER_TITLE: Record<ExplorerTab, string> = { graph: "관계 그래프", changes: "변화 기록", events: "이벤트" };
 
@@ -117,6 +121,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
   const [url] = useUrlState();
   const location = useLocation();
   const { pref, setPref } = useTheme();
+  const me = useQuery(meQuery());
   const onExplore = location.pathname.startsWith("/explore");
   const carry = carrySearch(url);
   const ThemeIcon = pref === "system" ? MonitorIcon : pref === "light" ? SunIcon : MoonIcon;
@@ -173,6 +178,11 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
       </div>
 
       <div className="flex shrink-0 flex-col px-2 pb-2">
+        {me.data?.user ? (
+          <RailLink to={{ pathname: "/access", search: carry }} active={location.pathname === "/access"} compact={compact} icon={<KeyIcon {...iconSize} />}>
+            권한
+          </RailLink>
+        ) : null}
         <RailLink to={{ pathname: "/settings", search: carry }} active={location.pathname === "/settings"} compact={compact} icon={<ConfigIcon {...iconSize} />}>
           설정
         </RailLink>
@@ -229,15 +239,17 @@ function TopBar() {
               ? "보안"
             : location.pathname === "/browse"
               ? "전체 종류"
+            : location.pathname === "/access"
+              ? "권한"
             : location.pathname === "/settings"
               ? "설정"
             : (group?.label ?? "KubeScope");
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-4 border-b border-line bg-surface px-5">
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-5 py-2 lg:flex-nowrap">
       <h1 className="display shrink-0 text-xl">{title}</h1>
 
-      <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 ${location.pathname === "/settings" ? "hidden" : "flex"}`}>
+      <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 ${NO_SCOPE.has(location.pathname) ? "hidden" : "flex"}`}>
         <span className="shrink-0">네임스페이스</span>
         <select
           value={url.namespace ?? ""}
@@ -254,7 +266,7 @@ function TopBar() {
           <option value={CLUSTER_NAMESPACE_PARAM}>클러스터 공통 (Node, PV 등)</option>
         </select>
       </label>
-      {url.namespace && location.pathname !== "/settings" ? (
+      {url.namespace && !NO_SCOPE.has(location.pathname) ? (
         <button
           type="button"
           onClick={() => update({ namespace: null, uid: null }, { replace: false })}
@@ -334,8 +346,8 @@ export function AppShell() {
               <Outlet />
             </Suspense>
           </main>
-          {/* 재연 화면은 자기 시간 축을 가지고 설정은 시점과 무관하므로, 시점 이동 막대는 두지 않는다. */}
-          {location.pathname.startsWith("/replay/") || location.pathname === "/settings" ? null : <TimeBar />}
+          {/* 재연 화면은 자기 시간 축을 가지고 설정과 권한은 시점과 무관하므로, 시점 이동 막대는 두지 않는다. */}
+          {location.pathname.startsWith("/replay/") || NO_SCOPE.has(location.pathname) ? null : <TimeBar />}
         </div>
       </div>
     </ClockProvider>

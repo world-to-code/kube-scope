@@ -1,4 +1,7 @@
 import type {
+  AccessDirectory,
+  AccessMe,
+  AuditEntry,
   CatalogKind,
   CatalogObjectsParams,
   CatalogObjectsResponse,
@@ -110,6 +113,28 @@ export const api = {
 
   logout: async () => {
     const res = await fetch(`${API_BASE}/auth/logout`, { method: "POST" });
+    if (!res.ok) throw await toApiError(res);
+  },
+
+  accessMe: (signal?: AbortSignal) => getJson<AccessMe>("/access/me", {}, signal),
+
+  accessDirectory: (signal?: AbortSignal) => getJson<AccessDirectory>("/access/directory", {}, signal),
+
+  /** next 가 0 이면 끝이다. */
+  accessAudit: (before: number, signal?: AbortSignal) => getJson<{ items: AuditEntry[]; next: number }>("/access/audit", { before: before || undefined }, signal),
+
+  /** 권한 관리의 변경. path 의 ID 는 부르는 쪽이 인코딩한다. */
+  accessChange: async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/access${path}`, {
+        method,
+        headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch {
+      throw new ApiError(0, "network_error", "응답을 받지 못했습니다. 바뀌었을 수도 있으니 목록을 확인하세요.");
+    }
     if (!res.ok) throw await toApiError(res);
   },
 

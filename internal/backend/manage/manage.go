@@ -272,7 +272,7 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 	}
 	d := st.Directory(who.ID)
 	return map[string]any{"units": objects(d.Units, func(u access.Unit) any {
-		return map[string]any{"id": u.ID, "parent": u.Parent, "name": u.Name}
+		return map[string]any{"id": u.ID, "parent": u.Parent, "name": u.Name, "can": st.UnitCan(who.ID, u.ID)}
 	}), "users": objects(d.Users, func(u access.User) any {
 		return map[string]any{"id": u.ID, "unit": u.Unit, "name": u.Name, "root": u.Root, "disabled": u.Disabled}
 	}), "groups": objects(d.Groups, func(g access.Group) any {

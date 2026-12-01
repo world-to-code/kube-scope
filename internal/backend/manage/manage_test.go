@@ -124,7 +124,7 @@ func TestManage(t *testing.T) {
 		t.Fatalf("권한이 없는데 보인다: %v", d)
 	}
 	c.want(404, "lead", "POST", "/users", `{"unit":"`+part+`","name":"dev"}`)
-	for _, p := range []string{"unit.view", "user.create", "user.disable", "group.create", "group.member.add", "grant.create", "grant.revoke"} {
+	for _, p := range []string{"user.create", "user.disable", "group.create", "group.member.add", "grant.create", "grant.revoke"} {
 		c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`","permission":"`+p+`","scope":{"unit":"`+team+`"}}`)
 	}
 	pods := `"permission":"resource.view","scope":{"namespace":"shop","resource":"pods","name":"*"}`

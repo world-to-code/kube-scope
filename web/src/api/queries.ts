@@ -29,6 +29,22 @@ export interface AllResources {
 export const meQuery = () =>
   queryOptions({ queryKey: ["me"] as const, queryFn: ({ signal }) => api.me(signal), staleTime: 300_000, retry: false });
 
+/** 권한 화면의 질의. 변경한 뒤 ["access"] 를 통째로 다시 받는다. */
+export const accessMeQuery = () =>
+  queryOptions({ queryKey: ["access", "me"] as const, queryFn: ({ signal }) => api.accessMe(signal), staleTime: 30_000, retry: false });
+
+export const accessDirectoryQuery = () =>
+  queryOptions({ queryKey: ["access", "directory"] as const, queryFn: ({ signal }) => api.accessDirectory(signal), staleTime: 10_000, retry: false });
+
+export const accessAuditQuery = () =>
+  infiniteQueryOptions({
+    queryKey: ["access", "audit"] as const,
+    queryFn: ({ signal, pageParam }) => api.accessAudit(pageParam, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.next || undefined,
+    retry: false,
+  });
+
 export const metaQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["meta"] as const,

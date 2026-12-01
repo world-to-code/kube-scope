@@ -273,11 +273,31 @@ func (s *State) Group(actor, target string, p Permission) (Group, error) {
 	return g, nil
 }
 
-// Unit 은 actor 가 영역에 p 를 할 수 있으면 그 영역을 준다.
+// UnitCan 은 actor 가 이 영역에서 할 수 있는 관리 동작이다. 비어 있으면 그 영역은 보이지 않는다.
+func (s *State) UnitCan(actor, unit string) []Permission {
+	out := []Permission{}
+	if _, ok := s.units[unit]; !ok {
+		return out
+	}
+	for p, info := range Catalog {
+		if info.Management && info.Ready && s.Can(actor, p, Scope{Unit: unit}) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Unit 은 actor 가 영역에 p 를 할 수 있으면 그 영역을 준다. 관리 권한이 하나라도 있는 영역은 보인다:
+// 어느 영역인지 모르면 그 권한을 쓸 수 없다.
 func (s *State) Unit(actor, target string, p Permission) (Unit, error) {
 	u, ok := s.units[target]
-	if !ok || !s.Can(actor, UnitView, Scope{Unit: target}) {
+	can := s.UnitCan(actor, target)
+	if !ok || len(can) == 0 {
 		return Unit{}, ErrNotFound
+	}
+	if p == UnitView {
+		return u, nil
 	}
 	if !s.Can(actor, p, Scope{Unit: target}) {
 		return Unit{}, ErrDenied
@@ -287,19 +307,8 @@ func (s *State) Unit(actor, target string, p Permission) (Unit, error) {
 
 // CreateIn 은 actor 가 unit 안에 p(만들기)를 할 수 있는지 본다. 관리하지 않는 영역은 없는 영역과 같다.
 func (s *State) CreateIn(actor string, p Permission, unit string) error {
-	if _, ok := s.units[unit]; !ok {
-		return ErrNotFound
-	}
-	sc := Scope{Unit: unit}
-	if s.Can(actor, p, sc) {
-		return nil
-	}
-	for q, info := range Catalog {
-		if info.Management && s.Can(actor, q, sc) {
-			return ErrDenied
-		}
-	}
-	return ErrNotFound
+	_, err := s.Unit(actor, unit, p)
+	return err
 }
 
 // subject 는 권한을 받은(받을) 대상에 actor 가 p 를 할 수 있는지 본다.

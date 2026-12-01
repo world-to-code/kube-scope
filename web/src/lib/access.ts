@@ -1,0 +1,70 @@
+import type { AccessDirectory, AccessGrant, AccessMe, AccessPermission, AccessScope, AccessUnit } from "../api/types";
+
+export const ANY = "*";
+
+/** have 가 want 를 포함하는가 (이어지는 포함까지). */
+export function impliesPermission(catalog: readonly AccessPermission[], have: string, want: string): boolean {
+  return have === want || (catalog.find((p) => p.id === have)?.implies ?? []).some((next) => impliesPermission(catalog, next, want));
+}
+
+/** 나눠 줄 수 있는 권한만. 범위까지 맞는지는 서버가 판정한다. */
+export function givable(me: AccessMe): AccessPermission[] {
+  return me.catalog.filter((p) => p.ready && (me.root || me.grants.some((g) => g.delegable && impliesPermission(me.catalog, g.permission, p.id))));
+}
+
+/** 이 권한을 이 종류("그룹/리소스", 또는 모든 종류 "*")에 쓸 수 있는가. */
+export function fitsResource(p: AccessPermission, resource: string): boolean {
+  return p.resources.length === 0 || p.resources.includes(resource);
+}
+
+/** 범위를 사람이 읽는 말로. */
+export function scopeText(scope: AccessScope, units: readonly AccessUnit[]): string {
+  if (scope.unit) return `${units.find((u) => u.id === scope.unit)?.name ?? "관리 영역"} 영역과 그 아래`;
+  const where = scope.namespace === ANY ? "모든 네임스페이스" : scope.namespace === "" ? "클러스터 범위" : scope.namespace;
+  const group = scope.group === ANY ? " (모든 API 그룹)" : scope.group ? `.${scope.group}` : "";
+  const what = scope.resource === ANY ? (scope.group === ANY ? "모든 종류" : `${scope.group || "기본"} API 그룹의 모든 종류`) : `${scope.resource}${group}`;
+  const parts = [where, what, scope.name === ANY ? "모든 이름" : scope.name];
+  if (scope.key) parts.push(scope.key === ANY ? "모든 키" : `키 ${scope.key}`);
+  return parts.join(" › ");
+}
+
+export interface UnitRow {
+  unit: AccessUnit;
+  depth: number;
+}
+
+/** 관리 영역을 위에서 아래로, 깊이와 함께. 위가 보이지 않는 영역은 맨 위에 둔다. */
+export function unitRows(units: readonly AccessUnit[]): UnitRow[] {
+  const ids = new Set(units.map((u) => u.id));
+  const out: UnitRow[] = [];
+  const walk = (parent: string, depth: number) => {
+    for (const unit of units) {
+      if ((ids.has(unit.parent) ? unit.parent : "") !== parent) continue;
+      out.push({ unit, depth });
+      walk(unit.id, depth + 1);
+    }
+  };
+  walk("", 0);
+  return out;
+}
+
+/** 이 권한을 거두면 함께 사라지는, 나에게 보이는 권한의 수. 나에게 보이지 않는 것은 세지 못한다. */
+export function dependents(grants: readonly AccessGrant[], id: string): number {
+  const children = grants.filter((g) => g.parent === id && g.id);
+  return children.reduce((n, g) => n + 1 + dependents(grants, g.id ?? ""), 0);
+}
+
+/** 이 사용자나 그룹의 권한. */
+export function grantsOf(d: AccessDirectory, kind: "user" | "group", id: string): AccessGrant[] {
+  return d.grants.filter((g) => g[kind] === id);
+}
+
+const ACTIONS: Record<string, string> = {
+  "root.bootstrap": "첫 최고 관리자 만들기",
+  "user.enable": "사용자 다시 사용",
+  "user.disable": "사용자 사용 중지",
+};
+
+export function actionText(action: string, catalog: readonly AccessPermission[]): string {
+  return ACTIONS[action] ?? catalog.find((p) => p.id === action)?.label ?? action;
+}
