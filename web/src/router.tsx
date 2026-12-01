@@ -35,7 +35,8 @@ const AccessPage = lazy(() => import("./features/access/AccessPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
 const InspectPage = lazy(() => import("./features/inspect/InspectPage"));
 const CreatePage = lazy(() => import("./features/inspect/CreatePage"));
-const LogsPage = lazy(() => import("./features/inspect/LogsPage"));
+const Workspace = lazy(() => import("./features/inspect/Workspace"));
+const LogsRedirect = lazy(() => import("./features/inspect/Workspace").then((m) => ({ default: m.LogsRedirect })));
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
 
 export const router = createBrowserRouter([
@@ -49,9 +50,9 @@ export const router = createBrowserRouter([
       { path: "browse", element: <BrowsePage /> },
       { path: "rollouts", element: <RolloutsPage /> },
       { path: "replay/:uid", element: <ReplayPage /> },
-      { path: "inspect/:uid", element: <InspectPage /> },
+      { path: "inspect", element: <Workspace />, children: [{ path: ":uid", element: <InspectPage /> }] },
       { path: "create", element: <CreatePage /> },
-      { path: "logs", element: <LogsPage /> },
+      { path: "logs", element: <LogsRedirect /> },
       { path: "security", element: <SecurityPage /> },
       { path: "access", element: <AccessPage /> },
       { path: "settings", element: <SettingsPage /> },

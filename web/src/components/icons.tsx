@@ -127,11 +127,6 @@ export const WorkloadIcon = (p: P) => (
   </svg>
 );
 /** 로그 화면처럼 왼쪽에 레벨 막대가 있는 줄. 터미널 모양은 exec 와 헷갈려서 쓰지 않는다. */
-export const LogIcon = (p: P) => (
-  <svg {...base(p)}>
-    <path d="M2.5 2.25v2.5M2.5 6.75v2.5M2.5 11.25v2.5M5.75 3.5h8M5.75 8h4.5M5.75 12.5h6.5" />
-  </svg>
-);
 export const FileIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M4 1.5h5l3 3v10H4v-13ZM9 1.5v3h3M6 8h4M6 10.5h4" />

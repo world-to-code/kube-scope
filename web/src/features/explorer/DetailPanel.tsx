@@ -505,7 +505,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                 className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
               >
                 <FileIcon width={16} height={16} />
-                크게 보기
+                자세히 보기
               </Link>
               {!graphLink && !r.deleted && !UNLINKED_KINDS.has(r.kind) && url.focus !== r.uid ? (
                 <button
@@ -640,7 +640,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           {live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
             <Section id="logs" title="로그">
               <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withView(carrySearch(url), "logs") }} className="mb-2 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
-                로그 크게 보기
+                로그 자세히 보기
               </Link>
               <PodLogsView key={r.uid} pod={r} containers={containers} />
             </Section>

@@ -12,6 +12,7 @@ import { createExample, type CreateKind } from "../../lib/createExamples";
 import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { PROTECTED } from "../../lib/policy";
+import { useUnsaved } from "../../lib/unsaved";
 import { useLiveValues } from "../../lib/useLiveValues";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: CreateResult } | { at: "running" } | { at: "done"; result: CreateResult };
@@ -41,6 +42,8 @@ export default function CreatePage() {
   const [state, setState] = useState<State>({ at: "edit" });
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
+
+  useUnsaved(text !== createExample(kind, namespace) && state.at !== "done");
 
   if (!live) return <EmptyState title="리소스를 만들 수 없습니다" hint="로그인하고 실시간 조회를 켠 설치에서만 만들 수 있습니다." />;
 

@@ -1,7 +1,8 @@
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { resourceDetailQuery } from "../../api/queries";
 import type { ResourceRef } from "../../api/types";
+import { ChevronLeftIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusPill } from "../../components/StatusIcon";
@@ -9,6 +10,7 @@ import { containerNames } from "../../lib/containers";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { groupOfKind } from "../../lib/resourceTable";
+import { confirmLeave } from "../../lib/unsaved";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { PodLogsView } from "../explorer/PodLogs";
 import { YAML_KINDS } from "../../lib/yamlKinds";
@@ -29,6 +31,13 @@ export default function InspectPage() {
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
   const navigate = useNavigate();
+  const { key } = useLocation();
+  // 주소를 바로 열었으면 돌아갈 곳이 없으므로 목록으로 간다.
+  const back = () => {
+    if (!confirmLeave()) return;
+    if (key === "default") void navigate({ pathname: "/inspect", search: carrySearch(url, { kinds: url.kinds }) });
+    else void navigate(-1);
+  };
   const live = useLiveValues();
   const query = useQuery({ ...resourceDetailQuery(uid, url.at), enabled: uid !== "" });
   const data = query.data;
@@ -40,13 +49,15 @@ export default function InspectPage() {
   if (live && !r.deleted && containers.length > 0) views.push("logs");
   if (live && !r.deleted && YAML_KINDS.has(r.kind)) views.push("yaml");
   const view = views.find((v) => v === sp.get("view")) ?? "describe";
-  const show = (next: View) =>
+  const show = (next: View) => {
+    if (next === view || !confirmLeave()) return;
     setSp((prev) => {
       const params = new URLSearchParams(prev);
       if (next === "describe") params.delete("view");
       else params.set("view", next);
       return params;
     });
+  };
   const onSelect = (next: ResourceRef) => void navigate({ pathname: `/inspect/${encodeURIComponent(next.uid)}`, search: carrySearch(url) });
   const group = groupOfKind(r.kind);
 
@@ -54,6 +65,10 @@ export default function InspectPage() {
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <header className="shrink-0 border-b border-line px-4 pt-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <button type="button" onClick={back} className="inline-flex h-8 items-center gap-1 rounded-md border border-line-strong bg-surface pr-2.5 pl-1.5 text-sm font-bold text-ink hover:bg-raised">
+            <ChevronLeftIcon width={16} height={16} />
+            뒤로
+          </button>
           <KindBadge kind={r.kind} />
           <h2 className="display min-w-0 text-xl break-all text-ink">{r.name}</h2>
           <StatusPill status={r.status} reason={r.reason} />

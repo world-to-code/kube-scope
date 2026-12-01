@@ -7,7 +7,8 @@ import { describeResource, describeText } from "../../lib/describe";
 import { renderApp, stubFetch } from "../../test/utils";
 import { DetailPanel } from "../explorer/DetailPanel";
 import InspectPage from "./InspectPage";
-import LogsPage from "./LogsPage";
+import { confirmLeave, useUnsaved } from "../../lib/unsaved";
+import Workspace, { LogsRedirect } from "./Workspace";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -36,8 +37,11 @@ const stub = (live: boolean) =>
 const page = (entry: string) =>
   renderApp(
     <Routes>
-      <Route path="/inspect/:uid" element={<InspectPage />} />
-      <Route path="/logs" element={<LogsPage />} />
+      <Route path="/inspect" element={<Workspace />}>
+        <Route path=":uid" element={<InspectPage />} />
+      </Route>
+      <Route path="/logs" element={<LogsRedirect />} />
+      <Route path="/explore" element={<DetailPanel />} />
     </Routes>,
     entry,
   );
@@ -80,13 +84,69 @@ describe("자세히 보기", () => {
     expect(screen.queryByLabelText("web-1 YAML")).toBeNull();
   });
 
-  it("로그 메뉴에서 고른 Pod 는 지금 시점의 로그 탭으로 연다", async () => {
+  it("예전 로그 주소는 Pod 목록으로 가고, 고르면 로그 탭이 열린다", async () => {
     stub(true);
-    page("/logs?namespace=shop&at=2026-11-30T00:00:00Z");
+    page("/logs?namespace=shop");
     const link = await screen.findByRole("link", { name: /web-1/ });
-    expect(link).toHaveAttribute("href", "/inspect/p1?namespace=shop&view=logs");
-    await userEvent.setup().type(screen.getByRole("searchbox", { name: "Pod 찾기" }), "없는 것");
+    expect(link).toHaveAttribute("href", "/inspect/p1?namespace=shop&kind=Pod&view=logs");
+    await userEvent.setup().type(screen.getByRole("searchbox", { name: "리소스 찾기" }), "없는 것");
     expect(screen.queryByRole("link", { name: /web-1/ })).toBeNull();
+  });
+
+  it("오른쪽 탭의 자세히 보기로 들어갔다가 뒤로 돌아온다", async () => {
+    stub(true);
+    const user = userEvent.setup();
+    page("/explore?uid=p1&namespace=shop");
+    await user.click(await screen.findByRole("link", { name: "자세히 보기" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/inspect/p1?namespace=shop");
+    expect(await screen.findByRole("link", { name: /web-1/, current: "page" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "뒤로" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/explore?uid=p1&namespace=shop");
+  });
+
+  it("주소를 바로 열었으면 뒤로는 목록으로 간다", async () => {
+    stub(true);
+    page("/inspect/p1?namespace=shop");
+    await userEvent.setup().click(await screen.findByRole("button", { name: "뒤로" }));
+    expect(screen.getByTestId("location").textContent).toBe("/inspect?namespace=shop");
+    expect(screen.getByText("리소스를 고르세요")).toBeInTheDocument();
+  });
+
+  it("종류를 정하지 않으면 열어 둔 리소스의 종류를 보여 주고, 바꿔도 보던 것은 그대로다", async () => {
+    const { calls } = stub(true);
+    page("/inspect/p1?view=yaml");
+    await screen.findByRole("link", { name: /web-1/, current: "page" });
+    await userEvent.setup().selectOptions(screen.getByLabelText("종류"), "Node");
+    expect(screen.getByTestId("location").textContent).toBe("/inspect/p1?view=yaml&kind=Node");
+    expect(calls.some((c) => c.includes("kind=Node"))).toBe(true);
+  });
+
+  it("고치던 글이 있으면 묻고, 취소하면 옮기지 않는다", async () => {
+    stub(true);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    function Dirty() {
+      useUnsaved(true);
+      return null;
+    }
+    const user = userEvent.setup();
+    const { unmount } = renderApp(
+      <>
+        <Dirty />
+        <Routes>
+          <Route path="/inspect" element={<Workspace />}>
+            <Route path=":uid" element={<InspectPage />} />
+          </Route>
+        </Routes>
+      </>,
+      "/inspect/p1",
+    );
+    await user.click(await screen.findByRole("button", { name: "YAML" }));
+    await user.click(screen.getByRole("button", { name: "뒤로" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("location").textContent).toBe("/inspect/p1");
+    unmount();
+    expect(confirmLeave()).toBe(true);
   });
 });
 

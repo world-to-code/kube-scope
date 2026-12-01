@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { EditResult, ResourceRef } from "../../api/types";
+import { useUnsaved } from "../../lib/unsaved";
 import { YamlEditor } from "../../components/YamlEditor";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: EditResult } | { at: "running" } | { at: "done"; rolls: boolean };
@@ -31,6 +32,7 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
   const [state, setState] = useState<State>({ at: "edit" });
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
+  useUnsaved(text !== initial && state.at !== "done");
 
   const { kind, namespace, name, uid } = target;
   const check = async () => {

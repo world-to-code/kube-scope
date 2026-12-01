@@ -22,7 +22,6 @@ import {
   FileIcon,
   GearsIcon,
   GraphIcon,
-  LogIcon,
   MenuIcon,
   MonitorIcon,
   MoonIcon,
@@ -143,8 +142,8 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={exploreTo("events")} active={onExplore && url.tab === "events"} compact={compact} icon={<EventsIcon {...iconSize} />}>
           이벤트
         </RailLink>
-        <RailLink to={{ pathname: "/logs", search: carry }} active={location.pathname === "/logs" || (location.pathname.startsWith("/inspect/") && new URLSearchParams(location.search).get("view") === "logs")} compact={compact} icon={<LogIcon {...iconSize} />}>
-          로그
+        <RailLink to={{ pathname: "/inspect", search: carry }} active={/^\/inspect(\/|$)/.test(location.pathname)} compact={compact} icon={<FileIcon {...iconSize} />}>
+          자세히 보기
         </RailLink>
         <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || location.pathname.startsWith("/replay/")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
@@ -231,9 +230,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
               ? "권한"
             : location.pathname === "/create"
               ? "리소스 만들기"
-            : location.pathname === "/logs"
-              ? "로그"
-            : location.pathname.startsWith("/inspect/")
+            : /^\/inspect(\/|$)/.test(location.pathname)
               ? "자세히 보기"
             : location.pathname === "/settings"
               ? "설정"
