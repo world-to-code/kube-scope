@@ -498,7 +498,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           <div className="flex flex-wrap gap-2 empty:hidden">
               <Link
                 to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: carrySearch(url) }}
-                title="전체 너비의 화면에서 정보(describe)와 로그를 봅니다"
+                title="전체 너비의 화면에서 정보(describe), 로그, YAML 을 봅니다"
                 className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
               >
                 <FileIcon width={16} height={16} />

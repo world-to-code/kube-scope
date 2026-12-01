@@ -103,17 +103,6 @@ function RailLink({
   );
 }
 
-/** 아직 없는 화면. 누를 수 없고, 무엇이 올지만 알려 준다. */
-function RailSoon({ icon, children }: { icon: ReactNode; children: string }) {
-  return (
-    <span aria-disabled="true" className="flex h-10 shrink-0 items-center gap-3 rounded-md px-3 text-base font-medium text-rail-ink-2 opacity-65">
-      <span className="shrink-0">{icon}</span>
-      <span className="truncate">{children}</span>
-      <span className="ml-auto shrink-0 rounded-full border border-rail-line px-2 py-px text-xs">준비 중</span>
-    </span>
-  );
-}
-
 function RailSection({ compact, children }: { compact: boolean; children: string }) {
   if (compact) return <div className="mx-2 my-2 h-px shrink-0 bg-rail-line" aria-hidden />;
   return <p className="shrink-0 px-3 pt-5 pb-1.5 text-xs font-medium text-rail-ink-2">{children}</p>;
@@ -174,7 +163,6 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/logs", search: carry }} active={location.pathname === "/logs" || (location.pathname.startsWith("/inspect/") && new URLSearchParams(location.search).get("view") === "logs")} compact={compact} icon={<LogIcon {...iconSize} />}>
           로그
         </RailLink>
-        {compact ? null : <RailSoon icon={<FileIcon {...iconSize} />}>YAML</RailSoon>}
       </div>
 
       <div className="flex shrink-0 flex-col px-2 pb-2">

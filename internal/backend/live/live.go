@@ -39,6 +39,7 @@ type Store interface {
 	LoadAccess(ctx context.Context) (*access.State, error)
 	AuditConfigRead(ctx context.Context, who store.Actor, namespace, name, key, reason string) error
 	AuditLogRead(ctx context.Context, who store.Actor, namespace, name, uid, container string, previous bool, reason string) error
+	AuditYAMLRead(ctx context.Context, who store.Actor, kind, namespace, name, uid, reason string) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 }
 
@@ -61,14 +62,15 @@ type Server struct {
 	store      Store
 	get        GetConfigMap
 	pods       Pods
+	object     GetObject
 	cluster    string // 수집한 소유자를 찾을 클러스터
 	identities string // 사용자 신원을 두는 네임스페이스
 	log        *slog.Logger
 	now        func() time.Time
 }
 
-func New(st Store, get GetConfigMap, pods Pods, cluster, identities string, log *slog.Logger) *Server {
-	return &Server{store: st, get: get, pods: pods, cluster: cluster, identities: identities, log: log, now: time.Now}
+func New(st Store, get GetConfigMap, pods Pods, object GetObject, cluster, identities string, log *slog.Logger) *Server {
+	return &Server{store: st, get: get, pods: pods, object: object, cluster: cluster, identities: identities, log: log, now: time.Now}
 }
 
 // Routes 는 엔드포인트를 단다. 반드시 auth.Protect 안에 둔다.
@@ -76,6 +78,7 @@ func New(st Store, get GetConfigMap, pods Pods, cluster, identities string, log 
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"configmaps/value", s.configValue)
 	mux.HandleFunc("POST "+Path+"pods/logs", s.podLogs)
+	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)
 }
 
 type configInput struct {

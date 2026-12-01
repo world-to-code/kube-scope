@@ -30,6 +30,7 @@ const stub = (live: boolean) =>
     "/api/v1/resources": () => ({ at: detail.at, items: [pod], total: 1, nextCursor: null }),
     "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
     "/api/v1/access/me": () => ({ id: "u", name: "u", root: true, grants: [], catalog: [], live }),
+    "/api/v1/live/resources/yaml": () => ({ object: { kind: "Pod", spec: { args: ["<가림>"] } }, masked: 1, readAt: "2026-12-01T00:00:00Z" }),
     "/api/v1/live/pods/logs": () => ({ text: "hello log", truncated: false, readAt: "2026-12-01T00:00:00Z" }),
   });
 const page = (entry: string) =>
@@ -63,6 +64,20 @@ describe("자세히 보기", () => {
     page("/inspect/p1?view=logs");
     expect(await screen.findByRole("region", { name: "기본 정보" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "로그" })).toBeNull();
+  });
+
+  it("YAML 은 누를 때만 읽고, 가린 곳이 있으면 알리고, 숨기면 지운다", async () => {
+    const { calls } = stub(true);
+    const user = userEvent.setup();
+    page("/inspect/p1?view=yaml");
+    await screen.findByRole("button", { name: "YAML 보기" });
+    expect(calls.some((c) => c.includes("/live/"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "YAML 보기" }));
+    const pre = await screen.findByLabelText("web-1 YAML");
+    expect(pre.textContent).toBe("kind: Pod\nspec:\n  args:\n    - <가림>\n");
+    expect(screen.getByText(/그대로 적용하지 마세요/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "숨기기" }));
+    expect(screen.queryByLabelText("web-1 YAML")).toBeNull();
   });
 
   it("로그 메뉴에서 고른 Pod 는 지금 시점의 로그 탭으로 연다", async () => {

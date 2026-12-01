@@ -92,7 +92,7 @@ func run(log *slog.Logger) error {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 		}
 	})
-	live.New(st, live.Impersonate(kube), live.ImpersonatePods(kube), cfg.cluster, cfg.identities, log).Routes(mux)
+	live.New(st, live.Impersonate(kube), live.ImpersonatePods(kube), live.ImpersonateObjects(kube), cfg.cluster, cfg.identities, log).Routes(mux)
 	h := manage.RecordClient(cfg.ipHeader, auth.New(cfg.auth, st, log).Protect(mux))
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	errc := make(chan error, 1)

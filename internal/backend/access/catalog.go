@@ -71,7 +71,7 @@ var Catalog = map[Permission]Info{
 	ResourceView:    {Label: "리소스 보기", Ready: true},
 	ResourceHistory: {Label: "변경 이력 보기", Implies: view, Ready: true},
 	ResourceEvents:  {Label: "이벤트 보기", Implies: view, Ready: true},
-	ResourceYAML:    {Label: "YAML 보기", Implies: view},
+	ResourceYAML:    {Label: "YAML 보기", Implies: view, Ready: true},
 	ResourceCreate:  {Label: "만들기"},
 	ResourcePatch:   {Label: "수정(patch)", Implies: view},
 	ResourceDelete:  {Label: "삭제", Implies: view},

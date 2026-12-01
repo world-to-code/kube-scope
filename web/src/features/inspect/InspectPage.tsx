@@ -11,11 +11,16 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { groupOfKind } from "../../lib/resourceTable";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { PodLogsView } from "../explorer/PodLogs";
+import { YAML_KINDS } from "../../lib/yamlKinds";
 import { DescribeView } from "./DescribeView";
+import { YamlView } from "./YamlView";
 
 const TAB = "inline-flex h-10 items-center border-b-2 px-3 text-sm font-bold";
 
-/** 리소스 하나를 전체 너비로 본다: 정보(describe)와 로그. */
+type View = "describe" | "logs" | "yaml";
+const VIEW_LABEL: Record<View, string> = { describe: "정보 (describe)", logs: "로그", yaml: "YAML" };
+
+/** 리소스 하나를 전체 너비로 본다: 정보(describe), 로그, YAML. */
 export default function InspectPage() {
   const { uid = "" } = useParams();
   const [url] = useUrlState();
@@ -28,14 +33,16 @@ export default function InspectPage() {
   if (!data) return query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : <SkeletonRows rows={10} />;
   const r = data.resource;
   const containers = containerNames(r.kind, r.detail);
-  const hasLogs = live && !r.deleted && containers.length > 0;
-  const logs = hasLogs && sp.get("view") === "logs";
-  const show = (view: "describe" | "logs") =>
+  const views: View[] = ["describe"];
+  if (live && !r.deleted && containers.length > 0) views.push("logs");
+  if (live && !r.deleted && YAML_KINDS.has(r.kind)) views.push("yaml");
+  const view = views.find((v) => v === sp.get("view")) ?? "describe";
+  const show = (next: View) =>
     setSp((prev) => {
-      const next = new URLSearchParams(prev);
-      if (view === "logs") next.set("view", view);
-      else next.delete("view");
-      return next;
+      const params = new URLSearchParams(prev);
+      if (next === "describe") params.delete("view");
+      else params.set("view", next);
+      return params;
     });
   const onSelect = (next: ResourceRef) => void navigate({ pathname: `/inspect/${encodeURIComponent(next.uid)}`, search: carrySearch(url) });
   const group = groupOfKind(r.kind);
@@ -58,20 +65,20 @@ export default function InspectPage() {
           ) : null}
         </div>
         <nav aria-label="보기" className="mt-1 -mb-px flex gap-1">
-          {(["describe", "logs"] as const).filter((v) => v === "describe" || hasLogs).map((v) => {
-            const on = (v === "logs") === logs;
+          {views.map((v) => {
+            const on = v === view;
             return (
               <button key={v} type="button" aria-current={on ? "page" : undefined} onClick={() => show(v)} className={`${TAB} ${on ? "border-accent text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
-                {v === "describe" ? "정보 (describe)" : "로그"}
+                {VIEW_LABEL[v]}
               </button>
             );
           })}
         </nav>
       </header>
-      {logs ? (
+      {view !== "describe" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6">
-          {url.at ? <p className="mb-2 text-sm text-ink-2">과거 시점을 보는 중이지만, 로그는 지금 남아 있는 것을 읽습니다.</p> : null}
-          <PodLogsView key={r.uid} pod={r} containers={containers} wide />
+          {url.at ? <p className="mb-2 text-sm text-ink-2">과거 시점을 보는 중이지만, 여기서는 지금의 {view === "logs" ? "로그" : "YAML"}를 읽습니다.</p> : null}
+          {view === "logs" ? <PodLogsView key={r.uid} pod={r} containers={containers} wide /> : <YamlView key={r.uid} target={r} />}
         </div>
       ) : r.detail === null || r.detail === undefined ? (
         <EmptyState title="수집한 정보가 없습니다" hint="다음에 바뀔 때 수집됩니다." />

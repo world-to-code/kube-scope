@@ -61,6 +61,10 @@ func (f *fakeStore) AuditLogRead(_ context.Context, who store.Actor, ns, name, u
 	f.audits = append(f.audits, strings.Join([]string{who.ID, ns, name, uid, container, reason}, "|"))
 	return f.auditErr
 }
+func (f *fakeStore) AuditYAMLRead(_ context.Context, who store.Actor, kind, ns, name, uid, reason string) error {
+	f.audits = append(f.audits, strings.Join([]string{who.ID, kind, ns, name, uid, reason}, "|"))
+	return f.auditErr
+}
 func (f *fakeStore) OwnerScopes(_ context.Context, _, uid string) ([]string, error) {
 	return f.owners[uid], nil
 }
@@ -126,7 +130,7 @@ func TestConfigValue(t *testing.T) {
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))
 			mux := http.NewServeMux()
-			New(f, get, nil, "default", "kubescope-users", log).Routes(mux)
+			New(f, get, nil, nil, "default", "kubescope-users", log).Routes(mux)
 			h := auth.New(auth.Config{Issuer: store.LocalIssuer, PublicURL: origin}, f, log).Protect(mux)
 
 			b, o := c.body, c.origin

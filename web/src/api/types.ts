@@ -659,6 +659,13 @@ export interface PodLogs {
   readAt: string;
 }
 
+/** 비밀이 있을 수 있는 값은 서버가 가렸다. */
+export interface ResourceYaml {
+  object: Record<string, unknown>;
+  masked: number;
+  readAt: string;
+}
+
 export interface ConfigValue {
   value: string;
   binary: boolean;

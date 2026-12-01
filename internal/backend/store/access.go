@@ -540,6 +540,7 @@ var AuditTypes = map[string][]string{
 	"unit":   {"unit.%"},
 	"config": {"configmap.%"},
 	"logs":   {"pod.logs.%"},
+	"yaml":   {"resource.yaml.%"},
 }
 
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.
@@ -707,6 +708,16 @@ func (s *Store) Linked(ctx context.Context, local bool) (map[string]bool, error)
 		out[id] = true
 	}
 	return out, nil
+}
+
+// AuditYAMLRead 는 리소스의 YAML 을 보려 한 것을 남긴다. 내용은 남기지 않는다. reason 이 있으면 거부한 것이다.
+func (s *Store) AuditYAMLRead(ctx context.Context, who Actor, kind, namespace, name, uid, reason string) error {
+	outcome := "allowed"
+	if reason != "" {
+		outcome = "denied"
+	}
+	return audit(ctx, s.pool, who, change{action: "resource.yaml.view", target: namespace + "/" + name,
+		detail: map[string]any{"kind": kind, "namespace": namespace, "name": name, "uid": uid}, reason: reason}, outcome)
 }
 
 // AuditLogRead 는 컨테이너 하나의 로그를 보려 한 것을 남긴다. 내용은 남기지 않는다. reason 이 있으면 거부한 것이다.

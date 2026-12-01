@@ -18,6 +18,7 @@ const TYPES = [
   ["unit", "관리 영역"],
   ["config", "ConfigMap 값 보기"],
   ["logs", "로그 보기"],
+  ["yaml", "YAML 보기"],
 ] as const;
 const PERIODS = [
   ["", "전체 기간"],
@@ -95,6 +96,7 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
         rows={[
           [target ? KIND_LABEL[target.kind] || "대상" : "대상", target ? <NameAndId v={target} /> : ""],
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
+          ["종류", e.action === "resource.yaml.view" ? str("kind") : ""],
           ["컨테이너", e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : ""}` : ""],
           ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],
           ["원래 그룹", from ? <NameAndId v={from} /> : ""],

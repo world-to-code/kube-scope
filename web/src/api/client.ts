@@ -9,6 +9,7 @@ import type {
   CatalogObjectsResponse,
   ConfigValue,
   PodLogs,
+  ResourceYaml,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -183,6 +184,12 @@ export const api = {
   podLogs: async (target: { namespace: string; name: string; uid: string; container: string; previous: boolean; lines: number }, signal: AbortSignal) => {
     const res = await send("POST", "/live/pods/logs", target, { signal, cache: "no-store" });
     return (await res.json()) as PodLogs;
+  },
+
+  /** 객체도 부른 화면에만 둔다. */
+  resourceYaml: async (target: { kind: string; namespace: string; name: string; uid: string }, signal: AbortSignal) => {
+    const res = await send("POST", "/live/resources/yaml", target, { signal, cache: "no-store" });
+    return (await res.json()) as ResourceYaml;
   },
 
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),

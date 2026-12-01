@@ -230,11 +230,11 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
-- `GET /access/me` → `{ id, name, root, grants, catalog, live }`. `live` 는 백엔드에 `LIVE_ENABLED=true` 를 넣었는지이며, 화면의 값 보기와 로그 보기에만 쓴다. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없다.
+- `GET /access/me` → `{ id, name, root, grants, catalog, live }`. `live` 는 백엔드에 `LIVE_ENABLED=true` 를 넣었는지이며, 화면의 값, 로그, YAML 보기에만 쓴다. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
 - `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.
-  - `type` 은 `login|grant|member|user|group|unit|config|logs`, `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
+  - `type` 은 `login|grant|member|user|group|unit|config|logs|yaml`, `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
   - `names` 는 그때의 이름(`{ id: { kind, name } }`), `client` 는 `{ id, ip, agent, method, path }`, `reason` 은 거부한 이유(`not_found|forbidden|invalid|kubernetes_forbidden`)다. 예전 기록에는 비어 있다.
   - `ip` 는 `CLIENT_IP_HEADER` 로 정한 헤더의 값이다. 그 프록시를 거치지 않고 들어온 요청은 값을 꾸밀 수 있다. 쿼리 문자열은 남기지 않는다.
 - `POST /access/units|users|groups` `{ unit, name }` → `{ id }`. `units` 의 `unit` 은 상위 영역이다.
@@ -312,6 +312,19 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - 로그 요청에는 UID 를 지정할 수 없다. 그래서 읽기 전과 후에 Pod 의 UID 를 확인하고, 요청한 것과 다르면 404 다.
 - 감사 기록(`pod.logs.view`)에는 누가 어떤 Pod 와 컨테이너의 로그를 봤는지만 남고, 기록하지 못하면 로그도 주지 않는다. 남기는 요청과 남기지 않는 요청은 값 보기와 같다.
 - 409 `logs_unavailable` 은 없는 컨테이너이거나 시작하지 않았거나 재시작 전 로그가 없다는 뜻이다. 나머지 오류는 값 보기와 같다. 따라가기(follow)는 없다.
+
+## POST /api/v1/live/resources/yaml
+
+```ts
+// 요청
+{ kind: string; namespace: string; name: string; uid: string }
+// 응답 (Cache-Control: no-store). object 는 가린 뒤의 객체이고 화면이 YAML 로 바꾼다. masked 는 가린 곳의 수다
+{ object: object; masked: number; readAt: string }
+```
+- KubeScope 의 `resource.yaml.view`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC 의 `get` 이 **모두** 허용해야 한다. 최고 관리자도 RBAC 을 따른다. 읽은 객체의 UID 가 요청과 다르면 404 다.
+- 정해 둔 종류만 된다 (`internal/backend/live/objects.go` 의 `readable`). Secret, ConfigMap, 오퍼레이터의 종류 등 나머지는 400 이다.
+- env 의 값, command, args, probe 와 lifecycle 의 명령·헤더 값·주소의 `?` 뒤, csi `volumeAttributes` 와 flexVolume `options` 의 값은 `<가림>` 으로 바꾼다. `managedFields` 와 객체의 사본이 든 어노테이션(`last-applied-configuration` 등)은 뺀다. **다른 어노테이션의 값은 가리지 않는다.** 가린 객체는 적용(patch)에 쓰면 안 된다.
+- 감사 기록(`resource.yaml.view`)에는 누가 무엇을 봤는지만 남고, 기록하지 못하면 주지 않는다. 나머지는 값 보기와 같다.
 
 ## GET /api/v1/problems/context?namespace=&at=
 

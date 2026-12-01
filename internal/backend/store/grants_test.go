@@ -508,6 +508,9 @@ func TestLiveRole(t *testing.T) {
 	if err := l.AuditLogRead(ctx, Actor{ID: "u1", Name: "u"}, "shop", "web-1", "p1", "app", false, ""); err != nil {
 		t.Errorf("로그 감사 기록: %v", err)
 	}
+	if err := l.AuditYAMLRead(ctx, Actor{ID: "u1", Name: "u"}, "Pod", "shop", "web-1", "p1", ""); err != nil {
+		t.Errorf("YAML 감사 기록: %v", err)
+	}
 	if _, err := l.OwnerScopes(ctx, "default", "x"); err != nil {
 		t.Errorf("워크로드 조회: %v", err)
 	}

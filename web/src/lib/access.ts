@@ -71,6 +71,7 @@ export function grantsOf(d: AccessDirectory, kind: "user" | "group", id: string)
 const ACTIONS: Record<string, string> = {
   "configmap.value.view": "ConfigMap 값 보기",
   "pod.logs.view": "로그 보기",
+  "resource.yaml.view": "YAML 보기",
   "root.bootstrap": "첫 최고 관리자 만들기",
   "group.member.move": "그룹 옮기기",
   login: "로그인",

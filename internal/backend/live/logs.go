@@ -77,17 +77,26 @@ func (p impersonatedPods) Logs(ctx context.Context, username, namespace, name st
 
 // clientFor 는 username 을 대신하는 클라이언트다. 대신하지 않는 클라이언트는 만들지 않는다.
 func clientFor(base *rest.Config, username string) (*kubernetes.Clientset, error) {
+	cfg, err := configFor(base, username)
+	if err != nil {
+		return nil, err
+	}
+	cs, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("API 서버 클라이언트: %w", err)
+	}
+	return cs, nil
+}
+
+// configFor 는 username 을 대신하는 설정이다. 쿠버네티스에 보내는 요청은 모두 여기를 거친다.
+func configFor(base *rest.Config, username string) (*rest.Config, error) {
 	if username == "" {
 		return nil, errors.New("대신할 사용자가 없다")
 	}
 	cfg := rest.CopyConfig(base)
 	cfg.Timeout = kubeTimeout
 	cfg.Impersonate = rest.ImpersonationConfig{UserName: username}
-	cs, err := kubernetes.NewForConfig(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("API 서버 클라이언트: %w", err)
-	}
-	return cs, nil
+	return cfg, nil
 }
 
 type logInput struct {
@@ -154,26 +163,10 @@ func (s *Server) podLogs(w http.ResponseWriter, r *http.Request) {
 
 	// 1. KubeScope 권한. 워크로드로 정한 권한은 이 UID 를 만든 워크로드로 판정한다.
 	// 요청한 UID 가 정말 이 이름의 Pod 인지는 아래에서 확인하므로, 다른 Pod 의 UID 를 넣어도 로그는 나오지 않는다.
-	st, err := s.store.LoadAccess(ctx)
+	can, err := s.checker(ctx, who.ID, access.Scope{Namespace: in.Namespace, Resource: "pods", Name: in.Name}, in.UID)
 	if err != nil {
 		s.internal(w, "권한 조회", err)
 		return
-	}
-	owners, err := s.store.OwnerScopes(ctx, s.cluster, in.UID)
-	if err != nil {
-		s.internal(w, "워크로드 조회", err)
-		return
-	}
-	can := func(p access.Permission) bool {
-		if st.Can(who.ID, p, access.Scope{Namespace: in.Namespace, Resource: "pods", Name: in.Name}) {
-			return true
-		}
-		for _, o := range owners {
-			if st.Can(who.ID, p, access.Scope{Namespace: in.Namespace, Resource: "pods", Owner: o}) {
-				return true
-			}
-		}
-		return false
 	}
 	if !can(access.PodLogs) {
 		if can(access.ResourceView) {
