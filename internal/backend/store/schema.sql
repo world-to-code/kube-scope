@@ -158,6 +158,23 @@ create table if not exists access_identity (
   primary key (issuer, subject)
 );
 
+-- 자체 로그인. OIDC 연결(access_identity)과 따로 두어, 로그인 방식을 바꿔도 사용자와 권한은 그대로다.
+create table if not exists access_password (
+  user_id    uuid        primary key references access_user (id) on delete cascade,
+  login      text        not null unique,
+  hash       text        not null, -- Argon2id
+  updated_at timestamptz not null default now()
+);
+
+-- 로그인 시도 횟수. 없는 아이디도 세므로 아이디 대신 해시를 둔다.
+create table if not exists auth_attempt (
+  key           bytea       primary key,
+  failures      integer     not null default 1,
+  last_at       timestamptz not null default now(),
+  blocked_until timestamptz not null default now()
+);
+create index if not exists auth_attempt_last on auth_attempt (last_at);
+
 -- 초대 링크. 사용자마다 하나이고, 새로 만들면 전의 것은 쓸 수 없다. 링크의 값이 아니라 그 해시만 둔다.
 create table if not exists access_invite (
   user_id    uuid        primary key references access_user (id) on delete cascade,

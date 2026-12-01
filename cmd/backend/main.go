@@ -9,8 +9,12 @@
 //	RETENTION_DAYS   보존 일수 (기본 7, 0 이면 정리하지 않음)
 //	CLUSTER_ID       조회 API 가 보여 줄 클러스터 (기본 default)
 //
-// HTTP_ADDR 에는 읽기 전용 조회 API(/api/v1, docs/api.md)도 같이 뜬다. 인증이 없으므로 밖에 내놓을 때는
+// HTTP_ADDR 에는 API(/api/v1, docs/api.md)도 같이 뜬다. 로그인을 켜지 않으면 누구나 볼 수 있으므로, 밖에 내놓을 때는
 // 앞단(게이트웨이)에서 접근을 막아야 한다. /metrics 와 /healthz 는 밖으로 내보내지 않는다.
+//
+// 로그인 설정은 docs/api.md 에 있다. 최고 관리자의 로그인 링크는 명령으로 만든다 (처음 설치, 비밀번호 분실):
+//
+//	app root-link [최고 관리자 ID]
 package main
 
 import (
@@ -86,8 +90,8 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.authzKube && !c.auth.Enabled() {
 		return c, errors.New("AUTHZ_KUBERNETES 는 로그인을 켰을 때만 쓴다")
 	}
-	if c.rootSubject != "" && !c.auth.Enabled() {
-		return c, errors.New("ACCESS_ROOT_SUBJECT 는 로그인을 켰을 때만 쓴다")
+	if c.rootSubject != "" && (!c.auth.Enabled() || c.auth.Local()) {
+		return c, errors.New("ACCESS_ROOT_SUBJECT 는 OIDC 로그인을 켰을 때만 쓴다")
 	}
 	return c, nil
 }
@@ -101,10 +105,49 @@ func orDefault(v, d string) string {
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if len(os.Args) > 1 {
+		if err := rootLink(os.Args[1:], log); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(log); err != nil {
 		log.Error("종료", "error", err)
 		os.Exit(1)
 	}
+}
+
+// rootLink 는 최고 관리자의 일회용 링크를 만들어 표준 출력에만 쓴다.
+func rootLink(args []string, log *slog.Logger) error {
+	if args[0] != "root-link" || len(args) > 2 {
+		return errors.New("쓰는 법: app root-link [최고 관리자 ID]")
+	}
+	id := ""
+	if len(args) == 2 {
+		id = args[1]
+	}
+	cfg, err := loadConfig(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if !cfg.auth.Enabled() {
+		return errors.New("로그인이 꺼져 있다. 먼저 AUTH_LOCAL 과 PUBLIC_URL, 또는 OIDC 를 설정한다")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	st, err := openStore(ctx, cfg.databaseURL, 20*time.Second, log)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	token, expires, err := st.RootLink(ctx, id)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s/invite#%s\n\n%s 까지 한 번만 쓸 수 있다. 이 링크를 가진 사람이 최고 관리자가 된다.\n이 최고 관리자의 기존 로그인 수단과 세션은 없앴다.\n",
+		cfg.auth.PublicURL, token, expires.Local().Format("2006-01-02 15:04 MST"))
+	return nil
 }
 
 func run(log *slog.Logger) error {
@@ -175,11 +218,12 @@ func run(log *slog.Logger) error {
 				log.Info("첫 최고 관리자를 만들었다")
 			}
 		}
-		manage.New(st, log).Routes(mux)
+		manage.New(st, cfg.auth.Local(), log).Routes(mux)
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)
 	au := auth.New(cfg.auth, st, log)
+	au.UseLocal(st)
 	au.Routes(mux)
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: au.Protect(mux), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 
@@ -193,7 +237,7 @@ func run(log *slog.Logger) error {
 	if cfg.retentionDays > 0 {
 		go purgeLoop(ctx, st, time.Duration(cfg.retentionDays)*24*time.Hour, purged, purgeErrors, log)
 	}
-	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays, "login", cfg.auth.Enabled())
+	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays, "login", cfg.auth.Method())
 
 	select {
 	case <-ctx.Done():

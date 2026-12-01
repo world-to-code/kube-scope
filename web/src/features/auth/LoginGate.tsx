@@ -5,6 +5,8 @@ import { accessMeQuery, meQuery } from "../../api/queries";
 import { errorMessage } from "../../lib/errors";
 import { clearInvite, pendingInvite } from "../../lib/invite";
 import { loginHref } from "../../lib/login";
+import { LocalAuth } from "./LocalAuth";
+import { MAIN, PLAIN, Screen } from "./Screen";
 
 const REASONS: Record<string, string> = {
   denied: "로그인은 됐지만 KubeScope를 볼 수 있는 그룹이 아닙니다. 관리자에게 그룹에 넣어 달라고 요청하세요.",
@@ -12,20 +14,6 @@ const REASONS: Record<string, string> = {
   unavailable: "로그인 서버나 저장소에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.",
   failed: "로그인을 확인하지 못했습니다. 다시 시도하세요.",
 };
-
-function Screen({ text, children }: { text: string; children: ReactNode }) {
-  return (
-    <main className="grid h-full min-h-screen place-items-center bg-bg p-6">
-      <div className="w-full max-w-[400px] rounded-lg border border-line-strong bg-surface p-8">
-        <h1 className="display text-2xl text-ink">KubeScope</h1>
-        <p className="mt-2 text-base text-ink-2">{text}</p>
-        {children}
-      </div>
-    </main>
-  );
-}
-
-const MAIN = "mt-6 inline-flex h-11 w-full items-center justify-center rounded-md bg-accent px-4 text-base font-bold text-accent-ink hover:opacity-90 disabled:opacity-50";
 
 /** 로그인했지만 KubeScope 사용자로 등록되지 않은 계정. 초대받았으면 여기서 연결한다. */
 function Unregistered({ name }: { name: string }) {
@@ -52,7 +40,7 @@ function Unregistered({ name }: { name: string }) {
         </p>
       ) : null}
       {token ? (
-        <button type="button" disabled={busy} onClick={() => void run(() => api.accessChange("POST", "/accept", { token }))} className={MAIN}>
+        <button type="button" disabled={busy} onClick={() => void run(() => api.accessChange("POST", "/accept", { token }))} className={`${MAIN} mt-6`}>
           이 계정 연결하기
         </button>
       ) : null}
@@ -70,7 +58,7 @@ function Unregistered({ name }: { name: string }) {
             },
           );
         }}
-        className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-md border border-line-strong px-4 text-base font-bold text-ink hover:bg-raised"
+        className={`${PLAIN} mt-3`}
       >
         로그아웃
       </button>
@@ -89,6 +77,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
   if (me.isPending || (user && access.isPending)) return null;
   if (user && access.error instanceof ApiError && access.error.code === "not_registered") return <Unregistered name={user.name} />;
   if (!me.data?.enabled || user) return <>{children}</>;
+  if (me.data.method === "local") return <LocalAuth />;
 
   const { pathname, search } = window.location;
   const reason = new URLSearchParams(search).get("login");
@@ -99,7 +88,7 @@ export function LoginGate({ children }: { children: ReactNode }) {
           {REASONS[reason] ?? REASONS.failed}
         </p>
       ) : null}
-      <a href={loginHref(pathname, search)} className={MAIN}>
+      <a href={loginHref(pathname, search)} className={`${MAIN} mt-6`}>
         로그인
       </a>
     </Screen>

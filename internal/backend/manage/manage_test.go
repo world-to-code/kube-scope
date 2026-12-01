@@ -66,7 +66,7 @@ func setup(t *testing.T) client {
 	})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mux := http.NewServeMux()
-	New(st, log).Routes(mux)
+	New(st, false, log).Routes(mux)
 	a := auth.New(auth.Config{Issuer: issuer, ClientID: "c", ClientSecret: "s", PublicURL: site, AllowedGroup: "ops"}, st, log)
 	c := client{t, a.Protect(mux), conn, st}
 	if _, err := st.EnsureRoot(ctx, issuer, "root"); err != nil {
@@ -250,7 +250,7 @@ func TestInvite(t *testing.T) {
 		t.Errorf("연결된 것이 나오지 않는다: %s", s)
 	}
 	c.want(204, "lead", "DELETE", "/users/"+dev+"/identity", "")
-	c.want(403, "stranger", "GET", "/me", "") // 남은 세션으로도 바로 막힌다
+	c.want(401, "stranger", "GET", "/me", "") // 남은 세션도 바로 끝난다
 	raw := fmt.Sprint(c.want(200, "root", "GET", "/audit", "")["items"])
 	if !strings.Contains(raw, "user.link") || !strings.Contains(raw, "user.unlink") || !strings.Contains(raw, "login:stranger") || strings.Contains(raw, token) {
 		t.Errorf("감사 기록: %s", raw)

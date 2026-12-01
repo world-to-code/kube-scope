@@ -297,7 +297,7 @@ func TestDisabled(t *testing.T) {
 	mux := http.NewServeMux()
 	a.Routes(mux)
 	body, _ := io.ReadAll(do(a.Protect(mux), "GET", "/api/v1/auth/me", nil, "").Body)
-	if strings.TrimSpace(string(body)) != `{"enabled":false,"user":null}` {
+	if strings.TrimSpace(string(body)) != `{"enabled":false,"method":"","user":null}` {
 		t.Fatalf("me: %s", body)
 	}
 }

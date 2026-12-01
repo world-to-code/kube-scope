@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { meQuery, metaQuery } from "../../api/queries";
+import { PasswordForm } from "../auth/LocalAuth";
 import { Toggle } from "../../components/States";
 import { loadDismissed } from "../../lib/dismissed";
 import { DEFAULT_REFRESH, REFRESH_OPTIONS, isRefreshKey, setRefresh, useRefreshSetting } from "../../lib/refresh";
@@ -60,6 +61,7 @@ function resetCount(item: ResetItem): number {
 function Account() {
   const me = useQuery(meQuery());
   const [failed, setFailed] = useState(false);
+  const [password, setPassword] = useState<"" | "open" | "done">("");
   const user = me.data?.user;
   if (!user) return null;
   const expires = parseTime(user.expiresAt);
@@ -85,6 +87,15 @@ function Account() {
           로그아웃하지 못했습니다. 아직 로그인된 상태입니다.
         </p>
       ) : null}
+      {me.data?.method !== "local" ? null : password === "open" ? (
+        <PasswordForm login={user.name} onDone={() => setPassword("done")} onCancel={() => setPassword("")} />
+      ) : (
+        <Row title="비밀번호" hint={password === "done" ? "비밀번호를 바꿨습니다. 다른 브라우저에서는 모두 로그아웃됐습니다." : undefined}>
+          <button type="button" onClick={() => setPassword("open")} className={BUTTON}>
+            비밀번호 바꾸기
+          </button>
+        </Row>
+      )}
     </Card>
   );
 }
@@ -115,7 +126,7 @@ export default function SettingsPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[860px] flex-col gap-5 p-6">
-        <p className="text-sm text-ink-2">여기서 바꾼 것은 이 브라우저에만 저장됩니다. 클러스터나 다른 사람의 화면에는 영향이 없습니다.</p>
+        <p className="text-sm text-ink-2">계정 말고 여기서 바꾼 것은 이 브라우저에만 저장됩니다. 클러스터나 다른 사람의 화면에는 영향이 없습니다.</p>
 
         <Account />
         <Card title="화면">

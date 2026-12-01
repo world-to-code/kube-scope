@@ -343,9 +343,15 @@ func (s *Store) RevokeGrant(ctx context.Context, who Actor, id string) error {
 // ActorFor 는 로그인 계정에 연결된 사용자다. 없거나 사용 중지됐으면 ErrNotFound.
 func (s *Store) ActorFor(ctx context.Context, issuer, subject string) (Actor, error) {
 	var a Actor
-	err := s.pool.QueryRow(ctx, `
+	sql, args := `
 select u.id::text, u.name from access_identity i join access_user u on u.id = i.user_id
-where i.issuer = $1 and i.subject = $2 and not u.disabled`, issuer, subject).Scan(&a.ID, &a.Name)
+where i.issuer = $1 and i.subject = $2 and not u.disabled`, []any{issuer, subject}
+	if issuer == LocalIssuer { // 자체 로그인의 subject 는 사용자 ID 다
+		sql, args = `
+select u.id::text, u.name from access_password p join access_user u on u.id = p.user_id
+where u.id::text = $1 and not u.disabled`, []any{subject}
+	}
+	err := s.pool.QueryRow(ctx, sql, args...).Scan(&a.ID, &a.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, ErrNotFound
 	}
@@ -370,13 +376,9 @@ func (s *Store) EnsureRoot(ctx context.Context, issuer, subject string) (bool, e
 	if err := tx.QueryRow(ctx, `select exists (select 1 from access_user where root)`).Scan(&exists); err != nil || exists {
 		return false, err
 	}
-	var id string
-	err = tx.QueryRow(ctx, `
-with made as (insert into access_unit (name) select '전체' where not exists (select 1 from access_unit where parent_id is null) returning id),
-     top as (select id from made union all select id from access_unit where parent_id is null)
-insert into access_user (unit_id, name, root) select id, '최고 관리자', true from top returning id::text`).Scan(&id)
+	id, err := createRoot(ctx, tx)
 	if err != nil {
-		return false, fmt.Errorf("첫 root 만들기: %w", err)
+		return false, err
 	}
 	if _, err := tx.Exec(ctx, `insert into access_identity (issuer, subject, user_id) values ($1,$2,$3)`, issuer, subject, id); err != nil {
 		return false, fmt.Errorf("첫 root 계정 연결: %w", err)
@@ -419,6 +421,19 @@ where $1 = 0 or seq < $1 order by seq desc limit $2`, before, limit)
 	return out, nil
 }
 
+// createRoot 는 맨 위 영역(없으면)과 최고 관리자를 만든다.
+func createRoot(ctx context.Context, tx pgx.Tx) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `
+with made as (insert into access_unit (name) select '전체' where not exists (select 1 from access_unit where parent_id is null) returning id),
+     top as (select id from made union all select id from access_unit where parent_id is null)
+insert into access_user (unit_id, name, root) select id, '최고 관리자', true from top returning id::text`).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("첫 root 만들기: %w", err)
+	}
+	return id, nil
+}
+
 const inviteTTL = 24 * time.Hour
 
 func inviteHash(token string) []byte {
@@ -426,8 +441,17 @@ func inviteHash(token string) []byte {
 	return h[:]
 }
 
-// InviteUser 는 로그인 계정이 없는 사용자의 초대 값을 만든다. 값은 여기서 한 번만 나오고 DB 에는 해시만 남는다.
-func (s *Store) InviteUser(ctx context.Context, who Actor, id string) (string, time.Time, error) {
+// linkedSQL 은 지금 로그인 방식의 로그인 수단이 있는 사용자를 준다.
+func linkedSQL(local bool) string {
+	if local {
+		return `select user_id::text from access_password`
+	}
+	return `select user_id::text from access_identity`
+}
+
+// InviteUser 는 지금 로그인 방식(local 이면 자체 로그인)의 로그인 수단이 없는 사용자의 초대 값을 만든다.
+// 값은 여기서 한 번만 나오고 DB 에는 해시만 남는다.
+func (s *Store) InviteUser(ctx context.Context, who Actor, id string, local bool) (string, time.Time, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", time.Time{}, fmt.Errorf("초대 값 만들기: %w", err)
@@ -438,20 +462,13 @@ func (s *Store) InviteUser(ctx context.Context, who Actor, id string) (string, t
 			return "", err
 		}
 		var linked bool
-		if err := tx.QueryRow(ctx, `select exists (select 1 from access_identity where user_id = $1)`, id).Scan(&linked); err != nil {
+		if err := tx.QueryRow(ctx, `select $1 in (`+linkedSQL(local)+`)`, id).Scan(&linked); err != nil {
 			return "", fmt.Errorf("연결 확인: %w", err)
 		}
 		if linked { // 먼저 연결을 끊어야 한다
 			return "", access.ErrDenied
 		}
-		_, err := tx.Exec(ctx, `
-insert into access_invite (user_id, token_hash, created_by, expires_at) values ($1,$2,$3,$4)
-on conflict (user_id) do update set token_hash = excluded.token_hash, created_by = excluded.created_by, expires_at = excluded.expires_at`,
-			id, inviteHash(token), who.ID, expires)
-		if err != nil {
-			return "", fmt.Errorf("초대 저장: %w", err)
-		}
-		return id, nil
+		return id, putInvite(ctx, tx, id, token, who.ID, expires)
 	})
 	if err != nil {
 		return "", time.Time{}, err
@@ -459,22 +476,43 @@ on conflict (user_id) do update set token_hash = excluded.token_hash, created_by
 	return token, expires, nil
 }
 
+func putInvite(ctx context.Context, tx pgx.Tx, user, token, by string, expires time.Time) error {
+	_, err := tx.Exec(ctx, `
+insert into access_invite (user_id, token_hash, created_by, expires_at) values ($1,$2,$3,$4)
+on conflict (user_id) do update set token_hash = excluded.token_hash, created_by = excluded.created_by, expires_at = excluded.expires_at`,
+		user, inviteHash(token), by, expires)
+	if err != nil {
+		return fmt.Errorf("초대 저장: %w", err)
+	}
+	return nil
+}
+
+// useInvite 는 초대를 쓰고 초대받은 사용자를 준다. 만든 사람이 지금도 초대할 수 있어야 한다.
+// 뒤의 일이 실패하면 트랜잭션이 되돌려져 초대도 남는다.
+func useInvite(ctx context.Context, tx pgx.Tx, st *access.State, token string) (string, error) {
+	var user, inviter string
+	err := tx.QueryRow(ctx, `delete from access_invite where token_hash = $1 and expires_at > now() returning user_id::text, created_by::text`,
+		inviteHash(token)).Scan(&user, &inviter)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", access.ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("초대 쓰기: %w", err)
+	}
+	if st.InviteUser(inviter, user) != nil {
+		return "", access.ErrNotFound
+	}
+	return user, nil
+}
+
 // AcceptInvite 는 로그인 계정을 초대받은 사용자에 연결한다. 초대는 한 번만 쓸 수 있다.
 // 틀린 값, 끝난 초대, 더는 유효하지 않은 초대, 이미 연결된 계정을 구별하지 않는다.
 func (s *Store) AcceptInvite(ctx context.Context, issuer, subject, username, token string) error {
 	who := Actor{ID: "login:" + subject, Name: username}
 	_, err := s.changeAccess(ctx, who, change{action: "user.link"}, func(tx pgx.Tx, st *access.State) (string, error) {
-		var user, inviter string
-		err := tx.QueryRow(ctx, `select user_id::text, created_by::text from access_invite where token_hash = $1 and expires_at > now()`,
-			inviteHash(token)).Scan(&user, &inviter)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", access.ErrNotFound
-		}
+		user, err := useInvite(ctx, tx, st, token)
 		if err != nil {
-			return "", fmt.Errorf("초대 조회: %w", err)
-		}
-		if st.InviteUser(inviter, user) != nil {
-			return "", access.ErrNotFound
+			return "", err
 		}
 		tag, err := tx.Exec(ctx, `insert into access_identity (issuer, subject, user_id) values ($1,$2,$3) on conflict do nothing`, issuer, subject, user)
 		if err != nil {
@@ -483,24 +521,25 @@ func (s *Store) AcceptInvite(ctx context.Context, issuer, subject, username, tok
 		if tag.RowsAffected() == 0 {
 			return "", access.ErrNotFound
 		}
-		if _, err := tx.Exec(ctx, `delete from access_invite where user_id = $1`, user); err != nil {
-			return "", fmt.Errorf("쓴 초대 삭제: %w", err)
-		}
 		return user, nil
 	})
 	return err
 }
 
-// UnlinkUser 는 로그인 계정의 연결을 끊고, 남아 있는 초대도 없앤다.
+// UnlinkUser 는 모든 로그인 수단(OIDC 연결, 비밀번호)과 세션, 남은 초대를 없앤다.
 func (s *Store) UnlinkUser(ctx context.Context, who Actor, id string) error {
-	return s.alter(ctx, who, change{action: "user.unlink", target: id},
-		func(st *access.State) error { return st.UnlinkUser(who.ID, id) },
-		`with gone as (delete from access_invite where user_id = $1) delete from access_identity where user_id = $1`)
+	_, err := s.changeAccess(ctx, who, change{action: "user.unlink", target: id}, func(tx pgx.Tx, st *access.State) (string, error) {
+		if err := st.UnlinkUser(who.ID, id); err != nil {
+			return "", err
+		}
+		return id, dropIdentity(ctx, tx, id)
+	})
+	return err
 }
 
-// Linked 는 로그인 계정이 연결된 사용자다.
-func (s *Store) Linked(ctx context.Context) (map[string]bool, error) {
-	ids, err := collect[string](ctx, s.pool, `select user_id::text from access_identity`,
+// Linked 는 지금 로그인 방식으로 로그인할 수 있는 사용자다.
+func (s *Store) Linked(ctx context.Context, local bool) (map[string]bool, error) {
+	ids, err := collect[string](ctx, s.pool, linkedSQL(local),
 		func(r pgx.CollectableRow, v *string) error { return r.Scan(v) })
 	if err != nil {
 		return nil, err

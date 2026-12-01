@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { api } from "../../api/client";
-import { accessAuditQuery, accessDirectoryQuery, accessMeQuery } from "../../api/queries";
+import { accessAuditQuery, accessDirectoryQuery, accessMeQuery, meQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { actionText, dependents, grantsOf, unitRows } from "../../lib/access";
@@ -215,6 +215,7 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
 function Identity({ user }: { user: AccessUser }) {
   const [link, setLink] = useState("");
   const [copied, setCopied] = useState(false);
+  const local = useQuery(meQuery()).data?.method === "local";
   const change = useChange();
   const create = async () => {
     setCopied(false);
@@ -223,17 +224,17 @@ function Identity({ user }: { user: AccessUser }) {
     setLink(`${window.location.origin}/invite#${token}`);
   };
   return (
-    <Section title={user.linked ? "로그인 계정 연결됨" : "로그인 계정이 아직 연결되지 않음"}>
+    <Section title={local ? (user.linked ? "로그인할 수 있음" : "아직 로그인할 수 없음") : user.linked ? "로그인 계정 연결됨" : "로그인 계정이 아직 연결되지 않음"}>
       <div className="flex flex-col items-start gap-3 px-5 py-4 text-sm text-ink-2">
         {user.linked ? (
           user.root ? (
-            <p>최고 관리자의 연결은 끊을 수 없습니다.</p>
+            <p>최고 관리자의 로그인은 여기서 없앨 수 없습니다. 클러스터에서 명령으로만 새로 만듭니다.</p>
           ) : (
-            <Confirm label="연결 끊기" name={user.name} warning="지금 로그인되어 있어도 바로 쓸 수 없게 됩니다." run={() => api.accessChange("DELETE", `/users/${encodeURIComponent(user.id)}/identity`)} />
+            <Confirm label={local ? "비밀번호 없애기" : "연결 끊기"} name={user.name} warning="바로 로그아웃되고, 새 초대 링크로 다시 만들 때까지 로그인할 수 없습니다." run={() => api.accessChange("DELETE", `/users/${encodeURIComponent(user.id)}/identity`)} />
           )
         ) : (
           <>
-            <p>초대 링크를 이 사람에게만 보내세요. 링크를 가진 사람이 이 사용자로 연결됩니다. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 링크는 쓸 수 없습니다.</p>
+            <p>초대 링크를 이 사람에게만 보내세요. 링크를 가진 사람이 이 사용자로 로그인하게 됩니다. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 링크는 쓸 수 없습니다.</p>
             <button type="button" disabled={change.isPending || user.disabled} onClick={() => change.mutate(create)} className={BUTTON}>
               {link ? "새 초대 링크 만들기" : "초대 링크 만들기"}
             </button>

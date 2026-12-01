@@ -109,16 +109,16 @@ async function getJson<T>(path: string, params: Record<string, QueryValue>, sign
   }
 }
 
-async function sendAccess(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<Response> {
+async function send(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}/access${path}`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method,
       headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "network_error", "응답을 받지 못했습니다. 바뀌었을 수도 있으니 목록을 확인하세요.");
+    throw new ApiError(0, "network_error", "응답을 받지 못했습니다. 처리됐을 수도 있으니 확인한 뒤 다시 시도하세요.");
   }
   if (!res.ok) throw await toApiError(res);
   return res;
@@ -126,6 +126,11 @@ async function sendAccess(method: "POST" | "PUT" | "DELETE", path: string, body?
 
 export const api = {
   me: (signal?: AbortSignal) => getJson<Me>("/auth/me", {}, signal),
+
+  /** 자체 로그인: 로그인, 초대받은 계정 만들기, 비밀번호 바꾸기. */
+  localAuth: async (action: "login" | "setup" | "password", body: Record<string, string>) => {
+    await send("POST", `/auth/local/${action}`, body);
+  },
 
   logout: async () => {
     const res = await fetch(`${API_BASE}/auth/logout`, { method: "POST" });
@@ -141,12 +146,12 @@ export const api = {
 
   /** 권한 관리의 변경. path 의 ID 는 부르는 쪽이 인코딩한다. */
   accessChange: async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {
-    await sendAccess(method, path, body);
+    await send(method, `/access${path}`, body);
   },
 
   /** 초대 값은 이때 한 번만 받을 수 있다. */
   accessInvite: async (userId: string) => {
-    const res = await sendAccess("POST", `/users/${encodeURIComponent(userId)}/invite`);
+    const res = await send("POST", `/access/users/${encodeURIComponent(userId)}/invite`);
     return (await res.json()) as { token: string; expires: string };
   },
 

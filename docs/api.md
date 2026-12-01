@@ -160,15 +160,35 @@ type Result = "excluded" | "unknown" | "passed";
 
 ## 로그인 /api/v1/auth/*
 
-환경 변수 `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `PUBLIC_URL`, `OIDC_ALLOWED_GROUP` 을 모두 주면 켜진다. 일부만 있으면 백엔드가 시작하지 않고, 모두 없으면 로그인 없이 쓴다.
+로그인 방식은 **하나만** 쓴다. 사용자, 그룹, 권한은 방식과 관계없이 그대로이고 로그인 수단만 따로 저장한다.
 
-켜면 `/healthz`, `/readyz`, `/metrics` 와 아래 네 경로 말고는 모두 세션이 필요하다. 세션이 없으면 401 `unauthenticated`, 세션을 확인하지 못하면 503 `auth_unavailable`.
+| 방식 | 환경 변수 |
+|---|---|
+| 없음 | 아무것도 주지 않는다 |
+| 자체 로그인 | `AUTH_LOCAL=true`, `PUBLIC_URL` |
+| OIDC | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_GROUP`, `PUBLIC_URL`. `AUTH_LOCAL=true` 가 함께 있어도 자체 로그인은 꺼진다 |
 
-- `GET /auth/me` → `{ enabled: boolean; user: { name: string; groups: string[]; expiresAt: string } | null }`
-- `GET /auth/login?next=/경로` → IdP 로 이동 (Authorization Code + PKCE). `next` 는 이 사이트의 화면 경로만 받는다.
-- `GET /auth/callback` → 성공하면 `next` 로, 실패하면 `/?login=denied|expired|failed|unavailable` 로 이동한다.
+일부만 있으면 백엔드가 시작하지 않는다. OIDC 설정이 일부 빠졌다고 자체 로그인으로 대신하지 않는다. 방식을 바꾸면 다른 방식의 세션은 바로 쓸 수 없고, 사용자마다 새 초대 링크로 로그인 수단을 만든다.
+
+최고 관리자의 링크는 백엔드 Pod 안에서 명령으로 만든다: `/app root-link [ID]`. 최고 관리자가 없으면 만들고, 있으면 그 사람의 기존 로그인 수단과 세션을 없앤 뒤 새 링크를 준다 (1시간, 한 번). OIDC 와 자체 로그인 모두 쓸 수 있다. 값은 표준 출력에만 나온다.
+
+켜면 `/healthz`, `/readyz`, `/metrics` 와 로그인·로그아웃·`/auth/me`·계정 만들기(`setup`) 말고는 모두 세션이 필요하다. 세션이 없으면 401 `unauthenticated`, 세션을 확인하지 못하면 503 `auth_unavailable`.
+
+- `GET /auth/me` → `{ enabled: boolean; method: "" | "oidc" | "local"; user: { name: string; groups: string[]; expiresAt: string } | null }`
+- (OIDC) `GET /auth/login?next=/경로` → IdP 로 이동 (Authorization Code + PKCE). `next` 는 이 사이트의 화면 경로만 받는다.
+- (OIDC) `GET /auth/callback` → 성공하면 `next` 로, 실패하면 `/?login=denied|expired|failed|unavailable` 로 이동한다.
 - `POST /auth/logout` → 204. `Origin` 이 `PUBLIC_URL` 과 같아야 한다. KubeScope 세션만 끝내고 IdP 의 로그인은 그대로 둔다.
 - 세션은 8시간이고 늘어나지 않는다. 그룹은 로그인한 때의 ID 토큰 `groups` 값이며, 바뀐 그룹은 다시 로그인해야 적용된다.
+
+자체 로그인 (`POST /auth/local/*`, 성공하면 204). `Origin` 이 `PUBLIC_URL` 과 같아야 한다.
+
+- `login` `{ login, password }`. 틀린 비밀번호, 없는 아이디, 사용 중지된 사용자는 똑같이 401 `bad_login`.
+- `setup` `{ token, login, password }` — 초대받은 사람이 아이디와 비밀번호를 정하고 바로 로그인한다. 쓸 수 없는 초대는 404, 이미 쓰는 아이디는 409 `login_taken` (쓸 수 있는 초대가 있을 때만 알 수 있다).
+- `password` `{ current, password }` — 자기 비밀번호를 바꾼다. 모든 세션이 끝나고 요청한 브라우저만 다시 로그인된다.
+- 비밀번호는 15~128자이고 Argon2id 해시만 저장한다. 글자 종류는 강제하지 않지만, 거의 같은 글자이거나 아이디가 들어간 것은 받지 않는다. 유출된 비밀번호 목록과는 비교하지 않는다.
+- 아이디마다 다섯 번째 시도부터 30초, 1분, 2분 … 최대 15분 동안 막고 429 를 준다. 없는 아이디도 같다. 비밀번호를 확인하기 전에 세므로 동시에 보내도 더 시도할 수 없다. 누군가 일부러 틀려서 다른 사람의 로그인을 막을 수는 있다. 앞선 실패 횟수는 다음 로그인의 감사 기록에 남는다.
+- 해시 계산은 동시에 두 개까지만 하고, 3초 넘게 기다리면 503 `busy`.
+- 2단계 인증은 없다. 필요하면 OIDC 를 쓴다.
 
 ### 권한
 
@@ -190,14 +210,14 @@ type Result = "excluded" | "unknown" | "passed";
 
 `AUTHZ_KUBERNETES=true` 를 주면 쿠버네티스 RBAC 도 함께 본다. **둘 다** 허용해야 보인다. 백엔드가 종류(와 네임스페이스)마다 `list` 할 수 있는지 `SubjectAccessReview` 로 묻는다.
 
-- 사용자는 `oidc:<sub>`, 그룹은 `oidc:<그룹>` 과 `system:authenticated` 로 묻고, 답은 1분 동안 기억한다. 하나라도 답을 받지 못하면 예전 답을 쓰지 않고 503.
+- 자체 로그인 사용자는 `kubescope:<사용자 ID>` 로 묻는다. OIDC 사용자는 `oidc:<sub>`, 그룹은 `oidc:<그룹>` 과 `system:authenticated` 로 묻고, 답은 1분 동안 기억한다. 하나라도 답을 받지 못하면 예전 답을 쓰지 않고 503.
 - Event 는 그 네임스페이스의 Event 도 `list` 할 수 있어야 한다. 자세히 수집하지 않는 종류는 클러스터 전체에서 `list` 할 수 있을 때만 나온다.
 
 ## 사용자와 권한 관리 /api/v1/access/*
 
 로그인을 켰을 때만 있다.
 
-로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 연결돼 있어야 한다. 아니면 403 `not_registered`. `ACCESS_ROOT_SUBJECT` 를 주면, root 가 하나도 없을 때만 그 계정을 첫 최고 관리자로 만든다. 다른 사용자는 초대 링크로 연결한다.
+OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 연결돼 있어야 한다. 아니면 403 `not_registered`. `ACCESS_ROOT_SUBJECT` 를 주면, root 가 하나도 없을 때만 그 계정을 첫 최고 관리자로 만든다. 다른 사용자는 초대 링크로 연결한다. 자체 로그인에서는 초대 링크로 아이디와 비밀번호를 만든다.
 
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
@@ -209,8 +229,8 @@ type Result = "excluded" | "unknown" | "passed";
 - `PUT /access/units|users|groups/{id}/name` `{ name }`, `PUT /access/users/{id}/disabled` `{ disabled }` → 204
 - `DELETE /access/units|users|groups/{id}` → 204. 사용자나 그룹을 지우면 거기서 나온 권한도 사라진다.
 - `POST /access/users/{id}/invite` → `{ token, expires }`. 아직 연결되지 않은 사용자만. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 것은 쓸 수 없다. 대상의 모든 권한을 줄 수 있어야 한다. 화면은 값을 주소의 `#` 뒤에 넣어 서버 로그에 남지 않게 한다 (`/invite#<token>`).
-- `POST /access/accept` `{ token }` → 204. 로그인했지만 등록되지 않은 계정이 쓴다. 초대를 만든 사람이 **지금도** 그 사용자를 초대할 수 있는지 다시 확인한다. 실패한 이유는 구별하지 않고 404 다.
-- `DELETE /access/users/{id}/identity` → 204. 계정 연결을 끊고 남은 초대를 없앤다. 최고 관리자의 연결은 끊을 수 없다.
+- `POST /access/accept` `{ token }` → 204. (OIDC 만) 로그인했지만 등록되지 않은 계정이 쓴다. 초대를 만든 사람이 **지금도** 그 사용자를 초대할 수 있는지 다시 확인한다. 실패한 이유는 구별하지 않고 404 다.
+- `DELETE /access/users/{id}/identity` → 204. OIDC 연결, 비밀번호, 세션, 남은 초대를 모두 없앤다. 최고 관리자의 연결은 끊을 수 없다.
 - `POST|DELETE /access/members` `{ group, user }` → 204
 - `POST /access/grants` `{ user | group, permission, scope, delegable?, expires? }` → `{ id }`
   - `scope` 는 리소스 권한이면 `{ namespace, group, resource, name, key? }`, 관리 권한이면 `{ unit }`. `*` 는 그 칸의 모든 값이다. `namespace` 의 빈 값은 클러스터 범위 리소스이고 `*` 에 들어가지 않는다.

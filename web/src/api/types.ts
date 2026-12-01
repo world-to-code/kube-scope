@@ -493,6 +493,8 @@ export interface CatalogObjectsResponse {
 export interface Me {
   /** 로그인을 쓰는 설치인가 */
   enabled: boolean;
+  /** 로그인 방식. 둘 중 하나만 쓴다. */
+  method?: "" | "oidc" | "local";
   user: { name: string; groups: string[]; expiresAt: string } | null;
 }
 

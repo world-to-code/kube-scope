@@ -1,4 +1,4 @@
-// Package auth 는 OIDC 로그인과 세션을 맡는다.
+// Package auth 는 로그인과 세션을 맡는다. OIDC 나 자체 로그인 중 하나만 쓴다.
 //
 // 브라우저에는 무작위 세션 값만 주고 DB 에는 그 해시만 둔다. IdP 토큰은 로그인할 때 확인만 하고 버린다.
 package auth
@@ -37,7 +37,7 @@ const (
 	callbackPath = "/api/v1/auth/callback"
 )
 
-// Config 는 OIDC 설정이다. 모두 비어 있으면 로그인을 쓰지 않는다.
+// Config 는 로그인 설정이다. 모두 비어 있으면 로그인을 쓰지 않는다. 자체 로그인이면 Issuer 가 store.LocalIssuer 다.
 type Config struct {
 	Issuer       string
 	ClientID     string
@@ -47,6 +47,7 @@ type Config struct {
 }
 
 // LoadConfig 는 환경 변수를 읽는다. 일부만 있으면 오류다 — 로그인 없이 열리지 않게 한다.
+// OIDC 를 설정하면 AUTH_LOCAL 이 있어도 자체 로그인은 꺼진다. OIDC 설정이 일부만 있을 때도 자체 로그인으로 대신하지 않는다.
 func LoadConfig(getenv func(string) string) (Config, error) {
 	c := Config{
 		Issuer:       getenv("OIDC_ISSUER"),
@@ -54,6 +55,18 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		ClientSecret: getenv("OIDC_CLIENT_SECRET"),
 		PublicURL:    strings.TrimRight(getenv("PUBLIC_URL"), "/"),
 		AllowedGroup: getenv("OIDC_ALLOWED_GROUP"),
+	}
+	local := false
+	switch v := getenv("AUTH_LOCAL"); v {
+	case "", "false":
+	case "true":
+		local = true
+	default:
+		return c, fmt.Errorf("AUTH_LOCAL 은 true 나 false 여야 한다: %q", v)
+	}
+	if local && c == (Config{PublicURL: c.PublicURL}) {
+		c.Issuer = store.LocalIssuer
+		return c, checkPublicURL(c.PublicURL)
 	}
 	if c == (Config{}) {
 		return c, nil
@@ -63,14 +76,35 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		{"PUBLIC_URL", c.PublicURL}, {"OIDC_ALLOWED_GROUP", c.AllowedGroup},
 	} {
 		if v.value == "" {
-			return c, fmt.Errorf("로그인 설정이 빠졌다: %s", v.name)
+			return c, fmt.Errorf("로그인 설정이 빠졌다: %s (자체 로그인을 쓰려면 AUTH_LOCAL=true)", v.name)
 		}
 	}
-	u, err := url.Parse(c.PublicURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
-		return c, fmt.Errorf("PUBLIC_URL 은 경로 없는 https 주소여야 한다: %q", c.PublicURL)
+	if !strings.Contains(c.Issuer, "://") { // 자체 로그인의 발급자와 겹치지 않게 한다
+		return c, fmt.Errorf("OIDC_ISSUER 는 주소여야 한다: %q", c.Issuer)
 	}
-	return c, nil
+	return c, checkPublicURL(c.PublicURL)
+}
+
+func checkPublicURL(v string) error {
+	u, err := url.Parse(v)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
+		return fmt.Errorf("PUBLIC_URL 은 경로 없는 https 주소여야 한다: %q", v)
+	}
+	return nil
+}
+
+// Local 은 자체 로그인을 쓰는지 알려 준다.
+func (c Config) Local() bool { return c.Issuer == store.LocalIssuer }
+
+// Method 는 화면에 알려 줄 로그인 방식이다: "", "oidc", "local".
+func (c Config) Method() string {
+	switch {
+	case !c.Enabled():
+		return ""
+	case c.Local():
+		return "local"
+	}
+	return "oidc"
 }
 
 // Enabled 는 로그인을 쓰는지 알려 준다.
@@ -92,6 +126,7 @@ type Auth struct {
 	client   *http.Client
 	log      *slog.Logger
 	now      func() time.Time
+	local    *local // 자체 로그인을 쓸 때만 있다
 
 	mu       sync.Mutex
 	provider *oidc.Provider
@@ -108,15 +143,22 @@ func (a *Auth) Routes(mux *http.ServeMux) {
 	if !a.cfg.Enabled() {
 		return
 	}
+	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
+	if a.cfg.Local() {
+		mux.HandleFunc("POST "+localPath+"login", a.localHandler(a.localLogin))
+		mux.HandleFunc("POST "+localPath+"setup", a.localHandler(a.localSetup))
+		mux.HandleFunc("POST "+localPath+"password", a.localHandler(a.localPassword))
+		return
+	}
 	mux.HandleFunc("GET /api/v1/auth/login", a.login)
 	mux.HandleFunc("GET "+callbackPath, a.callback)
-	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
 }
 
 // open 은 로그인 없이 쓰는 경로다. 여기 없는 경로는 모두 세션이 필요하다.
 var open = map[string]bool{
 	"/healthz": true, "/readyz": true, "/metrics": true,
 	"/api/v1/auth/me": true, "/api/v1/auth/login": true, callbackPath: true, "/api/v1/auth/logout": true,
+	localPath + "login": true, localPath + "setup": true, // 자체 로그인을 쓰지 않으면 없는 경로다
 }
 
 type userKey struct{}
@@ -165,14 +207,14 @@ func (a *Auth) session(r *http.Request) (store.Session, error) {
 	if err != nil {
 		return store.Session{}, err
 	}
-	if v.Issuer != a.cfg.Issuer || !slices.Contains(v.Groups, a.cfg.AllowedGroup) {
+	if v.Issuer != a.cfg.Issuer || !a.cfg.Local() && !slices.Contains(v.Groups, a.cfg.AllowedGroup) {
 		return store.Session{}, store.ErrNotFound
 	}
 	return v, nil
 }
 
 func (a *Auth) me(w http.ResponseWriter, r *http.Request) {
-	out := map[string]any{"enabled": a.cfg.Enabled(), "user": nil}
+	out := map[string]any{"enabled": a.cfg.Enabled(), "method": a.cfg.Method(), "user": nil}
 	if a.cfg.Enabled() {
 		v, err := a.session(r)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -181,7 +223,7 @@ func (a *Auth) me(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err == nil {
-			out["user"] = map[string]any{"name": v.Username, "groups": v.Groups, "expiresAt": v.ExpiresAt.UTC()}
+			out["user"] = map[string]any{"name": v.Username, "groups": append([]string{}, v.Groups...), "expiresAt": v.ExpiresAt.UTC()}
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -254,16 +296,20 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, "unavailable")
 		return
 	}
-	// 다시 로그인했으면 전에 쓰던 세션은 끝낸다.
+	a.endPrevious(r)
+	a.log.Info("로그인", "subject", v.Subject)
+	setCookie(w, sessionCookie, token, sessionTTL)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, safeNext(t.Next), http.StatusFound)
+}
+
+// endPrevious 는 다시 로그인했을 때 그 브라우저가 전에 쓰던 세션을 끝낸다.
+func (a *Auth) endPrevious(r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
 		if err := a.sessions.DeleteSession(r.Context(), hash(c.Value)); err != nil {
 			a.log.Warn("이전 세션 삭제 실패", "error", err)
 		}
 	}
-	a.log.Info("로그인", "subject", v.Subject)
-	setCookie(w, sessionCookie, token, sessionTTL)
-	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, safeNext(t.Next), http.StatusFound)
 }
 
 // exchange 는 코드를 토큰으로 바꾸고, ID 토큰의 서명·발급자·대상·만료·nonce 를 확인한다.

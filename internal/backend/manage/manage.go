@@ -30,10 +30,10 @@ type Store interface {
 	RenameUser(ctx context.Context, who store.Actor, id, name string) error
 	SetUserDisabled(ctx context.Context, who store.Actor, id string, disabled bool) error
 	DeleteUser(ctx context.Context, who store.Actor, id string) error
-	InviteUser(ctx context.Context, who store.Actor, id string) (string, time.Time, error)
+	InviteUser(ctx context.Context, who store.Actor, id string, local bool) (string, time.Time, error)
 	UnlinkUser(ctx context.Context, who store.Actor, id string) error
 	AcceptInvite(ctx context.Context, issuer, subject, username, token string) error
-	Linked(ctx context.Context) (map[string]bool, error)
+	Linked(ctx context.Context, local bool) (map[string]bool, error)
 	CreateGroup(ctx context.Context, who store.Actor, unit, name string) (string, error)
 	RenameGroup(ctx context.Context, who store.Actor, id, name string) error
 	DeleteGroup(ctx context.Context, who store.Actor, id string) error
@@ -46,11 +46,14 @@ type Store interface {
 // Server 는 /api/v1/access 핸들러다.
 type Server struct {
 	store Store
+	local bool
 	log   *slog.Logger
 }
 
-// New 는 Server 를 만든다.
-func New(s Store, log *slog.Logger) *Server { return &Server{store: s, log: log} }
+// New 는 Server 를 만든다. local 은 자체 로그인을 쓰는지다.
+func New(s Store, local bool, log *slog.Logger) *Server {
+	return &Server{store: s, local: local, log: log}
+}
 
 type handler func(r *http.Request, who store.Actor) (any, error)
 
@@ -83,7 +86,11 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	} {
 		mux.Handle(pattern, s.wrap(h))
 	}
-	mux.HandleFunc("POST /api/v1/access/accept", s.accept)
+	// 자체 로그인은 초대받은 사람이 비밀번호를 정한다 (auth 패키지). 이 경로를 열면 자체 계정 하나로
+	// 다른 사람의 초대를 받아 두 사람의 권한을 쓸 수 있게 된다.
+	if !s.local {
+		mux.HandleFunc("POST /api/v1/access/accept", s.accept)
+	}
 }
 
 func (s *Server) wrap(h handler) http.Handler {
@@ -148,7 +155,7 @@ func (s *Server) accept(w http.ResponseWriter, r *http.Request) {
 
 // invite 는 초대 값을 한 번만 돌려준다. 다시 볼 수 없고, 새로 만들면 전의 것은 쓸 수 없다.
 func (s *Server) invite(r *http.Request, who store.Actor) (any, error) {
-	token, expires, err := s.store.InviteUser(r.Context(), who, r.PathValue("id"))
+	token, expires, err := s.store.InviteUser(r.Context(), who, r.PathValue("id"), s.local)
 	if err != nil {
 		return nil, err
 	}
@@ -309,7 +316,7 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	linked, err := s.store.Linked(r.Context())
+	linked, err := s.store.Linked(r.Context(), s.local)
 	if err != nil {
 		return nil, err
 	}

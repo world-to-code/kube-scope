@@ -23,6 +23,8 @@ import (
 const (
 	// prefix 는 로그인한 사용자와 그룹에 붙인다. IdP 에 system:masters 같은 그룹이 있어도 쿠버네티스의 그룹이 되지 않는다.
 	prefix = "oidc:"
+	// 자체 로그인 사용자는 KubeScope 사용자 ID 로 묻는다.
+	localPrefix = "kubescope:"
 
 	ttl         = time.Minute // 권한을 거두면 늦어도 이만큼 뒤에 적용된다
 	timeout     = 14 * time.Second
@@ -119,7 +121,11 @@ func (a *Authorizer) Scope(ctx context.Context) (*store.Scope, error) {
 	defer cancel()
 	started := a.now()
 	// 이름은 바뀌거나 다른 사람이 다시 쓸 수 있으므로, 바뀌지 않는 subject 로 묻는다.
-	scope, err := a.resolve(rctx, prefix+u.Subject, groups)
+	name := prefix + u.Subject
+	if u.Issuer == store.LocalIssuer {
+		name = localPrefix + u.Subject // OIDC 사용자와 겹치지 않게 한다
+	}
+	scope, err := a.resolve(rctx, name, groups)
 	if err != nil {
 		return nil, err
 	}

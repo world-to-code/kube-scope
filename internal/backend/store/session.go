@@ -21,6 +21,10 @@ type Session struct {
 
 // CreateSession 은 세션을 저장하고, 끝난 세션을 함께 지운다.
 func (s *Store) CreateSession(ctx context.Context, idHash []byte, v Session) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error { return createSession(ctx, tx, idHash, v) })
+}
+
+func createSession(ctx context.Context, tx pgx.Tx, idHash []byte, v Session) error {
 	groups := v.Groups
 	if groups == nil {
 		groups = []string{}
@@ -29,10 +33,10 @@ func (s *Store) CreateSession(ctx context.Context, idHash []byte, v Session) err
 	if err != nil {
 		return fmt.Errorf("그룹 변환: %w", err)
 	}
-	if _, err := s.pool.Exec(ctx, `delete from auth_session where expires_at <= now()`); err != nil {
+	if _, err := tx.Exec(ctx, `delete from auth_session where expires_at <= now()`); err != nil {
 		return fmt.Errorf("끝난 세션 정리: %w", err)
 	}
-	_, err = s.pool.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 insert into auth_session (id_hash, issuer, subject, username, groups, expires_at) values ($1,$2,$3,$4,$5::jsonb,$6)`,
 		idHash, v.Issuer, v.Subject, v.Username, string(raw), v.ExpiresAt)
 	if err != nil {
