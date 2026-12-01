@@ -701,6 +701,13 @@ export interface ResourceYaml {
   readAt: string;
 }
 
+/** 고친 값은 요청에만 싣고, 답에는 값이 없다. */
+export interface ConfigEditResult {
+  argocd: boolean;
+  applied: boolean;
+  at: string;
+}
+
 export interface ConfigValue {
   value: string;
   binary: boolean;

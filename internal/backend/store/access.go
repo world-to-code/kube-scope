@@ -777,6 +777,19 @@ func (s *Store) AuditChange(ctx context.Context, who Actor, c WorkloadChange) er
 	return audit(ctx, s.pool, who, change{action: "workload." + c.Action, target: c.Namespace + "/" + c.Name, detail: detail, reason: c.Reason}, outcome)
 }
 
+// AuditConfigEdit 는 ConfigMap 키 하나의 값을 바꾸려 한 것과 그 결과를 남긴다. 값은 남기지 않는다.
+func (s *Store) AuditConfigEdit(ctx context.Context, who Actor, namespace, name, key string, preview bool, phase, reason string) error {
+	outcome := "allowed"
+	if phase == ChangeDenied {
+		outcome = "denied"
+	}
+	detail := map[string]any{"namespace": namespace, "name": name, "key": key, "phase": phase}
+	if preview {
+		detail["preview"] = true
+	}
+	return audit(ctx, s.pool, who, change{action: "configmap.value.edit", target: namespace + "/" + name, detail: detail, reason: reason}, outcome)
+}
+
 // AuditLogin 은 로그인, 로그아웃, 거부한 로그인을 기록한다. 아직 등록되지 않은 계정일 수 있어 subject 로 남긴다.
 func (s *Store) AuditLogin(ctx context.Context, v Session, action string, allowed bool) error {
 	outcome := "denied"

@@ -203,42 +203,51 @@ func (s *Server) changeWorkload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. 시도를 남기지 못하면 바꾸지 않는다.
-	entry.Phase = store.ChangeStarted
-	if err := s.store.AuditChange(ctx, who, entry); err != nil {
-		s.internal(w, "감사 기록", err)
-		return
+	if s.execute(ctx, w, in.Action, func(ctx context.Context) error {
+		return s.patch(ctx, username, gvr, in.Namespace, in.Name, sub, patch, false)
+	}, func(ctx context.Context, phase, reason string) error {
+		entry.Phase, entry.Reason = phase, reason
+		return s.store.AuditChange(ctx, who, entry)
+	}) {
+		out.Applied = true
+		reply(w, http.StatusOK, out)
 	}
+}
 
-	// 4. 시작했으면 브라우저가 끊겨도 멈추지 않고 결과까지 남긴다.
+// execute 는 시도를 남기고, 바꾸고, 결과를 남긴다. 바꾸지 못했으면 답까지 하고 false 를 준다.
+func (s *Server) execute(ctx context.Context, w http.ResponseWriter, action string, apply func(context.Context) error, record func(ctx context.Context, phase, reason string) error) bool {
+	// 시도를 남기지 못하면 바꾸지 않는다.
+	if err := record(ctx, store.ChangeStarted, ""); err != nil {
+		s.internal(w, "감사 기록", err)
+		return false
+	}
+	// 시작했으면 브라우저가 끊겨도 멈추지 않고 결과까지 남긴다.
 	run, stop := context.WithTimeout(context.WithoutCancel(ctx), kubeTimeout)
 	defer stop()
-	err = s.patch(run, username, gvr, in.Namespace, in.Name, sub, patch, false)
-	entry.Phase = store.ChangeDone
+	err := apply(run)
+	phase := store.ChangeDone
 	status, code, msg := 0, "", ""
 	if err != nil {
-		entry.Phase = store.ChangeFailed
+		phase = store.ChangeFailed
 		status, code, msg = changeError(err)
 		if code == "kubernetes_unavailable" {
 			// 답을 받지 못했거나 서버 오류면 바뀌었을 수도 있다.
-			entry.Phase = store.ChangeUnknown
+			phase = store.ChangeUnknown
 			status, code, msg = http.StatusBadGateway, "unknown_result", "바뀌었는지 확인하지 못했습니다. 다시 하기 전에 지금 상태를 보세요"
-			s.log.Error("워크로드 변경 결과를 모른다", "action", in.Action, "reason", string(apierrors.ReasonForError(err)), "type", fmt.Sprintf("%T", err))
+			s.log.Error("변경 결과를 모른다", "action", action, "reason", string(apierrors.ReasonForError(err)), "type", fmt.Sprintf("%T", err))
 		}
-		entry.Reason = code
 	}
 	rec, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer done()
-	if aerr := s.store.AuditChange(rec, who, entry); aerr != nil {
+	if aerr := record(rec, phase, code); aerr != nil {
 		// 시도는 이미 남았다. 바뀐 것을 실패했다고 답하면 한 번 더 하게 된다.
-		s.log.Error("변경 결과를 감사 기록에 남기지 못했다", "action", in.Action, "phase", entry.Phase, "error", aerr)
+		s.log.Error("변경 결과를 감사 기록에 남기지 못했다", "action", action, "phase", phase, "error", aerr)
 	}
 	if err != nil {
 		fail(w, status, code, msg)
-		return
+		return false
 	}
-	out.Applied = true
-	reply(w, http.StatusOK, out)
+	return true
 }
 
 func describeChange(obj *unstructured.Unstructured, kind string) changeOutput {

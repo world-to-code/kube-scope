@@ -530,6 +530,9 @@ func TestLiveRole(t *testing.T) {
 	if err := l.AuditYAMLRead(ctx, Actor{ID: "u1", Name: "u"}, "Pod", "shop", "web-1", "p1", ""); err != nil {
 		t.Errorf("YAML 감사 기록: %v", err)
 	}
+	if err := l.AuditConfigEdit(ctx, Actor{ID: "u1", Name: "u"}, "shop", "conf", "k", false, ChangeStarted, ""); err != nil {
+		t.Errorf("수정 감사 기록: %v", err)
+	}
 	if err := l.AuditChange(ctx, Actor{ID: "u1", Name: "u"}, WorkloadChange{Action: "restart", Kind: "Deployment", Namespace: "shop", Name: "web", UID: "d1", Phase: ChangeStarted}); err != nil {
 		t.Errorf("변경 감사 기록: %v", err)
 	}

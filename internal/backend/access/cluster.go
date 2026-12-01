@@ -11,6 +11,7 @@ import (
 // KubeScope 권한을 하나도 포함하지 않는다: 실시간 조회는 둘 다 있어야 한다. 최고 관리자도 직접 받아야 연결한다.
 const (
 	ClusterConfigMaps Permission = "cluster.configmaps.get"
+	ClusterConfigEdit Permission = "cluster.configmaps.patch"
 	ClusterLogs       Permission = "cluster.pods.logs"
 	ClusterYAML       Permission = "cluster.yaml.get"
 	ClusterRestart    Permission = "cluster.workloads.restart"

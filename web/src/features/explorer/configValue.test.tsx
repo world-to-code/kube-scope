@@ -51,4 +51,56 @@ describe("ConfigValueView", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText("level: debug")).toBeNull();
   });
+
+  const answers = (...list: Response[]) => {
+    const sent: Array<{ url: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init?.body)) });
+      return list[sent.length - 1] ?? json({}, 500);
+    });
+    return sent;
+  };
+
+  it("고친 값은 확인한 뒤 한 번 더 눌러야 바꾸고, 읽었을 때의 버전을 보낸다", async () => {
+    const sent = answers(json(VALUE), json({ argocd: true, applied: false, at: "" }), json({ error: { code: "changed", message: "다시 확인하세요" } }, 409), json({ argocd: true, applied: false, at: "" }), json({ argocd: true, applied: true, at: "" }));
+    const user = userEvent.setup();
+    view();
+    await user.click(screen.getByRole("button", { name: "app.yaml 지금 값 보기" }));
+    await user.click(await screen.findByRole("button", { name: "app.yaml 값 수정" }));
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("바뀐 내용이 없습니다");
+    expect(sent).toHaveLength(1);
+
+    await user.type(screen.getByLabelText("app.yaml 새 값"), "2");
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    expect((await screen.findByLabelText("바꾸기 전")).textContent).toBe("level: debug");
+    expect(screen.getByLabelText("바꾼 후").textContent).toBe("level: debug2");
+    expect(screen.getByText(/Argo CD가 관리합니다/)).toBeInTheDocument();
+    const edit = { namespace: "shop", name: "conf", key: "app.yaml", value: "level: debug2", resourceVersion: "7" };
+    expect(sent[1]).toEqual({ url: "/api/v1/live/configmaps/edit", body: { ...edit, preview: true } });
+
+    // 실패해도 고치던 값은 남는다.
+    await user.click(screen.getByRole("button", { name: "값 바꾸기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("다시 확인하세요");
+    expect(sent[2]?.body).toEqual(edit);
+    expect(screen.getByLabelText("app.yaml 새 값")).toHaveValue("level: debug2");
+
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    await user.click(await screen.findByRole("button", { name: "값 바꾸기" }));
+    expect(await screen.findByText(/값을 바꿨습니다/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(screen.queryByText(/level: debug/)).toBeNull();
+    expect(sent).toHaveLength(5);
+  });
+
+  it("바이너리와 CR 줄바꿈은 고칠 수 없다", async () => {
+    for (const value of [{ ...VALUE, binary: true }, { ...VALUE, value: "a\r\nb" }]) {
+      answers(json(value));
+      const { unmount } = view();
+      await userEvent.setup().click(screen.getByRole("button", { name: "app.yaml 지금 값 보기" }));
+      await screen.findByLabelText("app.yaml 값");
+      expect(screen.queryByRole("button", { name: "app.yaml 값 수정" })).toBeNull();
+      unmount();
+    }
+  });
 });

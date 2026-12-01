@@ -87,10 +87,11 @@ var Catalog = map[Permission]Info{
 	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly, Change: true},
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
 	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Ready: true},
-	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Change: true},
+	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Change: true, Ready: true},
 
 	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.
 	ClusterConfigMaps: {Label: "쿠버네티스: ConfigMap 읽기", Role: "kubescope-user-configmap-read", Ready: true},
+	ClusterConfigEdit: {Label: "쿠버네티스: ConfigMap 값 수정", Role: "kubescope-user-configmap-edit", Change: true, Ready: true},
 	ClusterLogs:       {Label: "쿠버네티스: Pod 로그 읽기", Role: "kubescope-user-pod-logs", Ready: true},
 	ClusterYAML:       {Label: "쿠버네티스: 기본 종류의 YAML 읽기", Role: "kubescope-user-yaml-read", Ready: true},
 	ClusterRestart:    {Label: "쿠버네티스: 워크로드 재시작", Role: "kubescope-user-workload-restart", Change: true, Ready: true},

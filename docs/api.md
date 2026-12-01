@@ -329,6 +329,19 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - 사용자마다 2개, 모두 10개까지 열 수 있다. 하나는 10분, 약 5MiB 까지고, 10초 동안 받지 못하면 끊는다. 화면은 저절로 다시 시작하지 않고, `denied` 면 받은 로그도 지운다.
 - 감사 기록은 시작할 때(기록하지 못하면 시작하지 않는다)와 권한이 없어져 끊을 때(`access_lost`) 남는다. `detail.follow` 가 true 다.
 
+## POST /api/v1/live/configmaps/edit
+
+ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
+
+```json
+{ "namespace": "shop", "name": "conf", "key": "app.yaml", "value": "…", "resourceVersion": "7", "preview": false }
+```
+
+- KubeScope 의 `configmap.values.edit`(키마다)와 쿠버네티스 RBAC(`cluster.configmaps.patch`)이 **모두** 있어야 한다. 둘 다 만료가 필수이고, 최고 관리자도 직접 받아야 한다.
+- `resourceVersion` 은 값 보기에서 받은 것이다. 그 뒤에 ConfigMap 이 바뀌었으면 409 `changed` 이고 덮어쓰지 않는다. 값은 256KiB 까지다. 새 키, 키 지우기, 바이너리, immutable, `kube-root-ca.crt` 는 바꿀 수 없다. 정책도 새 키, 키 지우기, 바이너리, 메타데이터의 변경을 막는다.
+- 키마다 나눈 권한은 `live` 가 지킨다. RBAC 은 네임스페이스의 모든 ConfigMap 에 준다.
+- `preview` 와 감사 기록의 단계는 아래의 `workloads/change` 와 같다. 값은 답, 감사 기록, 로그에 싣지 않는다. 답: `{ "argocd": false, "applied": true, "at": "…" }`
+
 ## POST /api/v1/live/workloads/change
 
 로그인한 사용자의 쿠버네티스 신원으로 워크로드를 재시작하거나 크기를 바꾼다.

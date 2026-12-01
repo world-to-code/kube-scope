@@ -16,12 +16,12 @@ const TYPES = [
   ["user", "사용자"],
   ["group", "그룹"],
   ["unit", "관리 영역"],
-  ["config", "ConfigMap 값 보기"],
+  ["config", "ConfigMap 값 보기와 수정"],
   ["logs", "로그 보기"],
   ["yaml", "YAML 보기"],
   ["change", "워크로드 변경"],
 ] as const;
-/** 워크로드를 바꾼 기록은 시도와 결과가 따로 있다. */
+/** 바꾼 기록은 시도와 결과가 따로 있다. */
 const PHASE_SHORT: Record<string, string> = { started: "시작함", done: "바꿈", failed: "실패", unknown: "결과 모름" };
 const BAD_PHASES: ReadonlySet<string> = new Set(["failed", "unknown"]);
 const PERIODS = [

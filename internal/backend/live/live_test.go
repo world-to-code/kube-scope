@@ -70,6 +70,9 @@ func (f *fakeStore) AuditYAMLRead(_ context.Context, who store.Actor, kind, ns, 
 	f.audits = append(f.audits, strings.Join([]string{who.ID, kind, ns, name, uid, reason}, "|"))
 	return f.auditErr
 }
+func (f *fakeStore) AuditConfigEdit(_ context.Context, _ store.Actor, _, _, _ string, _ bool, phase, reason string) error {
+	return f.AuditChange(context.Background(), store.Actor{}, store.WorkloadChange{Phase: phase, Reason: reason})
+}
 func (f *fakeStore) AuditChange(_ context.Context, _ store.Actor, c store.WorkloadChange) error {
 	f.audits = append(f.audits, c.Phase+"|"+c.Reason)
 	if c.Phase == f.auditFail {

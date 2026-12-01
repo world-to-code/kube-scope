@@ -7,6 +7,7 @@ import type {
   CatalogKind,
   CatalogObjectsParams,
   CatalogObjectsResponse,
+  ConfigEditResult,
   ConfigValue,
   FollowEnd,
   PodLogs,
@@ -181,6 +182,11 @@ export const api = {
   configValue: async (target: { namespace: string; name: string; key: string }, signal: AbortSignal) => {
     const res = await send("POST", "/live/configmaps/value", target, { signal, cache: "no-store" });
     return (await res.json()) as ConfigValue;
+  },
+
+  editConfig: async (edit: { namespace: string; name: string; key: string; value: string; resourceVersion: string; preview?: boolean }, signal?: AbortSignal) => {
+    const res = await send("POST", "/live/configmaps/edit", edit, { ...(signal ? { signal } : {}), cache: "no-store" });
+    return (await res.json()) as ConfigEditResult;
   },
 
   /** 로그도 부른 화면에만 둔다. */

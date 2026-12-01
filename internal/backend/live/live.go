@@ -1,4 +1,4 @@
-// Package live 는 API 서버의 지금 값을 로그인한 사용자의 신원으로 읽고, 워크로드를 재시작하거나 크기를 바꾼다.
+// Package live 는 API 서버의 지금 값을 로그인한 사용자의 신원으로 읽고, 워크로드의 재시작과 크기 조정, ConfigMap 값 수정을 한다.
 // 조회용 백엔드와 따로 실행하고, 로그인과 KubeScope 권한을 스스로 확인한다. 쿠버네티스 RBAC 도 허용해야 값을 준다.
 // 값은 응답에만 싣는다. DB, 로그, 캐시에 두지 않는다.
 package live
@@ -40,6 +40,7 @@ type Store interface {
 	AuditConfigRead(ctx context.Context, who store.Actor, namespace, name, key, reason string) error
 	AuditLogRead(ctx context.Context, who store.Actor, namespace, name, uid, container string, previous, follow bool, reason string) error
 	AuditYAMLRead(ctx context.Context, who store.Actor, kind, namespace, name, uid, reason string) error
+	AuditConfigEdit(ctx context.Context, who store.Actor, namespace, name, key string, preview bool, phase, reason string) error
 	AuditChange(ctx context.Context, who store.Actor, c store.WorkloadChange) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 }
@@ -88,6 +89,7 @@ func New(st Store, get GetConfigMap, pods Pods, object GetObject, patch PatchObj
 // 키 이름이 주소에 실려 프록시 로그에 남지 않게 본문으로 받는다. POST 라서 다른 사이트에서 온 요청도 걸러진다.
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"configmaps/value", s.configValue)
+	mux.HandleFunc("POST "+Path+"configmaps/edit", s.editConfig)
 	mux.HandleFunc("POST "+Path+"pods/logs", s.podLogs)
 	mux.HandleFunc("POST "+Path+"pods/logs/follow", s.followLogs)
 	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)
