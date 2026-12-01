@@ -67,6 +67,10 @@ type Batch struct {
 	// (metrics.k8s.io). The backend keeps only the latest sample; history is
 	// a metrics system's job.
 	NodeUsage []NodeUsage `json:",omitempty"`
+	// PodUsage, when set, is one measurement of each pod's CPU/memory use.
+	// The backend keeps a short history. ClusterID is set with it.
+	PodUsage  []PodUsage `json:",omitempty"`
+	ClusterID string     `json:",omitempty"`
 	// Catalog, when set, is one step of a scan over every API kind.
 	Catalog *Catalog `json:",omitempty"`
 }
@@ -105,6 +109,15 @@ type CatalogItem struct {
 	UID, Namespace, Name string
 	CreatedAt            time.Time
 	Cells                map[string]string `json:",omitempty"`
+}
+
+// PodUsage is one measurement of one pod, summed over its containers. At is
+// the end of the measured window, which lies within this pod's lifetime.
+type PodUsage struct {
+	UID         string
+	CPUMicro    int64
+	MemoryBytes int64
+	At          time.Time
 }
 
 // NodeUsage is one node's resource use at At.

@@ -32,6 +32,9 @@ type Config struct {
 	// NodeMetrics enables reading node CPU/memory use from metrics.k8s.io
 	// (metrics-server). Needs get/list on nodes.metrics.k8s.io.
 	NodeMetrics bool
+	// PodMetrics enables reading pod CPU/memory use from metrics.k8s.io.
+	// Needs list on pods.metrics.k8s.io.
+	PodMetrics bool
 	// Catalog enables listing every API kind (names and a few status columns).
 	Catalog bool
 
@@ -189,6 +192,9 @@ func FromEnv() Config {
 				cfg.ExcludeResources = append(cfg.ExcludeResources, t)
 			}
 		}
+	}
+	if v := os.Getenv("KUBESCOPE_POD_METRICS"); v != "" {
+		cfg.PodMetrics = v == "true"
 	}
 	if v := os.Getenv("KUBESCOPE_NODE_METRICS"); v != "" {
 		cfg.NodeMetrics = v == "true"

@@ -362,6 +362,11 @@ func main() {
 			if cfg.NodeMetrics {
 				go runNodeUsage(mainCtx, dynClient, transportClient.SendBatch, log)
 			}
+			if cfg.PodMetrics {
+				go runPodUsage(mainCtx, dynClient, cfg.ClusterID, func() ([]*unstructured.Unstructured, error) {
+					return factory.Objects(podGVR)
+				}, transportClient.SendBatch, log)
+			}
 			if cfg.Catalog {
 				if col, err := catalog.New(restCfg); err != nil {
 					log.Error("catalog: client setup failed", "err", err)

@@ -43,6 +43,8 @@ func (f *fakeStore) Write(_ context.Context, e []normalizer.RuntimeEvent, o []no
 	return store.Counts{Events: int64(len(e)), Observations: int64(len(o))}, nil
 }
 
+func (f *fakeStore) WritePodUsage(context.Context, string, []flusher.PodUsage) error { return f.err }
+
 func (f *fakeStore) WriteCatalog(context.Context, flusher.Catalog) error { return f.err }
 
 func (f *fakeStore) Reconcile(_ context.Context, _ string, _ time.Time, kinds, uids []string) (int64, error) {

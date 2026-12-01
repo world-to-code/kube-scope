@@ -133,6 +133,10 @@ spec:
             - name: KUBESCOPE_NODE_METRICS
               value: "true"
             {{- end }}
+            {{- if .Values.podMetrics }}
+            - name: KUBESCOPE_POD_METRICS
+              value: "true"
+            {{- end }}
             - name: KUBESCOPE_BUFFER_MAX_RECORDS
               value: {{ include "kubescope-agent.bufferMaxRecords" . | quote }}
             - name: KUBESCOPE_FLUSH_INTERVAL_SECONDS

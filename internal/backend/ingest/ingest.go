@@ -33,6 +33,7 @@ type Writer interface {
 	// Reconcile 은 살아 있는 목록에 없는 리소스를 삭제로 기록하고 그 수를 돌려준다.
 	Reconcile(ctx context.Context, cluster string, takenAt time.Time, kinds, uids []string) (int64, error)
 	WriteCatalog(ctx context.Context, c flusher.Catalog) error
+	WritePodUsage(ctx context.Context, cluster string, items []flusher.PodUsage) error
 }
 
 // Metrics 는 수신 경로의 계측이다.
@@ -161,6 +162,15 @@ func (s *Server) handle(ctx context.Context, payload []byte) error {
 			s.metrics.Batches.WithLabelValues("store_error").Inc()
 			s.log.Error("전체 목록 저장 실패", "error", err)
 			return status.Error(codes.Unavailable, "store unavailable")
+		}
+	}
+	if len(batch.PodUsage) > 0 {
+		// 측정값은 빠져도 되므로 스트림을 끊지 않는다. 끊으면 에이전트가 다시 연결하면서 전체 상태를 보낸다.
+		if err := s.store.WritePodUsage(wctx, batch.ClusterID, batch.PodUsage); err != nil {
+			s.metrics.Records.WithLabelValues("pod_usage", "failed").Add(float64(len(batch.PodUsage)))
+			s.log.Error("Pod 사용량 저장 실패", "error", err)
+		} else {
+			s.metrics.Records.WithLabelValues("pod_usage", "stored").Add(float64(len(batch.PodUsage)))
 		}
 	}
 	s.metrics.Batches.WithLabelValues("ok").Inc()

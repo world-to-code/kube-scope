@@ -20,6 +20,7 @@ type fakeReader struct {
 	rows       []store.ResourceRow
 	stateCalls int
 	lastEvents store.EventFilter
+	lastUsage  store.UsageFilter
 	lastChange store.ChangeFilter
 	events     []store.EventRow
 	changes    []store.ChangeRow
@@ -78,6 +79,10 @@ func (f *fakeReader) Timeline(context.Context, string, *string, time.Time, time.
 }
 func (f *fakeReader) WarningsByNamespace(context.Context, string, time.Time, time.Time) (map[string]int, error) {
 	return map[string]int{"demo": 2}, nil
+}
+func (f *fakeReader) PodUsage(_ context.Context, _ string, flt store.UsageFilter) ([]store.PodUsage, bool, error) {
+	f.lastUsage = flt
+	return []store.PodUsage{{UID: "p", Namespace: "demo", Name: "web", Points: []store.UsagePoint{{At: t0, CPUMicro: 1500, MemoryBytes: 2 << 20}}}}, true, f.err
 }
 func (f *fakeReader) CatalogKinds(context.Context, string) ([]store.CatalogKind, error) {
 	return nil, nil

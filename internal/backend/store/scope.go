@@ -25,6 +25,7 @@ const (
 	View    Action = iota // 지금 상태
 	History               // 과거 상태와 변화
 	Events
+	Metrics // Pod 의 사용량
 )
 
 // StateAction 은 at 시각의 상태를 보는 데 필요한 동작이다. 과거의 상태를 하나씩 보면 이력을 보는 것과 같다.
@@ -224,13 +225,34 @@ func NewScope(grants []Grant) (*Scope, error) {
 	return newScope(s, grants)
 }
 
+func (r reach) has(name, namespace string) bool {
+	if slices.Contains(r.all, name) {
+		return true
+	}
+	for i, v := range r.names {
+		if v == name && r.namespaces[i] == namespace {
+			return true
+		}
+	}
+	return false
+}
+
 func (r reach) sql(name string, args *[]any) string {
 	n := len(*args)
 	*args = append(*args, r.all, r.names, r.namespaces)
 	return fmt.Sprintf("%[1]s = any($%[2]d) or (%[1]s, namespace) in (select * from unnest($%[3]d::text[], $%[4]d::text[]))", name, n+1, n+2, n+3)
 }
 
-func (k kubeFilter) kinds(_ Action, args *[]any) string { return k.byKind.sql("kind", args) }
+// podMetrics 는 쿠버네티스에서 Pod 사용량을 주는 종류다. 사용량은 Pod 와 이것을 모두 list 할 수 있어야 보인다.
+const podMetrics = "metrics.k8s.io/pods"
+
+func (k kubeFilter) kinds(a Action, args *[]any) string {
+	cond := k.byKind.sql("kind", args)
+	if a == Metrics {
+		return "kind = 'Pod' and (" + cond + ") and (" + k.byName.sql("'"+podMetrics+"'::text", args) + ")"
+	}
+	return cond
+}
 
 func (k kubeFilter) catalog(args *[]any) string {
 	return k.byName.sql("(api_group || '/' || resource)", args)
@@ -245,19 +267,19 @@ func (k kubeFilter) events(args *[]any) string {
 }
 
 func (k kubeFilter) sees(a Action, kind, namespace, _ string) bool {
-	if k.seesAll(a, kind) {
-		return true
+	if a == Metrics && (kind != "Pod" || !k.byName.has(podMetrics, namespace)) {
+		return false
 	}
-	for i, v := range k.byKind.names {
-		if v == kind && k.byKind.namespaces[i] == namespace {
-			return true
-		}
-	}
-	return false
+	return k.byKind.has(kind, namespace)
 }
 
-func (k kubeFilter) seesAll(_ Action, kind string) bool { return slices.Contains(k.byKind.all, kind) }
-func (k kubeFilter) partial(resource string) bool       { return k.visible[resource] }
+func (k kubeFilter) seesAll(a Action, kind string) bool {
+	if a == Metrics && (kind != "Pod" || !slices.Contains(k.byName.all, podMetrics)) {
+		return false
+	}
+	return slices.Contains(k.byKind.all, kind)
+}
+func (k kubeFilter) partial(resource string) bool { return k.visible[resource] }
 
 // configKey: ConfigMap 을 list 할 수 있으면 키도 모두 볼 수 있다. 볼 수 없는 ConfigMap 은 조회에서 이미 빠진다.
 func (k kubeFilter) configKey(string, string, string) bool { return true }

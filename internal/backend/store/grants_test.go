@@ -125,9 +125,16 @@ func TestGrantsMatchPolicy(t *testing.T) {
 	s, ctx := open(t)
 	at := time.Now().Add(-10 * time.Second)
 	seedObjects(t, s, ctx, at)
+	var usage []flusher.PodUsage
+	for _, o := range objects {
+		usage = append(usage, flusher.PodUsage{UID: o.uid(), CPUMicro: 1, MemoryBytes: 1, At: at})
+	}
+	if err := s.WritePodUsage(ctx, "default", usage); err != nil {
+		t.Fatal(err)
+	}
 	rnd := rand.New(rand.NewSource(1))
 	pick := func(v ...string) string { return v[rnd.Intn(len(v))] }
-	perms := []access.Permission{access.ResourceView, access.ResourceHistory, access.ResourceEvents, access.ConfigKeys, access.UserView}
+	perms := []access.Permission{access.ResourceView, access.ResourceHistory, access.ResourceEvents, access.ConfigKeys, access.UserView, access.PodMetrics}
 	seen := map[string]int{}
 	for round := range 600 {
 		var grants []access.Grant
@@ -148,7 +155,7 @@ func TestGrantsMatchPolicy(t *testing.T) {
 		sctx := WithScope(ctx, scopeFor(t, st, "u"))
 		want := func(p access.Permission) (out []string) {
 			for _, o := range objects {
-				if o.can(st, p) {
+				if o.can(st, p) && (p != access.PodMetrics || o.kind == "Pod") {
 					out = append(out, o.uid())
 				}
 			}
@@ -204,6 +211,7 @@ func TestGrantsMatchPolicy(t *testing.T) {
 		for _, r := range objs {
 			d = append(d, r.UID)
 		}
+		check("사용량", access.PodMetrics, usageUIDs(t, s, sctx, UsageFilter{Alive: true}))
 		check("지금 상태", access.ResourceView, a)
 		check("변화", access.ResourceHistory, b)
 		check("Event", access.ResourceEvents, c)
@@ -218,7 +226,7 @@ func TestGrantsMatchPolicy(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"지금 상태", "변화", "Event", "전체 종류"} {
+	for _, name := range []string{"지금 상태", "변화", "Event", "전체 종류", "사용량"} {
 		if seen[name] < 50 {
 			t.Errorf("%s: 보인 것이 %d개뿐이라 비교가 되지 않았다", name, seen[name])
 		}

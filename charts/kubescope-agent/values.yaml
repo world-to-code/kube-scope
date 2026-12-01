@@ -75,6 +75,10 @@ extraResources: []
 # (requires metrics-server). Grants get/list on nodes.metrics.k8s.io.
 nodeMetrics: false
 
+# podMetrics: read each pod's CPU/memory use from metrics.k8s.io every 30s.
+# Grants list on pods.metrics.k8s.io.
+podMetrics: false
+
 # ── Cluster size profile ──────────────────────────────────────────────────────
 # clusterSize selects a preset bundle of buffer/flush/resource defaults.
 #   small  — up to ~50 nodes,   ≤5 000 pods   (default)

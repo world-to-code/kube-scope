@@ -349,6 +349,19 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 갱신되지 않은 노드는 빠진다. 가장 최근 값만 있다 — 과거 시점(`at`)의 사용량은 없다. 비율은 `Resource.summary.cpu`/`memory`
 (할당 가능량)로 나눠 구한다.
 
+## GET /api/v1/usage/pods?namespace=
+## GET /api/v1/resources/{uid}/usage?minutes=60&at=
+
+```ts
+{ from: string; to: string; stepSeconds: number; truncated: boolean;
+  items: Array<{ uid: string; namespace: string; name: string; deleted: boolean;
+                 points: Array<[unixSeconds: number, cpuMicro: number, memoryBytes: number]> }> }
+```
+- Pod 마다의 CPU(100만분의 1 코어)·메모리 사용량이다. 앞의 것은 지금 있는 Pod 의 최근 15분(2,000개까지), 뒤의 것은 그 Pod 나 그 리소스가 (몇 단계를 거쳐서든) 만든 Pod 의 `minutes`(5~2880)분이다 (지금 있는 것부터 30개까지). 더 있으면 `truncated` 다.
+- 점 하나는 `stepSeconds` 동안의 **가장 큰 값**이고 시각은 그 안의 마지막 측정이다. CPU 와 메모리의 최댓값은 서로 다른 때일 수 있다. 측정값이 없으면 점도 없다 (0 이 아니다).
+- `pod.metrics` 권한이 있는 Pod 만 나온다. 지워진 Pod 는 `resource.history` 도 있어야 한다. `AUTHZ_KUBERNETES=true` 면 `pods` 와 `pods.metrics.k8s.io` 를 모두 list 할 수 있어야 한다. 숨긴 Pod 를 짐작할 수 있어 합계는 주지 않는다. 볼 수 없는 리소스는 404 다.
+- 에이전트에서 `KUBESCOPE_POD_METRICS=true` 일 때 30초마다 저장하고 `USAGE_RETENTION_HOURS`(기본 48) 동안 둔다. 이름이 아니라 UID 로 저장한다. 측정 구간이 그 Pod 가 만들어지기 전에 시작했거나 컨테이너 하나라도 읽지 못한 측정은 버린다.
+
 ## GET /api/v1/security?at=&namespace=
 
 ```ts

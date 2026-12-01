@@ -61,6 +61,12 @@ rules:
     resources: ["nodes"]
     verbs: ["get", "list"]
   {{- end }}
+  {{- if .Values.podMetrics }}
+  # ── Optional: pod CPU/memory use (metrics-server) ──
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["list"]
+  {{- end }}
 
   # ── Apps — 4 watched resource types ────────────────────────────────────────
   - apiGroups: ["apps"]

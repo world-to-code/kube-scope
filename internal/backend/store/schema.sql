@@ -218,6 +218,17 @@ create table if not exists auth_attempt (
 );
 create index if not exists auth_attempt_last on auth_attempt (last_at);
 
+-- Pod 의 사용량. 이름을 다시 쓰는 Pod 와 섞이지 않게 UID 로 둔다. 짧게만 보관한다.
+create table if not exists pod_usage (
+  cluster_id   text        not null,
+  uid          text        not null,
+  at           timestamptz not null,   -- 측정한 구간의 끝
+  cpu_micro    bigint      not null,   -- 100만분의 1 코어
+  memory_bytes bigint      not null,
+  primary key (cluster_id, uid, at)
+);
+create index if not exists pod_usage_at on pod_usage (at);
+
 -- 초대 링크. 사용자마다 하나이고, 새로 만들면 전의 것은 쓸 수 없다. 링크의 값이 아니라 그 해시만 둔다.
 create table if not exists access_invite (
   user_id    uuid        primary key references access_user (id) on delete cascade,

@@ -165,8 +165,8 @@ func (a *Authorizer) resolve(ctx context.Context, user string, groups []string) 
 		grant store.Grant
 		each  bool
 	}
-	targets := []target{{store.Grant{Resource: "events"}, true}}
-	seen := map[[2]string]bool{{"", "events"}: true}
+	targets := []target{{store.Grant{Resource: "events"}, true}, {store.Grant{Group: "metrics.k8s.io", Resource: "pods"}, true}}
+	seen := map[[2]string]bool{{"", "events"}: true, {"metrics.k8s.io", "pods"}: true}
 	for kind, r := range store.KindResources {
 		targets = append(targets, target{store.Grant{Group: r.Group, Resource: r.Name, Kind: kind}, !r.Cluster})
 		seen[[2]string{r.Group, r.Name}] = true

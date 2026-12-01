@@ -34,7 +34,7 @@ func scopeOf(t *testing.T, kinds ...string) *store.Scope {
 
 // 조회를 추가하면 실패한다. 권한 범위를 적용하고 store 의 TestScope 에 넣은 뒤 여기에 적는다.
 func TestEveryReadIsScoped(t *testing.T) {
-	scoped := []string{"CatalogKinds", "CatalogObjects", "Changes", "Events", "History", "Observations", "Owners", "ProblemSince",
+	scoped := []string{"CatalogKinds", "CatalogObjects", "Changes", "Events", "History", "Observations", "Owners", "PodUsage", "ProblemSince",
 		"ResourceAt", "StateAt", "Timeline", "WarningsByNamespace"}
 	unscoped := []string{"Range"} // 저장된 기간만 준다
 	want := slices.Sorted(slices.Values(append(scoped, unscoped...)))

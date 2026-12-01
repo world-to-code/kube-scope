@@ -7,6 +7,7 @@
 //	INGEST_ADDR      gRPC 수신 주소 (기본 :9090)
 //	HTTP_ADDR        상태·지표 주소 (기본 :8080)
 //	RETENTION_DAYS   보존 일수 (기본 7, 0 이면 정리하지 않음)
+//	USAGE_RETENTION_HOURS  Pod 사용량을 두는 시간 (기본 48, 1 이상)
 //	CLUSTER_ID       조회 API 가 보여 줄 클러스터 (기본 default)
 //
 // HTTP_ADDR 에는 API(/api/v1, docs/api.md)도 같이 뜬다. 로그인을 켜지 않으면 누구나 볼 수 있으므로, 밖에 내놓을 때는
@@ -51,6 +52,7 @@ type config struct {
 	ingestAddr    string
 	httpAddr      string
 	retentionDays int
+	usageKeep     time.Duration
 	clusterID     string
 	auth          auth.Config
 	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
@@ -79,6 +81,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, fmt.Errorf("RETENTION_DAYS 가 올바르지 않다: %q", getenv("RETENTION_DAYS"))
 	}
 	c.retentionDays = days
+	hours, err := strconv.Atoi(orDefault(getenv("USAGE_RETENTION_HOURS"), "48"))
+	if err != nil || hours < 1 {
+		return c, fmt.Errorf("USAGE_RETENTION_HOURS 가 올바르지 않다: %q", getenv("USAGE_RETENTION_HOURS"))
+	}
+	c.usageKeep = time.Duration(hours) * time.Hour
 	if c.auth, err = auth.LoadConfig(getenv); err != nil {
 		return c, err
 	}
@@ -239,6 +246,7 @@ func run(log *slog.Logger) error {
 	if cfg.retentionDays > 0 {
 		go purgeLoop(ctx, st, time.Duration(cfg.retentionDays)*24*time.Hour, purged, purgeErrors, log)
 	}
+	go purgeUsageLoop(ctx, st, cfg.usageKeep, purged, purgeErrors, log)
 	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays, "login", cfg.auth.Method())
 
 	select {
@@ -281,6 +289,27 @@ func openStore(ctx context.Context, dsn string, wait time.Duration, log *slog.Lo
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+// purgeUsageLoop 은 오래된 Pod 사용량을 지운다. 양이 많아 관측의 보존 기간과 따로, 늘 정리한다.
+func purgeUsageLoop(ctx context.Context, st *store.Store, keep time.Duration, purged *prometheus.CounterVec, errs prometheus.Counter, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		pctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		n, err := st.PurgePodUsage(pctx, time.Now().Add(-keep))
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			errs.Inc()
+			log.Error("사용량 정리 실패", "error", err)
+		}
+		purged.WithLabelValues("pod_usage").Add(float64(n))
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 		}
 	}
 }
