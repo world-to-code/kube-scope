@@ -42,6 +42,9 @@ spec:
             - name: INGEST_API_KEY
               valueFrom: { secretKeyRef: { name: kubescope-ingest, key: api-key } }
             - { name: RETENTION_DAYS, value: "7" }
+            # 자체 로그인. OIDC_* 를 모두 넣으면 자체 로그인은 꺼진다. 최고 관리자 링크: /app root-link
+            - { name: AUTH_LOCAL, value: "true" }
+            - { name: PUBLIC_URL, value: "https://scope.ascode.click" }
             - { name: GOMAXPROCS, value: "2" }
           readinessProbe:
             httpGet: { path: /readyz, port: http }
