@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
 import { accessDirectoryQuery, accessMeQuery, meQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { dependents, grantsOf, KIND_TEXT, type Kind } from "../../lib/access";
+import { getRefresh, pollInterval } from "../../lib/refresh";
 import { useChange } from "../../lib/useChange";
 import { AuditLog } from "./AuditLog";
 import { Directory } from "./Directory";
@@ -264,9 +265,12 @@ function Manage({ me, d, selected, onSelect }: { me: AccessMe; d: AccessDirector
 /** 사용자·그룹·권한 관리. 버튼은 안내일 뿐이고, 할 수 있는지는 서버가 다시 판정한다. */
 export default function AccessPage() {
   const [params, setParams] = useSearchParams();
-  const me = useQuery(accessMeQuery());
-  const directory = useQuery(accessDirectoryQuery());
-  const error = me.error ?? directory.error;
+  // 쿠버네티스 권한은 준 뒤에 관리기가 적용하므로 계속 다시 받는다. me 는 모든 화면이 쓰므로 여기에서만 주기를 정한다.
+  const refetchInterval = () => pollInterval(getRefresh(), null, "fast");
+  const me = useQuery({ ...accessMeQuery(), refetchInterval });
+  const directory = useQuery({ ...accessDirectoryQuery(), refetchInterval });
+  // 잠깐 실패했다고 화면을 바꾸면 쓰던 내용이 사라진다. 볼 권한을 잃었으면 받은 것도 보여 주지 않는다.
+  const error = [me, directory].find((q) => q.error && (!q.data || (q.error instanceof ApiError && [401, 403].includes(q.error.status))))?.error;
   if (error) {
     return (
       <ErrorState

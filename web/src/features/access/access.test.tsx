@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { AccessDirectory, AccessMe, AccessPermission } from "../../api/types";
 import { dependents, givable, scopeText, unitRows } from "../../lib/access";
 import { clusterScope, missing } from "../../lib/policy";
+import { resetRefreshForTest } from "../../lib/refresh";
 import { renderApp } from "../../test/utils";
 import AccessPage from "./AccessPage";
 
@@ -357,6 +358,47 @@ describe("AccessPage", () => {
     expect(await screen.findByText("클러스터에 적용됨")).toBeInTheDocument();
     expect(screen.getByText(/클러스터가 거부함/)).toBeInTheDocument();
     expect(screen.getAllByText("shop 네임스페이스 전체")).toHaveLength(2);
+  });
+
+  it("관리기가 나중에 적용한 것도 저절로 보이고, 잠깐 실패해도 쓰던 내용을 지우지 않고, 볼 수 없게 되면 지운다", async () => {
+    localStorage.setItem("kubescope.refresh", "5s");
+    resetRefreshForTest();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const grant = (cluster: "pending" | "applied") => ({ ...DIR, grants: [{ id: "c1", user: "dev", permission: "cluster.pods.logs", scope: clusterScope("shop"), delegable: false, cluster }] });
+      dir = grant("pending");
+      setup(ROOT, "/access?subject=user:dev");
+      expect(await screen.findByText(/아직 확인되지 않음/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "권한 주기" }));
+
+      const ok = globalThis.fetch;
+      let status = 0;
+      let count = 0;
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("/access/directory")) {
+          count++;
+          if (status) return new Response(JSON.stringify({ error: { code: "x", message: "실패" } }), { status });
+          return new Response(JSON.stringify(grant("applied")));
+        }
+        return ok(input, init);
+      }));
+      await vi.advanceTimersByTimeAsync(5_500);
+      expect(await screen.findByText("클러스터에 적용됨")).toBeInTheDocument();
+
+      const before = count;
+      status = 503;
+      await vi.advanceTimersByTimeAsync(5_500);
+      expect(count).toBeGreaterThan(before);
+      expect(screen.getByRole("form", { name: "권한 주기" })).toBeInTheDocument();
+
+      status = 403;
+      await vi.advanceTimersByTimeAsync(5_500);
+      await waitFor(() => expect(screen.queryByText("클러스터에 적용됨")).toBeNull());
+    } finally {
+      vi.useRealTimers();
+      localStorage.clear();
+      resetRefreshForTest();
+    }
   });
 
   it("글로 쓴 쿠버네티스 권한도 범위를 확인한다", () => {
