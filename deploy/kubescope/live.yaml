@@ -1,3 +1,5 @@
+# 실시간 조회: ConfigMap 값을 로그인한 사용자의 쿠버네티스 신원으로 읽는다.
+# 쿠버네티스 권한과 정책은 플랫폼 저장소에 있다 (deploy/kubescope-live/README.md).
 apiVersion: v1
 kind: ServiceAccount
 metadata: { name: kubescope-live, namespace: kubescope }
@@ -14,7 +16,19 @@ spec:
     - sourceRef:
         generatorRef: { apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: random }
 ---
-# DB 계정을 만들고 권한을 준다. 여러 번 실행해도 결과가 같다. ConfigMap kubescope-live-db-role 은 db-role.sql 로 만든다.
+# db-role.sql 은 deploy/kubescope-live/db-role.sql 과 같아야 한다 (internal/backend/store 의 시험이 확인한다).
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: kubescope-live-db-role, namespace: kubescope }
+data:
+  db-role.sql: |
+    -- live 의 DB 권한. 로그인과 권한은 읽기만, 감사 기록은 쓰기만 한다. 비밀번호 해시는 읽지 못한다.
+    grant select (id_hash, issuer, subject, username, groups, expires_at) on auth_session to kubescope_live;
+    grant select on access_unit, access_user, access_group, access_member, access_grant, access_identity to kubescope_live;
+    grant select (user_id) on access_password to kubescope_live;
+    grant insert (actor_id, actor, action, target, outcome, detail, names, client, reason) on audit_log to kubescope_live;
+---
+# DB 계정을 만들고 권한을 준다. 여러 번 실행해도 결과가 같다.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -95,7 +109,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: live
-          image: ghcr.io/world-to-code/kube-scope/live:0000000000000000000000000000000000000000 # 승인한 커밋으로 바꾼다
+          image: ghcr.io/world-to-code/kube-scope/live:fb35ceac34567528420cb46543d943e471133c6d
           ports:
             - { name: http, containerPort: 8080 }
           env:

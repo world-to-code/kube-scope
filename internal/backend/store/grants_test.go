@@ -450,6 +450,14 @@ func TestLiveRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Job 이 실행하는 것도 같은 내용이어야 한다.
+	manifest, err := os.ReadFile("../../../deploy/kubescope/live.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if indented := "    " + strings.ReplaceAll(strings.TrimSpace(string(grants)), "\n", "\n    ") + "\n"; !strings.Contains(string(manifest), indented) {
+		t.Error("live.yaml 의 ConfigMap 이 db-role.sql 과 다르다")
+	}
 	var schema string
 	if err := s.pool.QueryRow(ctx, "select current_schema()").Scan(&schema); err != nil {
 		t.Fatal(err)
