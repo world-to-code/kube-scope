@@ -230,12 +230,12 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
-- `GET /access/me` → `{ id, name, root, grants, catalog }`. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없다.
+- `GET /access/me` → `{ id, name, root, grants, catalog, live }`. `live` 는 백엔드에 `LIVE_ENABLED=true` 를 넣었는지이며, 화면의 값 보기 단추에만 쓴다. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
 - `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.
-  - `type` 은 `login|grant|member|user|group|unit`, `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
-  - `names` 는 그때의 이름(`{ id: { kind, name } }`), `client` 는 `{ id, ip, agent, method, path }`, `reason` 은 거부한 이유(`not_found|forbidden|invalid`)다. 예전 기록에는 비어 있다.
+  - `type` 은 `login|grant|member|user|group|unit|config`, `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
+  - `names` 는 그때의 이름(`{ id: { kind, name } }`), `client` 는 `{ id, ip, agent, method, path }`, `reason` 은 거부한 이유(`not_found|forbidden|invalid|kubernetes_forbidden`)다. 예전 기록에는 비어 있다.
   - `ip` 는 `CLIENT_IP_HEADER` 로 정한 헤더의 값이다. 그 프록시를 거치지 않고 들어온 요청은 값을 꾸밀 수 있다. 쿼리 문자열은 남기지 않는다.
 - `POST /access/units|users|groups` `{ unit, name }` → `{ id }`. `units` 의 `unit` 은 상위 영역이다.
 - `PUT /access/units|users|groups/{id}/name` `{ name }`, `PUT /access/users/{id}/disabled` `{ disabled }` → 204
@@ -284,7 +284,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 
 ## POST /api/v1/live/configmaps/value
 
-**아직 배포하지 않았다.** 조회용 백엔드가 아니라 따로 실행하는 부품(`cmd/live`)이 받는다. `LIVE_ENABLED=true` 와 로그인 설정이 없으면 시작하지 않는다.
+**아직 배포하지 않았다 (초안: `deploy/kubescope-live`).** 조회용 백엔드가 아니라 따로 실행하는 부품(`cmd/live`)이 받는다. `LIVE_ENABLED=true` 와 로그인 설정이 없으면 시작하지 않는다.
 
 ```ts
 // 요청

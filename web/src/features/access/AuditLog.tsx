@@ -16,6 +16,7 @@ const TYPES = [
   ["user", "사용자"],
   ["group", "그룹"],
   ["unit", "관리 영역"],
+  ["config", "ConfigMap 값 보기"],
 ] as const;
 const PERIODS = [
   ["", "전체 기간"],
@@ -93,6 +94,7 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
         rows={[
           [target ? KIND_LABEL[target.kind] || "대상" : "대상", target ? <NameAndId v={target} /> : ""],
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
+          ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],
           ["원래 그룹", from ? <NameAndId v={from} /> : ""],
           ["만든 영역", unit ? <NameAndId v={unit} /> : ""],
         ]}

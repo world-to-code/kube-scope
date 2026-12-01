@@ -29,16 +29,24 @@ type Store struct {
 
 // Open 은 연결 풀을 만들고 스키마를 맞춘다 (없으면 만들고, 있으면 그대로 둔다).
 func Open(ctx context.Context, dsn string) (*Store, error) {
+	s, err := Connect(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Migrate(ctx); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+// Connect 는 스키마를 바꾸지 않고 연결만 한다. 표를 바꿀 권한이 없는 계정(live)이 쓴다.
+func Connect(ctx context.Context, dsn string) (*Store, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("연결 풀 생성: %w", err)
 	}
-	s := &Store{pool: pool}
-	if err := s.Migrate(ctx); err != nil {
-		pool.Close()
-		return nil, err
-	}
-	return s, nil
+	return &Store{pool: pool}, nil
 }
 
 // Migrate 는 스키마를 적용한다. 여러 번 불러도 결과가 같다.

@@ -3,12 +3,17 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
+	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
 	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
@@ -435,5 +440,71 @@ func TestAuditConfigRead(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].Outcome != "denied" || got[0].Reason != "kubernetes_forbidden" || got[1].Outcome != "allowed" ||
 		got[1].Target != "shop/conf" || !strings.Contains(string(got[1].Detail), `"app.yaml"`) {
 		t.Fatalf("감사 기록: %+v %v", got, err)
+	}
+}
+
+// live 의 DB 계정은 배포 파일의 권한만으로 동작하고, 그 밖의 것은 할 수 없다.
+func TestLiveRole(t *testing.T) {
+	s, ctx := open(t)
+	grants, err := os.ReadFile("../../../deploy/kubescope-live/db-role.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema string
+	if err := s.pool.QueryRow(ctx, "select current_schema()").Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	// 시험마다 다른 이름을 써서, 다른 시험이 같은 DB 에서 돌아도 부딪치지 않게 한다.
+	role := "live_" + schema
+	for _, q := range []string{
+		"create role " + role + " login password 'live'",
+		"grant usage on schema " + schema + " to " + role,
+		strings.ReplaceAll(string(grants), "kubescope_live", role),
+	} {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = s.pool.Exec(context.Background(), "drop owned by "+role)
+		_, _ = s.pool.Exec(context.Background(), "drop role "+role)
+	})
+	u, err := url.Parse(os.Getenv("KUBESCOPE_TEST_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(role, "live")
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	l, err := Connect(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+
+	if _, err := l.GetSession(ctx, []byte("x"), time.Now()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("세션 조회: %v", err)
+	}
+	for _, issuer := range []string{LocalIssuer, "https://idp.example.com"} {
+		if _, err := l.ActorFor(ctx, issuer, "x"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("사용자 조회 %s: %v", issuer, err)
+		}
+	}
+	if _, err := l.LoadAccess(ctx); err != nil {
+		t.Errorf("권한 조회: %v", err)
+	}
+	if err := l.AuditConfigRead(ctx, Actor{ID: "u1", Name: "u"}, "shop", "conf", "k", ""); err != nil {
+		t.Errorf("감사 기록: %v", err)
+	}
+	for _, q := range []string{
+		"select * from access_password", "select * from audit_log", "delete from audit_log", "update audit_log set actor = ''",
+		"insert into auth_session (id_hash) values ('x')", "delete from auth_session", "update access_user set root = true",
+		"insert into access_grant (permission) values ('x')", "select * from resource_observation", "create table x (a int)",
+	} {
+		var pg *pgconn.PgError
+		if _, err := l.pool.Exec(ctx, q); !errors.As(err, &pg) || pg.Code != "42501" {
+			t.Errorf("권한 없이 했다: %s: %v", q, err)
+		}
 	}
 }

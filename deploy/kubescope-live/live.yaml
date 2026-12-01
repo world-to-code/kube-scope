@@ -1,0 +1,169 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: kubescope-live, namespace: kubescope }
+automountServiceAccountToken: false # live 의 Pod 에서만 켠다
+---
+# DB 비밀번호. 기존 생성기(random)를 쓴다 (deploy/kubescope/credentials.yaml).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: { name: kubescope-live-db, namespace: kubescope }
+spec:
+  refreshInterval: "0"
+  target: { name: kubescope-live-db, creationPolicy: Owner }
+  dataFrom:
+    - sourceRef:
+        generatorRef: { apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: random }
+---
+# DB 계정을 만들고 권한을 준다. 여러 번 실행해도 결과가 같다. ConfigMap kubescope-live-db-role 은 db-role.sql 로 만든다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: live-db-role
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: live-db-role, app.kubernetes.io/part-of: kubescope }
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: live-db-role, app.kubernetes.io/part-of: kubescope }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: psql
+          image: postgres:17-alpine
+          env:
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: kubescope-postgres, key: password } }
+            - name: LIVE_PASSWORD
+              valueFrom: { secretKeyRef: { name: kubescope-live-db, key: password } }
+          command: [sh, -c]
+          args:
+            - |
+              psql -h postgres.kubescope.svc -U kubescope -d kubescope -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+              \getenv live_password LIVE_PASSWORD
+              select 'create role kubescope_live login' where not exists (select from pg_roles where rolname = 'kubescope_live') \gexec
+              alter role kubescope_live password :'live_password' connection limit 10;
+              \i /sql/db-role.sql
+              SQL
+          volumeMounts:
+            - { name: sql, mountPath: /sql, readOnly: true }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      volumes:
+        - name: sql
+          configMap: { name: kubescope-live-db-role }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: live
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: live, app.kubernetes.io/part-of: kubescope }
+spec:
+  selector: { app.kubernetes.io/name: live }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: live
+  namespace: kubescope
+  labels: { app.kubernetes.io/name: live, app.kubernetes.io/part-of: kubescope }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: live }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: live, app.kubernetes.io/part-of: kubescope }
+    spec:
+      serviceAccountName: kubescope-live
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: live
+          image: ghcr.io/world-to-code/kube-scope/live:0000000000000000000000000000000000000000 # 승인한 커밋으로 바꾼다
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: LIVE_ENABLED, value: "true" }
+            - { name: LIVE_IDENTITY_NAMESPACE, value: kubescope-users }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: kubescope-live-db, key: password } }
+            - { name: DATABASE_URL, value: "postgres://kubescope_live:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable" }
+            # 로그인 설정은 백엔드와 같아야 한다.
+            - { name: AUTH_LOCAL, value: "true" }
+            - { name: PUBLIC_URL, value: "https://scope.ascode.click" }
+            - { name: CLIENT_IP_HEADER, value: "CF-Connecting-IP" }
+            - { name: GOMAXPROCS, value: "1" }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+# live → postgres, kube-apiserver. 들어오는 것은 게이트웨이뿐이고 백엔드는 부를 수 없다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: live-postgres, namespace: kubescope }
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [live, live-db-role] }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: postgres }
+      ports:
+        - { port: 5432, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: postgres-live, namespace: kubescope }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/name, operator: In, values: [live, live-db-role] }
+      ports:
+        - { port: 5432, protocol: TCP }
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: live, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: live }
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "8080", protocol: TCP }
+  egress:
+    - toEntities: [kube-apiserver]

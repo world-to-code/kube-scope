@@ -75,9 +75,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("API 서버 설정: %w", err)
 	}
-	octx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	st, err := store.Open(octx, cfg.databaseURL)
+	st, err := store.Connect(ctx, cfg.databaseURL) // 스키마는 백엔드가 만든다
 	if err != nil {
 		return err
 	}

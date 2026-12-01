@@ -50,6 +50,9 @@ type Server struct {
 	store Store
 	local bool
 	log   *slog.Logger
+
+	// Live 는 실시간 조회(cmd/live)를 함께 배포했는지다. 화면의 값 보기 단추에만 쓰고, 권한과는 관계없다.
+	Live bool
 }
 
 // New 는 Server 를 만든다. local 은 자체 로그인을 쓰는지다.
@@ -431,7 +434,7 @@ func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 	slices.SortFunc(catalog, func(a, b item) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	mine := toJSON(st.Effective(who.ID))
 	slices.SortFunc(mine, func(a, b grantJSON) int { return strings.Compare(string(a.Permission), string(b.Permission)) })
-	return map[string]any{"id": who.ID, "name": who.Name, "root": st.Root(who.ID), "grants": mine, "catalog": catalog}, nil
+	return map[string]any{"id": who.ID, "name": who.Name, "root": st.Root(who.ID), "grants": mine, "catalog": catalog, "live": s.Live}, nil
 }
 
 func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {

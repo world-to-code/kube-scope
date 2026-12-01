@@ -648,6 +648,16 @@ export interface AccessMe {
   root: boolean;
   grants: AccessGrant[];
   catalog: AccessPermission[];
+  /** 실시간 조회를 함께 배포했는지 */
+  live?: boolean;
+}
+
+/** 누른 순간에 읽은 ConfigMap 키 하나의 값. binary 면 value 는 base64. */
+export interface ConfigValue {
+  value: string;
+  binary: boolean;
+  resourceVersion: string;
+  readAt: string;
 }
 
 export interface AccessUnit { id: string; parent: string; name: string; can: string[] }

@@ -158,7 +158,7 @@ func (s *Server) configValue(w http.ResponseWriter, r *http.Request) {
 	cm, err := s.get(ctx, username, in.Namespace, in.Name)
 	switch {
 	case apierrors.IsForbidden(err):
-		s.deny(ctx, w, who, in, "kubernetes_forbidden", http.StatusForbidden, "kubernetes_forbidden", "쿠버네티스 RBAC 이 이 ConfigMap 을 읽도록 허용하지 않습니다")
+		s.deny(ctx, w, who, in, "kubernetes_forbidden", http.StatusForbidden, "kubernetes_forbidden", "쿠버네티스 권한(RBAC)으로는 이 ConfigMap을 읽을 수 없습니다")
 		return
 	case apierrors.IsNotFound(err):
 		fail(w, http.StatusNotFound, "not_found", "대상을 찾을 수 없습니다")

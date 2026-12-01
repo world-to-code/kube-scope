@@ -1,0 +1,55 @@
+# 사용자의 쿠버네티스 신원(이름)만 두는 네임스페이스. 실제 ServiceAccount, 토큰, Pod 는 만들지 않는다.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubescope-users
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# 실제 계정을 만들면 토큰을 발급받아 KubeScope 를 거치지 않고 사용자의 권한을 쓸 수 있다. 관리자도 막는다.
+# default 는 쿠버네티스가 스스로 만들고, 권한이 없다.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: kubescope-users-no-identities }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: kubescope-users }
+    resourceRules:
+      - { apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [serviceaccounts, pods] }
+  validations:
+    - expression: "request.resource.resource == 'serviceaccounts' && object.metadata.name == 'default'"
+      message: "kubescope-users 에는 실제 계정과 Pod 를 만들지 않는다"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: kubescope-users-no-identities }
+spec:
+  policyName: kubescope-users-no-identities
+  validationActions: [Deny]
+---
+# live 의 권한은 이것뿐이다. 스스로는 아무것도 읽지 못한다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: kubescope-live-impersonate, namespace: kubescope-users }
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [impersonate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: kubescope-live-impersonate, namespace: kubescope-users }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubescope-live-impersonate }
+subjects:
+  - { kind: ServiceAccount, name: kubescope-live, namespace: kubescope }
+---
+# 바인딩하기 전에는 아무에게도 적용되지 않는다. 목록(list)은 주지 않는다: 이름을 아는 하나만 읽는다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-configmap-read }
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get]

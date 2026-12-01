@@ -20,9 +20,11 @@ import { summaryFacts } from "../../lib/resourceTable";
 import { useStoredFlag } from "../../lib/storage";
 import { parseTime, toIso } from "../../lib/time";
 import { USAGE_KINDS } from "../../lib/usage";
+import { useLiveValues } from "../../lib/useLiveValues";
 import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
+import { ConfigValueView } from "./ConfigValue";
 import { SchedulingSection } from "./SchedulingSection";
 import { UsageSection } from "./UsageSection";
 import { PodSecuritySection } from "../security/PodSecuritySection";
@@ -172,7 +174,8 @@ function EndpointTable({ rows, onSelect }: { rows: readonly EndpointRow[]; onSel
   );
 }
 
-function DetailBlockView({ block, onSelect }: { block: DetailBlock; onSelect: (r: ResourceRef) => void }) {
+/** config 를 주면 키마다 지금 값을 볼 수 있다. */
+function DetailBlockView({ block, config, onSelect }: { block: DetailBlock; config?: Resource; onSelect: (r: ResourceRef) => void }) {
   return (
     <Section id={block.id} title={block.title} count={block.count} open={block.open}>
       {block.count === 0 ? <p className="text-sm text-ink-3">{block.empty}</p> : null}
@@ -195,6 +198,11 @@ function DetailBlockView({ block, onSelect }: { block: DetailBlock; onSelect: (r
                     {r.tone === "warn" ? <WarnIcon width={14} height={14} className="mt-0.5 shrink-0" /> : null}
                     <span className="min-w-0">{r.ref ? <RefButton target={r.ref} onSelect={onSelect} /> : r.value || <span className="text-ink-3">(빈 값)</span>}</span>
                   </dd>
+                  {config ? (
+                    <dd>
+                      <ConfigValueView key={`${config.uid}/${r.key}`} namespace={config.namespace} name={config.name} dataKey={r.key} />
+                    </dd>
+                  ) : null}
                 </div>
               ))}
             </dl>
@@ -367,6 +375,7 @@ function PanelHeader({ title, onClose }: { title: ReactNode; onClose: () => void
  */
 export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r: ResourceRef) => void; graphLink?: boolean } = {}) {
   const [url, update] = useUrlState();
+  const live = useLiveValues();
   const refTime = useRefTime();
   const uid = url.uid;
   const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
@@ -563,7 +572,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         ) : null}
 
         {blocks.map((b) => (
-          <DetailBlockView key={b.id} block={b} onSelect={onSelect} />
+          <DetailBlockView key={b.id} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />
         ))}
 
         <Section id="history" title="상태 기록" count={data.history.length}>

@@ -53,6 +53,7 @@ const REASONS: Record<string, string> = {
   not_found: "대상이 없거나 볼 수 없음",
   forbidden: "이 작업을 할 권한이 없음",
   invalid: "입력값이 올바르지 않음",
+  kubernetes_forbidden: "쿠버네티스 RBAC 이 허용하지 않음",
 };
 
 export function reasonText(reason: string | undefined): string {

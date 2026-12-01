@@ -57,6 +57,7 @@ type config struct {
 	auth          auth.Config
 	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
 	ipHeader      string // 감사 기록에 남길 사용자 IP 가 든 헤더. 앞단 프록시가 항상 덮어써야 한다.
+	live          bool   // 실시간 조회(cmd/live)를 함께 배포했다
 	rootSubject   string // 첫 최고 관리자가 될 로그인 계정. root 가 이미 있으면 쓰지 않는다.
 }
 
@@ -95,6 +96,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 		c.authzKube = true
 	default: // 오타로 제한이 빠지지 않게 한다
 		return c, fmt.Errorf("AUTHZ_KUBERNETES 는 true 나 false 여야 한다: %q", v)
+	}
+	if c.live = getenv("LIVE_ENABLED") == "true"; c.live && !c.auth.Enabled() {
+		return c, errors.New("LIVE_ENABLED 는 로그인을 켰을 때만 쓴다")
 	}
 	if c.authzKube && !c.auth.Enabled() {
 		return c, errors.New("AUTHZ_KUBERNETES 는 로그인을 켰을 때만 쓴다")
@@ -227,7 +231,9 @@ func run(log *slog.Logger) error {
 				log.Info("첫 최고 관리자를 만들었다")
 			}
 		}
-		manage.New(st, cfg.auth.Local(), log).Routes(mux)
+		ms := manage.New(st, cfg.auth.Local(), log)
+		ms.Live = cfg.live
+		ms.Routes(mux)
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)

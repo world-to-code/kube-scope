@@ -7,6 +7,7 @@ import type {
   CatalogKind,
   CatalogObjectsParams,
   CatalogObjectsResponse,
+  ConfigValue,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -113,13 +114,14 @@ async function getJson<T>(path: string, params: Record<string, QueryValue>, sign
   }
 }
 
-async function send(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<Response> {
+async function send(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown, init?: Pick<RequestInit, "signal" | "cache">): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
+      ...init,
     });
   } catch {
     throw new ApiError(0, "network_error", "응답을 받지 못했습니다. 처리됐을 수도 있으니 확인한 뒤 다시 시도하세요.");
@@ -168,6 +170,12 @@ export const api = {
   accessInvite: async (userId: string) => {
     const res = await send("POST", `/access/users/${encodeURIComponent(userId)}/invite`);
     return (await res.json()) as { token: string; expires: string };
+  },
+
+  /** 값은 부른 화면에만 둔다. 질의 캐시에 넣지 않는다. */
+  configValue: async (target: { namespace: string; name: string; key: string }, signal: AbortSignal) => {
+    const res = await send("POST", "/live/configmaps/value", target, { signal, cache: "no-store" });
+    return (await res.json()) as ConfigValue;
   },
 
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
