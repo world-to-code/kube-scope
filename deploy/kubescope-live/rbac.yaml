@@ -171,3 +171,33 @@ rules:
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
     verbs: [get, patch, kubescope-edit]
+---
+# 만들기. 읽거나 고칠 수는 없다. changes-policy.yaml 이 호스트 권한과 default 가 아닌 ServiceAccount 를 막는다.
+# 네임스페이스의 Secret 을 넣은 Pod 를 만들 수 있다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-workload-create }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [create]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-resource-create }
+rules:
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [create]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [create]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [create]

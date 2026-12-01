@@ -694,7 +694,7 @@ function GraphInner() {
     if (!focus) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target;
-      const typing = el instanceof HTMLElement && el.closest("input, select, textarea, [role=dialog], [role=menu]") !== null;
+      const typing = el instanceof HTMLElement && el.closest("input, select, textarea, [contenteditable=true], [role=dialog], [role=menu]") !== null;
       if (e.key === "Escape" && !typing) leaveFocus();
     };
     window.addEventListener("keydown", onKey);

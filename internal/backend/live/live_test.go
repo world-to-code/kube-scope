@@ -145,7 +145,7 @@ func TestConfigValue(t *testing.T) {
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))
 			mux := http.NewServeMux()
-			New(f, get, nil, nil, nil, nil, "default", "kubescope-users", log).Routes(mux)
+			New(f, get, nil, nil, nil, nil, nil, "default", "kubescope-users", log).Routes(mux)
 			h := auth.New(auth.Config{Issuer: store.LocalIssuer, PublicURL: origin}, f, log).Protect(mux)
 
 			b, o := c.body, c.origin

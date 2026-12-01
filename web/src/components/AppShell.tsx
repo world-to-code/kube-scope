@@ -229,6 +229,8 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
               ? "전체 종류"
             : location.pathname === "/access"
               ? "권한"
+            : location.pathname === "/create"
+              ? "리소스 만들기"
             : location.pathname === "/logs"
               ? "로그"
             : location.pathname.startsWith("/inspect/")

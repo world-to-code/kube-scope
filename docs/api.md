@@ -368,6 +368,15 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 답: `{ "changes": [{ "path": "spec.template.spec.containers[app].image", "before": "app:1", "after": "app:2" }], "more": 0, "rolls": true, "argocd": false, "applied": true, "at": "…" }`. `changes` 는 화면이 보낸 두 객체를 비교한 것이다. `rolls` 는 Deployment, StatefulSet, DaemonSet 의 Pod 템플릿이 바뀐다는 뜻이다.
 - API 서버가 거부하면 422 `rejected` 이고, 값 대신 필드의 이름만 알린다. 감사 기록은 `resource.patch` 이고 YAML 과 바뀐 내용은 남기지 않는다. 단계는 `workloads/change` 와 같다.
 
+## POST /api/v1/live/resources/create
+
+로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 만든다. 요청은 `{ "object": {…}, "preview": false }` 이고 512KiB 까지다. 있는 것은 바꾸지 않는다 (409 `exists`).
+
+- Pod, Deployment, StatefulSet, DaemonSet, Job, CronJob, Service, NetworkPolicy, PodDisruptionBudget 만 된다. 객체에는 `apiVersion`, `kind`, `metadata`(`name`, `namespace`, `labels`, `annotations`), `spec` 만 쓸 수 있고 `name` 과 `namespace` 는 꼭 있어야 한다. `<가림>` 이 있으면 400 이다.
+- KubeScope 의 `resource.create` 와 쿠버네티스 RBAC(Pod 와 워크로드는 `cluster.workloads.create`, 나머지는 `cluster.resources.create`)이 **모두** 있어야 한다. 아직 없는 리소스라 워크로드로 정한 권한은 맞지 않는다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다.
+- 정책은 호스트 권한과 호스트 포트, `nodeName`, `default` 가 아닌 ServiceAccount, 소유자와 finalizer, 100개가 넘는 복제본과 동시 실행, Service 의 externalIPs 를 막는다. **네임스페이스의 Secret 을 이름으로 넣는 것은 막지 않는다.**
+- 답: `{ "kind", "namespace", "name", "applied": true, "at": "…" }`. 할당량을 넘으면 403 `quota`, API 서버가 거부하면 422 `rejected` 이고 값은 알리지 않는다. 감사 기록은 `resource.create` 이고 YAML 은 남기지 않는다. 단계는 `workloads/change` 와 같다.
+
 ## POST /api/v1/live/resources/delete
 
 로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 지운다. 요청은 `{ "kind": "Pod", "namespace": "shop", "name": "web-1", "uid": "…", "preview": false }` 다.

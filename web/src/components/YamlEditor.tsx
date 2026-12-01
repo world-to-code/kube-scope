@@ -1,0 +1,38 @@
+import { lazy, Suspense } from "react";
+
+export interface EditorProps {
+  label: string;
+  value: string;
+  onChange?: (value: string) => void;
+  readOnly?: boolean;
+}
+
+function PlainEditor({ label, value, onChange, readOnly = false }: EditorProps) {
+  return (
+    <textarea
+      aria-label={label}
+      value={value}
+      readOnly={readOnly}
+      spellCheck={false}
+      autoComplete="off"
+      wrap="off"
+      onChange={(e) => onChange?.(e.target.value)}
+      className="h-full w-full resize-none bg-surface p-3 font-mono text-xs leading-relaxed text-ink"
+    />
+  );
+}
+
+// 편집기를 받지 못해도 글을 보고 고칠 수 있게 한다.
+const CodeEditor = lazy(() => import("./CodeEditor").catch(() => ({ default: PlainEditor })));
+
+/** YAML 을 보거나 고친다. 편집기 코드는 쓸 때만 받는다. 높이는 className 으로 정한다. */
+export function YamlEditor({ className = "", ...props }: EditorProps & { className?: string }) {
+  return (
+    <div className={`overflow-hidden rounded-md border border-line-strong ${className}`}>
+      {/* 받는 동안 쓴 글을 잃거나 커서가 튀지 않게, 편집기가 나올 때까지는 읽기만 한다. */}
+      <Suspense fallback={<PlainEditor {...props} readOnly />}>
+        <CodeEditor {...props} />
+      </Suspense>
+    </div>
+  );
+}

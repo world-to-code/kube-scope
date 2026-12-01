@@ -101,7 +101,7 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
         rows={[
           [target ? KIND_LABEL[target.kind] || "대상" : "대상", target ? <NameAndId v={target} /> : ""],
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
-          ["종류", e.action === "resource.yaml.view" || e.action === "resource.delete" || e.action === "resource.patch" || e.action.startsWith("workload.") ? str("kind") : ""],
+          ["종류", e.action === "resource.yaml.view" || e.action === "resource.delete" || e.action === "resource.patch" || e.action === "resource.create" || e.action.startsWith("workload.") ? str("kind") : ""],
           ["크기", typeof e.detail.to === "number" ? `${typeof e.detail.from === "number" ? `${e.detail.from}개에서 ` : ""}${e.detail.to}개로` : ""],
           ["컨테이너", e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
           ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],

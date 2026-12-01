@@ -115,7 +115,7 @@ func TestDeleteResource(t *testing.T) {
 				}
 				calls = append(calls, "run")
 				return c.run
-			}, "default", "kubescope-users", log).Routes(mux)
+			}, nil, "default", "kubescope-users", log).Routes(mux)
 			b := c.body
 			if b == "" {
 				b = body
@@ -186,7 +186,7 @@ func TestDeletableKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := regexp.MustCompile(`(?s)in \['/pods'.*?\]`).FindString(string(policy))
+	list := regexp.MustCompile(`(?s)in \['/pods', '/services'.*?\]`).FindString(string(policy))
 	shown := regexp.MustCompile(`(?s)DELETE_KINDS.*?\]`).FindString(string(web))
 	n := 0
 	for kind, r := range readable {

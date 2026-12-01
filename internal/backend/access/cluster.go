@@ -10,16 +10,18 @@ import (
 // 쿠버네티스 권한. 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스 하나에서 연결한다 (internal/backend/binder).
 // KubeScope 권한을 하나도 포함하지 않는다: 실시간 조회는 둘 다 있어야 한다. 최고 관리자에게는 받지 않아도 모두 연결한다.
 const (
-	ClusterConfigMaps   Permission = "cluster.configmaps.get"
-	ClusterConfigEdit   Permission = "cluster.configmaps.patch"
-	ClusterLogs         Permission = "cluster.pods.logs"
-	ClusterYAML         Permission = "cluster.yaml.get"
-	ClusterRestart      Permission = "cluster.workloads.restart"
-	ClusterPodDelete    Permission = "cluster.pods.delete"
-	ClusterDelete       Permission = "cluster.resources.delete"
-	ClusterWorkloadEdit Permission = "cluster.workloads.patch"
-	ClusterResourceEdit Permission = "cluster.resources.patch"
-	ClusterScale        Permission = "cluster.workloads.scale"
+	ClusterConfigMaps     Permission = "cluster.configmaps.get"
+	ClusterConfigEdit     Permission = "cluster.configmaps.patch"
+	ClusterLogs           Permission = "cluster.pods.logs"
+	ClusterYAML           Permission = "cluster.yaml.get"
+	ClusterRestart        Permission = "cluster.workloads.restart"
+	ClusterPodDelete      Permission = "cluster.pods.delete"
+	ClusterDelete         Permission = "cluster.resources.delete"
+	ClusterWorkloadEdit   Permission = "cluster.workloads.patch"
+	ClusterResourceEdit   Permission = "cluster.resources.patch"
+	ClusterWorkloadCreate Permission = "cluster.workloads.create"
+	ClusterResourceCreate Permission = "cluster.resources.create"
+	ClusterScale          Permission = "cluster.workloads.scale"
 )
 
 var (

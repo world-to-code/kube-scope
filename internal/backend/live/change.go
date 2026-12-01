@@ -310,6 +310,12 @@ func changeError(err error) (status int, code, msg string) {
 		return http.StatusNotFound, "not_found", "대상을 찾을 수 없습니다"
 	case err != nil && strings.Contains(err.Error(), "ValidatingAdmissionPolicy"):
 		return http.StatusForbidden, "policy_denied", "클러스터의 정책이 이 변경을 막았습니다"
+	case apierrors.IsAlreadyExists(err):
+		return http.StatusConflict, "exists", "같은 이름의 리소스가 이미 있습니다"
+	case err != nil && (strings.Contains(err.Error(), "violates PodSecurity") || strings.Contains(err.Error(), "admission webhook")):
+		return http.StatusForbidden, "policy_denied", "클러스터의 정책이 이 변경을 막았습니다"
+	case apierrors.IsForbidden(err) && strings.Contains(err.Error(), "exceeded quota"):
+		return http.StatusForbidden, "quota", "네임스페이스의 할당량(ResourceQuota)을 넘습니다"
 	case apierrors.IsForbidden(err):
 		return http.StatusForbidden, "kubernetes_forbidden", "쿠버네티스 권한(RBAC)으로는 이 작업을 할 수 없습니다"
 	case apierrors.IsInvalid(err), apierrors.IsBadRequest(err):

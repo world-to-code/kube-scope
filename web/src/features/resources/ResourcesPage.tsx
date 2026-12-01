@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Navigate, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery } from "../../api/queries";
 import type { Kind, ResourceRef, Status } from "../../api/types";
@@ -10,12 +10,14 @@ import { OLD_REPLICA_SETS, withoutOld } from "../../lib/oldReplicaSets";
 import { useStoredFlag } from "../../lib/storage";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
+import { CREATE_KINDS } from "../../lib/changeKinds";
 import { useDebouncedCallback, useMediaQuery, usePanelWidth } from "../../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, kindLabel, namespaceLabel } from "../../lib/kinds";
-import { carrySearch, useUrlState } from "../../lib/params";
+import { carrySearch, useUrlState, withKind } from "../../lib/params";
 import { HIDE_WHEN_EMPTY, columnsFor, filterRows, findGroup, groupOfKind, isClusterScoped, nextSort, sortResources, type ResourceGroup } from "../../lib/resourceTable";
 import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
 import { indexUsage } from "../../lib/usage";
+import { useLiveValues } from "../../lib/useLiveValues";
 import { useRefTime } from "../../lib/useRefTime";
 import { DetailPanel } from "../explorer/DetailPanel";
 import { ROW_HEIGHT, ResourceTable } from "./ResourceTable";
@@ -88,6 +90,7 @@ function KindTabs({
 
 function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const [url, update] = useUrlState();
+  const live = useLiveValues();
   const navigate = useNavigate();
   const refTime = useRefTime();
   const wide = useMediaQuery("(min-width: 1024px)");
@@ -162,6 +165,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const filtersActive = url.q !== "" || url.statuses.length > 0;
   const total = query.data?.total ?? 0;
   const showDetail = url.uid !== null;
+  const canCreate = live && CREATE_KINDS.some((k) => k === kind);
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
@@ -222,6 +226,11 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
               ) : null}
               {query.data?.truncated ? <span className="font-semibold text-st-degraded">앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴</span> : null}
               {query.isError && query.data ? <span className="font-semibold text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
+              {canCreate ? (
+                <Link to={{ pathname: "/create", search: withKind(carrySearch({ ...url, at: null }), kind) }} className="inline-flex h-8 shrink-0 items-center rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90">
+                  만들기
+                </Link>
+              ) : null}
             </span>
           </div>
         </div>

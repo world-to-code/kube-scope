@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { EditResult, ResourceRef } from "../../api/types";
+import { YamlEditor } from "../../components/YamlEditor";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: EditResult } | { at: "running" } | { at: "done"; rolls: boolean };
 
@@ -114,18 +115,15 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
             spec, 라벨, 어노테이션만 고칠 수 있습니다.
             {masked > 0 ? " <가림>은 그대로 두면 지금 값을 유지합니다. 바꾸려면 새 값으로 모두 바꾸세요." : ""}
           </p>
-          <textarea
-            aria-label={`${name} YAML 수정`}
+          <YamlEditor
+            label={`${name} YAML 수정`}
             value={text}
-            spellCheck={false}
-            autoComplete="off"
-            wrap="off"
-            disabled={state.at !== "edit"}
-            onChange={(e) => {
-              setText(e.target.value);
+            readOnly={state.at !== "edit"}
+            onChange={(v) => {
+              setText(v);
               setState({ at: "edit" });
             }}
-            className="min-h-[320px] flex-1 rounded-md border border-line-strong bg-surface p-3 font-mono text-xs leading-relaxed text-ink"
+            className="h-[420px] min-h-[280px] flex-auto"
           />
         </>
       )}

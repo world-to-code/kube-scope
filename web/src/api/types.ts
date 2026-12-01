@@ -634,6 +634,14 @@ export interface WorkloadChange {
   preview?: boolean;
 }
 
+export interface CreateResult {
+  kind: string;
+  namespace: string;
+  name: string;
+  applied: boolean;
+  at: string;
+}
+
 export interface EditResult {
   /** 바뀌는 곳. 가린 값의 원래 값은 들어 있지 않다 */
   changes: { path: string; before?: unknown; after?: unknown }[];

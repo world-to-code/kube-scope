@@ -9,6 +9,7 @@ import type {
   CatalogObjectsResponse,
   ConfigEditResult,
   ConfigValue,
+  CreateResult,
   DeleteResult,
   EditResult,
   FollowEnd,
@@ -231,6 +232,11 @@ export const api = {
   resourceYaml: async (target: { kind: string; namespace: string; name: string; uid: string }, signal: AbortSignal) => {
     const res = await send("POST", "/live/resources/yaml", target, { signal, cache: "no-store" });
     return (await res.json()) as ResourceYaml;
+  },
+
+  createResource: async (body: { object: object; preview?: boolean }, signal?: AbortSignal) => {
+    const res = await send("POST", "/live/resources/create", body, { ...(signal ? { signal } : {}), cache: "no-store" });
+    return (await res.json()) as CreateResult;
   },
 
   editResource: async (

@@ -253,7 +253,7 @@ func TestEditResource(t *testing.T) {
 				}
 				calls = append(calls, "run")
 				return c.run
-			}, nil, "default", "kubescope-users", log).Routes(mux)
+			}, nil, nil, "default", "kubescope-users", log).Routes(mux)
 			object, kind := c.object, c.kind
 			if object == "" {
 				object = image

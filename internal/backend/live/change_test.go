@@ -151,7 +151,7 @@ func TestChangeWorkload(t *testing.T) {
 			}
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))
-			srv := New(f, nil, nil, get, patch, nil, "default", "kubescope-users", log)
+			srv := New(f, nil, nil, get, patch, nil, nil, "default", "kubescope-users", log)
 			srv.now = func() time.Time { return time.Date(2026, 12, 2, 1, 2, 3, 0, time.UTC) }
 			mux := http.NewServeMux()
 			srv.Routes(mux)

@@ -123,6 +123,13 @@ export function withView(search: string, view: "logs"): string {
   return `?${sp.toString()}`;
 }
 
+/** 만들기 화면이 처음 보여 줄 종류를 더한다. */
+export function withKind(search: string, kind: string): string {
+  const sp = new URLSearchParams(search);
+  sp.set("kind", kind);
+  return `?${sp.toString()}`;
+}
+
 export type UpdateUrl = (patch: UrlPatch, opts?: { replace?: boolean }) => void;
 
 export function useUrlState(): [UrlState, UpdateUrl] {

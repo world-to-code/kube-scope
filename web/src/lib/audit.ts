@@ -54,6 +54,8 @@ const REASONS: Record<string, string> = {
   forbidden: "이 작업을 할 권한이 없음",
   invalid: "입력값이 올바르지 않음",
   access_lost: "보는 중에 로그인 상태나 권한이 바뀜",
+  exists: "같은 이름이 이미 있음",
+  quota: "할당량(ResourceQuota)을 넘음",
   deletes_data: "PVC까지 지워질 수 있어 막음",
   policy_denied: "클러스터의 정책이 막음",
   changed: "확인한 뒤에 대상이 바뀜",
@@ -71,7 +73,7 @@ const PHASES: Record<string, string> = {
 
 /** 바꾸거나 지운 기록의 결과. 시도와 결과를 따로 남기므로 시도를 성공으로 보여 주지 않는다. 다른 기록이면 null. */
 export function changeText(e: Pick<AuditEntry, "action" | "detail" | "outcome">): string | null {
-  if (e.outcome === "denied" || !(e.action.startsWith("workload.") || e.action === "configmap.value.edit" || e.action === "resource.delete" || e.action === "resource.patch") || typeof e.detail.phase !== "string") return null;
+  if (e.outcome === "denied" || !(e.action.startsWith("workload.") || e.action === "configmap.value.edit" || e.action === "resource.delete" || e.action === "resource.patch" || e.action === "resource.create") || typeof e.detail.phase !== "string") return null;
   return PHASES[e.detail.phase] ?? e.detail.phase;
 }
 

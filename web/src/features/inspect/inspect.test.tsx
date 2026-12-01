@@ -74,7 +74,7 @@ describe("자세히 보기", () => {
     expect(calls.some((c) => c.includes("/live/"))).toBe(false);
     await user.click(screen.getByRole("button", { name: "YAML 보기" }));
     const pre = await screen.findByLabelText("web-1 YAML");
-    expect(pre.textContent).toBe("kind: Pod\nspec:\n  args:\n    - <가림>\n");
+    expect(pre).toHaveValue("kind: Pod\nspec:\n  args:\n    - <가림>\n");
     expect(screen.getByText(/그대로 적용하지 마세요/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "숨기기" }));
     expect(screen.queryByLabelText("web-1 YAML")).toBeNull();

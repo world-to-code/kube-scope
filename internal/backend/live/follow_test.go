@@ -166,7 +166,7 @@ func newStream(t *testing.T, edit func(s *stream)) *stream {
 	s := &stream{in: w, logs: &safeBuffer{}, world: &world{body: r, fakeStore: fakeStore{actor: store.Actor{ID: user1},
 		grants: []access.Grant{grant(access.PodLogs, access.Scope{Namespace: "shop", Resource: "pods", Name: "web-1"})}}}}
 	log := slog.New(slog.NewTextHandler(s.logs, nil))
-	s.srv = New(s.world, nil, s.world, nil, nil, nil, "default", "kubescope-users", log)
+	s.srv = New(s.world, nil, s.world, nil, nil, nil, nil, "default", "kubescope-users", log)
 	s.srv.follow = followLimits{check: 50 * time.Millisecond, max: 10 * time.Second, write: time.Second, bytes: 1 << 20}
 	if edit != nil {
 		edit(s)

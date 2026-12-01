@@ -107,7 +107,7 @@ func TestEditConfig(t *testing.T) {
 				}
 				patches = append(patches, "run "+string(raw))
 				return c.run
-			}, nil, "default", "kubescope-users", log).Routes(mux)
+			}, nil, nil, "default", "kubescope-users", log).Routes(mux)
 			b := c.body
 			if b == "" {
 				b = body
