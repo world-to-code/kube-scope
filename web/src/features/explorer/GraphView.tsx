@@ -28,11 +28,13 @@ import { EmptyState, ErrorState, SkeletonBlock, Toggle } from "../../components/
 import { StatusIcon } from "../../components/StatusIcon";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
+import { OLD_REPLICA_SETS } from "../../lib/oldReplicaSets";
 import { edgeId, filterGraph, focusGraph, problemChains, problemOrder, structureKey } from "../../lib/graph";
 import { KIND_ORDER, KIND_SHORT, CLUSTER_NAMESPACE_PARAM, graphNamespace, kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { kindShape } from "../../lib/kindShape";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem, worstStatus } from "../../lib/status";
+import { NodeMenu } from "./NodeMenu";
 import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions } from "./layout";
 import { NODE_H, NODE_W } from "./layout";
 import { useChangeCount, useElementSize } from "../../lib/hooks";
@@ -447,6 +449,7 @@ function GraphInner() {
   const query = useQuery(graphQuery(graphNamespace(url.namespace, url.focus), url.at, url.problemsOnly && url.focus === null));
   const flow = useReactFlow<AnyNode, Edge>();
 
+  const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
   const rawNodes = query.data?.nodes;
   const rawEdges = query.data?.edges;
   const focus = url.focus;
@@ -454,11 +457,11 @@ function GraphInner() {
   const filtered = useMemo(() => {
     const all = rawNodes ?? [];
     const links = rawEdges ?? [];
-    if (!focus) return filterGraph(all, links, { hideEmptyReplicaSets: !url.showEmptyRs, hideIsolated: !url.showIsolated, hideDetails: !url.showDetails });
+    if (!focus) return filterGraph(all, links, { hideEmptyReplicaSets: !showOld, hideIsolated: !url.showIsolated, hideDetails: !url.showDetails });
     // 집중해서 볼 때는 세부 종류까지 모두. 지난 롤아웃의 빈 ReplicaSet 만 스위치를 따른다.
-    const base = filterGraph(all, links, { hideEmptyReplicaSets: !url.showEmptyRs, hideIsolated: false, keep: focus });
+    const base = filterGraph(all, links, { hideEmptyReplicaSets: !showOld, hideIsolated: false, keep: focus });
     return { ...base, hiddenReplicaSets: 0, ...focusGraph(base.nodes, base.edges, focus) };
-  }, [rawNodes, rawEdges, focus, url.showEmptyRs, url.showIsolated, url.showDetails]);
+  }, [rawNodes, rawEdges, focus, showOld, url.showIsolated, url.showDetails]);
   // 배치와 "구조 키" 에는 runsOn 을 넣지 않는다 (layoutEdges 설명 참고). Pod 이 스케줄돼도 다시 배치하지 않는다.
   const structural = useMemo(() => layoutEdges(filtered.edges), [filtered.edges]);
   const key = useMemo(() => structureKey(filtered.nodes, structural), [filtered.nodes, structural]);
@@ -549,7 +552,7 @@ function GraphInner() {
   }, [baseEdges, allEdges, layout.positions, lanes, url.uid, focus, statusOf, spaceOf, chains]);
 
   // --- 화면 맞춤: 범위(네임스페이스/필터)가 바뀐 뒤 첫 배치에서만 자동으로 맞춘다. 갱신 때는 사용자의 시야를 건드리지 않는다.
-  const scopeToken = `${url.namespace ?? ""}|${url.problemsOnly}|${url.showEmptyRs}|${url.showIsolated}|${url.showDetails}|${focus ?? ""}|${byNode}`;
+  const scopeToken = `${url.namespace ?? ""}|${url.problemsOnly}|${showOld}|${url.showIsolated}|${url.showDetails}|${focus ?? ""}|${byNode}`;
   const fitted = useRef<string | null>(null);
   const clickedInGraph = useRef<string | null>(null);
   const hasNodes = nodes.length > 0;
@@ -654,9 +657,35 @@ function GraphInner() {
     (_: unknown, node: AnyNode) => {
       const uid = resourceUid(node);
       if (!uid) return;
-      // 그래프를 넓게 보려는 것이므로 상세 패널은 닫아 둔다. 안에서 한 번 누르면 다시 열린다.
+      // 연결된 것만 남기고, 그 리소스의 상세도 함께 보여 준다.
       clickedInGraph.current = null;
-      update({ uid: null, focus: uid }, { replace: false });
+      update({ uid, focus: uid }, { replace: false });
+    },
+    [update],
+  );
+  const [menu, setMenu] = useState<{ node: GraphNode; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const onNodeContextMenu = useCallback(
+    (event: MouseEvent, node: AnyNode) => {
+      const uid = resourceUid(node);
+      const target = uid ? (rawNodes ?? []).find((n) => n.uid === uid) : undefined;
+      if (!target) return; // 네임스페이스 상자 등은 브라우저의 메뉴 그대로
+      event.preventDefault();
+      setMenu({ node: target, x: event.clientX, y: event.clientY });
+    },
+    [rawNodes],
+  );
+  const openDetail = useCallback(
+    (uid: string) => {
+      clickedInGraph.current = uid;
+      update({ uid }, { replace: false });
+    },
+    [update],
+  );
+  const openFocus = useCallback(
+    (uid: string) => {
+      clickedInGraph.current = null;
+      update({ uid, focus: uid }, { replace: false });
     },
     [update],
   );
@@ -665,7 +694,7 @@ function GraphInner() {
     if (!focus) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target;
-      const typing = el instanceof HTMLElement && el.closest("input, select, textarea, [role=dialog]") !== null;
+      const typing = el instanceof HTMLElement && el.closest("input, select, textarea, [role=dialog], [role=menu]") !== null;
       if (e.key === "Escape" && !typing) leaveFocus();
     };
     window.addEventListener("keydown", onKey);
@@ -742,8 +771,8 @@ function GraphInner() {
             <Toggle checked={url.showIsolated} onChange={(v) => update({ showIsolated: v })} title="워크로드나 Pod 와 이어지지 않은 리소스">
               연결 없는 리소스
             </Toggle>
-            <Toggle checked={url.showEmptyRs} onChange={(v) => update({ showEmptyRs: v })} title="지난 롤아웃이 남긴, Pod 이 없는 ReplicaSet">
-              빈 ReplicaSet
+            <Toggle checked={showOld} onChange={setShowOld} title="지난 배포가 남긴, Pod 이 없는 ReplicaSet. 목록과 표, 상세에도 함께 적용됩니다">
+              이전 ReplicaSet
             </Toggle>
           </div>
         </Popover>
@@ -835,6 +864,8 @@ function GraphInner() {
             edgeTypes={EDGE_TYPES}
             onNodeClick={onNodeClick}
             onNodeDoubleClick={onNodeDoubleClick}
+            onNodeContextMenu={onNodeContextMenu}
+            onMoveStart={closeMenu}
             zoomOnDoubleClick={false}
             nodesDraggable={false}
             nodesConnectable={false}
@@ -855,6 +886,7 @@ function GraphInner() {
             {nodes.length > 60 ? <MiniMap<AnyNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128 }} ariaLabel="미니맵" /> : null}
           </ReactFlow>
         )}
+        {menu ? <NodeMenu key={`${menu.node.uid}:${menu.x}:${menu.y}`} {...menu} focused={focus === menu.node.uid} onDetail={openDetail} onFocus={openFocus} onClose={closeMenu} /> : null}
         {lanes && hasNodes ? <StickyHeaders lanes={lanes.lanes} frames={lanes.frames} /> : null}
       </div>
     </div>

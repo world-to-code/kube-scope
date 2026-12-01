@@ -11,6 +11,7 @@ import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
 import { detailBlocks, type DetailBlock } from "../../lib/detail";
+import { OLD_REPLICA_SETS, isOldReplicaSet, withoutOld } from "../../lib/oldReplicaSets";
 import { UNLINKED_KINDS } from "../../lib/graph";
 import { kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
@@ -98,7 +99,15 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-function DetailBlockView({ block }: { block: DetailBlock }) {
+function RefButton({ target, onSelect }: { target: ResourceRef; onSelect: (r: ResourceRef) => void }) {
+  return (
+    <button type="button" onClick={() => onSelect(target)} title={`${target.kind} ${target.name} 상세 보기`} className="text-left font-semibold break-all text-accent hover:underline">
+      {target.name}
+    </button>
+  );
+}
+
+function DetailBlockView({ block, onSelect }: { block: DetailBlock; onSelect: (r: ResourceRef) => void }) {
   return (
     <Section id={block.id} title={block.title} count={block.count} open={block.open}>
       {block.count === 0 ? <p className="text-sm text-ink-3">{block.empty}</p> : null}
@@ -118,7 +127,7 @@ function DetailBlockView({ block }: { block: DetailBlock }) {
                   </dt>
                   <dd className={`flex items-start gap-1.5 text-sm break-all whitespace-pre-wrap ${r.tone === "warn" ? "font-bold text-st-degraded" : "text-ink"}`}>
                     {r.tone === "warn" ? <WarnIcon width={14} height={14} className="mt-0.5 shrink-0" /> : null}
-                    <span className="min-w-0">{r.value || <span className="text-ink-3">(빈 값)</span>}</span>
+                    <span className="min-w-0">{r.ref ? <RefButton target={r.ref} onSelect={onSelect} /> : r.value || <span className="text-ink-3">(빈 값)</span>}</span>
                   </dd>
                 </div>
               ))}
@@ -294,6 +303,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const [url, update] = useUrlState();
   const refTime = useRefTime();
   const uid = url.uid;
+  const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
   const query = useQuery({ ...resourceDetailQuery(uid ?? "", url.at), enabled: uid !== null });
   const onSelect = useCallback((next: ResourceRef) => (onNavigate ? onNavigate(next) : update({ uid: next.uid }, { replace: false })), [update, onNavigate]);
   const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
@@ -351,6 +361,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const why = isProblem(r.status) ? explainReason(r.reason) : null;
   const facts = summaryFacts(r, { refTime });
   const blocks = detailBlocks(r.kind, r.detail);
+  const children = withoutOld(data.children, showOld);
   // 컨테이너 묶음이 있으면 이미지가 거기 나온다.
   const images = blocks.some((b) => b.id === "containers") ? [] : (r.summary?.images ?? []);
   const created = parseTime(r.summary?.createdAt);
@@ -457,8 +468,13 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         ) : null}
 
         {data.children.length > 0 ? (
-          <Section id="children" title="소유한 리소스" count={data.children.length}>
-            <Collapsible items={data.children} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
+          <Section id="children" title="소유한 리소스" count={children.items.length}>
+            {data.children.some(isOldReplicaSet) ? (
+              <button type="button" onClick={() => setShowOld(!showOld)} className="mb-1 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
+                {showOld ? "이전 ReplicaSet 숨기기" : `이전 ReplicaSet ${children.hidden}개 보기`}
+              </button>
+            ) : null}
+            <Collapsible items={children.items} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
           </Section>
         ) : null}
 
@@ -481,7 +497,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         ) : null}
 
         {blocks.map((b) => (
-          <DetailBlockView key={b.id} block={b} />
+          <DetailBlockView key={b.id} block={b} onSelect={onSelect} />
         ))}
 
         <Section id="history" title="상태 기록" count={data.history.length}>

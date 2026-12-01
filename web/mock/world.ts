@@ -207,11 +207,15 @@ export function buildWorld(now: number): World {
     const svc = add("Service", ns, name, {
       status: "unknown",
       app: name,
-      detail: { type: "ClusterIP", clusterIP: `10.43.${Math.floor(rand() * 250)}.${Math.floor(rand() * 250)}`, ports: [{ port: 80, targetPort: 8080, protocol: "TCP" }], selector: { app: name } },
+      detail: { spec: { type: "ClusterIP", clusterIP: `10.43.${Math.floor(rand() * 250)}.${Math.floor(rand() * 250)}`, sessionAffinity: "None", ports: [{ name: "http", port: 80, targetPort: "http", protocol: "TCP" }], selector: { app: name } } },
     });
     for (const p of pods) edges.push({ source: svc.ref.uid, target: p.ref.uid, type: "selects" });
     add("Endpoints", ns, name, { status: "unknown", detail: { addresses: pods.length } });
-    add("EndpointSlice", ns, `${name}-${str(ALNUM, 5)}`, { status: "unknown", detail: { addressType: "IPv4", endpoints: pods.length } });
+    add("EndpointSlice", ns, `${name}-${str(ALNUM, 5)}`, { status: "unknown", detail: {
+      addressType: "IPv4",
+      ports: [{ name: "http", port: 8080, protocol: "TCP" }],
+      endpoints: pods.map((p, i) => ({ addresses: [`10.42.${i % 2}.${20 + i}`], ready: true, serving: true, terminating: false, nodeName: `worker-${(i % 2) + 1}`, target: { kind: "Pod", namespace: ns, name: p.ref.name, uid: p.ref.uid } })),
+    } });
     return svc;
   }
 
@@ -219,7 +223,24 @@ export function buildWorld(now: number): World {
     const image = `registry.ascode.click/${ns}/${name}:${1 + Math.floor(rand() * 4)}.${Math.floor(rand() * 20)}.${Math.floor(rand() * 9)}`;
     const deploy = add("Deployment", ns, name, {
       app: name,
-      detail: { replicas, readyReplicas: replicas, updatedReplicas: replicas, strategy: "RollingUpdate", image },
+      detail: {
+        replicas,
+        readyReplicas: replicas,
+        updatedReplicas: replicas,
+        image,
+        status: { revision: String((opts.oldRs ?? 2) + 1) },
+        spec: {
+          strategy: { type: "RollingUpdate", maxSurge: "25%", maxUnavailable: 0 },
+          selector: { matchLabels: { app: name } },
+          template: {
+            restartPolicy: "Always",
+            terminationGracePeriodSeconds: 30,
+            volumes: [{ type: "configMap", source: `${name}-config` }, { type: "emptyDir" }],
+            otherVolumes: 1,
+            containers: [{ name, image, imagePullPolicy: "IfNotPresent", resources: { requests: { cpu: "100m", memory: "256Mi" } }, ports: [{ name: "http", containerPort: 8080, protocol: "TCP" }], readinessProbe: { type: "httpGet", path: "/ready", port: "http", periodSeconds: 5, failureThreshold: 3 } }],
+          },
+        },
+      },
     });
     for (let i = 0; i < (opts.oldRs ?? 2); i += 1) {
       add("ReplicaSet", ns, `${name}-${str(ALNUM, 9)}`, { owner: deploy, app: name, detail: { replicas: 0, readyReplicas: 0, revision: i + 1 } });

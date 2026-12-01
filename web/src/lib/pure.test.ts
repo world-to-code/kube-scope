@@ -296,7 +296,7 @@ describe("리소스 목록", () => {
 describe("URL 상태", () => {
   it("기본값", () => {
     const s = parseUrlState(new URLSearchParams(""));
-    expect(s).toMatchObject({ namespace: null, at: null, atMs: null, range: "1h", uid: null, tab: "graph", q: "", problemsOnly: false, showEmptyRs: false, allChanges: false, includeInfo: false });
+    expect(s).toMatchObject({ namespace: null, at: null, atMs: null, range: "1h", uid: null, tab: "graph", q: "", problemsOnly: false, allChanges: false, includeInfo: false });
     expect(s.kinds).toEqual([]);
   });
 

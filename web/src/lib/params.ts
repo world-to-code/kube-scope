@@ -26,8 +26,6 @@ export interface UrlState {
   q: string;
   /** 그래프: 문제 있는 것만 */
   problemsOnly: boolean;
-  /** 그래프: Pod 없는 ReplicaSet 도 표시 */
-  showEmptyRs: boolean;
   /** 그래프: 관계 없는 리소스도 표시 */
   showIsolated: boolean;
   /** 그래프: 세부 리소스(EndpointSlice, ConfigMap, PVC 등)도 표시 */
@@ -67,7 +65,6 @@ export function parseUrlState(sp: URLSearchParams): UrlState {
     statuses: parseList(sp.get("status"), isStatus),
     q: sp.get("q") ?? "",
     problemsOnly: sp.get("problems") === "1",
-    showEmptyRs: sp.get("emptyRs") === "1",
     showIsolated: sp.get("isolated") === "1",
     showDetails: sp.get("details") === "1",
     focus: sp.get("focus") || null,
@@ -96,7 +93,6 @@ export function patchSearchParams(prev: URLSearchParams, patch: UrlPatch): URLSe
   if (patch.statuses !== undefined) setOrDelete(sp, "status", patch.statuses.join(","));
   if (patch.q !== undefined) setOrDelete(sp, "q", patch.q);
   if (patch.problemsOnly !== undefined) setOrDelete(sp, "problems", patch.problemsOnly ? "1" : null);
-  if (patch.showEmptyRs !== undefined) setOrDelete(sp, "emptyRs", patch.showEmptyRs ? "1" : null);
   if (patch.showIsolated !== undefined) setOrDelete(sp, "isolated", patch.showIsolated ? "1" : null);
   if (patch.showDetails !== undefined) setOrDelete(sp, "details", patch.showDetails ? "1" : null);
   if ("focus" in patch) setOrDelete(sp, "focus", patch.focus);

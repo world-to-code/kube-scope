@@ -5,7 +5,9 @@ import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery } fr
 import type { Kind, ResourceRef, Status } from "../../api/types";
 import { CloseIcon, SearchIcon, WarnIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
-import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
+import { OLD_REPLICA_SETS, withoutOld } from "../../lib/oldReplicaSets";
+import { useStoredFlag } from "../../lib/storage";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { useDebouncedCallback, useMediaQuery, usePanelWidth } from "../../lib/hooks";
@@ -114,9 +116,11 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const trends = useQuery(podUsageQuery(url.namespace, url.at, kind === "Pod"));
   const podUsage = useMemo(() => (kind === "Pod" && url.at === null ? indexUsage(trends.data) : undefined), [kind, url.at, trends.data]);
   const ctx = useMemo(() => ({ refTime, nodeUsage, podUsage }), [refTime, nodeUsage, podUsage]);
-  const all = query.data?.items;
+  const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
+  const loaded = query.data?.items;
+  const { items: all, hidden: oldHidden } = useMemo(() => withoutOld(loaded ?? [], showOld, url.uid), [loaded, showOld, url.uid]);
   const { rows, statusCounts } = useMemo(() => {
-    const items = all ?? [];
+    const items = all;
     return {
       rows: sortResources(filterRows(items, url.q, url.statuses), columns, url.sort, url.dir, ctx),
       statusCounts: countByStatus(filterRows(items, url.q, [])),
@@ -203,10 +207,15 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
                 })}
               </div>
             ) : null}
+            {kind === "ReplicaSet" ? (
+              <Toggle checked={showOld} onChange={setShowOld} title="지난 배포가 남긴, Pod 이 없는 ReplicaSet. 그래프와 목록, 상세에도 함께 적용됩니다">
+                이전 버전{oldHidden > 0 ? ` (${oldHidden.toLocaleString("ko-KR")}개 숨김)` : ""}
+              </Toggle>
+            ) : null}
             <span className="tnum ml-auto flex items-center gap-3 text-sm text-ink-2">
               {query.data ? (
                 <span>
-                  {filtersActive ? `${rows.length.toLocaleString("ko-KR")}개 표시, ` : ""}전체 {total.toLocaleString("ko-KR")}개
+                  {filtersActive || oldHidden > 0 ? `${rows.length.toLocaleString("ko-KR")}개 표시, ` : ""}전체 {total.toLocaleString("ko-KR")}개
                   {!isClusterScoped(kind) && url.namespace ? ` (${namespaceLabel(url.namespace)})` : ""}
                   {isClusterScoped(kind) && url.namespace ? " (네임스페이스에 속하지 않아 전부 표시)" : ""}
                 </span>
@@ -245,6 +254,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
               <EmptyState
                 title={`${url.at ? "이 시점에 " : ""}${kindLabel(kind)} 이(가) 없습니다`}
                 hint={
+                  oldHidden > 0 ? `이전 버전 ${oldHidden}개를 숨겼습니다. 위의 '이전 버전' 을 켜면 보입니다.` :
                   url.namespace === CLUSTER_NAMESPACE_PARAM && !isClusterScoped(kind)
                     ? "이 종류는 네임스페이스 안에 있습니다. 위에서 네임스페이스를 '전체' 로 바꿔 보세요."
                     : url.namespace && !isClusterScoped(kind)

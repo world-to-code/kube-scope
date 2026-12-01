@@ -121,7 +121,15 @@ interface KubeEvent {
 ```
 없는 uid 는 404. `at` 이전에 지워진 리소스는 `deleted: true` 로 마지막 상태를 돌려준다.
 
-`resource.detail` 은 에이전트가 수집한 필드 그대로다 (종류마다 다르고, 옛 관측에는 없는 필드가 있다). 모든 종류에 공통인 것:
+종류마다의 설정 (2026-12-01 부터. 바뀌지 않은 리소스도 에이전트가 다시 뜨면 채워진다):
+
+- EndpointSlice, Endpoints: `ports`, `endpoints[]` (`addresses`, `ready`, `serving`, `terminating`, `nodeName`, `target` {kind, namespace, name, uid}). 50개까지이고 나머지는 `endpointsOmitted` 에 개수만 있다.
+- Service 는 포트와 트래픽 정책, 워크로드는 교체 방식, 선택자와 `spec.template` (만들 Pod), Job 과 CronJob 은 실행 설정과 `spec.template`, PVC 와 PV 는 용량과 접근 방식.
+- 컨테이너는 포트와 상태 검사까지다. env, command, args, 마운트 경로, 검사의 명령과 헤더와 쿼리는 수집하지 않는다. Secret 이 들어갈 수 있는 볼륨은 개수만 `otherVolumes` 에 있다.
+- 너무 커서 이 설정을 뺐으면 `detailOmitted: true`. 상태는 남는다.
+- 권한을 쓸 때는 볼 수 없는 대상을 뺀다: 엔드포인트의 `target` 과 `hostname` (`targetHidden: true`), 볼륨의 `source` (`sourceHidden: true`), `targets`, `spec.uses` 의 이름. 없는 것과 볼 수 없는 것은 구분하지 않는다.
+
+`resource.detail` 은 에이전트가 수집한 필드다 (종류마다 다르고, 옛 관측에는 없는 필드가 있다). 모든 종류에 공통인 것:
 
 ```ts
 { createdAt?: string;

@@ -108,9 +108,9 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
       return { ...base, ...(last !== null ? { lastSchedule: iso(last) } : {}) };
     }
     case "Service":
-      return { ...base, type: str(d.type) ?? "ClusterIP", clusterIP: str(d.clusterIP) };
+      return { ...base, type: str(rec(d.spec).type) ?? "ClusterIP", clusterIP: str(rec(d.spec).clusterIP) };
     case "EndpointSlice": {
-      const total = num(d.endpoints);
+      const total = Array.isArray(d.endpoints) ? d.endpoints.length : 0;
       return { ...base, ready: total, desired: total };
     }
     case "ConfigMap":

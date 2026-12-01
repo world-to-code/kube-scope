@@ -86,3 +86,45 @@ describe("숨긴 ConfigMap 키", () => {
     expect(keys({ dataKeys: ["a"] })?.note).not.toContain("빠져 있습니다");
   });
 });
+
+describe("종류별 설정", () => {
+  const find = (kind: string, detail: unknown, id: string) => detailBlocks(kind, detail).find((b) => b.id === id);
+
+  it("엔드포인트의 주소, 노드, 대상, 포트를 보여 주고 대상으로 이동할 수 있다", () => {
+    const detail = {
+      addressType: "IPv4",
+      ports: [{ name: "http", port: 8080, protocol: "TCP" }],
+      endpoints: [
+        { addresses: ["10.0.0.1"], ready: true, nodeName: "w1", target: { kind: "Pod", namespace: "demo", name: "web-1", uid: "u1" } },
+        { addresses: ["10.0.0.2"], ready: false, targetHidden: true },
+      ],
+    };
+    const b = find("EndpointSlice", detail, "endpoints");
+    expect(b?.count).toBe(2);
+    expect(b?.groups[0]).toMatchObject({ title: "10.0.0.1" });
+    expect(b?.groups[0]?.rows).toContainEqual({ key: "대상 Pod", value: "web-1", raw: "u1", ref: { uid: "u1", kind: "Pod", namespace: "demo", name: "web-1" } });
+    expect(b?.groups[0]?.rows).toContainEqual({ key: "노드", value: "w1" });
+    expect(b?.groups[1]?.rows).toEqual([{ key: "준비", value: "안 됨", tone: "warn" }, { key: "대상", value: "없거나 볼 권한이 없음" }]);
+    expect(find("EndpointSlice", detail, "endpoint-ports")?.groups[0]?.rows).toContainEqual({ key: "http", value: "8080/TCP" });
+  });
+
+  it("워크로드는 만들 Pod 의 컨테이너와 볼륨을 보여 준다", () => {
+    const detail = {
+      spec: {
+        strategy: { type: "RollingUpdate", maxUnavailable: 0 },
+        template: { containers: [{ name: "app", image: "i", ports: [{ containerPort: 80 }], livenessProbe: { type: "exec" } }], volumes: [{ type: "configMap", sourceHidden: true }], otherVolumes: 2 },
+      },
+    };
+    expect(find("Deployment", detail, "workload")?.groups[0]?.rows).toContainEqual({ key: "빠져도 되는 수", value: "0" });
+    const rows = find("Deployment", detail, "containers")?.groups[0]?.rows;
+    expect(rows).toContainEqual({ key: "포트", value: "80/TCP" });
+    expect(rows).toContainEqual({ key: "생존 검사", value: "명령 실행 (내용은 수집하지 않음)" });
+    expect(find("Deployment", detail, "volumes")?.groups[0]?.rows[0]).toEqual({ key: "ConfigMap", value: "없거나 볼 권한이 없음" });
+  });
+
+  it("옛 관측에는 새 묶음이 없다", () => {
+    for (const kind of ["EndpointSlice", "Service", "Deployment", "Job", "CronJob", "PersistentVolume"]) {
+      expect(detailBlocks(kind, { status: {}, spec: {} }).map((b) => b.id)).toEqual([]);
+    }
+  });
+});

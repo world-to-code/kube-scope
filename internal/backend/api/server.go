@@ -484,7 +484,7 @@ func (s *Server) resource(r *http.Request) (any, error) {
 		}
 	}
 	res := resourceDetail{Resource: st.Resource(row), ResourceVersion: row.ResourceVersion, Deleted: row.Deleted,
-		Truncated: row.Truncated, Detail: row.StatusJSON}
+		Truncated: row.Truncated, Detail: hideRefs(r.Context(), st, row)}
 	if len(res.Detail) == 0 {
 		res.Detail = json.RawMessage("null")
 	}

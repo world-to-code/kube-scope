@@ -123,8 +123,8 @@ func (n *Normalizer) hasWhitelistedChange(gvr schema.GroupVersionResource, oldOb
 		return true
 	}
 
-	oldFields := extractor(oldObj)
-	newFields := extractor(newObj)
+	oldFields := extractAll(gvr, extractor, oldObj)
+	newFields := extractAll(gvr, extractor, newObj)
 
 	oldJSON, err1 := json.Marshal(oldFields)
 	newJSON, err2 := json.Marshal(newFields)
@@ -173,7 +173,7 @@ func (n *Normalizer) buildObservation(
 
 	// Populate status_json from whitelisted fields.
 	if extractor, ok := gvrExtractors[gvr]; ok {
-		fields := extractor(obj)
+		fields := extractAll(gvr, extractor, obj)
 		// 만들어진 시각은 종류와 상관없이 싣는다 (나이 표시용). 바뀌지 않는 값이라 변경 감지에는 넣지 않는다.
 		if ts := obj.GetCreationTimestamp(); !ts.IsZero() {
 			if fields == nil {
@@ -205,6 +205,22 @@ func (n *Normalizer) buildObservation(
 					if d, err := json.Marshal(fields); err == nil {
 						data = d
 					}
+				}
+			}
+			if len(data) > maxStatusJSONBytes {
+				// 그래도 크면 상세를 빼고, 판정과 관계에 쓰는 필드는 지킨다.
+				base := extractor(obj)
+				if base == nil {
+					base = map[string]interface{}{}
+				}
+				for _, k := range []string{"createdAt", "managers", "meta"} {
+					if v, ok := fields[k]; ok {
+						base[k] = v
+					}
+				}
+				base["detailOmitted"] = true
+				if d, err := json.Marshal(base); err == nil {
+					data = d
 				}
 			}
 			if len(data) > maxStatusJSONBytes {

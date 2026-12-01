@@ -1,3 +1,5 @@
+import type { ResourceRef } from "../api/types";
+import { isKind } from "./kinds";
 import { actorLabel, shortRevision } from "./replay";
 import { formatMemory } from "./resourceTable";
 import { formatFull, parseTime } from "./time";
@@ -9,6 +11,8 @@ export interface DetailRow {
   /** 사람이 읽기 쉽게 바꾼 값이면 원래 값 (복사할 때 쓴다) */
   raw?: string;
   tone?: "warn";
+  /** 누르면 이 리소스의 상세로 간다 */
+  ref?: ResourceRef;
 }
 
 export interface DetailGroup {
@@ -90,6 +94,117 @@ function containerState(s: Obj | undefined): { text: string; warn: boolean } {
   return { text: reason ? `${label} (${reason})` : label, warn: name === "waiting" || (name === "terminated" && reason !== "Completed") };
 }
 
+const seconds = (label: string, v: unknown) => (str(v) ? `${label} ${str(v)}초` : "");
+
+/** 상태 검사: "HTTP /ready :http, 10초마다, 3번 실패하면 이상" */
+function probeText(p: Obj): string {
+  const port = str(p.port) ? `:${str(p.port)}` : "";
+  const how = { httpGet: `${str(p.scheme) || "HTTP"} ${str(p.path) || "/"} ${port}`.trim(), tcpSocket: `TCP ${port}`, grpc: `gRPC ${port}`, exec: "명령 실행 (내용은 수집하지 않음)" }[str(p.type)] ?? str(p.type);
+  return [how, seconds("시작 후", p.initialDelaySeconds), str(p.periodSeconds) ? `${str(p.periodSeconds)}초마다` : "", seconds("응답 제한", p.timeoutSeconds), str(p.failureThreshold) ? `실패 기준 ${str(p.failureThreshold)}번` : ""].filter(Boolean).join(", ");
+}
+
+/** 컨테이너의 포트와 상태 검사. 옛 관측에는 없다. */
+function containerSetup(c: Obj): DetailRow[] {
+  const probes = [["준비 검사", c.readinessProbe], ["생존 검사", c.livenessProbe], ["시작 검사", c.startupProbe]] as const;
+  return [
+    ...list(c.ports).map((p) => ({ key: str(p.name) ? `포트 ${str(p.name)}` : "포트", value: `${str(p.containerPort)}/${str(p.protocol) || "TCP"}${p.hostPort ? ` (노드 포트 ${str(p.hostPort)})` : ""}` })),
+    ...probes.filter(([, p]) => isObj(p)).map(([key, p]) => ({ key, value: probeText(obj(p)) })),
+    ...rowsOf(["이미지 받기", c.imagePullPolicy]),
+  ];
+}
+
+const VOLUME_LABEL: Record<string, string> = { configMap: "ConfigMap", persistentVolumeClaim: "PVC", emptyDir: "임시 공간 (emptyDir)", hostPath: "노드의 경로 (hostPath)", ephemeral: "임시 PVC", downwardAPI: "Pod 정보 (downwardAPI)" };
+
+function volumeRows(spec: Obj): DetailRow[] {
+  const rows = list(spec.volumes).map((v) => ({
+    key: VOLUME_LABEL[str(v.type)] ?? str(v.type),
+    value: v.sourceHidden === true ? "없거나 볼 권한이 없음" : str(v.source) || str(v.path) || [str(v.medium), str(v.sizeLimit) && `최대 ${str(v.sizeLimit)}`].filter(Boolean).join(", ") || "설정 없음",
+  }));
+  if (spec.otherVolumes) rows.push({ key: "그 밖의 볼륨", value: `${str(spec.otherVolumes)}개 (Secret 이 들어갈 수 있는 종류라 이름을 수집하지 않음)` });
+  return rows;
+}
+
+const podSetup = (spec: Obj): DetailRow[] =>
+  rowsOf(["재시작 정책", spec.restartPolicy], ["종료 대기", seconds("최대", spec.terminationGracePeriodSeconds)], ["DNS 정책", spec.dnsPolicy], ["노드 네트워크 사용", spec.hostNetwork === true ? "예" : ""]);
+
+function endpointGroups(d: Obj): DetailGroup[] {
+  return list(d.endpoints).map((e, i) => {
+    const target = obj(e.target);
+    const kind = str(target.kind);
+    const name = str(target.name);
+    const uid = str(target.uid);
+    const ready = e.ready !== false;
+    const rows: DetailRow[] = [{ key: "준비", value: e.terminating === true ? "종료 중" : ready ? "됨" : "안 됨", ...(ready || e.terminating === true ? {} : { tone: "warn" as const }) }];
+    if (e.terminating === true && e.serving !== undefined) rows.push({ key: "종료 중에도 응답", value: e.serving === true ? "예" : "아니요" });
+    if (e.targetHidden === true) rows.push({ key: "대상", value: "없거나 볼 권한이 없음" });
+    else if (name) rows.push({ key: `대상 ${kind}`, value: name, raw: uid, ...(uid && isKind(kind) ? { ref: { uid, kind, namespace: str(target.namespace), name } } : {}) });
+    if (uid) rows.push({ key: "대상 UID", value: uid });
+    rows.push(...rowsOf(["노드", e.nodeName], ["호스트 이름", e.hostname], ["영역", e.zone]));
+    return { title: names(e.addresses) || `엔드포인트 ${i + 1}`, rows };
+  });
+}
+
+const selectorRows = (v: unknown): DetailRow[] => {
+  const sel = obj(v);
+  return [...pairs(sel.matchLabels), ...list(sel.matchExpressions).map((x) => ({ key: str(x.key), value: `${str(x.operator)} ${names(x.values)}`.trim() }))];
+};
+
+/** 기본 종류의 설정 (옛 관측에는 없는 필드라, 있을 때만 나온다). */
+function coreBlocks(kind: string, d: Obj, spec: Obj, status: Obj): Array<DetailBlock | null> {
+  const port = (p: Obj) => ({ key: str(p.name) || "(이름 없음)", value: `${str(p.port)}/${str(p.protocol) || "TCP"}${str(p.appProtocol) ? ` (${str(p.appProtocol)})` : ""}` });
+  const flag = (v: unknown) => (v === true ? "예" : "");
+  switch (kind) {
+    case "EndpointSlice":
+    case "Endpoints": {
+      const b = block("endpoints", "엔드포인트", endpointGroups(d), true);
+      return [
+        block("endpoint-ports", "포트", [{ rows: [...rowsOf(["주소 종류", d.addressType]), ...list(d.ports).map(port)] }], true),
+        // 개수는 줄 수가 아니라 엔드포인트 수다.
+        b && { ...b, count: b.groups.length, ...(d.endpointsOmitted ? { note: `많아서 ${str(d.endpointsOmitted)}개는 수집하지 않았습니다.` } : {}) },
+      ];
+    }
+    case "Service":
+      return [
+        block(
+          "service",
+          "Service",
+          [
+            { rows: rowsOf(["종류", spec.type], ["클러스터 IP", names(spec.clusterIPs) || spec.clusterIP], ["외부 이름", spec.externalName], ["외부 IP", names(spec.externalIPs)], ["로드밸런서 주소", list(status.loadBalancer).map((x) => str(x.ip) || str(x.hostname)).join(", ")], ["세션 유지", spec.sessionAffinity], ["외부 트래픽 정책", spec.externalTrafficPolicy], ["내부 트래픽 정책", spec.internalTrafficPolicy], ["IP 구성", spec.ipFamilyPolicy], ["준비 안 된 Pod 에도 보냄", flag(spec.publishNotReadyAddresses)]) },
+            { title: "포트", rows: list(spec.ports).map((p) => ({ ...port(p), value: `${port(p).value} → Pod ${str(p.targetPort) || str(p.port)}${p.nodePort ? `, 노드 포트 ${str(p.nodePort)}` : ""}` })) },
+          ],
+          true,
+        ),
+      ];
+    case "Deployment":
+    case "ReplicaSet":
+    case "StatefulSet":
+    case "DaemonSet": {
+      const s = obj(spec.strategy);
+      return [
+        block(
+          "workload",
+          "배포 설정",
+          [
+            { rows: rowsOf(["리비전", status.revision], ["현재 리비전", status.currentRevision], ["바꾸는 중인 리비전", status.updateRevision === status.currentRevision ? "" : status.updateRevision], ["교체 방식", s.type], ["추가로 띄울 수 있는 수", s.maxSurge], ["빠져도 되는 수", s.maxUnavailable], ["이 번호부터 교체", s.partition], ["준비로 보기까지", seconds("", spec.minReadySeconds).trim()], ["배포 제한 시간", seconds("", spec.progressDeadlineSeconds).trim()], ["남겨 두는 이전 버전", spec.revisionHistoryLimit], ["일시 중지", flag(spec.paused)], ["Service", spec.serviceName], ["Pod 만드는 순서", spec.podManagementPolicy]) },
+            { title: "관리하는 Pod 의 라벨", rows: selectorRows(spec.selector) },
+            ...list(spec.volumeClaimTemplates).map((v) => ({ title: `Pod 마다 만드는 PVC ${str(v.name)}`, rows: rowsOf(["용량", v.storage], ["스토리지 클래스", v.storageClassName], ["접근 방식", names(v.accessModes)]) })),
+          ],
+          true,
+        ),
+      ];
+    }
+    case "Job":
+      return [block("job", "실행 설정", [{ rows: rowsOf(["완료해야 하는 수", spec.completions], ["동시에 실행", spec.parallelism], ["재시도 한도", spec.backoffLimit], ["실행 제한 시간", seconds("", spec.activeDeadlineSeconds).trim()], ["끝난 뒤 지우기까지", seconds("", spec.ttlSecondsAfterFinished).trim()], ["완료 방식", spec.completionMode], ["일시 중지", flag(spec.suspend)]) }], true)];
+    case "CronJob":
+      return [block("cronjob", "일정", [{ rows: rowsOf(["일정", spec.schedule], ["시간대", spec.timeZone], ["겹칠 때", spec.concurrencyPolicy], ["일시 중지", flag(spec.suspend)], ["늦은 시작 허용", seconds("", spec.startingDeadlineSeconds).trim()], ["남길 성공 Job", spec.successfulJobsHistoryLimit], ["남길 실패 Job", spec.failedJobsHistoryLimit]) }], true)];
+    case "PersistentVolumeClaim":
+    case "PersistentVolume":
+      return [block("volume", "볼륨", [{ rows: rowsOf([kind === "PersistentVolume" ? "용량" : "요청한 용량", spec.storage], ["실제 용량", status.storage], ["접근 방식", names(spec.accessModes)], ["볼륨 방식", spec.volumeMode], ["회수 정책", spec.persistentVolumeReclaimPolicy], ["드라이버", spec.driver]) }], true)];
+    default:
+      return [];
+  }
+}
+
 function containerGroups(spec: Obj, status: Obj): DetailGroup[] {
   const byName = new Map(list(status.containerStatuses).map((s) => [str(s.name), s]));
   return list(spec.containers).map((c) => {
@@ -105,6 +220,7 @@ function containerGroups(spec: Obj, status: Obj): DetailGroup[] {
     const names = [...new Set([...Object.keys(requests), ...Object.keys(limits)])].sort();
     for (const n of names) rows.push({ key: `${n} 요청 / 제한`, value: `${str(requests[n]) || "없음"} / ${str(limits[n]) || "없음"}` });
     if (names.length === 0) rows.push({ key: "요청 / 제한", value: "지정하지 않음" });
+    rows.push(...containerSetup(c));
     return { title: str(c.name), rows };
   });
 }
@@ -332,7 +448,13 @@ export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
   }
 
   out.push(...platformBlocks(kind, spec, status));
-  out.push(block("containers", "컨테이너", containerGroups(spec, status), true));
+  if (d.detailOmitted === true) out.push(block("omitted", "설정", [], true, "설정이 너무 커서 수집하지 않았습니다."));
+  out.push(...coreBlocks(kind, d, spec, status));
+  // 워크로드는 만들 Pod 의 모습(template)을, Pod 는 자기 것을 보여 준다.
+  const pod = isObj(spec.template) ? spec.template : spec;
+  out.push(block("containers", pod === spec ? "컨테이너" : "컨테이너 (만들 Pod)", containerGroups(pod, status), true));
+  out.push(block("init-containers", "먼저 실행하는 컨테이너 (init)", containerGroups({ containers: pod.initContainers }, {}), false));
+  out.push(block("volumes", "Pod 설정과 볼륨", [{ rows: podSetup(pod) }, { title: "볼륨", rows: volumeRows(pod) }], false));
   if (kind === "Node") {
     out.push(block("taints", "테인트", [{ rows: list(spec.taints).map(taintRow) }], true, "테인트가 없습니다."));
     out.push(block("capacity", "용량 (할당 가능 / 전체)", [{ rows: capacityRows(status) }], true));

@@ -13,7 +13,8 @@ import { KIND_ORDER, isKind, kindLabel, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { buildRows, countByKind, filterResources, type ListRow } from "../../lib/resourceList";
 import { STATUS_LABEL, STATUS_ORDER, countByStatus, isProblem } from "../../lib/status";
-import { useStoredSet } from "../../lib/storage";
+import { OLD_REPLICA_SETS, withoutOld } from "../../lib/oldReplicaSets";
+import { useStoredFlag, useStoredSet } from "../../lib/storage";
 
 const ROW_HEIGHT = 38;
 const NONE: ReadonlySet<string> = new Set();
@@ -76,7 +77,9 @@ function GroupRow({ row, folded, onToggle }: { row: Extract<ListRow, { type: "gr
 export function ResourceList() {
   const [url, update] = useUrlState();
   const query = useQuery(resourcesQuery(url.namespace, url.at));
-  const all = query.data?.items;
+  const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
+  const loaded = query.data?.items;
+  const { items: all, hidden: oldHidden } = useMemo(() => withoutOld(loaded ?? [], showOld, url.uid), [loaded, showOld, url.uid]);
 
   // 입력은 바로 보이고, URL(=필터)에는 잠깐 멈췄을 때 반영한다.
   // URL 이 밖에서 바뀌면(뒤로 가기, 필터 지우기) 입력란을 맞추되, 방금 우리가 보낸 값이면 건드리지 않는다
@@ -100,7 +103,7 @@ export function ResourceList() {
 
   const filter = useMemo(() => ({ kinds: url.kinds, statuses: url.statuses, q: url.q }), [url.kinds, url.statuses, url.q]);
   const { rows, shown, kindCounts, statusCounts } = useMemo(() => {
-    const items = all ?? [];
+    const items = all;
     // 종류 개수는 상태·검색 필터를 거친 뒤, 상태 개수는 종류·검색 필터를 거친 뒤의 값이다.
     const forKinds = filterResources(items, { ...filter, kinds: [] });
     const forStatuses = filterResources(items, { ...filter, statuses: [] });
@@ -275,6 +278,11 @@ export function ResourceList() {
               <span className="truncate text-st-degraded" title="네임스페이스를 골라 범위를 좁히면 전부 볼 수 있습니다.">
                 앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴
               </span>
+            ) : null}
+            {oldHidden > 0 ? (
+              <button type="button" onClick={() => setShowOld(true)} title="지난 배포가 남긴, Pod 이 없는 ReplicaSet" className="shrink-0 hover:underline">
+                이전 RS {oldHidden.toLocaleString("ko-KR")}개 숨김
+              </button>
             ) : null}
             {!searching && kindsShown.length > 1 ? (
               <button type="button" onClick={() => setCollapsed(allFolded ? [] : kindsShown)} className="ml-auto shrink-0 font-semibold text-accent hover:underline">

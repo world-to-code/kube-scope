@@ -6,6 +6,7 @@ import { PasswordForm } from "../auth/LocalAuth";
 import { Toggle } from "../../components/States";
 import { loadDismissed } from "../../lib/dismissed";
 import { DEFAULT_REFRESH, REFRESH_OPTIONS, isRefreshKey, setRefresh, useRefreshSetting } from "../../lib/refresh";
+import { OLD_REPLICA_SETS } from "../../lib/oldReplicaSets";
 import { clearStored, storedKeys, useStoredFlag } from "../../lib/storage";
 import { useTheme, type ThemePref } from "../../lib/theme";
 import { formatFull, parseTime } from "../../lib/time";
@@ -105,6 +106,7 @@ export default function SettingsPage() {
   const { pref, setPref } = useTheme();
   const refresh = useRefreshSetting();
   const [byNode, setByNode] = useStoredFlag("kubescope.graph.byNode", true);
+  const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
   const [allMoments, setAllMoments] = useStoredFlag("kubescope.moments.all", false);
   const meta = useQuery(metaQuery(null));
   const [confirming, setConfirming] = useState(false);
@@ -161,6 +163,11 @@ export default function SettingsPage() {
           <Row title="그래프에서 네임스페이스와 Node 를 상자로 그리기" hint="끄면 리소스 사이의 관계만으로 배치합니다.">
             <Toggle checked={byNode} onChange={setByNode}>
               상자로 그리기
+            </Toggle>
+          </Row>
+          <Row title="이전 버전의 ReplicaSet 보기" hint="지난 배포가 남긴, Pod 이 없는 ReplicaSet 입니다. 그래프, 목록, 표, 상세에 함께 적용됩니다. 문제가 있으면 꺼도 보입니다.">
+            <Toggle checked={showOld} onChange={setShowOld}>
+              이전 버전도 보기
             </Toggle>
           </Row>
           <Row title="과거 시점 목록에 생성과 삭제도 넣기" hint="끄면 경고, 나빠짐, 회복만 보여 줍니다.">
