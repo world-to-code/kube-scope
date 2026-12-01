@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { AccessDirectory, AccessMe, AccessPermission } from "../../api/types";
+import type { AccessDirectory, AccessMe, AccessPermission, BinderStatus } from "../../api/types";
 import { dependents, givable, grantScopeText, scopeText, unitRows } from "../../lib/access";
 import { clusterScope, missing } from "../../lib/policy";
 import { resetRefreshForTest } from "../../lib/refresh";
@@ -41,6 +41,8 @@ let sent: Sent[] = [];
 let asked: string[] = [];
 let preview = "ok";
 let dir = DIR;
+const BINDER: BinderStatus = { triedAt: "2026-12-02T00:00:10Z", okAt: "2026-12-02T00:00:10Z", stopped: false, problem: "", unrevoked: 0, applied: 288, failed: 0 };
+let binder: BinderStatus | undefined = BINDER;
 
 function setup(me: AccessMe, path = "/access") {
   sent = [];
@@ -48,6 +50,7 @@ function setup(me: AccessMe, path = "/access") {
   const routes: Record<string, unknown> = {
     "/access/me": me,
     "/access/directory": dir,
+    ...(binder ? { "/access/binder": binder } : {}),
     "/access/audit": { items: [{ seq: 1, at: "2026-12-01T00:00:00Z", actorId: "me", actor: "lead", action: "user.create", target: "dev", outcome: "denied", detail: {} }], next: 0 },
     "/catalog/objects": { items: [{ group: "apps", resource: "deployments", namespace: "shop", name: "web-api", uid: "w", createdAt: null, cells: {} }], nextCursor: null },
     "/meta": { namespaces: ["", "shop"], kinds: [] },
@@ -81,6 +84,7 @@ function setup(me: AccessMe, path = "/access") {
 beforeEach(() => {
   preview = "ok";
   dir = DIR;
+  binder = BINDER;
   vi.stubGlobal("scrollTo", vi.fn());
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -358,6 +362,56 @@ describe("AccessPage", () => {
     expect(await screen.findByText("클러스터에 적용됨")).toBeInTheDocument();
     expect(screen.getByText(/정책이나 권한이 거부함/)).toBeInTheDocument();
     expect(screen.getAllByText("shop 네임스페이스 전체")).toHaveLength(2);
+  });
+
+  it.each<[string, Partial<BinderStatus> | null, RegExp]>([
+    ["정상", {}, /권한 관리기 정상.*288개 적용됨.*마지막 성공/],
+    ["기록 없음", { triedAt: null, okAt: null }, /기록이 아직 없습니다/],
+    ["멈춤", { stopped: true }, /2분 넘게.*남아 있을 수 있습니다.*마지막 성공/],
+    ["멈추기 전에도 실패", { stopped: true, problem: "revoke", unrevoked: 1 }, /2분 넘게/],
+    ["거두지 못함", { problem: "revoke", unrevoked: 2 }, /거둔 권한 2개가 클러스터에 남아 있습니다/],
+    ["클러스터를 읽지 못함", { problem: "read" }, /클러스터를 읽지 못합니다/],
+    ["DB 오류", { problem: "db", okAt: null }, /DB를 읽거나 쓰지 못합니다/],
+    ["적용하지 못한 권한", { failed: 3 }, /적용하지 못한 권한이 3개/],
+    ["상태를 읽지 못함", null, /상태를 확인하지 못했습니다/],
+  ])("최고 관리자에게 관리기의 상태를 보여 준다: %s", async (name, patch, text) => {
+    binder = patch ? { ...BINDER, ...patch } : undefined;
+    setup({ ...ROOT, live: true });
+    const box = await screen.findByRole("status", { name: "권한 관리기" });
+    expect(box.textContent).toMatch(text);
+    if (name !== "정상") expect(box).not.toHaveTextContent("권한 관리기 정상");
+  });
+
+  it("관리기의 상태는 최고 관리자가 아니면 묻지 않고, 실시간 기능을 쓰지 않고 기록도 없으면 보여 주지 않는다", async () => {
+    setup(ME);
+    await screen.findByRole("button", { name: "내 권한" });
+    expect(asked.some((u) => u.includes("/access/binder"))).toBe(false);
+    document.body.innerHTML = "";
+    binder = { ...BINDER, triedAt: null, okAt: null };
+    setup({ ...ROOT, live: false });
+    await waitFor(() => expect(asked.some((u) => u.includes("/access/binder"))).toBe(true));
+    await screen.findByRole("button", { name: "감사 기록" });
+    expect(screen.queryByRole("status", { name: "권한 관리기" })).toBeNull();
+  });
+
+  it("관리기의 상태를 다시 읽지 못하면 전의 정상 상태를 보여 주지 않는다", async () => {
+    localStorage.setItem("kubescope.refresh", "5s");
+    resetRefreshForTest();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      setup({ ...ROOT, live: true });
+      expect(await screen.findByText("권한 관리기 정상")).toBeInTheDocument();
+      const ok = globalThis.fetch;
+      vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).includes("/access/binder") ? new Response("{}", { status: 503 }) : ok(input, init)));
+      await vi.advanceTimersByTimeAsync(5_500);
+      expect(await screen.findByText(/상태를 확인하지 못했습니다/)).toBeInTheDocument();
+      expect(screen.queryByText("권한 관리기 정상")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      localStorage.removeItem("kubescope.refresh");
+      resetRefreshForTest();
+    }
   });
 
   it("관리기가 나중에 적용한 것도 저절로 보이고, 잠깐 실패해도 쓰던 내용을 지우지 않고, 볼 수 없게 되면 지운다", async () => {

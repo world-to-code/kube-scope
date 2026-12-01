@@ -25,12 +25,13 @@ data:
     -- 관리기의 DB 권한. 권한은 읽기만 하고, 확인한 상태만 쓴다. 로그인, 비밀번호, 감사 기록과 수집한 자료는 읽지 못한다.
     grant select on access_unit, access_user, access_group, access_member, access_grant to kubescope_binder;
     grant select, insert, delete on cluster_binding to kubescope_binder;
+    grant select, insert, update on binder_status to kubescope_binder;
 ---
 # DB 계정을 만들고 권한을 준다. 여러 번 실행해도 결과가 같다. 표는 백엔드가 만들므로 새 백엔드가 먼저 떠 있어야 한다.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: binder-db-role-1 # db-role.sql 을 바꾸면 이 번호도 올린다: 끝난 Job 은 다시 실행되지 않는다
+  name: binder-db-role-2 # db-role.sql 을 바꾸면 이 번호도 올린다: 끝난 Job 은 다시 실행되지 않는다
   namespace: kubescope
   labels: { app.kubernetes.io/name: binder-db-role, app.kubernetes.io/part-of: kubescope }
 spec:

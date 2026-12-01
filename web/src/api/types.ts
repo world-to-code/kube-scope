@@ -729,6 +729,18 @@ export interface AccessGrant {
   cluster?: ClusterState;
 }
 
+/** 쿠버네티스 권한을 맞추는 관리기의 상태. 기록이 없으면 triedAt 이 null 이다. */
+export interface BinderStatus {
+  triedAt: string | null;
+  /** 마지막으로 모두 성공한 시각 */
+  okAt: string | null;
+  stopped: boolean;
+  problem: "" | "read" | "db" | "revoke";
+  unrevoked: number;
+  applied: number;
+  failed: number;
+}
+
 export interface AccessMe {
   id: string;
   name: string;

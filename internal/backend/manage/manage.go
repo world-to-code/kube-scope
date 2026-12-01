@@ -44,6 +44,7 @@ type Store interface {
 	CreateGrants(ctx context.Context, who store.Actor, grants []access.Grant) ([]string, error)
 	RevokeGrant(ctx context.Context, who store.Actor, id string) error
 	BindingStates(ctx context.Context, since time.Time) (map[access.Binding]string, error)
+	BinderStatus(ctx context.Context) (store.BinderStatus, error)
 }
 
 // Server 는 /api/v1/access 핸들러다.
@@ -69,6 +70,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"GET /api/v1/access/me":        s.me,
 		"GET /api/v1/access/directory": s.directory,
 		"GET /api/v1/access/audit":     s.audit,
+		"GET /api/v1/access/binder":    s.binder,
 
 		"POST /api/v1/access/units":   s.create(s.store.CreateUnit),
 		"POST /api/v1/access/users":   s.create(s.store.CreateUser),
@@ -283,9 +285,6 @@ func toJSON(grants []access.Grant) []grantJSON {
 	return out
 }
 
-// staleBindings 보다 오래 확인하지 않은 상태는 쓰지 않는다. 관리기는 10초마다 확인한다.
-const staleBindings = 2 * time.Minute
-
 // bindingOrder 는 그룹처럼 여러 명일 때 보여 줄 상태의 순서다. 나쁜 것이 먼저다.
 var bindingOrder = []string{store.BindingDenied, store.BindingConflict, store.BindingMissing, store.BindingError, "pending", store.BindingApplied}
 
@@ -300,7 +299,7 @@ func (s *Server) withStates(ctx context.Context, st *access.State, grants []acce
 		}
 		if states == nil {
 			var err error
-			if states, err = s.store.BindingStates(ctx, time.Now().Add(-staleBindings)); err != nil {
+			if states, err = s.store.BindingStates(ctx, time.Now().Add(-store.StaleBindings)); err != nil {
 				return nil, err
 			}
 			for b := range states {
@@ -530,6 +529,17 @@ func objects[T any](in []T, f func(T) any) []any {
 }
 
 const auditPage = 100
+
+func (s *Server) binder(r *http.Request, who store.Actor) (any, error) {
+	st, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	if !st.Root(who.ID) { // 전체 바인딩 수가 들어 있다
+		return nil, access.ErrDenied
+	}
+	return s.store.BinderStatus(r.Context())
+}
 
 func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 	st, err := s.store.LoadAccess(r.Context())

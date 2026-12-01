@@ -6,6 +6,7 @@ package binder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -25,12 +26,14 @@ const (
 	managedLabel = "app.kubernetes.io/managed-by"
 	manager      = "kubescope-access"
 	syncTimeout  = time.Minute
+	saveTimeout  = 5 * time.Second
 )
 
 // Store 는 있어야 하는 것을 읽고 확인한 상태를 남긴다.
 type Store interface {
 	LoadAccess(ctx context.Context) (*access.State, error)
 	SaveBindings(ctx context.Context, states map[access.Binding]string) error
+	SaveSync(ctx context.Context, problem string, unrevoked int) error
 }
 
 // Binder 는 관리기다.
@@ -71,16 +74,27 @@ func (b *Binder) read(rb rbacv1.RoleBinding) (access.Binding, bool) {
 
 // Sync 는 한 번 맞춘다. 있어야 하는 것이나 실제로 있는 것을 읽지 못하면 아무것도 바꾸지 않는다.
 // 하나가 실패해도 나머지는 계속한다. 오류가 있으면 다음 번에 다시 한다.
+// 결과는 따로 남긴다. 남기지 못해도 맞추는 일은 이미 끝났고, 다음 번에도 그대로 한다.
 func (b *Binder) Sync(ctx context.Context) error {
+	problem, unrevoked, err := b.sync(ctx)
+	if ctx.Err() != nil { // 끄는 중이다. 실패가 아니다
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, saveTimeout) // 맞추다가 시간을 다 썼어도 남긴다
+	defer cancel()
+	return errors.Join(err, b.store.SaveSync(ctx, problem, unrevoked))
+}
+
+func (b *Binder) sync(ctx context.Context) (problem string, unrevoked int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
 	list, err := b.kube.RbacV1().RoleBindings(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: managedLabel + "=" + manager})
 	if err != nil {
-		return fmt.Errorf("바인딩 목록: %s", reason(err))
+		return store.SyncRead, 0, fmt.Errorf("바인딩 목록: %s", reason(err))
 	}
 	namespaces, err := b.kube.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return fmt.Errorf("네임스페이스 목록: %s", reason(err))
+		return store.SyncRead, 0, fmt.Errorf("네임스페이스 목록: %s", reason(err))
 	}
 	var active []string
 	for _, ns := range namespaces.Items {
@@ -91,7 +105,7 @@ func (b *Binder) Sync(ctx context.Context) error {
 	// 목록보다 나중에 읽는다. 먼저 읽으면 그 사이에 거둔 권한을 다시 만들 수 있다.
 	st, err := b.store.LoadAccess(ctx)
 	if err != nil {
-		return err
+		return store.SyncDB, 0, err
 	}
 	states := map[access.Binding]string{}
 	for _, v := range st.Bindings(active) {
@@ -99,7 +113,6 @@ func (b *Binder) Sync(ctx context.Context) error {
 	}
 
 	// 거두는 것을 먼저 한다.
-	failed := 0
 	for _, rb := range list.Items {
 		v, ours := b.read(rb)
 		if !ours {
@@ -113,7 +126,7 @@ func (b *Binder) Sync(ctx context.Context) error {
 		// UID 를 정해서, 그 사이에 지우고 다시 만든 것은 지우지 않는다.
 		err := b.kube.RbacV1().RoleBindings(rb.Namespace).Delete(ctx, rb.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &rb.UID}})
 		if err != nil && !apierrors.IsNotFound(err) {
-			failed++
+			unrevoked++
 			b.log.Error("바인딩을 거두지 못했다", "namespace", rb.Namespace, "name", rb.Name, "reason", reason(err))
 			continue
 		}
@@ -128,13 +141,14 @@ func (b *Binder) Sync(ctx context.Context) error {
 		}
 	}
 	b.last = states
-	if err := b.store.SaveBindings(ctx, states); err != nil {
-		return err
+	err = b.store.SaveBindings(ctx, states)
+	if unrevoked > 0 { // 저장도 실패했으면 이것을 알린다. 거둔 권한이 남는 것이 더 큰 문제다
+		return store.SyncRevoke, unrevoked, errors.Join(fmt.Errorf("거두지 못한 바인딩 %d개", unrevoked), err)
 	}
-	if failed > 0 {
-		return fmt.Errorf("거두지 못한 바인딩 %d개", failed)
+	if err != nil {
+		return store.SyncDB, 0, err
 	}
-	return nil
+	return "", 0, nil
 }
 
 func (b *Binder) create(ctx context.Context, v access.Binding) string {

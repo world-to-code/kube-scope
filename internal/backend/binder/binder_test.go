@@ -3,6 +3,7 @@ package binder
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -35,6 +36,8 @@ type fakeStore struct {
 	saveErr error
 	onLoad  func()
 	saved   map[access.Binding]string
+	syncErr error
+	results []string // 남긴 결과: 이유와 거두지 못한 수
 }
 
 func (f *fakeStore) LoadAccess(context.Context) (*access.State, error) {
@@ -47,6 +50,11 @@ func (f *fakeStore) LoadAccess(context.Context) (*access.State, error) {
 func (f *fakeStore) SaveBindings(_ context.Context, states map[access.Binding]string) error {
 	f.saved = states
 	return f.saveErr
+}
+
+func (f *fakeStore) SaveSync(ctx context.Context, problem string, unrevoked int) error {
+	f.results = append(f.results, fmt.Sprintf("%s %d", problem, unrevoked))
+	return errors.Join(f.syncErr, ctx.Err())
 }
 
 func logs(user, ns string) access.Grant {
@@ -217,6 +225,52 @@ func TestSyncFailures(t *testing.T) {
 		if err := b.Sync(ctx); err != nil || st.saved[binding(user1, "shop")] != want {
 			t.Errorf("%s: %v %v", want, err, st.saved)
 		}
+	}
+}
+
+// 맞춘 결과를 남긴다. 남기지 못해도 거두는 일은 한다.
+func TestSyncResult(t *testing.T) {
+	ctx := context.Background()
+	stale := made(t, binding(user2, "shop"))
+	fail := func(verb, resource string) func(*fake.Clientset) {
+		return func(kube *fake.Clientset) {
+			kube.PrependReactor(verb, resource, func(ktest.Action) (bool, runtime.Object, error) { return true, nil, errors.New("x") })
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		st    *fakeStore
+		setup func(*fake.Clientset)
+		want  string
+	}{
+		{"성공", &fakeStore{}, nil, " 0"},
+		{"바인딩 목록", &fakeStore{}, fail("list", "rolebindings"), "read 0"},
+		{"네임스페이스 목록", &fakeStore{}, fail("list", "namespaces"), "read 0"},
+		{"권한 읽기", &fakeStore{loadErr: errors.New("db")}, nil, "db 0"},
+		{"상태 저장", &fakeStore{saveErr: errors.New("db")}, nil, "db 0"},
+		{"거두기", &fakeStore{}, fail("delete", "rolebindings"), "revoke 1"},
+		{"거두기와 상태 저장", &fakeStore{saveErr: errors.New("db")}, fail("delete", "rolebindings"), "revoke 1"},
+	} {
+		b, kube := build(c.st, stale)
+		if c.setup != nil {
+			c.setup(kube)
+		}
+		if err := b.Sync(ctx); (err == nil) != (c.want == " 0") || !slices.Equal(c.st.results, []string{c.want}) {
+			t.Errorf("%s: %v %q", c.name, err, c.st.results)
+		}
+	}
+
+	st := &fakeStore{syncErr: errors.New("db")}
+	b, kube := build(st, stale)
+	if err := b.Sync(ctx); err == nil || len(writes(kube)) != 1 {
+		t.Errorf("결과를 남기지 못했을 때: %v %v", err, writes(kube))
+	}
+	// 끄는 중이면 실패로 남기지 않는다.
+	stopped, cancel := context.WithCancel(ctx)
+	st = &fakeStore{onLoad: cancel}
+	b, _ = build(st)
+	if _ = b.Sync(stopped); len(st.results) != 0 {
+		t.Errorf("끄는 중: %q", st.results)
 	}
 }
 

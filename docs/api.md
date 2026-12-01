@@ -233,6 +233,10 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - `GET /access/me` → `{ id, name, root, grants, catalog, live }`. `live` 는 백엔드에 `LIVE_ENABLED=true` 를 넣었는지이며, 화면의 값, 로그, YAML 보기에만 쓴다. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없고, `cluster` 가 true 면 쿠버네티스 권한이다.
 - **쿠버네티스 권한**(`cluster.configmaps.get`, `cluster.pods.logs`, `cluster.yaml.get`): 받은 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스마다 RoleBinding 으로 연결한다. 범위는 `{ namespace, group: "*", resource: "*", name: "*" }` 이다. namespace 에는 이름, `team-*` 같은 패턴, `*` 를 쓸 수 있고, 패턴은 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 줄 수 없고 패턴에서도 빠진다. KubeScope 권한을 포함하지 않는다. 최고 관리자에게는 받지 않아도 모든 네임스페이스에 모두 연결하고, 앞의 다섯 곳에는 보는 역할만 연결한다. 나눠 주기, 그룹, 만료, 거두기는 다른 권한과 같다.
   - 관리기(`cmd/binder`)가 10초마다 맞춘다. 그래서 KubeScope 권한은 바로 바뀌지만 RBAC 은 조금 늦다. `me` 와 `directory` 의 이런 권한에는 `cluster` 상태가 붙는다: `applied`, `pending`(아직 확인되지 않았거나 2분 넘게 확인하지 못함), `none`(받을 사람이 없음), `denied`(정책이나 RBAC 이 막음), `missing`(네임스페이스가 없음), `conflict`(같은 이름의 다른 바인딩), `error`. 그룹이나 패턴이면 사용자와 네임스페이스의 상태 가운데 가장 나쁜 것이다.
+- `GET /access/binder` → `{ triedAt, okAt, stopped, problem, unrevoked, applied, failed }`. 관리기의 상태이고, 최고 관리자만 본다.
+  - `triedAt` 은 마지막으로 시도한 시각(기록이 없으면 null), `okAt` 은 마지막으로 모두 성공한 시각이다. 2분 넘게 기록이 없으면 `stopped` 가 true 다. 멈췄거나 DB 에 쓰지 못하는 것이며, 둘을 구별하지 못한다.
+  - `problem` 은 마지막 시도의 결과다: 빈 값(성공), `read`(클러스터를 읽지 못함), `db`, `revoke`(거두지 못한 바인딩이 `unrevoked` 개 있음). `stopped` 면 예전 값이다.
+  - `applied` 와 `failed` 는 최근 2분 안에 확인한 바인딩 가운데 있는 것과 만들지 못한 것의 수다. 최고 관리자에게 자동으로 연결하는 것도 센다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
 - `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.

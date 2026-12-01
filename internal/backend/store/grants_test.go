@@ -567,8 +567,53 @@ func TestBinderRole(t *testing.T) {
 	if got, err := s.BindingStates(ctx, time.Now().Add(time.Minute)); err != nil || len(got) != 0 {
 		t.Errorf("오래된 상태를 줬다: %v %v", got, err)
 	}
+	// 관리기의 계정으로 결과를 남기고, 실패해도 마지막 성공은 그대로다.
+	status := func() BinderStatus {
+		t.Helper()
+		v, err := s.BinderStatus(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := status(); v.TriedAt != nil || v.OKAt != nil || v.Stopped || v.Applied != 1 {
+		t.Errorf("기록이 없을 때: %+v", v)
+	}
+	for _, c := range []struct {
+		problem   string
+		unrevoked int
+	}{{SyncRead, 0}, {"", 0}, {SyncRevoke, 2}} {
+		before := status()
+		if err := l.SaveSync(ctx, c.problem, c.unrevoked); err != nil {
+			t.Fatal(err)
+		}
+		v := status()
+		if v.TriedAt == nil || v.Stopped || v.Problem != c.problem || v.Unrevoked != c.unrevoked {
+			t.Errorf("%q: %+v", c.problem, v)
+		}
+		switch {
+		case c.problem == "" && (v.OKAt == nil || !v.OKAt.Equal(*v.TriedAt)):
+			t.Errorf("성공한 시각: %+v", v)
+		case c.problem != "" && (before.OKAt == nil) != (v.OKAt == nil), c.problem != "" && v.OKAt != nil && !v.OKAt.Equal(*before.OKAt):
+			t.Errorf("%q: 실패했는데 성공한 시각이 바뀌었다: %+v", c.problem, v)
+		}
+	}
+	if err := l.SaveBindings(ctx, map[access.Binding]string{a: BindingApplied, b: BindingDenied}); err != nil {
+		t.Fatal(err)
+	}
+	if v := status(); v.Applied != 1 || v.Failed != 1 {
+		t.Errorf("바인딩 수: %+v", v)
+	}
+	for _, q := range []string{"update binder_status set tried_at = now() - interval '3 minutes'", "update cluster_binding set checked_at = now() - interval '3 minutes'"} {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v := status(); !v.Stopped || v.Applied != 0 || v.Failed != 0 {
+		t.Errorf("멈췄을 때: %+v", v)
+	}
 	refused(t, ctx, l,
-		"select * from auth_session", "select * from access_password", "select * from access_identity", "select * from access_invite",
+		"delete from binder_status", "select * from auth_session", "select * from access_password", "select * from access_identity", "select * from access_invite",
 		"select * from audit_log", "insert into audit_log (actor) values ('x')", "select * from resource_observation",
 		"update access_user set root = true", "delete from access_grant", "insert into access_grant (permission) values ('x')",
 		"insert into access_member values (gen_random_uuid(), gen_random_uuid())", "truncate cluster_binding", "create table x (a int)")

@@ -285,6 +285,17 @@ func TestClusterGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("오래된 상태", state("lead", given), "pending")
+	// 관리기의 상태는 최고 관리자만 본다.
+	c.want(403, "lead", "GET", "/binder", "")
+	if v := c.want(200, "root", "GET", "/binder", ""); v["triedAt"] != nil || v["stopped"] != false {
+		t.Errorf("기록이 없는 관리기: %v", v)
+	}
+	if err := c.st.SaveSync(ctx, store.SyncRevoke, 1); err != nil {
+		t.Fatal(err)
+	}
+	if v := c.want(200, "root", "GET", "/binder", ""); v["triedAt"] == nil || v["okAt"] != nil || v["problem"] != "revoke" || v["unrevoked"] != 1.0 {
+		t.Errorf("거두지 못한 관리기: %v", v)
+	}
 	// 근거를 거두면 나온 권한과 함께 연결할 것도 없어진다.
 	c.want(204, "root", "DELETE", "/grants/"+source, "")
 	st, err := c.st.LoadAccess(ctx)

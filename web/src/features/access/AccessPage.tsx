@@ -10,6 +10,7 @@ import { dependents, grantsOf, KIND_TEXT, type Kind } from "../../lib/access";
 import { getRefresh, pollInterval } from "../../lib/refresh";
 import { useChange } from "../../lib/useChange";
 import { AuditLog } from "./AuditLog";
+import { BinderStatus } from "./BinderStatus";
 import { Directory } from "./Directory";
 import { PolicyEditor } from "./PolicyEditor";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
@@ -319,6 +320,7 @@ export default function AccessPage() {
             </button>
           ))}
         </div>
+        {me.data.root && tab !== "audit" ? <BinderStatus live={me.data.live ?? false} /> : null}
         {tab === "manage" ? <Manage me={me.data} d={directory.data} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
         {tab === "audit" ? <AuditLog me={me.data} directory={directory.data} /> : null}

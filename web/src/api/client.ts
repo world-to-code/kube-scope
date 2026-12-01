@@ -4,6 +4,7 @@ import type {
   AccessPreview,
   AuditEntry,
   AuditFilter,
+  BinderStatus,
   CatalogKind,
   CatalogObjectsParams,
   CatalogObjectsResponse,
@@ -156,6 +157,8 @@ export const api = {
   accessMe: (signal?: AbortSignal) => getJson<AccessMe>("/access/me", {}, signal),
 
   accessDirectory: (signal?: AbortSignal) => getJson<AccessDirectory>("/access/directory", {}, signal),
+
+  accessBinder: (signal?: AbortSignal) => getJson<BinderStatus>("/access/binder", {}, signal),
 
   /** next 가 0 이면 끝이다. */
   accessAudit: (f: AuditFilter, before: number, signal?: AbortSignal) =>
