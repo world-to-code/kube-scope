@@ -497,6 +497,31 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/meta") return meta();
     if (path === "/security")
       return { at: new Date(clock()).toISOString(), collected: { networkPolicies: false, podSettings: false, reports: false }, pods: [], policies: [], admission: [], results: [], resultsOmitted: 0, violations: [] };
+    if (path === "/cluster/info") {
+      const app = (name: string, chart: string, version: string) => ({ uid: `app-${name}`, kind: "Application", namespace: "argocd", name, chart, version, sync: "Synced", health: "Healthy", syncedAt: new Date(clock() - 26 * 3600_000).toISOString() });
+      const chart = (name: string, version: string, appVersion: string, namespace: string, by: ReturnType<typeof app> | null) => ({ chart: name, version, appVersion, namespace, release: name, workloads: version ? 1 : 0, oldest: version ? new Date(clock() - 40 * 86_400_000).toISOString() : null, app: by });
+      const node = (name: string, kubelet: string, runtime: string) => ({ node: { uid: `node-${name}`, kind: "Node", namespace: "", name }, kubelet, runtime, os: "Rocky Linux 10.1 (Red Quartz)", kernel: "6.12.0-124.56.1.el10_1.x86_64", arch: "amd64" });
+      return {
+        at: new Date(clock()).toISOString(),
+        nodes: [node("node-1", "v1.35.5", "containerd://2.2.2"), node("node-2", "v1.35.2", "containerd://2.2.4")],
+        components: [
+          { role: "control", name: "API 서버", versions: ["v1.35.2"], pods: 1 },
+          { role: "control", name: "etcd", versions: ["3.6.6-0"], pods: 1 },
+          { role: "network", name: "Cilium (CNI)", versions: ["v1.19.4"], pods: 2 },
+          { role: "network", name: "Cilium Envoy", versions: ["v1.36.6-1778235340-b87d1e32f522b33bd51701c6476d199326f01496"], pods: 2 },
+          { role: "storage", name: "Longhorn (CSI)", versions: ["v1.11.2"], pods: 2 },
+          { role: "addon", name: "Tetragon", versions: ["v1.8.0"], pods: 2 },
+        ],
+        charts: [
+          chart("argo-cd", "9.5.16", "v3.4.2", "argocd", null),
+          chart("cert-manager", "v1.21.2", "v1.21.2", "cert-manager", app("cert-manager", "cert-manager", "v1.21.3")),
+          chart("grafana", "12.4.1", "13.0.1", "monitoring", app("kube-prometheus-stack", "kube-prometheus-stack", "86.0.1")),
+          chart("kube-prometheus-stack", "", "", "monitoring", app("kube-prometheus-stack", "kube-prometheus-stack", "86.0.1")),
+        ],
+      };
+    }
+    if (path === "/catalog/objects" && q.get("resource") === "customresourcedefinitions")
+      return { items: ["ciliumnodes.cilium.io", "certificates.cert-manager.io", "issuers.cert-manager.io"].map((name) => ({ group: "apiextensions.k8s.io", resource: "customresourcedefinitions", namespace: "", name, uid: name, createdAt: null, cells: {} })), nextCursor: null };
     if (path === "/catalog/kinds" || path === "/catalog/objects") return { items: [], nextCursor: null };
     if (path === "/usage/nodes") return { items: [] };
     if (path === "/usage/pods") return usage(resources(new URLSearchParams([...q, ["kind", "Pod"], ["limit", "500"]])).items, clock(), 15, 60);

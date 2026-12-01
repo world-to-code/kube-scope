@@ -492,6 +492,19 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 - `pod.metrics` 권한이 있는 Pod 만 나온다. 지워진 Pod 는 `resource.history` 도 있어야 한다. `AUTHZ_KUBERNETES=true` 면 `pods` 와 `pods.metrics.k8s.io` 를 모두 list 할 수 있어야 한다. 숨긴 Pod 를 짐작할 수 있어 합계는 주지 않는다. 볼 수 없는 리소스는 404 다.
 - 에이전트에서 `KUBESCOPE_POD_METRICS=true` 일 때 30초마다 저장하고 `USAGE_RETENTION_HOURS`(기본 48) 동안 둔다. 이름이 아니라 UID 로 저장한다. 측정 구간이 그 Pod 가 만들어지기 전에 시작했거나 컨테이너 하나라도 읽지 못한 측정은 버린다.
 
+## GET /api/v1/cluster/info?at=
+
+```ts
+{ at: string;
+  nodes: Array<{ node: ResourceRef; kubelet: string; runtime: string; os: string; kernel: string; arch: string }>;
+  components: Array<{ role: "control" | "network" | "storage" | "addon"; name: string; versions: string[]; pods: number }>;
+  charts: Array<{ chart: string; version: string; appVersion: string; namespace: string; release: string; workloads: number; oldest: string | null;
+                  app: (ResourceRef & { chart: string; version: string; sync: string; health: string; syncedAt: string | null }) | null }> }
+```
+- 이미 수집한 것만 모은다. 로그인한 사용자가 볼 수 있는 리소스만 쓰므로, 권한이 좁으면 일부만 나온다.
+- 구성 요소는 실행 중인 Pod 의 이미지로 찾고 버전은 태그다. 정해 둔 것만 찾는다. OCI 런타임(runc 등)은 쿠버네티스 API 에 없어서 알 수 없다.
+- 차트는 Deployment, StatefulSet, DaemonSet 의 `helm.sh/chart` 라벨과 Argo CD 앱의 차트 설정으로 찾는다. **Helm 의 릴리스 기록은 Secret 에 있어 읽지 않는다.** 그래서 Argo CD 를 쓰지 않고 이 라벨도 없는 차트는 나오지 않고, 업그레이드 기록도 없다. `version` 은 라벨의 값이고(없으면 빈 문자열), `app.version` 은 앱에 적은 값이다. `oldest` 는 가장 오래된 워크로드가 만들어진 때라 설치한 때와 다를 수 있다.
+
 ## GET /api/v1/security?at=&namespace=
 
 ```ts

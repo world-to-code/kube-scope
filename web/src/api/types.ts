@@ -553,6 +553,32 @@ export interface CatalogObject {
   cells: Record<string, string>;
 }
 
+export interface ClusterComponent {
+  role: "control" | "network" | "storage" | "addon";
+  name: string;
+  versions: string[];
+  pods: number;
+}
+
+export interface ClusterChart {
+  chart: string;
+  /** 워크로드의 라벨. 없으면 빈 문자열 */
+  version: string;
+  appVersion: string;
+  namespace: string;
+  release: string;
+  workloads: number;
+  oldest: string | null;
+  app: (ResourceRef & { chart: string; version: string; sync: string; health: string; syncedAt: string | null }) | null;
+}
+
+export interface ClusterInfo {
+  at: string;
+  nodes: Array<{ node: ResourceRef; kubelet: string; runtime: string; os: string; kernel: string; arch: string }>;
+  components: ClusterComponent[];
+  charts: ClusterChart[];
+}
+
 export interface CatalogObjectsParams {
   group?: string;
   resource?: string;

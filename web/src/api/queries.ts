@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api } from "./client";
-import type { AuditFilter, CatalogObjectsParams, Kind, Resource, ResourceRef, Severity } from "./types";
+import type { AuditFilter, CatalogObject, CatalogObjectsParams, Kind, Resource, ResourceRef, Severity } from "./types";
 import { unresolvedOwners } from "../lib/problems";
 import { getRefresh, pollInterval } from "../lib/refresh";
 import { PROBLEM_STATUSES } from "../lib/status";
@@ -115,6 +115,33 @@ export const catalogMatchQuery = (p: CatalogObjectsParams, enabled: boolean) =>
     queryFn: ({ signal }) => api.catalogObjects(p, signal),
     enabled,
     staleTime: 30_000,
+  });
+
+export const clusterInfoQuery = (at: string | null) =>
+  queryOptions({
+    queryKey: ["clusterInfo", at] as const,
+    queryFn: ({ signal }) => api.clusterInfo({ at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    placeholderData: keepPreviousData,
+  });
+
+/** 설치한 CRD 전부. 수백 개라서 끝까지 받는다. */
+export const crdsQuery = () =>
+  queryOptions({
+    queryKey: ["crds"] as const,
+    queryFn: async ({ signal }) => {
+      const out: CatalogObject[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await api.catalogObjects({ group: "apiextensions.k8s.io", resource: "customresourcedefinitions", limit: FEED_PAGE_SIZE, cursor }, signal);
+        out.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && out.length < 5000);
+      return out;
+    },
+    refetchInterval: () => (getRefresh() === "off" ? false : 300_000),
+    staleTime: 60_000,
   });
 
 export const securityQuery = (namespace: string | null, at: string | null) =>

@@ -9,6 +9,7 @@ import type {
   CatalogObjectsResponse,
   ConfigEditResult,
   ConfigValue,
+  ClusterInfo,
   CreateResult,
   DeleteResult,
   EditResult,
@@ -270,6 +271,8 @@ export const api = {
 
   catalogObjects: (p: CatalogObjectsParams, signal?: AbortSignal) =>
     getJson<CatalogObjectsResponse>("/catalog/objects", { group: p.group, resource: p.resource, namespace: p.namespace, q: p.q, name: p.name, owner: p.owner, limit: p.limit, cursor: p.cursor }, signal),
+
+  clusterInfo: (p: { at?: string }, signal?: AbortSignal) => getJson<ClusterInfo>("/cluster/info", { at: p.at }, signal),
 
   security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),

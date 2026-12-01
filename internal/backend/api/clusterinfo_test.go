@@ -1,0 +1,97 @@
+package api
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+func infoRow(kind, ns, name, js string) store.ResourceRow {
+	r := row(kind+"/"+ns+"/"+name, kind, ns, name, "healthy")
+	r.StatusJSON = json.RawMessage(js)
+	return r
+}
+
+func TestSplitImage(t *testing.T) {
+	for image, want := range map[string][2]string{
+		"quay.io/cilium/cilium:v1.19.4@sha256:ab": {"quay.io/cilium/cilium", "v1.19.4"},
+		"localhost:5000/etcd":                     {"localhost:5000/etcd", ""},
+		"localhost:5000/etcd:3.6":                 {"localhost:5000/etcd", "3.6"},
+		"etcd@sha256:ab":                          {"etcd", ""},
+		"":                                        {"", ""},
+	} {
+		if repo, tag := splitImage(image); repo != want[0] || tag != want[1] {
+			t.Errorf("%s: %q %q", image, repo, tag)
+		}
+	}
+}
+
+func TestClusterInfo(t *testing.T) {
+	work := func(chart, instance, app, created string) string {
+		return `{"createdAt":"` + created + `","meta":{"labels":{"helm.sh/chart":"` + chart + `","app.kubernetes.io/instance":"` + instance + `","app.kubernetes.io/version":"9.9"},"annotations":{"argocd.argoproj.io/tracking-id":"` + app + `:apps/Deployment:x/y"}}}`
+	}
+	app := func(chart, version string) string {
+		return `{"spec":{"source":{"chart":"` + chart + `","targetRevision":"` + version + `"},"destinationNamespace":"monitoring"},"status":{"sync":"Synced","health":"Healthy","operation":{"finishedAt":"2026-06-08T05:53:10Z"}}}`
+	}
+	info := NewState(t0, []store.ResourceRow{
+		infoRow("Node", "", "b", `{"status":{"nodeInfo":{"kubeletVersion":"v1.35.2","containerRuntimeVersion":"containerd://2.2.4"}}}`),
+		infoRow("Node", "", "a", `{"status":{"nodeInfo":{"kubeletVersion":"v1.35.5"}}}`),
+		infoRow("Pod", "kube-system", "c1", `{"spec":{"containers":[{"image":"quay.io/cilium/cilium:v1.19.4@sha256:ab"},{"image":"quay.io/cilium/cilium:v1.19.4"}]},"status":{"phase":"Running"}}`),
+		infoRow("Pod", "kube-system", "c2", `{"spec":{"containers":[{"image":"quay.io/cilium/cilium:v1.19.3"}]},"status":{"phase":"Running"}}`),
+		infoRow("Pod", "kube-system", "c3", `{"spec":{"containers":[{"image":"quay.io/cilium/cilium:v1.0.0"}]},"status":{"phase":"Succeeded"}}`),
+		infoRow("Pod", "x", "notetcd", `{"spec":{"containers":[{"image":"example.com/my-etcd:1"}]},"status":{"phase":"Running"}}`),
+		infoRow("Deployment", "monitoring", "d1", work("kube-state-metrics-7.4.0", "kps", "kps", "2026-06-02T00:00:00Z")),
+		infoRow("Deployment", "monitoring", "d2", work("kube-state-metrics-7.4.0", "kps", "kps", "2026-06-01T00:00:00Z")),
+		infoRow("StatefulSet", "monitoring", "loki", work("loki-7.0.0", "loki", "loki", "2026-06-01T00:00:00Z")),
+		infoRow("Deployment", "cicd", "argocd", work("argo-cd-v9.5.16", "argocd", "", "2026-06-01T00:00:00Z")),
+		infoRow("Deployment", "x", "bad", work("nochart", "x", "", "2026-06-01T00:00:00Z")),
+		infoRow("Application", "cicd", "kps", app("kube-prometheus-stack", "86.0.1")),
+		infoRow("Application", "cicd", "loki", app("loki", "7.0.0")),
+		infoRow("Application", "cicd", "git-only", `{"spec":{"source":{"path":"x"}}}`),
+		infoRow("Application", "team-a", "same", app("redis", "1.0.0")),
+		infoRow("Application", "team-b", "same", app("redis", "2.0.0")),
+		infoRow("Deployment", "x", "broken", `{"meta":`),
+	}).ClusterInfo()
+
+	if len(info.Nodes) != 2 || info.Nodes[0].Node.Name != "a" || info.Nodes[1].Runtime != "containerd://2.2.4" {
+		t.Errorf("노드: %+v", info.Nodes)
+	}
+	if len(info.Components) != 1 || info.Components[0].Pods != 2 || strings.Join(info.Components[0].Versions, ",") != "v1.19.3,v1.19.4" {
+		t.Errorf("구성 요소: %+v", info.Components)
+	}
+	var got []string
+	for _, c := range info.Charts {
+		s := c.Chart + "@" + c.Version
+		if c.App != nil {
+			s += "<" + c.App.Name + ":" + c.App.Chart + "@" + c.App.Version
+		}
+		got = append(got, s)
+	}
+	want := "argo-cd@v9.5.16 kube-prometheus-stack@<kps:kube-prometheus-stack@86.0.1 kube-state-metrics@7.4.0<kps:kube-prometheus-stack@86.0.1 loki@7.0.0<loki:loki@7.0.0"
+	if strings.Join(got, " ") != want {
+		t.Errorf("차트: %s", strings.Join(got, " "))
+	}
+	if c := info.Charts[2]; c.Workloads != 2 || c.Oldest == nil || c.Oldest.Day() != 1 || c.AppVersion != "9.9" {
+		t.Errorf("합친 차트: %+v", c)
+	}
+}
+
+// 볼 수 없는 종류는 나오지 않고, 아무것도 없어도 목록은 비어 있을 뿐이다.
+func TestClusterInfoEndpoint(t *testing.T) {
+	s, h := newTestServer(&fakeReader{})
+	var out map[string]any
+	if code := get(t, h, "/api/v1/cluster/info", &out); code != 200 {
+		t.Fatalf("응답 %d", code)
+	}
+	for _, k := range []string{"nodes", "components", "charts"} {
+		if v, ok := out[k].([]any); !ok || len(v) != 0 {
+			t.Errorf("%s: %v", k, out[k])
+		}
+	}
+	s.Authz = &fixedScope{}
+	if code := get(t, h, "/api/v1/cluster/info", nil); code != 503 {
+		t.Errorf("권한을 모르는데 %d", code)
+	}
+}

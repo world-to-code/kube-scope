@@ -20,6 +20,7 @@ import {
   ChevronRightIcon,
   EventsIcon,
   FileIcon,
+  InfoIcon,
   GearsIcon,
   GraphIcon,
   MenuIcon,
@@ -158,6 +159,9 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
             {g.label}
           </RailLink>
         ))}
+        <RailLink to={{ pathname: "/cluster", search: carry }} active={location.pathname === "/cluster"} compact={compact} icon={<InfoIcon {...iconSize} />}>
+          클러스터 정보
+        </RailLink>
         <RailLink to={{ pathname: "/browse", search: carry }} active={location.pathname === "/browse"} compact={compact} icon={<SearchIcon {...iconSize} />}>
           전체 종류
         </RailLink>
@@ -228,6 +232,8 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
               ? "전체 종류"
             : location.pathname === "/access"
               ? "권한"
+            : location.pathname === "/cluster"
+              ? "클러스터 정보"
             : location.pathname === "/create"
               ? "리소스 만들기"
             : /^\/inspect(\/|$)/.test(location.pathname)
