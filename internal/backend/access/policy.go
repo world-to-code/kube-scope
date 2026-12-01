@@ -181,22 +181,23 @@ func (s *State) within(unit, top string) bool {
 
 func (s *State) below(unit, top string) bool { return unit != top && s.within(unit, top) }
 
-func match(have, want string) bool { return have == want || have == Any }
+// Match 는 범위의 한 칸이 값과 맞는지 본다.
+func Match(have, want string) bool { return have == want || have == Any }
 
-// matchNamespace: 클러스터 범위(빈 값)는 Any 에 들어가지 않는다.
-func matchNamespace(have, want string) bool { return have == want || have == Any && want != "" }
+// MatchNamespace 는 네임스페이스 칸을 본다. 클러스터 범위(빈 값)는 Any 에 들어가지 않는다.
+func MatchNamespace(have, want string) bool { return have == want || have == Any && want != "" }
 
 // covers 는 g 가 (p, sc) 를 전부 포함하는지 본다.
 func (s *State) covers(g Grant, p Permission, sc Scope) bool {
-	if !implies(g.Permission, p) {
+	if !Implies(g.Permission, p) {
 		return false
 	}
 	if Catalog[p].Management {
 		return s.within(sc.Unit, g.Scope.Unit)
 	}
-	return matchNamespace(g.Scope.Namespace, sc.Namespace) && match(g.Scope.Group, sc.Group) &&
-		match(g.Scope.Resource, sc.Resource) && match(g.Scope.Name, sc.Name) &&
-		(!Catalog[p].Keyed || match(g.Scope.Key, sc.Key))
+	return MatchNamespace(g.Scope.Namespace, sc.Namespace) && Match(g.Scope.Group, sc.Group) &&
+		Match(g.Scope.Resource, sc.Resource) && Match(g.Scope.Name, sc.Name) &&
+		(!Catalog[p].Keyed || Match(g.Scope.Key, sc.Key))
 }
 
 func (s *State) root(user string) bool {

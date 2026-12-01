@@ -325,9 +325,10 @@ export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
   }
 
   if (kind === "ConfigMap" && ("dataKeys" in d || "binaryDataKeys" in d)) {
+    const hidden = d.keysHidden === true;
     const keys = (v: unknown, value: string): DetailRow[] => (Array.isArray(v) ? v.map((k) => ({ key: str(k), value, raw: str(k) })) : []);
-    const b = block("config-keys", "데이터 키", [{ rows: [...keys(d.dataKeys, "텍스트"), ...keys(d.binaryDataKeys, "바이너리")] }], true);
-    out.push(b && { ...b, note: "값은 비밀이 섞일 수 있어 저장하지 않습니다. 로그인 기능이 생기면 권한이 있는 사람만 눌러서 볼 수 있게 할 예정입니다." });
+    const b = block("config-keys", "데이터 키", [{ rows: [...keys(d.dataKeys, "텍스트"), ...keys(d.binaryDataKeys, "바이너리")] }], true, hidden ? "볼 수 있는 키가 없습니다." : undefined);
+    out.push(b && { ...b, note: hidden ? "볼 권한이 없는 키는 빠져 있습니다." : "값은 비밀이 섞일 수 있어 저장하지 않습니다. 로그인 기능이 생기면 권한이 있는 사람만 눌러서 볼 수 있게 할 예정입니다." });
   }
 
   out.push(...platformBlocks(kind, spec, status));

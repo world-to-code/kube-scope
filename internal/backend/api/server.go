@@ -78,10 +78,7 @@ func (s *Server) SetNodeUsage(items []flusher.NodeUsage) {
 }
 
 func (s *Server) nodeUsage(r *http.Request) (any, error) {
-	// DB 를 거치지 않으므로 여기서 따로 확인한다.
-	if !store.ScopeFrom(r.Context()).SeesAll("Node") {
-		return map[string]any{"items": []NodeUsage{}}, nil
-	}
+	scope := store.ScopeFrom(r.Context())
 	now := s.now()
 	s.usageMu.Lock()
 	out := make([]NodeUsage, 0, len(s.usage))
@@ -90,7 +87,9 @@ func (s *Server) nodeUsage(r *http.Request) (any, error) {
 			delete(s.usage, name)
 			continue
 		}
-		out = append(out, u)
+		if scope.Sees(store.View, "Node", "", name) { // DB 를 거치지 않으므로 여기서 따로 확인한다
+			out = append(out, u)
+		}
 	}
 	s.usageMu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].Node < out[j].Node })
@@ -98,6 +97,7 @@ func (s *Server) nodeUsage(r *http.Request) (any, error) {
 }
 
 // Authorizer 는 요청한 사용자의 범위를 정한다. 정하지 못하면 오류를 돌려주고, 그 요청은 거절된다.
+// 등록되지 않았거나 사용 중지된 사용자는 store.ErrNotFound 다.
 type Authorizer interface {
 	Scope(ctx context.Context) (*store.Scope, error)
 }
@@ -164,6 +164,10 @@ func (s *Server) wrap(f func(*http.Request) (any, error)) http.Handler {
 		defer cancel()
 		if s.Authz != nil {
 			scope, err := s.Authz.Scope(ctx)
+			if errors.Is(err, store.ErrNotFound) {
+				writeError(w, http.StatusForbidden, "not_registered", "KubeScope 사용자로 등록되지 않은 계정입니다")
+				return
+			}
 			if err != nil || scope == nil {
 				s.log.Error("권한 확인 실패", "path", r.URL.Path, "error", err)
 				writeError(w, http.StatusServiceUnavailable, "authz_unavailable", "볼 수 있는 범위를 확인하지 못했습니다")

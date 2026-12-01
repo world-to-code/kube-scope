@@ -62,8 +62,9 @@ type Summary struct {
 
 // detail 은 에이전트가 싣는 status_json 중 요약에 쓰는 부분이다.
 type detail struct {
-	CreatedAt *time.Time `json:"createdAt"`
-	DataKeys  []string   `json:"dataKeys"`
+	CreatedAt  *time.Time `json:"createdAt"`
+	DataKeys   []string   `json:"dataKeys"`
+	KeysHidden bool       `json:"keysHidden"`
 	// EndpointSlice
 	ReadyEndpoints    *int64 `json:"readyEndpointCount"`
 	NotReadyEndpoints *int64 `json:"notReadyEndpointCount"`
@@ -167,8 +168,10 @@ func summarize(r store.ResourceRow) *Summary {
 	case "Node":
 		s.CPU, s.Memory = d.Status.Allocatable["cpu"], d.Status.Allocatable["memory"]
 	case "ConfigMap":
-		n := int64(len(d.DataKeys))
-		s.Keys = &n
+		if !d.KeysHidden { // 보이는 것만 세면 실제 개수로 잘못 읽힌다
+			n := int64(len(d.DataKeys))
+			s.Keys = &n
+		}
 	case "Namespace":
 		s.Phase = d.Status.Phase
 	case "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "GRPCRoute":

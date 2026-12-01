@@ -49,6 +49,7 @@ type config struct {
 	retentionDays int
 	clusterID     string
 	auth          auth.Config
+	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
 	rootSubject   string // 첫 최고 관리자가 될 로그인 계정. root 가 이미 있으면 쓰지 않는다.
 }
 
@@ -74,6 +75,16 @@ func loadConfig(getenv func(string) string) (config, error) {
 	c.retentionDays = days
 	if c.auth, err = auth.LoadConfig(getenv); err != nil {
 		return c, err
+	}
+	switch v := getenv("AUTHZ_KUBERNETES"); v {
+	case "", "false":
+	case "true":
+		c.authzKube = true
+	default: // 오타로 제한이 빠지지 않게 한다
+		return c, fmt.Errorf("AUTHZ_KUBERNETES 는 true 나 false 여야 한다: %q", v)
+	}
+	if c.authzKube && !c.auth.Enabled() {
+		return c, errors.New("AUTHZ_KUBERNETES 는 로그인을 켰을 때만 쓴다")
 	}
 	if c.rootSubject != "" && !c.auth.Enabled() {
 		return c, errors.New("ACCESS_ROOT_SUBJECT 는 로그인을 켰을 때만 쓴다")
@@ -146,11 +157,15 @@ func run(log *slog.Logger) error {
 	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
 	if cfg.auth.Enabled() {
 		// 로그인을 켜면 권한 확인도 함께 켠다. 준비하지 못하면 시작하지 않는다.
-		review, err := authz.InCluster()
-		if err != nil {
-			return err
+		az := &manage.Authorizer{Accounts: st}
+		if cfg.authzKube {
+			review, err := authz.InCluster()
+			if err != nil {
+				return err
+			}
+			az.Kubernetes = authz.New(review, st, cfg.clusterID)
 		}
-		apiSrv.Authz = authz.New(review, st, cfg.clusterID)
+		apiSrv.Authz = az
 		if cfg.rootSubject != "" {
 			made, err := st.EnsureRoot(ctx, cfg.auth.Issuer, cfg.rootSubject)
 			if err != nil {

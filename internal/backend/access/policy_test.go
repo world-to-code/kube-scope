@@ -258,7 +258,7 @@ func TestCatalog(t *testing.T) {
 		}
 		for _, q := range info.Implies {
 			other, ok := Catalog[q]
-			if !ok || other.Management != info.Management || info.Ready && !other.Ready || implies(q, p) {
+			if !ok || other.Management != info.Management || info.Ready && !other.Ready || Implies(q, p) {
 				t.Errorf("%s 가 포함하는 %s 가 틀렸다", p, q)
 			}
 		}

@@ -58,7 +58,7 @@ func scanResource(row pgx.Row) (ResourceRow, error) {
 // StateAt 은 at 시각에 살아 있던 리소스 전부를 돌려준다: 리소스마다 at 이전의 마지막 관측을 고르고, 그것이 삭제면 뺀다.
 func (s *Store) StateAt(ctx context.Context, cluster string, at time.Time) ([]ResourceRow, error) {
 	args := []any{cluster, at}
-	scope := scopeKinds(ctx, &args)
+	scope := scopeKinds(ctx, StateAction(at), &args)
 	rows, err := s.pool.Query(ctx, `
 with l as (
   select distinct on (uid) * from resource_observation
@@ -70,7 +70,11 @@ select `+stateColumns+` from l join f using (uid) where not l.deleted`+scope, ar
 	if err != nil {
 		return nil, fmt.Errorf("상태 조회: %w", err)
 	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResourceRow, error) { return scanResource(row) })
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResourceRow, error) {
+		r, err := scanResource(row)
+		hideKeys(ctx, &r)
+		return r, err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("상태 조회: %w", err)
 	}
@@ -81,9 +85,13 @@ select `+stateColumns+` from l join f using (uid) where not l.deleted`+scope, ar
 var ErrNotFound = errors.New("not found")
 
 // ResourceAt 은 리소스 하나의 at 시각 상태를 돌려준다. 지워진 리소스도 마지막 상태로 돌려준다 (Deleted=true).
+// 지워진 리소스는 과거의 것이므로 이력을 볼 수 있어야 한다.
 func (s *Store) ResourceAt(ctx context.Context, cluster, uid string, at time.Time) (ResourceRow, error) {
 	args := []any{cluster, uid, at}
-	scope := scopeKinds(ctx, &args)
+	scope := scopeKinds(ctx, StateAction(at), &args)
+	if ScopeFrom(ctx) != nil {
+		scope += " and (not l.deleted or (true" + scopeKinds(ctx, History, &args) + "))"
+	}
 	row := s.pool.QueryRow(ctx, `
 with l as (
   select * from resource_observation where cluster_id = $1 and uid = $2 and observed_at <= $3
@@ -98,6 +106,7 @@ select `+stateColumns+` from l join f using (uid) where true`+scope, args...)
 	if err != nil {
 		return r, fmt.Errorf("리소스 조회: %w", err)
 	}
+	hideKeys(ctx, &r)
 	return r, nil
 }
 
@@ -112,7 +121,7 @@ type HistoryRow struct {
 // History 는 리소스의 관측 기록을 최신순으로 돌려준다.
 func (s *Store) History(ctx context.Context, cluster, uid string, until time.Time, limit int) ([]HistoryRow, error) {
 	args := []any{cluster, uid, until, limit}
-	scope := scopeKinds(ctx, &args)
+	scope := scopeKinds(ctx, History, &args)
 	rows, err := s.pool.Query(ctx, `
 select observed_at, event_type, derived_status, status_reason from resource_observation
  where cluster_id = $1 and uid = $2 and observed_at <= $3`+scope+`
@@ -261,7 +270,7 @@ func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]
 	if !f.BeforeTS.IsZero() {
 		q.and("(observed_at, seq) < (", f.BeforeTS, ", ", f.BeforeSeq, ")")
 	}
-	q.sql.WriteString(scopeKinds(ctx, &q.args))
+	q.sql.WriteString(scopeKinds(ctx, History, &q.args))
 	q.sql.WriteString(" order by observed_at desc, seq desc limit ")
 	q.arg(f.Limit)
 	rows, err := s.pool.Query(ctx, q.sql.String(), q.args...)
@@ -330,7 +339,7 @@ func (s *Store) Timeline(ctx context.Context, cluster string, namespace *string,
 	if namespace != nil {
 		ch.and("namespace = ", *namespace)
 	}
-	ch.sql.WriteString(scopeKinds(ctx, &ch.args))
+	ch.sql.WriteString(scopeKinds(ctx, History, &ch.args))
 	ch.sql.WriteString(" group by 1")
 	rows, err = s.pool.Query(ctx, ch.sql.String(), ch.args...)
 	if err != nil {
@@ -441,7 +450,7 @@ func (s *Store) Observations(ctx context.Context, cluster string, namespace *str
 	if namespace != nil {
 		q.and("namespace = ", *namespace)
 	}
-	q.sql.WriteString(scopeKinds(ctx, &q.args))
+	q.sql.WriteString(scopeKinds(ctx, History, &q.args))
 	q.sql.WriteString(" order by observed_at, seq limit ")
 	q.arg(limit)
 	rows, err := s.pool.Query(ctx, q.sql.String(), q.args...)
@@ -461,6 +470,7 @@ func (s *Store) Observations(ctx context.Context, cluster string, namespace *str
 			}
 		}
 		o.StatusJSON, o.FirstSeenAt = status, o.ObservedAt
+		hideKeys(ctx, &o.ResourceRow)
 		return o, nil
 	})
 	if err != nil {

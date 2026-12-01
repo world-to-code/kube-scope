@@ -1,0 +1,311 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/agent/flusher"
+	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+)
+
+type object struct{ kind, ns, name string }
+
+func (o object) uid() string { return strings.Join([]string{o.kind, o.ns, o.name}, "|") }
+
+func (o object) scope() access.Scope {
+	k := KindResources[o.kind]
+	return access.Scope{Namespace: o.ns, Group: k.Group, Resource: k.Name, Name: o.name}
+}
+
+var objects = []object{
+	{"Pod", "a", "x"}, {"Pod", "a", "y"}, {"Pod", "b", "x"}, {"ConfigMap", "a", "x"}, {"ConfigMap", "b", "y"},
+	{"Deployment", "a", "x"}, {"Node", "", "x"}, {"Node", "", "y"}, {"Cluster", "b", "x"},
+}
+
+// seedObjects 는 objects 마다 지금의 관측, 최근 Event, 전체 종류의 항목을 넣는다.
+func seedObjects(t *testing.T, s *Store, ctx context.Context, at time.Time) {
+	t.Helper()
+	var evs []normalizer.RuntimeEvent
+	var rows []normalizer.ResourceObservation
+	pages := map[string]*flusher.CatalogPage{}
+	kinds := map[string]flusher.CatalogKind{}
+	for _, o := range objects {
+		v := obs(o.uid(), "1", normalizer.EventTypeCreated, at)
+		v.Kind, v.Namespace, v.Name = o.kind, o.ns, o.name
+		if o.kind == "ConfigMap" {
+			v.StatusJSON = json.RawMessage(`{"dataKeys":["open","closed"],"binaryDataKeys":["blob"],"labels":{"app":"x"}}`)
+		}
+		rows = append(rows, v)
+		e := event("e-"+o.uid(), 1, at)
+		e.InvolvedObjectRef = normalizer.ObjectRef{UID: o.uid(), Kind: o.kind, Namespace: o.ns, Name: o.name}
+		evs = append(evs, e)
+		k := KindResources[o.kind]
+		id := k.Group + "/" + k.Name
+		if pages[id] == nil {
+			pages[id] = &flusher.CatalogPage{Group: k.Group, Resource: k.Name, Columns: []string{"Data"}, Done: true}
+			kinds[id] = flusher.CatalogKind{Group: k.Group, Version: "v1", Resource: k.Name, Kind: o.kind, Namespaced: !k.Cluster, Access: "allowed"}
+		}
+		pages[id].Items = append(pages[id].Items, flusher.CatalogItem{Namespace: o.ns, Name: o.name, UID: o.uid(), CreatedAt: at, Cells: map[string]string{"Data": "3"}})
+	}
+	odd := event("e-odd", 1, at)
+	odd.InvolvedObjectRef = normalizer.ObjectRef{UID: "odd", Kind: "Widget", Namespace: "a", Name: "x"}
+	if _, err := s.Write(ctx, append(evs, odd), rows); err != nil {
+		t.Fatal(err)
+	}
+	all := flusher.Catalog{ScanAt: at, Complete: true}
+	for _, k := range kinds {
+		all.Kinds = append(all.Kinds, k)
+	}
+	if err := s.WriteCatalog(ctx, all); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pages {
+		if err := s.WriteCatalog(ctx, flusher.Catalog{ScanAt: at, Page: p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func stateOf(grants ...access.Grant) *access.State {
+	for i := range grants {
+		grants[i].ID, grants[i].User = fmt.Sprint(i), "u"
+	}
+	return access.NewState(time.Now(), []access.Unit{{ID: "top"}},
+		[]access.User{{ID: "u", Unit: "top"}, {ID: "root", Unit: "top", Root: true}}, nil, nil, grants)
+}
+
+func scopeFor(t *testing.T, st *access.State, user string) *Scope {
+	t.Helper()
+	sc, err := NewAccessScope(st, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sc
+}
+
+// SQL 로 거른 결과가 access 의 판정과 같은지, 무작위 권한으로 비교한다.
+func TestGrantsMatchPolicy(t *testing.T) {
+	s, ctx := open(t)
+	at := time.Now().Add(-10 * time.Second)
+	seedObjects(t, s, ctx, at)
+	rnd := rand.New(rand.NewSource(1))
+	pick := func(v ...string) string { return v[rnd.Intn(len(v))] }
+	perms := []access.Permission{access.ResourceView, access.ResourceHistory, access.ResourceEvents, access.ConfigKeys, access.UserView}
+	seen := map[string]int{}
+	for round := range 600 {
+		var grants []access.Grant
+		for range rnd.Intn(4) {
+			p := perms[rnd.Intn(len(perms))]
+			sc := access.Scope{Namespace: pick("a", "b", "*", ""), Group: pick("", "", "*", "apps"), Resource: pick("pods", "nodes", "*", "configmaps", "deployments"), Name: pick("x", "y", "*")}
+			if p == access.ConfigKeys {
+				sc.Group, sc.Resource, sc.Key = "", "configmaps", pick("open", "*")
+			}
+			if p == access.UserView {
+				sc = access.Scope{Unit: "top"}
+			}
+			grants = append(grants, access.Grant{Permission: p, Scope: sc})
+		}
+		st := stateOf(grants...)
+		sctx := WithScope(ctx, scopeFor(t, st, "u"))
+		want := func(p access.Permission) (out []string) {
+			for _, o := range objects {
+				if st.Can("u", p, o.scope()) {
+					out = append(out, o.uid())
+				}
+			}
+			slices.Sort(out)
+			return out
+		}
+		check := func(name string, p access.Permission, got []string) {
+			t.Helper()
+			slices.Sort(got)
+			if w := want(p); !slices.Equal(got, w) {
+				t.Fatalf("%d %s: %v, 판정은 %v, 권한 %+v", round, name, got, w, grants)
+			}
+			seen[name] += len(got)
+		}
+		now, err := s.StateAt(sctx, "default", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		changes, err := s.Changes(sctx, "default", ChangeFilter{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs, err := s.Events(sctx, "default", EventFilter{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		objs, err := s.CatalogObjects(sctx, "default", CatalogFilter{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var a, b, c, d []string
+		for _, r := range now {
+			a = append(a, r.UID)
+			for _, key := range []string{"open", "closed", "blob"} {
+				sc := object{r.Kind, r.Namespace, r.Name}.scope()
+				sc.Key = key
+				if shown := strings.Contains(string(r.StatusJSON), `"`+key+`"`); r.Kind == "ConfigMap" && shown != st.Can("u", access.ConfigKeys, sc) {
+					t.Fatalf("%d %s 의 키 %s 가 보이는지: %v, 권한 %+v", round, r.UID, key, shown, grants)
+				}
+			}
+		}
+		for _, r := range changes {
+			b = append(b, r.UID)
+		}
+		odd := false
+		for _, r := range evs {
+			if r.UID == "odd" {
+				odd = true
+			} else {
+				c = append(c, r.UID)
+			}
+		}
+		for _, r := range objs {
+			d = append(d, r.UID)
+		}
+		check("지금 상태", access.ResourceView, a)
+		check("변화", access.ResourceHistory, b)
+		check("Event", access.ResourceEvents, c)
+		check("전체 종류", access.ResourceView, d)
+		// API 그룹을 모르는 종류의 Event 는 모든 종류의 권한으로만 보인다.
+		if w := st.Can("u", access.ResourceEvents, access.Scope{Namespace: "a", Group: "모르는 그룹", Resource: "모르는 종류", Name: "x"}); odd != w {
+			t.Fatalf("%d 모르는 종류의 Event: %v, 기대 %v, 권한 %+v", round, odd, w, grants)
+		}
+		for _, o := range objects {
+			if got := scopeFor(t, st, "u").Sees(View, o.kind, o.ns, o.name); got != slices.Contains(want(access.ResourceView), o.uid()) {
+				t.Fatalf("%d Sees(%s): %v, 권한 %+v", round, o.uid(), got, grants)
+			}
+		}
+	}
+	for _, name := range []string{"지금 상태", "변화", "Event", "전체 종류"} {
+		if seen[name] < 50 {
+			t.Errorf("%s: 보인 것이 %d개뿐이라 비교가 되지 않았다", name, seen[name])
+		}
+	}
+}
+
+func TestGrantScopeReads(t *testing.T) {
+	s, ctx := open(t)
+	recent, old := time.Now().Add(-10*time.Second), time.Now().Add(-time.Hour)
+	seedObjects(t, s, ctx, recent)
+	gone := obs("gone", "1", normalizer.EventTypeCreated, old)
+	gone.Kind, gone.Namespace, gone.Name = "Pod", "a", "gone"
+	del := gone
+	del.IdempotencyKey, del.EventType, del.ObservedAt, del.ResourceVersion = "gone/2", normalizer.EventTypeDeleted, recent, "2"
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{gone, del}); err != nil {
+		t.Fatal(err)
+	}
+	pods := access.Scope{Namespace: "a", Resource: "pods", Name: "*"}
+	viewer := scopeFor(t, stateOf(access.Grant{Permission: access.ResourceView, Scope: pods}), "u")
+	historian := scopeFor(t, stateOf(access.Grant{Permission: access.ResourceHistory, Scope: pods}), "u")
+	for _, c := range []struct {
+		name    string
+		scope   *Scope
+		past    int
+		deleted bool
+		history int
+	}{{"보기만", viewer, 0, false, 0}, {"이력까지", historian, 1, true, 2}} {
+		sctx := WithScope(ctx, c.scope)
+		past, err := s.StateAt(sctx, "default", time.Now().Add(-30*time.Minute))
+		if err != nil || len(past) != c.past {
+			t.Errorf("%s: 과거 상태 %d개, 기대 %d, %v", c.name, len(past), c.past, err)
+		}
+		if _, err := s.ResourceAt(sctx, "default", "gone", time.Now()); (err == nil) != c.deleted {
+			t.Errorf("%s: 지워진 리소스 %v", c.name, err)
+		}
+		if _, err := s.ResourceAt(sctx, "default", object{"Pod", "a", "x"}.uid(), time.Now()); err != nil {
+			t.Errorf("%s: 지금 있는 리소스 %v", c.name, err)
+		}
+		h, err := s.History(sctx, "default", "gone", time.Now(), 10)
+		if err != nil || len(h) != c.history {
+			t.Errorf("%s: 이력 %d개, 기대 %d, %v", c.name, len(h), c.history, err)
+		}
+	}
+
+	// 키 하나의 권한: 상세, 관측 기록, 전체 종류 어디에도 다른 키와 키의 수가 나오지 않는다.
+	cm := access.Scope{Namespace: "a", Resource: "configmaps", Name: "x"}
+	one := cm
+	one.Key = "open"
+	keyCtx := WithScope(ctx, scopeFor(t, stateOf(access.Grant{Permission: access.ConfigKeys, Scope: one}, access.Grant{Permission: access.ResourceHistory, Scope: cm}), "u"))
+	r, err := s.ResourceAt(keyCtx, "default", object{"ConfigMap", "a", "x"}.uid(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen, err := s.Observations(keyCtx, "default", nil, old, time.Now(), 10)
+	if err != nil || len(seen) != 1 {
+		t.Fatalf("관측 %d개 %v", len(seen), err)
+	}
+	for _, raw := range []json.RawMessage{r.StatusJSON, seen[0].StatusJSON} {
+		if v := string(raw); strings.Contains(v, "closed") || strings.Contains(v, "blob") || !strings.Contains(v, `"open"`) ||
+			!strings.Contains(v, `"keysHidden":true`) || !strings.Contains(v, `"app"`) {
+			t.Errorf("키를 거른 결과: %s", v)
+		}
+	}
+	objs, err := s.CatalogObjects(keyCtx, "default", CatalogFilter{Resource: "configmaps", Limit: 10})
+	if err != nil || len(objs) != 1 || objs[0].Cells["Data"] != "" {
+		t.Errorf("전체 종류에 키의 수가 나왔다: %+v %v", objs, err)
+	}
+
+	// 최고 관리자는 제한이 없을 때와 같은 것을 본다.
+	rootCtx := WithScope(ctx, scopeFor(t, stateOf(), "root"))
+	for name, read := range reads(s) {
+		a, err1 := read(ctx)
+		b, err2 := read(rootCtx)
+		slices.Sort(a)
+		slices.Sort(b)
+		if err1 != nil || err2 != nil || !slices.Equal(a, b) {
+			t.Errorf("%s: 제한 없음 %v %v, root %v %v", name, a, err1, b, err2)
+		}
+	}
+	r, err = s.ResourceAt(rootCtx, "default", object{"ConfigMap", "a", "x"}.uid(), time.Now())
+	if err != nil || strings.Contains(string(r.StatusJSON), "keysHidden") || !strings.Contains(string(r.StatusJSON), "blob") {
+		t.Errorf("root 에게 키가 숨겨졌다: %s %v", r.StatusJSON, err)
+	}
+
+	// 두 범위를 함께 쓰면 둘 다 허용한 것만, 조건이 없으면 아무것도 보이지 않는다.
+	kube, err := NewScope([]Grant{{Resource: "pods", Kind: "Pod", Namespaces: []string{"b"}}, {Resource: "configmaps", Kind: "ConfigMap", All: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	podsAnywhere := scopeFor(t, stateOf(access.Grant{Permission: access.ResourceView, Scope: access.Scope{Namespace: "*", Resource: "pods", Name: "*"}}), "u")
+	for _, c := range []struct {
+		name  string
+		scope *Scope
+		want  int
+	}{{"KubeScope 만", podsAnywhere, 3}, {"쿠버네티스만", kube, 3}, {"둘 다", Intersect(podsAnywhere, kube), 1}, {"조건 없음", &Scope{}, 0}} {
+		rows, err := s.StateAt(WithScope(ctx, c.scope), "default", time.Now())
+		if err != nil || len(rows) != c.want {
+			t.Errorf("%s: %d개, 기대 %d, %v", c.name, len(rows), c.want, err)
+		}
+	}
+	if Intersect(kube, nil) != nil || Intersect(nil, kube) != nil || (&Scope{}).Sees(View, "Pod", "a", "x") || (&Scope{}).SeesAll(View) {
+		t.Error("범위를 모르는데 열렸다")
+	}
+}
+
+func TestAccessScopeKey(t *testing.T) {
+	g := func(p access.Permission, name string) access.Grant {
+		return access.Grant{Permission: p, Scope: access.Scope{Namespace: "a", Resource: "pods", Name: name}}
+	}
+	key := func(grants ...access.Grant) string { return scopeFor(t, stateOf(grants...), "u").Key() }
+	x, y := g(access.ResourceView, "x"), g(access.ResourceView, "y")
+	if key(x, y) != key(y, x) || key(x, x) != key(x) {
+		t.Error("같은 범위의 키가 다르다")
+	}
+	if key(x) == key(y) || key(x) == key(g(access.ResourceHistory, "x")) || key(x) == key() || key() == "" {
+		t.Error("다른 범위의 키가 같다")
+	}
+	all := scopeFor(t, stateOf(access.Grant{Permission: access.ResourceView, Scope: access.Scope{Namespace: "*", Group: "*", Resource: "*", Name: "*"}}), "u")
+	if !all.SeesAll(View, "Pod") || all.SeesAll(History, "Pod") || all.SeesAll(View, "Node") || all.SeesAll(View, "없는 종류") {
+		t.Error("전체를 볼 수 있는지 잘못 판단했다")
+	}
+}

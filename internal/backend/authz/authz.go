@@ -1,5 +1,5 @@
 // Package authz 는 로그인한 사용자가 무엇을 볼 수 있는지 API 서버에 묻는다 (SubjectAccessReview).
-// 규칙을 따로 두지 않고 쿠버네티스 RBAC 의 답을 그대로 따른다.
+// KubeScope 권한에 더해 쿠버네티스 RBAC 도 따르게 할 때만 쓴다 (AUTHZ_KUBERNETES=true). 둘 다 허용해야 보인다.
 package authz
 
 import (
@@ -28,47 +28,6 @@ const (
 	timeout     = 14 * time.Second
 	parallelism = 16
 )
-
-// resource 는 자세히 수집하는 종류의 API 이름이다.
-type resource struct {
-	group, name string
-	cluster     bool // 네임스페이스가 없는 종류
-}
-
-// resources 에 없는 종류는 아무도 볼 수 없다 (로그인을 켰을 때).
-var resources = map[string]resource{
-	"Pod": {"", "pods", false}, "Service": {"", "services", false}, "Endpoints": {"", "endpoints", false}, "ConfigMap": {"", "configmaps", false},
-	"PersistentVolumeClaim": {"", "persistentvolumeclaims", false}, "PersistentVolume": {"", "persistentvolumes", true},
-	"Node": {"", "nodes", true}, "Namespace": {"", "namespaces", true}, "ServiceAccount": {"", "serviceaccounts", false},
-	"ResourceQuota": {"", "resourcequotas", false}, "LimitRange": {"", "limitranges", false},
-	"Deployment": {"apps", "deployments", false}, "ReplicaSet": {"apps", "replicasets", false},
-	"StatefulSet": {"apps", "statefulsets", false}, "DaemonSet": {"apps", "daemonsets", false},
-	"Job": {"batch", "jobs", false}, "CronJob": {"batch", "cronjobs", false},
-	"EndpointSlice":           {"discovery.k8s.io", "endpointslices", false},
-	"Ingress":                 {"networking.k8s.io", "ingresses", false},
-	"IngressClass":            {"networking.k8s.io", "ingressclasses", true},
-	"NetworkPolicy":           {"networking.k8s.io", "networkpolicies", false},
-	"HorizontalPodAutoscaler": {"autoscaling", "horizontalpodautoscalers", false},
-	"PodDisruptionBudget":     {"policy", "poddisruptionbudgets", false},
-	"PriorityClass":           {"scheduling.k8s.io", "priorityclasses", true},
-	"StorageClass":            {"storage.k8s.io", "storageclasses", true},
-	"VolumeAttachment":        {"storage.k8s.io", "volumeattachments", true},
-	"Gateway":                 {"gateway.networking.k8s.io", "gateways", false},
-	"GatewayClass":            {"gateway.networking.k8s.io", "gatewayclasses", true},
-	"HTTPRoute":               {"gateway.networking.k8s.io", "httproutes", false},
-	"GRPCRoute":               {"gateway.networking.k8s.io", "grpcroutes", false},
-	"Application":             {"argoproj.io", "applications", false},
-	"Workflow":                {"argoproj.io", "workflows", false},
-	"Cluster":                 {"postgresql.cnpg.io", "clusters", false},
-	"InferenceService":        {"serving.kserve.io", "inferenceservices", false},
-	"Certificate":             {"cert-manager.io", "certificates", false},
-
-	"CiliumNetworkPolicy":            {"cilium.io", "ciliumnetworkpolicies", false},
-	"CiliumClusterwideNetworkPolicy": {"cilium.io", "ciliumclusterwidenetworkpolicies", true},
-	"ValidatingPolicy":               {"policies.kyverno.io", "validatingpolicies", true},
-	"ImageValidatingPolicy":          {"policies.kyverno.io", "imagevalidatingpolicies", true},
-	"PolicyReport":                   {"wgpolicyk8s.io", "policyreports", false},
-}
 
 // Question 은 "이 사용자가 이것을 list 할 수 있나" 다. Namespace 가 비면 클러스터 전체다.
 type Question struct {
@@ -202,9 +161,9 @@ func (a *Authorizer) resolve(ctx context.Context, user string, groups []string) 
 	}
 	targets := []target{{store.Grant{Resource: "events"}, true}}
 	seen := map[[2]string]bool{{"", "events"}: true}
-	for kind, r := range resources {
-		targets = append(targets, target{store.Grant{Group: r.group, Resource: r.name, Kind: kind}, !r.cluster})
-		seen[[2]string{r.group, r.name}] = true
+	for kind, r := range store.KindResources {
+		targets = append(targets, target{store.Grant{Group: r.Group, Resource: r.Name, Kind: kind}, !r.Cluster})
+		seen[[2]string{r.Group, r.Name}] = true
 	}
 	for _, k := range catalog {
 		if k.Access == "allowed" && !seen[[2]string{k.Group, k.Resource}] {

@@ -105,13 +105,13 @@ var Catalog = map[Permission]Info{
 	AuditView: {Label: "감사 기록 보기", Management: true},
 }
 
-// implies 는 have 가 want 를 포함하는지 본다 (이어지는 포함까지).
-func implies(have, want Permission) bool {
+// Implies 는 have 가 want 를 포함하는지 본다 (이어지는 포함까지).
+func Implies(have, want Permission) bool {
 	if have == want {
 		return true
 	}
 	for _, p := range Catalog[have].Implies {
-		if implies(p, want) {
+		if Implies(p, want) {
 			return true
 		}
 	}

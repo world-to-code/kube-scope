@@ -58,6 +58,10 @@ func TestAuthorizerFailsClosed(t *testing.T) {
 			}
 		}
 	}
+	s.Authz = &fixedScope{err: store.ErrNotFound}
+	if code := get(t, h, "/api/v1/resources", nil); code != 403 {
+		t.Errorf("등록되지 않은 계정인데 %d", code)
+	}
 	if f.stateCalls != 0 {
 		t.Error("권한을 모르는데 데이터를 읽었다")
 	}

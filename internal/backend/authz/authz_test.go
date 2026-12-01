@@ -97,7 +97,7 @@ func TestScope(t *testing.T) {
 	if dev.Key() == admin.Key() || dev.Key() == none.Key() || admin.Key() == none.Key() {
 		t.Fatal("권한이 다른데 범위가 같다")
 	}
-	if dev.SeesAll("Pod") || !admin.SeesAll("Pod", "Node") || none.SeesAll("Pod") {
+	if dev.SeesAll(store.View, "Pod") || !admin.SeesAll(store.View, "Pod", "Node") || none.SeesAll(store.View, "Pod") {
 		t.Fatal("볼 수 있는 종류가 다르다")
 	}
 	if must(as(t, "u4", "system:masters")).Key() != none.Key() {
@@ -132,7 +132,7 @@ func TestScope(t *testing.T) {
 // 새 종류를 수집하면 여기에도 넣어야 한다. 빠지면 로그인한 사용자에게 보이지 않는다.
 func TestEveryKindHasResource(t *testing.T) {
 	for _, k := range append(slices.Clone(api.Kinds), store.SecurityKinds...) {
-		if resources[k].name == "" {
+		if store.KindResources[k].Name == "" {
 			t.Errorf("%s 의 API 이름이 없다", k)
 		}
 	}

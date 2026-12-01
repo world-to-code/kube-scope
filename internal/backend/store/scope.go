@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Grant 는 한 종류를 어디에서 list 할 수 있는지다.
@@ -17,14 +18,168 @@ type Grant struct {
 	Namespaces      []string // All 이 아닐 때 볼 수 있는 네임스페이스
 }
 
-// Scope 는 요청한 사용자가 볼 수 있는 범위다. nil 이면 제한이 없다 (로그인을 쓰지 않을 때).
+// Action 은 저장된 정보를 읽는 동작이다.
+type Action int
+
+const (
+	View    Action = iota // 지금 상태
+	History               // 과거 상태와 변화
+	Events
+)
+
+// StateAction 은 at 시각의 상태를 보는 데 필요한 동작이다. 과거의 상태를 하나씩 보면 이력을 보는 것과 같다.
+func StateAction(at time.Time) Action {
+	if time.Since(at) > time.Minute {
+		return History
+	}
+	return View
+}
+
+// filter 는 볼 수 있는지 정하는 조건 하나다. SQL 은 "and" 없이 조건만 돌려주고 인자를 args 뒤에 붙인다.
+type filter interface {
+	kinds(a Action, args *[]any) string
+	catalog(args *[]any) string
+	events(args *[]any) string
+	sees(a Action, kind, namespace, name string) bool
+	seesAll(a Action, kind string) bool
+	partial(resource string) bool // "그룹/리소스" 를 일부라도 볼 수 있다
+	configKey(namespace, name, key string) bool
+}
+
+// Scope 는 요청한 사용자가 볼 수 있는 범위다. 모든 조건을 통과해야 보이고, 조건이 하나도 없으면 아무것도 보이지 않는다.
+// nil 이면 제한이 없다 (로그인을 쓰지 않을 때).
 type Scope struct {
-	key              string
-	known            []string // 권한을 물어본 종류 (볼 수 없는 것 포함)
-	kinds, resources reach
-	eventsAll        bool
-	eventsIn         []string
-	partial          map[string]bool // 일부라도 볼 수 있는 "그룹/리소스"
+	key     string
+	filters []filter
+}
+
+func newScope(f filter, source any) (*Scope, error) {
+	raw, err := json.Marshal(source)
+	if err != nil {
+		return nil, fmt.Errorf("권한 범위 변환: %w", err)
+	}
+	return &Scope{key: fmt.Sprintf("%T:%x", f, sha256.Sum256(raw)), filters: []filter{f}}, nil
+}
+
+// Intersect 는 둘 다 허용하는 범위다. 하나라도 nil 이면 nil 이다 (부르는 쪽은 범위를 정하지 못한 것으로 다룬다).
+func Intersect(a, b *Scope) *Scope {
+	if a == nil || b == nil {
+		return nil
+	}
+	return &Scope{key: a.key + "&" + b.key, filters: slices.Concat(a.filters, b.filters)}
+}
+
+// Key 는 범위가 같으면 같은 값이다. 사용자마다 다른 결과를 캐시에서 섞지 않는 데 쓴다.
+func (s *Scope) Key() string {
+	if s == nil {
+		return ""
+	}
+	return s.key
+}
+
+func (s *Scope) every(f func(filter) bool) bool {
+	if s == nil {
+		return true
+	}
+	return len(s.filters) > 0 && !slices.ContainsFunc(s.filters, func(v filter) bool { return !f(v) })
+}
+
+// SeesAll 은 주어진 종류를 모두 클러스터 전체에서 볼 수 있는지 알려 준다.
+func (s *Scope) SeesAll(a Action, kinds ...string) bool {
+	return s.every(func(f filter) bool {
+		return !slices.ContainsFunc(kinds, func(k string) bool { return !f.seesAll(a, k) })
+	})
+}
+
+// Sees 는 리소스 하나를 볼 수 있는지 알려 준다. DB 를 거치지 않는 값에 쓴다.
+func (s *Scope) Sees(a Action, kind, namespace, name string) bool {
+	return s.every(func(f filter) bool { return f.sees(a, kind, namespace, name) })
+}
+
+func (s *Scope) sql(f func(filter) string) string {
+	if s == nil {
+		return ""
+	}
+	if len(s.filters) == 0 {
+		return " and false"
+	}
+	var b strings.Builder
+	for _, v := range s.filters {
+		b.WriteString(" and (" + f(v) + ")")
+	}
+	return b.String()
+}
+
+type scopeKey struct{}
+
+// WithScope 는 이 요청의 모든 조회를 범위로 제한한다.
+func WithScope(ctx context.Context, s *Scope) context.Context {
+	return context.WithValue(ctx, scopeKey{}, s)
+}
+
+// ScopeFrom 은 요청의 범위다. 없으면 nil (제한 없음).
+func ScopeFrom(ctx context.Context) *Scope {
+	s, _ := ctx.Value(scopeKey{}).(*Scope)
+	return s
+}
+
+// 아래 함수는 " and (…)" 조건을 돌려주고 인자를 args 뒤에 붙인다. 범위가 없으면 빈 문자열이다.
+
+func scopeKinds(ctx context.Context, a Action, args *[]any) string {
+	return ScopeFrom(ctx).sql(func(f filter) string { return f.kinds(a, args) })
+}
+
+func scopeCatalog(ctx context.Context, args *[]any) string {
+	return ScopeFrom(ctx).sql(func(f filter) string { return f.catalog(args) })
+}
+
+func scopeEvents(ctx context.Context, args *[]any) string {
+	return ScopeFrom(ctx).sql(func(f filter) string { return f.events(args) })
+}
+
+// hideKeys 는 볼 수 없는 ConfigMap 키 이름을 뺀다. 조회 함수가 행을 돌려주기 전에 불러야, 그 위의 어떤 코드도 숨긴 키를 받지 않는다.
+func hideKeys(ctx context.Context, r *ResourceRow) {
+	sc := ScopeFrom(ctx)
+	if sc == nil || r.Kind != "ConfigMap" || len(r.StatusJSON) == 0 {
+		return
+	}
+	var doc map[string]json.RawMessage
+	if json.Unmarshal(r.StatusJSON, &doc) != nil {
+		r.StatusJSON = nil
+		return
+	}
+	hidden := false
+	for _, field := range []string{"dataKeys", "binaryDataKeys"} {
+		raw, ok := doc[field]
+		if !ok {
+			continue
+		}
+		var keys []string
+		if json.Unmarshal(raw, &keys) != nil { // 모르는 모양이면 통째로 뺀다
+			delete(doc, field)
+			hidden = true
+			continue
+		}
+		n := len(keys)
+		keys = slices.DeleteFunc(keys, func(k string) bool {
+			return !sc.every(func(f filter) bool { return f.configKey(r.Namespace, r.Name, k) })
+		})
+		hidden = hidden || len(keys) < n
+		doc[field], _ = json.Marshal(keys) // 문자열 목록은 실패하지 않는다
+	}
+	if hidden {
+		doc["keysHidden"] = json.RawMessage("true")
+	}
+	r.StatusJSON, _ = json.Marshal(doc)
+}
+
+// kubeFilter 는 쿠버네티스 RBAC 의 답이다. list 할 수 있으면 상태, 이력, 키 이름을 모두 볼 수 있다.
+type kubeFilter struct {
+	known          []string // 권한을 물어본 종류 (볼 수 없는 것 포함)
+	byKind, byName reach
+	eventsAll      bool
+	eventsIn       []string
+	visible        map[string]bool
 }
 
 // reach 는 이름마다 전체(all) 또는 (names[i], namespaces[i]) 쌍이다.
@@ -48,16 +203,16 @@ func NewScope(grants []Grant) (*Scope, error) {
 	slices.SortFunc(grants, func(a, b Grant) int { return strings.Compare(a.Group+"/"+a.Resource, b.Group+"/"+b.Resource) })
 	// 빈 배열로 시작한다: nil 은 SQL 에서 null 이 되어 조건의 뜻이 달라진다.
 	empty := func() reach { return reach{all: []string{}, names: []string{}, namespaces: []string{}} }
-	s := &Scope{known: []string{}, kinds: empty(), resources: empty(), eventsIn: []string{}, partial: map[string]bool{}}
+	s := kubeFilter{known: []string{}, byKind: empty(), byName: empty(), eventsIn: []string{}, visible: map[string]bool{}}
 	for i := range grants {
 		g := &grants[i]
 		g.Namespaces = slices.Sorted(slices.Values(g.Namespaces))
 		name := g.Group + "/" + g.Resource
-		s.resources.add(name, *g)
-		s.partial[name] = g.All || len(g.Namespaces) > 0
+		s.byName.add(name, *g)
+		s.visible[name] = g.All || len(g.Namespaces) > 0
 		if g.Kind != "" {
 			s.known = append(s.known, g.Kind)
-			s.kinds.add(g.Kind, *g)
+			s.byKind.add(g.Kind, *g)
 		}
 		if name == "/events" {
 			var r reach
@@ -66,80 +221,43 @@ func NewScope(grants []Grant) (*Scope, error) {
 			s.eventsIn = append(s.eventsIn, r.namespaces...)
 		}
 	}
-	raw, err := json.Marshal(grants)
-	if err != nil {
-		return nil, fmt.Errorf("권한 범위 변환: %w", err)
-	}
-	s.key = fmt.Sprintf("%x", sha256.Sum256(raw))
-	return s, nil
-}
-
-// Key 는 범위가 같으면 같은 값이다. 사용자마다 다른 결과를 캐시에서 섞지 않는 데 쓴다.
-func (s *Scope) Key() string {
-	if s == nil {
-		return ""
-	}
-	return s.key
-}
-
-// SeesAll 은 주어진 종류를 모두 클러스터 전체에서 볼 수 있는지 알려 준다.
-func (s *Scope) SeesAll(kinds ...string) bool {
-	if s == nil {
-		return true
-	}
-	for _, k := range kinds {
-		if !slices.Contains(s.kinds.all, k) {
-			return false
-		}
-	}
-	return true
-}
-
-type scopeKey struct{}
-
-// WithScope 는 이 요청의 모든 조회를 범위로 제한한다.
-func WithScope(ctx context.Context, s *Scope) context.Context {
-	return context.WithValue(ctx, scopeKey{}, s)
-}
-
-// ScopeFrom 은 요청의 범위다. 없으면 nil (제한 없음).
-func ScopeFrom(ctx context.Context) *Scope {
-	s, _ := ctx.Value(scopeKey{}).(*Scope)
-	return s
+	return newScope(s, grants)
 }
 
 func (r reach) sql(name string, args *[]any) string {
 	n := len(*args)
 	*args = append(*args, r.all, r.names, r.namespaces)
-	return fmt.Sprintf(" and (%[1]s = any($%[2]d) or (%[1]s, namespace) in (select * from unnest($%[3]d::text[], $%[4]d::text[])))", name, n+1, n+2, n+3)
+	return fmt.Sprintf("%[1]s = any($%[2]d) or (%[1]s, namespace) in (select * from unnest($%[3]d::text[], $%[4]d::text[]))", name, n+1, n+2, n+3)
 }
 
-// 아래 함수는 " and (…)" 조건을 돌려주고 인자를 args 뒤에 붙인다. 범위가 없으면 빈 문자열이다.
+func (k kubeFilter) kinds(_ Action, args *[]any) string { return k.byKind.sql("kind", args) }
 
-func scopeKinds(ctx context.Context, args *[]any) string {
-	s := ScopeFrom(ctx)
-	if s == nil {
-		return ""
-	}
-	return s.kinds.sql("kind", args)
+func (k kubeFilter) catalog(args *[]any) string {
+	return k.byName.sql("(api_group || '/' || resource)", args)
 }
 
-func scopeCatalog(ctx context.Context, args *[]any) string {
-	s := ScopeFrom(ctx)
-	if s == nil {
-		return ""
-	}
-	return s.resources.sql("(api_group || '/' || resource)", args)
-}
-
-// scopeEvents: Event 를 볼 수 있어야 하고, 대상이 아는 종류면 그 종류도 볼 수 있어야 한다.
-func scopeEvents(ctx context.Context, args *[]any) string {
-	s := ScopeFrom(ctx)
-	if s == nil {
-		return ""
-	}
+// events: Event 를 볼 수 있어야 하고, 대상이 아는 종류면 그 종류도 볼 수 있어야 한다.
+func (k kubeFilter) events(args *[]any) string {
 	n := len(*args)
-	*args = append(*args, s.eventsAll, s.eventsIn, s.known, s.kinds.all, s.kinds.names, s.kinds.namespaces)
-	return fmt.Sprintf(` and ($%d::bool or namespace = any($%d)) and (object_kind <> all($%d) or object_kind = any($%d)
+	*args = append(*args, k.eventsAll, k.eventsIn, k.known, k.byKind.all, k.byKind.names, k.byKind.namespaces)
+	return fmt.Sprintf(`($%d::bool or namespace = any($%d)) and (object_kind <> all($%d) or object_kind = any($%d)
   or (object_kind, namespace) in (select * from unnest($%d::text[], $%d::text[])))`, n+1, n+2, n+3, n+4, n+5, n+6)
 }
+
+func (k kubeFilter) sees(a Action, kind, namespace, _ string) bool {
+	if k.seesAll(a, kind) {
+		return true
+	}
+	for i, v := range k.byKind.names {
+		if v == kind && k.byKind.namespaces[i] == namespace {
+			return true
+		}
+	}
+	return false
+}
+
+func (k kubeFilter) seesAll(_ Action, kind string) bool { return slices.Contains(k.byKind.all, kind) }
+func (k kubeFilter) partial(resource string) bool       { return k.visible[resource] }
+
+// configKey: ConfigMap 을 list 할 수 있으면 키도 모두 볼 수 있다. 볼 수 없는 ConfigMap 은 조회에서 이미 빠진다.
+func (k kubeFilter) configKey(string, string, string) bool { return true }

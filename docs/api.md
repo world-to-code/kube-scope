@@ -154,19 +154,30 @@ interface KubeEvent {
 
 ### 권한
 
-로그인을 켜면 모든 조회가 쿠버네티스 RBAC 을 따른다. 백엔드가 종류(와 네임스페이스)마다 `list` 할 수 있는지 `SubjectAccessReview` 로 묻고, 볼 수 없는 것은 목록·관계·개수·차트에서 모두 뺀다.
+로그인을 켜면 모든 조회가 **KubeScope 권한**(아래 `/access/*`)을 따른다. 볼 수 없는 것은 목록·관계·개수·차트에서 모두 빠지고, 상세는 없는 리소스와 똑같이 404 다. 권한은 요청할 때마다 새로 읽으므로 거두면 다음 요청부터 적용된다.
 
-- 사용자는 `oidc:<sub>`, 그룹은 `oidc:<그룹>` 과 `system:authenticated` 로 묻는다.
-- 답은 1분 동안 기억한다. 하나라도 답을 받지 못하면 예전 답을 쓰지 않고 503 `authz_unavailable`.
-- 볼 수 없는 리소스의 상세는 없는 리소스와 똑같이 404 다.
-- Event 는 그 네임스페이스의 Event 를 볼 수 있고, 대상이 자세히 수집하는 종류면 그 종류도 볼 수 있어야 나온다. 클러스터 범위 리소스의 Event 는 Event 를 클러스터 전체에서 볼 수 있어야 한다.
-- 자세히 수집하지 않는 종류는 클러스터 전체에서 `list` 할 수 있을 때만 전체 종류 화면에 나온다.
-- `/security` 는 Pod 와 모든 정책 종류를, `/usage/nodes` 는 Node 를 클러스터 전체에서 볼 수 있어야 한다. 아니면 각각 403 과 빈 목록이다.
+| 권한 | 보이는 것 |
+|---|---|
+| `resource.view` | 지금 상태, 관계, 노드 사용량, 전체 종류의 항목 |
+| `resource.history` | 1분보다 오래된 시점의 상태, 지워진 리소스, 변화, 재연 (`resource.view` 포함) |
+| `resource.events` | 그 리소스의 Event (`resource.view` 포함) |
+| `configmap.keys.view` | ConfigMap 의 키 이름. 없으면 키와 키의 수를 뺀다. 뺀 키가 있으면 `keysHidden: true` |
+
+- 등록되지 않았거나 사용 중지된 계정은 403 `not_registered`, 권한을 확인하지 못하면 503 `authz_unavailable`.
+- Event 에는 대상의 API 그룹이 없다. 자세히 수집하는 종류는 종류 이름으로 맞추고(다른 API 그룹의 이름이 같은 종류와 구별하지 못한다), 나머지는 모든 종류의 `resource.events` 권한이 있어야 보인다.
+- Pod 를 볼 수 있으면 그 Pod 가 쓰는 ConfigMap·PVC 의 이름도 보인다. Event 의 문장에 다른 리소스나 키의 이름이 들어 있을 수 있다.
+- 변화와 Event 에 붙는 소유자의 이름은 그 소유자를 `resource.view` 로 볼 수 있을 때만 나온다 (이미 지워진 소유자 포함).
+- `/security` 는 Pod 와 모든 정책 종류를 클러스터 전체에서 볼 수 있어야 한다 (과거 시점은 이력까지). 아니면 403.
 - 과거 기록도 **지금** 권한으로 판단한다.
+
+`AUTHZ_KUBERNETES=true` 를 주면 쿠버네티스 RBAC 도 함께 본다. **둘 다** 허용해야 보인다. 백엔드가 종류(와 네임스페이스)마다 `list` 할 수 있는지 `SubjectAccessReview` 로 묻는다.
+
+- 사용자는 `oidc:<sub>`, 그룹은 `oidc:<그룹>` 과 `system:authenticated` 로 묻고, 답은 1분 동안 기억한다. 하나라도 답을 받지 못하면 예전 답을 쓰지 않고 503.
+- Event 는 그 네임스페이스의 Event 도 `list` 할 수 있어야 한다. 자세히 수집하지 않는 종류는 클러스터 전체에서 `list` 할 수 있을 때만 나온다.
 
 ## 사용자와 권한 관리 /api/v1/access/*
 
-로그인을 켰을 때만 있다. **아직 위의 조회에는 적용하지 않는다.** 조회는 쿠버네티스 RBAC 만 따른다.
+로그인을 켰을 때만 있다.
 
 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 연결돼 있어야 한다. 아니면 403 `not_registered`. `ACCESS_ROOT_SUBJECT` 를 주면, root 가 하나도 없을 때만 그 계정을 첫 최고 관리자로 만든다. 다른 사용자의 계정을 연결하는 초대 링크는 아직 없다.
 

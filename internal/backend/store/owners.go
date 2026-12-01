@@ -16,7 +16,7 @@ type OwnerRow struct {
 // 소유자 참조가 빠진 관측(대조로 찾아낸 삭제 등)보다 들어 있는 관측을 먼저 쓴다. 관측이 없는 uid 는 빠진다.
 func (s *Store) Owners(ctx context.Context, cluster string, uids []string) (map[string]OwnerRow, error) {
 	args := []any{cluster, uids}
-	scope := scopeKinds(ctx, &args)
+	scope := scopeKinds(ctx, View, &args)
 	rows, err := s.pool.Query(ctx, `
 select distinct on (uid) uid, kind, namespace, name, owner_refs
   from resource_observation where cluster_id = $1 and uid = any($2)`+scope+`

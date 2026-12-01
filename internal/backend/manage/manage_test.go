@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -188,6 +189,51 @@ func TestManage(t *testing.T) {
 	// 중지하면 남은 세션으로도 바로 막힌다.
 	c.want(204, "root", "PUT", "/users/"+lead+"/disabled", `{"disabled":true}`)
 	c.want(403, "lead", "GET", "/directory", "")
+}
+
+type kubeScope struct {
+	scope *store.Scope
+	err   error
+}
+
+func (k kubeScope) Scope(context.Context) (*store.Scope, error) { return k.scope, k.err }
+
+func TestAuthorizer(t *testing.T) {
+	c := setup(t)
+	a := &Authorizer{Accounts: c.st}
+	ask := func(who string) (scope *store.Scope, err error) {
+		h := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { scope, err = a.Scope(r.Context()) })
+		p := auth.New(auth.Config{Issuer: issuer, ClientID: "c", ClientSecret: "s", PublicURL: site, AllowedGroup: "ops"}, c.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		r := httptest.NewRequest("GET", "/api/v1/resources", nil)
+		r.AddCookie(&http.Cookie{Name: "__Host-kubescope", Value: who})
+		p.Protect(h).ServeHTTP(httptest.NewRecorder(), r)
+		return scope, err
+	}
+	if sc, err := ask("root"); err != nil || !sc.SeesAll(store.History, "Pod", "Node") {
+		t.Errorf("root: %v", err)
+	}
+	if sc, err := ask("stranger"); !errors.Is(err, store.ErrNotFound) || sc != nil {
+		t.Errorf("등록되지 않은 계정: %v %v", sc, err)
+	}
+	if sc, err := a.Scope(context.Background()); err == nil || sc != nil {
+		t.Error("로그인하지 않았는데 범위가 나왔다")
+	}
+	limit, err := store.NewScope([]store.Grant{{Resource: "pods", Kind: "Pod", All: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Kubernetes = kubeScope{scope: limit}
+	if sc, err := ask("root"); err != nil || !sc.SeesAll(store.View, "Pod") || sc.SeesAll(store.View, "Node") {
+		t.Errorf("쿠버네티스 RBAC 이 적용되지 않았다: %v", err)
+	}
+	a.Kubernetes = kubeScope{err: errors.New("api")}
+	if sc, err := ask("root"); err == nil || sc != nil {
+		t.Error("쿠버네티스 RBAC 을 확인하지 못했는데 범위가 나왔다")
+	}
+	a.Kubernetes = kubeScope{}
+	if sc, _ := ask("root"); sc != nil {
+		t.Error("쿠버네티스 범위가 없는데 범위가 나왔다")
+	}
 }
 
 func TestOrigin(t *testing.T) {

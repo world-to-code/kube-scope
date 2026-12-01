@@ -534,13 +534,13 @@ func (s *State) addReport(r store.ResourceRow, counts map[string]map[string]int,
 }
 
 func (s *Server) security(r *http.Request) (any, error) {
-	// 정책을 일부만 볼 수 있으면 보호된 Pod 가 "정책 없음" 으로 나온다. 틀린 답 대신 거절한다.
-	if !store.ScopeFrom(r.Context()).SeesAll(append([]string{"Pod"}, store.SecurityKinds...)...) {
-		return nil, &apiError{http.StatusForbidden, "forbidden", "보안 화면은 Pod와 모든 정책을 클러스터 전체에서 볼 수 있어야 열립니다"}
-	}
 	at, err := s.parseAt(r)
 	if err != nil {
 		return nil, err
+	}
+	// 정책을 일부만 볼 수 있으면 보호된 Pod 가 "정책 없음" 으로 나온다. 틀린 답 대신 거절한다.
+	if !store.ScopeFrom(r.Context()).SeesAll(store.StateAction(at), append([]string{"Pod"}, store.SecurityKinds...)...) {
+		return nil, &apiError{http.StatusForbidden, "forbidden", "보안 화면은 Pod와 모든 정책을 클러스터 전체에서 볼 수 있어야 열립니다"}
 	}
 	st, err := s.state(r.Context(), at)
 	if err != nil {

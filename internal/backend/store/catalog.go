@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
+	"github.com/world-to-code/kube-scope/internal/backend/access"
 )
 
 // CatalogKind 는 API 서버가 제공하는 종류 하나다.
@@ -164,7 +165,7 @@ func (s *Store) scopeCatalogKinds(ctx context.Context, cluster string, kinds []C
 	for i := range kinds {
 		k := &kinds[i]
 		key := k.Group + "/" + k.Resource
-		if k.Access == "allowed" && !sc.partial[key] {
+		if k.Access == "allowed" && !sc.every(func(f filter) bool { return f.partial(key) }) {
 			k.Access, k.Count, k.Truncated, k.ListedAt = "forbidden", nil, false, nil
 		} else if k.Count != nil {
 			c := counts[key]
@@ -198,6 +199,7 @@ func (s *Store) CatalogObjects(ctx context.Context, cluster string, f CatalogFil
 	if a := f.After; a != nil {
 		add("(api_group, resource, namespace, name) > ($%d, $%d, $%d, $%d)", a.Group, a.Resource, a.Namespace, a.Name)
 	}
+	sc := ScopeFrom(ctx)
 	sql += scopeCatalog(ctx, &args)
 	args = append(args, f.Limit)
 	sql += fmt.Sprintf(" order by api_group, resource, namespace, name limit $%d", len(args))
@@ -207,6 +209,10 @@ func (s *Store) CatalogObjects(ctx context.Context, cluster string, f CatalogFil
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (o CatalogObject, err error) {
 		err = r.Scan(&o.Group, &o.Resource, &o.Namespace, &o.Name, &o.UID, &o.CreatedAt, &o.Cells)
+		if sc != nil && o.Group == "" && o.Resource == "configmaps" &&
+			!sc.every(func(f filter) bool { return f.configKey(o.Namespace, o.Name, access.Any) }) {
+			delete(o.Cells, "Data") // 키의 수. 모든 키를 볼 수 있을 때만 남긴다.
+		}
 		return o, err
 	})
 }

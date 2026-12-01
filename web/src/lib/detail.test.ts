@@ -77,3 +77,12 @@ describe("상세 묶음", () => {
     expect(detailBlocks("ConfigMap", {})).toEqual([]); // 옛 관측: 수집하지 않은 라벨을 "없다" 고 말하지 않는다
   });
 });
+
+describe("숨긴 ConfigMap 키", () => {
+  it("빠진 키가 있다고 알리고, 키가 없는 ConfigMap 과 구별한다", () => {
+    const keys = (status: Record<string, unknown>) => detailBlocks("ConfigMap", status).find((b) => b.id === "config-keys");
+    expect(keys({ dataKeys: ["a"], keysHidden: true })?.note).toContain("빠져 있습니다");
+    expect(JSON.stringify(keys({ dataKeys: [], keysHidden: true }))).toContain("볼 수 있는 키가 없습니다");
+    expect(keys({ dataKeys: ["a"] })?.note).not.toContain("빠져 있습니다");
+  });
+});
