@@ -219,7 +219,7 @@ type Result = "excluded" | "unknown" | "passed";
 
 `AUTHZ_KUBERNETES=true` 를 주면 쿠버네티스 RBAC 도 함께 본다. **둘 다** 허용해야 보인다. 백엔드가 종류(와 네임스페이스)마다 `list` 할 수 있는지 `SubjectAccessReview` 로 묻는다.
 
-- 자체 로그인 사용자는 `kubescope:<사용자 ID>` 로 묻는다. OIDC 사용자는 `oidc:<sub>`, 그룹은 `oidc:<그룹>` 과 `system:authenticated` 로 묻고, 답은 1분 동안 기억한다. 하나라도 답을 받지 못하면 예전 답을 쓰지 않고 503.
+- 로그인 방식과 관계없이 `system:serviceaccount:<KUBE_IDENTITY_NAMESPACE>:u-<KubeScope 사용자 ID>` 와 그 ServiceAccount 가 자동으로 속하는 그룹(`system:serviceaccounts`, `system:serviceaccounts:<네임스페이스>`, `system:authenticated`)으로 묻는다. 지금 값을 읽을 때와 같은 신원이라 바인딩 하나로 둘 다 정해진다. IdP 의 그룹은 쓰지 않는다. `KUBE_IDENTITY_NAMESPACE` 가 없으면 시작하지 않는다. 답은 1분 동안 기억한다. 하나라도 답을 받지 못하면 예전 답을 쓰지 않고 503.
 - Event 는 그 네임스페이스의 Event 도 `list` 할 수 있어야 한다. 자세히 수집하지 않는 종류는 클러스터 전체에서 `list` 할 수 있을 때만 나온다.
 
 ## 사용자와 권한 관리 /api/v1/access/*
@@ -294,7 +294,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
   resourceVersion: string; readAt: string }
 ```
 - 누른 순간에 API 서버에서 읽는다. KubeScope 의 `configmap.values.view`(키별)와 쿠버네티스 RBAC 의 `get configmaps` 가 **모두** 허용해야 한다. 최고 관리자도 RBAC 을 따른다.
-- RBAC 은 이 부품이 아니라 `system:serviceaccount:<LIVE_IDENTITY_NAMESPACE>:u-<사용자 ID>` 로 확인한다. ServiceAccount 객체와 토큰은 만들지 않는다.
+- RBAC 은 이 부품이 아니라 `system:serviceaccount:<KUBE_IDENTITY_NAMESPACE>:u-<사용자 ID>` 로 확인한다. ServiceAccount 객체와 토큰은 만들지 않는다.
 - 값은 응답에만 싣는다. 감사 기록(`configmap.value.view`)에는 누가 어떤 키를 봤는지만 남고, 기록하지 못하면 값도 주지 않는다. KubeScope 권한이나 RBAC 이 거부한 요청도 남긴다. 형식이 틀린 요청, 로그인하지 않았거나 등록되지 않은 사람의 요청, 다른 사이트에서 온 요청, 권한은 있지만 대상이 없거나 API 서버에서 읽지 못한 요청은 남기지 않는다.
 - 403 `forbidden` 은 키 이름은 볼 수 있지만 값은 볼 수 없다는 뜻이다. 키 이름도 볼 수 없으면 404 다. 403 `kubernetes_forbidden` 은 RBAC 이 거부한 것이고, 502 는 API 서버에서 읽지 못한 것이다.
 - 워크로드로 정한 권한(`owner`)으로는 아직 값을 볼 수 없다.

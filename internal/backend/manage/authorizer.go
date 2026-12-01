@@ -20,7 +20,7 @@ type Authorizer struct {
 	Accounts Accounts
 	// Kubernetes 를 주면 쿠버네티스 RBAC 도 허용한 것만 보인다.
 	Kubernetes interface {
-		Scope(ctx context.Context) (*store.Scope, error)
+		Scope(ctx context.Context, userID string) (*store.Scope, error)
 	}
 }
 
@@ -42,7 +42,7 @@ func (a *Authorizer) Scope(ctx context.Context) (*store.Scope, error) {
 	if err != nil || a.Kubernetes == nil {
 		return mine, err
 	}
-	limit, err := a.Kubernetes.Scope(ctx)
+	limit, err := a.Kubernetes.Scope(ctx, who.ID)
 	if err != nil {
 		return nil, err
 	}

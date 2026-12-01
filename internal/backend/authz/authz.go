@@ -4,10 +4,7 @@ package authz
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -16,16 +13,11 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
 const (
-	// prefix 는 로그인한 사용자와 그룹에 붙인다. IdP 에 system:masters 같은 그룹이 있어도 쿠버네티스의 그룹이 되지 않는다.
-	prefix = "oidc:"
-	// 자체 로그인 사용자는 KubeScope 사용자 ID 로 묻는다.
-	localPrefix = "kubescope:"
-
 	ttl         = time.Minute // 권한을 거두면 늦어도 이만큼 뒤에 적용된다
 	timeout     = 14 * time.Second
 	parallelism = 16
@@ -72,10 +64,11 @@ func InCluster() (Review, error) {
 
 // Authorizer 는 사용자마다 범위를 계산해 잠깐 기억한다.
 type Authorizer struct {
-	review  Review
-	source  Source
-	cluster string
-	now     func() time.Time
+	review     Review
+	source     Source
+	cluster    string
+	identities string // 사용자의 신원을 두는 네임스페이스
+	now        func() time.Time
 
 	mu    sync.Mutex
 	users map[string]*entry
@@ -89,27 +82,18 @@ type entry struct {
 }
 
 // New 는 Authorizer 를 만든다.
-func New(review Review, source Source, cluster string) *Authorizer {
-	return &Authorizer{review: review, source: source, cluster: cluster, now: time.Now, users: map[string]*entry{}}
+func New(review Review, source Source, cluster, identities string) *Authorizer {
+	return &Authorizer{review: review, source: source, cluster: cluster, identities: identities, now: time.Now, users: map[string]*entry{}}
 }
 
-// Scope 는 요청한 사용자의 범위다. 로그인한 사용자가 없거나 하나라도 답을 못 받으면 오류다.
-func (a *Authorizer) Scope(ctx context.Context) (*store.Scope, error) {
-	u, ok := auth.UserFrom(ctx)
-	if !ok || u.Subject == "" {
-		return nil, errors.New("로그인한 사용자가 없다")
+// Scope 는 KubeScope 사용자의 범위다. 하나라도 답을 못 받으면 오류다.
+// 로그인 방식과 IdP 의 그룹은 쓰지 않는다: 지금 값을 읽을 때(live)와 같은 신원으로만 묻는다.
+func (a *Authorizer) Scope(ctx context.Context, userID string) (*store.Scope, error) {
+	name, err := kubeid.Username(a.identities, userID)
+	if err != nil {
+		return nil, err
 	}
-	groups := []string{"system:authenticated"}
-	for _, g := range u.Groups {
-		groups = append(groups, prefix+g)
-	}
-	slices.Sort(groups)
-	// 길이를 함께 적어, 다른 조합이 같은 키가 되지 않게 한다.
-	var key strings.Builder
-	for _, v := range append([]string{u.Issuer, u.Subject}, groups...) {
-		fmt.Fprintf(&key, "%d:%s", len(v), v)
-	}
-	e := a.entry(key.String())
+	e := a.entry(name)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.scope != nil && a.now().Before(e.expires) {
@@ -120,12 +104,7 @@ func (a *Authorizer) Scope(ctx context.Context) (*store.Scope, error) {
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	started := a.now()
-	// 이름은 바뀌거나 다른 사람이 다시 쓸 수 있으므로, 바뀌지 않는 subject 로 묻는다.
-	name := prefix + u.Subject
-	if u.Issuer == store.LocalIssuer {
-		name = localPrefix + u.Subject // OIDC 사용자와 겹치지 않게 한다
-	}
-	scope, err := a.resolve(rctx, name, groups)
+	scope, err := a.resolve(rctx, name, kubeid.Groups(a.identities))
 	if err != nil {
 		return nil, err
 	}

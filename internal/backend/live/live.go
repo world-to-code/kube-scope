@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -59,17 +59,6 @@ func Impersonate(base *rest.Config) GetConfigMap {
 		}
 		return cs.CoreV1().ConfigMaps(namespace).Get(ctx, name, metav1.GetOptions{})
 	}
-}
-
-var userID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
-
-// Username 은 KubeScope 사용자의 쿠버네티스 신원이다. ServiceAccount 객체와 토큰은 만들지 않는다.
-// id 는 바뀌지 않는 사용자 ID 다. 로그인 ID 는 다른 사람이 다시 쓸 수 있어 쓰지 않는다.
-func Username(namespace, id string) (string, error) {
-	if !userID.MatchString(id) || len(validation.IsDNS1123Label(namespace)) > 0 {
-		return "", errors.New("쿠버네티스 신원을 만들 수 없는 ID 다")
-	}
-	return "system:serviceaccount:" + namespace + ":u-" + id, nil
 }
 
 // Server 는 실시간 조회 API 다.
@@ -150,7 +139,7 @@ func (s *Server) configValue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. 쿠버네티스 RBAC. 이 부품의 권한이 아니라 사용자의 신원으로 읽는다.
-	username, err := Username(s.identities, who.ID)
+	username, err := kubeid.Username(s.identities, who.ID)
 	if err != nil {
 		s.internal(w, "신원", err)
 		return

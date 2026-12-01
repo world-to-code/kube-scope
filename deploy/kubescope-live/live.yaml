@@ -100,7 +100,7 @@ spec:
             - { name: http, containerPort: 8080 }
           env:
             - { name: LIVE_ENABLED, value: "true" }
-            - { name: LIVE_IDENTITY_NAMESPACE, value: kubescope-users }
+            - { name: KUBE_IDENTITY_NAMESPACE, value: kubescope-users }
             - name: PGPASSWORD
               valueFrom: { secretKeyRef: { name: kubescope-live-db, key: password } }
             - { name: DATABASE_URL, value: "postgres://kubescope_live:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable" }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -158,15 +159,7 @@ func TestConfigValue(t *testing.T) {
 	}
 }
 
-func TestUsername(t *testing.T) {
-	if got, err := Username("kubescope-users", user1); err != nil || got != "system:serviceaccount:kubescope-users:u-"+user1 {
-		t.Errorf("%q %v", got, err)
-	}
-	for _, v := range [][2]string{{"", user1}, {"a:b", user1}, {"kubescope-users", ""}, {"kubescope-users", "admin"}, {"kubescope-users", user1 + ":x"}, {"kubescope-users", "\n" + user1}} {
-		if got, err := Username(v[0], v[1]); err == nil {
-			t.Errorf("%q: %q", v, got)
-		}
-	}
+func TestImpersonateNeedsUser(t *testing.T) {
 	if _, err := Impersonate(&rest.Config{})(context.Background(), "", "a", "b"); err == nil {
 		t.Error("대신하지 않고 요청했다")
 	}
@@ -183,7 +176,7 @@ func TestImpersonateReal(t *testing.T) {
 		t.Fatal("로컬의 임시 API 서버에서만 돌린다")
 	}
 	get := Impersonate(&rest.Config{Host: server, BearerToken: token, TLSClientConfig: rest.TLSClientConfig{Insecure: true}})
-	name := func(id string) string { n, _ := Username("ks-users", id); return n }
+	name := func(id string) string { n, _ := kubeid.Username("ks-users", id); return n }
 	for _, c := range []struct {
 		what, user, ns string
 		ok             bool

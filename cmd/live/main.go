@@ -10,14 +10,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
-	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/rest"
 
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/live"
 	"github.com/world-to-code/kube-scope/internal/backend/manage"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -32,7 +31,7 @@ type config struct {
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
-	c := config{databaseURL: getenv("DATABASE_URL"), httpAddr: getenv("HTTP_ADDR"), identities: getenv("LIVE_IDENTITY_NAMESPACE"), ipHeader: getenv("CLIENT_IP_HEADER")}
+	c := config{databaseURL: getenv("DATABASE_URL"), httpAddr: getenv("HTTP_ADDR"), identities: getenv(kubeid.Env), ipHeader: getenv("CLIENT_IP_HEADER")}
 	if v := getenv("LIVE_ENABLED"); v != "true" {
 		return c, errors.New("실시간 조회가 꺼져 있다. 쿠버네티스 권한과 정책을 준비한 뒤 LIVE_ENABLED=true 로 켠다")
 	}
@@ -42,11 +41,10 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.httpAddr == "" {
 		c.httpAddr = ":8080"
 	}
-	// 기본값을 두지 않는다. 다른 ServiceAccount 가 있는 네임스페이스를 잘못 쓰면 그 권한을 빌리게 된다.
-	if errs := validation.IsDNS1123Label(c.identities); len(errs) > 0 {
-		return c, fmt.Errorf("LIVE_IDENTITY_NAMESPACE 가 올바르지 않다: %s", strings.Join(errs, ", "))
-	}
 	var err error
+	if c.identities, err = kubeid.Namespace(c.identities); err != nil {
+		return c, err
+	}
 	if c.auth, err = auth.LoadConfig(getenv); err != nil {
 		return c, err
 	}

@@ -42,6 +42,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/authz"
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
+	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/manage"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -57,6 +58,7 @@ type config struct {
 	auth          auth.Config
 	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
 	ipHeader      string // 감사 기록에 남길 사용자 IP 가 든 헤더. 앞단 프록시가 항상 덮어써야 한다.
+	identities    string // 사용자의 쿠버네티스 신원을 두는 네임스페이스 (authzKube 일 때만)
 	live          bool   // 실시간 조회(cmd/live)를 함께 배포했다
 	rootSubject   string // 첫 최고 관리자가 될 로그인 계정. root 가 이미 있으면 쓰지 않는다.
 }
@@ -102,6 +104,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.authzKube && !c.auth.Enabled() {
 		return c, errors.New("AUTHZ_KUBERNETES 는 로그인을 켰을 때만 쓴다")
+	}
+	if c.authzKube {
+		if c.identities, err = kubeid.Namespace(getenv(kubeid.Env)); err != nil {
+			return c, err
+		}
 	}
 	if c.rootSubject != "" && (!c.auth.Enabled() || c.auth.Local()) {
 		return c, errors.New("ACCESS_ROOT_SUBJECT 는 OIDC 로그인을 켰을 때만 쓴다")
@@ -219,7 +226,7 @@ func run(log *slog.Logger) error {
 			if err != nil {
 				return err
 			}
-			az.Kubernetes = authz.New(review, st, cfg.clusterID)
+			az.Kubernetes = authz.New(review, st, cfg.clusterID, cfg.identities)
 		}
 		apiSrv.Authz = az
 		if cfg.rootSubject != "" {

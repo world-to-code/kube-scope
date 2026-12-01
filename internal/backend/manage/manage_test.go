@@ -261,11 +261,17 @@ func TestInvite(t *testing.T) {
 }
 
 type kubeScope struct {
+	asked *string // 물어본 사용자 ID
 	scope *store.Scope
 	err   error
 }
 
-func (k kubeScope) Scope(context.Context) (*store.Scope, error) { return k.scope, k.err }
+func (k kubeScope) Scope(_ context.Context, id string) (*store.Scope, error) {
+	if k.asked != nil {
+		*k.asked = id
+	}
+	return k.scope, k.err
+}
 
 func TestAuthorizer(t *testing.T) {
 	c := setup(t)
@@ -291,9 +297,13 @@ func TestAuthorizer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Kubernetes = kubeScope{scope: limit}
+	var asked string
+	a.Kubernetes = kubeScope{scope: limit, asked: &asked}
 	if sc, err := ask("root"); err != nil || !sc.SeesAll(store.View, "Pod") || sc.SeesAll(store.View, "Node") {
 		t.Errorf("쿠버네티스 RBAC 이 적용되지 않았다: %v", err)
+	}
+	if who, err := c.st.ActorFor(context.Background(), issuer, "root"); err != nil || asked != who.ID {
+		t.Errorf("로그인 계정이 아니라 사용자 ID 로 물어야 한다: %q %v", asked, err)
 	}
 	a.Kubernetes = kubeScope{err: errors.New("api")}
 	if sc, err := ask("root"); err == nil || sc != nil {
