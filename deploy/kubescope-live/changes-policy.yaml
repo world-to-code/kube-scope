@@ -1,5 +1,6 @@
 # KubeScope 사용자의 신원으로 할 수 있는 변경을 좁힌다. 바꾸는 역할보다 반드시 먼저 적용한다.
-# 적은 것만 허용한다: 실수로 더 넓은 역할을 받아도, live 가 뚫려도 이미지나 ServiceAccount 를 바꾸거나 Pod 를 만들지 못한다.
+# 적은 것만 허용한다. YAML 수정은 kubescope-edit 동사가 있는 역할만 할 수 있다: 재시작 역할로는 이미지를 바꿀 수 없다.
+# 모든 동사(*)를 주는 역할을 실수로 받으면 YAML 수정도 되지만, 아래의 제한은 그대로다.
 # 기능을 더할 때 여기에 허용할 변경을 더한다. 읽기는 admission 을 거치지 않아 영향이 없다.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -19,8 +20,24 @@ spec:
       expression: >-
         request.operation == 'UPDATE' && request.resource.group == 'apps' &&
         request.resource.resource in ['deployments', 'statefulsets', 'daemonsets']
+    - name: edit
+      expression: >-
+        request.operation == 'UPDATE' && request.?subResource.orValue('') == '' &&
+        (request.resource.group + '/' + request.resource.resource) in ['apps/deployments', 'apps/statefulsets',
+        'apps/daemonsets', 'batch/cronjobs', '/services', 'networking.k8s.io/networkpolicies', 'policy/poddisruptionbudgets'] &&
+        authorizer.requestResource.check('kubescope-edit').allowed()
+    - name: editPods
+      expression: "variables.edit && request.resource.group in ['apps', 'batch']"
+    - name: newPod
+      expression: "request.resource.group == 'batch' ? object.spec.jobTemplate.spec.template.spec : object.spec.template.spec"
+    - name: oldPod
+      expression: "request.resource.group == 'batch' ? oldObject.spec.jobTemplate.spec.template.spec : oldObject.spec.template.spec"
+    - name: newContainers
+      expression: "variables.newPod.containers + variables.newPod.?initContainers.orValue([])"
+    - name: oldContainers
+      expression: "variables.oldPod.containers + variables.oldPod.?initContainers.orValue([])"
     - name: restart
-      expression: "variables.workload && request.?subResource.orValue('') == ''"
+      expression: "variables.workload && request.?subResource.orValue('') == '' && !variables.edit"
     - name: scale
       expression: "variables.workload && request.resource.resource != 'daemonsets' && request.?subResource.orValue('') == 'scale'"
     - name: config
@@ -58,7 +75,7 @@ spec:
   validations:
     - expression: "!(request.?namespace.orValue('') in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users'])"
       message: "kubescope-users: 바꿀 수 없는 네임스페이스다"
-    - expression: "variables.restart || variables.scale || variables.config || variables.remove"
+    - expression: "variables.restart || variables.scale || variables.config || variables.remove || variables.edit"
       message: "kubescope-users: 정해 둔 변경만 할 수 있다"
     # UID 를 적어야 그 사이에 다시 만들어진 것을 지우지 않는다. 종료 대기를 바꾸거나 하위 리소스를 남기는 삭제는 막는다.
     - expression: >-
@@ -115,6 +132,48 @@ spec:
         variables.oldMeta.all(k, k in variables.generation || k in variables.newMeta) &&
         variables.newMeta.all(k, k in variables.generation || (k in variables.oldMeta && variables.oldMeta[k] == variables.newMeta[k]))
       message: "kubescope-users: 재시작 표시 말고는 바꿀 수 없다"
+    - expression: >-
+        !variables.edit || (
+        object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences &&
+        object.metadata.?finalizers == oldObject.metadata.?finalizers)
+      message: "kubescope-users: 소유자와 finalizer 는 바꿀 수 없다"
+    - expression: >-
+        !variables.editPods ||
+        variables.newPod.?serviceAccountName.orValue('') == variables.oldPod.?serviceAccountName.orValue('')
+      message: "kubescope-users: ServiceAccount 는 바꿀 수 없다"
+    # 이미 있던 호스트 권한은 그대로 둘 수 있지만 더할 수는 없다.
+    - expression: >-
+        !variables.editPods || (
+        (!variables.newPod.?hostNetwork.orValue(false) || variables.oldPod.?hostNetwork.orValue(false)) &&
+        (!variables.newPod.?hostPID.orValue(false) || variables.oldPod.?hostPID.orValue(false)) &&
+        (!variables.newPod.?hostIPC.orValue(false) || variables.oldPod.?hostIPC.orValue(false)) &&
+        variables.newPod.?volumes.orValue([]).all(v, !has(v.hostPath) ||
+        variables.oldPod.?volumes.orValue([]).exists(o, o == v)))
+      message: "kubescope-users: 호스트 권한을 더할 수 없다"
+    - expression: >-
+        !variables.editPods || variables.newContainers.all(c,
+        (!c.?securityContext.?privileged.orValue(false) &&
+        c.?securityContext.?capabilities.?add.orValue([]).size() == 0 &&
+        c.?securityContext.?procMount.orValue('Default') == 'Default') ||
+        variables.oldContainers.exists(o, o.name == c.name && o.?securityContext == c.?securityContext))
+      message: "kubescope-users: 호스트 권한을 더할 수 없다"
+    - expression: >-
+        !variables.edit || request.resource.resource != 'statefulsets' || (
+        object.spec.?persistentVolumeClaimRetentionPolicy == oldObject.spec.?persistentVolumeClaimRetentionPolicy &&
+        (object.spec.?replicas.orValue(1) >= oldObject.spec.?replicas.orValue(1) ||
+        oldObject.spec.?persistentVolumeClaimRetentionPolicy.?whenScaled.orValue('Retain') != 'Delete') &&
+        (object.spec.?ordinals == oldObject.spec.?ordinals ||
+        oldObject.spec.?persistentVolumeClaimRetentionPolicy.?whenScaled.orValue('Retain') != 'Delete'))
+      message: "kubescope-users: PVC 가 지워질 수 있는 변경은 할 수 없다"
+    - expression: >-
+        !variables.edit || !(request.resource.resource in ['deployments', 'statefulsets']) ||
+        (object.spec.?replicas.orValue(1) >= 0 && object.spec.?replicas.orValue(1) <= 100)
+      message: "kubescope-users: 복제본은 0개에서 100개까지다"
+    # 다른 서비스로 가는 통신을 가로챌 수 있다 (CVE-2020-8554).
+    - expression: >-
+        !variables.edit || request.resource.resource != 'services' ||
+        object.spec.?externalIPs.orValue([]).all(ip, ip in oldObject.spec.?externalIPs.orValue([]))
+      message: "kubescope-users: Service 의 externalIPs 를 더할 수 없다"
     - expression: "!variables.scale || (object.spec.?replicas.orValue(0) >= 0 && object.spec.?replicas.orValue(0) <= 100)"
       message: "kubescope-users: 복제본은 0개에서 100개까지다"
 ---

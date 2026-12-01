@@ -71,7 +71,7 @@ const PHASES: Record<string, string> = {
 
 /** 바꾸거나 지운 기록의 결과. 시도와 결과를 따로 남기므로 시도를 성공으로 보여 주지 않는다. 다른 기록이면 null. */
 export function changeText(e: Pick<AuditEntry, "action" | "detail" | "outcome">): string | null {
-  if (e.outcome === "denied" || !(e.action.startsWith("workload.") || e.action === "configmap.value.edit" || e.action === "resource.delete") || typeof e.detail.phase !== "string") return null;
+  if (e.outcome === "denied" || !(e.action.startsWith("workload.") || e.action === "configmap.value.edit" || e.action === "resource.delete" || e.action === "resource.patch") || typeof e.detail.phase !== "string") return null;
   return PHASES[e.detail.phase] ?? e.detail.phase;
 }
 

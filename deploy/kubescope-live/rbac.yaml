@@ -144,3 +144,30 @@ rules:
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
     verbs: [get, delete]
+---
+# YAML 수정. 재시작도 patch 라서 RBAC 만으로는 나눌 수 없다. changes-policy.yaml 이 kubescope-edit 를 확인해 나눈다.
+# 이미지와 명령을 바꿀 수 있으므로 그 워크로드의 ServiceAccount 와 네임스페이스의 Secret 에 닿을 수 있다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-workload-edit }
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, patch, kubescope-edit]
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    verbs: [get, patch, kubescope-edit]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-resource-edit }
+rules:
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, patch, kubescope-edit]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, patch, kubescope-edit]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, patch, kubescope-edit]

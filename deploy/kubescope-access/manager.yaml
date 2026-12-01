@@ -15,7 +15,7 @@ rules:
   # 자신에게 없는 권한이 든 역할이라도 여기 적은 것만 연결할 수 있다. policy.yaml 의 목록과 같다.
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]
-    resourceNames: [kubescope-user-configmap-read, kubescope-user-pod-logs, kubescope-user-yaml-read, kubescope-user-workload-restart, kubescope-user-workload-scale, kubescope-user-configmap-edit, kubescope-user-pod-delete, kubescope-user-resource-delete]
+    resourceNames: [kubescope-user-configmap-read, kubescope-user-pod-logs, kubescope-user-yaml-read, kubescope-user-workload-restart, kubescope-user-workload-scale, kubescope-user-configmap-edit, kubescope-user-pod-delete, kubescope-user-resource-delete, kubescope-user-workload-edit, kubescope-user-resource-edit]
     verbs: [bind]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

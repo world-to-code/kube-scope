@@ -49,7 +49,8 @@ func ImpersonatePatch(base *rest.Config) PatchObject {
 		if err != nil {
 			return fmt.Errorf("API 서버 클라이언트: %w", err)
 		}
-		opts := metav1.PatchOptions{FieldManager: fieldOwner}
+		// 잘못 쓴 필드를 조용히 버리지 않고 거부하게 한다.
+		opts := metav1.PatchOptions{FieldManager: fieldOwner, FieldValidation: metav1.FieldValidationStrict}
 		if dryRun {
 			opts.DryRun = []string{metav1.DryRunAll}
 		}

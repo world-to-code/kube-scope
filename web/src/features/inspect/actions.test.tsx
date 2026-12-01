@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ResourceRef } from "../../api/types";
 import { changeText } from "../../lib/audit";
 import { renderApp } from "../../test/utils";
 import { DeleteAction } from "./DeleteAction";
 import { WorkloadActions } from "./WorkloadActions";
+import { YamlEdit } from "./YamlEdit";
+import { YamlView } from "./YamlView";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -115,6 +117,61 @@ describe("DeleteAction", () => {
     for (const kind of ["PersistentVolumeClaim", "ConfigMap", "Node"]) {
       const { unmount } = renderApp(<DeleteAction target={ref(kind)} />);
       expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
+      unmount();
+    }
+  });
+});
+
+describe("YamlEdit", () => {
+  const base = { kind: "Deployment", metadata: { name: "web" }, spec: { replicas: 1, args: ["<가림>"] } };
+  const yaml = "kind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  args:\n    - <가림>\n";
+  const answer = (patch = {}) => ({ changes: [{ path: "spec.replicas", before: 1, after: 2 }], more: 0, rolls: true, argocd: true, applied: false, at: "", ...patch });
+  const box = () => screen.getByLabelText<HTMLTextAreaElement>("web YAML 수정");
+
+  it("바뀌는 곳을 보여 준 뒤 한 번 더 눌러야 고치고, 확인한 내용을 그대로 보낸다", async () => {
+    const sent = server({ body: answer() }, { body: answer({ applied: true }) });
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderApp(<YamlEdit target={ref("Deployment")} base={base} text={yaml} masked={1} onClose={onClose} />);
+    fireEvent.change(box(), { target: { value: yaml.replace("replicas: 1", "replicas: 2") } });
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    expect(await screen.findByText("spec.replicas")).toBeInTheDocument();
+    expect(screen.getByLabelText("바꾸기 전").textContent).toBe("1");
+    expect(screen.getByLabelText("바꾼 후").textContent).toBe("2");
+    expect(screen.getByText(/Pod 템플릿이 바뀝니다/)).toBeInTheDocument();
+    expect(screen.getByText(/Argo CD가 관리합니다/)).toBeInTheDocument();
+    const body = { ...target, base, object: { ...base, spec: { ...base.spec, replicas: 2 } } };
+    expect(sent).toEqual([{ ...body, preview: true }]);
+    await user.click(screen.getByRole("button", { name: "수정하기" }));
+    expect(await screen.findByText(/수정했습니다/)).toBeInTheDocument();
+    expect(sent[1]).toEqual(body);
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("잘못된 YAML 은 보내지 않고, 거부돼도 고치던 내용이 남는다", async () => {
+    const sent = server({ status: 422, body: { error: { code: "masked", message: "가린 값을 옮길 수 없습니다" } } });
+    const user = userEvent.setup();
+    renderApp(<YamlEdit target={ref("Deployment")} base={base} text={yaml} masked={0} onClose={() => undefined} />);
+    for (const [bad, message] of [["a: [1", /형식이 올바르지/], ["a: 1\na: 2", /형식이 올바르지/], ["- 1", /리소스 하나/], ["", /리소스 하나/]] as const) {
+      fireEvent.change(box(), { target: { value: bad } });
+      await user.click(screen.getByRole("button", { name: "확인하기" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    }
+    expect(sent).toEqual([]);
+    fireEvent.change(box(), { target: { value: "kind: x" } });
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("가린 값을 옮길 수 없습니다");
+    expect(box()).toHaveValue("kind: x");
+  });
+
+  it("고칠 수 있는 종류를 지금 시점에서 볼 때만 수정 버튼이 있다", async () => {
+    for (const [kind, canEdit, shown] of [["Deployment", true, true], ["Deployment", false, false], ["Pod", true, false]] as const) {
+      server({ body: { object: base, masked: 1, readAt: "2026-12-02T00:00:00Z" } });
+      const { unmount } = renderApp(<YamlView target={ref(kind)} canEdit={canEdit} />);
+      fireEvent.click(screen.getByRole("button", { name: "YAML 보기" }));
+      await screen.findByRole("button", { name: "새로 읽기" });
+      expect(screen.queryByRole("button", { name: "수정" }) !== null).toBe(shown);
       unmount();
     }
   });

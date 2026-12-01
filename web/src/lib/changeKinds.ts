@@ -21,3 +21,6 @@ export const DELETE_KINDS: ReadonlySet<string> = new Set([
   "NetworkPolicy",
   "PodDisruptionBudget",
 ]);
+
+/** YAML 로 고칠 수 있는 종류. 서버와 정책의 목록과 같다 (서버의 시험이 확인한다). */
+export const EDIT_KINDS: ReadonlySet<string> = new Set(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Service", "NetworkPolicy", "PodDisruptionBudget"]);

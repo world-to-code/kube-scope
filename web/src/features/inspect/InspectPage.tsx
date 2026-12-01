@@ -87,7 +87,7 @@ export default function InspectPage() {
       {view !== "describe" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6">
           {url.at ? <p className="mb-2 text-sm text-ink-2">과거 시점을 보는 중이지만, 여기서는 지금의 {view === "logs" ? "로그" : "YAML"}를 읽습니다.</p> : null}
-          {view === "logs" ? <PodLogsView key={r.uid} pod={r} containers={containers} wide /> : <YamlView key={r.uid} target={r} />}
+          {view === "logs" ? <PodLogsView key={r.uid} pod={r} containers={containers} wide /> : <YamlView key={r.uid} target={r} canEdit={url.at === null && !r.deleted} />}
         </div>
       ) : r.detail === null || r.detail === undefined ? (
         <EmptyState title="수집한 정보가 없습니다" hint="다음에 바뀔 때 수집됩니다." />

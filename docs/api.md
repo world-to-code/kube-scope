@@ -356,6 +356,18 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 답: `{ "replicas": 2, "argocd": true, "onDelete": false, "applied": true, "at": "…" }`. `replicas` 는 바꾸기 전의 크기다 (DaemonSet 은 없다).
 - 실행하면 감사 기록에 시도(`phase: started`)를 먼저 남기고, 남기지 못하면 바꾸지 않는다. 그다음 결과(`done`, `failed`, `unknown`)를 남긴다. API 서버의 답을 받지 못하면 502 `unknown_result` 이고 바뀌었을 수도 있다. 허용된 미리보기는 남기지 않고, 거부된 것은 남긴다.
 
+## POST /api/v1/live/resources/edit
+
+읽은 YAML 을 고친다. 요청은 `{ "kind", "namespace", "name", "uid", "base": {…}, "object": {…}, "preview": false }` 이고 모두 1MiB 까지다. `base` 는 `resources/yaml` 이 준 객체 그대로, `object` 는 고친 것이다.
+
+- Deployment, StatefulSet, DaemonSet, CronJob, Service, NetworkPolicy, PodDisruptionBudget 의 `spec`, 라벨, 어노테이션만 고친다. 다른 곳이 다르면 422 `not_editable` 이다.
+- KubeScope 의 `resource.patch`(YAML 보기를 포함한다)와 쿠버네티스 RBAC(워크로드는 `cluster.workloads.patch`, 나머지는 `cluster.resources.patch`)이 **모두** 있어야 한다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다.
+- 가린 값(`<가림>`)은 바꾸지 않은 자리에서만 서버가 지금 값으로 되돌린다. 목록은 그대로인 항목과 이름이 같은 항목을 짝짓는다. 다른 자리로 옮기거나 일부에 쓰면 422 `masked`, 숨긴 어노테이션을 덮어쓰면 422 `hidden` 이다. 되돌린 값은 답에 넣지 않는다.
+- 고칠 수 있는 부분이 `base` 와 다르면 409 `changed` 다. 상태만 바뀐 것은 괜찮다. 보낼 때는 UID 와 resourceVersion 으로 묶고, 모르는 필드는 거부한다. 바뀐 것이 없으면 409 `unchanged` 다.
+- 정책은 ServiceAccount, finalizer, 소유자의 변경과 호스트 권한(hostNetwork, hostPID, hostIPC, hostPath, privileged, capabilities 추가, procMount), Service 의 externalIPs 를 더하는 것, PVC 가 지워질 수 있는 변경을 막는다. 재시작 역할로는 고칠 수 없다.
+- 답: `{ "changes": [{ "path": "spec.template.spec.containers[app].image", "before": "app:1", "after": "app:2" }], "more": 0, "rolls": true, "argocd": false, "applied": true, "at": "…" }`. `changes` 는 화면이 보낸 두 객체를 비교한 것이다. `rolls` 는 Deployment, StatefulSet, DaemonSet 의 Pod 템플릿이 바뀐다는 뜻이다.
+- API 서버가 거부하면 422 `rejected` 이고, 값 대신 필드의 이름만 알린다. 감사 기록은 `resource.patch` 이고 YAML 과 바뀐 내용은 남기지 않는다. 단계는 `workloads/change` 와 같다.
+
 ## POST /api/v1/live/resources/delete
 
 로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 지운다. 요청은 `{ "kind": "Pod", "namespace": "shop", "name": "web-1", "uid": "…", "preview": false }` 다.

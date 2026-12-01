@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { ResourceRef } from "../../api/types";
 import { CopyTextButton } from "../../components/CopyTextButton";
+import { EDIT_KINDS } from "../../lib/changeKinds";
 import { formatClock, parseTime } from "../../lib/time";
+import { YamlEdit } from "./YamlEdit";
 
-type State = { at: "closed" } | { at: "loading" } | { at: "open"; text: string; masked: number; readAt: string } | { at: "failed"; message: string };
+type State = { at: "closed" } | { at: "loading" } | { at: "open"; object: object; text: string; masked: number; readAt: string } | { at: "failed"; message: string };
 
 const BUTTON = "inline-flex h-8 shrink-0 items-center rounded-md border border-line-strong bg-surface px-2.5 text-xs font-bold text-ink hover:bg-raised";
 
@@ -12,8 +14,9 @@ const BUTTON = "inline-flex h-8 shrink-0 items-center rounded-md border border-l
  * 지금 객체를 로그인한 사용자의 권한으로 읽어 YAML 로 보여 준다. 서버가 비밀이 있을 수 있는 값을 가려서 준다.
  * 내용은 이 컴포넌트에만 있다. 다른 리소스에 다시 쓰지 않도록 key 를 준다.
  */
-export function YamlView({ target }: { target: ResourceRef }) {
+export function YamlView({ target, canEdit }: { target: ResourceRef; canEdit: boolean }) {
   const [state, setState] = useState<State>({ at: "closed" });
+  const [editing, setEditing] = useState(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
@@ -31,13 +34,28 @@ export function YamlView({ target }: { target: ResourceRef }) {
       const { kind, namespace, name, uid } = target;
       const res = await api.resourceYaml({ kind, namespace, name, uid }, mine.signal);
       const { stringify } = await import("yaml");
-      next = { at: "open", text: stringify(res.object, { lineWidth: 0, aliasDuplicateObjects: false }), masked: res.masked, readAt: res.readAt };
+      next = { at: "open", object: res.object, text: stringify(res.object, { lineWidth: 0, aliasDuplicateObjects: false }), masked: res.masked, readAt: res.readAt };
     } catch (err) {
       next = { at: "failed", message: err instanceof ApiError ? err.message : "YAML을 읽지 못했습니다." };
     }
     if (!mine.signal.aborted) setState(next); // 닫은 뒤에 온 것은 버린다
   };
 
+  if (editing && state.at === "open") {
+    return (
+      <YamlEdit
+        target={target}
+        base={state.object}
+        text={state.text}
+        masked={state.masked}
+        onClose={() => {
+          // 고친 뒤에는 읽어 둔 것이 예전 것이다.
+          setEditing(false);
+          close();
+        }}
+      />
+    );
+  }
   const readAt = state.at === "open" ? parseTime(state.readAt) : null;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -57,6 +75,11 @@ export function YamlView({ target }: { target: ResourceRef }) {
               숨기기
             </button>
             <CopyTextButton text={state.text} label="복사" />
+            {canEdit && EDIT_KINDS.has(target.kind) ? (
+              <button type="button" onClick={() => setEditing(true)} className={BUTTON}>
+                수정
+              </button>
+            ) : null}
           </>
         ) : null}
         {readAt === null ? null : <span className="text-xs text-ink-3">{formatClock(readAt)}에 읽음</span>}
@@ -70,7 +93,7 @@ export function YamlView({ target }: { target: ResourceRef }) {
         <>
           {state.masked > 0 ? (
             <p className="text-sm text-ink-2">
-              환경 변수나 명령처럼 비밀이 있을 수 있는 값 <span className="tnum font-bold">{state.masked}</span>곳을 {"<가림>"}으로 바꿨습니다. 이 YAML을 그대로 적용하지 마세요.
+              환경 변수나 명령처럼 비밀이 있을 수 있는 값 <span className="tnum font-bold">{state.masked}</span>곳을 {"<가림>"}으로 바꿨습니다. 이 YAML을 kubectl로 그대로 적용하지 마세요.
             </p>
           ) : null}
           <pre tabIndex={0} aria-label={`${target.name} YAML`} className="min-h-[240px] flex-1 overflow-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs leading-relaxed text-ink">

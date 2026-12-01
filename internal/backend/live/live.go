@@ -1,4 +1,4 @@
-// Package live 는 API 서버의 지금 값을 로그인한 사용자의 신원으로 읽고, 워크로드의 재시작과 크기 조정, ConfigMap 값 수정, 리소스 삭제를 한다.
+// Package live 는 API 서버의 지금 값을 로그인한 사용자의 신원으로 읽고, 워크로드의 재시작과 크기 조정, ConfigMap 값 수정, 리소스 삭제, YAML 수정을 한다.
 // 조회용 백엔드와 따로 실행하고, 로그인과 KubeScope 권한을 스스로 확인한다. 쿠버네티스 RBAC 도 허용해야 값을 준다.
 // 값은 응답에만 싣는다. DB, 로그, 캐시에 두지 않는다.
 package live
@@ -96,6 +96,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)
 	mux.HandleFunc("POST "+Path+"workloads/change", s.changeWorkload)
 	mux.HandleFunc("POST "+Path+"resources/delete", s.deleteResource)
+	mux.HandleFunc("POST "+Path+"resources/edit", s.editResource)
 }
 
 type configInput struct {

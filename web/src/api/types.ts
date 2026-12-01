@@ -634,6 +634,17 @@ export interface WorkloadChange {
   preview?: boolean;
 }
 
+export interface EditResult {
+  /** 바뀌는 곳. 가린 값의 원래 값은 들어 있지 않다 */
+  changes: { path: string; before?: unknown; after?: unknown }[];
+  more: number;
+  /** Pod 템플릿이 바뀐다 */
+  rolls: boolean;
+  argocd: boolean;
+  applied: boolean;
+  at: string;
+}
+
 export interface DeleteResult {
   /** 다시 만들 수 있는 컨트롤러 */
   owner?: string;

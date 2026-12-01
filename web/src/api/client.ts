@@ -10,6 +10,7 @@ import type {
   ConfigEditResult,
   ConfigValue,
   DeleteResult,
+  EditResult,
   FollowEnd,
   PodLogs,
   ResourceYaml,
@@ -230,6 +231,14 @@ export const api = {
   resourceYaml: async (target: { kind: string; namespace: string; name: string; uid: string }, signal: AbortSignal) => {
     const res = await send("POST", "/live/resources/yaml", target, { signal, cache: "no-store" });
     return (await res.json()) as ResourceYaml;
+  },
+
+  editResource: async (
+    body: { kind: string; namespace: string; name: string; uid: string; base: object; object: object; preview?: boolean },
+    signal?: AbortSignal,
+  ) => {
+    const res = await send("POST", "/live/resources/edit", body, { ...(signal ? { signal } : {}), cache: "no-store" });
+    return (await res.json()) as EditResult;
   },
 
   deleteResource: async (target: { kind: string; namespace: string; name: string; uid: string; preview?: boolean }, signal?: AbortSignal) => {
