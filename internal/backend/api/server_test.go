@@ -71,8 +71,14 @@ func (f *fakeReader) Owners(_ context.Context, _ string, uids []string) (map[str
 func (f *fakeReader) ProblemSince(context.Context, string, []string, time.Time) (map[string]time.Time, error) {
 	return map[string]time.Time{}, nil
 }
-func (f *fakeReader) Observations(context.Context, string, *string, time.Time, time.Time, int) ([]store.ObservationRow, error) {
-	return f.obs, nil
+func (f *fakeReader) Observations(_ context.Context, _ string, ns *string, _, _ time.Time, _ int) ([]store.ObservationRow, error) {
+	var out []store.ObservationRow
+	for _, o := range f.obs {
+		if ns == nil || o.Namespace == *ns {
+			out = append(out, o)
+		}
+	}
+	return out, nil
 }
 func (f *fakeReader) Timeline(context.Context, string, *string, time.Time, time.Time, int) ([]store.Bucket, error) {
 	return f.buckets, nil

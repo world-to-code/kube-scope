@@ -41,7 +41,7 @@ const btn = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border bor
 
 // ---- 틀 ----
 
-function Frame({ id, mode, hint, aside, children }: { id: PanelId; mode: PanelMode; hint?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+export function Frame({ id, mode, hint, aside, children }: { id: PanelId; mode: PanelMode; hint?: ReactNode; aside?: ReactNode; children: ReactNode }) {
   const title = PANEL_TITLE[id];
   if (mode === "stack") {
     return (

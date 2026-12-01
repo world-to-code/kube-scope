@@ -81,7 +81,7 @@ const Row = memo(function Row({
           return (
             <span key={c.id} role="gridcell" title={cell.title} className="flex min-w-0 items-center gap-2.5">
               <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-line" aria-hidden>
-                <span className={`block h-full rounded-full ${warn ? "bg-st-degraded" : "bg-accent"}`} style={{ width: `${Math.max(2, cell.meter * 100)}%` }} />
+                <span className={`block h-full rounded-full transition-[width,background-color] duration-500 motion-reduce:transition-none ${warn ? "bg-st-degraded" : "bg-accent"}`} style={{ width: `${Math.max(2, cell.meter * 100)}%` }} />
               </span>
               <span className={`tnum truncate ${warn ? "font-bold text-st-degraded" : "text-ink"}`}>
                 {warn ? <span className="sr-only">높음: </span> : null}

@@ -14,7 +14,6 @@ import {
   SPEEDS,
   activityDomain,
   adjacentStepTime,
-  advanceCursor,
   buildHeadline,
   commitUrl,
   shortRevision,
@@ -27,9 +26,11 @@ import {
   type Speed,
   type Win,
 } from "../../lib/replay";
+import { buildScene, momentTimes, quietAdvance, sliderMarks, type MarkTone } from "../../lib/scene";
 import { useStoredFlag } from "../../lib/storage";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
 import { LayoutMenu } from "./LayoutMenu";
+import { ScenePanel } from "./ScenePanel";
 import { CountPanel, LIMITS_NOTE, LanesPanel, StepsPanel } from "./panels";
 import { useDock } from "./useDock";
 import { ReplayViewContext, type ReplayView } from "./view";
@@ -42,6 +43,10 @@ const HOUR = 3_600_000;
 const MAX_SPAN = 24 * HOUR - 2 * 60_000;
 /** 이보다 좁거나 낮은 화면에서는 패널을 끌어 놓을 자리가 없으므로, 한 줄로 쌓아 세로로 스크롤한다. */
 const DOCK_QUERY = "(min-width: 1024px) and (min-height: 620px)";
+
+/** 방금 일어난 일로 보여 주는 시간 (화면의 시간, ms). 재생 속도를 곱해 기록의 시간으로 바꾼다. */
+const FRESH_MS = 2200;
+const MARK: Record<MarkTone, string> = { error: "bg-st-error", warn: "bg-st-degraded", born: "bg-st-healthy", died: "bg-st-terminating", info: "bg-ink-3 opacity-50" };
 
 const btn = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold whitespace-nowrap text-ink hover:bg-raised disabled:opacity-40";
 const iconBtn = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-ink hover:bg-raised disabled:opacity-40";
@@ -92,10 +97,16 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const steps = useMemo(() => filterSteps(story.steps, actor, objectUid), [story.steps, actor, objectUid]);
   const currentIndex = useMemo(() => stepIndexAt(steps, cursor), [steps, cursor]);
 
+  const scene = useMemo(() => buildScene(story, win), [story, win]);
+  const moments = useMemo(() => momentTimes(scene, story.steps, win), [scene, story.steps, win]);
+  const marks = useMemo(() => sliderMarks(story.steps, domain), [story.steps, domain]);
+  const [skipQuiet, setSkipQuiet] = useStoredFlag("kubescope.replay.skipQuiet", true);
+  const fresh = FRESH_MS * speed;
+
   // 타이머와 키보드 처리기가 늘 최신 값을 보게 한다.
-  const live2 = useRef({ cursor, domain, steps, playing });
+  const live2 = useRef({ cursor, domain, steps, playing, moments });
   useLayoutEffect(() => {
-    live2.current = { cursor, domain, steps, playing };
+    live2.current = { cursor, domain, steps, playing, moments };
   });
 
   const seek = useCallback((t: number) => {
@@ -128,7 +139,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
           return;
         }
         const now = performance.now();
-        const r = advanceCursor(s.cursor, now - last, speed, s.domain);
+        const r = quietAdvance(s.cursor, now - last, speed, skipQuiet ? s.moments : null, s.domain, fresh);
         last = now;
         setCursor(r.t);
         if (r.done) setPlaying(false);
@@ -136,7 +147,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
       reduced ? Math.max(200, 1200 / speed) : 50,
     );
     return () => window.clearInterval(id);
-  }, [playing, speed, reduced]);
+  }, [playing, speed, reduced, skipQuiet, fresh]);
 
   // 멈춰 있을 때의 커서 위치를 URL 에 둔다 (그 순간을 링크로 나눌 수 있게). 끝에 있으면 지운다.
   useEffect(() => {
@@ -184,8 +195,8 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const full = !dockMode || headerOpen;
 
   const view = useMemo<ReplayView>(
-    () => ({ story, win, domain, refTime, cursor, playing, reduced, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state }),
-    [story, win, domain, refTime, cursor, playing, reduced, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state],
+    () => ({ story, win, domain, refTime, cursor, playing, reduced, live, scene, fresh, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state }),
+    [story, win, domain, refTime, cursor, playing, reduced, live, scene, fresh, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state],
   );
 
   // ---- 구간 바꾸기 ----
@@ -342,8 +353,23 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               </button>
             ))}
           </div>
-          <label className="flex min-w-[160px] flex-1 items-center gap-2 text-sm text-ink-2">
+          <button
+            type="button"
+            className={skipQuiet ? btn.replace("border-line-strong bg-surface", "border-accent bg-accent-soft").replace("text-ink hover:bg-raised", "text-accent") : btn}
+            aria-pressed={skipQuiet}
+            onClick={() => setSkipQuiet(!skipQuiet)}
+            title="아무 일도 없는 동안은 다음 일까지 빨리 감습니다"
+          >
+            조용한 구간 건너뛰기
+          </button>
+          <label className="relative flex min-w-[160px] flex-1 items-center gap-2 text-sm text-ink-2">
             <span className="sr-only">재연 시각</span>
+            {/* 손잡이의 절반(8px)만큼 안쪽이 실제로 움직이는 폭이다 */}
+            <span className="pointer-events-none absolute inset-x-2 top-0 h-2" aria-hidden data-testid="slider-marks">
+              {marks.map((m) => (
+                <span key={m.at} className={`absolute h-2 w-[3px] -translate-x-1/2 rounded-full ${MARK[m.tone]}`} style={{ left: `${((m.at - domain.from) / (domain.to - domain.from)) * 100}%` }} />
+              ))}
+            </span>
             <input
               type="range"
               className="h-9 min-w-0 flex-1 accent-[var(--accent)]"
@@ -391,6 +417,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
           </div>
         ) : (
           <>
+            <ScenePanel mode="stack" />
             <CountPanel mode="stack" />
             <LanesPanel mode="stack" />
             <StepsPanel mode="stack" />

@@ -80,8 +80,9 @@ describe("패널을 다시 켤 자리", () => {
   const open = (...ids: PanelId[]) => new Set<PanelId>(ids);
 
   it("기본 배치에서의 자리로 돌아간다", () => {
-    expect(placementFor("count", open("lanes", "steps", "state"))).toEqual({ ref: "lanes", direction: "below" });
-    expect(placementFor("lanes", open("count", "steps"))).toEqual({ ref: "count", direction: "above" });
+    expect(placementFor("count", open("lanes", "steps", "state"))).toEqual({ ref: "lanes", direction: "within" });
+    expect(placementFor("lanes", open("scene", "steps"))).toEqual({ ref: "scene", direction: "below" });
+    expect(placementFor("scene", open("count", "steps"))).toEqual({ ref: "count", direction: "above" });
     expect(placementFor("state", open("lanes", "count", "steps"))).toEqual({ ref: "steps", direction: "within" });
     expect(placementFor("warn", open(...DEFAULT_OPEN))).toEqual({ ref: "steps", direction: "within" });
   });

@@ -465,6 +465,11 @@ export interface StoryStep {
   prevStatus?: Status | null;
 }
 
+/** 관계와 그것이 이어져 있던 시간 */
+export interface StoryLink extends GraphEdge {
+  spans: Array<{ from: string; to: string | null }>;
+}
+
 export interface StoryResponse {
   from: string;
   to: string;
@@ -474,6 +479,12 @@ export interface StoryResponse {
   steps: StoryStep[];
   /** 구간 안의 Argo CD 배포, 시간순. Application 을 수집하지 않는 클러스터에서는 비어 있다 */
   deploys?: StoryDeploy[];
+  /** 워크로드 둘레의 리소스 (Service, Node, ConfigMap …). 이전 백엔드의 응답에는 없다 */
+  related?: StoryMember[];
+  links?: StoryLink[];
+  /** 관계의 시간이 어림값이다 */
+  linksApprox?: boolean;
+  relatedTruncated?: boolean;
 }
 
 export interface StoryDeploy {

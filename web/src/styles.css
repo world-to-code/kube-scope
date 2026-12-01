@@ -275,7 +275,187 @@
 .usage-now {
   animation: usage-now 2s ease-out infinite;
 }
+
+/* 관계 재연: 생기고 사라지는 것, 상태가 바뀐 순간, 이어지고 끊기는 선 */
+.scene-node {
+  transition:
+    opacity 450ms ease-out,
+    transform 550ms cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+.scene-node[data-life="before"] {
+  opacity: 0;
+  transform: scale(0.55);
+}
+.scene-node[data-life="gone"] {
+  opacity: 0;
+  transform: scale(0.8);
+  transition-timing-function: ease-in;
+}
+.scene-ghost {
+  transition: opacity 600ms ease-out 250ms;
+}
+.scene-node path,
+.scene-link path {
+  transition:
+    stroke 350ms ease-out,
+    fill 350ms ease-out;
+}
+.scene-link {
+  transition: opacity 450ms ease-out;
+}
+@keyframes scene-burst {
+  from {
+    opacity: 0.75;
+    stroke-width: 3px;
+  }
+  to {
+    opacity: 0;
+    stroke-width: 56px;
+  }
+}
+.scene-burst {
+  opacity: 0;
+  animation: scene-burst 1.1s cubic-bezier(0.15, 0.7, 0.3, 1);
+}
+.scene-burst-late {
+  animation-delay: 180ms;
+}
+@keyframes scene-shake {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}
+.scene-shake {
+  animation: scene-shake 420ms ease-in-out;
+}
+@keyframes scene-march {
+  to {
+    stroke-dashoffset: -18px;
+  }
+}
+/* 기다리는 중인 리소스의 테두리 */
+.scene-wait {
+  stroke-dasharray: 11 7;
+  animation: scene-march 900ms linear infinite;
+}
+@keyframes scene-flow {
+  to {
+    stroke-dashoffset: 28px;
+  }
+}
+/* 문제에서 그것에 기대는 쪽으로 흐른다 (선은 기대는 쪽에서 그려진다) */
+.scene-flow {
+  stroke-dasharray: 4 10;
+  animation: scene-flow 1s linear infinite;
+}
+@keyframes scene-draw {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  60% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+.scene-draw {
+  stroke-dasharray: 1;
+  opacity: 0;
+  animation: scene-draw 1.3s ease-out;
+}
+@keyframes scene-cut {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+    stroke-dashoffset: -40px;
+  }
+}
+.scene-cut {
+  stroke-dasharray: 8 8;
+  opacity: 0;
+  animation: scene-cut 1.1s ease-in;
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.rise-in {
+  animation: rise-in 260ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+/* 보고 있는 동안 상태가 바뀐 아이콘 */
+@keyframes status-pop {
+  40% {
+    transform: scale(1.7);
+  }
+}
+.status-pop {
+  animation: status-pop 520ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+/* 기다리는 중(시계 바늘)과 종료 중(점선 고리) */
+@keyframes status-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.status-turn {
+  transform-origin: 8px 8px;
+  animation: status-turn 4s linear infinite;
+}
+.graph-shape path {
+  transition:
+    stroke 400ms ease-out,
+    fill 400ms ease-out;
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+.slide-in {
+  animation: slide-in 220ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.scene-meter {
+  transition: transform 400ms ease-out;
+  transform-origin: left;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .scene-node,
+  .scene-node path,
+  .scene-link,
+  .scene-link path,
+  .graph-shape path,
+  .scene-ghost,
+  .scene-meter {
+    transition: none;
+  }
+  .scene-node {
+    transform: none !important;
+  }
+  .scene-burst,
+  .scene-draw,
+  .scene-cut,
+  .scene-shake,
+  .scene-wait,
+  .scene-flow,
+  .rise-in,
+  .slide-in,
+  .status-pop,
+  .status-turn,
   .usage-now,
   .shape-pulse,
   .skeleton,

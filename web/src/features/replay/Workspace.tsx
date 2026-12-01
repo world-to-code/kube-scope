@@ -5,6 +5,7 @@ import "./dock.css";
 import { MaximizeIcon, MinimizeIcon } from "../../components/icons";
 import type { PanelId } from "./layout";
 import { CountPanel, LanesPanel, StatePanel, StepsPanel, WarnPanel } from "./panels";
+import { ScenePanel } from "./ScenePanel";
 import type { Dock } from "./useDock";
 import type { PanelMode } from "./view";
 
@@ -41,6 +42,7 @@ const dockPanel = (Body: (p: { mode: PanelMode }) => ReactNode) =>
   };
 
 const COMPONENTS: Record<PanelId, (p: IDockviewPanelProps) => ReactNode> = {
+  scene: dockPanel(ScenePanel),
   lanes: dockPanel(LanesPanel),
   count: dockPanel(CountPanel),
   steps: dockPanel(StepsPanel),

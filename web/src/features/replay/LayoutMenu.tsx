@@ -60,7 +60,7 @@ export function LayoutMenu({
         <GearIcon width={17} height={17} />
       </button>
       {shown ? (
-        <div role="dialog" aria-label="화면 구성" className="absolute top-full right-0 z-50 mt-1.5 w-[320px] rounded-lg border border-line-strong bg-surface p-2 shadow-[var(--shadow-pop)]">
+        <div role="dialog" aria-label="화면 구성" className="rise-in absolute top-full right-0 z-50 mt-1.5 w-[320px] rounded-lg border border-line-strong bg-surface p-2 shadow-[var(--shadow-pop)]">
           <p className="px-2 pt-1.5 pb-1 text-xs font-semibold text-ink-3">보일 패널</p>
           <ul>
             {PANEL_IDS.map((id, i) => (

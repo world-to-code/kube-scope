@@ -362,7 +362,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         <div className="flex flex-col gap-3 px-5 py-4">
           <p className="display text-xl leading-snug break-all text-ink">{r.name}</p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <StatusPill status={r.status} reason={r.reason} className="max-w-full" />
+            <StatusPill key={r.uid} status={r.status} reason={r.reason} className="max-w-full" />
             {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-sm font-medium text-st-terminating">삭제됨, 마지막 상태</span> : null}
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}

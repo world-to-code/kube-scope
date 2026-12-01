@@ -237,11 +237,11 @@ const openWorkspace = async (story: StoryResponse = STORY) => {
   await screen.findByTestId("headline");
   await waitFor(() => expect(screen.getAllByRole("tab").length).toBeGreaterThan(0));
 };
-const DEFAULT_TABS = ["Pod 별 생애", "파드 수 흐름", "단계 기록", "이 시각의 상태"];
+const DEFAULT_TABS = ["관계 재연", "Pod 별 생애", "파드 수 흐름", "단계 기록", "이 시각의 상태"];
 const saved = (root: unknown, ids: string[]) => JSON.stringify({ grid: { root, width: 400, height: 600, orientation: "HORIZONTAL" }, panels: Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id, title: id }])) });
 
 describe("ReplayPage 작업 공간", () => {
-  it("넓은 화면에서는 패널로 나뉜 작업 공간이 되고, 기본 배치로 네 패널을 연다", async () => {
+  it("넓은 화면에서는 패널로 나뉜 작업 공간이 되고, 기본 배치로 다섯 패널을 연다", async () => {
     await openWorkspace();
     expect(screen.getByTestId("replay")).toHaveAttribute("data-layout", "dock");
     expect(tabs()).toEqual(DEFAULT_TABS);
@@ -314,7 +314,7 @@ describe("ReplayPage 작업 공간", () => {
 
     // 끄면 닫힌다
     await user.click(box(/^파드 수 흐름/));
-    await waitFor(() => expect(tabs()).toEqual(["Pod 별 생애", "단계 기록", "이 시각의 상태"]));
+    await waitFor(() => expect(tabs()).toEqual(["관계 재연", "Pod 별 생애", "단계 기록", "이 시각의 상태"]));
     expect(box(/^파드 수 흐름/)).not.toBeChecked();
     expect(screen.queryByRole("tabpanel", { name: "파드 수 흐름" })).toBeNull();
 
@@ -333,7 +333,7 @@ describe("ReplayPage 작업 공간", () => {
     const again = screen.getByRole("dialog", { name: "화면 구성" });
     const box2 = (name: RegExp) => within(again).getByRole("checkbox", { name });
 
-    // 다시 켜면 기본 자리(Pod 별 생애 아래)로 돌아온다
+    // 다시 켜면 기본 자리(Pod 별 생애 옆의 탭)로 돌아온다
     await user.click(box2(/^파드 수 흐름/));
     await waitFor(() => expect(tabs()).toContain("파드 수 흐름"));
     // 바뀐 배치는 브라우저에 기억된다
@@ -354,7 +354,7 @@ describe("ReplayPage 작업 공간", () => {
     await openWorkspace();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "이 시각의 상태 패널 닫기" }));
-    await waitFor(() => expect(tabs()).toEqual(["Pod 별 생애", "파드 수 흐름", "단계 기록"]));
+    await waitFor(() => expect(tabs()).toEqual(["관계 재연", "Pod 별 생애", "파드 수 흐름", "단계 기록"]));
     await user.click(screen.getByRole("button", { name: "화면 구성" }));
     expect(within(screen.getByRole("dialog", { name: "화면 구성" })).getByRole("checkbox", { name: /^이 시각의 상태/ })).not.toBeChecked();
   });

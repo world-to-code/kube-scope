@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { useChangeCount } from "../lib/hooks";
 import type { Status } from "../api/types";
 import { STATUS_LABEL } from "../lib/status";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "./statusClasses";
@@ -27,13 +28,13 @@ function Glyph({ status }: { status: Status }) {
       return (
         <>
           <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.6" />
-          <path d="M8 4.6V8l2.4 1.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M8 4.6V8l2.4 1.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="status-turn" />
         </>
       );
     case "terminating":
       return (
         <>
-          <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.6 2.2" />
+          <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.6 2.2" className="status-turn" />
           <rect x="5.4" y="5.4" width="5.2" height="5.2" rx="0.8" fill="currentColor" />
         </>
       );
@@ -61,13 +62,16 @@ export const StatusIcon = memo(function StatusIcon({
   /** 옆에 상태 글자가 이미 있으면 true (스크린 리더에 두 번 읽히지 않게) */
   decorative?: boolean;
 }) {
+  // 보고 있는 동안 상태가 바뀌면 아이콘이 한 번 튄다. 처음 그려질 때는 움직이지 않는다.
+  const changes = useChangeCount(status);
   return (
     <svg
+      key={changes}
       width={size}
       height={size}
       viewBox="0 0 16 16"
       fill="none"
-      className={`shrink-0 ${STATUS_TEXT[status]} ${className}`}
+      className={`shrink-0 ${STATUS_TEXT[status]} ${changes > 0 ? "status-pop" : ""} ${className}`}
       role={decorative ? undefined : "img"}
       aria-hidden={decorative ? true : undefined}
       aria-label={decorative ? undefined : STATUS_LABEL[status]}

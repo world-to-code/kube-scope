@@ -99,3 +99,12 @@ export function useElementSize(ref: RefObject<HTMLElement | null>): { width: num
   }, [ref]);
   return size;
 }
+
+/** 값이 바뀐 횟수. 처음 그릴 때는 0 이라, 바뀐 순간에만 효과를 주는 데 쓴다. */
+export function useChangeCount(value: string): number {
+  const [state, setState] = useState({ value, count: 0 });
+  if (state.value === value) return state.count;
+  const next = { value, count: state.count + 1 };
+  setState(next);
+  return next.count;
+}

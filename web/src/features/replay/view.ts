@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
 import type { StoryResponse, StoryStep } from "../../api/types";
 import type { StateAt, Win } from "../../lib/replay";
+import type { Scene } from "../../lib/scene";
 
 /** 패널을 그리는 방식: 작업 공간의 패널 안(dock)인가, 좁은 화면의 한 줄 쌓기(stack)인가. */
 export type PanelMode = "dock" | "stack";
@@ -16,6 +17,11 @@ export interface ReplayView {
   cursor: number;
   playing: boolean;
   reduced: boolean;
+  /** 구간의 끝이 "지금" 인가 */
+  live: boolean;
+  scene: Scene;
+  /** 일어난 지 이만큼(기록의 시간, ms) 안이면 방금 일어난 것으로 보여 준다 */
+  fresh: number;
   seek: (t: number) => void;
   patch: (changes: Record<string, string | null>) => void;
   showAll: boolean;

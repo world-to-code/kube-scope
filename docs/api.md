@@ -448,3 +448,15 @@ interface Member extends ResourceRef {
 - "누가" 의 한계: `edit` 는 도구 이름이지 사람이 아니다. `deploy` 의 `username` 은 Argo CD 가 기록한 수동 동기화의 사용자다. kubectl 로 직접 바꾼 사람은 감사 로그가 있어야 안다.
 - 단계의 출처: `scheduled` 는 스케줄러의 `Scheduled`, `pulling`·`pulled`·`created`·`started`·`killing` 은 kubelet 의 Event, `ready` 는 Pod 가 처음 정상으로 관측된 때.
 - Event 의 시각은 초 단위다. 같은 초의 단계는 위에 적은 순서로 둔다.
+
+관계 그림에 쓰는 것도 같은 응답에 온다. 과거의 기록이므로 재연의 다른 부분과 같은 권한으로 거르고, 볼 수 없는 리소스는 관계에도 나오지 않는다.
+
+```ts
+{ related: Member[];             // 둘레의 리소스 (소유자, Service, 경로, Gateway, Node, PVC, PV, ConfigMap, ServiceAccount, HPA, PDB). 최대 80개. owner 는 늘 ""
+  links: Array<{ source: string; target: string; type: EdgeType;   // refers 는 없다
+                 spans: Array<{ from: string; to: string | null }> }>;  // 이어져 있던 시간. to 가 null 이면 구간 끝까지
+  linksApprox: boolean;          // 계산이 너무 커서 spans 가 구간 전체다. 양 끝이 모두 있을 때만 그린다
+  relatedTruncated: boolean }    // 둘레의 리소스나 그 관측을 일부만 담았다
+```
+- `links` 는 관측에서 계산한 설정상의 연결이다 (`selects` 는 EndpointSlice 가 가리킨 시간). 실제 통신이나 장애의 원인을 뜻하지 않는다.
+- `spans` 의 시각은 관측한 때라, 실제로 바뀐 때보다 조금 늦을 수 있다.

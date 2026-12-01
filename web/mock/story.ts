@@ -145,6 +145,48 @@ function sourceRank(s: StoryStep): number {
   return (i < 0 ? 50 : i) + (s.source === "kubelet" ? Math.max(0, KUBELET_ORDER.indexOf(s.reason)) / 10 : 0);
 }
 
+/** 둘레의 리소스와, 관계마다 이어져 있던 시간. Service 는 Pod 가 정상인 동안만 잇는다. */
+function surroundings(w: World, root: MockResource, members: MockResource[], existed: (r: MockResource) => boolean, from: number, to: number): Pick<StoryResponse, "related" | "links"> {
+  const keep = new Set(members.map((r) => r.ref.uid));
+  const inner = new Set(keep);
+  const take = (uid: string) => {
+    const r = w.resources.get(uid);
+    if (r && existed(r) && r.ref.kind !== "EndpointSlice" && r.ref.kind !== "Endpoints") keep.add(uid);
+  };
+  for (const e of w.edges) {
+    if (e.type === "refers") continue;
+    if (inner.has(e.source)) take(e.target);
+    else if (inner.has(e.target)) take(e.source);
+  }
+  for (let i = 0; i < 2; i += 1) for (const e of w.edges) if ((e.type === "routes" && keep.has(e.target)) || (e.type === "binds" && keep.has(e.source))) take(e.type === "routes" ? e.source : e.target);
+
+  const links: NonNullable<StoryResponse["links"]> = [];
+  const add = (source: string, target: string, type: NonNullable<StoryResponse["links"]>[number]["type"]) => {
+    const a = w.resources.get(source);
+    const b = w.resources.get(target);
+    if (!a || !b || !keep.has(source) || !keep.has(target)) return;
+    const on = (t: number) => {
+      const x = obsAt(a, t);
+      const y = obsAt(b, t);
+      return x !== null && y !== null && (type !== "selects" || y.status === "healthy");
+    };
+    const times = [...a.obs, ...b.obs].map((o) => o.t).filter((t) => t > from && t <= to);
+    const spans: { from: string; to: string | null }[] = [];
+    let open = false;
+    for (const t of [from, ...times.sort((x, y) => x - y)]) {
+      if (on(t) === open) continue;
+      open = !open;
+      const last = spans[spans.length - 1];
+      if (open) spans.push({ from: isoMs(t), to: null });
+      else if (last) last.to = isoMs(t);
+    }
+    if (spans.length > 0) links.push({ source, target, type, spans });
+  };
+  for (const r of members) if (r !== root && r.ownerUid) add(r.ownerUid, r.ref.uid, "owns");
+  for (const e of w.edges) if (e.type !== "refers") add(e.source, e.target, e.type);
+  return { related: w.list.filter((r) => keep.has(r.ref.uid) && !inner.has(r.ref.uid)).map((r) => ({ ...memberOf(w, r, root, from, to), owner: "" })), links };
+}
+
 export function buildStory(w: World, uid: string, from: number, to: number): StoryResponse | null {
   const root = w.resources.get(uid);
   if (!root) return null;
@@ -190,6 +232,7 @@ export function buildStory(w: World, uid: string, from: number, to: number): Sto
       return rest;
     }),
     deploys: [],
+    ...surroundings(w, root, all, existed, from, to),
   };
 }
 

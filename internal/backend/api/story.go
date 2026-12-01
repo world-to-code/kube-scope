@@ -333,7 +333,12 @@ func (s *Server) story(r *http.Request) (any, error) {
 	if workload == nil { // 구간 내내 변화가 없었고 시작 시점에도 없던 경우 (구간 뒤에 지워진 리소스 등)
 		workload = &storyMember{ResourceRef: refOf(root), Phases: []storyPhase{}, Points: []storyPoint{}}
 	}
-	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "deploys": deploys, "truncated": truncated}, nil
+	sc, err := s.scene(ctx, base, obs, uid, ns, in, from, to)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "deploys": deploys, "truncated": truncated,
+		"related": sc.related, "links": sc.links, "linksApprox": sc.approx, "relatedTruncated": sc.truncated}, nil
 }
 
 type rolloutItem struct {

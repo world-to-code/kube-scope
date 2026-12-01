@@ -79,7 +79,7 @@ function Drawer({ onClose, children }: { onClose: () => void; children: React.Re
   return (
     <div className="absolute inset-0 z-30 flex justify-end">
       <button type="button" aria-label="상세 닫기" className="absolute inset-0 cursor-default bg-ink/30" onClick={onClose} />
-      <aside role="dialog" aria-label="리소스 상세" className="relative h-full w-[min(460px,94vw)] border-l border-line shadow-pop">
+      <aside role="dialog" aria-label="리소스 상세" className="slide-in relative h-full w-[min(460px,94vw)] border-l border-line shadow-pop">
         {children}
       </aside>
     </div>
@@ -143,7 +143,7 @@ export default function ExplorerPage() {
       {showDetail ? (
         <>
           <ResizeHandle label="상세 패널 너비" side="right" width={rightW} min={RIGHT.min} max={RIGHT.max} onChange={setRightW} />
-          <aside aria-label="리소스 상세" className="h-full shrink-0" style={{ width: rightW }}>
+          <aside aria-label="리소스 상세" className="slide-in h-full shrink-0" style={{ width: rightW }}>
             <DetailPanel />
           </aside>
         </>

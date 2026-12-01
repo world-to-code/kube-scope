@@ -4,12 +4,13 @@
  */
 
 /** 배치의 모양이 바뀌어 예전 저장 값을 버려야 하면 끝의 버전을 올린다. */
-export const LAYOUT_KEY = "kubescope.replay.layout.v1";
+export const LAYOUT_KEY = "kubescope.replay.layout.v2";
 
-export const PANEL_IDS = ["lanes", "count", "steps", "state", "warn"] as const;
+export const PANEL_IDS = ["scene", "lanes", "count", "steps", "state", "warn"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 
 export const PANEL_TITLE: Record<PanelId, string> = {
+  scene: "관계 재연",
   lanes: "Pod 별 생애",
   count: "파드 수 흐름",
   steps: "단계 기록",
@@ -19,6 +20,7 @@ export const PANEL_TITLE: Record<PanelId, string> = {
 
 /** 화면 구성 목록에 한 줄씩 붙는 설명. */
 export const PANEL_HINT: Record<PanelId, string> = {
+  scene: "생기고 사라지고 고장 나는 모습",
   lanes: "Pod 마다 한 줄, 단계별 막대",
   count: "원하는 수 · 준비됨 · 가용",
   steps: "누가 · 무엇에 · 무슨 일을",
@@ -27,7 +29,7 @@ export const PANEL_HINT: Record<PanelId, string> = {
 };
 
 /** 처음 열었을 때 보이는 패널. 나머지는 화면 구성에서 켠다. */
-export const DEFAULT_OPEN: readonly PanelId[] = ["lanes", "count", "steps", "state"];
+export const DEFAULT_OPEN: readonly PanelId[] = ["scene", "lanes", "count", "steps", "state"];
 
 export function isPanelId(v: unknown): v is PanelId {
   return typeof v === "string" && (PANEL_IDS as readonly string[]).includes(v);
@@ -41,17 +43,26 @@ export interface Placement {
 
 /**
  * 패널을 다시 켤 때 놓을 자리. 앞에서부터, 기준 패널이 열려 있는 첫 번째 것을 쓴다.
- * 맨 앞이 기본 배치에서의 자리다 (왼쪽: Pod 별 생애 위 · 파드 수 흐름 아래, 오른쪽: 단계 기록과 탭들).
+ * 맨 앞이 기본 배치에서의 자리다 (왼쪽: 관계 재연 위 · Pod 별 생애와 파드 수 흐름 탭 아래, 오른쪽: 단계 기록과 탭들).
  */
 export const PLACEMENT: Record<PanelId, readonly Placement[]> = {
-  lanes: [
+  scene: [
+    { ref: "lanes", direction: "above" },
     { ref: "count", direction: "above" },
     { ref: "steps", direction: "left" },
     { ref: "state", direction: "left" },
     { ref: "warn", direction: "left" },
   ],
+  lanes: [
+    { ref: "count", direction: "within" },
+    { ref: "scene", direction: "below" },
+    { ref: "steps", direction: "left" },
+    { ref: "state", direction: "left" },
+    { ref: "warn", direction: "left" },
+  ],
   count: [
-    { ref: "lanes", direction: "below" },
+    { ref: "lanes", direction: "within" },
+    { ref: "scene", direction: "below" },
     { ref: "steps", direction: "left" },
     { ref: "state", direction: "left" },
     { ref: "warn", direction: "left" },
@@ -59,18 +70,21 @@ export const PLACEMENT: Record<PanelId, readonly Placement[]> = {
   steps: [
     { ref: "state", direction: "within" },
     { ref: "warn", direction: "within" },
+    { ref: "scene", direction: "right" },
     { ref: "lanes", direction: "right" },
     { ref: "count", direction: "right" },
   ],
   state: [
     { ref: "steps", direction: "within" },
     { ref: "warn", direction: "within" },
+    { ref: "scene", direction: "right" },
     { ref: "lanes", direction: "right" },
     { ref: "count", direction: "right" },
   ],
   warn: [
     { ref: "steps", direction: "within" },
     { ref: "state", direction: "within" },
+    { ref: "scene", direction: "right" },
     { ref: "lanes", direction: "right" },
     { ref: "count", direction: "right" },
   ],

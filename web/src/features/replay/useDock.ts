@@ -6,21 +6,22 @@ function openIds(api: DockviewApi): PanelId[] {
   return api.panels.map((p) => p.id).filter(isPanelId);
 }
 
-/** 기본 배치: 왼쪽 60% 에 Pod 별 생애(위) · 파드 수 흐름(아래), 오른쪽 40% 에 단계 기록과 이 시각의 상태(탭). */
+/** 기본 배치: 왼쪽에 관계 재연(위) · Pod 별 생애와 파드 수 흐름(아래, 탭), 오른쪽에 단계 기록과 이 시각의 상태(탭). */
 function applyDefault(api: DockviewApi): void {
   const add = (id: PanelId, position?: { referencePanel: PanelId; direction: "right" | "below" | "within" }, inactive = false) =>
     api.addPanel({ id, component: id, title: PANEL_TITLE[id], ...(position ? { position } : {}), inactive });
-  add("lanes");
-  add("steps", { referencePanel: "lanes", direction: "right" });
-  add("count", { referencePanel: "lanes", direction: "below" });
+  add("scene");
+  add("steps", { referencePanel: "scene", direction: "right" });
+  add("lanes", { referencePanel: "scene", direction: "below" });
+  add("count", { referencePanel: "lanes", direction: "within" }, true);
   add("state", { referencePanel: "steps", direction: "within" }, true);
   const { width, height } = api;
   if (width > 0 && height > 0) {
-    api.getPanel("steps")?.group.api.setSize({ width: Math.round(width * 0.4) });
-    // 파드 수 흐름은 그림 하나라 낮아도 된다. 남는 높이는 줄이 많은 Pod 별 생애에 준다.
-    api.getPanel("count")?.group.api.setSize({ height: Math.round(Math.min(Math.max(height * 0.34, 200), 300)) });
+    api.getPanel("steps")?.group.api.setSize({ width: Math.round(Math.min(width * 0.34, 560)) });
+    // 관계 재연이 주인공이다. 아래에는 시간 축으로 보는 패널을 낮게 둔다.
+    api.getPanel("lanes")?.group.api.setSize({ height: Math.round(Math.min(Math.max(height * 0.3, 180), 280)) });
   }
-  api.getPanel("lanes")?.api.setActive();
+  api.getPanel("scene")?.api.setActive();
 }
 
 function restore(api: DockviewApi): void {
@@ -111,10 +112,10 @@ export function useDock(): Dock {
     const place = placementFor(id, new Set(openIds(api)));
     const before = place ? (api.getPanel(place.ref)?.group.api.height ?? 0) : 0;
     const added = api.addPanel({ id, component: id, title: PANEL_TITLE[id], ...(place ? { position: { referencePanel: place.ref, direction: place.direction } } : {}) });
-    // 기본 배치처럼: 파드 수 흐름은 Pod 별 생애보다 낮게.
-    if (place && before > 0 && ((id === "count" && place.direction === "below") || (id === "lanes" && place.direction === "above"))) {
-      const count = id === "count" ? added : api.getPanel("count");
-      count?.group.api.setSize({ height: Math.round(Math.min(Math.max(before * 0.36, 200), 300)) });
+    // 기본 배치처럼: 시간 축으로 보는 패널은 관계 재연보다 낮게.
+    if (place && before > 0 && (place.direction === "below" || place.direction === "above")) {
+      const low = id === "scene" ? api.getPanel(place.ref) : added;
+      low?.group.api.setSize({ height: Math.round(Math.min(Math.max(before * 0.32, 180), 280)) });
     }
   }, []);
 

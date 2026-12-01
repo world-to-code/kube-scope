@@ -35,9 +35,10 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem, worstStatus } from "../../lib/status";
 import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions } from "./layout";
 import { NODE_H, NODE_W } from "./layout";
-import { useElementSize } from "../../lib/hooks";
+import { useChangeCount, useElementSize } from "../../lib/hooks";
 import { useStoredFlag } from "../../lib/storage";
-import { FRAME_HEADER, LANE_HEADER, TREE_INDENT, corridor, elbowPath, polyPath, laneLayout, type Frame, type Lane, type LaneLayout } from "./lanes";
+import { EDGE_STYLE, HANDLES, LEFT_HANDLE, TREE_HANDLE, TREE_X, buildLaneEdges, edgePath, type ElbowData } from "./edges";
+import { FRAME_HEADER, LANE_HEADER, laneLayout, type Frame, type Lane } from "./lanes";
 import { useMoments } from "../../lib/useMoments";
 import { useGraphLayout } from "./useGraphLayout";
 
@@ -71,8 +72,10 @@ function NodeShape({ data, selected }: { data: KData; selected: boolean }) {
   const bad = isProblem(data.status);
   const tone = bad || data.status === "terminating" ? data.status : data.chain;
   const stroke = tone ? STATUS_VAR[tone] : "var(--ink-3)";
+  const changes = useChangeCount(data.status);
   return (
-    <svg width={NODE_W} height={NODE_H} viewBox={`0 0 ${NODE_W} ${NODE_H}`} aria-hidden className="absolute inset-0 overflow-visible" strokeLinejoin="round">
+    <svg width={NODE_W} height={NODE_H} viewBox={`0 0 ${NODE_W} ${NODE_H}`} aria-hidden className="graph-shape absolute inset-0 overflow-visible" strokeLinejoin="round">
+      {changes > 0 ? <path key={changes} d={shape.body} fill="none" stroke={STATUS_VAR[data.status]} className="scene-burst" /> : null}
       {bad ? <path d={shape.body} fill="none" stroke={stroke} strokeWidth={14} opacity={0.22} className={data.status === "error" ? "shape-pulse" : ""} /> : null}
       {selected ? (
         <>
@@ -246,46 +249,12 @@ function StickyHeaders({ lanes, frames }: { lanes: readonly Lane[]; frames: read
   );
 }
 
-interface ElbowData extends Record<string, unknown> {
-  type: EdgeType;
-  /** 세로로 꺾이는 x. 없으면 두 리소스의 가운데 */
-  midX?: number;
-  /** Service 밑에 달린 Endpoints 처럼 아래로 내려갔다가 들어가는 선 */
-  tree?: boolean;
-  /** 다른 네임스페이스 상자로 갈 때 거쳐 가는 점들 */
-  via?: ReturnType<typeof corridor>;
-}
-
 function ElbowEdge({ id, sourceX, sourceY, targetX, targetY, style, data }: EdgeProps<Edge<ElbowData>>) {
-  const path = data?.via ? polyPath([[sourceX, sourceY], ...data.via, [targetX, targetY]]) : data?.tree ? `M${sourceX} ${sourceY}V${targetY}H${targetX}` : elbowPath(sourceX, sourceY, targetX, targetY, data?.midX ?? (sourceX + targetX) / 2);
-  return <BaseEdge id={id} path={path} style={style} />;
+  return <BaseEdge id={id} path={edgePath(sourceX, sourceY, targetX, targetY, data)} style={style} />;
 }
 
 const NODE_TYPES = { k8s: K8sNode, lane: LaneBox, frame: FrameBox };
 const EDGE_TYPES = { elbow: ElbowEdge };
-const TREE_HANDLE = "tree";
-const LEFT_HANDLE = "left";
-/** 위아래로 놓인 Gateway 와 HTTPRoute 를 잇는 선이 꺾이는 자리 (왼쪽 여백) */
-const SIDE_GAP = 14;
-const TREE_X = TREE_INDENT / 2;
-const HANDLES: KNode["handles"] = [
-  { type: "target", position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
-  { type: "source", position: Position.Right, x: NODE_W, y: NODE_H / 2, width: 1, height: 1 },
-  { id: TREE_HANDLE, type: "source", position: Position.Bottom, x: TREE_X, y: NODE_H, width: 1, height: 1 },
-  { id: LEFT_HANDLE, type: "source", position: Position.Left, x: 0, y: NODE_H / 2, width: 1, height: 1 },
-];
-
-const EDGE_STYLE: Record<EdgeType, { stroke: string; strokeWidth: number; strokeDasharray?: string; opacity?: number }> = {
-  owns: { stroke: "var(--ink-3)", strokeWidth: 1.5 },
-  selects: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "6 5" },
-  runsOn: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "2 5" },
-  binds: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "12 4 2 4" },
-  uses: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "1 4" },
-  scales: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "8 3" },
-  routes: { stroke: "var(--ink-3)", strokeWidth: 2.5 },
-  protects: { stroke: "var(--ink-3)", strokeWidth: 1.5, strokeDasharray: "10 3 2 3 2 3" },
-  refers: { stroke: "var(--ink-3)", strokeWidth: 1 },
-};
 const EDGE_LABEL: Record<EdgeType, string> = {
   owns: "소유",
   selects: "Service 가 Pod 선택",
@@ -359,40 +328,6 @@ function useStableNodes(nodes: readonly GraphNode[], positions: Positions, selec
 }
 /* eslint-enable react-hooks/refs */
 
-/** Node 상자 배치의 선. Pod 로 가는 선은 모두 상자 왼쪽 통로에서 꺾인다. */
-function buildLaneEdges(edges: readonly GraphEdge[], layout: LaneLayout, kinds: ReadonlyMap<string, Kind>): Edge[] {
-  const out: Edge[] = [];
-  // Pod 상자 오른쪽에 놓인 것 (Pod 가 쓰는 것, PodDisruptionBudget)
-  const beside = new Set(edges.flatMap((e) => (e.type === "uses" ? [e.target] : e.type === "protects" ? [e.source] : [])));
-  for (const e of edges) {
-    const source = kinds.get(e.source);
-    const target = kinds.get(e.target);
-    // 왼쪽의 소유자(CNPG Cluster 등)에서 오른쪽으로 그으면 상자 안의 Pod 위를 지난다. 소유자는 상세에 나온다.
-    if (e.type === "owns" && beside.has(e.target)) continue;
-    // Node 와 Pod 의 관계는 상자 안에 있는 것으로 보여 준다.
-    if (!source || !target || source === "Node" || target === "Node") continue;
-    // HPA 는 워크로드 밑에, PDB 는 Pod 오른쪽에 있으므로 거꾸로 그린다 (화살표가 없는 선이라 방향은 보이지 않는다).
-    const [upper, lower] = e.type === "scales" || e.type === "protects" ? [e.target, e.source] : [e.source, e.target];
-    const from = layout.positions.get(upper);
-    const to = layout.positions.get(lower);
-    if (!from || !to) continue;
-    // 바로 밑에 들여서 놓은 것 (Service 의 EndpointSlice, PVC 의 PV, 워크로드의 HPA)
-    const tree = to.y > from.y && to.x === from.x + TREE_INDENT;
-    const data: ElbowData = { type: e.type };
-    const via = e.type === "routes" ? corridor(layout.frames, from, to) : null;
-    // 같은 상자에서 위아래로 놓인 것은 왼쪽으로 나가 왼쪽으로 들어간다. 오른쪽으로 나가면 자기 위를 지난다.
-    const left = via !== null || (e.type === "routes" && to.x <= from.x + NODE_W);
-    if (tree) data.tree = true;
-    else if (via) data.via = via;
-    else if (left) data.midX = Math.min(from.x, to.x) - SIDE_GAP;
-    else if (e.type === "protects") data.midX = (layout.exits.get(e.target) ?? 0) + 38;
-    else if (target === "Pod") data.midX = (layout.gutters.get(e.target) ?? 0) + (e.type === "selects" ? 50 : 25);
-    else if (e.type === "uses") data.midX = (layout.exits.get(e.source) ?? 0) + (target === "ConfigMap" ? 50 : 25);
-    out.push({ id: edgeId(e), type: "elbow", source: upper, target: lower, ...(tree ? { sourceHandle: TREE_HANDLE } : left ? { sourceHandle: LEFT_HANDLE } : {}), style: EDGE_STYLE[e.type], focusable: false, selectable: false, data });
-  }
-  return out;
-}
-
 function buildEdges(edges: readonly GraphEdge[], positions: Positions): Edge[] {
   const out: Edge[] = [];
   for (const e of edges) {
@@ -435,7 +370,7 @@ function Popover({ label, children }: { label: string; children: ReactNode }) {
         {label}
         <ChevronDownIcon width={13} height={13} />
       </button>
-      {open ? <div className="absolute top-full left-0 z-20 mt-1 max-h-[60vh] overflow-y-auto rounded-md border border-line bg-surface p-3 text-xs text-ink-2 shadow-pop">{children}</div> : null}
+      {open ? <div className="rise-in absolute top-full left-0 z-20 mt-1 max-h-[60vh] overflow-y-auto rounded-md border border-line bg-surface p-3 text-xs text-ink-2 shadow-pop">{children}</div> : null}
     </div>
   );
 }
