@@ -5,7 +5,6 @@ import {
   actorLabel,
   commitUrl,
   adjacentStepTime,
-  advanceCursor,
   aroundWindow,
   buildHeadline,
   canReplay,
@@ -216,7 +215,12 @@ describe("한 줄 요약", () => {
 
   it("새 ReplicaSet 없이 Pod 만 바뀐 경우와, Event 만 있던 경우", () => {
     const sts = { ...story, members: [{ ...freshPod, owner: "web" }, { ...oldPod, owner: "web" }] };
-    expect(buildHeadline(sts, win, T0).text).toBe("web: 이 구간에 Pod 1개가 새로 만들어지고 1개가 지워졌습니다.");
+    expect(buildHeadline(sts, win, T0).text).toBe("web: 22:02:00 에 Pod 1개가 새 Pod 로 교체됐습니다. 새 Pod 는 13초 만에 준비됐습니다.");
+    const n = (s: number, desired: number, ready: number) => ({ at: at(s), status: "healthy" as const, reason: "", desired, ready });
+    const down = { ...sts, workload: { ...sts.workload, points: [n(0, 1, 1), n(120, 1, 0), n(120.8, 1, 1)] } };
+    expect(buildHeadline(down, win, T0).text).toContain("준비된 Pod 가 하나도 없던 시간은 0.8초입니다.");
+    const scaled = { ...sts, workload: { ...sts.workload, points: [n(0, 1, 1), n(110, 2, 1), n(140, 1, 1)] } };
+    expect(buildHeadline(scaled, win, T0).text).toBe("web: 이 구간에 Pod 1개가 새로 만들어지고 1개가 지워졌습니다.");
     const only = { ...story, members: [member({ name: "p", owner: "web" })], steps: [ev(30, "kubelet", "Unhealthy", oldPod, "Readiness probe failed", "WARN")] };
     expect(buildHeadline(only, win, T0).text).toBe("web: 이 구간에 Pod 는 그대로였고, Event 1건(경고 1건)이 있었습니다.");
   });
@@ -359,11 +363,6 @@ describe("재생", () => {
     expect(adjacentStepTime(steps, win.to, -1, win)).toBe(T0 + 165_000);
   });
 
-  it("재생: 실제 시간의 배수로 나아가고 끝에서 멈춘다", () => {
-    expect(advanceCursor(T0, 50, 4, win)).toEqual({ t: T0 + 200, done: false });
-    expect(advanceCursor(T0, 1000, 16, win)).toEqual({ t: T0 + 16_000, done: false });
-    expect(advanceCursor(win.to - 100, 50, 4, win)).toEqual({ t: win.to, done: true });
-  });
 
   it("이 시각의 상태: 파드 수와, 그때 있는 Pod 가 어느 단계인지", () => {
     const before = stateAt(story, win, T0 + 60_000);

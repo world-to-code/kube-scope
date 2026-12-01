@@ -20,8 +20,8 @@ export interface ReplayView {
   /** 구간의 끝이 "지금" 인가 */
   live: boolean;
   scene: Scene;
-  /** 일어난 지 이만큼(기록의 시간, ms) 안이면 방금 일어난 것으로 보여 준다 */
-  fresh: number;
+  /** 어떤 시각에 일어난 일을 언제까지 방금 일어난 것으로 보여 주는가 */
+  until: (at: number) => number;
   seek: (t: number) => void;
   patch: (changes: Record<string, string | null>) => void;
   showAll: boolean;

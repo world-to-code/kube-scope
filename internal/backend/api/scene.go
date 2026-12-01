@@ -22,6 +22,8 @@ const (
 type storySpan struct {
 	From time.Time  `json:"from"` // 구간의 시작과 같으면 그 전부터 이어져 있었다
 	To   *time.Time `json:"to"`   // null 이면 구간이 끝날 때까지
+	// FromApprox 는 From 이 이어진 때가 아니라 이어진 것을 처음 안 때라는 뜻이다.
+	FromApprox bool `json:"fromApprox,omitempty"`
 }
 
 type storyLink struct {
@@ -106,12 +108,51 @@ func sliceTargets(r store.ResourceRow) []string {
 	return d.Targets
 }
 
+// receiving 은 EndpointSlice 를 트래픽을 받는 Pod 만 남긴 모습으로 바꾼다. 예전 기록에는 준비 상태가 없어 가리킨 Pod 를 모두 쓴다.
+// known 이 false 면 엔드포인트는 있지만 어느 Pod 인지 기록되지 않은 것이다.
+func receiving(r store.ResourceRow) (out store.ResourceRow, known bool) {
+	if r.Kind != "EndpointSlice" || len(r.StatusJSON) == 0 {
+		return r, true
+	}
+	var d struct {
+		Targets   []string `json:"targets"`
+		Ready     int64    `json:"readyEndpointCount"`
+		NotReady  int64    `json:"notReadyEndpointCount"`
+		Omitted   int64    `json:"endpointsOmitted"`
+		Endpoints []struct {
+			Ready  *bool `json:"ready"`
+			Target struct {
+				UID string `json:"uid"`
+			} `json:"target"`
+		} `json:"endpoints"`
+	}
+	if json.Unmarshal(r.StatusJSON, &d) != nil {
+		return r, false
+	}
+	known = len(d.Targets) > 0 || len(d.Endpoints) > 0 || d.Ready+d.NotReady == 0
+	if len(d.Endpoints) > 0 && d.Omitted == 0 {
+		d.Targets = nil
+		for _, e := range d.Endpoints {
+			if e.Target.UID != "" && (e.Ready == nil || *e.Ready) {
+				d.Targets = append(d.Targets, e.Target.UID)
+			}
+		}
+	}
+	r.StatusJSON, _ = json.Marshal(map[string]any{"targets": d.Targets})
+	return r, known
+}
+
 func (s *Server) scene(ctx context.Context, base *State, obs []store.ObservationRow, root, ns string, in map[string]bool, from, to time.Time) (scene, error) {
 	out := scene{related: []*storyMember{}, links: []storyLink{}}
 	load := func(namespace string) error {
 		more, err := s.store.Observations(ctx, s.cluster, &namespace, from, to, maxStoryObservations)
 		out.truncated = out.truncated || len(more) == maxStoryObservations
-		obs = append(obs[:len(obs):len(obs)], more...)
+		obs = obs[:len(obs):len(obs)]
+		for _, o := range more {
+			if o.ObservedAt.After(from) { // 시작까지의 일은 base 에 있다
+				obs = append(obs, o)
+			}
+		}
 		return err
 	}
 	if ns != "" { // Node, PV
@@ -191,7 +232,8 @@ func (s *Server) scene(ctx context.Context, base *State, obs []store.Observation
 	}
 	members := map[string]*storyMember{}
 	now := map[string]store.ResourceRow{}
-	apply := func(r store.ResourceRow, at time.Time, created bool) {
+	known := map[string]bool{}
+	apply := func(r store.ResourceRow, at time.Time, first *store.ObservationRow) {
 		if !keep[r.UID] {
 			return
 		}
@@ -199,13 +241,13 @@ func (s *Server) scene(ctx context.Context, base *State, obs []store.Observation
 		if m == nil {
 			m = &storyMember{ResourceRef: refOf(r), Phases: []storyPhase{}, Points: []storyPoint{}}
 			members[r.UID] = m
+			if first != nil {
+				m.CreatedAt, m.SeenAt = arrival(*first, from)
+			}
 		}
 		at = at.UTC()
-		if created {
-			m.CreatedAt = &at
-		}
 		if r.Deleted {
-			m.DeletedAt = &at
+			m.DeletedAt, m.DeletedApprox = &at, r.Reason == goneUnwatched
 		}
 		if p := pointOf(at, r); len(m.Points) == 0 || !samePoint(m.Points[len(m.Points)-1], p) {
 			m.Points = append(m.Points, p)
@@ -213,8 +255,8 @@ func (s *Server) scene(ctx context.Context, base *State, obs []store.Observation
 	}
 	for _, r := range base.Rows {
 		if tracked(r.UID) {
-			now[r.UID] = r
-			apply(r, from, false)
+			now[r.UID], known[r.UID] = receiving(r)
+			apply(r, from, nil)
 		}
 	}
 
@@ -230,7 +272,7 @@ func (s *Server) scene(ctx context.Context, base *State, obs []store.Observation
 		return got
 	}
 	work := 0
-	relink := func(at time.Time) {
+	relink := func(at time.Time, approx bool) {
 		if work += len(now) + 1; work > maxSceneWork {
 			out.approx = true
 			return
@@ -250,24 +292,27 @@ func (s *Server) scene(ctx context.Context, base *State, obs []store.Observation
 		for e := range got {
 			if !open[e] {
 				open[e] = true
-				spans[e] = append(spans[e], storySpan{From: at})
+				spans[e] = append(spans[e], storySpan{From: at, FromApprox: approx})
 			}
 		}
 	}
-	relink(from)
+	relink(from, false)
 	for _, o := range obs {
 		if !tracked(o.UID) {
 			continue
 		}
 		prev, had := now[o.UID]
-		apply(o.ResourceRow, o.ObservedAt, o.Change == "Created" && !o.Snapshot)
+		apply(o.ResourceRow, o.ObservedAt, &o)
+		// 전체 목록으로 알게 됐거나, 앞의 기록에 대상이 빠져 있었으면 언제 이어졌는지 모른다.
+		approx := o.Snapshot || (had && !known[o.UID])
+		row, ok := receiving(o.ResourceRow)
 		if o.Deleted {
 			delete(now, o.UID)
 		} else {
-			now[o.UID] = o.ResourceRow
+			now[o.UID], known[o.UID] = row, ok
 		}
-		if !out.approx && (o.Deleted == had || (!o.Deleted && edgeKey(prev) != edgeKey(o.ResourceRow))) {
-			relink(o.ObservedAt)
+		if !out.approx && (o.Deleted == had || (!o.Deleted && edgeKey(prev) != edgeKey(row))) {
+			relink(o.ObservedAt, approx)
 		}
 	}
 	if out.approx {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StoryLink, StoryMember, StoryResponse, StoryStep } from "../api/types";
-import { SCENE_PODS, buildScene, quietAdvance, sceneAt, sceneLayoutInput, sceneTimes, sliderMarks } from "./scene";
+import { SCENE_PODS, buildScene, playClock, sceneAt, sceneLayoutInput, sceneTimes, sliderMarks } from "./scene";
 
 const T0 = Date.UTC(2026, 11, 1, 10);
 const at = (s: number) => new Date(T0 + s * 1000).toISOString();
@@ -40,7 +40,8 @@ const story: StoryResponse = {
   steps,
 };
 const scene = buildScene(story, win);
-const look = (s: number) => sceneAt(scene, steps, T0 + s * 1000, 8000);
+const until = (t: number) => t + 8000;
+const look = (s: number) => sceneAt(scene, steps, T0 + s * 1000, until);
 
 describe("관계 재연", () => {
   it("그린 것이 없는 ReplicaSet 과 이어지지 않은 리소스는 뺀다", () => {
@@ -84,11 +85,11 @@ describe("관계 재연", () => {
   });
 
   it("그림은 정해진 시각에서만 바뀐다", () => {
-    const times = sceneTimes(scene, steps, 8000);
+    const times = sceneTimes(scene, steps, until);
     for (let i = 0; i + 1 < times.length; i += 1) {
       const a = times[i] as number;
       const b = times[i + 1] as number;
-      expect(sceneAt(scene, steps, b - 1, 8000)).toEqual(sceneAt(scene, steps, a, 8000));
+      expect(sceneAt(scene, steps, b - 1, until)).toEqual(sceneAt(scene, steps, a, until));
     }
   });
 
@@ -102,20 +103,24 @@ describe("관계 재연", () => {
 });
 
 describe("재생", () => {
-  it("조용한 구간만 빨리 감고, 다음 일을 건너뛰지 않는다", () => {
-    const moments = [T0 + 10_000, T0 + 400_000];
-    const hold = 8000;
-    const go = (s: number, m: number[] | null = moments) => quietAdvance(T0 + s * 1000, 50, 4, m, win, hold).t - T0;
-    expect(go(12)).toBe(12_200); // 방금 일이 있었다
-    expect(go(395)).toBe(395_200); // 곧 일이 있다
-    expect(go(100, null)).toBe(100_200);
-    expect(go(100)).toBeGreaterThan(130_000);
-    let t = T0 + 20_000;
-    for (let i = 0; i < 40 && t < T0 + 392_000; i += 1) t = quietAdvance(t, 1000, 4, moments, win, hold).t;
-    expect(t).toBeLessThan(T0 + 400_000);
-    let r = { t: T0 + 420_000, done: false };
-    for (let i = 0; i < 200 && !r.done; i += 1) r = quietAdvance(r.t, 50, 4, moments, win, hold);
-    expect(r).toEqual({ t: win.to, done: true });
+  it("몰린 일은 하나씩 보이게 늘리고 조용한 구간은 줄인다. 앞뒤로 바꿔도 같은 시각이다", () => {
+    const moments = [T0 + 10_000, T0 + 10_150, T0 + 10_160, T0 + 400_000];
+    const c = playClock(moments, [], win, 4, true);
+    const span = (a: number, b: number) => c.toPlay(T0 + b) - c.toPlay(T0 + a);
+    expect(span(10_000, 10_150)).toBeCloseTo(900);
+    expect(span(10_150, 400_000)).toBeCloseTo(1800); // 거의 같은 때의 변화는 한 장면이다
+    const step = (ms: number): StoryStep => ({ ...(steps[0] as StoryStep), at: at(10), playAt: new Date(T0 + ms).toISOString() });
+    const s = playClock(moments, [step(10_150), step(10_160), step(10_163)], win, 4, true);
+    expect(s.toPlay(T0 + 10_160) - s.toPlay(T0 + 10_150)).toBeCloseTo(900); // 단계는 붙어 있어도 하나씩
+    expect(s.toPlay(T0 + 10_163) - s.toPlay(T0 + 10_160)).toBeCloseTo(900);
+    expect(playClock(moments, [], win, 4, false).toPlay(T0 + 400_000)).toBeGreaterThan(97_000);
+    for (const t of [0, 5000, 10_075, 10_155, 200_000, 600_000]) expect(c.toTime(c.toPlay(T0 + t))).toBeCloseTo(T0 + t, 0);
+    expect(c.toTime(1e9)).toBe(win.to);
+  });
+
+  it("일이 아주 많아도 재생이 끝없이 길어지지 않는다", () => {
+    const moments = Array.from({ length: 1500 }, (_, i) => T0 + 1000 + i * 300);
+    expect(playClock(moments, [], win, 1, true).toPlay(win.to)).toBeLessThan(260_000);
   });
 
   it("막대의 같은 자리에서는 가장 중요한 표시만 남긴다", () => {
@@ -124,5 +129,45 @@ describe("재생", () => {
       { at: T0 + 120_000, tone: "info" },
     ]);
     expect(sliderMarks(steps, win, 2)).toEqual([{ at: T0 + 119_000, tone: "warn" }]);
+  });
+});
+
+describe("기록이 온전하지 않을 때", () => {
+  const rs = (uid: string, p: Partial<StoryMember>) => member({ uid, kind: "ReplicaSet", owner: "web", ...p });
+  const count = (s: number, desired: number, ready: number) => ({ at: at(s), status: "healthy" as const, reason: "", desired, ready });
+  const at0 = (s: StoryResponse, t: number, showOld = false) => {
+    const sc = buildScene(s, win, showOld);
+    return { sc, v: sceneAt(sc, s.steps, T0 + t * 1000, until) };
+  };
+
+  it("처음 본 것을 만들어진 것으로 보여 주지 않는다", () => {
+    const s = { ...story, members: [...story.members, member({ uid: "late", owner: "rs", seenAt: at(200), points: [{ at: at(200), status: "healthy", reason: "" }] })] };
+    expect(at0(s, 100).v.nodes.get("late")).toMatchObject({ life: "unrecorded", status: "unknown", pulse: null });
+    expect(at0(s, 201).v.nodes.get("late")).toMatchObject({ life: "alive", pulse: null });
+  });
+
+  it("지난 배포의 빈 ReplicaSet 은 빼고, 설정을 켜거나 쓰인 적이 있으면 그린다", () => {
+    const s = { ...story, members: [...story.members, rs("past", { deletedAt: at(300), points: [count(0, 0, 0)] }), rs("failed", { points: [count(0, 0, 0), count(50, 1, 0)] })] };
+    const uids = at0(s, 0).sc.nodes.map((n) => n.uid);
+    expect(uids).not.toContain("past");
+    expect(uids).toContain("failed");
+    expect(at0(s, 0, true).sc.nodes.map((n) => n.uid)).toContain("past");
+  });
+
+  it("언제 이어졌는지 모르는 선은 방금 이어진 것처럼 보이지 않는다", () => {
+    const links = [...(story.links ?? []).filter((l) => l.type !== "selects"), { ...link("svc", "new", "selects", 150), spans: [{ from: at(150), to: null, fromApprox: true }] }];
+    const s = { ...story, links };
+    expect(at0(s, 120).v.links.get("selects:svc>new")).toMatchObject({ on: false, maybe: true });
+    expect(at0(s, 120).v.nodes.get("svc")?.serves).toBe("unknown");
+    expect(at0(s, 151).v.links.get("selects:svc>new")).toMatchObject({ on: true, maybe: false, pulse: null });
+    expect(at0(s, 151).v.nodes.get("svc")?.serves).toBe(1);
+  });
+
+  it("Pod 수의 변화와 새 Pod 의 진행을 보여 준다", () => {
+    const phases = [{ name: "scheduled" as const, at: at(101) }, { name: "started" as const, at: at(103), playAt: at(103.5) }, { name: "ready" as const, at: at(110) }];
+    const s = { ...story, workload: { ...story.workload, points: [count(0, 1, 1), count(100, 1, 0)] }, members: story.members.map((m) => (m.uid === "new" ? { ...m, phases } : m)) };
+    expect(at0(s, 101).v.nodes.get("web")?.counts).toEqual({ desired: 1, ready: 0, was: 1 });
+    expect(at0(s, 120).v.nodes.get("web")?.counts).toEqual({ desired: 1, ready: 0, was: null });
+    expect([101, 103, 104, 111, 130].map((t) => at0(s, t).v.nodes.get("new")?.progress)).toEqual([1, 1, 4, 5, null]);
   });
 });

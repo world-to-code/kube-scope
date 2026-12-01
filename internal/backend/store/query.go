@@ -150,6 +150,9 @@ type EventRow struct {
 	Kind      string
 	Namespace string
 	Name      string
+	// ObservedAt 은 에이전트가 마지막으로 받은 시각이다. TS 와 달리 초보다 정밀하다.
+	ObservedAt time.Time
+	Snapshot   bool
 }
 
 // EventFilter 는 Events 의 조건이다. 빈 값은 조건 없음.
@@ -168,7 +171,7 @@ type EventFilter struct {
 
 // Events 는 조건에 맞는 Event 를 최신순으로 돌려준다.
 func (s *Store) Events(ctx context.Context, cluster string, f EventFilter) ([]EventRow, error) {
-	q := newQuery(`select id, ts, first_ts, count, severity, reason, message, reporting_component, uid, object_kind, namespace, object_name
+	q := newQuery(`select id, ts, first_ts, count, severity, reason, message, reporting_component, uid, object_kind, namespace, object_name, observed_at, snapshot
  from runtime_event where cluster_id = `, cluster)
 	if f.Namespace != nil {
 		q.and("namespace = ", *f.Namespace)

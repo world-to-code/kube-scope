@@ -3,7 +3,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import type { StoryStep } from "../../api/types";
 import { WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
-import { actorLabel, describeStep, stepKey } from "../../lib/replay";
+import { actorLabel, describeStep, stepKey, stepTime } from "../../lib/replay";
 import { useElementSize } from "../../lib/hooks";
 import { formatClock, formatFull, parseTime } from "../../lib/time";
 
@@ -15,6 +15,7 @@ const GRID = "grid grid-cols-[var(--time-col)_148px_minmax(0,0.9fr)_minmax(0,1.6
 
 const Row = memo(function Row({ step, current, past, refTime, compact, onPick }: { step: StoryStep; current: boolean; past: boolean; refTime: number; compact: boolean; onPick: (t: number) => void }) {
   const ms = parseTime(step.at);
+  const playMs = stepTime(step);
   const what = describeStep(step);
   const warn = step.severity === "WARN";
   const detail = step.type === "event" ? step.message : undefined;
@@ -24,7 +25,7 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
   if (compact) {
     // 좁은 패널: 시각 · 누가 / 무슨 일 / 대상 · 원문. 읽는 순서는 넓은 표와 같다.
     return (
-      <button type="button" onClick={() => (ms === null ? undefined : onPick(ms))} aria-current={current ? "step" : undefined} title="이 단계의 시각으로 옮기기" className={`flex h-full w-full flex-col justify-center gap-0.5 px-4 ${tone}`}>
+      <button type="button" onClick={() => (playMs === null ? undefined : onPick(playMs))} aria-current={current ? "step" : undefined} title="이 단계의 시각으로 옮기기" className={`flex h-full w-full flex-col justify-center gap-0.5 px-4 ${tone}`}>
         <span className="flex w-full min-w-0 items-baseline gap-2.5">
           <time dateTime={step.at} title={ms === null ? undefined : formatFull(ms)} className="tnum shrink-0 text-sm font-semibold whitespace-nowrap text-ink">
             {ms === null ? "—" : formatClock(ms, refTime)}
@@ -57,7 +58,7 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
   return (
     <button
       type="button"
-      onClick={() => (ms === null ? undefined : onPick(ms))}
+      onClick={() => (playMs === null ? undefined : onPick(playMs))}
       aria-current={current ? "step" : undefined}
       title="이 단계의 시각으로 옮기기"
       className={`${GRID} h-full w-full ${tone}`}

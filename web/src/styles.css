@@ -286,6 +286,12 @@
   opacity: 0;
   transform: scale(0.55);
 }
+.scene-node[data-life="unrecorded"] {
+  opacity: 0.35;
+}
+.scene-node[data-idle="true"][data-life="alive"] {
+  opacity: 0.55;
+}
 .scene-node[data-life="gone"] {
   opacity: 0;
   transform: scale(0.8);

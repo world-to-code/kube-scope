@@ -42,8 +42,9 @@ type storyPoint struct {
 }
 
 type storyPhase struct {
-	Name string    `json:"name"`
-	At   time.Time `json:"at"`
+	Name   string     `json:"name"`
+	At     time.Time  `json:"at"`
+	PlayAt *time.Time `json:"playAt,omitempty"` // 재생에 쓰는 시각 (storyStep 과 같다)
 }
 
 type storyMember struct {
@@ -54,11 +55,19 @@ type storyMember struct {
 	Node      string       `json:"node,omitempty"`
 	Images    []string     `json:"images,omitempty"`
 	Phases    []storyPhase `json:"phases"` // Pod: 단계가 처음 일어난 시각. ready 는 처음 정상이 된 시각
-	Points    []storyPoint `json:"points"` // 상태(와 워크로드·ReplicaSet 의 파드 수)가 바뀐 시점들
+	// SeenAt 은 그 전부터 있었지만 기록이 구간 중간에 시작됐으면 그 시각이다. 언제 만들어졌는지는 모른다.
+	SeenAt *time.Time `json:"seenAt,omitempty"`
+	// DeletedApprox 는 지켜보지 않는 사이에 사라졌다는 뜻이다. DeletedAt 은 없어진 것을 확인한 때다.
+	DeletedApprox bool `json:"deletedApprox,omitempty"`
+	// TerminationInferred 는 종료의 시작을 상태가 아니라 Killing 기록으로 판단했다는 뜻이다.
+	TerminationInferred bool         `json:"terminationInferred,omitempty"`
+	Points              []storyPoint `json:"points"` // 상태(와 워크로드·ReplicaSet 의 파드 수)가 바뀐 시점들
 }
 
 type storyStep struct {
 	At         time.Time   `json:"at"`
+	hint       time.Time   // 같은 초에 에이전트가 받은 시각. 모르면 0
+	PlayAt     time.Time   `json:"playAt"` // 재생에 쓰는 시각. At 이 초 단위이면 그 초 안에서 순서에 맞게 놓은 어림값이다
 	Type       string      `json:"type"`   // event | change | edit | deploy
 	Source     string      `json:"source"` // event: 보고한 구성요소 (deployment-controller, default-scheduler, kubelet ...)
 	Object     ResourceRef `json:"object"`
@@ -153,6 +162,25 @@ func (s *Server) story(r *http.Request) (any, error) {
 		return nil, err
 	}
 
+	// 기록이 구간 중간에 시작됐으면 거기서부터 재연한다. 그 전의 모습은 알 수 없다.
+	var recordedFrom *time.Time
+	if at, ok := recordStart(base, obs, uid); ok && at.Before(to) {
+		u := at.UTC()
+		recordedFrom, from = &u, u
+		if base, err = s.state(ctx, from); err != nil {
+			return nil, err
+		}
+	}
+	if recordedFrom != nil {
+		kept := []store.ObservationRow{}
+		for _, o := range obs {
+			if o.ObservedAt.After(from) {
+				kept = append(kept, o)
+			}
+		}
+		obs = kept
+	}
+
 	// 소유 관계: 구간이 시작할 때 있던 것 + 구간 안에서 본 것
 	owner := map[string]string{}
 	for _, row := range base.Rows {
@@ -228,12 +256,13 @@ func (s *Server) story(r *http.Request) (any, error) {
 			p := m.Points[n-1].Status
 			prev = &p
 		}
-		created := o.Change == "Created" && !o.Snapshot
-		if created {
-			m.CreatedAt = &at
+		created := false
+		if prev == nil {
+			m.CreatedAt, m.SeenAt = arrival(o, from)
+			created = m.CreatedAt != nil
 		}
 		if o.Deleted {
-			m.DeletedAt = &at
+			m.DeletedAt, m.DeletedApprox = &at, o.Reason == goneUnwatched
 		}
 		changed := addPoint(m, pointOf(at, o.ResourceRow))
 		st := normStatus(o.Status)
@@ -243,7 +272,14 @@ func (s *Server) story(r *http.Request) (any, error) {
 		// 단계에는 생성·삭제와 상태가 바뀐 것만 싣는다 (파드 수만 바뀐 것은 points 에 있다)
 		if created || o.Deleted || (changed && (prev == nil || *prev != st)) {
 			change := o.Change
-			if o.Snapshot && prev != nil {
+			if created && o.Snapshot { // 지켜보지 않는 사이에 만들어졌다: 그때의 상태는 모른다
+				steps = append(steps, storyStep{At: *m.CreatedAt, Type: "change", Object: m.ResourceRef, Change: "Created", Status: StatusUnknown})
+				continue
+			}
+			if o.Snapshot && !o.Deleted {
+				if prev == nil {
+					continue // 처음 본 것일 뿐 바뀐 것이 아니다
+				}
 				change = "Updated"
 			}
 			steps = append(steps, storyStep{At: at, Type: "change", Object: m.ResourceRef, Reason: o.Reason, Change: change, Status: st, PrevStatus: prev})
@@ -274,7 +310,11 @@ func (s *Server) story(r *http.Request) (any, error) {
 		if e.Severity == "WARN" {
 			sev = "WARN"
 		}
-		steps = append(steps, storyStep{At: at.UTC(), Type: "event", Source: e.Component, Object: ref, Reason: e.Reason, Message: e.Message, Severity: sev, Count: e.Count})
+		var hint time.Time
+		if e.Count <= 1 && !e.Snapshot && e.ObservedAt.Truncate(time.Second).Equal(at.Truncate(time.Second)) {
+			hint = e.ObservedAt // 반복된 Event 의 받은 시각은 마지막 것이라 쓰지 않는다
+		}
+		steps = append(steps, storyStep{At: at.UTC(), hint: hint, Type: "event", Source: e.Component, Object: ref, Reason: e.Reason, Message: e.Message, Severity: sev, Count: e.Count})
 	}
 	// 누가 시켰나: 워크로드의 내용을 바꾼 도구(managedFields)와 Argo CD 의 배포 이력
 	rootRows := []store.ResourceRow{root}
@@ -298,18 +338,32 @@ func (s *Server) story(r *http.Request) (any, error) {
 		steps = append(steps, storyStep{At: d.DeployedAt, Type: "deploy", Source: "argocd", Object: d.Application, Reason: "Sync", Message: d.Revision})
 	}
 
-	sort.SliceStable(steps, func(i, j int) bool {
-		a, b := steps[i], steps[j]
-		if !a.At.Equal(b.At) {
-			return a.At.Before(b.At)
+	inferred := map[string]time.Time{}
+	for _, m := range members {
+		if m.Kind != "Pod" {
+			continue
 		}
-		// Event 시각은 초 단위다. 같은 초의 Event 는 일이 흘러가는 순서(컨트롤러 → 스케줄러 → kubelet)로 둔다.
-		// 같은 순간이면 원인이 먼저다: 도구가 내용을 바꾼 것 → 그에 따른 Event.
-		if ra, rb := typeOrder(a.Type), typeOrder(b.Type); ra != rb {
-			return ra < rb
+		if i := settleTermination(m, steps); i >= 0 {
+			inferred[m.UID] = steps[i].At
 		}
-		return a.Type == "event" && sourceOrder(a.Source) < sourceOrder(b.Source)
-	})
+	}
+	placeSteps(steps, owner, from, to)
+	// 단계와 같은 시각에 그림도 바뀌게 한다.
+	for _, st := range steps {
+		m := members[st.Object.UID]
+		if m == nil || st.Type != "event" {
+			continue
+		}
+		at := st.PlayAt
+		for i := range m.Phases {
+			if p := &m.Phases[i]; p.PlayAt == nil && p.Name == podPhase[st.Reason] && p.At.Equal(st.At) {
+				p.PlayAt = &at
+				if kill, ok := inferred[m.UID]; ok && st.Reason == "Killing" && kill.Equal(st.At) {
+					m.Points[len(m.Points)-1].At = at
+				}
+			}
+		}
+	}
 	truncated := len(obs) == maxStoryObservations || len(evs) == maxStoryEvents
 	if len(steps) > maxStorySteps {
 		steps, truncated = steps[len(steps)-maxStorySteps:], true
@@ -337,7 +391,7 @@ func (s *Server) story(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "deploys": deploys, "truncated": truncated,
+	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "deploys": deploys, "truncated": truncated, "recordedFrom": recordedFrom,
 		"related": sc.related, "links": sc.links, "linksApprox": sc.approx, "relatedTruncated": sc.truncated}, nil
 }
 

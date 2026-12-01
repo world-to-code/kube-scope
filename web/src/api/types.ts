@@ -351,10 +351,16 @@ export interface StoryMember extends ResourceRef {
   createdAt: string | null;
   /** 구간 안에서 지워졌으면 그 시각 */
   deletedAt: string | null;
+  /** 그 전부터 있었지만 기록이 구간 중간에 시작됐으면 그 시각. 언제 만들어졌는지는 모른다 */
+  seenAt?: string;
+  /** 지켜보지 않는 사이에 사라졌다. deletedAt 은 없어진 것을 확인한 때다 */
+  deletedApprox?: boolean;
+  /** 종료의 시작을 상태가 아니라 Killing 이벤트로 판단했다 */
+  terminationInferred?: boolean;
   node?: string;
   images?: string[];
   /** Pod 의 생애. 단계마다 처음 일어난 시각, 시간순 */
-  phases: Array<{ name: PhaseName; at: string }>;
+  phases: Array<{ name: PhaseName; at: string; playAt?: string }>;
   points: StoryPoint[];
 }
 
@@ -451,6 +457,8 @@ export interface NodeUsage {
 
 export interface StoryStep {
   at: string;
+  /** 재생에 쓰는 시각. at 이 초 단위이면 그 초 안에서 일어난 순서대로 놓은 값이다 */
+  playAt?: string;
   /** edit = 워크로드의 내용을 바꾼 도구(source), deploy = Argo CD 동기화(object = Application, message = 커밋) */
   type: "event" | "change" | "edit" | "deploy";
   object: ResourceRef;
@@ -467,13 +475,16 @@ export interface StoryStep {
 
 /** 관계와 그것이 이어져 있던 시간 */
 export interface StoryLink extends GraphEdge {
-  spans: Array<{ from: string; to: string | null }>;
+  /** fromApprox: from 은 이어진 때가 아니라 이어진 것을 처음 안 때다 */
+  spans: Array<{ from: string; to: string | null; fromApprox?: boolean }>;
 }
 
 export interface StoryResponse {
   from: string;
   to: string;
   truncated: boolean;
+  /** 기록이 구간 중간에 시작됐으면 그 시각. from 도 이 값이 된다 */
+  recordedFrom?: string | null;
   workload: StoryMember;
   members: StoryMember[];
   steps: StoryStep[];

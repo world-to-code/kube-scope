@@ -14,7 +14,7 @@ import { useElementSize } from "../../lib/hooks";
 import { kindShape } from "../../lib/kindShape";
 import { KIND_SHORT, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { actorLabel, describeStep } from "../../lib/replay";
-import { lastAtOrBefore, sceneAt, sceneLayoutInput, sceneTimes, type NodeView, type SceneNode, type SceneView } from "../../lib/scene";
+import { lastAtOrBefore, STAGES, sceneAt, sceneLayoutInput, sceneTimes, type NodeView, type SceneNode, type SceneView } from "../../lib/scene";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { formatClock, parseTime, toIso } from "../../lib/time";
 import { formatUsage, indexUsage, METRIC_LABEL, pointsOf, type UsageMetric, type UsagePoint } from "../../lib/usage";
@@ -89,16 +89,17 @@ const Card = memo(function Card({ node, v, usage, selected, onSelect }: { node: 
   const shown = alive && usage && (usage.cpu || usage.memory) ? usage : null;
   const detail = bad ? v.reason || STATUS_LABEL[v.status] : v.status === "terminating" ? STATUS_LABEL[v.status] : v.impact ? "문제와 이어져 있음" : "";
   const color = bad || v.status === "terminating" ? STATUS_TEXT[v.status] : v.impact ? STATUS_TEXT[v.impact] : "";
-  const label = `${node.kind} ${node.name}, ${STATUS_LABEL[v.status]}${detail ? `, ${detail}` : ""}${v.phase ? `, ${v.phase}` : ""}${shown ? `, ${usageText(shown).join(", ")}` : ""}`;
+  const facts = v.life === "unrecorded" ? "아직 기록 없음" : v.serves === "unknown" ? "Pod 연결 기록 없음" : v.serves !== null ? `Pod ${v.serves}개로 연결` : v.counts ? `준비 ${v.counts.was !== null ? `${v.counts.was} → ` : ""}${v.counts.ready}/${v.counts.desired}` : "";
+  const label = `${node.kind} ${node.name}, ${STATUS_LABEL[v.status]}${detail ? `, ${detail}` : ""}${v.phase ? `, ${v.phase}` : ""}${facts ? `, ${facts}` : ""}${shown ? `, ${usageText(shown).join(", ")}` : ""}`;
   return (
     <>
       <svg width={NODE_W} height={NODE_H} aria-hidden className="scene-ghost absolute inset-0 overflow-visible" style={{ opacity: v.ghost ? 0.4 : 0 }}>
         <path d={shape.body} fill="none" stroke="var(--ink-3)" strokeWidth={1.2} strokeDasharray="3 6" />
         <text x={NODE_W / 2} y={NODE_H / 2 + 4} textAnchor="middle" fontSize={12} fill="var(--ink-2)">
-          {v.ghost ? "지워짐" : ""}
+          {v.ghost ? (node.diedApprox ? "사라짐 (시각 모름)" : "지워짐") : ""}
         </text>
       </svg>
-      <div className="scene-node relative h-full w-full" data-life={v.life} data-uid={node.uid}>
+      <div className="scene-node relative h-full w-full" data-life={v.life} data-idle={v.counts?.desired === 0 && v.counts.ready === 0} data-uid={node.uid}>
         <Shape node={node} v={v} selected={selected && alive} />
         <button
           type="button"
@@ -121,10 +122,17 @@ const Card = memo(function Card({ node, v, usage, selected, onSelect }: { node: 
               <span className="flex items-baseline gap-1.5 text-xs leading-4 font-semibold text-ink-3">
                 <span className="shrink-0">{KIND_SHORT[node.kind] ?? node.kind}</span>
                 {detail ? <span className={`truncate font-bold ${color}`}>{detail}</span> : null}
+                {facts ? <span className={`tnum shrink-0 ${v.counts?.was != null ? "font-bold text-ink" : "text-ink-2"}`}>{facts}</span> : null}
                 {v.phase && v.phase !== detail && alive ? <span className="shrink-0 text-ink-2">{v.phase}</span> : null}
               </span>
-              <span className={`text-sm leading-4 text-ink ${shown ? "truncate" : "line-clamp-2 break-all"} ${bad ? "font-bold" : "font-medium"}`}>{node.name}</span>
-              {shown ? (
+              <span className={`text-sm leading-4 text-ink ${shown || v.progress !== null ? "truncate" : "line-clamp-2 break-all"} ${bad ? "font-bold" : "font-medium"}`}>{node.name}</span>
+              {v.progress !== null ? (
+                <span className="mt-1 grid grid-cols-5 gap-1" title={STAGES.map((s) => s.label).join(" → ")}>
+                  {STAGES.map((s, i) => (
+                    <span key={s.phase} className={`h-1 rounded-full transition-colors duration-300 ${i < (v.progress ?? 0) ? "bg-accent" : "bg-line-strong"}`} />
+                  ))}
+                </span>
+              ) : shown ? (
                 <span className="mt-0.5 grid grid-cols-2 gap-2">
                   {METRICS.map((m) => {
                     const u = shown[m];
@@ -229,6 +237,7 @@ function SceneEdge({ id, sourceX, sourceY, targetX, targetY, style, data }: Edge
   const d = edgePath(sourceX, sourceY, targetX, targetY, data);
   return (
     <g fill="none" data-link={id} data-on={link.on}>
+      {link.maybe ? <path d={d} data-maybe="true" stroke="var(--ink-3)" strokeWidth={1.2} strokeDasharray="2 6" opacity={0.6} /> : null}
       <g className="scene-link" style={{ opacity: link.on ? 1 : 0 }}>
         <path d={d} style={style} />
         {link.on && link.impact ? <path d={d} className="scene-flow" stroke={tone(link.impact)} strokeWidth={4} strokeLinecap="round" /> : null}
@@ -241,6 +250,8 @@ function SceneEdge({ id, sourceX, sourceY, targetX, targetY, style, data }: Edge
 
 const NODE_TYPES = { resource: ResourceBox, lane: LaneBox, frame: FrameBox };
 const EDGE_TYPES = { elbow: SceneEdge };
+/** 그림 아래의 설명이 차지하는 높이 */
+const CAPTION_H = 64;
 const FIT = { padding: 26, minZoom: 0.2, maxZoom: 1.1 };
 
 // ---- 고른 리소스 ----
@@ -267,7 +278,22 @@ function Inspector({ node, v, series, onClose }: { node: SceneNode; v: NodeView;
         <span className="self-start">
           <StatusPill status={v.status} reason={v.reason} />
         </span>
-      ) : <span className="text-ink-2">{v.life === "gone" ? "이 시각에는 지워졌습니다" : "이 시각에는 아직 없습니다"}</span>}
+      ) : <span className="text-ink-2">{v.life === "gone" ? (node.diedApprox ? "이 시각에는 없습니다. 수집이 끊긴 사이에 사라져 정확한 시각은 모릅니다" : "이 시각에는 지워졌습니다") : v.life === "unrecorded" ? "이 시각의 기록이 없습니다. 이 전부터 있었습니다" : "이 시각에는 아직 없습니다"}</span>}
+      {node.inferred ? <p className="text-xs text-ink-2">종료를 시작한 때는 Killing 이벤트로 판단했습니다 (그때는 종료 상태를 기록하지 않았습니다).</p> : null}
+      {node.stages.some((s) => s !== null) ? (
+        <ol aria-label="Pod 가 뜬 과정" className="grid grid-cols-5 gap-1 text-center text-[11px] text-ink-3">
+          {STAGES.map((s, i) => {
+            const at = node.stages[i] ?? null;
+            return (
+              <li key={s.phase} className={at !== null && at <= cursor ? "font-bold text-ink" : ""}>
+                <span className={`mb-1 block h-1 rounded-full ${at !== null && at <= cursor ? "bg-accent" : "bg-line-strong"}`} />
+                {s.label}
+                <span className="tnum block font-normal text-ink-3">{at === null ? "기록 없음" : formatClock(at, refTime)}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
       {series
         ? METRICS.map((m) => (
             <div key={m} className="flex items-center gap-2">
@@ -344,7 +370,7 @@ function useUsageAt() {
 }
 
 function Inner({ inPage }: { inPage: boolean }) {
-  const { story, scene, cursor, fresh, refTime, currentIndex, steps } = useView();
+  const { story, scene, cursor, until, refTime, currentIndex, steps } = useView();
   const flow = useReactFlow<AnyNode, Edge>();
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -369,10 +395,10 @@ function Inner({ inPage }: { inPage: boolean }) {
     };
   }, [scene]);
 
-  const times = useMemo(() => sceneTimes(scene, story.steps, fresh), [scene, story.steps, fresh]);
+  const times = useMemo(() => sceneTimes(scene, story.steps, until), [scene, story.steps, until]);
   // 다음에 바뀔 시각까지는 같은 그림이라 다시 계산하지 않는다.
   const moment = times[lastAtOrBefore(times, cursor)] ?? scene.start;
-  const view = useMemo(() => sceneAt(scene, story.steps, moment, fresh), [scene, story.steps, moment, fresh]);
+  const view = useMemo(() => sceneAt(scene, story.steps, moment, until), [scene, story.steps, moment, until]);
   const { index, usage } = useUsageAt();
 
   const paneRef = useRef<HTMLDivElement>(null);
@@ -381,7 +407,7 @@ function Inner({ inPage }: { inPage: boolean }) {
   const fit = useCallback(
     (duration?: number) => {
       const pane = paneRef.current;
-      const vp = pane ? fitViewport(corners, { width: pane.clientWidth, height: pane.clientHeight }, FIT) : null;
+      const vp = pane ? fitViewport(corners, { width: pane.clientWidth, height: Math.max(120, pane.clientHeight - CAPTION_H) }, FIT) : null;
       if (vp) void flow.setViewport(vp, { duration });
     },
     [flow, corners],
@@ -445,12 +471,23 @@ function Inner({ inPage }: { inPage: boolean }) {
         </div>
         {step && stepAt !== null ? (
           <div className="pointer-events-none absolute inset-x-14 bottom-3 z-[6] flex justify-center" data-testid="scene-caption">
-            <p key={currentIndex} className={`rise-in max-w-full truncate rounded-lg border bg-surface px-3 py-1.5 text-sm shadow-[var(--shadow-pop)] ${step.severity === "WARN" || step.status === "error" ? "border-st-error" : "border-line-strong"}`}>
+            <div key={currentIndex} className={`rise-in max-w-full rounded-lg border bg-surface px-3 py-1.5 text-sm shadow-[var(--shadow-pop)] ${step.severity === "WARN" || step.status === "error" ? "border-st-error" : "border-line-strong"}`}>
+              <p className="line-clamp-2">
+              <span className="tnum mr-2 rounded bg-raised px-1.5 text-xs font-bold text-ink-2">
+                {currentIndex + 1}/{steps.length}
+              </span>
               <span className="tnum mr-2 text-ink-2">{formatClock(stepAt, refTime)}</span>
               {step.source ? <span className="mr-1.5 text-ink-2">{actorLabel(step.source)}</span> : null}
               <span className="mr-1.5 font-bold text-ink">{step.object.name}</span>
               <span className="text-ink">{describeStep(step).text}</span>
-            </p>
+              </p>
+              {step.message && step.type === "event" ? (
+                <p className="truncate text-xs text-ink-3">
+                  <span className="mr-1.5 font-mono">{step.reason}</span>
+                  {step.message}
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : null}
         {chosen && chosenView ? (

@@ -101,10 +101,11 @@ describe("종류별 설정", () => {
     };
     const b = find("EndpointSlice", detail, "endpoints");
     expect(b?.count).toBe(2);
-    expect(b?.groups[0]).toMatchObject({ title: "10.0.0.1" });
-    expect(b?.groups[0]?.rows).toContainEqual({ key: "대상 Pod", value: "web-1", raw: "u1", ref: { uid: "u1", kind: "Pod", namespace: "demo", name: "web-1" } });
-    expect(b?.groups[0]?.rows).toContainEqual({ key: "노드", value: "w1" });
-    expect(b?.groups[1]?.rows).toEqual([{ key: "준비", value: "안 됨", tone: "warn" }, { key: "대상", value: "없거나 볼 권한이 없음" }]);
+    expect(b?.endpoints).toEqual([
+      { address: "10.0.0.1", state: "ready", target: "web-1", ref: { uid: "u1", kind: "Pod", namespace: "demo", name: "web-1" }, node: "w1", more: [{ key: "대상 UID", value: "u1" }] },
+      { address: "10.0.0.2", state: "notReady", target: "없거나 볼 권한이 없음", node: "", more: [] },
+    ]);
+    expect(find("EndpointSlice", detail, "endpoint-ports")?.count).toBe(1);
     expect(find("EndpointSlice", detail, "endpoint-ports")?.groups[0]?.rows).toContainEqual({ key: "http", value: "8080/TCP" });
   });
 

@@ -9,6 +9,7 @@ import { ErrorState, SkeletonBlock } from "../../components/States";
 import { StatusPill } from "../../components/StatusIcon";
 import { useMediaQuery } from "../../lib/hooks";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { OLD_REPLICA_SETS } from "../../lib/oldReplicaSets";
 import { refreshLabel, useRefreshSetting } from "../../lib/refresh";
 import {
   SPEEDS,
@@ -26,7 +27,7 @@ import {
   type Speed,
   type Win,
 } from "../../lib/replay";
-import { buildScene, momentTimes, quietAdvance, sliderMarks, type MarkTone } from "../../lib/scene";
+import { buildScene, momentTimes, playClock, sliderMarks, type MarkTone } from "../../lib/scene";
 import { useStoredFlag } from "../../lib/storage";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
 import { LayoutMenu } from "./LayoutMenu";
@@ -45,6 +46,7 @@ const MAX_SPAN = 24 * HOUR - 2 * 60_000;
 const DOCK_QUERY = "(min-width: 1024px) and (min-height: 620px)";
 
 /** 방금 일어난 일로 보여 주는 시간 (화면의 시간, ms). 재생 속도를 곱해 기록의 시간으로 바꾼다. */
+/** 방금 일어난 일로 보여 주는 시간 (재생한 시간) */
 const FRESH_MS = 2200;
 const MARK: Record<MarkTone, string> = { error: "bg-st-error", warn: "bg-st-degraded", born: "bg-st-healthy", died: "bg-st-terminating", info: "bg-ink-3 opacity-50" };
 
@@ -97,16 +99,19 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const steps = useMemo(() => filterSteps(story.steps, actor, objectUid), [story.steps, actor, objectUid]);
   const currentIndex = useMemo(() => stepIndexAt(steps, cursor), [steps, cursor]);
 
-  const scene = useMemo(() => buildScene(story, win), [story, win]);
+  const [showOld] = useStoredFlag(OLD_REPLICA_SETS, false);
+  const scene = useMemo(() => buildScene(story, win, showOld), [story, win, showOld]);
   const moments = useMemo(() => momentTimes(scene, story.steps, win), [scene, story.steps, win]);
   const marks = useMemo(() => sliderMarks(story.steps, domain), [story.steps, domain]);
   const [skipQuiet, setSkipQuiet] = useStoredFlag("kubescope.replay.skipQuiet", true);
-  const fresh = FRESH_MS * speed;
+  const clock = useMemo(() => playClock(moments, story.steps, domain, speed, skipQuiet), [moments, story.steps, domain, speed, skipQuiet]);
+  // 보는 범위 앞에서 일어난 일은 방금 일어난 것이 아니다.
+  const until = useCallback((at: number) => (at < domain.from ? at : clock.toTime(clock.toPlay(at) + FRESH_MS)), [clock, domain.from]);
 
   // 타이머와 키보드 처리기가 늘 최신 값을 보게 한다.
-  const live2 = useRef({ cursor, domain, steps, playing, moments });
+  const live2 = useRef({ cursor, domain, steps, playing, clock });
   useLayoutEffect(() => {
-    live2.current = { cursor, domain, steps, playing, moments };
+    live2.current = { cursor, domain, steps, playing, clock };
   });
 
   const seek = useCallback((t: number) => {
@@ -139,15 +144,15 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
           return;
         }
         const now = performance.now();
-        const r = quietAdvance(s.cursor, now - last, speed, skipQuiet ? s.moments : null, s.domain, fresh);
+        const next = s.clock.toTime(s.clock.toPlay(s.cursor) + now - last);
         last = now;
-        setCursor(r.t);
-        if (r.done) setPlaying(false);
+        setCursor(next);
+        if (next >= s.domain.to) setPlaying(false);
       },
       reduced ? Math.max(200, 1200 / speed) : 50,
     );
     return () => window.clearInterval(id);
-  }, [playing, speed, reduced, skipQuiet, fresh]);
+  }, [playing, speed, reduced]);
 
   // 멈춰 있을 때의 커서 위치를 URL 에 둔다 (그 순간을 링크로 나눌 수 있게). 끝에 있으면 지운다.
   useEffect(() => {
@@ -195,8 +200,8 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const full = !dockMode || headerOpen;
 
   const view = useMemo<ReplayView>(
-    () => ({ story, win, domain, refTime, cursor, playing, reduced, live, scene, fresh, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state }),
-    [story, win, domain, refTime, cursor, playing, reduced, live, scene, fresh, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state],
+    () => ({ story, win, domain, refTime, cursor, playing, reduced, live, scene, until, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state }),
+    [story, win, domain, refTime, cursor, playing, reduced, live, scene, until, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state],
   );
 
   // ---- 구간 바꾸기 ----
@@ -215,6 +220,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const recent = (hours: number) => setWindow(Date.now() - Math.min(hours * HOUR, MAX_SPAN), null);
 
   const w = story.workload;
+  const recordedFrom = parseTime(story.recordedFrom);
   const exploreSearch = new URLSearchParams();
   if (sp.get("namespace")) exploreSearch.set("namespace", namespaceParam(w.namespace));
   exploreSearch.set("at", toIso(cursor));
@@ -317,6 +323,11 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               이 구간에는 이 워크로드와 그 아래 Pod 에 기록된 변화가 없습니다. 위의 버튼으로 구간을 넓혀 보세요 (최대 24시간).
             </p>
           ) : null}
+          {recordedFrom !== null ? (
+            <p className={`text-sm text-ink-2 ${full ? "mt-3" : "mt-1"}`} data-testid="recorded-from">
+              이 워크로드의 기록은 <span className="tnum font-bold text-ink">{formatClock(recordedFrom, refTime)}</span> 부터 있어, 거기서부터 재연합니다. 그 전의 일은 알 수 없습니다.
+            </p>
+          ) : null}
           {story.truncated ? <p className={`text-sm text-st-degraded ${full ? "mt-3" : "mt-1"}`}>단계가 2,000개를 넘어 최근 것만 보여 줍니다. 구간을 줄이면 전부 볼 수 있습니다.</p> : null}
         </header>
 
@@ -340,7 +351,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               <StepForwardIcon width={16} height={16} />
             </button>
           </div>
-          <div role="group" aria-label="재생 속도" className="inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong" title="실제 시간의 몇 배로 재생할지">
+          <div role="group" aria-label="재생 속도" className="inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong" title="실제 시간의 몇 배로 재생할지. 일이 몰린 곳은 하나씩 볼 수 있게 더 천천히 갑니다">
             {SPEEDS.map((s) => (
               <button
                 key={s}

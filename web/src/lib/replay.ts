@@ -110,7 +110,7 @@ export function phaseSegments(m: Pick<StoryMember, "createdAt" | "deletedAt" | "
   const firstKind: SegmentKind = created !== null ? "waiting" : m.points[0]?.status === "healthy" ? "ready" : "prior";
   marks.push({ kind: firstKind, at: start });
   const phases = m.phases
-    .map((p) => ({ kind: p.name as SegmentKind, at: parseTime(p.at) }))
+    .map((p) => ({ kind: p.name as SegmentKind, at: parseTime(p.playAt ?? p.at) }))
     .filter((p): p is { kind: SegmentKind; at: number } => p.at !== null)
     .sort((a, b) => a.at - b.at);
   for (const p of phases) marks.push({ kind: p.kind, at: Math.min(Math.max(p.at, start), end) });
@@ -315,6 +315,18 @@ export interface Headline {
   quiet: boolean;
 }
 
+/** 원하는 Pod 는 있는데 준비된 Pod 가 하나도 없던 시간의 합. */
+export function outageMs(m: Pick<StoryMember, "points">, win: Win): number {
+  let sum = 0;
+  m.points.forEach((p, i) => {
+    if (!p.desired || p.ready !== 0) return;
+    const from = Math.max(parseTime(p.at) ?? win.from, win.from);
+    const to = Math.min(parseTime(m.points[i + 1]?.at) ?? win.to, win.to);
+    sum += Math.max(0, to - from);
+  });
+  return sum;
+}
+
 const podUnit = (n: number) => `Pod ${n}개`;
 
 export function buildHeadline(story: StoryResponse, win: Win, ref: number = Date.now()): Headline {
@@ -370,12 +382,24 @@ export function buildHeadline(story: StoryResponse, win: Win, ref: number = Date
     return { text: `${head} ${did}. ${took}${many}`, quiet: false };
   }
 
+  const outage = outageMs(story.workload, win);
+  const down = outage > 0 ? ` 준비된 Pod 가 하나도 없던 시간은 ${outage < 1000 ? `${(outage / 1000).toFixed(1)}초` : formatElapsed(outage)}입니다.` : "";
+  const [next, prev] = [created[0], deleted[0]];
+  // 늘렸다가 줄인 것은 교체가 아니다.
+  const steady = new Set(story.workload.points.flatMap((p) => (p.desired === undefined ? [] : [p.desired]))).size <= 1;
+  if (steady && created.length === 1 && deleted.length === 1 && next && prev && next.uid !== prev.uid && next.owner === prev.owner && prev.createdAt === null && !prev.deletedApprox) {
+    const born = parseTime(next.createdAt) ?? win.from;
+    const ready = parseTime(next.phases.find((x) => x.name === "ready")?.at);
+    const tail = ready === null ? "새 Pod 는 구간 안에서 준비되지 않았습니다." : (ready - born < 1000 ? "새 Pod 는 1초도 안 되어 준비됐습니다." : `새 Pod 는 ${formatElapsed(ready - born)} 만에 준비됐습니다.`);
+    return { text: `${name}: ${formatClock(born, ref)} 에 Pod 1개가 새 Pod 로 교체됐습니다. ${tail}${down}`, quiet: false };
+  }
+
   if (created.length > 0 || deleted.length > 0) {
     const parts: string[] = [];
     if (created.length > 0) parts.push(`${podUnit(created.length)}가 새로 만들어지고`);
     parts.push(deleted.length > 0 ? `${deleted.length}개가 지워졌습니다` : "지워진 것은 없습니다");
     const warn = warns.length > 0 ? ` 경고 Event ${warns.length}건이 있었습니다.` : "";
-    return { text: `${name}: 이 구간에 ${parts.join(" ")}.${warn}`, quiet: false };
+    return { text: `${name}: 이 구간에 ${parts.join(" ")}.${warn}${down}`, quiet: false };
   }
 
   const bits: string[] = [];
@@ -482,7 +506,8 @@ export function describeStep(s: StoryStep): StepText {
   const now = status ? STATUS_LABEL[status] : "";
   const why = s.reason && s.reason !== "Pending" && s.reason !== "Terminating" ? ` (${s.reason})` : "";
   if (s.change === "Created") return { text: `만들어졌습니다${now ? ` — 상태: ${now}` : ""}${why}`, translated: true };
-  if (s.change === "Deleted") return { text: "지워졌습니다", translated: true };
+  if (s.change === "Deleted") return { text: s.reason === "GoneWhileUnwatched" ? "사라진 것을 확인했습니다 (수집이 끊긴 사이라 정확한 시각은 모름)" : "지워졌습니다", translated: true };
+  if (status === "terminating" && s.prevStatus === "terminating") return { text: `종료 과정에서 컨테이너가 끝났습니다${why}`, translated: true };
   if (s.prevStatus && status && s.prevStatus !== status) return { text: `상태가 ${STATUS_LABEL[s.prevStatus]}에서 ${now}(으)로 바뀌었습니다${why}`, translated: true };
   return { text: `상태: ${now || "알 수 없음"}${why}`, translated: true };
 }
@@ -515,11 +540,17 @@ export function warnSteps(steps: readonly StoryStep[]): StoryStep[] {
 
 // ---- 재생 ----
 
+/** 단계가 재생에서 일어나는 시각. 화면에 적는 시각은 at 이다. */
+export function stepTime(s: StoryStep): number | null {
+  return parseTime(s.playAt ?? s.at);
+}
+
 /** 커서 시각까지 일어난 마지막 단계의 순번. 아직 아무 일도 없으면 -1. */
 export function stepIndexAt(steps: readonly StoryStep[], t: number): number {
   let idx = -1;
   for (let i = 0; i < steps.length; i += 1) {
-    const at = parseTime(steps[i]?.at);
+    const s = steps[i];
+    const at = s ? stepTime(s) : null;
     if (at === null || at > t) break;
     idx = i;
   }
@@ -531,7 +562,7 @@ export function stepIndexAt(steps: readonly StoryStep[], t: number): number {
  * 같은 시각의 단계가 여럿이면 한 번에 지난다. 더 없으면 구간의 끝/처음으로 간다.
  */
 export function adjacentStepTime(steps: readonly StoryStep[], t: number, dir: 1 | -1, win: Win): number {
-  const times = steps.map((s) => parseTime(s.at)).filter((v): v is number => v !== null);
+  const times = steps.map(stepTime).filter((v): v is number => v !== null);
   if (dir > 0) {
     for (const at of times) if (at > t) return Math.min(at, win.to);
     return win.to;
@@ -545,12 +576,6 @@ export function adjacentStepTime(steps: readonly StoryStep[], t: number, dir: 1 
 
 export const SPEEDS = [1, 4, 16] as const;
 export type Speed = (typeof SPEEDS)[number];
-
-/** 재생 한 틱 뒤의 커서. 끝에 닿으면 done. */
-export function advanceCursor(t: number, elapsedMs: number, speed: number, win: Win): { t: number; done: boolean } {
-  const next = t + elapsedMs * speed;
-  return next >= win.to ? { t: win.to, done: true } : { t: Math.max(win.from, next), done: false };
-}
 
 export interface PodAt {
   uid: string;

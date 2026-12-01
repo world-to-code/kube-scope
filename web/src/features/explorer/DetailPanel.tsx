@@ -10,7 +10,7 @@ import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../compo
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
-import { detailBlocks, type DetailBlock } from "../../lib/detail";
+import { detailBlocks, type DetailBlock, type EndpointRow } from "../../lib/detail";
 import { OLD_REPLICA_SETS, isOldReplicaSet, withoutOld } from "../../lib/oldReplicaSets";
 import { UNLINKED_KINDS } from "../../lib/graph";
 import { kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
@@ -107,11 +107,77 @@ function RefButton({ target, onSelect }: { target: ResourceRef; onSelect: (r: Re
   );
 }
 
+const ENDPOINT_STATE = {
+  ready: { label: "준비됨", className: "text-st-healthy", status: "healthy" },
+  notReady: { label: "준비 안 됨", className: "font-bold text-st-degraded", status: "degraded" },
+  terminating: { label: "종료 중", className: "text-st-terminating", status: "terminating" },
+} as const;
+
+/** 엔드포인트 하나가 한 줄. 잘 안 보는 것(UID 등)은 줄을 펼쳐야 나온다. */
+function EndpointTable({ rows, onSelect }: { rows: readonly EndpointRow[]; onSelect: (r: ResourceRef) => void }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const bad = rows.filter((r) => r.state !== "ready").length;
+  return (
+    <div className="@container">
+      <p className="mb-2 text-sm text-ink-2">
+        준비됨 <span className="tnum font-bold text-ink">{rows.length - bad}</span>
+        {bad > 0 ? (
+          <span className="ml-3 font-bold text-st-degraded">
+            준비 안 됨·종료 중 <span className="tnum">{bad}</span>
+          </span>
+        ) : null}
+      </p>
+      <ul className="overflow-hidden rounded-md border border-line" aria-label="엔드포인트">
+        {rows.map((r, i) => {
+          const s = ENDPOINT_STATE[r.state];
+          return (
+            <li key={`${r.address}-${i}`} className="group border-b border-line px-3 py-2 text-sm last:border-b-0 hover:bg-raised">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 @min-[520px]:grid-cols-[minmax(130px,auto)_minmax(0,1fr)_auto_auto]">
+                <span className="flex min-w-0 items-center gap-1.5" title={s.label}>
+                  <StatusIcon status={s.status} size={14} decorative />
+                  <span className="tnum font-semibold break-all text-ink">{r.address || "주소 없음"}</span>
+                  <span className={r.state === "ready" ? "sr-only" : `shrink-0 text-xs ${s.className}`}>{s.label}</span>
+                  <CopyButton text={r.address} label={r.address || "주소"} />
+                </span>
+                <span className="order-3 min-w-0 @min-[520px]:order-none">{r.ref ? <RefButton target={r.ref} onSelect={onSelect} /> : <span className="text-ink-3">{r.target || "대상 없음"}</span>}</span>
+                <span className="order-4 text-right text-xs text-ink-2 @min-[520px]:order-none" title="노드">
+                  {r.node || "노드 모름"}
+                </span>
+                {r.more.length > 0 ? (
+                  <button type="button" aria-expanded={open === i} aria-label={`${r.address || "엔드포인트"} 자세히`} onClick={() => setOpen(open === i ? null : i)} className="inline-flex h-7 w-7 items-center justify-center justify-self-end rounded text-ink-3 hover:bg-sunken hover:text-ink">
+                    <ChevronRightIcon width={14} height={14} className={open === i ? "rotate-90" : ""} />
+                  </button>
+                ) : (
+                  <span />
+                )}
+              </div>
+              {open === i ? (
+                <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-line pt-1.5 text-xs">
+                  {r.more.map((m) => (
+                    <Fragment key={m.key}>
+                      <dt className="text-ink-3">{m.key}</dt>
+                      <dd className="break-all text-ink">{m.value}</dd>
+                      <dd>
+                        <CopyButton text={m.value} label={m.key} />
+                      </dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 function DetailBlockView({ block, onSelect }: { block: DetailBlock; onSelect: (r: ResourceRef) => void }) {
   return (
     <Section id={block.id} title={block.title} count={block.count} open={block.open}>
       {block.count === 0 ? <p className="text-sm text-ink-3">{block.empty}</p> : null}
       {block.note ? <p className="mb-2 text-sm text-ink-3">{block.note}</p> : null}
+      {block.endpoints ? <EndpointTable rows={block.endpoints} onSelect={onSelect} /> : null}
       <div className="flex flex-col gap-3">
         {block.groups.map((g, gi) => (
           <div key={g.title ?? gi}>

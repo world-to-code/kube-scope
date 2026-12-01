@@ -20,6 +20,17 @@ export interface DetailGroup {
   rows: DetailRow[];
 }
 
+/** 엔드포인트 하나. 표의 한 줄이다. */
+export interface EndpointRow {
+  address: string;
+  state: "ready" | "notReady" | "terminating";
+  target: string;
+  ref?: ResourceRef;
+  node: string;
+  /** 줄을 펼치면 나오는 것 */
+  more: DetailRow[];
+}
+
 /** 접고 펼 수 있는 한 묶음. */
 export interface DetailBlock {
   id: string;
@@ -30,6 +41,8 @@ export interface DetailBlock {
   open: boolean;
   /** 묶음 위에 붙이는 설명 */
   note?: string;
+  /** 엔드포인트는 서로 견줄 수 있게 표로 보여 준다 */
+  endpoints?: EndpointRow[];
   /** 비어 있을 때 보여 줄 문장 (없으면 묶음을 아예 숨긴다) */
   empty?: string;
 }
@@ -127,20 +140,20 @@ function volumeRows(spec: Obj): DetailRow[] {
 const podSetup = (spec: Obj): DetailRow[] =>
   rowsOf(["재시작 정책", spec.restartPolicy], ["종료 대기", seconds("최대", spec.terminationGracePeriodSeconds)], ["DNS 정책", spec.dnsPolicy], ["노드 네트워크 사용", spec.hostNetwork === true ? "예" : ""]);
 
-function endpointGroups(d: Obj): DetailGroup[] {
-  return list(d.endpoints).map((e, i) => {
+function endpointRows(d: Obj): EndpointRow[] {
+  return list(d.endpoints).map((e) => {
     const target = obj(e.target);
     const kind = str(target.kind);
     const name = str(target.name);
     const uid = str(target.uid);
-    const ready = e.ready !== false;
-    const rows: DetailRow[] = [{ key: "준비", value: e.terminating === true ? "종료 중" : ready ? "됨" : "안 됨", ...(ready || e.terminating === true ? {} : { tone: "warn" as const }) }];
-    if (e.terminating === true && e.serving !== undefined) rows.push({ key: "종료 중에도 응답", value: e.serving === true ? "예" : "아니요" });
-    if (e.targetHidden === true) rows.push({ key: "대상", value: "없거나 볼 권한이 없음" });
-    else if (name) rows.push({ key: `대상 ${kind}`, value: name, raw: uid, ...(uid && isKind(kind) ? { ref: { uid, kind, namespace: str(target.namespace), name } } : {}) });
-    if (uid) rows.push({ key: "대상 UID", value: uid });
-    rows.push(...rowsOf(["노드", e.nodeName], ["호스트 이름", e.hostname], ["영역", e.zone]));
-    return { title: names(e.addresses) || `엔드포인트 ${i + 1}`, rows };
+    return {
+      address: names(e.addresses),
+      state: e.terminating === true ? "terminating" : e.ready === false ? "notReady" : "ready",
+      target: e.targetHidden === true ? "없거나 볼 권한이 없음" : name ? (kind === "Pod" ? name : `${kind} ${name}`) : "",
+      ...(uid && name && isKind(kind) ? { ref: { uid, kind, namespace: str(target.namespace), name } } : {}),
+      node: str(e.nodeName),
+      more: rowsOf(["종료 중에도 응답", e.terminating === true ? (e.serving === true ? "예" : e.serving === false ? "아니요" : "") : ""], ["호스트 이름", e.hostname], ["영역", e.zone], ["대상 UID", uid]),
+    };
   });
 }
 
@@ -156,11 +169,13 @@ function coreBlocks(kind: string, d: Obj, spec: Obj, status: Obj): Array<DetailB
   switch (kind) {
     case "EndpointSlice":
     case "Endpoints": {
-      const b = block("endpoints", "엔드포인트", endpointGroups(d), true);
+      const endpoints = endpointRows(d);
+      const ports = list(d.ports).map(port);
+      const p = block("endpoint-ports", "포트", [{ rows: [...ports, ...rowsOf(["주소 종류", d.addressType])] }], true);
+      const note = d.endpointsOmitted ? { note: `많아서 ${str(d.endpointsOmitted)}개는 수집하지 않았습니다.` } : {};
       return [
-        block("endpoint-ports", "포트", [{ rows: [...rowsOf(["주소 종류", d.addressType]), ...list(d.ports).map(port)] }], true),
-        // 개수는 줄 수가 아니라 엔드포인트 수다.
-        b && { ...b, count: b.groups.length, ...(d.endpointsOmitted ? { note: `많아서 ${str(d.endpointsOmitted)}개는 수집하지 않았습니다.` } : {}) },
+        endpoints.length > 0 ? { id: "endpoints", title: "엔드포인트", count: endpoints.length, groups: [], endpoints, open: true, ...note } : null,
+        p && { ...p, count: ports.length }, // 주소 종류는 포트가 아니다
       ];
     }
     case "Service":

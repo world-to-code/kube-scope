@@ -427,11 +427,15 @@ interface Member extends ResourceRef {
   createdAt: string | null;      // 구간 안에서 만들어졌으면 그 시각. 그 전부터 있었으면 null
   deletedAt: string | null;      // 구간 안에서 지워졌으면 그 시각
   node?: string; images?: string[];   // Pod
-  phases: Array<{ name: "scheduled" | "pulling" | "pulled" | "created" | "started" | "ready" | "killing"; at: string }>;
+  phases: Array<{ name: "scheduled" | "pulling" | "pulled" | "created" | "started" | "ready" | "killing"; at: string; playAt?: string }>;
+  seenAt?: string;               // 그 전부터 있었지만 기록은 이때부터 있다 (만들어진 때는 모른다)
+  deletedApprox?: boolean;       // 지켜보지 않는 사이에 사라졌다. deletedAt 은 없어진 것을 확인한 때다
+  terminationInferred?: boolean; // 종료의 시작을 상태가 아니라 Killing 이벤트로 판단했다
                                  // Pod 의 생애. 단계마다 처음 일어난 시각, 시간순. 일어나지 않은(또는 구간 밖의) 단계는 없다
   points: Point[];               // 상태나 파드 수가 바뀐 시점들. 첫 점은 구간 시작 때의 상태(그때 있었다면)
 }
-{ from: string; to: string; truncated: boolean;
+{ from: string; to: string; recordedFrom: string | null;
+  truncated: boolean;
   workload: Member;
   members: Member[];             // 워크로드 아래 전부 (ReplicaSet, Pod, Job …), 구간 안에서 지워진 것 포함
   steps: Array<{                 // 시간순. 최대 2000개 (넘으면 최근 것만, truncated=true)
@@ -462,9 +466,13 @@ interface Member extends ResourceRef {
 ```ts
 { related: Member[];             // 둘레의 리소스 (소유자, Service, 경로, Gateway, Node, PVC, PV, ConfigMap, ServiceAccount, HPA, PDB). 최대 80개. owner 는 늘 ""
   links: Array<{ source: string; target: string; type: EdgeType;   // refers 는 없다
-                 spans: Array<{ from: string; to: string | null }> }>;  // 이어져 있던 시간. to 가 null 이면 구간 끝까지
+                 spans: Array<{ from: string; to: string | null; fromApprox?: boolean }> }>;  // 이어져 있던 시간. to 가 null 이면 구간 끝까지
   linksApprox: boolean;          // 계산이 너무 커서 spans 가 구간 전체다. 양 끝이 모두 있을 때만 그린다
   relatedTruncated: boolean }    // 둘레의 리소스나 그 관측을 일부만 담았다
 ```
 - `links` 는 관측에서 계산한 설정상의 연결이다 (`selects` 는 EndpointSlice 가 가리킨 시간). 실제 통신이나 장애의 원인을 뜻하지 않는다.
+- **기록이 구간 중간에 시작됐으면** `recordedFrom`(아니면 null)과 `from` 이 첫 전체 목록을 다 받은 때가 된다. 처음 본 것은 만들어진 것이 아니다. `createdAt` 은 만들어지는 것을 봤거나, 지켜보지 않는 사이에 만들어졌고 쿠버네티스의 생성 시각이 구간 안일 때만 있다.
+- **종료:** Pod 가 종료를 시작한 뒤의 상태는 `terminating` 이고, 그 사이의 PodFailed 는 오류로 치지 않는다. 종료 상태를 기록하지 않던 때의 것은 `Stopping container` 로 시작하는 마지막 Killing 뒤에 다시 정상이 되지 않고 지워졌을 때만 종료로 본다. 컨테이너만 다시 시작한 것은 종료가 아니다.
+- **단계의 `playAt`:** 재생에 쓰는 시각이다. 단계는 이 순서로 온다. 이벤트의 `at` 은 초 단위라, 그 초 안에서 에이전트가 받은 시각을 쓴다. 받은 시각을 모르거나(반복된 이벤트, 전체 목록) 원인이 결과보다 늦어지면 앞뒤 단계 사이에 놓는다. 화면에는 `at` 을 적는다.
+- **Service → Pod 의 `spans`:** 엔드포인트가 준비된 동안이다. 준비 상태가 없는 예전 기록이나 일부만 수집한 기록은 가리킨 Pod 를 모두 쓴다. `fromApprox` 면 `from` 은 이어진 것을 처음 안 때다.
 - `spans` 의 시각은 관측한 때라, 실제로 바뀐 때보다 조금 늦을 수 있다.
