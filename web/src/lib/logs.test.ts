@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterLogs, LogTail, parseLogs, shortFields, type LogLine } from "./logs";
+import { causeOf, filterLogs, groupLogs, LogTail, parseLogs, shortFields, type LogLine } from "./logs";
 
 const one = (s: string): LogLine => {
   const line = parseLogs(s)[0];
@@ -45,12 +45,79 @@ describe("parseLogs", () => {
 });
 
 describe("filterLogs", () => {
-  const lines = parseLogs('{"level":"error","msg":"주문 실패","stack":"File \\"main.py\\""}\nINFO started\nplain');
+  const lines = groupLogs(parseLogs('{"level":"error","msg":"주문 실패","stack":"File \\"main.py\\""}\nINFO started\nplain'));
   it("모든 말이 들어 있고 숨기지 않은 레벨인 줄만 남긴다", () => {
     expect(filterLogs(lines, "", new Set()).length).toBe(3);
-    expect(filterLogs(lines, "주문 ERROR", new Set()).map((l) => l.id)).toEqual([0]);
-    expect(filterLogs(lines, 'file "main.py"', new Set()).map((l) => l.id)).toEqual([0]);
-    expect(filterLogs(lines, "", new Set(["error", "unknown"])).map((l) => l.id)).toEqual([1]);
+    expect(filterLogs(lines, "주문 ERROR", new Set()).map((e) => e.head.id)).toEqual([0]);
+    expect(filterLogs(lines, 'file "main.py"', new Set()).map((e) => e.head.id)).toEqual([0]);
+    expect(filterLogs(lines, "", new Set(["error", "unknown"])).map((e) => e.head.id)).toEqual([1]);
+  });
+});
+
+describe("groupLogs", () => {
+  /** 한 건마다 첫 줄과 이어진 줄의 수 */
+  const groups = (text: string) => groupLogs(parseLogs(text)).map((e) => `${e.head.raw} +${e.rest.length}`);
+
+  it("Java: 로그 줄, 예외, 호출 위치, 원인을 한 건으로 묶는다", () => {
+    const text = [
+      "2026-12-01 ERROR 주문 실패",
+      "java.lang.IllegalStateException: 잘못된 상태",
+      "\tat com.shop.Order.pay(Order.java:10)",
+      "Caused by: java.sql.SQLException: 연결 끊김",
+      "\tat com.shop.Db.open(Db.java:3)",
+      "\t... 12 more",
+      "2026-12-01 INFO 다음 요청",
+    ].join("\n");
+    expect(groups(text)).toEqual(["2026-12-01 ERROR 주문 실패 +5", "2026-12-01 INFO 다음 요청 +0"]);
+    const [entry] = groupLogs(parseLogs(text));
+    expect(entry && causeOf(entry)).toBe("Caused by: java.sql.SQLException: 연결 끊김");
+  });
+
+  it("Python: 마지막 예외 줄과, 이어서 난 예외까지 묶는다", () => {
+    const trace = (name: string) => `Traceback (most recent call last):\n  File "main.py", line 1, in <module>\n    run()\n${name}`;
+    const text = `ERROR:root:실패\n${trace("KeyError: 'a'")}\n\nDuring handling of the above exception, another exception occurred:\n\n${trace("app.OrderFailed: 주문 3")}\nstarted`;
+    expect(groups(text)).toEqual(["ERROR:root:실패 +11", "started +0"]);
+    const [entry] = groupLogs(parseLogs(text));
+    expect(entry && causeOf(entry)).toBe("app.OrderFailed: 주문 3");
+  });
+
+  it("Go 의 panic 과 Node 의 오류를 묶는다", () => {
+    expect(groups("panic: boom\n\ngoroutine 1 [running]:\nmain.(*S).run(0x1, {0x2, 0x3})\n\t/app/main.go:10 +0x1d\ncreated by main.main in goroutine 1\n\t/app/main.go:5\nexit status 2\nstarted")).toEqual(["panic: boom +7", "started +0"]);
+    expect(groups("Error: boom\n    at run (/app/a.js:1:2) {\n  code: 'E'\n}\n}")).toEqual(["Error: boom +3", "} +0"]);
+  });
+
+  it("관계가 분명하지 않으면 묶지 않는다", () => {
+    const info = "2026-12-01 INFO 요청";
+    for (const [name, text] of [
+      ["다른 레벨의 줄 뒤에 난 새 오류", `${info}\nTraceback (most recent call last):`],
+      ["다른 레벨의 줄 뒤에 난 예외", `${info}\njava.lang.RuntimeException: x`],
+      ["호출 위치가 없는 Caused by", `${info}\nCaused by: x`],
+      ["레벨이 적힌 들여쓴 줄", `${info}\n  WARN 느림`],
+      ["빈 줄", `${info}\n\n`],
+      ["괄호로 끝나는 보통 줄", `${info}\nmain.run(1)`],
+      ["JSON 뒤의 들여쓴 줄", '{"level":"error","msg":"a"}\n  at x'],
+      ["1초 넘게 떨어진 줄", "2026-12-01T00:00:00Z ERROR a\n2026-12-01T00:00:01.5Z   at x"],
+    ]) {
+      expect(groupLogs(parseLogs(text ?? "")).every((e) => e.rest.length === 0), name).toBe(true);
+    }
+    expect(groups("2026-12-01T00:00:00Z ERROR a\n2026-12-01T00:00:00.5Z   at x")).toEqual(["ERROR a +1"]);
+    // Python 오류가 끝나기 전에 다른 로그가 끼면 거기서 끝낸다.
+    expect(groups(`Traceback (most recent call last):\n  File "a"\n${info}\nValueError: x`)).toHaveLength(3);
+  });
+
+  it("줄을 빠뜨리거나 순서를 바꾸지 않고, 아주 긴 줄도 바로 처리한다", () => {
+    const text = `a\n  b\n\npanic: x\n\n${"(".repeat(300_000)}\n${"a.".repeat(150_000)}\n${" ".repeat(300_000)}\n  c`;
+    const lines = parseLogs(text);
+    const start = performance.now();
+    expect(groupLogs(lines).flatMap((e) => [e.head, ...e.rest])).toEqual(lines);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("찾거나 숨길 때 한 건을 통째로 다룬다", () => {
+    const entries = groupLogs(parseLogs("ERROR 실패\n  at pay.js\nINFO ok"));
+    expect(filterLogs(entries, "실패 PAY.js", new Set()).map((e) => e.rest.length)).toEqual([1]);
+    expect(filterLogs(entries, "", new Set(["error"])).map((e) => e.head.raw)).toEqual(["INFO ok"]);
+    expect(filterLogs(entries, "", new Set(["unknown"]))).toHaveLength(2);
   });
 });
 

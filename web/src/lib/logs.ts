@@ -133,13 +133,78 @@ export function shortFields(line: LogLine): LogField[] {
   return line.fields.filter((f) => !skip.has(f.key) && f.value !== "" && f.value.length <= 60 && !f.value.includes("\n")).slice(0, 4);
 }
 
-/** 공백으로 나눈 말이 모두 들어 있는 줄. 대소문자는 가리지 않는다. 해석한 값도 찾는다 (JSON 원문에서는 따옴표와 줄바꿈이 다르게 적혀 있다). */
-export function filterLogs(lines: readonly LogLine[], query: string, hidden: ReadonlySet<LogLevel>): LogLine[] {
+/** 화면에 한 건으로 보여 줄 줄들. rest 는 head 에 이어지는 스택 트레이스 같은 줄이다. */
+export interface LogEntry {
+  head: LogLine;
+  rest: readonly LogLine[];
+}
+
+/** 이보다 떨어진 줄은 잇지 않는다 (ms). */
+const JOIN_GAP = 1000;
+const TRACEBACK = "Traceback (most recent call last):";
+const PY_CHAIN = /^(?:During handling of the above exception|The above exception was the direct cause)/;
+/** 들여쓰지 않은 예외 줄: ValueError: x, java.lang.IllegalStateException: x, KeyboardInterrupt */
+const NAMED = /^[\w$.]+(?:: |$)/;
+const EXCEPTION = /^[\w$.]+(?:Exception|Error)(?:: |$)/;
+const GO_HEAD = /^(?:panic: |fatal error: )/;
+const indented = (s: string) => /^\s+\S/.test(s);
+
+function goLine(s: string): boolean {
+  return /^(?:goroutine \d+ \[|created by |\[signal |exit status \d|panic: )/.test(s) || (/^[^\s(]+\(/.test(s) && s.endsWith(")"));
+}
+
+/**
+ * 여러 줄로 나뉜 평문을 한 건으로 묶는다. 순서와 줄은 바꾸지 않는다.
+ * 모양이 분명할 때만 묶는다. 관계없는 줄에 붙이면 그 레벨을 숨길 때 오류까지 사라진다.
+ */
+export function groupLogs(lines: readonly LogLine[]): LogEntry[] {
+  const out: { head: LogLine; rest: LogLine[] }[] = [];
+  // Python 은 들여쓰지 않은 예외 줄로 끝나고, 빈 줄 뒤에 다른 예외가 이어질 수 있다.
+  let python: "" | "frames" | "done" | "chain" = "";
+  let go = false;
+  lines.forEach((line, i) => {
+    const entry = out.at(-1);
+    const prev = lines[i - 1];
+    const s = line.raw;
+    const next = lines[i + 1]?.raw ?? "";
+    const joins = (): boolean => {
+      if (!entry || !prev || line.json || entry.head.json || line.level !== "unknown") return false;
+      if (line.time !== null && prev.time !== null && Math.abs(line.time - prev.time) > JOIN_GAP) return false;
+      if (indented(s)) return true;
+      if (go) return s === "" ? goLine(next) : goLine(s);
+      if (python === "frames") return NAMED.test(s);
+      if (python === "done" && (s === "" ? PY_CHAIN.test(next) : PY_CHAIN.test(s))) return true;
+      if (python === "chain") return s === "" ? next === TRACEBACK : s === TRACEBACK;
+      if (s === "}" || s === "]") return indented(prev.raw);
+      if (s.startsWith("Caused by: ")) return entry.rest.some((r) => indented(r.raw));
+      return entry.head.level === "error" && entry.rest.length === 0 && (s === TRACEBACK || EXCEPTION.test(s));
+    };
+    if (entry && joins()) {
+      entry.rest.push(line);
+    } else {
+      out.push({ head: line, rest: [] });
+      python = "";
+      go = GO_HEAD.test(s);
+    }
+    if (s === TRACEBACK) python = "frames";
+    else if (python === "frames" && !indented(s)) python = "done";
+    else if (python === "done" && PY_CHAIN.test(s)) python = "chain";
+  });
+  return out;
+}
+
+/** 접었을 때도 보여 줄 원인. 마지막에 나온 예외 줄이다. */
+export function causeOf(entry: LogEntry): string | null {
+  return entry.rest.findLast((l) => l.raw.startsWith("Caused by: ") || NAMED.test(l.raw))?.raw ?? null;
+}
+
+/** 공백으로 나눈 말이 모두 들어 있는 건. 레벨은 첫 줄의 것이다. 대소문자는 가리지 않는다. 해석한 값도 찾는다 (JSON 원문에서는 따옴표와 줄바꿈이 다르게 적혀 있다). */
+export function filterLogs(entries: readonly LogEntry[], query: string, hidden: ReadonlySet<LogLevel>): LogEntry[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return lines.filter((l) => {
-    if (hidden.has(l.level)) return false;
+  return entries.filter(({ head, rest }) => {
+    if (hidden.has(head.level)) return false;
     if (words.length === 0) return true;
-    const hay = `${l.raw}\n${l.fields.map((f) => f.value).join("\n")}`.toLowerCase();
+    const hay = [head.raw, ...head.fields.map((f) => f.value), ...rest.map((l) => l.raw)].join("\n").toLowerCase();
     return words.every((w) => hay.includes(w));
   });
 }

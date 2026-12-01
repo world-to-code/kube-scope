@@ -3,7 +3,7 @@ import { ApiError, api } from "../../api/client";
 import type { FollowEnd } from "../../api/types";
 import { CopyTextButton } from "../../components/CopyTextButton";
 import { ChevronRightIcon } from "../../components/icons";
-import { filterLogs, LEVEL_LABEL, LOG_LEVELS, LogTail, parseLogs, shortFields, type LogLevel, type LogLine } from "../../lib/logs";
+import { causeOf, filterLogs, groupLogs, LEVEL_LABEL, LOG_LEVELS, LogTail, parseLogs, shortFields, type LogLevel, type LogLine } from "../../lib/logs";
 import { useStoredFlag } from "../../lib/storage";
 import { formatClock, formatFull, parseTime } from "../../lib/time";
 import { useNarrow } from "../../lib/useNarrow";
@@ -33,9 +33,17 @@ const BUTTON = "inline-flex h-8 shrink-0 items-center rounded-md border border-l
 const LEVEL_TEXT: Record<LogLevel, string> = { error: "text-st-error", warn: "text-st-degraded", info: "text-st-pending", debug: "text-ink-3", unknown: "text-ink-3" };
 const LEVEL_BAR: Record<LogLevel, string> = { error: "bg-st-error", warn: "bg-st-degraded", info: "bg-st-pending", debug: "bg-line-strong", unknown: "bg-line" };
 
-/** 로그 한 건. JSON 은 펼치면 필드마다 나오고, 평문은 원문 그대로 다 나온다. */
-const Row = memo(function Row({ line, plain, narrow }: { line: LogLine; plain: boolean; narrow: boolean }) {
+/** 이보다 많이 이어지면 접어 둔다. */
+const FOLD = 3;
+
+/**
+ * 로그 한 건. JSON 은 펼치면 필드마다 나오고, 평문은 원문 그대로 나온다.
+ * more 는 이어지는 줄이다. 배열이 아니라 글이라서 이어보는 동안 바뀌지 않은 건을 다시 그리지 않는다.
+ */
+const Row = memo(function Row({ line, more, cause, plain, narrow, unfold }: { line: LogLine; more: string | null; cause: string | null; plain: boolean; narrow: boolean; unfold: boolean }) {
   const [open, setOpen] = useState(false);
+  const count = more === null ? 0 : more.split("\n").length;
+  const folds = count > FOLD && !unfold;
   const json = line.json && !plain;
   const stamp = line.time === null ? null : (
     <span className="tnum shrink-0 text-ink-3" title={formatFull(line.time)}>
@@ -55,7 +63,16 @@ const Row = memo(function Row({ line, plain, narrow }: { line: LogLine; plain: b
         {bar}
         {stamp}
         {level}
-        <span className={`${body} break-words whitespace-pre-wrap text-ink`}>{line.raw || " "}</span>
+        <div className={`${body} break-words whitespace-pre-wrap text-ink`}>
+          {line.raw || " "}
+          {more === null ? null : !folds || open ? <div className="text-ink-2">{more}</div> : cause === null ? null : <div className="text-ink-2">{cause}</div>}
+          {folds ? (
+            <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mt-0.5 inline-flex items-center gap-1 font-sans font-bold text-accent hover:underline">
+              <ChevronRightIcon width={11} height={11} className={open ? "rotate-90" : ""} />
+              {open ? "접기" : `이어지는 ${count}줄 보기`}
+            </button>
+          ) : null}
+        </div>
       </li>
     );
   }
@@ -100,12 +117,15 @@ function LogLines({ lines, read, following, container, wide }: { lines: readonly
   const [query, setQuery] = useState("");
   const [hidden, setHidden] = useState<ReadonlySet<LogLevel>>(new Set());
   const [plain, setPlain] = useStoredFlag("kubescope.logs.plain", false);
-  const shown = useMemo(() => filterLogs(lines, query, hidden), [lines, query, hidden]);
+  // 원문은 묶지 않고 줄마다 보여 준다.
+  const entries = useMemo(() => (plain ? lines.map((head) => ({ head, rest: [] })) : groupLogs(lines)), [lines, plain]);
+  const shown = useMemo(() => filterLogs(entries, query, hidden), [entries, query, hidden]);
+  const shownLines = useMemo(() => shown.flatMap((e) => [e.head, ...e.rest]), [shown]);
   const counts = useMemo(() => {
     const m = new Map<LogLevel, number>();
-    for (const l of lines) m.set(l.level, (m.get(l.level) ?? 0) + 1);
+    for (const { head } of entries) m.set(head.level, (m.get(head.level) ?? 0) + 1);
     return m;
-  }, [lines]);
+  }, [entries]);
   const list = useRef<HTMLUListElement>(null);
   const [box, narrow] = useNarrow(640);
   const bottom = useRef(true); // 위쪽을 읽는 중이면 새 줄이 와도 움직이지 않는다
@@ -148,9 +168,9 @@ function LogLines({ lines, read, following, container, wide }: { lines: readonly
           <input type="checkbox" checked={plain} onChange={(e) => setPlain(e.target.checked)} />
           원문
         </label>
-        <CopyTextButton text={shown.map((l) => l.raw).join("\n")} label="보이는 줄 복사" />
+        <CopyTextButton text={shownLines.map((l) => l.raw).join("\n")} label="보이는 줄 복사" />
         <span role="status" aria-live={following ? "off" : "polite"} className="tnum text-xs text-ink-3">
-          {shown.length === lines.length ? `${lines.length}줄` : `${lines.length}줄 중 ${shown.length}줄`}
+          {shownLines.length === lines.length ? `${lines.length}줄` : `${lines.length}줄 중 ${shownLines.length}줄`}
         </span>
       </div>
       <ul
@@ -163,7 +183,17 @@ function LogLines({ lines, read, following, container, wide }: { lines: readonly
         aria-label={`${container} 로그`}
         className={`overflow-auto rounded-md border border-line bg-sunken font-mono text-xs leading-relaxed ${wide ? "min-h-[240px] flex-1" : "max-h-[460px]"}`}
       >
-        {shown.length === 0 ? <li className="p-3 font-sans text-sm text-ink-3">조건에 맞는 줄이 없습니다.</li> : shown.map((l) => <Row key={l.id} line={l} plain={plain} narrow={narrow} />)}
+        {shown.length === 0 ? <li className="p-3 font-sans text-sm text-ink-3">조건에 맞는 줄이 없습니다.</li> : shown.map((e) => (
+          <Row
+            key={e.head.id}
+            line={e.head}
+            more={e.rest.length === 0 ? null : e.rest.map((l) => l.raw).join("\n")}
+            cause={causeOf(e)}
+            plain={plain}
+            narrow={narrow}
+            unfold={query.trim() !== ""} // 찾은 말이 접힌 곳에 있을 수 있다
+          />
+        ))}
       </ul>
     </div>
   );

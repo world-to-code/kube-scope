@@ -35,6 +35,32 @@ describe("PodLogsView", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("스택 트레이스는 원인만 남기고 접고, 찾는 동안에는 펼치고, 원문에서는 묶지 않는다", async () => {
+    const text = 'ERROR 실패\nTraceback (most recent call last):\n  File "main.py"\n    pay()\nKeyError: 3\nINFO ok\n';
+    vi.stubGlobal("fetch", async () => json({ text, truncated: false, readAt: "2026-12-01T00:00:00Z" }));
+    const user = userEvent.setup();
+    view();
+    await user.click(screen.getByRole("button", { name: "로그 보기" }));
+    const more = await screen.findByRole("button", { name: "이어지는 4줄 보기" });
+    expect(screen.getByText("KeyError: 3")).toBeInTheDocument();
+    expect(screen.queryByText(/main\.py/)).toBeNull();
+    expect(screen.getByText("6줄")).toBeInTheDocument();
+    await user.click(more);
+    expect(screen.getByText(/main\.py/).textContent).toBe('Traceback (most recent call last):\n  File "main.py"\n    pay()\nKeyError: 3');
+    await user.click(screen.getByRole("button", { name: "접기" }));
+    expect(screen.queryByText(/main\.py/)).toBeNull();
+
+    await user.type(screen.getByRole("searchbox", { name: "로그에서 찾기" }), "pay");
+    expect(screen.getByText(/main\.py/)).toBeInTheDocument();
+    expect(screen.getByText("6줄 중 5줄")).toBeInTheDocument();
+    await user.clear(screen.getByRole("searchbox", { name: "로그에서 찾기" }));
+    await user.click(screen.getByRole("button", { name: /^ERROR/ }));
+    expect(screen.queryByText("KeyError: 3")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^ERROR/ }));
+    await user.click(screen.getByLabelText("원문"));
+    expect(screen.getByText(/main\.py/).textContent).toBe('  File "main.py"');
+  });
+
   it("JSON 은 펼쳐서 필드를 보고, 찾기와 레벨로 줄이고, 원문으로 바꾼다", async () => {
     const json1 = '{"level":"ERROR","msg":"주문 조회 실패","order_id":8159,"stack":"Traceback:\\n  File main.py"}';
     vi.stubGlobal("fetch", async () => json({ text: `2026-12-01T00:00:00Z ${json1}\n2026-12-01T00:00:01Z INFO  plain  text\n`, truncated: false, readAt: "2026-12-01T00:00:02Z" }));
