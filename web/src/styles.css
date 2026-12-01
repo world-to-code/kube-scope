@@ -434,6 +434,15 @@
 .slide-in {
   animation: slide-in 220ms cubic-bezier(0.2, 0.8, 0.3, 1);
 }
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+.slide-in-left {
+  animation: slide-in-left 220ms cubic-bezier(0.2, 0.8, 0.3, 1);
+}
 .scene-meter {
   transition: transform 400ms ease-out;
   transform-origin: left;
@@ -460,6 +469,7 @@
   .scene-flow,
   .rise-in,
   .slide-in,
+  .slide-in-left,
   .status-pop,
   .status-turn,
   .usage-now,

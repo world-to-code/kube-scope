@@ -1,5 +1,6 @@
-import { Suspense, lazy, useEffect, useRef, type KeyboardEvent } from "react";
-import { PanelIcon } from "../../components/icons";
+import { Suspense, lazy, useCallback, useRef, useState, type KeyboardEvent } from "react";
+import { Drawer } from "../../components/Drawer";
+import { ListIcon, PanelIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
 import { SkeletonBlock } from "../../components/States";
 import { useDelayedOn, useMediaQuery, usePanelWidth } from "../../lib/hooks";
@@ -56,7 +57,7 @@ function Tabs({ active, onChange }: { active: ExplorerTab; onChange: (t: Explore
             aria-controls="explorer-tabpanel"
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(t.key)}
-            className={`relative px-3.5 text-base focus-visible:outline-offset-[-2px] ${
+            className={`relative px-2.5 text-base whitespace-nowrap sm:px-3.5 focus-visible:outline-offset-[-2px] ${
               selected ? "font-bold text-ink after:absolute after:inset-x-2 after:bottom-0 after:h-[3px] after:rounded-full after:bg-accent" : "font-medium text-ink-2 hover:text-ink"
             }`}
           >
@@ -68,27 +69,14 @@ function Tabs({ active, onChange }: { active: ExplorerTab; onChange: (t: Explore
   );
 }
 
-function Drawer({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="absolute inset-0 z-30 flex justify-end">
-      <button type="button" aria-label="상세 닫기" className="absolute inset-0 cursor-default bg-ink/30" onClick={onClose} />
-      <aside role="dialog" aria-label="리소스 상세" className="slide-in relative h-full w-[min(460px,94vw)] border-l border-line shadow-pop">
-        {children}
-      </aside>
-    </div>
-  );
-}
-
 export default function ExplorerPage() {
   const [url, update] = useUrlState();
   const wide = useMediaQuery("(min-width: 1024px)");
+  // 목록을 나란히 두면 가운데가 너무 좁은 화면에서는 단추로 연다.
+  const listBeside = useMediaQuery("(min-width: 768px)");
+  const [listOpen, setListOpen] = useState(false);
+  const closeList = useCallback(() => setListOpen(false), []);
+  const closeDetail = useCallback(() => update({ uid: null }, { replace: false }), [update]);
   const [leftW, setLeftW] = usePanelWidth("kubescope.panel.left", LEFT.initial, LEFT.min, LEFT.max);
   const [rightW, setRightW] = usePanelWidth("kubescope.panel.right", RIGHT.initial, RIGHT.min, RIGHT.max);
   const [detailOpen, setDetailOpen] = usePanelWidth("kubescope.panel.detailOpen", 1, 0, 1);
@@ -100,13 +88,26 @@ export default function ExplorerPage() {
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
       <h2 className="sr-only">탐색기, {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h2>
-      <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 280 }}>
-        <ResourceList />
-      </aside>
-      {wide ? <ResizeHandle label="리소스 목록 너비" side="left" width={leftW} min={LEFT.min} max={LEFT.max} onChange={setLeftW} /> : <div className="w-px shrink-0 bg-line" />}
+      {listBeside ? (
+        <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 280 }}>
+          <ResourceList />
+        </aside>
+      ) : null}
+      {!listBeside ? null : wide ? <ResizeHandle label="리소스 목록 너비" side="left" width={leftW} min={LEFT.min} max={LEFT.max} onChange={setLeftW} /> : <div className="w-px shrink-0 bg-line" />}
 
       <section className="flex h-full min-w-0 flex-1 flex-col bg-surface">
         <div className="flex h-11 shrink-0 items-stretch border-b border-line pr-3 pl-2">
+          {listBeside ? null : (
+            <button
+              type="button"
+              onClick={() => setListOpen(true)}
+              aria-label="리소스 목록 열기"
+              title="리소스 목록"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center self-center rounded-md text-ink hover:bg-raised"
+            >
+              <ListIcon width={18} height={18} />
+            </button>
+          )}
           <Tabs active={url.tab} onChange={(tab) => update({ tab }, { replace: false })} />
           {wide ? (
             <button
@@ -148,8 +149,21 @@ export default function ExplorerPage() {
           </aside>
         </>
       ) : null}
+      {!listBeside && listOpen ? (
+        <Drawer label="리소스 목록" side="left" className="w-[min(340px,90vw)]" onClose={closeList}>
+          {/* 리소스를 고르면 상세가 열리므로 목록은 닫는다. */}
+          <div
+            className="h-full"
+            onClick={(e) => {
+              if (e.target instanceof Element && e.target.closest('[role="option"]')) closeList();
+            }}
+          >
+            <ResourceList />
+          </div>
+        </Drawer>
+      ) : null}
       {!wide && detailReady ? (
-        <Drawer onClose={() => update({ uid: null }, { replace: false })}>
+        <Drawer label="리소스 상세" side="right" className="w-[min(460px,94vw)]" onClose={closeDetail}>
           <DetailPanel />
         </Drawer>
       ) : null}

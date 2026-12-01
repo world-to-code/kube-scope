@@ -276,13 +276,13 @@ export function TimeBar() {
 
   if (!open) {
     return (
-      <footer className="flex h-12 shrink-0 items-center gap-3 border-t border-line bg-surface px-5">
-        <span className="inline-flex items-center gap-2 text-base font-bold text-live">
+      <footer className="flex h-12 shrink-0 items-center gap-3 border-t border-line bg-surface px-3 sm:px-5">
+        <span className="inline-flex shrink-0 items-center gap-2 text-base font-bold text-live">
           <span className="live-dot inline-block h-2.5 w-2.5 rounded-full bg-live" aria-hidden />
           지금 (LIVE)
         </span>
-        <span className="shrink-0 text-sm font-semibold text-ink-2">{refreshLabel(refresh)}</span>
-        <span className="min-w-0 truncate text-sm text-ink-2">{summary}</span>
+        <span className="hidden shrink-0 text-sm font-semibold text-ink-2 sm:inline">{refreshLabel(refresh)}</span>
+        <span className="hidden min-w-0 truncate sm:inline text-sm text-ink-2">{summary}</span>
         <button type="button" onClick={() => setOpenPref(true)} aria-expanded={false} className={`${btn} ml-auto`}>
           <RewindIcon width={15} height={15} />
           과거 시점 보기

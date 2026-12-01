@@ -13,6 +13,7 @@ export function FeedGroupRow({
   partial,
   open,
   showNamespace,
+  narrow,
   summary,
   detail,
   replayTo,
@@ -24,6 +25,7 @@ export function FeedGroupRow({
   partial: boolean;
   open: boolean;
   showNamespace: boolean;
+  narrow: boolean;
   summary: ReactNode;
   /** 이유들 */
   detail: string;
@@ -32,8 +34,13 @@ export function FeedGroupRow({
 }) {
   return (
     <div className="flex h-full items-stretch border-b border-line bg-surface hover:bg-raised">
-      <button type="button" aria-expanded={open} onClick={onToggle} className="grid min-w-0 flex-1 grid-cols-[var(--time-col)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]">
-        <TimeText iso={latest} stacked />
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className={narrow ? "flex min-w-0 flex-1 flex-col justify-center gap-1 pr-2 pl-3 text-left focus-visible:outline-offset-[-2px]" : "grid min-w-0 flex-1 grid-cols-[var(--time-col)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"}
+      >
+        <TimeText iso={latest} stacked={!narrow} />
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <ChevronRightIcon width={14} height={14} className={`shrink-0 text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} />

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 /** 자동으로 더 부르려면 지난번보다 줄이 이만큼은 늘어야 한다. */
@@ -38,6 +38,8 @@ export function VirtualFeed<T>({
       return item === undefined ? i : getKey(item);
     },
   });
+  // 칸의 너비에 따라 줄 높이가 바뀌면 자리를 다시 잡는다.
+  useLayoutEffect(() => virtualizer.measure(), [rowHeight, virtualizer]);
   const virtualItems = virtualizer.getVirtualItems();
   const lastIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
 

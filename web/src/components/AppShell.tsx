@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { meQuery, metaQuery } from "../api/queries";
@@ -23,6 +23,7 @@ import {
   GearsIcon,
   GraphIcon,
   LogIcon,
+  MenuIcon,
   MonitorIcon,
   MoonIcon,
   OverviewIcon,
@@ -34,6 +35,7 @@ import {
   SunIcon,
   WorkloadIcon,
 } from "./icons";
+import { Drawer } from "./Drawer";
 import { RefreshControl } from "./RefreshControl";
 import { SkeletonRows } from "./States";
 import { TimeBar } from "./TimeBar";
@@ -215,7 +217,8 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
   );
 }
 
-function TopBar() {
+/** onMenu 를 주면 메뉴를 여는 단추를 둔다 (휴대폰). */
+function TopBar({ onMenu }: { onMenu?: () => void }) {
   const [url, update] = useUrlState();
   const now = useNow();
   const location = useLocation();
@@ -246,7 +249,12 @@ function TopBar() {
             : (group?.label ?? "KubeScope");
 
   return (
-    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-5 py-2 lg:flex-nowrap">
+    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-3 py-2 sm:px-5 lg:flex-nowrap">
+      {onMenu ? (
+        <button type="button" onClick={onMenu} aria-label="메뉴 열기" className="-mr-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink hover:bg-raised">
+          <MenuIcon width={20} height={20} />
+        </button>
+      ) : null}
       <h1 className="display shrink-0 text-xl">{title}</h1>
 
       <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 ${NO_SCOPE.has(location.pathname) ? "hidden" : "flex"}`}>
@@ -327,13 +335,17 @@ export function AppShell() {
   const [railOpen, setRailOpen] = useStoredFlag("kubescope.rail.open", true);
   // 좁은 화면에서는 아이콘과 짧은 이름만 남긴다. 넓으면 사용자가 고른 대로.
   const compact = !roomy || !railOpen;
+  // 휴대폰에서는 메뉴가 화면을 크게 차지하므로 단추로 연다.
+  const phone = !useMediaQuery("(min-width: 640px)");
+  const [menu, setMenu] = useState(false);
+  const closeMenu = useCallback(() => setMenu(false), []);
 
   return (
     <ClockProvider frozen={url.atMs !== null}>
-      <div className="flex h-full min-w-0">
-        <Rail compact={compact} canToggle={roomy} onToggle={() => setRailOpen(!railOpen)} />
+      <div className="relative flex h-full min-w-0">
+        {phone ? null : <Rail compact={compact} canToggle={roomy} onToggle={() => setRailOpen(!railOpen)} />}
         <div className="flex h-full min-w-0 flex-1 flex-col">
-          <TopBar />
+          <TopBar onMenu={phone ? () => setMenu(true) : undefined} />
           <PastBanner />
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
             <Suspense
@@ -349,6 +361,18 @@ export function AppShell() {
           {/* 재연 화면은 자기 시간 축을 가지고 설정과 권한은 시점과 무관하므로, 시점 이동 막대는 두지 않는다. */}
           {location.pathname.startsWith("/replay/") || NO_SCOPE.has(location.pathname) ? null : <TimeBar />}
         </div>
+        {phone && menu ? (
+          <Drawer label="메뉴" side="left" className="w-[216px]" onClose={closeMenu}>
+            <div
+              className="h-full"
+              onClick={(e) => {
+                if (e.target instanceof Element && e.target.closest("a")) closeMenu();
+              }}
+            >
+              <Rail compact={false} canToggle={false} onToggle={closeMenu} />
+            </div>
+          </Drawer>
+        ) : null}
       </div>
     </ClockProvider>
   );

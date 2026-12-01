@@ -13,6 +13,7 @@ import { useUrlState } from "../../lib/params";
 import { changeType } from "../../lib/moments";
 import { aroundWindow, canReplay, groupReplay, replaySearch } from "../../lib/replay";
 import { parseTime } from "../../lib/time";
+import { NARROW_FEED, NARROW_ROW, useNarrow } from "../../lib/useNarrow";
 import { useFeedGroups } from "../../lib/useFeedGroups";
 import { FeedGroupRow, InnerRow } from "./FeedGroup";
 
@@ -23,6 +24,10 @@ const CHANGE_CLASS: Record<ChangeType, string> = {
   Deleted: "border-st-terminating text-st-terminating",
 };
 const ROW_HEIGHT = 56;
+
+function ChangeBadge({ change }: { change: ChangeType }) {
+  return <span className={`inline-flex h-6 w-12 shrink-0 items-center justify-center rounded-[5px] border text-xs font-semibold ${CHANGE_CLASS[change]}`}>{CHANGE_LABEL[change]}</span>;
+}
 
 export function JumpButton({ iso, onJump }: { iso: string; onJump: (iso: string) => void }) {
   return (
@@ -43,6 +48,7 @@ export const ChangeRow = memo(function ChangeRow({
   change,
   selected,
   showNamespace,
+  narrow = false,
   replayTo,
   onSelect,
   onJump,
@@ -50,6 +56,8 @@ export const ChangeRow = memo(function ChangeRow({
   change: Change;
   selected: boolean;
   showNamespace: boolean;
+  /** 칸이 좁아 세 줄로 나눈다 */
+  narrow?: boolean;
   /** 이 리소스가 속한 워크로드의 재연 화면 (알 때만) */
   replayTo?: { pathname: string; search: string } | null;
   onSelect: (uid: string) => void;
@@ -61,33 +69,46 @@ export const ChangeRow = memo(function ChangeRow({
         type="button"
         onClick={() => onSelect(change.resource.uid)}
         aria-current={selected ? "true" : undefined}
-        className="grid min-w-0 flex-1 grid-cols-[var(--time-col)_48px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
+        className={
+          narrow
+            ? "flex min-w-0 flex-1 flex-col justify-center gap-1 pr-2 pl-3 text-left focus-visible:outline-offset-[-2px]"
+            : "grid min-w-0 flex-1 grid-cols-[var(--time-col)_48px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
+        }
       >
-        <TimeText iso={change.observedAt} stacked />
-        <span className={`inline-flex h-6 items-center justify-center rounded-[5px] border text-xs font-semibold ${CHANGE_CLASS[change.change]}`}>
-          {CHANGE_LABEL[change.change]}
-        </span>
+        {narrow ? (
+          <span className="flex min-w-0 items-center gap-2">
+            <ChangeBadge change={change.change} />
+            <TimeText iso={change.observedAt} />
+          </span>
+        ) : (
+          <>
+            <TimeText iso={change.observedAt} stacked />
+            <ChangeBadge change={change.change} />
+          </>
+        )}
         <ResourceName resource={change.resource} showNamespace={showNamespace} />
         <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
       </button>
-      {replayTo ? (
-        <Link
-          to={replayTo}
-          aria-label="이 변화 앞뒤를 재연으로 보기"
-          title="이 리소스가 속한 워크로드에 이때 앞뒤 10분 동안 일어난 일을 순서대로 봅니다"
-          className="mr-2 inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-accent"
-        >
-          <ReplayIcon width={14} height={14} />
-          <span className="hidden 2xl:inline">재연</span>
-        </Link>
-      ) : (
-        // 같은 크기의 빈자리를 두어, 버튼이 없는 행에서도 상태 열이 밀리지 않게 한다.
-        <span aria-hidden className="invisible mr-2 inline-flex h-8 shrink-0 items-center gap-1.5 self-center border px-2.5 text-xs font-semibold">
-          <ReplayIcon width={14} height={14} />
-          <span className="hidden 2xl:inline">재연</span>
-        </span>
-      )}
-      <JumpButton iso={change.observedAt} onJump={onJump} />
+      <div className={narrow ? "flex shrink-0 flex-col items-end justify-center gap-1.5" : "contents"}>
+        {replayTo ? (
+          <Link
+            to={replayTo}
+            aria-label="이 변화 앞뒤를 재연으로 보기"
+            title="이 리소스가 속한 워크로드에 이때 앞뒤 10분 동안 일어난 일을 순서대로 봅니다"
+            className={`${narrow ? "mr-3" : "mr-2"} inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-accent`}
+          >
+            <ReplayIcon width={14} height={14} />
+            <span className="hidden 2xl:inline">재연</span>
+          </Link>
+        ) : narrow ? null : (
+          // 같은 크기의 빈자리를 두어, 버튼이 없는 행에서도 상태 열이 밀리지 않게 한다.
+          <span aria-hidden className="invisible mr-2 inline-flex h-8 shrink-0 items-center gap-1.5 self-center border px-2.5 text-xs font-semibold">
+            <ReplayIcon width={14} height={14} />
+            <span className="hidden 2xl:inline">재연</span>
+          </span>
+        )}
+        <JumpButton iso={change.observedAt} onJump={onJump} />
+      </div>
     </div>
   );
 });
@@ -122,6 +143,8 @@ export function ChangesFeed() {
 
   const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readChange, query.hasNextPage);
   const now = useNow();
+  const [feedRef, narrow] = useNarrow(NARROW_FEED);
+  const rowHeight = narrow ? NARROW_ROW : ROW_HEIGHT;
   const replayFor = useCallback(
     (c: Change) => {
       // 소유 사슬의 맨 위는 이미 지워진 리소스에도 실려 온다.
@@ -135,8 +158,8 @@ export function ChangesFeed() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-5">
+    <div ref={feedRef} className="flex h-full min-h-0 flex-col">
+      <div className={`flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-1.5 ${narrow ? "px-3" : "px-5"}`}>
         <Toggle checked={!url.allChanges} onChange={(v) => update({ allChanges: !v })} title="끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다">
           상태가 바뀐 것만
         </Toggle>
@@ -149,7 +172,7 @@ export function ChangesFeed() {
         </span>
       </div>
       {query.isPending ? (
-        <SkeletonRows rows={12} height={ROW_HEIGHT} />
+        <SkeletonRows rows={12} height={rowHeight} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
@@ -160,7 +183,7 @@ export function ChangesFeed() {
       ) : (
         <VirtualFeed
           items={rows}
-          rowHeight={ROW_HEIGHT}
+          rowHeight={rowHeight}
           label="리소스 변화"
           getKey={(r) => r.key}
           hasMore={query.hasNextPage}
@@ -175,6 +198,7 @@ export function ChangesFeed() {
                 partial={r.partial}
                 open={r.open}
                 showNamespace={showNamespace}
+                narrow={narrow}
                 summary={<ChangeSummary changes={r.group.items} />}
                 detail={[...new Set(r.group.items.map((c) => c.reason).filter(Boolean))].join(", ")}
                 replayTo={groupReplay(r.group.root, readChange(r.group.first).ts, readChange(r.group.latest).ts, now, url.namespace)}
@@ -182,7 +206,7 @@ export function ChangesFeed() {
               />
             ) : (
               <InnerRow inner={r.inner}>
-                <ChangeRow change={r.item} selected={r.item.resource.uid === url.uid} showNamespace={showNamespace} replayTo={replayFor(r.item)} onSelect={onSelect} onJump={onJump} />
+                <ChangeRow change={r.item} selected={r.item.resource.uid === url.uid} showNamespace={showNamespace} narrow={narrow} replayTo={replayFor(r.item)} onSelect={onSelect} onJump={onJump} />
               </InnerRow>
             )
           }

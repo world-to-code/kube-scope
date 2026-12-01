@@ -12,6 +12,7 @@ import { useNow } from "../../lib/clock";
 import { groupReplay } from "../../lib/replay";
 import { parseTime } from "../../lib/time";
 import { JumpButton } from "./ChangesFeed";
+import { NARROW_FEED, NARROW_ROW, useNarrow } from "../../lib/useNarrow";
 import { useFeedGroups } from "../../lib/useFeedGroups";
 import { FeedGroupRow, InnerRow } from "./FeedGroup";
 
@@ -39,12 +40,14 @@ const EventRow = memo(function EventRow({
   event,
   selected,
   showNamespace,
+  narrow,
   onSelect,
   onJump,
 }: {
   event: KubeEvent;
   selected: boolean;
   showNamespace: boolean;
+  narrow: boolean;
   onSelect: (uid: string) => void;
   onJump: (iso: string) => void;
 }) {
@@ -54,10 +57,10 @@ const EventRow = memo(function EventRow({
         type="button"
         onClick={() => onSelect(event.object.uid)}
         aria-current={selected ? "true" : undefined}
-        className="grid min-w-0 flex-1 grid-cols-[var(--time-col)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
+        className={narrow ? "flex min-w-0 flex-1 flex-col justify-center gap-1 pr-2 pl-3 text-left focus-visible:outline-offset-[-2px]" : "grid min-w-0 flex-1 grid-cols-[var(--time-col)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"}
       >
-        <TimeText iso={event.ts} stacked />
-        <span className="flex min-w-0 flex-col gap-1">
+        <TimeText iso={event.ts} stacked={!narrow} />
+        <span className="flex w-full min-w-0 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-3">
             <SeverityReason event={event} />
             <ResourceName resource={event.object} showNamespace={showNamespace} className="ml-auto max-w-[55%] shrink-0" />
@@ -85,10 +88,12 @@ export function EventsFeed() {
   const showNamespace = url.namespace === null;
   const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readEvent, query.hasNextPage);
   const now = useNow();
+  const [feedRef, narrow] = useNarrow(NARROW_FEED);
+  const rowHeight = narrow ? NARROW_ROW : ROW_HEIGHT;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-5">
+    <div ref={feedRef} className="flex h-full min-h-0 flex-col">
+      <div className={`flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-1.5 ${narrow ? "px-3" : "px-5"}`}>
         <Toggle checked={url.includeInfo} onChange={(v) => update({ includeInfo: v })} title="기본은 경고(WARN)만 보여 줍니다">
           정보(INFO) 이벤트도 보기
         </Toggle>
@@ -101,7 +106,7 @@ export function EventsFeed() {
         </span>
       </div>
       {query.isPending ? (
-        <SkeletonRows rows={10} height={ROW_HEIGHT} />
+        <SkeletonRows rows={10} height={rowHeight} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
@@ -112,7 +117,7 @@ export function EventsFeed() {
       ) : (
         <VirtualFeed
           items={rows}
-          rowHeight={ROW_HEIGHT}
+          rowHeight={rowHeight}
           label="이벤트"
           getKey={(r) => r.key}
           hasMore={query.hasNextPage}
@@ -122,7 +127,7 @@ export function EventsFeed() {
             if (r.type === "item")
               return (
                 <InnerRow inner={r.inner}>
-                  <EventRow event={r.item} selected={r.item.object.uid === url.uid} showNamespace={showNamespace} onSelect={onSelect} onJump={onJump} />
+                  <EventRow event={r.item} selected={r.item.object.uid === url.uid} showNamespace={showNamespace} narrow={narrow} onSelect={onSelect} onJump={onJump} />
                 </InnerRow>
               );
             const { root, items: inside, latest, first } = r.group;
@@ -135,6 +140,7 @@ export function EventsFeed() {
                 partial={r.partial}
                 open={r.open}
                 showNamespace={showNamespace}
+                narrow={narrow}
                 summary={
                   <span className="tnum flex gap-2">
                     {warn > 0 ? <span className="font-bold text-st-degraded">경고 {warn}</span> : null}

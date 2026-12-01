@@ -81,6 +81,16 @@ export const InfoIcon = (p: P) => (
     <path d="M8 7.2v3.6M8 5.1v.1" />
   </svg>
 );
+export const MenuIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2.5 4h11M2.5 8h11M2.5 12h11" />
+  </svg>
+);
+export const ListIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M6 4h7.5M6 8h7.5M6 12h7.5M2.5 4h.01M2.5 8h.01M2.5 12h.01" />
+  </svg>
+);
 export const PanelIcon = (p: P) => (
   <svg {...base(p)}>
     <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
