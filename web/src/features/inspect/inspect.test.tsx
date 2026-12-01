@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import type { ResourceDetailResponse } from "../../api/types";
 import { describeResource, describeText } from "../../lib/describe";
-import { renderApp, stubFetch } from "../../test/utils";
+import { renderApp, renderGuarded, stubFetch } from "../../test/utils";
 import { DetailPanel } from "../explorer/DetailPanel";
 import InspectPage from "./InspectPage";
 import { confirmLeave, useUnsaved } from "../../lib/unsaved";
@@ -130,7 +130,7 @@ describe("자세히 보기", () => {
       return null;
     }
     const user = userEvent.setup();
-    const { unmount } = renderApp(
+    const { unmount, router } = renderGuarded(
       <>
         <Dirty />
         <Routes>
@@ -139,12 +139,29 @@ describe("자세히 보기", () => {
           </Route>
         </Routes>
       </>,
-      "/inspect/p1",
+      ["/access", "/inspect/p1"],
     );
+    const at = () => screen.getByTestId("location").textContent;
     await user.click(await screen.findByRole("button", { name: "YAML" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     await user.click(screen.getByRole("button", { name: "뒤로" }));
-    expect(confirm).toHaveBeenCalledTimes(2);
-    expect(screen.getByTestId("location").textContent).toBe("/inspect/p1");
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    // 왼쪽 메뉴, 브라우저의 뒤로 가기, 과거 시점으로 옮기기도 묻는다.
+    for (const [i, go] of [() => router.navigate("/settings"), () => router.navigate(-1), () => router.navigate("/inspect/p1?at=2026-12-01T00:00:00Z")].entries()) {
+      await act(async () => void (await go()));
+      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(3 + i));
+      await waitFor(() => expect(router.state.blockers.values().next().value?.state).toBe("unblocked"));
+      expect(at()).toBe("/inspect/p1");
+    }
+    // 쓰던 것이 그대로인 이동은 묻지 않는다.
+    await act(async () => void (await router.navigate("/inspect/p1?kind=Node")));
+    expect(at()).toBe("/inspect/p1?kind=Node");
+    expect(confirm).toHaveBeenCalledTimes(5);
+    // 버리기로 하면 한 번만 묻고 옮긴다.
+    confirm.mockReturnValue(true);
+    await act(async () => void (await router.navigate("/settings")));
+    await waitFor(() => expect(at()).toBe("/settings"));
+    expect(confirm).toHaveBeenCalledTimes(6);
     unmount();
     expect(confirmLeave()).toBe(true);
   });

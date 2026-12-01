@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import type { TerminalScreenProps } from "../../components/TerminalScreen";
 import { changeText } from "../../lib/audit";
 import { confirmLeave } from "../../lib/unsaved";
-import { renderApp, stubFetch } from "../../test/utils";
+import { renderGuarded, stubFetch } from "../../test/utils";
 import InspectPage from "./InspectPage";
 
 const opened: TerminalScreenProps[] = [];
@@ -37,11 +37,11 @@ const page = (entry: string, live = true, deleted = false, kind = "Pod") => {
     "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
     "/api/v1/access/me": () => ({ id: "u", name: "u", root: true, grants: [], catalog: [], live }),
   });
-  return renderApp(
+  return renderGuarded(
     <Routes>
       <Route path="/inspect/:uid" element={<InspectPage />} />
     </Routes>,
-    entry,
+    [entry],
   );
 };
 
@@ -64,7 +64,7 @@ it("누를 때만 열고, 열린 동안에는 떠나기 전에 묻고, 다시 �
   expect(opened).toHaveLength(1);
 
   await user.click(screen.getByRole("button", { name: "로그" }));
-  expect(ask).toHaveBeenCalledWith("열려 있는 터미널이 닫힙니다. 이동할까요?");
+  await waitFor(() => expect(ask).toHaveBeenCalledWith("열려 있는 터미널이 닫힙니다. 이동할까요?"));
   expect(screen.getByTestId("screen")).toBeInTheDocument();
 
   act(() => opened[0]?.onEnd("idle"));

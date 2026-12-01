@@ -8,7 +8,6 @@ import { StatusIcon } from "../../components/StatusIcon";
 import { kindLabel, namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { RESOURCE_GROUPS, groupOfKind, isClusterScoped } from "../../lib/resourceTable";
-import { confirmLeave } from "../../lib/unsaved";
 
 /** 한 번에 그리는 수. 더 있으면 이름으로 찾게 한다. */
 const MAX = 200;
@@ -78,9 +77,6 @@ export default function Workspace() {
                 <Link
                   to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search }}
                   aria-current={r.uid === uid ? "page" : undefined}
-                  onClick={(e) => {
-                    if (r.uid !== uid && !confirmLeave()) e.preventDefault();
-                  }}
                   className={`flex min-h-11 items-center gap-2.5 px-3 py-2 focus-visible:outline-offset-[-2px] ${r.uid === uid ? "bg-accent-soft" : "hover:bg-raised"}`}
                 >
                   <StatusIcon status={r.status} />

@@ -1,8 +1,9 @@
 import type { ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router";
 import { vi } from "vitest";
+import { LeaveGuard } from "../components/LeaveGuard";
 
 function LocationProbe() {
   const loc = useLocation();
@@ -19,6 +20,18 @@ export function renderApp(ui: ReactElement, initialEntry = "/explore") {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+/** 앱처럼 떠나기 전에 묻는다. router 로 메뉴와 앞뒤 이동을 대신한다. */
+export function renderGuarded(ui: ReactElement, entries: string[]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const router = createMemoryRouter([{ path: "*", element: <><LeaveGuard />{ui}<LocationProbe /></> }], { initialEntries: entries });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return { ...view, router };
 }
 
 /** 경로(질의 제외)별로 JSON 을 돌려주는 fetch 대역. 부른 URL 을 기록한다. */

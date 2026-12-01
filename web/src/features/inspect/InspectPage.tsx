@@ -10,7 +10,6 @@ import { containerNames } from "../../lib/containers";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { groupOfKind } from "../../lib/resourceTable";
-import { confirmLeave } from "../../lib/unsaved";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { PodLogsView } from "../explorer/PodLogs";
 import { YAML_KINDS } from "../../lib/yamlKinds";
@@ -35,7 +34,6 @@ export default function InspectPage() {
   const { key } = useLocation();
   // 주소를 바로 열었으면 돌아갈 곳이 없으므로 목록으로 간다.
   const back = () => {
-    if (!confirmLeave()) return;
     if (key === "default") void navigate({ pathname: "/inspect", search: carrySearch(url, { kinds: url.kinds }) });
     else void navigate(-1);
   };
@@ -53,7 +51,7 @@ export default function InspectPage() {
   if (live && !r.deleted && url.at === null && containers.length > 0) views.push("terminal");
   const view = views.find((v) => v === sp.get("view")) ?? "describe";
   const show = (next: View) => {
-    if (next === view || !confirmLeave()) return;
+    if (next === view) return;
     setSp((prev) => {
       const params = new URLSearchParams(prev);
       if (next === "describe") params.delete("view");

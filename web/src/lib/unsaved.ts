@@ -20,5 +20,7 @@ export function useUnsaved(dirty: boolean, question = YAML): void {
   }, [dirty, question]);
 }
 
+export const hasUnsaved = (): boolean => editing.size > 0;
+
 /** 떠나도 되는지. 사라지는 것이 있으면 묻는다. */
 export const confirmLeave = (): boolean => [...editing.values()].every((question) => window.confirm(question));

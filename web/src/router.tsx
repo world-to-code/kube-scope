@@ -1,6 +1,7 @@
 import { lazy } from "react";
 import { createBrowserRouter, Link, useRouteError } from "react-router";
 import { AppShell } from "./components/AppShell";
+import { LeaveGuard } from "./components/LeaveGuard";
 import { ErrorState } from "./components/States";
 
 function RouteError() {
@@ -42,7 +43,12 @@ const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
 
 export const router = createBrowserRouter([
   {
-    element: <AppShell />,
+    element: (
+      <>
+        <LeaveGuard />
+        <AppShell />
+      </>
+    ),
     errorElement: <RouteError />,
     children: [
       { index: true, element: <OverviewPage /> },
