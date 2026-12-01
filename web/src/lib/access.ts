@@ -61,6 +61,11 @@ export function grantsOf(d: AccessDirectory, kind: "user" | "group", id: string)
 
 const ACTIONS: Record<string, string> = {
   "root.bootstrap": "첫 최고 관리자 만들기",
+  login: "로그인",
+  logout: "로그아웃",
+  "user.invite": "초대 링크 만들기",
+  "user.link": "로그인 계정 연결",
+  "user.unlink": "로그인 계정 연결 끊기",
   "user.enable": "사용자 다시 사용",
   "user.disable": "사용자 사용 중지",
 };

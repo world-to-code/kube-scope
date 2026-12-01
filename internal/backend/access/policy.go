@@ -443,9 +443,35 @@ func (s *State) EnableUser(actor, user string) error {
 	if _, err := s.User(actor, user, UserDisable); err != nil {
 		return err
 	}
-	return s.canIssueAll(actor, func(g Grant) bool {
-		return g.User == user || g.Group != "" && slices.Contains(s.member[user], g.Group)
-	})
+	return s.canIssueAll(actor, s.reaches(user))
+}
+
+// reaches 는 사용자가 직접 또는 그룹으로 가진 권한을 고른다 (지금 효력이 없는 것도).
+func (s *State) reaches(user string) func(Grant) bool {
+	return func(g Grant) bool { return g.User == user || g.Group != "" && slices.Contains(s.member[user], g.Group) }
+}
+
+// InviteUser 는 초대 링크를 만들거나, 그 링크로 로그인 계정을 연결할 수 있는지 본다. 링크를 쥔 사람은 그 사용자가 되므로,
+// 그 사용자의 모든 권한을 줄 수 있어야 한다. 링크를 쓸 때도 만든 사람(actor)으로 다시 확인한다:
+// 그 사이에 더 강한 권한이 생겼거나 actor 의 권한이 없어졌으면 연결하지 않는다.
+func (s *State) InviteUser(actor, user string) error {
+	u, err := s.User(actor, user, UserInvite)
+	if err != nil {
+		return err
+	}
+	if u.Disabled {
+		return ErrDenied
+	}
+	return s.canIssueAll(actor, s.reaches(user))
+}
+
+// UnlinkUser 는 로그인 계정의 연결을 끊을 수 있는지 본다. root 는 다시 초대할 사람이 없을 수 있어 끊지 않는다.
+func (s *State) UnlinkUser(actor, user string) error {
+	u, err := s.User(actor, user, UserInvite)
+	if err == nil && u.Root {
+		return ErrDenied
+	}
+	return err
 }
 
 // DisableUser 는 사용자를 중지할 수 있는지 본다. 쓸 수 있는 마지막 root 는 중지할 수 없다.

@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { api } from "../../api/client";
 import { accessAuditQuery, accessDirectoryQuery, accessMeQuery } from "../../api/queries";
-import type { AccessDirectory, AccessMe, AccessUnit } from "../../api/types";
+import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { actionText, dependents, grantsOf, unitRows } from "../../lib/access";
 import { useChange } from "../../lib/useChange";
@@ -205,8 +205,58 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
           })}
         </ul>
       </Section>
+      {user && can("user.invite") ? <Identity user={user} /> : null}
       <Members key={`${kind}-${id}`} d={d} kind={kind} id={id} unitOf={unitOf} />
     </div>
+  );
+}
+
+/** 로그인 계정 연결. 초대 링크는 만든 직후 한 번만 보인다. */
+function Identity({ user }: { user: AccessUser }) {
+  const [link, setLink] = useState("");
+  const [copied, setCopied] = useState(false);
+  const change = useChange();
+  const create = async () => {
+    setCopied(false);
+    const { token } = await api.accessInvite(user.id);
+    // # 뒤는 서버로 보내지지 않아 로그에 남지 않는다.
+    setLink(`${window.location.origin}/invite#${token}`);
+  };
+  return (
+    <Section title={user.linked ? "로그인 계정 연결됨" : "로그인 계정이 아직 연결되지 않음"}>
+      <div className="flex flex-col items-start gap-3 px-5 py-4 text-sm text-ink-2">
+        {user.linked ? (
+          user.root ? (
+            <p>최고 관리자의 연결은 끊을 수 없습니다.</p>
+          ) : (
+            <Confirm label="연결 끊기" name={user.name} warning="지금 로그인되어 있어도 바로 쓸 수 없게 됩니다." run={() => api.accessChange("DELETE", `/users/${encodeURIComponent(user.id)}/identity`)} />
+          )
+        ) : (
+          <>
+            <p>초대 링크를 이 사람에게만 보내세요. 링크를 가진 사람이 이 사용자로 연결됩니다. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 링크는 쓸 수 없습니다.</p>
+            <button type="button" disabled={change.isPending || user.disabled} onClick={() => change.mutate(create)} className={BUTTON}>
+              {link ? "새 초대 링크 만들기" : "초대 링크 만들기"}
+            </button>
+          </>
+        )}
+        {link && !user.linked ? (
+          <div className="flex w-full flex-wrap gap-2">
+            <input readOnly aria-label="초대 링크" value={link} onFocus={(e) => e.target.select()} className={`${FIELD} flex-1 font-mono`} />
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(link).then(() => setCopied(true), () => setCopied(false));
+              }}
+              className={BUTTON}
+            >
+              {copied ? "복사했습니다" : "복사"}
+            </button>
+            <p>이 화면을 벗어나면 다시 볼 수 없습니다.</p>
+          </div>
+        ) : null}
+        <Failure error={change.error} />
+      </div>
+    </Section>
   );
 }
 

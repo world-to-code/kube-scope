@@ -5,6 +5,7 @@ import { RouterProvider } from "react-router";
 import { ApiError } from "./api/client";
 import { meQuery } from "./api/queries";
 import { LoginGate } from "./features/auth/LoginGate";
+import { captureInvite } from "./lib/invite";
 import { getRefresh } from "./lib/refresh";
 import { router } from "./router";
 import "./styles.css";
@@ -25,6 +26,8 @@ const queryClient: QueryClient = new QueryClient({
     },
   },
 });
+
+captureInvite();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root 가 없습니다");

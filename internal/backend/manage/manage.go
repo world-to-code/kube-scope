@@ -30,6 +30,10 @@ type Store interface {
 	RenameUser(ctx context.Context, who store.Actor, id, name string) error
 	SetUserDisabled(ctx context.Context, who store.Actor, id string, disabled bool) error
 	DeleteUser(ctx context.Context, who store.Actor, id string) error
+	InviteUser(ctx context.Context, who store.Actor, id string) (string, time.Time, error)
+	UnlinkUser(ctx context.Context, who store.Actor, id string) error
+	AcceptInvite(ctx context.Context, issuer, subject, username, token string) error
+	Linked(ctx context.Context) (map[string]bool, error)
 	CreateGroup(ctx context.Context, who store.Actor, unit, name string) (string, error)
 	RenameGroup(ctx context.Context, who store.Actor, id, name string) error
 	DeleteGroup(ctx context.Context, who store.Actor, id string) error
@@ -68,6 +72,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"PUT /api/v1/access/groups/{id}/name":    s.rename(s.store.RenameGroup),
 		"PUT /api/v1/access/users/{id}/disabled": s.disabled,
 
+		"POST /api/v1/access/users/{id}/invite":     s.invite,
+		"DELETE /api/v1/access/users/{id}/identity": s.remove(s.store.UnlinkUser),
+
 		"DELETE /api/v1/access/units/{id}":  s.remove(s.store.DeleteUnit),
 		"DELETE /api/v1/access/users/{id}":  s.remove(s.store.DeleteUser),
 		"DELETE /api/v1/access/groups/{id}": s.remove(s.store.DeleteGroup),
@@ -76,6 +83,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	} {
 		mux.Handle(pattern, s.wrap(h))
 	}
+	mux.HandleFunc("POST /api/v1/access/accept", s.accept)
 }
 
 func (s *Server) wrap(h handler) http.Handler {
@@ -97,23 +105,54 @@ func (s *Server) wrap(h handler) http.Handler {
 			r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 			out, err = h(r.WithContext(ctx), who)
 		}
-		switch {
-		case err == nil && out == nil:
-			w.WriteHeader(http.StatusNoContent)
-		case err == nil:
-			reply(w, http.StatusOK, out)
-		// 보이지 않는 대상이면 다른 잘못이 있어도 "없음" 으로만 답한다.
-		case errors.Is(err, access.ErrNotFound):
-			reply(w, http.StatusNotFound, problem("not_found", "대상을 찾을 수 없습니다"))
-		case errors.Is(err, access.ErrDenied):
-			reply(w, http.StatusForbidden, problem("forbidden", "이 작업을 할 권한이 없습니다"))
-		case errors.Is(err, access.ErrInvalid):
-			reply(w, http.StatusBadRequest, problem("bad_request", "입력값이 올바르지 않습니다"))
-		default:
-			s.log.Error("권한 관리 API 오류", "path", r.URL.Path, "error", err)
-			reply(w, http.StatusInternalServerError, problem("internal", "서버 오류"))
-		}
+		s.answer(w, r, out, err)
 	})
+}
+
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, out any, err error) {
+	switch {
+	case err == nil && out == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case err == nil:
+		reply(w, http.StatusOK, out)
+	// 보이지 않는 대상이면 다른 잘못이 있어도 "없음" 으로만 답한다.
+	case errors.Is(err, access.ErrNotFound):
+		reply(w, http.StatusNotFound, problem("not_found", "대상을 찾을 수 없습니다"))
+	case errors.Is(err, access.ErrDenied):
+		reply(w, http.StatusForbidden, problem("forbidden", "이 작업을 할 권한이 없습니다"))
+	case errors.Is(err, access.ErrInvalid):
+		reply(w, http.StatusBadRequest, problem("bad_request", "입력값이 올바르지 않습니다"))
+	default:
+		s.log.Error("권한 관리 API 오류", "path", r.URL.Path, "error", err)
+		reply(w, http.StatusInternalServerError, problem("internal", "서버 오류"))
+	}
+}
+
+// accept 는 아직 등록되지 않은 로그인 계정을 초대받은 사용자에 연결한다.
+func (s *Server) accept(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	u, ok := auth.UserFrom(ctx)
+	if !ok {
+		reply(w, http.StatusUnauthorized, problem("unauthenticated", "로그인이 필요합니다"))
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	var in struct{ Token string }
+	err := decode(r, &in)
+	if err == nil {
+		err = s.store.AcceptInvite(ctx, u.Issuer, u.Subject, u.Username, in.Token)
+	}
+	s.answer(w, r, nil, err)
+}
+
+// invite 는 초대 값을 한 번만 돌려준다. 다시 볼 수 없고, 새로 만들면 전의 것은 쓸 수 없다.
+func (s *Server) invite(r *http.Request, who store.Actor) (any, error) {
+	token, expires, err := s.store.InviteUser(r.Context(), who, r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"token": token, "expires": expires.UTC()}, nil
 }
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -270,11 +309,15 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	linked, err := s.store.Linked(r.Context())
+	if err != nil {
+		return nil, err
+	}
 	d := st.Directory(who.ID)
 	return map[string]any{"units": objects(d.Units, func(u access.Unit) any {
 		return map[string]any{"id": u.ID, "parent": u.Parent, "name": u.Name, "can": st.UnitCan(who.ID, u.ID)}
 	}), "users": objects(d.Users, func(u access.User) any {
-		return map[string]any{"id": u.ID, "unit": u.Unit, "name": u.Name, "root": u.Root, "disabled": u.Disabled}
+		return map[string]any{"id": u.ID, "unit": u.Unit, "name": u.Name, "root": u.Root, "disabled": u.Disabled, "linked": linked[u.ID]}
 	}), "groups": objects(d.Groups, func(g access.Group) any {
 		return map[string]any{"id": g.ID, "unit": g.Unit, "name": g.Name}
 	}), "members": objects(d.Members, func(m access.Member) any {

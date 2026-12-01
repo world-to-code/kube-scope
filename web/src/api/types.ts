@@ -540,7 +540,7 @@ export interface AccessMe {
 }
 
 export interface AccessUnit { id: string; parent: string; name: string; can: string[] }
-export interface AccessUser { id: string; unit: string; name: string; root: boolean; disabled: boolean }
+export interface AccessUser { id: string; unit: string; name: string; root: boolean; disabled: boolean; linked: boolean }
 export interface AccessGroup { id: string; unit: string; name: string }
 
 export interface AccessDirectory {

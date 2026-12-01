@@ -36,6 +36,7 @@ const (
 	UserUpdate   Permission = "user.update"
 	UserDisable  Permission = "user.disable"
 	UserDelete   Permission = "user.delete"
+	UserInvite   Permission = "user.invite"
 	GroupView    Permission = "group.view"
 	GroupCreate  Permission = "group.create"
 	GroupUpdate  Permission = "group.update"
@@ -92,6 +93,7 @@ var Catalog = map[Permission]Info{
 	UserUpdate:   {Label: "사용자 이름 바꾸기", Management: true, Implies: []Permission{UserView}, Ready: true},
 	UserDisable:  {Label: "사용자 사용 중지·재개", Management: true, Implies: []Permission{UserView}, Ready: true},
 	UserDelete:   {Label: "사용자 삭제", Management: true, Implies: []Permission{UserView}, Ready: true},
+	UserInvite:   {Label: "로그인 계정 연결·해제", Management: true, Implies: []Permission{UserView}, Ready: true},
 	GroupView:    {Label: "그룹 보기", Management: true, Ready: true},
 	GroupCreate:  {Label: "그룹 만들기", Management: true, Implies: []Permission{GroupView}, Ready: true},
 	GroupUpdate:  {Label: "그룹 이름 바꾸기", Management: true, Implies: []Permission{GroupView}, Ready: true},

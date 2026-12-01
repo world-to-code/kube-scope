@@ -179,16 +179,20 @@ interface KubeEvent {
 
 로그인을 켰을 때만 있다.
 
-로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 연결돼 있어야 한다. 아니면 403 `not_registered`. `ACCESS_ROOT_SUBJECT` 를 주면, root 가 하나도 없을 때만 그 계정을 첫 최고 관리자로 만든다. 다른 사용자의 계정을 연결하는 초대 링크는 아직 없다.
+로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 연결돼 있어야 한다. 아니면 403 `not_registered`. `ACCESS_ROOT_SUBJECT` 를 주면, root 가 하나도 없을 때만 그 계정을 첫 최고 관리자로 만든다. 다른 사용자는 초대 링크로 연결한다.
 
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
 - `GET /access/me` → `{ id, name, root, grants, catalog }`. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
+- 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
 - `GET /access/audit?before=<seq>` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.
 - `POST /access/units|users|groups` `{ unit, name }` → `{ id }`. `units` 의 `unit` 은 상위 영역이다.
 - `PUT /access/units|users|groups/{id}/name` `{ name }`, `PUT /access/users/{id}/disabled` `{ disabled }` → 204
 - `DELETE /access/units|users|groups/{id}` → 204. 사용자나 그룹을 지우면 거기서 나온 권한도 사라진다.
+- `POST /access/users/{id}/invite` → `{ token, expires }`. 아직 연결되지 않은 사용자만. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 것은 쓸 수 없다. 대상의 모든 권한을 줄 수 있어야 한다. 화면은 값을 주소의 `#` 뒤에 넣어 서버 로그에 남지 않게 한다 (`/invite#<token>`).
+- `POST /access/accept` `{ token }` → 204. 로그인했지만 등록되지 않은 계정이 쓴다. 초대를 만든 사람이 **지금도** 그 사용자를 초대할 수 있는지 다시 확인한다. 실패한 이유는 구별하지 않고 404 다.
+- `DELETE /access/users/{id}/identity` → 204. 계정 연결을 끊고 남은 초대를 없앤다. 최고 관리자의 연결은 끊을 수 없다.
 - `POST|DELETE /access/members` `{ group, user }` → 204
 - `POST /access/grants` `{ user | group, permission, scope, delegable?, expires? }` → `{ id }`
   - `scope` 는 리소스 권한이면 `{ namespace, group, resource, name, key? }`, 관리 권한이면 `{ unit }`. `*` 는 그 칸의 모든 값이다. `namespace` 의 빈 값은 클러스터 범위 리소스이고 `*` 에 들어가지 않는다.

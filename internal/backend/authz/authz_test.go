@@ -29,8 +29,9 @@ func (s source) CatalogKinds(context.Context, string) ([]store.CatalogKind, erro
 
 type sessions struct{ v store.Session }
 
-func (s sessions) CreateSession(context.Context, []byte, store.Session) error { return nil }
-func (s sessions) DeleteSession(context.Context, []byte) error                { return nil }
+func (s sessions) CreateSession(context.Context, []byte, store.Session) error  { return nil }
+func (sessions) AuditLogin(context.Context, store.Session, string, bool) error { return nil }
+func (s sessions) DeleteSession(context.Context, []byte) error                 { return nil }
 func (s sessions) GetSession(context.Context, []byte, time.Time) (store.Session, error) {
 	return s.v, nil
 }

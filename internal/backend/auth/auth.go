@@ -81,6 +81,8 @@ type Sessions interface {
 	CreateSession(ctx context.Context, idHash []byte, v store.Session) error
 	GetSession(ctx context.Context, idHash []byte, now time.Time) (store.Session, error)
 	DeleteSession(ctx context.Context, idHash []byte) error
+	// AuditLogin 은 로그인 기록을 남긴다. action 은 login, logout 중 하나다.
+	AuditLogin(ctx context.Context, v store.Session, action string, allowed bool) error
 }
 
 // Auth 는 로그인 엔드포인트와 API 보호를 맡는다.
@@ -234,7 +236,16 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if !slices.Contains(v.Groups, a.cfg.AllowedGroup) {
 		a.log.Warn("허용 그룹이 아닌 로그인", "subject", v.Subject)
+		if err := a.sessions.AuditLogin(r.Context(), v, "login", false); err != nil {
+			a.log.Error("거부한 로그인을 기록하지 못했다", "error", err)
+		}
 		a.fail(w, r, "denied")
+		return
+	}
+	// 기록하지 못하면 들여보내지 않는다.
+	if err := a.sessions.AuditLogin(r.Context(), v, "login", true); err != nil {
+		a.log.Error("로그인을 기록하지 못했다", "error", err)
+		a.fail(w, r, "unavailable")
 		return
 	}
 	token := random()
@@ -304,11 +315,17 @@ func (a *Auth) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+		v, getErr := a.sessions.GetSession(r.Context(), hash(c.Value), a.now())
 		if err := a.sessions.DeleteSession(r.Context(), hash(c.Value)); err != nil {
 			// 서버에 세션이 남았는데 로그아웃됐다고 알리지 않는다.
 			a.log.Error("로그아웃 실패", "error", err)
 			writeJSON(w, http.StatusServiceUnavailable, errorBody("auth_unavailable", "로그아웃하지 못했습니다. 다시 시도하세요"))
 			return
+		}
+		if getErr == nil { // 기록하지 못해도 로그아웃은 한다
+			if err := a.sessions.AuditLogin(r.Context(), v, "logout", true); err != nil {
+				a.log.Error("로그아웃을 기록하지 못했다", "error", err)
+			}
 		}
 	}
 	setCookie(w, sessionCookie, "", -1)

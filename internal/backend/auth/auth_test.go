@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -23,8 +24,15 @@ import (
 )
 
 type memory struct {
-	m   map[string]store.Session
-	err error
+	m        map[string]store.Session
+	err      error
+	audit    []string
+	auditErr error
+}
+
+func (f *memory) AuditLogin(_ context.Context, v store.Session, action string, allowed bool) error {
+	f.audit = append(f.audit, fmt.Sprintf("%s %s %v", action, v.Username, allowed))
+	return f.auditErr
 }
 
 func (f *memory) CreateSession(_ context.Context, h []byte, v store.Session) error {
@@ -186,6 +194,17 @@ func TestLoginFlow(t *testing.T) {
 	if res := do(h, "GET", "/api/v1/resources", []*http.Cookie{sc}, ""); res.StatusCode != 401 {
 		t.Fatalf("로그아웃한 세션이 유효하다: %d", res.StatusCode)
 	}
+	if got := strings.Join(mem.audit, ","); got != "login kim true,logout kim true" {
+		t.Fatalf("감사 기록: %s", got)
+	}
+
+	// 기록하지 못하면 들여보내지 않는다.
+	mem.auditErr = errors.New("db")
+	q, lc = start(t, p, h, "/")
+	res = do(h, "GET", callbackPath+"?code=c&state="+q.Get("state"), []*http.Cookie{lc}, "")
+	if res.Header.Get("Location") != "/?login=unavailable" || cookie(res, sessionCookie) != nil || len(mem.m) != 0 {
+		t.Fatal("로그인을 기록하지 못했는데 들여보냈다")
+	}
 }
 
 func TestLoginRejected(t *testing.T) {
@@ -224,6 +243,9 @@ func TestLoginRejected(t *testing.T) {
 			}
 			if len(mem.m) != 0 || cookie(res, sessionCookie) != nil {
 				t.Fatal("세션이 만들어졌다")
+			}
+			if denied := len(mem.audit) == 1 && strings.HasSuffix(mem.audit[0], "false"); denied != (c.want == "denied") {
+				t.Fatalf("감사 기록: %v", mem.audit)
 			}
 		})
 	}

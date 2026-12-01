@@ -232,6 +232,30 @@ func TestDisabled(t *testing.T) {
 	want(t, "마지막 root 삭제", s.DeleteUser("root", "root"), ErrDenied)
 }
 
+func TestInvite(t *testing.T) {
+	members := []Member{{Group: "strong", User: "sub"}}
+	plain := state(nil)
+	want(t, "모두 줄 수 있는 사용자", plain.InviteUser("boss", "far"), ErrDenied) // boss 에게는 초대 권한이 없다
+	invite := Grant{ID: "invite", User: "lead", Permission: UserInvite, Scope: Scope{Unit: "team"}}
+	s := state(nil, invite)
+	want(t, "모두 줄 수 있는 사용자", s.InviteUser("lead", "sub"), nil)
+	want(t, "상위가 준 권한이 있는 사용자", s.InviteUser("lead", "dev"), ErrDenied)
+	want(t, "같은 급", s.InviteUser("lead", "peer"), ErrNotFound)
+	want(t, "자기", s.InviteUser("lead", "lead"), ErrNotFound)
+	want(t, "더 강한 그룹에 든 사용자", state(members, invite).InviteUser("lead", "sub"), ErrDenied)
+	late := Grant{ID: "late", User: "sub", Permission: ResourceView, Scope: pods("secret", Any)}
+	want(t, "그 사이에 더 강한 권한이 생겼다", state(nil, invite, late).InviteUser("lead", "sub"), ErrDenied)
+	want(t, "그 사이에 초대 권한이 없어졌다", plain.InviteUser("lead", "sub"), ErrDenied)
+	us := append([]User{}, users...)
+	for i := range us {
+		us[i].Disabled = us[i].ID == "sub"
+	}
+	want(t, "사용 중지된 사용자", NewState(now, units, us, groups, nil, append(base(), invite)).InviteUser("lead", "sub"), ErrDenied)
+	want(t, "연결 끊기", s.UnlinkUser("lead", "dev"), nil)
+	want(t, "root 의 연결 끊기", s.UnlinkUser("root", "root"), ErrDenied)
+	want(t, "상위의 연결 끊기", s.UnlinkUser("lead", "boss"), ErrNotFound)
+}
+
 func TestMembersAndDelete(t *testing.T) {
 	s := state([]Member{{Group: "strong", User: "dev"}, {Group: "devs", User: "peer"}},
 		Grant{ID: "ok", Group: "devs", Permission: ResourceView, Scope: pods("shop", Any), Parent: "lead-pods"},

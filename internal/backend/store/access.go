@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -414,4 +417,106 @@ where $1 = 0 or seq < $1 order by seq desc limit $2`, before, limit)
 		return nil, fmt.Errorf("감사 기록 해석: %w", err)
 	}
 	return out, nil
+}
+
+const inviteTTL = 24 * time.Hour
+
+func inviteHash(token string) []byte {
+	h := sha256.Sum256([]byte(token))
+	return h[:]
+}
+
+// InviteUser 는 로그인 계정이 없는 사용자의 초대 값을 만든다. 값은 여기서 한 번만 나오고 DB 에는 해시만 남는다.
+func (s *Store) InviteUser(ctx context.Context, who Actor, id string) (string, time.Time, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", time.Time{}, fmt.Errorf("초대 값 만들기: %w", err)
+	}
+	token, expires := base64.RawURLEncoding.EncodeToString(raw), time.Now().Add(inviteTTL)
+	_, err := s.changeAccess(ctx, who, change{action: "user.invite", target: id}, func(tx pgx.Tx, st *access.State) (string, error) {
+		if err := st.InviteUser(who.ID, id); err != nil {
+			return "", err
+		}
+		var linked bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from access_identity where user_id = $1)`, id).Scan(&linked); err != nil {
+			return "", fmt.Errorf("연결 확인: %w", err)
+		}
+		if linked { // 먼저 연결을 끊어야 한다
+			return "", access.ErrDenied
+		}
+		_, err := tx.Exec(ctx, `
+insert into access_invite (user_id, token_hash, created_by, expires_at) values ($1,$2,$3,$4)
+on conflict (user_id) do update set token_hash = excluded.token_hash, created_by = excluded.created_by, expires_at = excluded.expires_at`,
+			id, inviteHash(token), who.ID, expires)
+		if err != nil {
+			return "", fmt.Errorf("초대 저장: %w", err)
+		}
+		return id, nil
+	})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return token, expires, nil
+}
+
+// AcceptInvite 는 로그인 계정을 초대받은 사용자에 연결한다. 초대는 한 번만 쓸 수 있다.
+// 틀린 값, 끝난 초대, 더는 유효하지 않은 초대, 이미 연결된 계정을 구별하지 않는다.
+func (s *Store) AcceptInvite(ctx context.Context, issuer, subject, username, token string) error {
+	who := Actor{ID: "login:" + subject, Name: username}
+	_, err := s.changeAccess(ctx, who, change{action: "user.link"}, func(tx pgx.Tx, st *access.State) (string, error) {
+		var user, inviter string
+		err := tx.QueryRow(ctx, `select user_id::text, created_by::text from access_invite where token_hash = $1 and expires_at > now()`,
+			inviteHash(token)).Scan(&user, &inviter)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", access.ErrNotFound
+		}
+		if err != nil {
+			return "", fmt.Errorf("초대 조회: %w", err)
+		}
+		if st.InviteUser(inviter, user) != nil {
+			return "", access.ErrNotFound
+		}
+		tag, err := tx.Exec(ctx, `insert into access_identity (issuer, subject, user_id) values ($1,$2,$3) on conflict do nothing`, issuer, subject, user)
+		if err != nil {
+			return "", fmt.Errorf("계정 연결: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return "", access.ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `delete from access_invite where user_id = $1`, user); err != nil {
+			return "", fmt.Errorf("쓴 초대 삭제: %w", err)
+		}
+		return user, nil
+	})
+	return err
+}
+
+// UnlinkUser 는 로그인 계정의 연결을 끊고, 남아 있는 초대도 없앤다.
+func (s *Store) UnlinkUser(ctx context.Context, who Actor, id string) error {
+	return s.alter(ctx, who, change{action: "user.unlink", target: id},
+		func(st *access.State) error { return st.UnlinkUser(who.ID, id) },
+		`with gone as (delete from access_invite where user_id = $1) delete from access_identity where user_id = $1`)
+}
+
+// Linked 는 로그인 계정이 연결된 사용자다.
+func (s *Store) Linked(ctx context.Context) (map[string]bool, error) {
+	ids, err := collect[string](ctx, s.pool, `select user_id::text from access_identity`,
+		func(r pgx.CollectableRow, v *string) error { return r.Scan(v) })
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// AuditLogin 은 로그인, 로그아웃, 거부한 로그인을 기록한다. 아직 등록되지 않은 계정일 수 있어 subject 로 남긴다.
+func (s *Store) AuditLogin(ctx context.Context, v Session, action string, allowed bool) error {
+	outcome := "denied"
+	if allowed {
+		outcome = "allowed"
+	}
+	return audit(ctx, s.pool, Actor{ID: "login:" + v.Subject, Name: v.Username}, change{action: action}, outcome)
 }

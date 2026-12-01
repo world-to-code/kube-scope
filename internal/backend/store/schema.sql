@@ -158,6 +158,14 @@ create table if not exists access_identity (
   primary key (issuer, subject)
 );
 
+-- 초대 링크. 사용자마다 하나이고, 새로 만들면 전의 것은 쓸 수 없다. 링크의 값이 아니라 그 해시만 둔다.
+create table if not exists access_invite (
+  user_id    uuid        primary key references access_user (id) on delete cascade,
+  token_hash bytea       not null unique,
+  created_by uuid        not null references access_user (id) on delete cascade,
+  expires_at timestamptz not null
+);
+
 -- 감사 기록. 대상이 지워져도 남도록 다른 표를 참조하지 않는다.
 create table if not exists audit_log (
   seq       bigint      generated always as identity primary key,

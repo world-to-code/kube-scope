@@ -19,10 +19,10 @@ const ME: AccessMe = { id: "me", name: "lead", root: false, catalog: CATALOG, gr
 const ROOT: AccessMe = { ...ME, root: true, grants: [] };
 const DIR: AccessDirectory = {
   units: [
-    { id: "part", parent: "team", name: "파트", can: ["grant.create", "grant.revoke", "user.disable", "group.member.add"] },
+    { id: "part", parent: "team", name: "파트", can: ["grant.create", "grant.revoke", "user.disable", "user.invite", "group.member.add"] },
     { id: "team", parent: "", name: "팀", can: ["user.create"] },
   ],
-  users: [{ id: "dev", unit: "part", name: "dev", root: false, disabled: false }],
+  users: [{ id: "dev", unit: "part", name: "dev", root: false, disabled: false, linked: false }],
   groups: [{ id: "devs", unit: "part", name: "개발" }],
   members: [],
   grants: [
@@ -53,6 +53,7 @@ function setup(me: AccessMe, path = "/access", fail = 0) {
     if (init?.method) {
       sent.push({ method: init.method, path: p, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (sent.length === fail) return new Response(JSON.stringify({ error: { code: "forbidden", message: "이 작업을 할 권한이 없습니다" } }), { status: 403 });
+      if (p.endsWith("/invite")) return new Response(JSON.stringify({ token: "tok", expires: "2026-12-02T00:00:00Z" }));
       return new Response(null, { status: 204 });
     }
     return new Response(JSON.stringify(routes[p] ?? {}), { status: p in routes ? 200 : 404 });
@@ -179,6 +180,18 @@ describe("AccessPage", () => {
     setup(ROOT, "/access?view=audit");
     expect(await screen.findByText("거부됨")).toBeInTheDocument();
     expect(screen.getByText("사용자 만들기")).toBeInTheDocument();
+  });
+
+  it("초대 링크의 값은 서버로 보내지지 않는 # 뒤에 둔다", async () => {
+    const user = setup(ME, "/access?subject=user:dev");
+    await user.click(await screen.findByRole("button", { name: "초대 링크 만들기" }));
+    expect(await screen.findByLabelText("초대 링크")).toHaveValue(`${window.location.origin}/invite#tok`);
+    expect(sent).toEqual([{ method: "POST", path: "/access/users/dev/invite", body: undefined }]);
+    // 다른 대상을 고르면 링크가 남지 않는다. 엉뚱한 사람에게 보내면 안 된다.
+    await user.click(screen.getByRole("button", { name: /^개발/ }));
+    await user.click(screen.getByRole("button", { name: /^dev/ }));
+    expect(await screen.findByRole("button", { name: "초대 링크 만들기" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("초대 링크")).toBeNull();
   });
 
   it("내 권한에는 관리 버튼이 없다", async () => {

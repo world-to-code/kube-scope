@@ -3,6 +3,7 @@ package manage
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -189,6 +190,71 @@ func TestManage(t *testing.T) {
 	// 중지하면 남은 세션으로도 바로 막힌다.
 	c.want(204, "root", "PUT", "/users/"+lead+"/disabled", `{"disabled":true}`)
 	c.want(403, "lead", "GET", "/directory", "")
+}
+
+func TestInvite(t *testing.T) {
+	c := setup(t)
+	id := func(out map[string]any) string { return out["id"].(string) }
+	top := c.want(200, "root", "GET", "/directory", "")["units"].([]any)[0].(map[string]any)["id"].(string)
+	team := id(c.want(200, "root", "POST", "/units", `{"unit":"`+top+`","name":"팀"}`))
+	lead := id(c.want(200, "root", "POST", "/users", `{"unit":"`+team+`","name":"lead"}`))
+	for _, p := range []string{"user.create", "user.invite"} {
+		c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`","permission":"`+p+`","scope":{"unit":"`+team+`"}}`)
+	}
+	invite := func(who, user string) string {
+		return c.want(200, who, "POST", "/users/"+user+"/invite", "")["token"].(string)
+	}
+	accept := func(status int, who, token string) {
+		t.Helper()
+		c.want(status, who, "POST", "/accept", `{"token":"`+token+`"}`)
+	}
+
+	old := invite("root", lead)
+	token := invite("root", lead)
+	accept(401, "nobody", token)
+	accept(404, "lead", old) // 새로 만들면 전의 것은 쓸 수 없다
+	accept(404, "lead", "")
+	accept(404, "root", token) // 이미 연결된 계정
+	if raw, err := base64.RawURLEncoding.DecodeString(token); err != nil || len(raw) != 32 {
+		t.Fatalf("초대 값: %v", err)
+	}
+	var stored int
+	if err := c.conn.QueryRow(context.Background(), `select count(*) from access_invite where token_hash = $1`, []byte(token)).Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("초대 값을 그대로 저장했다: %v", err)
+	}
+	accept(204, "lead", token)
+	accept(404, "stranger", token) // 한 번만 쓴다
+	c.want(200, "lead", "GET", "/me", "")
+	c.want(403, "root", "POST", "/users/"+lead+"/invite", "") // 먼저 연결을 끊어야 한다
+
+	// 초대한 뒤 상위 관리자가 더 강한 권한을 주면 그 링크는 쓸 수 없다.
+	dev := id(c.want(200, "lead", "POST", "/users", `{"unit":"`+team+`","name":"dev"}`))
+	token = invite("lead", dev)
+	grant := id(c.want(200, "root", "POST", "/grants", `{"user":"`+dev+`","permission":"resource.view","scope":{"namespace":"shop","resource":"pods","name":"*"}}`))
+	accept(404, "stranger", token)
+	c.want(403, "lead", "POST", "/users/"+dev+"/invite", "")
+	c.want(204, "root", "DELETE", "/grants/"+grant, "")
+	if _, err := c.conn.Exec(context.Background(), `update access_invite set expires_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	accept(404, "stranger", token) // 만료
+
+	// 만든 사람이 사용 중지되면 쓸 수 없다.
+	token = invite("lead", dev)
+	c.want(204, "root", "PUT", "/users/"+lead+"/disabled", `{"disabled":true}`)
+	accept(404, "stranger", token)
+	c.want(204, "root", "PUT", "/users/"+lead+"/disabled", `{"disabled":false}`)
+	accept(204, "stranger", token)
+
+	if s := fmt.Sprint(c.want(200, "lead", "GET", "/directory", "")["users"]); !strings.Contains(s, "linked:true") {
+		t.Errorf("연결된 것이 나오지 않는다: %s", s)
+	}
+	c.want(204, "lead", "DELETE", "/users/"+dev+"/identity", "")
+	c.want(403, "stranger", "GET", "/me", "") // 남은 세션으로도 바로 막힌다
+	raw := fmt.Sprint(c.want(200, "root", "GET", "/audit", "")["items"])
+	if !strings.Contains(raw, "user.link") || !strings.Contains(raw, "user.unlink") || !strings.Contains(raw, "login:stranger") || strings.Contains(raw, token) {
+		t.Errorf("감사 기록: %s", raw)
+	}
 }
 
 type kubeScope struct {
