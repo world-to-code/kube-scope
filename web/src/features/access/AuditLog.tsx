@@ -19,7 +19,7 @@ const TYPES = [
   ["config", "ConfigMap 값 보기와 수정"],
   ["logs", "로그 보기"],
   ["yaml", "YAML 보기"],
-  ["change", "리소스 변경과 삭제"],
+  ["change", "리소스 변경, 삭제, 터미널"],
 ] as const;
 /** 바꾼 기록은 시도와 결과가 따로 있다. */
 const PHASE_SHORT: Record<string, string> = { started: "시작함", done: "마침", failed: "실패", unknown: "결과 모름" };
@@ -103,7 +103,7 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
           ["종류", e.action === "resource.yaml.view" || e.action === "resource.delete" || e.action === "resource.patch" || e.action === "resource.create" || e.action.startsWith("workload.") ? str("kind") : ""],
           ["크기", typeof e.detail.to === "number" ? `${typeof e.detail.from === "number" ? `${e.detail.from}개에서 ` : ""}${e.detail.to}개로` : ""],
-          ["컨테이너", e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
+          ["컨테이너", e.action === "pod.exec" ? str("container") : e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
           ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],
           ["원래 그룹", from ? <NameAndId v={from} /> : ""],
           ["만든 영역", unit ? <NameAndId v={unit} /> : ""],

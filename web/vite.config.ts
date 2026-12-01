@@ -16,7 +16,7 @@ export default defineConfig({
   server: {
     host: "127.0.0.1",
     port: 5173,
-    proxy: useMock ? undefined : { "/api": { target: apiTarget, changeOrigin: true } },
+    proxy: useMock ? undefined : { "/api": { target: apiTarget, changeOrigin: true, ws: true } },
   },
   build: {
     target: "es2022",

@@ -61,6 +61,14 @@ const REASONS: Record<string, string> = {
   changed: "확인한 뒤에 대상이 바뀜",
   rejected: "API 서버가 받지 않음",
   unknown_result: "API 서버의 답을 받지 못함",
+  no_shell: "셸을 시작하지 못함",
+  gone: "Pod가 없어졌거나 다시 만들어짐",
+  closed: "사용자가 닫았거나 연결이 끊김",
+  idle: "오래 입력하지 않음",
+  timeout: "시간 제한",
+  limit: "출력 제한",
+  shutdown: "서버가 다시 시작됨",
+  unavailable: "접속하지 못했거나 권한을 다시 확인하지 못함",
   kubernetes_forbidden: "쿠버네티스 RBAC 이 허용하지 않음",
 };
 
@@ -73,7 +81,7 @@ const PHASES: Record<string, string> = {
 
 /** 바꾸거나 지운 기록의 결과. 시도와 결과를 따로 남기므로 시도를 성공으로 보여 주지 않는다. 다른 기록이면 null. */
 export function changeText(e: Pick<AuditEntry, "action" | "detail" | "outcome">): string | null {
-  if (e.outcome === "denied" || !(e.action.startsWith("workload.") || e.action === "configmap.value.edit" || e.action === "resource.delete" || e.action === "resource.patch" || e.action === "resource.create") || typeof e.detail.phase !== "string") return null;
+  if (e.outcome === "denied" || !(e.action.startsWith("workload.") || e.action === "configmap.value.edit" || e.action === "resource.delete" || e.action === "resource.patch" || e.action === "resource.create" || e.action === "pod.exec") || typeof e.detail.phase !== "string") return null;
   return PHASES[e.detail.phase] ?? e.detail.phase;
 }
 

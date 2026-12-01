@@ -17,15 +17,16 @@ import { YAML_KINDS } from "../../lib/yamlKinds";
 import { DescribeView } from "./DescribeView";
 import { DELETE_KINDS } from "../../lib/changeKinds";
 import { DeleteAction } from "./DeleteAction";
+import { TerminalView } from "./TerminalView";
 import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
 
 const TAB = "inline-flex h-10 items-center border-b-2 px-3 text-sm font-bold";
 
-type View = "describe" | "logs" | "yaml";
-const VIEW_LABEL: Record<View, string> = { describe: "정보 (describe)", logs: "로그", yaml: "YAML" };
+type View = "describe" | "logs" | "yaml" | "terminal";
+const VIEW_LABEL: Record<View, string> = { describe: "정보 (describe)", logs: "로그", yaml: "YAML", terminal: "터미널" };
 
-/** 리소스 하나를 전체 너비로 본다: 정보(describe), 로그, YAML. */
+/** 리소스 하나를 전체 너비로 본다: 정보(describe), 로그, YAML, 터미널. */
 export default function InspectPage() {
   const { uid = "" } = useParams();
   const [url] = useUrlState();
@@ -48,6 +49,8 @@ export default function InspectPage() {
   const views: View[] = ["describe"];
   if (live && !r.deleted && containers.length > 0) views.push("logs");
   if (live && !r.deleted && YAML_KINDS.has(r.kind)) views.push("yaml");
+  // 터미널은 지금의 컨테이너에만 열 수 있다.
+  if (live && !r.deleted && url.at === null && containers.length > 0) views.push("terminal");
   const view = views.find((v) => v === sp.get("view")) ?? "describe";
   const show = (next: View) => {
     if (next === view || !confirmLeave()) return;
@@ -102,7 +105,7 @@ export default function InspectPage() {
       {view !== "describe" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6">
           {url.at ? <p className="mb-2 text-sm text-ink-2">과거 시점을 보는 중이지만, 여기서는 지금의 {view === "logs" ? "로그" : "YAML"}를 읽습니다.</p> : null}
-          {view === "logs" ? <PodLogsView key={r.uid} pod={r} containers={containers} wide /> : <YamlView key={r.uid} target={r} canEdit={url.at === null && !r.deleted} />}
+          {view === "logs" ? <PodLogsView key={r.uid} pod={r} containers={containers} wide /> : view === "terminal" ? <TerminalView key={r.uid} pod={r} containers={containers} /> : <YamlView key={r.uid} target={r} canEdit={url.at === null && !r.deleted} />}
         </div>
       ) : r.detail === null || r.detail === undefined ? (
         <EmptyState title="수집한 정보가 없습니다" hint="다음에 바뀔 때 수집됩니다." />
