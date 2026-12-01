@@ -136,9 +136,27 @@ interface KubeEvent {
 - Pod — `spec`: `nodeName`, `serviceAccountName`, `priorityClassName`, `nodeSelector`, `tolerations[{key,operator,value,effect,tolerationSeconds}]`,
   `affinity`(원본, 4KB 넘으면 `affinityOmitted: true`), `containers[{name,image,resources:{requests,limits}}]`.
   `status`: `phase`, `podIP`, `hostIP`, `qosClass`, `startTime`, `conditions[{type,status}]`, `containerStatuses`. `uses{persistentVolumeClaims[],configMaps[]}`(쓰는 것의 이름만). env 의 값·args·마운트 경로는 수집하지 않는다.
+  `scheduling{requests,hostPorts,topologySpread,resourceClaims,schedulingGates}`: `requests` 는 초기화 컨테이너·사이드카·overhead 까지 계산한 Pod 전체의 요청량이고, 읽지 못하면 없다.
 - Node — `spec`: `taints[{key,value,effect}]`, `unschedulable`. `status`: `allocatable`, `capacity`, `nodeInfo{kubeletVersion,osImage,kernelVersion,containerRuntimeVersion,architecture,operatingSystem}`, `addresses[{type,address}]`, `conditions[{type,status,reason}]`.
 - Application(Argo CD) — `spec.source{repoURL,path,targetRevision,chart}`, `status{sync,revision,health,operation,history[],resources[]}`.
 - ConfigMap 은 키 이름만, Secret 은 수집하지 않는다.
+
+## 배정 설명 GET /api/v1/resources/{uid}/scheduling
+
+`?at=`. Pod 만 (아니면 400). 그 시각의 상태로 노드마다 조건을 **다시 계산한다**. 스케줄러의 판단 기록이 아니고 점수는 없다. 이미 배정된 Pod 는 자기 요청량을 빼고 계산한다.
+
+```ts
+{ at: string;
+  nodes: Array<{ node: ResourceRef; current: boolean; result: Result;
+                 checks: Array<{ code: "cordon" | "taint" | "nodeSelector" | "nodeAffinity" | "resources" | "data"; result: Result; detail: string }> }>;
+  partial: boolean;        // 볼 수 없는 노드가 있을 수 있다
+  notChecked: string[] }   // 이 Pod 에 있지만 계산하지 않은 조건
+type Result = "excluded" | "unknown" | "passed";
+```
+
+- `excluded` 는 확실할 때만 쓴다. `passed` 는 확인한 조건에서 제외할 이유를 찾지 못했다는 뜻이다.
+- 남은 양은 볼 수 있는 Pod 의 요청량만 빼서 구한다. 실제보다 크게 나올 수는 있어도 작게 나오지는 않으므로 부족하다는 판단은 맞다. 모르는 Pod 가 있으면 부족하지 않을 때 `unknown` 이다. 실행 중에 요청량을 바꾼 Pod(in-place resize)는 spec 의 값만 쓴다.
+- Pod 사이의 조건(affinity, 분산), 볼륨, hostPort, 장치 할당, 선점은 계산하지 않는다.
 
 ## 로그인 /api/v1/auth/*
 

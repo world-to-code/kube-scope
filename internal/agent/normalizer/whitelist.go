@@ -445,6 +445,7 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 		spec["uses"] = uses
 	}
 	spec["security"] = extractPodSecurity(raw)
+	spec["scheduling"] = extractScheduling(raw)
 	// 어디에 배정될 수 있나: 스케줄링 조건 (값이 아니라 조건만 있는 필드들)
 	for _, f := range []string{"serviceAccountName", "priorityClassName", "schedulerName"} {
 		if v, ok, _ := unstructured.NestedString(raw, "spec", f); ok && v != "" {

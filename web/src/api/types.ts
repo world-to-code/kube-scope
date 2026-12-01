@@ -561,3 +561,13 @@ export interface AuditEntry {
   outcome: "allowed" | "denied";
   detail: Record<string, unknown>;
 }
+
+export type SchedulingResult = "excluded" | "unknown" | "passed";
+
+/** 고른 시각의 상태로 다시 계산한 배정 조건. passed 는 "확인한 조건에서는 제외할 이유가 없다" 는 뜻이다. */
+export interface SchedulingResponse {
+  at: string;
+  nodes: { node: ResourceRef; current: boolean; result: SchedulingResult; checks: { code: string; result: SchedulingResult; detail: string }[] }[];
+  partial: boolean;
+  notChecked: string[];
+}

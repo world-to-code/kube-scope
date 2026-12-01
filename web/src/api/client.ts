@@ -20,6 +20,7 @@ import type {
   ResourcesResponse,
   RolloutsParams,
   RolloutsResponse,
+  SchedulingResponse,
   SecurityResponse,
   StoryResponse,
   TimelineParams,
@@ -212,6 +213,9 @@ export const api = {
 
   rollouts: (p: RolloutsParams, signal?: AbortSignal) =>
     getJson<RolloutsResponse>("/rollouts", { namespace: p.namespace, from: p.from, to: p.to }, signal),
+
+  scheduling: (uid: string, p: { at?: string }, signal?: AbortSignal) =>
+    getJson<SchedulingResponse>(`/resources/${encodeURIComponent(uid)}/scheduling`, { at: p.at }, signal),
 
   story: (uid: string, p: { from?: string; to?: string }, signal?: AbortSignal) =>
     getJson<StoryResponse>(`/resources/${encodeURIComponent(uid)}/story`, { from: p.from, to: p.to }, signal),

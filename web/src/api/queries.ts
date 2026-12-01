@@ -94,6 +94,14 @@ export const securityQuery = (namespace: string | null, at: string | null) =>
     staleTime: stale(at),
   });
 
+export const schedulingQuery = (uid: string, at: string | null) =>
+  queryOptions({
+    queryKey: ["scheduling", uid, at] as const,
+    queryFn: ({ signal }) => api.scheduling(uid, { at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+  });
+
 export const namespacesQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["namespaces", at] as const,

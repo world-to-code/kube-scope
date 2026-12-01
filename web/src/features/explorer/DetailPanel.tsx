@@ -21,6 +21,7 @@ import { parseTime, toIso } from "../../lib/time";
 import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
+import { SchedulingSection } from "./SchedulingSection";
 import { PodSecuritySection } from "../security/PodSecuritySection";
 import { SeverityReason } from "./EventsFeed";
 
@@ -461,6 +462,12 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         {r.kind === "Pod" && !r.deleted ? (
           <Section id="security" title="보안">
             <PodSecuritySection pod={r} />
+          </Section>
+        ) : null}
+
+        {r.kind === "Pod" && !r.deleted ? (
+          <Section id="scheduling" title="배정할 수 있는 노드">
+            <SchedulingSection uid={r.uid} />
           </Section>
         ) : null}
 
