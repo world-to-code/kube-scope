@@ -231,7 +231,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
 - `GET /access/me` → `{ id, name, root, grants, catalog, live }`. `live` 는 백엔드에 `LIVE_ENABLED=true` 를 넣었는지이며, 화면의 값, 로그, YAML 보기에만 쓴다. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없고, `cluster` 가 true 면 쿠버네티스 권한이다.
-- **쿠버네티스 권한**(`cluster.configmaps.get`, `cluster.pods.logs`, `cluster.yaml.get`): 받은 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스마다 RoleBinding 으로 연결한다. 범위는 `{ namespace, group: "*", resource: "*", name: "*" }` 이다. namespace 에는 이름, `team-*` 같은 패턴, `*` 를 쓸 수 있고, 패턴은 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 줄 수 없고 패턴에서도 빠진다. KubeScope 권한을 포함하지 않고, 최고 관리자도 직접 받아야 한다. 나눠 주기, 그룹, 만료, 거두기는 다른 권한과 같다.
+- **쿠버네티스 권한**(`cluster.configmaps.get`, `cluster.pods.logs`, `cluster.yaml.get`): 받은 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스마다 RoleBinding 으로 연결한다. 범위는 `{ namespace, group: "*", resource: "*", name: "*" }` 이다. namespace 에는 이름, `team-*` 같은 패턴, `*` 를 쓸 수 있고, 패턴은 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 줄 수 없고 패턴에서도 빠진다. KubeScope 권한을 포함하지 않는다. 최고 관리자에게는 받지 않아도 모든 네임스페이스에 모두 연결하고, 앞의 다섯 곳에는 보는 역할만 연결한다. 나눠 주기, 그룹, 만료, 거두기는 다른 권한과 같다.
   - 관리기(`cmd/binder`)가 10초마다 맞춘다. 그래서 KubeScope 권한은 바로 바뀌지만 RBAC 은 조금 늦다. `me` 와 `directory` 의 이런 권한에는 `cluster` 상태가 붙는다: `applied`, `pending`(아직 확인되지 않았거나 2분 넘게 확인하지 못함), `none`(받을 사람이 없음), `denied`(정책이나 RBAC 이 막음), `missing`(네임스페이스가 없음), `conflict`(같은 이름의 다른 바인딩), `error`. 그룹이나 패턴이면 사용자와 네임스페이스의 상태 가운데 가장 나쁜 것이다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
@@ -295,7 +295,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 { value: string; binary: boolean;      // binary 면 value 는 base64
   resourceVersion: string; readAt: string }
 ```
-- 누른 순간에 API 서버에서 읽는다. KubeScope 의 `configmap.values.view`(키별)와 쿠버네티스 RBAC 의 `get configmaps` 가 **모두** 허용해야 한다. 최고 관리자도 RBAC 을 따른다.
+- 누른 순간에 API 서버에서 읽는다. KubeScope 의 `configmap.values.view`(키별)와 쿠버네티스 RBAC 의 `get configmaps` 가 **모두** 허용해야 한다. 최고 관리자도 자동으로 연결된 자기 RBAC 을 따른다.
 - RBAC 은 이 부품이 아니라 `system:serviceaccount:<KUBE_IDENTITY_NAMESPACE>:u-<사용자 ID>` 로 확인한다. ServiceAccount 객체와 토큰은 만들지 않는다.
 - 값은 응답에만 싣는다. 감사 기록(`configmap.value.view`)에는 누가 어떤 키를 봤는지만 남고, 기록하지 못하면 값도 주지 않는다. KubeScope 권한이나 RBAC 이 거부한 요청도 남긴다. 형식이 틀린 요청, 로그인하지 않았거나 등록되지 않은 사람의 요청, 다른 사이트에서 온 요청, 권한은 있지만 대상이 없거나 API 서버에서 읽지 못한 요청은 남기지 않는다.
 - 403 `forbidden` 은 키 이름은 볼 수 있지만 값은 볼 수 없다는 뜻이다. 키 이름도 볼 수 없으면 404 다. 403 `kubernetes_forbidden` 은 RBAC 이 거부한 것이고, 502 는 API 서버에서 읽지 못한 것이다.
@@ -309,7 +309,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 // 응답 (Cache-Control: no-store). 줄마다 시각이 앞에 있다. 1MiB 를 넘으면 뒤(최근)를 자르고 truncated 가 true 다
 { text: string; truncated: boolean; readAt: string }
 ```
-- 값 보기와 같은 부품이 같은 방식으로 읽는다. KubeScope 의 `pod.logs` 와 쿠버네티스 RBAC 의 `get pods`, `get pods/log` 가 **모두** 허용해야 한다. 최고 관리자도 RBAC 을 따른다.
+- 값 보기와 같은 부품이 같은 방식으로 읽는다. KubeScope 의 `pod.logs` 와 쿠버네티스 RBAC 의 `get pods`, `get pods/log` 가 **모두** 허용해야 한다. 최고 관리자도 자동으로 연결된 자기 RBAC 을 따른다.
 - 워크로드로 정한 권한(`owner`)도 쓸 수 있다. 수집한 소유자로 판정한다.
 - 로그 요청에는 UID 를 지정할 수 없다. 그래서 읽기 전과 후에 Pod 의 UID 를 확인하고, 요청한 것과 다르면 404 다.
 - 감사 기록(`pod.logs.view`)에는 누가 어떤 Pod 와 컨테이너의 로그를 봤는지만 남고, 기록하지 못하면 로그도 주지 않는다. 남기는 요청과 남기지 않는 요청은 값 보기와 같다.
@@ -337,7 +337,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 { "namespace": "shop", "name": "conf", "key": "app.yaml", "value": "…", "resourceVersion": "7", "preview": false }
 ```
 
-- KubeScope 의 `configmap.values.edit`(키마다)와 쿠버네티스 RBAC(`cluster.configmaps.patch`)이 **모두** 있어야 한다. 둘 다 만료가 필수이고, 최고 관리자도 직접 받아야 한다.
+- KubeScope 의 `configmap.values.edit`(키마다)와 쿠버네티스 RBAC(`cluster.configmaps.patch`)이 **모두** 있어야 한다. 줄 때는 둘 다 만료가 필수다. 최고 관리자는 받지 않아도 된다.
 - `resourceVersion` 은 값 보기에서 받은 것이다. 그 뒤에 ConfigMap 이 바뀌었으면 409 `changed` 이고 덮어쓰지 않는다. 값은 256KiB 까지다. 새 키, 키 지우기, 바이너리, immutable, `kube-root-ca.crt` 는 바꿀 수 없다. 정책도 새 키, 키 지우기, 바이너리, 메타데이터의 변경을 막는다.
 - 키마다 나눈 권한은 `live` 가 지킨다. RBAC 은 네임스페이스의 모든 ConfigMap 에 준다.
 - `preview` 와 감사 기록의 단계는 아래의 `workloads/change` 와 같다. 값은 답, 감사 기록, 로그에 싣지 않는다. 답: `{ "argocd": false, "applied": true, "at": "…" }`
@@ -351,7 +351,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 ```
 
 - `action` 은 `restart`(Deployment, StatefulSet, DaemonSet)나 `scale`(Deployment, StatefulSet)이다. `replicas` 는 0에서 100까지이고 scale 에만 쓴다.
-- KubeScope 의 `workload.restart`/`workload.scale` 과 쿠버네티스 RBAC(`cluster.workloads.restart`/`cluster.workloads.scale`)이 **모두** 있어야 한다. 최고 관리자도 직접 받아야 하고, 바꾸는 권한은 만료를 꼭 정하며 한 번에 30일까지다. 정책(`deploy/kubescope-live/changes-policy.yaml`)은 사용자 신원으로 재시작 표시와 크기만 바꿀 수 있게 한다.
+- KubeScope 의 `workload.restart`/`workload.scale` 과 쿠버네티스 RBAC(`cluster.workloads.restart`/`cluster.workloads.scale`)이 **모두** 있어야 한다. 최고 관리자는 받지 않아도 된다. 바꾸는 권한은 줄 때 만료를 꼭 정하며 한 번에 30일까지다. 정책(`deploy/kubescope-live/changes-policy.yaml`)은 사용자 신원으로 재시작 표시와 크기만 바꿀 수 있게 한다.
 - `preview: true` 면 서버 dry-run 으로 권한과 정책을 확인만 한다. 실행할 때도 먼저 dry-run 을 한다. 크기를 실행하려면 미리보기의 `replicas` 를 `from` 으로 보내야 하고, 그 뒤에 바뀌었으면 409 `changed` 다. 다시 만들어진 객체도 바꾸지 않는다.
 - 답: `{ "replicas": 2, "argocd": true, "onDelete": false, "applied": true, "at": "…" }`. `replicas` 는 바꾸기 전의 크기다 (DaemonSet 은 없다).
 - 실행하면 감사 기록에 시도(`phase: started`)를 먼저 남기고, 남기지 못하면 바꾸지 않는다. 그다음 결과(`done`, `failed`, `unknown`)를 남긴다. API 서버의 답을 받지 못하면 502 `unknown_result` 이고 바뀌었을 수도 있다. 허용된 미리보기는 남기지 않고, 거부된 것은 남긴다.
@@ -361,7 +361,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 지운다. 요청은 `{ "kind": "Pod", "namespace": "shop", "name": "web-1", "uid": "…", "preview": false }` 다.
 
 - YAML 로 볼 수 있는 종류에서 PersistentVolumeClaim 을 뺀 것만 지운다.
-- KubeScope 의 `resource.delete`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC(Pod 는 `cluster.pods.delete`, 나머지는 `cluster.resources.delete`)이 **모두** 있어야 한다. 바꾸는 권한이라 만료가 필수이고, 최고 관리자도 직접 받아야 한다.
+- KubeScope 의 `resource.delete`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC(Pod 는 `cluster.pods.delete`, 나머지는 `cluster.resources.delete`)이 **모두** 있어야 한다. 바꾸는 권한이라 줄 때 만료가 필수다. 최고 관리자는 받지 않아도 된다.
 - 항상 UID 를 확인하고 Background 로 지운다. 종료 대기는 바꿀 수 없고 강제 삭제는 없다. 정책도 이것을 강제한다. StatefulSet 의 `whenDeleted` 가 `Delete` 면 PVC 까지 지워지므로 409 `deletes_data` 다. 크기 조정도 `whenScaled` 가 `Delete` 인 StatefulSet 은 줄이지 않는다.
 - 답: `{ "owner": "ReplicaSet web-x", "volatile": true, "argocd": false, "applied": true, "at": "…" }`. `owner` 는 관리하는 컨트롤러이고 없을 수 있다. `volatile` 은 Pod 에 emptyDir 나 임시 PVC 가 있다는 뜻이다.
 - `preview` 와 감사 기록(`resource.delete`)의 단계는 위의 `workloads/change` 와 같다. 답을 받지 못하면 502 `unknown_result` 다.
@@ -374,7 +374,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 // 응답 (Cache-Control: no-store). object 는 가린 뒤의 객체이고 화면이 YAML 로 바꾼다. masked 는 가린 곳의 수다
 { object: object; masked: number; readAt: string }
 ```
-- KubeScope 의 `resource.yaml.view`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC 의 `get` 이 **모두** 허용해야 한다. 최고 관리자도 RBAC 을 따른다. 읽은 객체의 UID 가 요청과 다르면 404 다.
+- KubeScope 의 `resource.yaml.view`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC 의 `get` 이 **모두** 허용해야 한다. 최고 관리자도 자동으로 연결된 자기 RBAC 을 따른다. 읽은 객체의 UID 가 요청과 다르면 404 다.
 - 정해 둔 종류만 된다 (`internal/backend/live/objects.go` 의 `readable`). Secret, ConfigMap, 오퍼레이터의 종류 등 나머지는 400 이다.
 - env 의 값, command, args, probe 와 lifecycle 의 명령·헤더 값·주소의 `?` 뒤, csi `volumeAttributes` 와 flexVolume `options` 의 값은 `<가림>` 으로 바꾼다. `managedFields` 와 객체의 사본이 든 어노테이션(`last-applied-configuration` 등)은 뺀다. **다른 어노테이션의 값은 가리지 않는다.** 가린 객체는 적용(patch)에 쓰면 안 된다.
 - 감사 기록(`resource.yaml.view`)에는 누가 무엇을 봤는지만 남고, 기록하지 못하면 주지 않는다. 나머지는 값 보기와 같다.

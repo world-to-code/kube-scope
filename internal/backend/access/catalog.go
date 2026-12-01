@@ -59,7 +59,7 @@ type Info struct {
 	Resources  []string     // 쓸 수 있는 "그룹/리소스". 비어 있으면 모두
 	Implies    []Permission // 같은 범위에서 함께 허용하는 것
 	Role       string       // 쿠버네티스 권한이면 연결할 ClusterRole. 범위는 ClusterScope 다
-	// Change 면 클러스터를 바꾼다. 만료(최대 MaxChange)를 꼭 정하고, root 도 직접 받아야 쓸 수 있다.
+	// Change 면 클러스터를 바꾼다. 줄 때 만료(최대 MaxChange)를 꼭 정한다.
 	Change bool
 	// Ready 가 아니면 줄 수 없다. 미리 준 권한이 기능을 배포하는 순간 살아나면 안 된다.
 	Ready bool

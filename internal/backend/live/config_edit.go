@@ -92,7 +92,7 @@ func (s *Server) editConfig(w http.ResponseWriter, r *http.Request) {
 	target := access.Scope{Namespace: in.Namespace, Resource: "configmaps", Name: in.Name, Key: in.Key}
 	if !st.Can(who.ID, access.ConfigEdit, target) {
 		if st.Can(who.ID, access.ConfigKeys, target) {
-			deny("forbidden", http.StatusForbidden, "forbidden", "이 키를 고칠 KubeScope 권한이 없습니다. 최고 관리자도 만료를 정한 권한을 받아야 합니다")
+			deny("forbidden", http.StatusForbidden, "forbidden", "이 키를 고칠 KubeScope 권한이 없습니다")
 		} else {
 			deny("not_found", http.StatusNotFound, "not_found", "대상을 찾을 수 없습니다")
 		}

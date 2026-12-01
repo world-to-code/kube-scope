@@ -8,7 +8,7 @@ import (
 )
 
 // 쿠버네티스 권한. 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스 하나에서 연결한다 (internal/backend/binder).
-// KubeScope 권한을 하나도 포함하지 않는다: 실시간 조회는 둘 다 있어야 한다. 최고 관리자도 직접 받아야 연결한다.
+// KubeScope 권한을 하나도 포함하지 않는다: 실시간 조회는 둘 다 있어야 한다. 최고 관리자에게는 받지 않아도 모두 연결한다.
 const (
 	ClusterConfigMaps Permission = "cluster.configmaps.get"
 	ClusterConfigEdit Permission = "cluster.configmaps.patch"
@@ -26,6 +26,7 @@ var (
 )
 
 // Protected 는 쿠버네티스 권한을 줄 수 없는 네임스페이스다: 클러스터의 핵심과, 권한을 판정하고 연결하는 KubeScope 자신이다.
+// 최고 관리자는 여기서도 볼 수 있지만 바꿀 수는 없다.
 // 관리기의 정책(deploy/kubescope-access/policy.yaml)과 화면(web/src/lib/policy.ts)의 목록과 같다.
 var Protected = []string{"kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users"}
 
@@ -55,12 +56,32 @@ func compareBinding(a, b Binding) int {
 func (s *State) Bindings(namespaces []string) []Binding {
 	var out []Binding
 	for id := range s.users {
+		if s.root(id) {
+			out = append(out, rootBindings(id, namespaces)...)
+		}
 		for _, g := range s.held(id) {
 			out = append(out, s.grantBindings(g, []string{id}, namespaces)...)
 		}
 	}
 	slices.SortFunc(out, compareBinding)
 	return slices.Compact(out)
+}
+
+// rootBindings 는 최고 관리자의 바인딩이다: 모든 네임스페이스의 모든 역할이고, 보호하는 네임스페이스에서는 보는 역할만이다.
+// 사용자 신원으로 확인하는 것은 최고 관리자도 같으므로, 확인을 건너뛰지 않고 실제 권한을 연결한다.
+func rootBindings(user string, namespaces []string) []Binding {
+	var out []Binding
+	for _, info := range Catalog {
+		if info.Role == "" || !info.Ready {
+			continue
+		}
+		for _, ns := range namespaces {
+			if !info.Change || !slices.Contains(Protected, ns) {
+				out = append(out, Binding{User: user, Namespace: ns, Role: info.Role})
+			}
+		}
+	}
+	return out
 }
 
 // GrantBindings 는 이 권한 때문에 있어야 하는 바인딩이다. 쿠버네티스 권한이 아니면 없다.

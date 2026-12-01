@@ -60,7 +60,7 @@ func TestDeleteResource(t *testing.T) {
 		}, status: 200, calls: both, audits: []string{"started|", "done|"}},
 		{name: "다른 워크로드", grants: owned, status: 404, audits: []string{"denied|not_found"}},
 		{name: "보기만 할 수 있다", grants: []access.Grant{grant(access.ResourceView, pod)}, status: 403, audits: []string{"denied|forbidden"}},
-		{name: "받지 않은 최고 관리자", edit: func(f *fakeStore, _ map[string]any) { f.root = true }, status: 403, audits: []string{"denied|forbidden"}},
+		{name: "받지 않은 최고 관리자", edit: func(f *fakeStore, _ map[string]any) { f.root = true }, status: 200, calls: both, audits: []string{"started|", "done|"}},
 		{name: "Pod 권한으로 StatefulSet", grants: allowed, body: with("Pod", "StatefulSet"), status: 404, audits: []string{"denied|not_found"}},
 		{name: "PVC 까지 지우는 StatefulSet", grants: sts, body: with("Pod", "StatefulSet"), status: 409, audits: []string{"denied|deletes_data"},
 			edit: func(_ *fakeStore, o map[string]any) {

@@ -68,6 +68,11 @@ func TestClusterDelegation(t *testing.T) {
 	want(t, "자기 자신", err, ErrNotFound)
 }
 
+// given 은 최고 관리자에게 자동으로 연결하는 것을 뺀 바인딩이다.
+func given(s *State) []Binding {
+	return slices.DeleteFunc(s.Bindings(existing), func(b Binding) bool { return b.User == "root" })
+}
+
 func TestBindings(t *testing.T) {
 	role := func(p Permission) string { return Catalog[p].Role }
 	members := []Member{{"devs", "dev"}, {"devs", "lead"}}
@@ -85,7 +90,7 @@ func TestBindings(t *testing.T) {
 	all := []Binding{{"dev", "shop", role(ClusterLogs)}, yaml[0], {"lead", "shop", role(ClusterLogs)}, yaml[1]}
 
 	s := state(members, grants(time.Time{})...)
-	if got := s.Bindings(existing); !slices.Equal(got, all) {
+	if got := given(s); !slices.Equal(got, all) {
 		t.Errorf("모두: %v", got)
 	}
 	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, yaml) {
@@ -98,7 +103,7 @@ func TestBindings(t *testing.T) {
 	}
 	// 근거가 만료되면 거기서 나온 것도 없어진다.
 	s = state(members, grants(now.Add(-time.Second))...)
-	if got := s.Bindings(existing); !slices.Equal(got, yaml) {
+	if got := given(s); !slices.Equal(got, yaml) {
 		t.Errorf("만료: %v", got)
 	}
 	if got := s.GrantBindings(s.grants["b"], existing); got != nil {
@@ -108,19 +113,31 @@ func TestBindings(t *testing.T) {
 	off := s.users["dev"]
 	off.Disabled = true
 	s.users["dev"] = off
-	if got := s.Bindings(existing); !slices.Equal(got, yaml[1:]) {
+	if got := given(s); !slices.Equal(got, yaml[1:]) {
 		t.Errorf("사용 중지: %v", got)
 	}
 	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, yaml[1:]) {
 		t.Errorf("사용 중지한 그룹원: %v", got)
 	}
-	// 최고 관리자도 직접 받지 않으면 없다.
-	r := NewState(now, []Unit{{ID: "top"}}, []User{{ID: "r", Unit: "top", Root: true}}, nil, nil, nil)
-	if got := r.Bindings(existing); len(got) != 0 {
-		t.Errorf("최고 관리자: %v", got)
+	// 최고 관리자는 받지 않아도 모든 곳에 있고, 보호하는 네임스페이스에서는 보는 역할만 있다. 사용 중지하면 없다.
+	root := func(disabled bool) []Binding {
+		return NewState(now, []Unit{{ID: "top"}}, []User{{ID: "r", Unit: "top", Root: true, Disabled: disabled}}, nil, nil, nil).Bindings(existing)
 	}
-	_, err := r.Issue("r", Grant{User: "r", Permission: ClusterLogs, Scope: ClusterScope("shop")})
-	want(t, "최고 관리자가 자신에게", err, nil)
+	got := root(false)
+	for _, info := range Catalog {
+		if info.Role == "" {
+			continue
+		}
+		for _, ns := range existing {
+			expect := info.Ready && (!info.Change || !slices.Contains(Protected, ns))
+			if slices.Contains(got, Binding{"r", ns, info.Role}) != expect {
+				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, info.Role, expect)
+			}
+		}
+	}
+	if got := root(true); len(got) != 0 {
+		t.Errorf("사용 중지한 최고 관리자: %v", got)
+	}
 }
 
 func TestBindingPatterns(t *testing.T) {
@@ -134,7 +151,7 @@ func TestBindingPatterns(t *testing.T) {
 		for _, ns := range want {
 			expect = append(expect, Binding{"dev", ns, role})
 		}
-		if got := s.Bindings(existing); !slices.Equal(got, expect) {
+		if got := given(s); !slices.Equal(got, expect) {
 			t.Errorf("%s: %v", pattern, got)
 		}
 		if got := s.GrantBindings(s.grants["g"], existing); !slices.Equal(got, expect) {

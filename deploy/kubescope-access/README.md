@@ -18,7 +18,7 @@ KubeScope 에서 준 쿠버네티스 권한(`cluster.*`)을 RoleBinding 으로 �
 끄려면 `binder` 의 replicas 를 0 으로 바꾼다. 이미 만든 바인딩은 남고, 더 이상 거두지도 않는다. 모두 없애려면 `app.kubernetes.io/managed-by=kubescope-access` 인 RoleBinding 을 지운다.
 
 ## 네임스페이스
-클러스터의 핵심(`kube-system`, `kube-public`, `kube-node-lease`)과 KubeScope 자신(`kubescope`, `kubescope-users`)만 빼고 모두 된다. 목록을 바꾸려면 `policy.yaml`, `internal/backend/access/cluster.go`, `web/src/lib/policy.ts` 를 함께 고친다 (시험이 확인한다). `*` 나 `team-*` 로 주면 관리기가 네임스페이스 목록을 보고 나중에 생긴 것에도 연결한다. ClusterRoleBinding 은 만들지 않는다.
+클러스터의 핵심(`kube-system`, `kube-public`, `kube-node-lease`)과 KubeScope 자신(`kubescope`, `kubescope-users`)만 빼고 모두 된다. 이 다섯 곳에는 최고 관리자의 보는 역할만 연결하고, 정책도 보는 역할 셋만 허용한다. 최고 관리자가 누구인지는 정책이 알 수 없다. 목록을 바꾸려면 `policy.yaml`, `internal/backend/access/cluster.go`, `web/src/lib/policy.ts` 를 함께 고친다 (시험이 확인한다). `*` 나 `team-*` 로 주면 관리기가 네임스페이스 목록을 보고 나중에 생긴 것에도 연결한다. ClusterRoleBinding 은 만들지 않는다.
 
 ## 역할을 더할 때
 `internal/backend/access` 의 목록, `policy.yaml` 의 목록, `manager.yaml` 의 `bind` 목록과 ClusterRole 을 함께 고친다. Secret 읽기, RBAC 변경, impersonation, 토큰 발급이 든 역할은 넣지 않는다. Pod 를 만들거나 바꾸거나 exec 할 수 있는 역할은 그 네임스페이스의 ServiceAccount 와 Secret 까지 쓸 수 있으므로 따로 검토한다.

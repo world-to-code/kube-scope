@@ -14,7 +14,7 @@ ConfigMap 값을 로그인한 사용자의 쿠버네티스 권한으로 읽는 `
 2. `live.yaml` 을 적용하고 Job 이 끝났는지 확인한다. `postgres` 의 NetworkPolicy 는 기존 것에 더해진다.
 3. HTTPRoute `kubescope` 의 `/api/` 앞에 `/api/v1/live/` → `live:8080` 규칙을 더한다. 경로가 더 긴 규칙이 먼저 적용된다.
 4. 백엔드에 `LIVE_ENABLED=true` 를 넣는다. 이때부터 화면에 단추가 나오고 권한을 줄 수 있다.
-5. 사용자 한 명에게 네임스페이스 하나만 `binding.example.yaml` 처럼 허용해 확인한다. 최고 관리자도 이 바인딩이 필요하다.
+5. 사용자 한 명에게 네임스페이스 하나만 `binding.example.yaml` 처럼 허용해 확인한다. 최고 관리자의 바인딩은 관리기가 자동으로 만든다.
 
 끄려면 `live` 의 replicas 를 0 으로 바꾼다. 권한까지 없애려면 RoleBinding `kubescope-users/kubescope-live-impersonate` 를 지운다.
 

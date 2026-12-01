@@ -2,6 +2,7 @@ package access
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -17,9 +18,11 @@ func TestChangePermissions(t *testing.T) {
 		return g
 	}
 	s := state(nil)
-	// root 도 직접 받기 전에는 바꿀 수 없다. 보는 것은 된다.
-	if s.Can("root", WorkloadRestart, web) || s.Can("root", ClusterRestart, ClusterScope("shop")) || !s.Can("root", ResourceView, web) {
-		t.Error("root 가 받지 않은 변경 권한을 쓴다")
+	// root 는 받지 않아도 모두 할 수 있다. 다른 사람은 받은 것만 한다.
+	for p := range Catalog {
+		if !s.Can("root", p, web) || s.Can("dev", p, web) {
+			t.Errorf("%s: root %v, dev %v", p, s.Can("root", p, web), s.Can("dev", p, web))
+		}
 	}
 	for life, expect := range map[time.Duration]error{0: ErrInvalid, MaxChange + time.Second: ErrInvalid, MaxChange: nil, time.Hour: nil} {
 		_, err := s.Issue("root", grant(WorkloadRestart, web, life))
@@ -31,15 +34,15 @@ func TestChangePermissions(t *testing.T) {
 	want(t, "보기는 만료 없이", err, nil)
 
 	g := grant(WorkloadRestart, web, time.Hour)
-	g.ID = "g"
+	g.ID, g.User = "g", "dev"
 	s = state(nil, g)
 	other := web
 	other.Name = "api"
-	if !s.Can("root", WorkloadRestart, web) || s.Can("root", WorkloadRestart, other) || s.Can("root", WorkloadScale, web) {
+	if !s.Can("dev", WorkloadRestart, web) || s.Can("dev", WorkloadRestart, other) || s.Can("dev", WorkloadScale, web) {
 		t.Error("받은 것만 할 수 있어야 한다")
 	}
 	g.Expires = now.Add(-time.Second)
-	if state(nil, g).Can("root", WorkloadRestart, web) {
+	if state(nil, g).Can("dev", WorkloadRestart, web) {
 		t.Error("만료된 권한을 쓴다")
 	}
 }
@@ -71,6 +74,20 @@ func TestRoleLists(t *testing.T) {
 			if info.Role != "" && !strings.Contains(string(raw), info.Role) {
 				t.Errorf("%s 에 %s 의 역할 %s 가 없다", path, p, info.Role)
 			}
+		}
+	}
+	// 관리기의 정책이 보호하는 네임스페이스에서 허용하는 역할은 보는 역할과 같아야 한다.
+	policy, err := os.ReadFile("../../../deploy/kubescope-access/policy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	views := regexp.MustCompile(`(?s)variables\.role in \[([^]]*)\] \|\|`).FindStringSubmatch(string(policy))
+	if len(views) != 2 {
+		t.Fatal("보는 역할의 목록이 정책에 없다")
+	}
+	for p, info := range Catalog {
+		if info.Role != "" && strings.Contains(views[1], "'"+info.Role+"'") == info.Change {
+			t.Errorf("%s 가 보호하는 네임스페이스의 정책과 다르다", p)
 		}
 	}
 	raw, err := os.ReadFile("../../../deploy/kubescope-live/changes-policy.yaml")

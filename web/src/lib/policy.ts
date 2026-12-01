@@ -228,7 +228,7 @@ export function policyExamples(unit: string): PolicyExample[] {
     },
     {
       title: "재시작과 크기 조정 (8시간)",
-      hint: "KubeScope 권한과 쿠버네티스 권한이 모두 있어야 합니다. 최고 관리자도 받아야 합니다.",
+      hint: "KubeScope 권한과 쿠버네티스 권한이 모두 있어야 합니다.",
       statements: [
         { ...one(["workload.restart", "workload.scale"], scope({ group: "apps", resource: "deployments" })), expires: soon() },
         { ...one(["cluster.workloads.restart", "cluster.workloads.scale"], clusterScope("my-namespace")), expires: soon() },

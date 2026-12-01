@@ -136,7 +136,7 @@ func (s *Server) changeWorkload(w http.ResponseWriter, r *http.Request) {
 		fail(w, status, code, msg)
 	}
 
-	// 1. KubeScope 권한. 최고 관리자도 직접 받아야 한다 (access.Info.Change).
+	// 1. KubeScope 권한
 	can, err := s.checker(ctx, who.ID, access.Scope{Namespace: in.Namespace, Group: gvr.Group, Resource: gvr.Resource, Name: in.Name}, in.UID)
 	if err != nil {
 		s.internal(w, "권한 조회", err)
@@ -144,7 +144,7 @@ func (s *Server) changeWorkload(w http.ResponseWriter, r *http.Request) {
 	}
 	if !can(changes[in.Action]) {
 		if can(access.ResourceView) {
-			deny("forbidden", http.StatusForbidden, "forbidden", "이 작업을 할 KubeScope 권한이 없습니다. 최고 관리자도 만료를 정한 권한을 받아야 합니다")
+			deny("forbidden", http.StatusForbidden, "forbidden", "이 작업을 할 KubeScope 권한이 없습니다")
 		} else {
 			deny("not_found", http.StatusNotFound, "not_found", "대상을 찾을 수 없습니다")
 		}

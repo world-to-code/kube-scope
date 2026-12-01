@@ -275,7 +275,7 @@ func (s *State) Can(user string, p Permission, sc Scope) bool {
 	if _, ok := Catalog[p]; !ok {
 		return false
 	}
-	if s.root(user) && !Catalog[p].Change {
+	if s.root(user) {
 		return true
 	}
 	return slices.ContainsFunc(s.held(user), func(g Grant) bool { return s.covers(g, p, sc) })

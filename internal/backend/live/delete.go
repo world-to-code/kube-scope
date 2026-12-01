@@ -119,7 +119,7 @@ func (s *Server) deleteResource(w http.ResponseWriter, r *http.Request) {
 	}
 	if !can(access.ResourceDelete) {
 		if can(access.ResourceView) {
-			deny("forbidden", http.StatusForbidden, "forbidden", "이 리소스를 지울 KubeScope 권한이 없습니다. 최고 관리자도 만료를 정한 권한을 받아야 합니다")
+			deny("forbidden", http.StatusForbidden, "forbidden", "이 리소스를 지울 KubeScope 권한이 없습니다")
 		} else {
 			deny("not_found", http.StatusNotFound, "not_found", "대상을 찾을 수 없습니다")
 		}

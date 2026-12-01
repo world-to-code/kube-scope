@@ -660,7 +660,7 @@ export interface AccessPermission {
   keyed: boolean;
   /** 쿠버네티스 RBAC 으로 연결하는 권한. 범위는 네임스페이스 하나다 */
   cluster?: boolean;
-  /** 클러스터를 바꾸는 권한. 만료(최대 30일)를 꼭 정하고, 최고 관리자도 받아야 쓸 수 있다 */
+  /** 클러스터를 바꾸는 권한. 만료(최대 30일)를 꼭 정한다. 최고 관리자는 받지 않아도 쓸 수 있다 */
   change?: boolean;
   /** false 면 아직 없는 기능이라 줄 수 없다 */
   ready: boolean;

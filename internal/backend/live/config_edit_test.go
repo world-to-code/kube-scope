@@ -59,7 +59,7 @@ func TestEditConfig(t *testing.T) {
 			patches: []string{strings.Replace(dry, "SECRET-new", "", 1), strings.Replace(run, "SECRET-new", "", 1)}, audits: []string{"started|", "done|"}},
 		{name: "값만 볼 수 있다", grants: []access.Grant{grant(access.ConfigValues, key)}, status: 403, audits: []string{"denied|forbidden"}},
 		{name: "다른 키의 수정 권한", grants: give(access.ConfigEdit, otherKey), status: 404, audits: []string{"denied|not_found"}},
-		{name: "받지 않은 최고 관리자", edit: func(f *fakeStore, _ *corev1.ConfigMap) { f.root = true }, status: 403, audits: []string{"denied|forbidden"}},
+		{name: "받지 않은 최고 관리자", edit: func(f *fakeStore, _ *corev1.ConfigMap) { f.root = true }, status: 200, patches: []string{dry, run}, audits: []string{"started|", "done|"}},
 		{name: "읽은 뒤에 바뀌었다", grants: edit, body: with(`"7"`, `"6"`), status: 409},
 		{name: "없는 키", grants: edit, edit: func(_ *fakeStore, cm *corev1.ConfigMap) { delete(cm.Data, "open") }, status: 404},
 		{name: "바이너리", grants: edit, edit: func(_ *fakeStore, cm *corev1.ConfigMap) {
