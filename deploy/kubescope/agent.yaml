@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: agent
-          image: ghcr.io/world-to-code/kube-scope/agent:a5076fcede10bc3be935d1b86afeaa19e6d2492d
+          image: ghcr.io/world-to-code/kube-scope/agent:6389efc37d5b80563d43937eb4121dc799d3bb10
           ports:
             - { name: metrics, containerPort: 9090 }
           env:
@@ -52,6 +52,8 @@ spec:
                 workflows.argoproj.io"
             # 노드의 현재 CPU·메모리 사용량 (metrics-server)
             - { name: KUBESCOPE_NODE_METRICS, value: "true" }
+            # Pod 마다의 사용량 (30초마다, 백엔드가 48시간 보관)
+            - { name: KUBESCOPE_POD_METRICS, value: "true" }
             # 모든 API 종류의 이름과 상태 열 (10분마다, 커서로 나눠 읽는다)
             - { name: KUBESCOPE_CATALOG, value: "true" }
             - { name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public,kube-node-lease" }
