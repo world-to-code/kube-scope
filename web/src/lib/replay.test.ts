@@ -215,7 +215,7 @@ describe("한 줄 요약", () => {
 
   it("새 ReplicaSet 없이 Pod 만 바뀐 경우와, Event 만 있던 경우", () => {
     const sts = { ...story, members: [{ ...freshPod, owner: "web" }, { ...oldPod, owner: "web" }] };
-    expect(buildHeadline(sts, win, T0).text).toBe("web: 22:02:00 에 Pod 1개가 새 Pod 로 교체됐습니다. 새 Pod 는 13초 만에 준비됐습니다.");
+    expect(buildHeadline(sts, win, T0).text).toBe(`web: ${clock(120)} 에 Pod 1개가 새 Pod 로 교체됐습니다. 새 Pod 는 13초 만에 준비됐습니다.`);
     const n = (s: number, desired: number, ready: number) => ({ at: at(s), status: "healthy" as const, reason: "", desired, ready });
     const down = { ...sts, workload: { ...sts.workload, points: [n(0, 1, 1), n(120, 1, 0), n(120.8, 1, 1)] } };
     expect(buildHeadline(down, win, T0).text).toContain("준비된 Pod 가 하나도 없던 시간은 0.8초입니다.");
