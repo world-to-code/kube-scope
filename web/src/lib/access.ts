@@ -39,7 +39,9 @@ export function scopeText(scope: AccessScope, units: readonly AccessUnit[]): str
 
 /** 권한의 범위. 쿠버네티스 권한은 네임스페이스 하나 전체라서 짧게 쓴다. */
 export function grantScopeText(permission: string, scope: AccessScope, catalog: readonly AccessPermission[], units: readonly AccessUnit[]): string {
-  return catalog.find((p) => p.id === permission)?.cluster ? `${scope.namespace} 네임스페이스 전체` : scopeText(scope, units);
+  if (!catalog.find((p) => p.id === permission)?.cluster) return scopeText(scope, units);
+  if (scope.namespace === ANY) return "모든 네임스페이스 (시스템 제외, 새로 생기는 것 포함)";
+  return scope.namespace.includes(ANY) ? `${scope.namespace} 에 맞는 네임스페이스 (시스템 제외, 새로 생기는 것 포함)` : `${scope.namespace} 네임스페이스 전체`;
 }
 
 export interface UnitRow {

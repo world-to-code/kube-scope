@@ -78,7 +78,7 @@ const CLUSTER_STATE: Record<ClusterState, { text: string; color: string }> = {
   applied: { text: "클러스터에 적용됨", color: "text-st-healthy" },
   pending: { text: "아직 확인되지 않음. 적용 중이거나 관리기가 멈췄을 수 있습니다", color: "text-ink-3" },
   none: { text: "적용할 사람 없음", color: "text-ink-3" },
-  denied: { text: "클러스터가 거부함. 이 네임스페이스를 허용했는지 확인하세요", color: "text-st-error" },
+  denied: { text: "클러스터의 정책이나 권한이 거부함", color: "text-st-error" },
   missing: { text: "적용하지 못함. 네임스페이스가 없습니다", color: "text-st-error" },
   conflict: { text: "적용하지 못함. 같은 이름의 다른 바인딩이 있습니다", color: "text-st-error" },
   error: { text: "적용하지 못함. 다시 시도하는 중입니다", color: "text-st-error" },

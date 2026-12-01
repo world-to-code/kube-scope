@@ -122,6 +122,9 @@ function readResource(v: unknown, at: string): AccessScope {
   };
 }
 
+/** 쿠버네티스 권한을 줄 수 없는 네임스페이스. 서버와 정책의 목록과 같다 (서버의 시험이 확인한다). */
+export const PROTECTED = ["kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users"];
+
 /** 쿠버네티스 권한의 범위. 네임스페이스만 고른다. */
 export const clusterScope = (namespace: string): AccessScope => ({ namespace, group: ANY, resource: ANY, name: ANY });
 
@@ -139,7 +142,7 @@ export function missing(s: AccessStatement, catalog: readonly AccessPermission[]
     for (const r of s.resources) {
       const { namespace } = r;
       if (!namespace || namespace === UNSET) return "네임스페이스를 고르세요.";
-      if (namespace.includes(ANY)) return "쿠버네티스 권한은 네임스페이스를 하나씩 정해야 합니다.";
+      if (PROTECTED.includes(namespace)) return `${namespace}에는 쿠버네티스 권한을 줄 수 없습니다.`;
       if (r.group !== ANY || r.resource !== ANY || r.name !== ANY || r.owner || r.key || r.unit !== undefined) {
         return '쿠버네티스 권한의 대상은 네임스페이스 전체입니다. group, resource, name 을 "*" 로 적으세요.';
       }

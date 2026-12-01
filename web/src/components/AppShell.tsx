@@ -143,7 +143,9 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={exploreTo("events")} active={onExplore && url.tab === "events"} compact={compact} icon={<EventsIcon {...iconSize} />}>
           이벤트
         </RailLink>
-
+        <RailLink to={{ pathname: "/logs", search: carry }} active={location.pathname === "/logs" || (location.pathname.startsWith("/inspect/") && new URLSearchParams(location.search).get("view") === "logs")} compact={compact} icon={<LogIcon {...iconSize} />}>
+          로그
+        </RailLink>
         <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || location.pathname.startsWith("/replay/")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
         </RailLink>
@@ -159,9 +161,6 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         ))}
         <RailLink to={{ pathname: "/browse", search: carry }} active={location.pathname === "/browse"} compact={compact} icon={<SearchIcon {...iconSize} />}>
           전체 종류
-        </RailLink>
-        <RailLink to={{ pathname: "/logs", search: carry }} active={location.pathname === "/logs" || (location.pathname.startsWith("/inspect/") && new URLSearchParams(location.search).get("view") === "logs")} compact={compact} icon={<LogIcon {...iconSize} />}>
-          로그
         </RailLink>
       </div>
 

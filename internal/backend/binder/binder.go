@@ -78,13 +78,23 @@ func (b *Binder) Sync(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("바인딩 목록: %s", reason(err))
 	}
+	namespaces, err := b.kube.CoreV1().Namespaces().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("네임스페이스 목록: %s", reason(err))
+	}
+	var active []string
+	for _, ns := range namespaces.Items {
+		if ns.DeletionTimestamp == nil { // 지우는 중이면 만들 수 없다
+			active = append(active, ns.Name)
+		}
+	}
 	// 목록보다 나중에 읽는다. 먼저 읽으면 그 사이에 거둔 권한을 다시 만들 수 있다.
 	st, err := b.store.LoadAccess(ctx)
 	if err != nil {
 		return err
 	}
 	states := map[access.Binding]string{}
-	for _, v := range st.Bindings() {
+	for _, v := range st.Bindings(active) {
 		states[v] = ""
 	}
 

@@ -66,6 +66,7 @@ func run(log *slog.Logger) error {
 		return fmt.Errorf("API 서버 설정: %w", err)
 	}
 	restCfg.Timeout = 15 * time.Second
+	restCfg.QPS, restCfg.Burst = 30, 60 // 모든 네임스페이스에 주면 한 번에 많이 만든다
 	kube, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
 		return fmt.Errorf("API 서버 클라이언트: %w", err)

@@ -5,9 +5,9 @@ import { metaQuery } from "../../api/queries";
 import type { AccessMe, AccessPermission, AccessPreview, AccessScope, AccessStatement, AccessUnit } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { Toggle } from "../../components/States";
-import { fitsResource, givable, grantScopeText, unitRows, without } from "../../lib/access";
+import { ANY, fitsResource, givable, grantScopeText, unitRows, without } from "../../lib/access";
 import { errorMessage } from "../../lib/errors";
-import { clusterScope, formatPolicy, isCluster, missing, parsePolicy, policyExamples, toDocument, UNSET, type PolicyFormat } from "../../lib/policy";
+import { clusterScope, formatPolicy, isCluster, missing, parsePolicy, PROTECTED, policyExamples, toDocument, UNSET, type PolicyFormat } from "../../lib/policy";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, Failure, FIELD, PRIMARY } from "./parts";
 import { TargetFields } from "./TargetFields";
@@ -36,7 +36,7 @@ function localTime(iso: string | undefined): string {
   return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
-/** 쿠버네티스 권한의 대상. 네임스페이스 하나 전체이고 더 좁힐 수 없다. */
+/** 쿠버네티스 권한의 대상. 네임스페이스 전체이고 더 좁힐 수 없다. */
 function NamespaceField({ scope, label, onChange }: { scope: AccessScope; label: string; onChange: (next: AccessScope) => void }) {
   const meta = useQuery(metaQuery(null));
   return (
@@ -44,10 +44,13 @@ function NamespaceField({ scope, label, onChange }: { scope: AccessScope; label:
       네임스페이스
       <Combobox
         label={`${label} 네임스페이스`}
-        placeholder="하나를 고르거나 이름을 입력"
+        placeholder="고르거나 입력 (team-* 가능)"
         free
         value={scope.namespace === UNSET ? "" : scope.namespace}
-        options={(meta.data?.namespaces ?? []).filter(Boolean).map((ns) => ({ value: ns, label: ns }))}
+        options={[
+          { value: ANY, label: "모든 네임스페이스" },
+          ...(meta.data?.namespaces ?? []).filter((ns) => ns && !PROTECTED.includes(ns)).map((ns) => ({ value: ns, label: ns })),
+        ]}
         onChange={(v) => onChange(clusterScope(v || UNSET))}
       />
     </div>
@@ -345,7 +348,7 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
                 <li>name: 이름, web-* 또는 &quot;*&quot;. owner 와 함께 쓸 수 없습니다.</li>
                 <li>owner: 만든 워크로드. apps/deployments/web 처럼 씁니다.</li>
                 <li>key: ConfigMap 키. 키를 나누는 동작에만 씁니다.</li>
-                <li>cluster.* 동작: 네임스페이스 하나를 정하고 group, resource, name 은 모두 &quot;*&quot; 로 씁니다. 다른 동작과 다른 묶음에 넣습니다.</li>
+                <li>cluster.* 동작: namespace 는 이름, team-* 또는 &quot;*&quot; (시스템 네임스페이스는 빠짐). group, resource, name 은 모두 &quot;*&quot; 로 씁니다. 다른 동작과 다른 묶음에 넣습니다.</li>
                 <li>unit: 관리 영역의 ID. 관리 권한에만 쓰고 다른 항목과 함께 쓸 수 없습니다.</li>
               </ul>
               <ul aria-label="쓸 수 있는 동작" className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">

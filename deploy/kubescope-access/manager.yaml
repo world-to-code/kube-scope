@@ -8,6 +8,10 @@ rules:
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [rolebindings]
     verbs: [get, list, create, delete]
+  # "모든 네임스페이스" 나 team-* 로 준 권한을 어디에 연결할지 정한다.
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [list]
   # 자신에게 없는 권한이 든 역할이라도 이 셋만 연결할 수 있다. policy.yaml 의 목록과 같다.
   - apiGroups: [rbac.authorization.k8s.io]
     resources: [clusterroles]

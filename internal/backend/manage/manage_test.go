@@ -216,7 +216,7 @@ func TestClusterGrants(t *testing.T) {
 	scope := func(p access.Permission, ns string) string {
 		return `"permission":"` + string(p) + `","scope":{"namespace":"` + ns + `","group":"*","resource":"*","name":"*"}`
 	}
-	c.want(400, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ClusterLogs, "*")+`}`)
+	c.want(400, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ClusterLogs, "kube-system")+`}`)
 	source := id(c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ClusterLogs, "shop")+`,"delegable":true}`))
 	c.want(200, "root", "POST", "/grants", `{"user":"`+root+`",`+scope(access.ClusterLogs, "shop")+`}`)
 
@@ -268,6 +268,18 @@ func TestClusterGrants(t *testing.T) {
 	check("한 명은 아직", state("lead", given), "pending")
 	save(map[access.Binding]string{binding(dev): store.BindingApplied, binding(other): store.BindingMissing})
 	check("한 명은 실패", state("lead", given), "missing")
+	// 패턴이면 맞는 네임스페이스 가운데 가장 나쁜 것을 보여 준다.
+	all := id(c.want(200, "root", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ClusterLogs, "*")+`}`))
+	save(nil)
+	check("맞는 네임스페이스를 모른다", state("root", all), "pending")
+	bank := binding(dev)
+	bank.Namespace = "bank"
+	save(map[access.Binding]string{binding(dev): store.BindingApplied, bank: store.BindingApplied})
+	check("모두 적용됨", state("root", all), "applied")
+	save(map[access.Binding]string{binding(dev): store.BindingApplied, bank: store.BindingDenied})
+	check("하나가 거부됨", state("root", all), "denied")
+	c.want(204, "root", "DELETE", "/grants/"+all, "")
+	save(map[access.Binding]string{binding(dev): store.BindingApplied, binding(other): store.BindingMissing})
 	// 관리기가 멈추면 예전 상태를 보여 주지 않는다.
 	if _, err := c.conn.Exec(ctx, `update cluster_binding set checked_at = now() - interval '3 minutes'`); err != nil {
 		t.Fatal(err)
@@ -279,7 +291,7 @@ func TestClusterGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := st.Bindings(); !slices.Equal(got, []access.Binding{binding(root)}) {
+	if got := st.Bindings(nil); !slices.Equal(got, []access.Binding{binding(root)}) {
 		t.Errorf("남은 바인딩: %v", got)
 	}
 }

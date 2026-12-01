@@ -107,7 +107,7 @@ func (s *State) Validate(p Permission, sc Scope) error {
 		return nil
 	}
 	if info.Role != "" {
-		if !namespaceName.MatchString(sc.Namespace) || sc != ClusterScope(sc.Namespace) {
+		if !clusterNamespace(sc.Namespace) || sc != ClusterScope(sc.Namespace) {
 			return ErrInvalid
 		}
 		return nil

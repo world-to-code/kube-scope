@@ -293,6 +293,7 @@ var bindingOrder = []string{store.BindingDenied, store.BindingConflict, store.Bi
 func (s *Server) withStates(ctx context.Context, st *access.State, grants []access.Grant, user string) ([]grantJSON, error) {
 	out := toJSON(grants)
 	var states map[access.Binding]string
+	var namespaces []string // 관리기가 확인한 네임스페이스. 패턴은 여기서 맞는 것을 본다
 	for i, g := range grants {
 		if access.Catalog[g.Permission].Role == "" {
 			continue
@@ -302,12 +303,18 @@ func (s *Server) withStates(ctx context.Context, st *access.State, grants []acce
 			if states, err = s.store.BindingStates(ctx, time.Now().Add(-staleBindings)); err != nil {
 				return nil, err
 			}
+			for b := range states {
+				namespaces = append(namespaces, b.Namespace)
+			}
+			slices.Sort(namespaces)
+			namespaces = slices.Compact(namespaces)
 		}
 		if user != "" { // 내 권한에는 받은 사람과 근거가 들어 있지 않다
 			g.User, g.Group, g.Parent = user, "", ""
 		}
 		worst := len(bindingOrder)
-		for _, b := range st.GrantBindings(g) {
+		bindings := st.GrantBindings(g, namespaces)
+		for _, b := range bindings {
 			state, ok := states[b]
 			if !ok {
 				state = "pending"
@@ -317,6 +324,9 @@ func (s *Server) withStates(ctx context.Context, st *access.State, grants []acce
 			}
 		}
 		out[i].Cluster = "none"
+		if len(bindings) == 0 && len(st.Recipients(g)) > 0 {
+			out[i].Cluster = "pending" // 받을 사람은 있는데 맞는 네임스페이스를 아직 모른다
+		}
 		if worst < len(bindingOrder) {
 			out[i].Cluster = bindingOrder[worst]
 		}

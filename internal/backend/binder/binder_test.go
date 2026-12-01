@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -185,6 +186,12 @@ func TestSyncFailures(t *testing.T) {
 		t.Errorf("목록 오류: %v %v", err, writes(kube))
 	}
 
+	b, kube = build(&fakeStore{}, stale)
+	kube.PrependReactor("list", "namespaces", func(ktest.Action) (bool, runtime.Object, error) { return true, nil, errors.New("x") })
+	if err := b.Sync(ctx); err == nil || len(writes(kube)) != 0 {
+		t.Errorf("네임스페이스 목록 오류: %v %v", err, writes(kube))
+	}
+
 	// 거두지 못한 것이 있으면 오류지만 나머지는 계속하고, 다음 번에 다시 한다.
 	b, kube = build(st, stale)
 	broken := true
@@ -218,8 +225,36 @@ func TestSyncReadsGrantsLast(t *testing.T) {
 	st := &fakeStore{grants: []access.Grant{logs(user1, "shop")}}
 	b, kube := build(st)
 	listed := false
-	st.onLoad = func() { listed = len(kube.Actions()) == 1 && kube.Actions()[0].GetVerb() == "list" }
+	st.onLoad = func() { listed = len(kube.Actions()) == 2 && len(writes(kube)) == 0 }
 	if err := b.Sync(context.Background()); err != nil || !listed {
 		t.Errorf("권한을 목록보다 먼저 읽었다: %v", err)
+	}
+}
+
+// 패턴은 있는 네임스페이스마다 연결하고, 새로 생긴 것도 따라간다. 시스템 네임스페이스와 지우는 중인 것은 뺀다.
+func TestSyncPattern(t *testing.T) {
+	ctx := context.Background()
+	ns := func(name string) *corev1.Namespace {
+		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	}
+	gone := ns("gone")
+	gone.DeletionTimestamp, gone.Finalizers = &metav1.Time{Time: time.Now()}, []string{"x"}
+	st := &fakeStore{grants: []access.Grant{logs(user1, access.Any)}}
+	b, kube := build(st, ns("shop"), ns("kube-system"), ns("kubescope"), gone)
+	name := logsRole + ".u-" + user1
+	if err := b.Sync(ctx); err != nil || !slices.Equal(writes(kube), []string{"create shop " + name}) {
+		t.Errorf("%v %v", err, writes(kube))
+	}
+	if _, err := kube.CoreV1().Namespaces().Create(ctx, ns("bank"), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	kube.ClearActions()
+	if err := b.Sync(ctx); err != nil || !slices.Equal(writes(kube), []string{"create bank " + name}) || len(st.saved) != 2 {
+		t.Errorf("%v %v %v", err, writes(kube), st.saved)
+	}
+	st.grants = nil
+	kube.ClearActions()
+	if err := b.Sync(ctx); err != nil || len(writes(kube)) != 2 || len(st.saved) != 0 {
+		t.Errorf("%v %v", err, writes(kube))
 	}
 }

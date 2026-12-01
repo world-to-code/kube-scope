@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AccessDirectory, AccessMe, AccessPermission } from "../../api/types";
-import { dependents, givable, scopeText, unitRows } from "../../lib/access";
+import { dependents, givable, grantScopeText, scopeText, unitRows } from "../../lib/access";
 import { clusterScope, missing } from "../../lib/policy";
 import { resetRefreshForTest } from "../../lib/refresh";
 import { renderApp } from "../../test/utils";
@@ -356,7 +356,7 @@ describe("AccessPage", () => {
     ] };
     setup(ROOT, "/access?subject=user:dev");
     expect(await screen.findByText("클러스터에 적용됨")).toBeInTheDocument();
-    expect(screen.getByText(/클러스터가 거부함/)).toBeInTheDocument();
+    expect(screen.getByText(/정책이나 권한이 거부함/)).toBeInTheDocument();
     expect(screen.getAllByText("shop 네임스페이스 전체")).toHaveLength(2);
   });
 
@@ -405,7 +405,11 @@ describe("AccessPage", () => {
     const check = (actions: string[], patch: object) => missing({ actions, resources: [{ ...clusterScope("shop"), ...patch }], delegable: false }, CATALOG);
     expect(check(["cluster.pods.logs"], {})).toBeNull();
     expect(check(["cluster.pods.logs", "resource.view"], {})).toMatch(/다른 묶음/);
-    expect(check(["cluster.pods.logs"], { namespace: "*" })).toMatch(/하나씩/);
+    expect(check(["cluster.pods.logs"], { namespace: "*" })).toBeNull();
+    expect(check(["cluster.pods.logs"], { namespace: "team-*" })).toBeNull();
+    expect(check(["cluster.pods.logs"], { namespace: "kube-system" })).toMatch(/줄 수 없습니다/);
+    expect(grantScopeText("cluster.pods.logs", clusterScope("*"), CATALOG, [])).toMatch(/모든 네임스페이스.*시스템 제외/);
+    expect(grantScopeText("cluster.pods.logs", clusterScope("shop"), CATALOG, [])).toBe("shop 네임스페이스 전체");
     expect(check(["cluster.pods.logs"], { namespace: "" })).toMatch(/네임스페이스를 고르세요/);
     expect(check(["cluster.pods.logs"], { resource: "pods", group: "" })).toMatch(/네임스페이스 전체/);
   });

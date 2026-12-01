@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // 쿠버네티스 권한. 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스 하나에서 연결한다 (internal/backend/binder).
@@ -14,10 +15,25 @@ const (
 	ClusterYAML       Permission = "cluster.yaml.get"
 )
 
-var namespaceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+var (
+	namespaceName    = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+	namespacePattern = regexp.MustCompile(`^[-a-z0-9*]{1,63}$`)
+)
 
-// ClusterScope 는 쿠버네티스 권한의 범위다. 네임스페이스 하나 전체이고 더 좁히거나 넓힐 수 없다:
-// 넓은 바인딩을 만들고 좁은 척하지 않으려는 것이다.
+// Protected 는 쿠버네티스 권한을 줄 수 없는 네임스페이스다: 클러스터의 핵심과, 권한을 판정하고 연결하는 KubeScope 자신이다.
+// 관리기의 정책(deploy/kubescope-access/policy.yaml)과 화면(web/src/lib/policy.ts)의 목록과 같다.
+var Protected = []string{"kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users"}
+
+// clusterNamespace 는 쿠버네티스 권한에 쓸 수 있는 네임스페이스나 패턴(team-*, *)인지 본다.
+func clusterNamespace(ns string) bool {
+	if strings.Contains(ns, Any) {
+		return namespacePattern.MatchString(ns) && !strings.Contains(ns, "**") && strings.Count(ns, Any) <= maxStars
+	}
+	return namespaceName.MatchString(ns) && !slices.Contains(Protected, ns)
+}
+
+// ClusterScope 는 쿠버네티스 권한의 범위다. 네임스페이스 전체이고 더 좁힐 수 없다: 넓은 바인딩을 만들고 좁은 척하지 않으려는 것이다.
+// 패턴이면 맞는 네임스페이스마다 바인딩을 만든다. 보호하는 네임스페이스는 빠지고, 나중에 생긴 것은 들어간다.
 func ClusterScope(namespace string) Scope {
 	return Scope{Namespace: namespace, Group: Any, Resource: Any, Name: Any}
 }
@@ -29,12 +45,13 @@ func compareBinding(a, b Binding) int {
 	return cmp.Or(cmp.Compare(a.User, b.User), cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Role, b.Role))
 }
 
-// Bindings 는 지금 있어야 하는 모든 바인딩이다. 사용 중지, 만료, 그룹, 근거가 끊긴 권한은 다른 권한과 똑같이 따진다.
-func (s *State) Bindings() []Binding {
+// Bindings 는 지금 있어야 하는 모든 바인딩이다. namespaces 는 지금 있는 네임스페이스이고 패턴을 푸는 데 쓴다.
+// 사용 중지, 만료, 그룹, 근거가 끊긴 권한은 다른 권한과 똑같이 따진다.
+func (s *State) Bindings(namespaces []string) []Binding {
 	var out []Binding
 	for id := range s.users {
 		for _, g := range s.held(id) {
-			out = append(out, s.grantBindings(g, []string{id})...)
+			out = append(out, s.grantBindings(g, []string{id}, namespaces)...)
 		}
 	}
 	slices.SortFunc(out, compareBinding)
@@ -42,7 +59,14 @@ func (s *State) Bindings() []Binding {
 }
 
 // GrantBindings 는 이 권한 때문에 있어야 하는 바인딩이다. 쿠버네티스 권한이 아니면 없다.
-func (s *State) GrantBindings(g Grant) []Binding {
+func (s *State) GrantBindings(g Grant, namespaces []string) []Binding {
+	out := s.grantBindings(g, s.Recipients(g), namespaces)
+	slices.SortFunc(out, compareBinding)
+	return out
+}
+
+// Recipients 는 이 권한이 지금 적용되는, 사용 중지되지 않은 사용자다.
+func (s *State) Recipients(g Grant) []string {
 	if !s.active(g) {
 		return nil
 	}
@@ -50,20 +74,33 @@ func (s *State) GrantBindings(g Grant) []Binding {
 	if g.Group != "" {
 		users = s.people[g.Group]
 	}
-	out := s.grantBindings(g, users)
-	slices.SortFunc(out, compareBinding)
+	var out []string
+	for _, id := range users {
+		if u, ok := s.users[id]; ok && !u.Disabled {
+			out = append(out, id)
+		}
+	}
 	return out
 }
 
-func (s *State) grantBindings(g Grant, users []string) []Binding {
+func (s *State) grantBindings(g Grant, users, namespaces []string) []Binding {
 	role := Catalog[g.Permission].Role
 	if role == "" || s.Validate(g.Permission, g.Scope) != nil { // 저장된 값이 잘못됐으면 연결하지 않는다
 		return nil
 	}
+	in := []string{g.Scope.Namespace} // 이름 하나면 지금 없어도 넣는다: 없다고 알려야 한다
+	if strings.Contains(g.Scope.Namespace, Any) {
+		in = nil
+		for _, ns := range namespaces {
+			if clusterNamespace(ns) && MatchNamespace(g.Scope.Namespace, ns) {
+				in = append(in, ns)
+			}
+		}
+	}
 	var out []Binding
 	for _, id := range users {
-		if u, ok := s.users[id]; ok && !u.Disabled {
-			out = append(out, Binding{User: id, Namespace: g.Scope.Namespace, Role: role})
+		for _, ns := range in {
+			out = append(out, Binding{User: id, Namespace: ns, Role: role})
 		}
 	}
 	return out
