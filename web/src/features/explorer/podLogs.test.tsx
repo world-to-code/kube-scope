@@ -74,6 +74,63 @@ describe("PodLogsView", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("RBAC 이 막았습니다");
   });
 
+  /** 이어보기 응답. send 로 보낼 것을 넣는다. */
+  const stubFollow = () => {
+    let out: ReadableStreamDefaultController<Uint8Array> | undefined;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (out = c) });
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(body));
+    vi.stubGlobal("fetch", fetch);
+    const raw = (b: Uint8Array) => out?.enqueue(b);
+    return { fetch, raw, send: (e: object) => raw(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`)), drop: () => out?.close() };
+  };
+
+  it("이어보기는 새 줄을 더하고, 나뉘어 와도 잇고, 멈추면 남겨 둔다", async () => {
+    const { fetch, raw, send } = stubFollow();
+    const user = userEvent.setup();
+    view();
+    await user.click(screen.getByRole("button", { name: "이어보기" }));
+    expect(screen.getByText("새 로그를 기다리는 중입니다.")).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith("/api/v1/live/pods/logs/follow", expect.objectContaining({ body: JSON.stringify({ ...pod, container: "app", lines: 500 }) }));
+    send({});
+    send({ text: "first\nsec" });
+    expect(await screen.findByText("first")).toBeInTheDocument();
+    expect(screen.queryByText("sec")).toBeNull(); // 끝나지 않은 줄
+    const bytes = new TextEncoder().encode(`data: ${JSON.stringify({ text: "ond 가\n" })}\n\n`);
+    raw(bytes.slice(0, 19)); // 글자 가운데에서 나뉜다
+    raw(bytes.slice(19));
+    expect(await screen.findByText("second 가")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "멈추기" }));
+    expect(screen.getByText("이어보기를 멈췄습니다.")).toBeInTheDocument();
+    expect(screen.getByText("first")).toBeInTheDocument();
+    expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("권한이 없어지면 받은 로그를 지우고, 말없이 끊기면 알리고, 저절로 다시 시작하지 않는다", async () => {
+    const user = userEvent.setup();
+    const denied = stubFollow();
+    view();
+    await user.click(screen.getByRole("button", { name: "이어보기" }));
+    denied.send({ text: "first\n" });
+    await screen.findByText("first");
+    denied.send({ end: "denied" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("권한이 바뀌어");
+    expect(screen.queryByText("first")).toBeNull();
+
+    const lost = stubFollow();
+    await user.click(screen.getByRole("button", { name: "이어보기" }));
+    lost.send({ text: "half" });
+    lost.drop();
+    expect(await screen.findByText(/연결이 끊겼습니다/)).toBeInTheDocument();
+    expect(screen.getByText("half")).toBeInTheDocument(); // 마지막 줄은 끝나지 않았어도 보여 준다
+    expect(lost.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("재시작 전 로그는 이어볼 수 없다", async () => {
+    view();
+    await userEvent.setup().click(screen.getByLabelText("재시작 전 로그"));
+    expect(screen.queryByRole("button", { name: "이어보기" })).toBeNull();
+  });
+
   it("취소한 뒤에 온 로그는 보여 주지 않는다", async () => {
     let answer: (r: Response) => void = () => {};
     vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));

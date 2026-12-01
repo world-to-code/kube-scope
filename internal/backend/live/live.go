@@ -38,7 +38,7 @@ type Store interface {
 	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
 	LoadAccess(ctx context.Context) (*access.State, error)
 	AuditConfigRead(ctx context.Context, who store.Actor, namespace, name, key, reason string) error
-	AuditLogRead(ctx context.Context, who store.Actor, namespace, name, uid, container string, previous bool, reason string) error
+	AuditLogRead(ctx context.Context, who store.Actor, namespace, name, uid, container string, previous, follow bool, reason string) error
 	AuditYAMLRead(ctx context.Context, who store.Actor, kind, namespace, name, uid, reason string) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 }
@@ -67,10 +67,19 @@ type Server struct {
 	identities string // 사용자 신원을 두는 네임스페이스
 	log        *slog.Logger
 	now        func() time.Time
+	follow     followLimits
+	slots      slots
+	stopping   context.Context
+	stop       context.CancelFunc
 }
 
+// Stop 은 열려 있는 이어보기를 끝낸다. 그러지 않으면 종료할 때 연결이 끝나기를 기다린다.
+func (s *Server) Stop() { s.stop() }
+
 func New(st Store, get GetConfigMap, pods Pods, object GetObject, cluster, identities string, log *slog.Logger) *Server {
-	return &Server{store: st, get: get, pods: pods, object: object, cluster: cluster, identities: identities, log: log, now: time.Now}
+	stopping, stop := context.WithCancel(context.Background())
+	return &Server{store: st, get: get, pods: pods, object: object, cluster: cluster, identities: identities, log: log, now: time.Now,
+		follow: defaultFollow, stopping: stopping, stop: stop}
 }
 
 // Routes 는 엔드포인트를 단다. 반드시 auth.Protect 안에 둔다.
@@ -78,6 +87,7 @@ func New(st Store, get GetConfigMap, pods Pods, object GetObject, cluster, ident
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"configmaps/value", s.configValue)
 	mux.HandleFunc("POST "+Path+"pods/logs", s.podLogs)
+	mux.HandleFunc("POST "+Path+"pods/logs/follow", s.followLogs)
 	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)
 }
 

@@ -313,6 +313,20 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - 감사 기록(`pod.logs.view`)에는 누가 어떤 Pod 와 컨테이너의 로그를 봤는지만 남고, 기록하지 못하면 로그도 주지 않는다. 남기는 요청과 남기지 않는 요청은 값 보기와 같다.
 - 409 `logs_unavailable` 은 없는 컨테이너이거나 시작하지 않았거나 재시작 전 로그가 없다는 뜻이다. 나머지 오류는 값 보기와 같다. 따라가기(follow)는 없다.
 
+## POST /api/v1/live/pods/logs/follow
+
+요청은 `pods/logs` 와 같다 (`previous` 는 안 된다). 시작하기 전의 거부도 같고, 너무 많이 열면 429 `too_many_streams` 다.
+응답은 `text/event-stream` 이고 `data:` 마다 JSON 하나다. 브라우저의 EventSource 는 POST 를 보낼 수 없어 fetch 로 읽는다.
+
+```ts
+{ text: string }  // 줄 가운데에서 나뉠 수 있다
+{ end: "ended" | "gone" | "denied" | "logs_unavailable" | "unavailable" | "timeout" | "limit" | "shutdown" }  // 마지막
+{}                // 연결을 유지하는 신호
+```
+- 로그를 연 뒤 첫 글자를 보내기 전에, 그리고 10초마다 **로그인, 계정, KubeScope 권한, 쿠버네티스 권한(사용자의 신원으로 만든 SelfSubjectAccessReview), UID** 를 다시 확인한다. 확인하는 동안에는 보내지 않고, 하나라도 실패하거나 5초 안에 확인하지 못하면 끊는다. 그래서 권한을 거둔 뒤에도 약 10초 동안은 로그가 갈 수 있다.
+- 사용자마다 2개, 모두 10개까지 열 수 있다. 하나는 10분, 약 5MiB 까지고, 10초 동안 받지 못하면 끊는다. 화면은 저절로 다시 시작하지 않고, `denied` 면 받은 로그도 지운다.
+- 감사 기록은 시작할 때(기록하지 못하면 시작하지 않는다)와 권한이 없어져 끊을 때(`access_lost`) 남는다. `detail.follow` 가 true 다.
+
 ## POST /api/v1/live/resources/yaml
 
 ```ts

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filterLogs, parseLogs, shortFields, type LogLine } from "./logs";
+import { filterLogs, LogTail, parseLogs, shortFields, type LogLine } from "./logs";
 
 const one = (s: string): LogLine => {
   const line = parseLogs(s)[0];
@@ -51,5 +51,24 @@ describe("filterLogs", () => {
     expect(filterLogs(lines, "주문 ERROR", new Set()).map((l) => l.id)).toEqual([0]);
     expect(filterLogs(lines, 'file "main.py"', new Set()).map((l) => l.id)).toEqual([0]);
     expect(filterLogs(lines, "", new Set(["error", "unknown"])).map((l) => l.id)).toEqual([1]);
+  });
+});
+
+describe("LogTail", () => {
+  it("나뉜 줄을 잇고, 최근 줄만 남기고, 남은 줄의 id 를 바꾸지 않는다", () => {
+    const tail = new LogTail(2);
+    const seen = () => tail.current().map((l) => `${l.id}:${l.raw}`);
+    tail.add("a\r\nb");
+    expect(seen()).toEqual(["0:a"]);
+    const before = tail.current();
+    tail.add("c");
+    expect(tail.current()).toBe(before); // 바뀐 것이 없으면 다시 그리지 않는다
+    tail.add("\nd\n");
+    expect(seen()).toEqual(["1:bc", "2:d"]);
+    tail.add("e\nf\ng\nh");
+    expect(seen()).toEqual(["4:f", "5:g"]);
+    tail.end();
+    tail.end();
+    expect(seen()).toEqual(["5:g", "6:h"]);
   });
 });

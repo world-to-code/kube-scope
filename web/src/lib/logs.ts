@@ -90,6 +90,43 @@ export function parseLogs(source: string): LogLine[] {
   return source.replace(/\r?\n$/, "").split(/\r?\n/).map(parseLine);
 }
 
+/**
+ * 나뉘어 오는 로그를 줄로 모은다. 새 줄만 해석하고 최근 max 줄만 남긴다.
+ * 오래된 줄을 버려도 남은 줄의 id 는 그대로다. 아직 끝나지 않은 줄은 줄바꿈이 올 때까지 기다린다.
+ */
+export class LogTail {
+  private lines: readonly LogLine[] = [];
+  private rest = "";
+  private count = 0;
+
+  constructor(private readonly max: number) {}
+
+  add(text: string): void {
+    const parts = (this.rest + text).split("\n");
+    this.rest = parts.pop() ?? "";
+    this.push(parts);
+  }
+
+  /** 더 올 것이 없을 때 남은 줄을 넣는다. */
+  end(): void {
+    if (this.rest !== "") this.push([this.rest]);
+    this.rest = "";
+  }
+
+  /** 넣을 때마다 새 배열이라 그대로 화면의 상태로 쓸 수 있다. */
+  current(): readonly LogLine[] {
+    return this.lines;
+  }
+
+  private push(raw: readonly string[]): void {
+    if (raw.length === 0) return;
+    const skip = Math.max(0, raw.length - this.max);
+    const first = this.count + skip;
+    this.count += raw.length;
+    this.lines = [...this.lines, ...raw.slice(skip).map((l, i) => parseLine(l.replace(/\r$/, ""), first + i))].slice(-this.max);
+  }
+}
+
 /** 줄 옆에 짧게 보여 줄 필드. 메시지, 레벨, 시각과 여러 줄인 값은 뺀다. */
 export function shortFields(line: LogLine): LogField[] {
   const skip = new Set([...MESSAGE_KEYS, ...LEVEL_KEYS, "ts", "time", "timestamp", "@timestamp"]);

@@ -8,6 +8,7 @@ import type {
   CatalogObjectsParams,
   CatalogObjectsResponse,
   ConfigValue,
+  FollowEnd,
   PodLogs,
   ResourceYaml,
   ChangesParams,
@@ -184,6 +185,36 @@ export const api = {
   podLogs: async (target: { namespace: string; name: string; uid: string; container: string; previous: boolean; lines: number }, signal: AbortSignal) => {
     const res = await send("POST", "/live/pods/logs", target, { signal, cache: "no-store" });
     return (await res.json()) as PodLogs;
+  },
+
+  /** 새 로그를 계속 받는다. 끝나면 이유를 준다. 말없이 끊기면 "lost" 다. */
+  followLogs: async (
+    target: { namespace: string; name: string; uid: string; container: string; lines: number },
+    onText: (text: string) => void,
+    signal: AbortSignal,
+  ): Promise<FollowEnd> => {
+    const res = await send("POST", "/live/pods/logs/follow", target, { signal, cache: "no-store" });
+    const reader = res.body?.pipeThrough(new TextDecoderStream()).getReader();
+    if (reader === undefined) return "lost";
+    let rest = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return "lost";
+        const events = (rest + value).split("\n\n");
+        rest = events.pop() ?? "";
+        for (const e of events) {
+          if (!e.startsWith("data: ")) continue;
+          const { text, end } = JSON.parse(e.slice(6)) as { text?: string; end?: FollowEnd };
+          if (text !== undefined) onText(text);
+          if (end !== undefined) return end;
+        }
+      }
+    } catch {
+      return "lost";
+    } finally {
+      reader.cancel().catch(() => undefined); // 끊긴 연결이면 할 일이 없다
+    }
   },
 
   /** 객체도 부른 화면에만 둔다. */

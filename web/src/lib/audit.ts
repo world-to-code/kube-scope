@@ -53,6 +53,7 @@ const REASONS: Record<string, string> = {
   not_found: "대상이 없거나 볼 수 없음",
   forbidden: "이 작업을 할 권한이 없음",
   invalid: "입력값이 올바르지 않음",
+  access_lost: "보는 중에 로그인 상태나 권한이 바뀜",
   kubernetes_forbidden: "쿠버네티스 RBAC 이 허용하지 않음",
 };
 

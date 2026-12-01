@@ -1,14 +1,31 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
-import type { PodLogs } from "../../api/types";
+import type { FollowEnd } from "../../api/types";
 import { CopyTextButton } from "../../components/CopyTextButton";
 import { ChevronRightIcon } from "../../components/icons";
-import { filterLogs, LEVEL_LABEL, LOG_LEVELS, parseLogs, shortFields, type LogLevel, type LogLine } from "../../lib/logs";
+import { filterLogs, LEVEL_LABEL, LOG_LEVELS, LogTail, parseLogs, shortFields, type LogLevel, type LogLine } from "../../lib/logs";
 import { useStoredFlag } from "../../lib/storage";
 import { formatClock, formatFull, parseTime } from "../../lib/time";
 import { useNarrow } from "../../lib/useNarrow";
 
-type State = { at: "closed" } | { at: "loading" } | { at: "open"; data: PodLogs } | { at: "failed"; message: string };
+/** following: 새 줄을 받는 중. read 는 읽을 때마다 다르다. note 는 이어보기가 멈춘 이유다. */
+type Opened = { at: "open"; read: number; lines: readonly LogLine[]; truncated: boolean; readAt: string | null; following: boolean; note: string | null };
+type State = { at: "closed" } | { at: "loading" } | Opened | { at: "failed"; message: string };
+
+/** 이어보기에서 화면에 남기는 줄과, 화면을 고치는 간격(ms). */
+const FOLLOW_KEEP = 2000;
+const FOLLOW_PAINT = 250;
+const DENIED = "로그인 상태나 권한이 바뀌어 이어보기를 멈추고 로그를 지웠습니다.";
+const END_NOTE: Record<Exclude<FollowEnd, "denied">, string> = {
+  ended: "로그가 끝났습니다. 컨테이너가 끝났거나 다시 시작했을 수 있습니다.",
+  gone: "Pod가 없어졌거나 다시 만들어져 멈췄습니다.",
+  logs_unavailable: "이 컨테이너에는 읽을 로그가 없습니다.",
+  unavailable: "권한을 다시 확인하지 못했거나 로그를 더 읽지 못해 멈췄습니다.",
+  timeout: "이어보기는 한 번에 10분까지입니다. 더 보려면 다시 시작하세요.",
+  limit: "한 번에 받을 수 있는 양을 넘어 멈췄습니다. 더 보려면 다시 시작하세요.",
+  shutdown: "서버가 다시 시작되어 멈췄습니다. 잠시 뒤 다시 시작하세요.",
+  lost: "연결이 끊겼습니다. 더 보려면 다시 시작하세요.",
+};
 
 const LINES = [100, 500, 2000] as const;
 const FIELD = "h-8 max-w-full rounded-md border border-line-strong bg-surface px-2 text-sm text-ink";
@@ -79,11 +96,10 @@ const Row = memo(function Row({ line, plain, narrow }: { line: LogLine; plain: b
   );
 });
 
-function LogLines({ data, container, wide }: { data: PodLogs; container: string; wide: boolean }) {
+function LogLines({ lines, read, following, container, wide }: { lines: readonly LogLine[]; read: number; following: boolean; container: string; wide: boolean }) {
   const [query, setQuery] = useState("");
   const [hidden, setHidden] = useState<ReadonlySet<LogLevel>>(new Set());
   const [plain, setPlain] = useStoredFlag("kubescope.logs.plain", false);
-  const lines = useMemo(() => parseLogs(data.text), [data.text]);
   const shown = useMemo(() => filterLogs(lines, query, hidden), [lines, query, hidden]);
   const counts = useMemo(() => {
     const m = new Map<LogLevel, number>();
@@ -92,15 +108,19 @@ function LogLines({ data, container, wide }: { data: PodLogs; container: string;
   }, [lines]);
   const list = useRef<HTMLUListElement>(null);
   const [box, narrow] = useNarrow(640);
+  const bottom = useRef(true); // 위쪽을 읽는 중이면 새 줄이 와도 움직이지 않는다
+  useEffect(() => {
+    bottom.current = true;
+  }, [read]);
   // 최근 줄이 아래에 있다. 너비를 재고 나면 줄의 높이가 바뀌므로 그때도 다시 내린다.
   useEffect(() => {
     const down = () => {
-      if (list.current) list.current.scrollTop = list.current.scrollHeight;
+      if (list.current && bottom.current) list.current.scrollTop = list.current.scrollHeight;
     };
     down();
     const id = requestAnimationFrame(down);
     return () => cancelAnimationFrame(id);
-  }, [lines, narrow]);
+  }, [lines, narrow, read]);
   const toggle = (l: LogLevel) =>
     setHidden((prev) => {
       const next = new Set(prev);
@@ -108,7 +128,7 @@ function LogLines({ data, container, wide }: { data: PodLogs; container: string;
       return next;
     });
 
-  if (lines.length === 0) return <p className="text-sm text-ink-3">(로그가 없습니다)</p>;
+  if (lines.length === 0) return <p className="text-sm text-ink-3">{following ? "새 로그를 기다리는 중입니다." : "(로그가 없습니다)"}</p>;
   return (
     <div ref={box} className={`flex flex-col gap-2 ${wide ? "min-h-0 flex-1" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -129,12 +149,16 @@ function LogLines({ data, container, wide }: { data: PodLogs; container: string;
           원문
         </label>
         <CopyTextButton text={shown.map((l) => l.raw).join("\n")} label="보이는 줄 복사" />
-        <span role="status" className="tnum text-xs text-ink-3">
+        <span role="status" aria-live={following ? "off" : "polite"} className="tnum text-xs text-ink-3">
           {shown.length === lines.length ? `${lines.length}줄` : `${lines.length}줄 중 ${shown.length}줄`}
         </span>
       </div>
       <ul
         ref={list}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          bottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+        }}
         tabIndex={0}
         aria-label={`${container} 로그`}
         className={`overflow-auto rounded-md border border-line bg-sunken font-mono text-xs leading-relaxed ${wide ? "min-h-[240px] flex-1" : "max-h-[460px]"}`}
@@ -146,7 +170,7 @@ function LogLines({ data, container, wide }: { data: PodLogs; container: string;
 }
 
 /**
- * 지금 로그를 로그인한 사용자의 권한으로 읽는다. 자동으로 다시 읽지 않는다.
+ * 지금 로그를 로그인한 사용자의 권한으로 읽는다. 이어보기를 눌렀을 때만 새 줄을 계속 받고, 끊겨도 저절로 다시 시작하지 않는다.
  * 로그는 이 컴포넌트에만 있다. 다른 Pod 에 다시 쓰지 않도록 key 를 준다. wide 면 남은 높이를 다 쓴다.
  */
 export function PodLogsView({ pod, containers, wide = false }: { pod: { namespace: string; name: string; uid: string }; containers: readonly string[]; wide?: boolean }) {
@@ -155,6 +179,7 @@ export function PodLogsView({ pod, containers, wide = false }: { pod: { namespac
   const [lines, setLines] = useState<number>(500);
   const [state, setState] = useState<State>({ at: "closed" });
   const request = useRef<AbortController | null>(null);
+  const reads = useRef(0);
   useEffect(() => () => request.current?.abort(), []);
 
   const close = () => {
@@ -166,16 +191,58 @@ export function PodLogsView({ pod, containers, wide = false }: { pod: { namespac
     const mine = new AbortController();
     request.current = mine;
     setState({ at: "loading" });
+    const read = ++reads.current;
     let next: State;
     try {
-      next = { at: "open", data: await api.podLogs({ namespace: pod.namespace, name: pod.name, uid: pod.uid, container, previous, lines }, mine.signal) };
+      const { text, truncated, readAt } = await api.podLogs({ namespace: pod.namespace, name: pod.name, uid: pod.uid, container, previous, lines }, mine.signal);
+      next = { at: "open", read, lines: parseLogs(text), truncated, readAt, following: false, note: null };
     } catch (err) {
       next = { at: "failed", message: err instanceof ApiError ? err.message : "로그를 읽지 못했습니다." };
     }
     if (!mine.signal.aborted) setState(next); // 닫거나 조건을 바꾼 뒤에 온 로그는 버린다
   };
+  const follow = async () => {
+    request.current?.abort();
+    const mine = new AbortController();
+    request.current = mine;
+    const tail = new LogTail(FOLLOW_KEEP);
+    const opened: Opened = { at: "open", read: ++reads.current, lines: [], truncated: false, readAt: null, following: true, note: null };
+    setState(opened);
+    // 줄마다 그리면 로그가 많을 때 화면이 멈춘다.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    mine.signal.addEventListener("abort", () => clearTimeout(timer));
+    const paint = () => {
+      timer = undefined;
+      setState({ ...opened, lines: tail.current() });
+    };
+    let next: State;
+    try {
+      const end = await api.followLogs(
+        { namespace: pod.namespace, name: pod.name, uid: pod.uid, container, lines },
+        (text) => {
+          if (mine.signal.aborted) return;
+          tail.add(text);
+          timer ??= setTimeout(paint, FOLLOW_PAINT);
+        },
+        mine.signal,
+      );
+      tail.end();
+      next = end === "denied" ? { at: "failed", message: DENIED } : { ...opened, lines: tail.current(), following: false, note: END_NOTE[end] };
+    } catch (err) {
+      next = { at: "failed", message: err instanceof ApiError ? err.message : "로그를 읽지 못했습니다." };
+    }
+    if (mine.signal.aborted) return;
+    clearTimeout(timer);
+    setState(next);
+  };
+  /** 받은 로그는 남기고 멈춘다. */
+  const pause = () => {
+    request.current?.abort();
+    setState((s) => (s.at === "open" ? { ...s, following: false, note: "이어보기를 멈췄습니다." } : s));
+  };
 
-  const readAt = state.at === "open" ? parseTime(state.data.readAt) : null;
+  const readAt = state.at === "open" && state.readAt !== null ? parseTime(state.readAt) : null;
+  const following = state.at === "open" && state.following;
   return (
     <div className={`flex flex-col gap-2 ${wide ? "min-h-0 flex-1" : ""}`}>
       {/* 조건을 바꾸면 지운다: 화면의 로그가 고른 조건의 것이 아닐 수 있다. */}
@@ -207,12 +274,26 @@ export function PodLogsView({ pod, containers, wide = false }: { pod: { namespac
             {state.at === "open" ? "새로 읽기" : "로그 보기"}
           </button>
         )}
+        {following ? (
+          <button type="button" onClick={pause} className={BUTTON}>
+            멈추기
+          </button>
+        ) : previous || state.at === "loading" ? null : (
+          <button type="button" onClick={() => void follow()} className={BUTTON}>
+            이어보기
+          </button>
+        )}
         {state.at === "open" ? (
           <button type="button" onClick={close} className={BUTTON}>
             숨기기
           </button>
         ) : null}
         {readAt === null ? null : <span className="text-xs text-ink-3">{formatClock(readAt)}에 읽음</span>}
+        {following ? (
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-st-healthy">
+            <span className="size-2 rounded-full bg-st-healthy" aria-hidden />새 로그를 받는 중
+          </span>
+        ) : null}
       </div>
       {state.at === "failed" ? (
         <p role="alert" className="text-sm text-st-error">
@@ -221,8 +302,9 @@ export function PodLogsView({ pod, containers, wide = false }: { pod: { namespac
       ) : null}
       {state.at === "open" ? (
         <>
-          {state.data.truncated ? <p className="text-sm text-ink-2">로그가 1MiB를 넘어 최근 줄 일부가 빠졌습니다. 줄 수를 줄여 보세요.</p> : null}
-          <LogLines data={state.data} container={container} wide={wide} />
+          {state.truncated ? <p className="text-sm text-ink-2">로그가 1MiB를 넘어 최근 줄 일부가 빠졌습니다. 줄 수를 줄여 보세요.</p> : null}
+          {state.note === null ? null : <p className="text-sm text-ink-2">{state.note}</p>}
+          <LogLines lines={state.lines} read={state.read} following={state.following} container={container} wide={wide} />
         </>
       ) : null}
     </div>

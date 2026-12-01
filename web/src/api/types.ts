@@ -659,6 +659,9 @@ export interface PodLogs {
   readAt: string;
 }
 
+/** 로그 이어보기가 끝난 이유. lost 는 서버가 이유를 알리지 못하고 끊긴 것이다. */
+export type FollowEnd = "ended" | "gone" | "denied" | "logs_unavailable" | "unavailable" | "timeout" | "limit" | "shutdown" | "lost";
+
 /** 비밀이 있을 수 있는 값은 서버가 가렸다. */
 export interface ResourceYaml {
   object: Record<string, unknown>;

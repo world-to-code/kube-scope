@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -42,6 +43,14 @@ func (p *fakePods) UID(_ context.Context, username, _, _ string) (string, error)
 func (p *fakePods) Logs(_ context.Context, username, _, _ string, _ LogOptions) ([]byte, error) {
 	p.users, p.read = append(p.users, username), true
 	return []byte(p.text), p.logErr
+}
+
+func (p *fakePods) CanReadLogs(context.Context, string, string, string) (bool, error) {
+	return false, errors.New("한 번 읽을 때는 부르지 않는다")
+}
+
+func (p *fakePods) Follow(context.Context, string, string, string, LogOptions) (io.ReadCloser, error) {
+	return nil, errors.New("한 번 읽을 때는 부르지 않는다")
 }
 
 func TestPodLogs(t *testing.T) {

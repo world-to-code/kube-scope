@@ -721,13 +721,13 @@ func (s *Store) AuditYAMLRead(ctx context.Context, who Actor, kind, namespace, n
 }
 
 // AuditLogRead 는 컨테이너 하나의 로그를 보려 한 것을 남긴다. 내용은 남기지 않는다. reason 이 있으면 거부한 것이다.
-func (s *Store) AuditLogRead(ctx context.Context, who Actor, namespace, name, uid, container string, previous bool, reason string) error {
+func (s *Store) AuditLogRead(ctx context.Context, who Actor, namespace, name, uid, container string, previous, follow bool, reason string) error {
 	outcome := "allowed"
 	if reason != "" {
 		outcome = "denied"
 	}
 	return audit(ctx, s.pool, who, change{action: "pod.logs.view", target: namespace + "/" + name,
-		detail: map[string]any{"namespace": namespace, "name": name, "uid": uid, "container": container, "previous": previous}, reason: reason}, outcome)
+		detail: map[string]any{"namespace": namespace, "name": name, "uid": uid, "container": container, "previous": previous, "follow": follow}, reason: reason}, outcome)
 }
 
 // AuditConfigRead 는 ConfigMap 키 하나의 값을 보려 한 것을 남긴다. 값은 남기지 않는다. reason 이 있으면 거부한 것이다.

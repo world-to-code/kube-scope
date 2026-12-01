@@ -169,6 +169,18 @@ func UserFrom(ctx context.Context) (store.Session, bool) {
 	return v, ok
 }
 
+type recheckKey struct{}
+
+// Recheck 는 이 요청의 세션이 아직 유효한지 다시 확인한다. 오래 열어 두는 연결이 쓴다.
+// 로그아웃했거나 만료됐으면 store.ErrNotFound 다. Protect 를 거치지 않은 요청도 그렇다.
+func Recheck(ctx context.Context) (store.Session, error) {
+	f, ok := ctx.Value(recheckKey{}).(func(context.Context) (store.Session, error))
+	if !ok {
+		return store.Session{}, store.ErrNotFound
+	}
+	return f(ctx)
+}
+
 // Protect 는 open 에 없는 모든 경로에 세션을 요구한다.
 func (a *Auth) Protect(next http.Handler) http.Handler {
 	if !a.cfg.Enabled() {
@@ -187,7 +199,15 @@ func (a *Auth) Protect(next http.Handler) http.Handler {
 		v, err := a.session(r)
 		switch {
 		case err == nil:
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey{}, v)))
+			ctx := context.WithValue(r.Context(), userKey{}, v)
+			ctx = context.WithValue(ctx, recheckKey{}, func(ctx context.Context) (store.Session, error) {
+				now, err := a.session(r.WithContext(ctx))
+				if err == nil && (now.Issuer != v.Issuer || now.Subject != v.Subject) {
+					return store.Session{}, store.ErrNotFound
+				}
+				return now, err
+			})
+			next.ServeHTTP(w, r.WithContext(ctx))
 		case errors.Is(err, store.ErrNotFound):
 			writeJSON(w, http.StatusUnauthorized, errorBody("unauthenticated", "로그인이 필요합니다"))
 		default:
