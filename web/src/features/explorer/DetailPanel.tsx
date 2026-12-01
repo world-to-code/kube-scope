@@ -18,10 +18,12 @@ import { canReplay, replaySearch } from "../../lib/replay";
 import { summaryFacts } from "../../lib/resourceTable";
 import { useStoredFlag } from "../../lib/storage";
 import { parseTime, toIso } from "../../lib/time";
+import { USAGE_KINDS } from "../../lib/usage";
 import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { SchedulingSection } from "./SchedulingSection";
+import { UsageSection } from "./UsageSection";
 import { PodSecuritySection } from "../security/PodSecuritySection";
 import { SeverityReason } from "./EventsFeed";
 
@@ -378,7 +380,8 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
               ) : null}
               {graphLink && !UNLINKED_KINDS.has(r.kind) ? (
                 <Link
-                  to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid }) }}
+                  to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }}
+                  title="이 리소스와 연결된 것만 그래프로 봅니다"
                   className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
                 >
                   <GraphIcon width={16} height={16} />
@@ -428,6 +431,12 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           </dl>
           {query.isError ? <p className="text-xs text-st-error">갱신 실패, 이전 결과를 보여 주는 중</p> : null}
         </div>
+
+        {USAGE_KINDS.has(r.kind) ? (
+          <Section id="usage" title="CPU·메모리 사용량">
+            <UsageSection key={r.uid} resource={r} onSelect={onSelect} />
+          </Section>
+        ) : null}
 
         {images.length > 0 ? (
           <Section id="images" title="컨테이너 이미지" count={images.length}>

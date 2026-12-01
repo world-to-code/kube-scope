@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Resource } from "../../api/types";
 import { SortIcon, WarnIcon } from "../../components/icons";
+import { Sparkline } from "../../components/Sparkline";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { KIND_SHORT } from "../../lib/kinds";
@@ -64,6 +65,14 @@ const Row = memo(function Row({
             <span key={c.id} role="gridcell" title={cell.title} className="flex min-w-0 items-baseline gap-1.5 text-ink-2">
               <span className="shrink-0 text-xs font-semibold text-ink-3">{KIND_SHORT[resource.owner.kind] ?? resource.owner.kind}</span>
               <span className="truncate">{resource.owner.name}</span>
+            </span>
+          );
+        }
+        if (cell.trend) {
+          return (
+            <span key={c.id} role="gridcell" title={cell.title} className="flex min-w-0 items-center gap-2">
+              <Sparkline {...cell.trend} />
+              <span className="tnum truncate font-semibold text-ink">{cell.text}</span>
             </span>
           );
         }

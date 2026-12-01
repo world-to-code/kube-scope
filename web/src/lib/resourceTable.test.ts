@@ -103,7 +103,7 @@ describe("열 표기", () => {
 
   it("종류마다 맞는 열을 가진다", () => {
     const labels = (k: Kind) => columnsFor(k).map((c) => c.label);
-    expect(labels("Pod")).toEqual(["상태", "이름", "네임스페이스", "준비", "재시작", "노드", "IP", "소유자", "나이"]);
+    expect(labels("Pod")).toEqual(["상태", "이름", "네임스페이스", "준비", "재시작", "CPU", "메모리", "노드", "IP", "소유자", "나이"]);
     expect(labels("Deployment")).toEqual(["상태", "이름", "네임스페이스", "준비", "최신", "가용", "나이"]);
     expect(labels("Service")).toEqual(["이름", "네임스페이스", "종류", "ClusterIP", "나이"]);
     expect(labels("PersistentVolume")).toEqual(["상태", "이름", "단계", "클레임", "StorageClass", "나이"]);

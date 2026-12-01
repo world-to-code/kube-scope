@@ -1,6 +1,7 @@
 import type { Kind, Resource, Summary } from "../api/types";
 import { STATUS_LABEL, statusRank } from "./status";
 import { formatFull, formatRelative, parseTime } from "./time";
+import { formatUsage, latest, METRIC_LABEL, pointsOf, type UsageIndex, type UsageMetric, type UsagePoint } from "./usage";
 
 // ---------- 묶음 ----------
 
@@ -58,6 +59,16 @@ export function parseQuantity(q: string | undefined | null): number | null {
   return mult === undefined || !Number.isFinite(n) ? null : n * mult;
 }
 
+/**
+ * Pod 전체의 요청량 (스케줄러와 같은 방식으로 에이전트가 계산한 값).
+ * 제한은 쓰지 않는다: 사이드카의 제한을 수집하지 않아 합계가 실제보다 작을 수 있다.
+ */
+export function podRequest(detail: unknown, metric: UsageMetric): number | null {
+  const at = (v: unknown, k: string): unknown => (typeof v === "object" && v !== null ? (v as Record<string, unknown>)[k] : undefined);
+  const v = at(at(at(at(detail, "spec"), "scheduling"), "requests"), metric);
+  return typeof v === "string" ? parseQuantity(v) : null;
+}
+
 /** 메모리 수량을 사람이 읽는 단위로: "29336340Ki" → "28.0Gi". */
 export function formatMemory(q: string | undefined | null): string {
   const bytes = parseQuantity(q);
@@ -103,12 +114,15 @@ export interface Cell {
   title?: string;
   /** 0~1. 있으면 글자 옆에 채움 막대를 그린다 (사용률) */
   meter?: number;
+  /** 있으면 글자 앞에 작은 추이를 그린다 */
+  trend?: { points: readonly UsagePoint[]; from: number; to: number; step: number };
 }
 
 export interface TableContext {
   /** 나이와 상대 시간의 기준 (과거 시점을 보는 중이면 그 시점) */
   refTime: number;
   /** 노드 이름 → 현재 사용량. 없으면(과거 시점, 수집 안 함) 사용률 열은 비어 있다 */
+  podUsage?: UsageIndex;
   nodeUsage?: ReadonlyMap<string, { cpuMilli: number; memoryBytes: number }>;
 }
 
@@ -227,6 +241,27 @@ export function expiryCell(iso: string | undefined, refTime: number): Cell {
   return { text: t <= refTime ? "만료됨" : days === 0 ? "하루 안에" : `${days}일 뒤`, sort: t, title: formatFull(t), ...(days < 14 ? { tone: "warn" as const } : {}) };
 }
 
+function podUsageColumn(metric: UsageMetric): Column {
+  return {
+    id: metric,
+    label: METRIC_LABEL[metric],
+    track: "156px",
+    cell: (r, ctx) => {
+      const u = ctx.podUsage;
+      const points = pointsOf(u?.pods.get(r.uid), metric);
+      if (!u || points.length === 0) return { text: DASH, sort: null, title: "보여 줄 측정값이 없습니다 (과거 시점, 새 Pod, 끝난 Pod 이거나 사용량 보기 권한이 없음)" };
+      const now = latest(points, u.to);
+      const peak = Math.max(...points.map((p) => p.v));
+      return {
+        text: now ? formatUsage(now.v, metric) : DASH,
+        sort: now ? now.v : null,
+        title: `${METRIC_LABEL[metric]}: ${now ? `지금 ${formatUsage(now.v, metric)}` : "최근 3분 동안 측정값 없음"}, 최근 15분 최고 ${formatUsage(peak, metric)}. 그래프의 높이는 Pod 마다 다릅니다`,
+        trend: { points, from: u.from, to: u.to, step: u.step },
+      };
+    },
+  };
+}
+
 const upToDate: Column = { id: "upToDate", label: "최신", track: "64px", align: "right", cell: (r) => count(r.summary?.upToDate) };
 const available: Column = { id: "available", label: "가용", track: "64px", align: "right", cell: (r) => count(r.summary?.available) };
 
@@ -247,6 +282,8 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
         return n > 0 ? { text: String(n), sort: n, tone: "warn", title: `컨테이너가 ${n}번 다시 시작됐습니다` } : { text: "0", sort: 0 };
       },
     },
+    podUsageColumn("cpu"),
+    podUsageColumn("memory"),
     { id: "node", label: "노드", track: "minmax(96px, 0.8fr)", cell: (r) => text(r.summary?.node) },
     { id: "ip", label: "IP", track: "120px", cell: (r) => text(r.summary?.ip) },
     COL.owner,

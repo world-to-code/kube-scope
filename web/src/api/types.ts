@@ -424,6 +424,24 @@ export interface SecurityResponse {
   violations: Violation[];
 }
 
+export interface PodUsage {
+  uid: string;
+  namespace: string;
+  name: string;
+  deleted: boolean;
+  /** [유닉스 초, CPU(100만분의 1 코어), 메모리(바이트)] */
+  points: [number, number, number][];
+}
+
+export interface UsageResponse {
+  from: string;
+  to: string;
+  /** 점 하나가 나타내는 시간. 그 안에서 가장 큰 값이다 */
+  stepSeconds: number;
+  truncated: boolean;
+  items: PodUsage[];
+}
+
 export interface NodeUsage {
   node: string;
   cpuMilli: number;

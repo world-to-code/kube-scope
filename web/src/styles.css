@@ -23,6 +23,7 @@
   --accent: #2c36e6;
   --accent-soft: #e3e5fd;
   --accent-ink: #ffffff;
+  --chart: #2c36e6; /* 그래프의 선과 면. 두 테마 모두 밝기와 대비를 검사한 값이다 */
   --rail: #14161d;
   --rail-raised: #23262f;
   --rail-ink: #eceef4;
@@ -65,6 +66,7 @@
   --accent: #929bff;
   --accent-soft: #282c5e;
   --accent-ink: #0f1130;
+  --chart: #7c86f2;
   --rail: #0e0f14;
   --rail-raised: #1e2029;
   --rail-ink: #eceef4;
@@ -261,7 +263,20 @@
 .shape-pulse {
   animation: shape-pulse 2.4s ease-in-out infinite;
 }
+/* 그래프의 현재 값 */
+@keyframes usage-now {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--chart) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+.usage-now {
+  animation: usage-now 2s ease-out infinite;
+}
 @media (prefers-reduced-motion: reduce) {
+  .usage-now,
   .shape-pulse,
   .skeleton,
   .live-dot,

@@ -13,6 +13,7 @@ import type {
   ResourcesResponse,
   Status,
   TimelineResponse,
+  UsageResponse,
 } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
 import { buildRollouts, buildStory } from "./story.ts";
@@ -446,6 +447,27 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     return out;
   }
 
+  /** Pod 마다 다른 물결. 어떤 Pod 는 측정이 빠진 구간이 있고, 어떤 Pod 는 값이 치솟는다. */
+  function usage(pods: readonly Resource[], to: number, minutes: number, step: number): UsageResponse {
+    const from = to - minutes * 60_000;
+    const items = pods
+      .filter((p) => p.kind === "Pod" && p.status !== "pending")
+      .map((p) => {
+        const seed = [...p.uid].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7);
+        const points: [number, number, number][] = [];
+        const n = Math.floor((minutes * 60) / step);
+        for (let i = 1; i <= n; i += 1) {
+          const f = i / n;
+          if (seed % 5 === 0 && f > 0.45 && f < 0.6) continue;
+          const wave = 1 + 0.25 * Math.sin(f * 14 + seed) + 0.1 * Math.sin(f * 61 + seed * 3);
+          const spike = seed % 4 === 1 && f > 0.7 && f < 0.78 ? 3 : 1;
+          points.push([Math.round((from + i * step * 1000) / 1000), Math.round((3 + (seed % 90)) * 1000 * wave * spike), Math.round((40 + seed) * 2 ** 20 * (0.85 + 0.15 * f) * (1 + 0.02 * wave))]);
+        }
+        return { uid: p.uid, namespace: p.namespace, name: p.name, deleted: false, points };
+      });
+    return { from: iso(from), to: iso(to), stepSeconds: step, truncated: false, items };
+  }
+
   /** 경로와 질의를 받아 JSON 으로 내보낼 값을 돌려준다. 없는 경로는 404. */
   return function handle(pathname: string, q: URLSearchParams): unknown {
     const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
@@ -455,6 +477,14 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       return { at: new Date(clock()).toISOString(), collected: { networkPolicies: false, podSettings: false, reports: false }, pods: [], policies: [], admission: [], results: [], resultsOmitted: 0, violations: [] };
     if (path === "/catalog/kinds" || path === "/catalog/objects") return { items: [], nextCursor: null };
     if (path === "/usage/nodes") return { items: [] };
+    if (path === "/usage/pods") return usage(resources(new URLSearchParams([...q, ["kind", "Pod"], ["limit", "500"]])).items, clock(), 15, 60);
+    if (path.startsWith("/resources/") && path.endsWith("/usage")) {
+      const uid = decodeURIComponent(path.slice("/resources/".length, -"/usage".length));
+      const minutes = Number(q.get("minutes") ?? 60);
+      const root = resource(uid, q);
+      const below = (r: Resource): Resource[] => (r.kind === "Pod" ? [r] : resource(r.uid, q).children.flatMap(below));
+      return usage(below(root.resource), resolveAt(q), minutes, Math.max(30, Math.floor((minutes * 60) / 180 / 30) * 30));
+    }
     if (path === "/namespaces") return namespaces(q);
     if (path === "/resources") return resources(q);
     if (path === "/rollouts") return rollouts(q);

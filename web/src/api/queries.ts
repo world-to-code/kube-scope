@@ -55,6 +55,27 @@ export const metaQuery = (at: string | null) =>
     placeholderData: keepPreviousData,
   });
 
+/** 목록에 보여 줄 Pod 마다의 최근 15분. 과거 시점에는 묻지 않는다. */
+export const podUsageQuery = (namespace: string | null, at: string | null, enabled: boolean) =>
+  queryOptions({
+    queryKey: ["podUsage", namespace] as const,
+    queryFn: ({ signal }) => api.podUsage(opt(namespace), signal),
+    enabled: enabled && at === null,
+    refetchInterval: slow(at),
+    staleTime: 10_000,
+    placeholderData: keepPreviousData,
+  });
+
+/** Pod 하나나 워크로드가 만든 Pod 들의 사용량. 기간을 바꾸는 동안만 전의 그림을 남긴다 (다른 리소스의 값은 남기지 않는다). */
+export const resourceUsageQuery = (uid: string, at: string | null, minutes: number) =>
+  queryOptions({
+    queryKey: ["resourceUsage", uid, at, minutes] as const,
+    queryFn: ({ signal }) => api.resourceUsage(uid, minutes, opt(at), signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    placeholderData: (prev, q) => (q?.queryKey[1] === uid && q.queryKey[2] === at ? prev : undefined),
+  });
+
 /** 노드의 현재 사용량. 과거 시점을 보는 중에는 묻지 않는다 (현재 값뿐이다). */
 export const nodeUsageQuery = (at: string | null, enabled: boolean) =>
   queryOptions({

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery } from "../../api/queries";
+import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery } from "../../api/queries";
 import type { Kind, ResourceRef, Status } from "../../api/types";
 import { CloseIcon, SearchIcon, WarnIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
@@ -13,6 +13,7 @@ import { CLUSTER_NAMESPACE_PARAM, kindLabel, namespaceLabel } from "../../lib/ki
 import { carrySearch, useUrlState } from "../../lib/params";
 import { HIDE_WHEN_EMPTY, columnsFor, filterRows, findGroup, groupOfKind, isClusterScoped, nextSort, sortResources, type ResourceGroup } from "../../lib/resourceTable";
 import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
+import { indexUsage } from "../../lib/usage";
 import { useRefTime } from "../../lib/useRefTime";
 import { DetailPanel } from "../explorer/DetailPanel";
 import { ROW_HEIGHT, ResourceTable } from "./ResourceTable";
@@ -110,7 +111,9 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const hasStatus = columns.some((c) => c.id === "status");
   const usage = useQuery(nodeUsageQuery(url.at, kind === "Node"));
   const nodeUsage = useMemo(() => (kind === "Node" && usage.data ? new Map(usage.data.items.map((u) => [u.node, u] as const)) : undefined), [kind, usage.data]);
-  const ctx = useMemo(() => ({ refTime, nodeUsage }), [refTime, nodeUsage]);
+  const trends = useQuery(podUsageQuery(url.namespace, url.at, kind === "Pod"));
+  const podUsage = useMemo(() => (kind === "Pod" && url.at === null ? indexUsage(trends.data) : undefined), [kind, url.at, trends.data]);
+  const ctx = useMemo(() => ({ refTime, nodeUsage, podUsage }), [refTime, nodeUsage, podUsage]);
   const all = query.data?.items;
   const { rows, statusCounts } = useMemo(() => {
     const items = all ?? [];

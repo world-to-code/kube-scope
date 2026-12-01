@@ -17,6 +17,7 @@ import type {
   Meta,
   NamespacesResponse,
   NodeUsage,
+  UsageResponse,
   ResourceDetailResponse,
   ResourcesParams,
   ResourcesResponse,
@@ -172,6 +173,11 @@ export const api = {
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
 
   nodeUsage: (signal?: AbortSignal) => getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),
+
+  podUsage: (namespace: string | undefined, signal?: AbortSignal) => getJson<UsageResponse>("/usage/pods", { namespace }, signal),
+
+  resourceUsage: (uid: string, minutes: number, at: string | undefined, signal?: AbortSignal) =>
+    getJson<UsageResponse>(`/resources/${encodeURIComponent(uid)}/usage`, { minutes, at }, signal),
 
   catalogKinds: (signal?: AbortSignal) => getJson<{ items: CatalogKind[] }>("/catalog/kinds", {}, signal),
 
