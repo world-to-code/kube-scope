@@ -89,6 +89,14 @@ func TestChangeWorkload(t *testing.T) {
 		{name: "실행할 때 다시 만들어졌다", grants: restart, body: r, run: recreated, status: 409, patches: []string{dry, run}, audits: []string{"started|", "failed|changed"}},
 		{name: "실행할 때 권한이 없어졌다", grants: restart, body: r, run: forbidden, status: 403, patches: []string{dry, run}, audits: []string{"started|", "failed|kubernetes_forbidden"}},
 		{name: "답을 받지 못했다", grants: restart, body: r, run: context.DeadlineExceeded, status: 502, patches: []string{dry, run}, audits: []string{"started|", "unknown|unknown_result"}},
+		{name: "줄이면 PVC 를 지우는 것은 줄이지 않는다", grants: scale, body: strings.Replace(sc, ":5", ":1", 1), status: 409, audits: []string{"denied|deletes_data"},
+			edit: func(_ *fakeStore, s map[string]any) {
+				s["persistentVolumeClaimRetentionPolicy"] = map[string]any{"whenScaled": "Delete"}
+			}},
+		{name: "그래도 늘릴 수는 있다", grants: scale, body: sc, status: 200, patches: []string{scDry, scRun}, audits: []string{"started|", "done|"},
+			edit: func(_ *fakeStore, s map[string]any) {
+				s["persistentVolumeClaimRetentionPolicy"] = map[string]any{"whenScaled": "Delete", "whenDeleted": "Retain"}
+			}},
 		{name: "DaemonSet 의 크기", grants: scale, body: strings.Replace(sc, "Deployment", "DaemonSet", 1), status: 400},
 		{name: "Pod 재시작", grants: restart, body: strings.Replace(r, "Deployment", "Pod", 1), status: 400},
 		{name: "모르는 작업", grants: restart, body: strings.Replace(r, "restart", "delete", 1), status: 400},
@@ -142,7 +150,7 @@ func TestChangeWorkload(t *testing.T) {
 			}
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))
-			srv := New(f, nil, nil, get, patch, "default", "kubescope-users", log)
+			srv := New(f, nil, nil, get, patch, nil, "default", "kubescope-users", log)
 			srv.now = func() time.Time { return time.Date(2026, 12, 2, 1, 2, 3, 0, time.UTC) }
 			mux := http.NewServeMux()
 			srv.Routes(mux)

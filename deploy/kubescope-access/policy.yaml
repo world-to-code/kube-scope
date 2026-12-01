@@ -35,7 +35,8 @@ spec:
     - expression: >-
         variables.target.roleRef.kind == 'ClusterRole' &&
         variables.role in ['kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read',
-        'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit']
+        'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit',
+        'kubescope-user-pod-delete', 'kubescope-user-resource-delete']
       message: "kubescope-access: 정해 둔 역할이 아니다"
     - expression: >-
         variables.subjects.size() == 1 && variables.subjects.all(s, s.kind == 'ServiceAccount' &&

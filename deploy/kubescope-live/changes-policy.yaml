@@ -27,6 +27,19 @@ spec:
       expression: >-
         request.operation == 'UPDATE' && request.resource.group == '' && request.resource.resource == 'configmaps' &&
         request.?subResource.orValue('') == '' && request.?name.orValue('') != 'kube-root-ca.crt'
+    - name: remove
+      expression: >-
+        request.operation == 'DELETE' && request.?subResource.orValue('') == '' &&
+        (request.resource.group + '/' + request.resource.resource) in ['/pods', '/services',
+        'apps/deployments', 'apps/replicasets', 'apps/statefulsets', 'apps/daemonsets', 'batch/jobs', 'batch/cronjobs',
+        'networking.k8s.io/networkpolicies', 'policy/poddisruptionbudgets']
+    # Pod 는 정책보다 먼저 API 서버가 종료 대기를 채운다: Pod 에 정해진 값이고, 배정되지 않았거나 끝난 Pod 는 0 이다.
+    - name: usualGrace
+      expression: >-
+        variables.remove && request.resource.resource == 'pods' && (
+        request.?options.?gracePeriodSeconds.orValue(-1) == oldObject.spec.?terminationGracePeriodSeconds.orValue(30) ||
+        (request.?options.?gracePeriodSeconds.orValue(-1) == 0 &&
+        (oldObject.spec.?nodeName.orValue('') == '' || oldObject.?status.?phase.orValue('') in ['Succeeded', 'Failed'])))
     - name: oldData
       expression: "variables.config ? oldObject.?data.orValue({}) : {}"
     - name: newData
@@ -45,8 +58,20 @@ spec:
   validations:
     - expression: "!(request.?namespace.orValue('') in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users'])"
       message: "kubescope-users: 바꿀 수 없는 네임스페이스다"
-    - expression: "variables.restart || variables.scale || variables.config"
-      message: "kubescope-users: 재시작, 크기 조정, ConfigMap 값 수정만 할 수 있다"
+    - expression: "variables.restart || variables.scale || variables.config || variables.remove"
+      message: "kubescope-users: 정해 둔 변경만 할 수 있다"
+    # UID 를 적어야 그 사이에 다시 만들어진 것을 지우지 않는다. 종료 대기를 바꾸거나 하위 리소스를 남기는 삭제는 막는다.
+    - expression: >-
+        !variables.remove || (
+        request.?options.?preconditions.?uid.orValue('') == oldObject.metadata.uid &&
+        (!request.?options.?gracePeriodSeconds.hasValue() || variables.usualGrace) &&
+        !request.?options.?orphanDependents.hasValue() &&
+        request.?options.?propagationPolicy.orValue('') == 'Background')
+      message: "kubescope-users: UID 를 확인하는 보통 삭제만 할 수 있다"
+    - expression: >-
+        !variables.remove || request.resource.resource != 'statefulsets' ||
+        oldObject.spec.?persistentVolumeClaimRetentionPolicy.?whenDeleted.orValue('Retain') != 'Delete'
+      message: "kubescope-users: PVC 까지 지우는 StatefulSet 은 지울 수 없다"
     - expression: >-
         !variables.config || (
         object.?binaryData == oldObject.?binaryData &&

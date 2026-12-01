@@ -26,7 +26,8 @@ import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { ConfigValueView } from "./ConfigValue";
 import { containerNames } from "../../lib/containers";
-import { canChange } from "../../lib/changeKinds";
+import { DELETE_KINDS } from "../../lib/changeKinds";
+import { DeleteAction } from "../inspect/DeleteAction";
 import { WorkloadActions } from "../inspect/WorkloadActions";
 import { PodLogsView } from "./PodLogs";
 import { SchedulingSection } from "./SchedulingSection";
@@ -571,9 +572,10 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           {query.isError ? <p className="text-xs text-st-error">갱신 실패, 이전 결과를 보여 주는 중</p> : null}
         </div>
 
-        {live && !r.deleted && url.at === null && canChange(r.kind) ? (
-          <div className="border-t border-line px-4 py-3">
+        {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
+          <div className="flex flex-wrap items-start gap-2 border-t border-line px-4 py-3">
             <WorkloadActions key={r.uid} target={r} />
+            <DeleteAction key={`delete-${r.uid}`} target={r} />
           </div>
         ) : null}
 

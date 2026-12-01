@@ -114,3 +114,33 @@ rules:
   - apiGroups: [""]
     resources: [configmaps]
     verbs: [get, patch]
+---
+# 삭제. 하나씩만 지운다 (deletecollection 없음). changes-policy.yaml 이 UID 확인을 요구하고 강제 삭제를 막는다.
+# PVC 는 데이터가 사라질 수 있어 넣지 않는다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-pod-delete }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-resource-delete }
+rules:
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get, delete]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, delete]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, delete]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, delete]

@@ -7,3 +7,17 @@ export const CHANGE_KINDS: Record<WorkloadChange["action"], ReadonlySet<string>>
 };
 
 export const canChange = (kind: string) => CHANGE_KINDS.restart.has(kind);
+
+/** 지울 수 있는 종류. 서버와 정책의 목록과 같다 (서버의 시험이 확인한다). PVC 는 데이터가 사라질 수 있어 뺐다. */
+export const DELETE_KINDS: ReadonlySet<string> = new Set([
+  "Pod",
+  "Service",
+  "Deployment",
+  "ReplicaSet",
+  "StatefulSet",
+  "DaemonSet",
+  "Job",
+  "CronJob",
+  "NetworkPolicy",
+  "PodDisruptionBudget",
+]);

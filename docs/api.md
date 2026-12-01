@@ -356,6 +356,16 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 답: `{ "replicas": 2, "argocd": true, "onDelete": false, "applied": true, "at": "…" }`. `replicas` 는 바꾸기 전의 크기다 (DaemonSet 은 없다).
 - 실행하면 감사 기록에 시도(`phase: started`)를 먼저 남기고, 남기지 못하면 바꾸지 않는다. 그다음 결과(`done`, `failed`, `unknown`)를 남긴다. API 서버의 답을 받지 못하면 502 `unknown_result` 이고 바뀌었을 수도 있다. 허용된 미리보기는 남기지 않고, 거부된 것은 남긴다.
 
+## POST /api/v1/live/resources/delete
+
+로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 지운다. 요청은 `{ "kind": "Pod", "namespace": "shop", "name": "web-1", "uid": "…", "preview": false }` 다.
+
+- YAML 로 볼 수 있는 종류에서 PersistentVolumeClaim 을 뺀 것만 지운다.
+- KubeScope 의 `resource.delete`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC(Pod 는 `cluster.pods.delete`, 나머지는 `cluster.resources.delete`)이 **모두** 있어야 한다. 바꾸는 권한이라 만료가 필수이고, 최고 관리자도 직접 받아야 한다.
+- 항상 UID 를 확인하고 Background 로 지운다. 종료 대기는 바꿀 수 없고 강제 삭제는 없다. 정책도 이것을 강제한다. StatefulSet 의 `whenDeleted` 가 `Delete` 면 PVC 까지 지워지므로 409 `deletes_data` 다. 크기 조정도 `whenScaled` 가 `Delete` 인 StatefulSet 은 줄이지 않는다.
+- 답: `{ "owner": "ReplicaSet web-x", "volatile": true, "argocd": false, "applied": true, "at": "…" }`. `owner` 는 관리하는 컨트롤러이고 없을 수 있다. `volatile` 은 Pod 에 emptyDir 나 임시 PVC 가 있다는 뜻이다.
+- `preview` 와 감사 기록(`resource.delete`)의 단계는 위의 `workloads/change` 와 같다. 답을 받지 못하면 502 `unknown_result` 다.
+
 ## POST /api/v1/live/resources/yaml
 
 ```ts

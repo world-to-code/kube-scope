@@ -166,7 +166,7 @@ func TestObjectYAML(t *testing.T) {
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))
 			mux := http.NewServeMux()
-			New(f, nil, nil, get, nil, "default", "kubescope-users", log).Routes(mux)
+			New(f, nil, nil, get, nil, nil, "default", "kubescope-users", log).Routes(mux)
 			b, o := c.body, c.origin
 			if b == "" {
 				b = body

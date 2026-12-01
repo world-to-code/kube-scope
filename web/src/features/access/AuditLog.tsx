@@ -19,10 +19,10 @@ const TYPES = [
   ["config", "ConfigMap 값 보기와 수정"],
   ["logs", "로그 보기"],
   ["yaml", "YAML 보기"],
-  ["change", "워크로드 변경"],
+  ["change", "워크로드 변경과 삭제"],
 ] as const;
 /** 바꾼 기록은 시도와 결과가 따로 있다. */
-const PHASE_SHORT: Record<string, string> = { started: "시작함", done: "바꿈", failed: "실패", unknown: "결과 모름" };
+const PHASE_SHORT: Record<string, string> = { started: "시작함", done: "마침", failed: "실패", unknown: "결과 모름" };
 const BAD_PHASES: ReadonlySet<string> = new Set(["failed", "unknown"]);
 const PERIODS = [
   ["", "전체 기간"],
@@ -101,7 +101,7 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
         rows={[
           [target ? KIND_LABEL[target.kind] || "대상" : "대상", target ? <NameAndId v={target} /> : ""],
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
-          ["종류", e.action === "resource.yaml.view" || e.action.startsWith("workload.") ? str("kind") : ""],
+          ["종류", e.action === "resource.yaml.view" || e.action === "resource.delete" || e.action.startsWith("workload.") ? str("kind") : ""],
           ["크기", typeof e.detail.to === "number" ? `${typeof e.detail.from === "number" ? `${e.detail.from}개에서 ` : ""}${e.detail.to}개로` : ""],
           ["컨테이너", e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
           ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],

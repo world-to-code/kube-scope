@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ResourceRef } from "../../api/types";
 import { changeText } from "../../lib/audit";
 import { renderApp } from "../../test/utils";
+import { DeleteAction } from "./DeleteAction";
 import { WorkloadActions } from "./WorkloadActions";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -77,10 +78,53 @@ describe("WorkloadActions", () => {
   });
 });
 
+describe("DeleteAction", () => {
+  const answer = (patch = {}) => ({ volatile: false, argocd: false, applied: false, at: "", ...patch });
+
+  it("이름을 그대로 적어야 지울 수 있다", async () => {
+    const sent = server({ body: answer({ argocd: true }) }, { body: answer({ applied: true }) });
+    const user = userEvent.setup();
+    renderApp(<DeleteAction target={ref("Deployment")} />);
+    await user.click(screen.getByRole("button", { name: "삭제" }));
+    const go = await screen.findByRole("button", { name: "지우기" });
+    expect(screen.getByText(/하위 리소스도 함께/)).toBeInTheDocument();
+    expect(go).toBeDisabled();
+    await user.type(screen.getByLabelText(/이름을 그대로/), "we{Enter}");
+    expect(sent).toEqual([{ ...target, preview: true }]);
+    await user.type(screen.getByLabelText(/이름을 그대로/), "b");
+    await user.click(go);
+    expect(await screen.findByText(/삭제를 받았습니다/)).toBeInTheDocument();
+    expect(sent[1]).toEqual(target);
+  });
+
+  it("Pod 는 다시 만들어지는지 알려 주고, 거부한 이유를 보여 준다", async () => {
+    server({ body: answer({ owner: "ReplicaSet web-x", volatile: true }) }, { status: 409, body: { error: { code: "changed", message: "대상이 바뀌었습니다" } } }, { body: answer() });
+    const user = userEvent.setup();
+    renderApp(<DeleteAction target={ref("Pod")} />);
+    await user.click(screen.getByRole("button", { name: "삭제" }));
+    expect(await screen.findByText(/ReplicaSet web-x이\(가\) 관리/)).toBeInTheDocument();
+    expect(screen.getByText(/emptyDir/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "지우기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("대상이 바뀌었습니다");
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    await user.click(screen.getByRole("button", { name: "삭제" }));
+    expect(await screen.findByText(/다시 만들어지지 않습니다/)).toBeInTheDocument();
+  });
+
+  it("지울 수 없는 종류에는 버튼이 없다", () => {
+    for (const kind of ["PersistentVolumeClaim", "ConfigMap", "Node"]) {
+      const { unmount } = renderApp(<DeleteAction target={ref(kind)} />);
+      expect(screen.queryByRole("button", { name: "삭제" })).toBeNull();
+      unmount();
+    }
+  });
+});
+
 it("감사 기록에서 시도를 성공으로 보여 주지 않는다", () => {
   const entry = (phase: string, outcome: "allowed" | "denied" = "allowed") => changeText({ action: "workload.restart", outcome, detail: { phase } });
   expect(entry("started")).toMatch(/시작함/);
   expect(entry("unknown")).toMatch(/모름/);
+  expect(changeText({ action: "resource.delete", outcome: "allowed", detail: { phase: "started" } })).toMatch(/시작함/);
   expect(entry("denied", "denied")).toBeNull();
   expect(changeText({ action: "login", outcome: "allowed", detail: {} })).toBeNull();
 });

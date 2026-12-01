@@ -160,7 +160,7 @@ func callLogs(f *fakeStore, p Pods, body, fallback, from string) (*httptest.Resp
 	var out bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&out, nil))
 	mux := http.NewServeMux()
-	New(f, nil, p, nil, nil, "default", "kubescope-users", log).Routes(mux)
+	New(f, nil, p, nil, nil, nil, "default", "kubescope-users", log).Routes(mux)
 	r := httptest.NewRequest("POST", Path+"pods/logs", strings.NewReader(body))
 	r.Header.Set("Origin", from)
 	r.AddCookie(&http.Cookie{Name: "__Host-kubescope", Value: "s"})

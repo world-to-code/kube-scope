@@ -186,6 +186,10 @@ func (s *Server) changeWorkload(w http.ResponseWriter, r *http.Request) {
 	} else if in.From != nil && *in.From != *out.Replicas {
 		answer(errStale)
 		return
+	} else if *in.Replicas < *out.Replicas && deletesClaims(obj, "whenScaled") {
+		// scale 요청에는 이 설정이 없어 정책이 볼 수 없다. resourceVersion 으로 묶으므로 확인한 뒤에 바뀌면 충돌한다.
+		deny("deletes_data", http.StatusConflict, "deletes_data", "크기를 줄이면 PVC까지 지우는 StatefulSet(whenScaled=Delete)입니다. 데이터가 사라질 수 있어 줄이지 않습니다")
+		return
 	}
 	entry.From = out.Replicas
 	out.At = s.now().UTC()
@@ -248,6 +252,12 @@ func (s *Server) execute(ctx context.Context, w http.ResponseWriter, action stri
 		return false
 	}
 	return true
+}
+
+// deletesClaims 는 이 StatefulSet 이 그때(whenDeleted, whenScaled) PVC 까지 지우는지다.
+func deletesClaims(obj *unstructured.Unstructured, when string) bool {
+	v, _, _ := unstructured.NestedString(obj.Object, "spec", "persistentVolumeClaimRetentionPolicy", when)
+	return v == "Delete"
 }
 
 func describeChange(obj *unstructured.Unstructured, kind string) changeOutput {

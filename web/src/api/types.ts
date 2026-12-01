@@ -634,6 +634,16 @@ export interface WorkloadChange {
   preview?: boolean;
 }
 
+export interface DeleteResult {
+  /** 다시 만들 수 있는 컨트롤러 */
+  owner?: string;
+  /** Pod 와 함께 사라지는 볼륨이 있다 */
+  volatile: boolean;
+  argocd: boolean;
+  applied: boolean;
+  at: string;
+}
+
 export interface WorkloadChangeResult {
   /** 바꾸기 전의 크기. DaemonSet 은 없다 */
   replicas?: number;

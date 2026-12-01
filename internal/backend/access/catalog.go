@@ -79,7 +79,7 @@ var Catalog = map[Permission]Info{
 	ResourceYAML:    {Label: "YAML 보기", Implies: view, Ready: true},
 	ResourceCreate:  {Label: "만들기", Change: true},
 	ResourcePatch:   {Label: "수정(patch)", Implies: view, Change: true},
-	ResourceDelete:  {Label: "삭제", Implies: view, Change: true},
+	ResourceDelete:  {Label: "삭제", Implies: view, Change: true, Ready: true},
 	WorkloadScale:   {Label: "크기 조정", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets"}, Change: true, Ready: true},
 	WorkloadRestart: {Label: "재시작", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}, Change: true, Ready: true},
 	PodLogs:         {Label: "로그 보기", Implies: view, Resources: podOnly, Ready: true},
@@ -95,6 +95,8 @@ var Catalog = map[Permission]Info{
 	ClusterLogs:       {Label: "쿠버네티스: Pod 로그 읽기", Role: "kubescope-user-pod-logs", Ready: true},
 	ClusterYAML:       {Label: "쿠버네티스: 기본 종류의 YAML 읽기", Role: "kubescope-user-yaml-read", Ready: true},
 	ClusterRestart:    {Label: "쿠버네티스: 워크로드 재시작", Role: "kubescope-user-workload-restart", Change: true, Ready: true},
+	ClusterPodDelete:  {Label: "쿠버네티스: Pod 삭제", Role: "kubescope-user-pod-delete", Change: true, Ready: true},
+	ClusterDelete:     {Label: "쿠버네티스: 워크로드, Service 등 삭제", Role: "kubescope-user-resource-delete", Change: true, Ready: true},
 	ClusterScale:      {Label: "쿠버네티스: 워크로드 크기 조정", Role: "kubescope-user-workload-scale", Change: true, Ready: true},
 
 	UnitView:     {Label: "관리 영역 보기", Management: true, Ready: true},

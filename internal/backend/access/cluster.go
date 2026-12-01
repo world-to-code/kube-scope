@@ -15,6 +15,8 @@ const (
 	ClusterLogs       Permission = "cluster.pods.logs"
 	ClusterYAML       Permission = "cluster.yaml.get"
 	ClusterRestart    Permission = "cluster.workloads.restart"
+	ClusterPodDelete  Permission = "cluster.pods.delete"
+	ClusterDelete     Permission = "cluster.resources.delete"
 	ClusterScale      Permission = "cluster.workloads.scale"
 )
 
