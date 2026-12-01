@@ -125,6 +125,9 @@ function readResource(v: unknown, at: string): AccessScope {
 /** 쿠버네티스 권한을 줄 수 없는 네임스페이스. 서버와 정책의 목록과 같다 (서버의 시험이 확인한다). */
 export const PROTECTED = ["kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users"];
 
+/** 바꾸는 권한을 한 번에 줄 수 있는 가장 긴 시간. 서버(access.MaxChange)와 같다. */
+export const MAX_CHANGE_MS = 30 * 24 * 3600_000;
+
 /** 쿠버네티스 권한의 범위. 네임스페이스만 고른다. */
 export const clusterScope = (namespace: string): AccessScope => ({ namespace, group: ANY, resource: ANY, name: ANY });
 
@@ -137,6 +140,12 @@ export function missing(s: AccessStatement, catalog: readonly AccessPermission[]
   if (s.actions.length === 0) return "허용할 동작을 고르세요.";
   if (s.resources.length === 0) return "대상을 추가하세요.";
   const perms = s.actions.map((a) => catalog.find((p) => p.id === a));
+  if (perms.some((p) => p?.change)) {
+    const until = s.expires ? Date.parse(s.expires) : NaN;
+    if (Number.isNaN(until)) return "바꾸는 권한은 만료를 정해야 합니다.";
+    if (until <= Date.now()) return "만료가 이미 지났습니다.";
+    if (until > Date.now() + MAX_CHANGE_MS) return "바꾸는 권한은 한 번에 30일까지만 줄 수 있습니다.";
+  }
   if (isCluster(s, catalog)) {
     if (perms.some((p) => !p?.cluster)) return "쿠버네티스 권한은 다른 권한과 다른 묶음에 넣으세요.";
     for (const r of s.resources) {
@@ -180,6 +189,9 @@ export interface PolicyExample {
 const scope = (patch: Partial<AccessScope>): AccessScope => ({ namespace: "my-namespace", group: "", resource: "pods", name: ANY, ...patch });
 const one = (actions: string[], ...resources: AccessScope[]): AccessStatement => ({ actions, resources, delegable: false });
 
+/** 8시간 뒤. 화면의 만료 칸에 맞춰 분까지만 쓴다. */
+const soon = () => new Date(Math.floor((Date.now() + 8 * 3600_000) / 60_000) * 60_000).toISOString();
+
 /** 예시. my-namespace 와 my-app 은 바꿔 써야 한다. */
 export function policyExamples(unit: string): PolicyExample[] {
   return [
@@ -213,6 +225,14 @@ export function policyExamples(unit: string): PolicyExample[] {
       title: "로그와 YAML 을 실제로 읽기",
       hint: "KubeScope 권한과 쿠버네티스 권한이 모두 있어야 읽을 수 있습니다.",
       statements: [one(["pod.logs", "resource.yaml.view"], scope({})), one(["cluster.pods.logs", "cluster.yaml.get"], clusterScope("my-namespace"))],
+    },
+    {
+      title: "재시작과 크기 조정 (8시간)",
+      hint: "KubeScope 권한과 쿠버네티스 권한이 모두 있어야 합니다. 최고 관리자도 받아야 합니다.",
+      statements: [
+        { ...one(["workload.restart", "workload.scale"], scope({ group: "apps", resource: "deployments" })), expires: soon() },
+        { ...one(["cluster.workloads.restart", "cluster.workloads.scale"], clusterScope("my-namespace")), expires: soon() },
+      ],
     },
     {
       title: "사용자와 그룹 관리자",

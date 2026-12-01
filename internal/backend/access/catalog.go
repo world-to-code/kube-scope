@@ -3,6 +3,8 @@
 // DB 나 HTTP 를 모르는 순수 코드다. 허용만 있고, 준 적이 없으면 거부다.
 package access
 
+import "slices"
+
 // Permission 은 동작 하나다.
 type Permission string
 
@@ -57,6 +59,8 @@ type Info struct {
 	Resources  []string     // 쓸 수 있는 "그룹/리소스". 비어 있으면 모두
 	Implies    []Permission // 같은 범위에서 함께 허용하는 것
 	Role       string       // 쿠버네티스 권한이면 연결할 ClusterRole. 범위는 ClusterScope 다
+	// Change 면 클러스터를 바꾼다. 만료(최대 MaxChange)를 꼭 정하고, root 도 직접 받아야 쓸 수 있다.
+	Change bool
 	// Ready 가 아니면 줄 수 없다. 미리 준 권한이 기능을 배포하는 순간 살아나면 안 된다.
 	Ready bool
 }
@@ -73,22 +77,24 @@ var Catalog = map[Permission]Info{
 	ResourceHistory: {Label: "변경 이력 보기", Implies: view, Ready: true},
 	ResourceEvents:  {Label: "이벤트 보기", Implies: view, Ready: true},
 	ResourceYAML:    {Label: "YAML 보기", Implies: view, Ready: true},
-	ResourceCreate:  {Label: "만들기"},
-	ResourcePatch:   {Label: "수정(patch)", Implies: view},
-	ResourceDelete:  {Label: "삭제", Implies: view},
-	WorkloadScale:   {Label: "크기 조정", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/replicasets"}},
-	WorkloadRestart: {Label: "재시작", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}},
+	ResourceCreate:  {Label: "만들기", Change: true},
+	ResourcePatch:   {Label: "수정(patch)", Implies: view, Change: true},
+	ResourceDelete:  {Label: "삭제", Implies: view, Change: true},
+	WorkloadScale:   {Label: "크기 조정", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets"}, Change: true, Ready: true},
+	WorkloadRestart: {Label: "재시작", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}, Change: true, Ready: true},
 	PodLogs:         {Label: "로그 보기", Implies: view, Resources: podOnly, Ready: true},
 	PodMetrics:      {Label: "사용량 보기", Implies: view, Resources: podOnly, Ready: true},
-	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly},
+	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly, Change: true},
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
 	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Ready: true},
-	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}},
+	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Change: true},
 
-	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이 셋만 허용한다.
+	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.
 	ClusterConfigMaps: {Label: "쿠버네티스: ConfigMap 읽기", Role: "kubescope-user-configmap-read", Ready: true},
 	ClusterLogs:       {Label: "쿠버네티스: Pod 로그 읽기", Role: "kubescope-user-pod-logs", Ready: true},
 	ClusterYAML:       {Label: "쿠버네티스: 기본 종류의 YAML 읽기", Role: "kubescope-user-yaml-read", Ready: true},
+	ClusterRestart:    {Label: "쿠버네티스: 워크로드 재시작", Role: "kubescope-user-workload-restart", Change: true, Ready: true},
+	ClusterScale:      {Label: "쿠버네티스: 워크로드 크기 조정", Role: "kubescope-user-workload-scale", Change: true, Ready: true},
 
 	UnitView:     {Label: "관리 영역 보기", Management: true, Ready: true},
 	UnitCreate:   {Label: "하위 영역 만들기", Management: true, Implies: []Permission{UnitView}, Ready: true},
@@ -124,4 +130,10 @@ func Implies(have, want Permission) bool {
 		}
 	}
 	return false
+}
+
+// Fits 는 이 권한을 "그룹/리소스" 에 쓸 수 있는지다.
+func Fits(p Permission, resource string) bool {
+	info, ok := Catalog[p]
+	return ok && (len(info.Resources) == 0 || slices.Contains(info.Resources, resource))
 }

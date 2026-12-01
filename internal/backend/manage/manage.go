@@ -477,13 +477,14 @@ func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 		Management bool                `json:"management"`
 		Keyed      bool                `json:"keyed"`
 		Cluster    bool                `json:"cluster"`
+		Change     bool                `json:"change"` // 만료를 꼭 정한다
 		Ready      bool                `json:"ready"`
 		Resources  []string            `json:"resources"`
 		Implies    []access.Permission `json:"implies"`
 	}
 	catalog := []item{}
 	for id, v := range access.Catalog {
-		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Role != "", v.Ready,
+		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Role != "", v.Change, v.Ready,
 			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...)})
 	}
 	slices.SortFunc(catalog, func(a, b item) int { return strings.Compare(string(a.ID), string(b.ID)) })

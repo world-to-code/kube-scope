@@ -39,8 +39,10 @@ type fakeStore struct {
 	grants   []access.Grant
 	root     bool
 	auditErr error
-	audits   []string
-	owners   map[string][]string
+	// auditFail 은 기록하지 못할 변경의 단계다.
+	auditFail string
+	audits    []string
+	owners    map[string][]string
 }
 
 func (f *fakeStore) GetSession(context.Context, []byte, time.Time) (store.Session, error) {
@@ -66,6 +68,13 @@ func (f *fakeStore) AuditLogRead(_ context.Context, who store.Actor, ns, name, u
 }
 func (f *fakeStore) AuditYAMLRead(_ context.Context, who store.Actor, kind, ns, name, uid, reason string) error {
 	f.audits = append(f.audits, strings.Join([]string{who.ID, kind, ns, name, uid, reason}, "|"))
+	return f.auditErr
+}
+func (f *fakeStore) AuditChange(_ context.Context, _ store.Actor, c store.WorkloadChange) error {
+	f.audits = append(f.audits, c.Phase+"|"+c.Reason)
+	if c.Phase == f.auditFail {
+		return errors.New("db")
+	}
 	return f.auditErr
 }
 func (f *fakeStore) OwnerScopes(_ context.Context, _, uid string) ([]string, error) {
@@ -133,7 +142,7 @@ func TestConfigValue(t *testing.T) {
 			var logs bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&logs, nil))
 			mux := http.NewServeMux()
-			New(f, get, nil, nil, "default", "kubescope-users", log).Routes(mux)
+			New(f, get, nil, nil, nil, "default", "kubescope-users", log).Routes(mux)
 			h := auth.New(auth.Config{Issuer: store.LocalIssuer, PublicURL: origin}, f, log).Protect(mux)
 
 			b, o := c.body, c.origin

@@ -4,7 +4,7 @@ import { accessAuditQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessScope, AuditEntry, AuditFilter } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { actionText, grantScopeText } from "../../lib/access";
-import { auditGrants, auditRecipient, browserText, reasonText, resolveName, type Named } from "../../lib/audit";
+import { auditGrants, auditRecipient, browserText, changeText, reasonText, resolveName, type Named } from "../../lib/audit";
 import { formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "./parts";
 
@@ -19,7 +19,11 @@ const TYPES = [
   ["config", "ConfigMap 값 보기"],
   ["logs", "로그 보기"],
   ["yaml", "YAML 보기"],
+  ["change", "워크로드 변경"],
 ] as const;
+/** 워크로드를 바꾼 기록은 시도와 결과가 따로 있다. */
+const PHASE_SHORT: Record<string, string> = { started: "시작함", done: "바꿈", failed: "실패", unknown: "결과 모름" };
+const BAD_PHASES: ReadonlySet<string> = new Set(["failed", "unknown"]);
 const PERIODS = [
   ["", "전체 기간"],
   ["1", "지난 24시간"],
@@ -87,7 +91,8 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
           ["작업", actionText(e.action, me.catalog)],
           ["작업 코드", <span className="font-mono text-xs">{e.action}</span>],
           ["시각", at === null ? e.at : formatFull(at)],
-          ["결과", e.outcome === "denied" ? "거부됨" : "성공"],
+          ["결과", changeText(e) ?? (e.outcome === "denied" ? "거부됨" : "성공")],
+          ["이유", e.outcome !== "denied" && e.reason ? reasonText(e.reason) : ""],
           ["거부한 이유", e.outcome === "denied" ? reasonText(e.reason) : ""],
         ]}
       />
@@ -96,7 +101,8 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
         rows={[
           [target ? KIND_LABEL[target.kind] || "대상" : "대상", target ? <NameAndId v={target} /> : ""],
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
-          ["종류", e.action === "resource.yaml.view" ? str("kind") : ""],
+          ["종류", e.action === "resource.yaml.view" || e.action.startsWith("workload.") ? str("kind") : ""],
+          ["크기", typeof e.detail.to === "number" ? `${typeof e.detail.from === "number" ? `${e.detail.from}개에서 ` : ""}${e.detail.to}개로` : ""],
           ["컨테이너", e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
           ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],
           ["원래 그룹", from ? <NameAndId v={from} /> : ""],
@@ -252,8 +258,8 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
                   <strong className="order-1 min-w-0 truncate text-ink md:order-none">{e.actor || e.actorId}</strong>
                   <span className="order-4 col-start-2 min-w-0 truncate text-ink md:order-none md:col-start-auto">{actionText(e.action, me.catalog)}</span>
                   <span className="order-5 col-start-2 min-w-0 truncate text-ink-2 md:order-none md:col-start-auto">{user ? `${user.name || user.id} → ${label}` : label}</span>
-                  <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.outcome === "denied" ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>
-                    {e.outcome === "denied" ? "거부됨" : "성공"}
+                  <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.outcome === "denied" || BAD_PHASES.has(String(e.detail.phase)) ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>
+                    {PHASE_SHORT[changeText(e) === null ? "" : String(e.detail.phase)] ?? (e.outcome === "denied" ? "거부됨" : "성공")}
                   </span>
                 </button>
                 {shown ? <Details e={e} me={me} directory={directory} /> : null}

@@ -23,3 +23,14 @@ ConfigMap 값을 로그인한 사용자의 쿠버네티스 권한으로 읽는 `
 - 백엔드는 세션과 권한을 DB 에 쓴다. 백엔드나 DB 가 뚫리면 가짜 세션으로 `live` 를 속일 수 있다. DB 계정을 나누는 것은 `live` 가 뚫렸을 때 DB 를 지키는 것이지, 이것을 막지는 못한다. 이때도 한도는 RBAC 이다.
 - 쿠버네티스 RBAC 은 ConfigMap 전체를 허용한다. 키를 가리는 것은 KubeScope 다.
 - `live` 의 사용자는 그룹 `system:serviceaccounts:kubescope-users`, `system:serviceaccounts`, `system:authenticated` 에도 들어간다. 이 그룹에 새 바인딩을 만들면 모두에게 적용된다.
+
+## 워크로드 바꾸기 (재시작, 크기 조정)
+
+1. `changes-policy.yaml` 을 **먼저** 적용하고, 사용자 신원의 dry-run 변경이 이 정책의 이유로 거부되는지 확인한다.
+2. `rbac.yaml` 의 `kubescope-user-workload-restart`, `kubescope-user-workload-scale` 과 `kubescope-access` 의 정책과 RBAC 을 적용한다.
+3. 백엔드, `live`, `binder`, 웹을 차례로 배포한다.
+
+- RBAC 의 `patch` 로는 재시작만 허용할 수 없어서 정책이 좁힌다. **정책 없이 재시작 역할을 쓰지 않는다.**
+- 사용자 신원이 더 넓은 역할을 실수로 받아도 정책이 다른 변경을 막는다. 다만 쿠버네티스는 admission 정책 객체에는 admission 정책을 적용하지 않는다. `validatingadmissionpolicybindings` 를 지울 수 있는 역할을 받으면 정책을 지울 수 있다.
+- `live` 가 뚫리면 사용자들이 받은 네임스페이스에서 워크로드를 재시작하고 0개에서 100개까지 크기를 바꿀 수 있다. KubeScope 에서 정한 이름의 범위는 `live` 가 지키는 것이라 이때는 지켜지지 않는다.
+- apps/v1 의 spec 에 새 필드가 생기면 정책에도 더한다.

@@ -13,6 +13,8 @@ const (
 	ClusterConfigMaps Permission = "cluster.configmaps.get"
 	ClusterLogs       Permission = "cluster.pods.logs"
 	ClusterYAML       Permission = "cluster.yaml.get"
+	ClusterRestart    Permission = "cluster.workloads.restart"
+	ClusterScale      Permission = "cluster.workloads.scale"
 )
 
 var (

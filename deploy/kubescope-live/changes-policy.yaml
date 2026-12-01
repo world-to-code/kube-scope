@@ -1,0 +1,80 @@
+# KubeScope 사용자의 신원으로 할 수 있는 변경을 좁힌다. 재시작·크기 조정 역할보다 반드시 먼저 적용한다.
+# 적은 것만 허용한다: 실수로 더 넓은 역할을 받아도, live 가 뚫려도 이미지나 ServiceAccount 를 바꾸거나 Pod 를 만들지 못한다.
+# 기능을 더할 때 여기에 허용할 변경을 더한다. 읽기는 admission 을 거치지 않아 영향이 없다.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: kubescope-users-changes }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - { apiGroups: ["*"], apiVersions: ["*"], operations: ["*"], resources: ["*/*"] }
+    excludeResourceRules: # 자기 권한을 묻는 요청 (로그 이어보기가 쓴다). 저장하는 것이 없다
+      - { apiGroups: [authorization.k8s.io, authentication.k8s.io], apiVersions: ["*"], operations: ["*"], resources: ["*/*"] }
+  matchConditions:
+    - name: kubescope-users
+      expression: "request.userInfo.?username.orValue('').startsWith('system:serviceaccount:kubescope-users:')"
+  variables:
+    - name: workload
+      expression: >-
+        request.operation == 'UPDATE' && request.resource.group == 'apps' &&
+        request.resource.resource in ['deployments', 'statefulsets', 'daemonsets']
+    - name: restart
+      expression: "variables.workload && request.?subResource.orValue('') == ''"
+    - name: scale
+      expression: "variables.workload && request.resource.resource != 'daemonsets' && request.?subResource.orValue('') == 'scale'"
+    - name: oldAnn
+      expression: "variables.restart ? oldObject.spec.template.metadata.?annotations.orValue({}) : {}"
+    - name: newAnn
+      expression: "variables.restart ? object.spec.template.metadata.?annotations.orValue({}) : {}"
+    # DaemonSet 의 템플릿이 바뀌면 API 서버가 이 어노테이션을 스스로 올린다.
+    - name: generation
+      expression: "request.resource.resource == 'daemonsets' ? ['deprecated.daemonset.template.generation'] : []"
+    - name: oldMeta
+      expression: "variables.restart ? oldObject.metadata.?annotations.orValue({}) : {}"
+    - name: newMeta
+      expression: "variables.restart ? object.metadata.?annotations.orValue({}) : {}"
+  validations:
+    - expression: "!(request.?namespace.orValue('') in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users'])"
+      message: "kubescope-users: 바꿀 수 없는 네임스페이스다"
+    - expression: "variables.restart || variables.scale"
+      message: "kubescope-users: 재시작과 크기 조정만 할 수 있다"
+    # 템플릿의 어노테이션만 빼고 모두 같아야 한다. apps/v1 의 spec 필드를 모두 적었고, 새 필드가 생기면 더한다 (7-user-changes.sh 가 확인한다).
+    - expression: >-
+        !variables.restart || (
+        object.spec.template.spec == oldObject.spec.template.spec &&
+        object.spec.template.metadata.?labels == oldObject.spec.template.metadata.?labels &&
+        object.spec.selector == oldObject.spec.selector &&
+        object.spec.?replicas == oldObject.spec.?replicas &&
+        object.spec.?strategy == oldObject.spec.?strategy &&
+        object.spec.?updateStrategy == oldObject.spec.?updateStrategy &&
+        object.spec.?minReadySeconds == oldObject.spec.?minReadySeconds &&
+        object.spec.?revisionHistoryLimit == oldObject.spec.?revisionHistoryLimit &&
+        object.spec.?progressDeadlineSeconds == oldObject.spec.?progressDeadlineSeconds &&
+        object.spec.?paused == oldObject.spec.?paused &&
+        object.spec.?serviceName == oldObject.spec.?serviceName &&
+        object.spec.?podManagementPolicy == oldObject.spec.?podManagementPolicy &&
+        object.spec.?volumeClaimTemplates == oldObject.spec.?volumeClaimTemplates &&
+        object.spec.?persistentVolumeClaimRetentionPolicy == oldObject.spec.?persistentVolumeClaimRetentionPolicy &&
+        object.spec.?ordinals == oldObject.spec.?ordinals &&
+        object.metadata.?labels == oldObject.metadata.?labels &&
+        object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences &&
+        object.metadata.?finalizers == oldObject.metadata.?finalizers)
+      message: "kubescope-users: 재시작 표시 말고는 바꿀 수 없다"
+    - expression: >-
+        variables.oldAnn.all(k, k in variables.newAnn) &&
+        variables.newAnn.all(k, k == 'kubectl.kubernetes.io/restartedAt' || (k in variables.oldAnn && variables.oldAnn[k] == variables.newAnn[k]))
+      message: "kubescope-users: 재시작 표시 말고는 바꿀 수 없다"
+    - expression: >-
+        variables.oldMeta.all(k, k in variables.generation || k in variables.newMeta) &&
+        variables.newMeta.all(k, k in variables.generation || (k in variables.oldMeta && variables.oldMeta[k] == variables.newMeta[k]))
+      message: "kubescope-users: 재시작 표시 말고는 바꿀 수 없다"
+    - expression: "!variables.scale || (object.spec.?replicas.orValue(0) >= 0 && object.spec.?replicas.orValue(0) <= 100)"
+      message: "kubescope-users: 복제본은 0개에서 100개까지다"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: kubescope-users-changes }
+spec:
+  policyName: kubescope-users-changes
+  validationActions: [Deny]

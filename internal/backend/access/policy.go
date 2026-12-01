@@ -130,7 +130,7 @@ func (s *State) Validate(p Permission, sc Scope) error {
 			return ErrInvalid
 		}
 	}
-	if len(info.Resources) > 0 && !slices.Contains(info.Resources, sc.Group+"/"+sc.Resource) {
+	if !Fits(p, sc.Group+"/"+sc.Resource) {
 		return ErrInvalid
 	}
 	return nil
@@ -275,7 +275,7 @@ func (s *State) Can(user string, p Permission, sc Scope) bool {
 	if _, ok := Catalog[p]; !ok {
 		return false
 	}
-	if s.root(user) {
+	if s.root(user) && !Catalog[p].Change {
 		return true
 	}
 	return slices.ContainsFunc(s.held(user), func(g Grant) bool { return s.covers(g, p, sc) })
@@ -411,6 +411,9 @@ func (s *State) source(actor string, g Grant) (string, bool) {
 	return slices.Min(found), true // 항상 같은 것을 고른다
 }
 
+// MaxChange 는 바꾸는 권한을 한 번에 줄 수 있는 가장 긴 시간이다.
+const MaxChange = 30 * 24 * time.Hour
+
 // Issue 는 actor 가 이 권한을 줄 수 있는지 확인하고, 근거를 채워 돌려준다. g.Parent 로 받은 값은 쓰지 않는다.
 func (s *State) Issue(actor string, g Grant) (Grant, error) {
 	if err := s.subject(actor, g, GrantCreate); err != nil {
@@ -425,6 +428,9 @@ func (s *State) Issue(actor string, g Grant) (Grant, error) {
 		return Grant{}, err
 	}
 	if !g.Expires.IsZero() && !g.Expires.After(s.now) {
+		return Grant{}, ErrInvalid
+	}
+	if Catalog[g.Permission].Change && (g.Expires.IsZero() || g.Expires.After(s.now.Add(MaxChange))) {
 		return Grant{}, ErrInvalid
 	}
 	g.Parent = parent

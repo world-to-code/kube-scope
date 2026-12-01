@@ -13,6 +13,8 @@ import { useLiveValues } from "../../lib/useLiveValues";
 import { PodLogsView } from "../explorer/PodLogs";
 import { YAML_KINDS } from "../../lib/yamlKinds";
 import { DescribeView } from "./DescribeView";
+import { canChange } from "../../lib/changeKinds";
+import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
 
 const TAB = "inline-flex h-10 items-center border-b-2 px-3 text-sm font-bold";
@@ -64,6 +66,11 @@ export default function InspectPage() {
             </Link>
           ) : null}
         </div>
+        {live && !r.deleted && url.at === null && canChange(r.kind) ? (
+          <div className="mt-2">
+            <WorkloadActions key={r.uid} target={r} />
+          </div>
+        ) : null}
         <nav aria-label="보기" className="mt-1 -mb-px flex gap-1">
           {views.map((v) => {
             const on = v === view;

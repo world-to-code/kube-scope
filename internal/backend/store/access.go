@@ -541,6 +541,7 @@ var AuditTypes = map[string][]string{
 	"config": {"configmap.%"},
 	"logs":   {"pod.logs.%"},
 	"yaml":   {"resource.yaml.%"},
+	"change": {"workload.%"},
 }
 
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.
@@ -738,6 +739,42 @@ func (s *Store) AuditConfigRead(ctx context.Context, who Actor, namespace, name,
 	}
 	return audit(ctx, s.pool, who, change{action: "configmap.value.view", target: namespace + "/" + name,
 		detail: map[string]any{"namespace": namespace, "name": name, "key": key}, reason: reason}, outcome)
+}
+
+// WorkloadChange 의 단계. 실행하면 시도(started)를 먼저 남기고 결과를 하나 더 남긴다.
+const (
+	ChangeDenied  = "denied"
+	ChangeStarted = "started"
+	ChangeDone    = "done"
+	ChangeFailed  = "failed"
+	ChangeUnknown = "unknown" // API 서버의 답을 받지 못해 바뀌었는지 모른다
+)
+
+// WorkloadChange 는 워크로드를 바꾸려 한 것이다.
+type WorkloadChange struct {
+	Action, Kind, Namespace, Name, UID string
+	From, To                           *int64 // 복제본 수
+	Preview                            bool
+	Phase, Reason                      string
+}
+
+// AuditChange 는 워크로드를 바꾸려 한 것과 그 결과를 남긴다.
+func (s *Store) AuditChange(ctx context.Context, who Actor, c WorkloadChange) error {
+	outcome := "allowed"
+	if c.Phase == ChangeDenied {
+		outcome = "denied"
+	}
+	detail := map[string]any{"kind": c.Kind, "namespace": c.Namespace, "name": c.Name, "uid": c.UID, "phase": c.Phase}
+	if c.To != nil {
+		detail["to"] = *c.To
+		if c.From != nil {
+			detail["from"] = *c.From
+		}
+	}
+	if c.Preview {
+		detail["preview"] = true
+	}
+	return audit(ctx, s.pool, who, change{action: "workload." + c.Action, target: c.Namespace + "/" + c.Name, detail: detail, reason: c.Reason}, outcome)
 }
 
 // AuditLogin 은 로그인, 로그아웃, 거부한 로그인을 기록한다. 아직 등록되지 않은 계정일 수 있어 subject 로 남긴다.

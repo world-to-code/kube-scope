@@ -97,7 +97,7 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
       </div>
       {cluster ? (
         <p className="text-sm text-ink-2">
-          값, 로그, YAML 을 읽으려면 KubeScope 권한과 이 권한이 모두 있어야 합니다. 이 권한만으로는 KubeScope 에 아무것도 보이지 않습니다. 받은 사람의 신원에 네임스페이스 전체의 읽기 권한이 생기고, 이름이나 키로 좁히는 일은 KubeScope 권한이 합니다.
+          값, 로그, YAML 을 읽거나 워크로드를 바꾸려면 KubeScope 권한과 이 권한이 모두 있어야 합니다. 이 권한만으로는 KubeScope 에 아무것도 보이지 않습니다. 받은 사람의 신원에 고른 동작의 권한이 네임스페이스 전체에 생기고, 이름이나 키로 좁히는 일은 KubeScope 권한이 합니다.
         </p>
       ) : null}
       {value.resources.map((r, i) => (
@@ -144,7 +144,7 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
 
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
-          만료 (비우면 계속)
+          {value.actions.some((a) => offered.find((p) => p.id === a)?.change) ? "만료 (꼭 정하세요, 최대 30일)" : "만료 (비우면 계속)"}
           <input
             type="datetime-local"
             value={localTime(value.expires)}
@@ -349,6 +349,7 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
                 <li>owner: 만든 워크로드. apps/deployments/web 처럼 씁니다.</li>
                 <li>key: ConfigMap 키. 키를 나누는 동작에만 씁니다.</li>
                 <li>cluster.* 동작: namespace 는 이름, team-* 또는 &quot;*&quot; (시스템 네임스페이스는 빠짐). group, resource, name 은 모두 &quot;*&quot; 로 씁니다. 다른 동작과 다른 묶음에 넣습니다.</li>
+                <li>expires: 2026-12-31T09:00:00Z 같은 시각. 바꾸는 동작에는 꼭 적고 30일을 넘길 수 없습니다.</li>
                 <li>unit: 관리 영역의 ID. 관리 권한에만 쓰고 다른 항목과 함께 쓸 수 없습니다.</li>
               </ul>
               <ul aria-label="쓸 수 있는 동작" className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">

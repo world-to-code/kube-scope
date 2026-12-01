@@ -408,6 +408,13 @@ describe("AccessPage", () => {
     expect(check(["cluster.pods.logs"], { namespace: "*" })).toBeNull();
     expect(check(["cluster.pods.logs"], { namespace: "team-*" })).toBeNull();
     expect(check(["cluster.pods.logs"], { namespace: "kube-system" })).toMatch(/줄 수 없습니다/);
+    const risky = [perm("workload.restart", "재시작", { change: true, resources: ["apps/deployments"] })];
+    const until = (ms: number | null) =>
+      missing({ actions: ["workload.restart"], resources: [{ namespace: "shop", group: "apps", resource: "deployments", name: "web" }], delegable: false, ...(ms === null ? {} : { expires: new Date(Date.now() + ms).toISOString() }) }, risky);
+    expect(until(null)).toMatch(/만료를 정해야/);
+    expect(until(-60_000)).toMatch(/지났습니다/);
+    expect(until(31 * 24 * 3600_000)).toMatch(/30일/);
+    expect(until(8 * 3600_000)).toBeNull();
     expect(grantScopeText("cluster.pods.logs", clusterScope("*"), CATALOG, [])).toMatch(/모든 네임스페이스.*시스템 제외/);
     expect(grantScopeText("cluster.pods.logs", clusterScope("shop"), CATALOG, [])).toBe("shop 네임스페이스 전체");
     expect(check(["cluster.pods.logs"], { namespace: "" })).toMatch(/네임스페이스를 고르세요/);

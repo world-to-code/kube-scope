@@ -54,8 +54,25 @@ const REASONS: Record<string, string> = {
   forbidden: "이 작업을 할 권한이 없음",
   invalid: "입력값이 올바르지 않음",
   access_lost: "보는 중에 로그인 상태나 권한이 바뀜",
+  policy_denied: "클러스터의 정책이 막음",
+  changed: "확인한 뒤에 대상이 바뀜",
+  rejected: "API 서버가 받지 않음",
+  unknown_result: "API 서버의 답을 받지 못함",
   kubernetes_forbidden: "쿠버네티스 RBAC 이 허용하지 않음",
 };
+
+const PHASES: Record<string, string> = {
+  started: "시작함 (결과는 다음 기록에 있습니다)",
+  done: "바꿈",
+  failed: "바꾸지 못함",
+  unknown: "바뀌었는지 모름",
+};
+
+/** 워크로드를 바꾼 기록의 결과. 시도와 결과를 따로 남기므로 시도를 성공으로 보여 주지 않는다. 다른 기록이면 null. */
+export function changeText(e: Pick<AuditEntry, "action" | "detail" | "outcome">): string | null {
+  if (e.outcome === "denied" || !e.action.startsWith("workload.") || typeof e.detail.phase !== "string") return null;
+  return PHASES[e.detail.phase] ?? e.detail.phase;
+}
 
 export function reasonText(reason: string | undefined): string {
   return reason ? (REASONS[reason] ?? reason) : "남아 있지 않습니다";

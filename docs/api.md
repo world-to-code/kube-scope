@@ -329,6 +329,20 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - 사용자마다 2개, 모두 10개까지 열 수 있다. 하나는 10분, 약 5MiB 까지고, 10초 동안 받지 못하면 끊는다. 화면은 저절로 다시 시작하지 않고, `denied` 면 받은 로그도 지운다.
 - 감사 기록은 시작할 때(기록하지 못하면 시작하지 않는다)와 권한이 없어져 끊을 때(`access_lost`) 남는다. `detail.follow` 가 true 다.
 
+## POST /api/v1/live/workloads/change
+
+로그인한 사용자의 쿠버네티스 신원으로 워크로드를 재시작하거나 크기를 바꾼다.
+
+```json
+{ "action": "scale", "kind": "Deployment", "namespace": "shop", "name": "web", "uid": "…", "replicas": 5, "from": 2, "preview": false }
+```
+
+- `action` 은 `restart`(Deployment, StatefulSet, DaemonSet)나 `scale`(Deployment, StatefulSet)이다. `replicas` 는 0에서 100까지이고 scale 에만 쓴다.
+- KubeScope 의 `workload.restart`/`workload.scale` 과 쿠버네티스 RBAC(`cluster.workloads.restart`/`cluster.workloads.scale`)이 **모두** 있어야 한다. 최고 관리자도 직접 받아야 하고, 바꾸는 권한은 만료를 꼭 정하며 한 번에 30일까지다. 정책(`deploy/kubescope-live/changes-policy.yaml`)은 사용자 신원으로 재시작 표시와 크기만 바꿀 수 있게 한다.
+- `preview: true` 면 서버 dry-run 으로 권한과 정책을 확인만 한다. 실행할 때도 먼저 dry-run 을 한다. 크기를 실행하려면 미리보기의 `replicas` 를 `from` 으로 보내야 하고, 그 뒤에 바뀌었으면 409 `changed` 다. 다시 만들어진 객체도 바꾸지 않는다.
+- 답: `{ "replicas": 2, "argocd": true, "onDelete": false, "applied": true, "at": "…" }`. `replicas` 는 바꾸기 전의 크기다 (DaemonSet 은 없다).
+- 실행하면 감사 기록에 시도(`phase: started`)를 먼저 남기고, 남기지 못하면 바꾸지 않는다. 그다음 결과(`done`, `failed`, `unknown`)를 남긴다. API 서버의 답을 받지 못하면 502 `unknown_result` 이고 바뀌었을 수도 있다. 허용된 미리보기는 남기지 않고, 거부된 것은 남긴다.
+
 ## POST /api/v1/live/resources/yaml
 
 ```ts

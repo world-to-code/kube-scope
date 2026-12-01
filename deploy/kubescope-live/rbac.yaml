@@ -84,3 +84,24 @@ rules:
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
     verbs: [get]
+---
+# 재시작. RBAC 은 Pod 템플릿 전체를 바꾸는 것까지 허용하므로 changes-policy.yaml 이 재시작 표시로 좁힌다. 그 정책 없이 쓰지 않는다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-workload-restart }
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [get, patch]
+---
+# 크기 조정. 본체는 대상을 확인하려고 읽기만 하고, 바꾸는 것은 scale 뿐이다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-workload-scale }
+rules:
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get]
+  - apiGroups: [apps]
+    resources: [deployments/scale, statefulsets/scale]
+    verbs: [get, patch]

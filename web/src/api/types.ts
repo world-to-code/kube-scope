@@ -621,6 +621,28 @@ export interface AccessPreview {
   result: "ok" | "forbidden" | "invalid";
 }
 
+/** 워크로드를 바꾸는 요청. preview 면 서버가 확인만 하고 바꾸지 않는다. */
+export interface WorkloadChange {
+  action: "restart" | "scale";
+  kind: string;
+  namespace: string;
+  name: string;
+  uid: string;
+  replicas?: number;
+  /** 확인했을 때의 크기. 그 뒤에 바뀌었으면 서버가 거부한다 */
+  from?: number;
+  preview?: boolean;
+}
+
+export interface WorkloadChangeResult {
+  /** 바꾸기 전의 크기. DaemonSet 은 없다 */
+  replicas?: number;
+  argocd: boolean;
+  onDelete: boolean;
+  applied: boolean;
+  at: string;
+}
+
 export interface AccessPermission {
   id: string;
   label: string;
@@ -628,6 +650,8 @@ export interface AccessPermission {
   keyed: boolean;
   /** 쿠버네티스 RBAC 으로 연결하는 권한. 범위는 네임스페이스 하나다 */
   cluster?: boolean;
+  /** 클러스터를 바꾸는 권한. 만료(최대 30일)를 꼭 정하고, 최고 관리자도 받아야 쓸 수 있다 */
+  change?: boolean;
   /** false 면 아직 없는 기능이라 줄 수 없다 */
   ready: boolean;
   /** 쓸 수 있는 "그룹/리소스". 비어 있으면 모두 */

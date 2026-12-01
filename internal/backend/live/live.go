@@ -1,4 +1,4 @@
-// Package live 는 API 서버의 지금 값을 로그인한 사용자의 신원으로 읽는다.
+// Package live 는 API 서버의 지금 값을 로그인한 사용자의 신원으로 읽고, 워크로드를 재시작하거나 크기를 바꾼다.
 // 조회용 백엔드와 따로 실행하고, 로그인과 KubeScope 권한을 스스로 확인한다. 쿠버네티스 RBAC 도 허용해야 값을 준다.
 // 값은 응답에만 싣는다. DB, 로그, 캐시에 두지 않는다.
 package live
@@ -40,6 +40,7 @@ type Store interface {
 	AuditConfigRead(ctx context.Context, who store.Actor, namespace, name, key, reason string) error
 	AuditLogRead(ctx context.Context, who store.Actor, namespace, name, uid, container string, previous, follow bool, reason string) error
 	AuditYAMLRead(ctx context.Context, who store.Actor, kind, namespace, name, uid, reason string) error
+	AuditChange(ctx context.Context, who store.Actor, c store.WorkloadChange) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 }
 
@@ -63,6 +64,7 @@ type Server struct {
 	get        GetConfigMap
 	pods       Pods
 	object     GetObject
+	patch      PatchObject
 	cluster    string // 수집한 소유자를 찾을 클러스터
 	identities string // 사용자 신원을 두는 네임스페이스
 	log        *slog.Logger
@@ -76,9 +78,9 @@ type Server struct {
 // Stop 은 열려 있는 이어보기를 끝낸다. 그러지 않으면 종료할 때 연결이 끝나기를 기다린다.
 func (s *Server) Stop() { s.stop() }
 
-func New(st Store, get GetConfigMap, pods Pods, object GetObject, cluster, identities string, log *slog.Logger) *Server {
+func New(st Store, get GetConfigMap, pods Pods, object GetObject, patch PatchObject, cluster, identities string, log *slog.Logger) *Server {
 	stopping, stop := context.WithCancel(context.Background())
-	return &Server{store: st, get: get, pods: pods, object: object, cluster: cluster, identities: identities, log: log, now: time.Now,
+	return &Server{store: st, get: get, pods: pods, object: object, patch: patch, cluster: cluster, identities: identities, log: log, now: time.Now,
 		follow: defaultFollow, stopping: stopping, stop: stop}
 }
 
@@ -89,6 +91,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"pods/logs", s.podLogs)
 	mux.HandleFunc("POST "+Path+"pods/logs/follow", s.followLogs)
 	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)
+	mux.HandleFunc("POST "+Path+"workloads/change", s.changeWorkload)
 }
 
 type configInput struct {

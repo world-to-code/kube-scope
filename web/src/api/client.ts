@@ -11,6 +11,8 @@ import type {
   FollowEnd,
   PodLogs,
   ResourceYaml,
+  WorkloadChange,
+  WorkloadChangeResult,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -221,6 +223,11 @@ export const api = {
   resourceYaml: async (target: { kind: string; namespace: string; name: string; uid: string }, signal: AbortSignal) => {
     const res = await send("POST", "/live/resources/yaml", target, { signal, cache: "no-store" });
     return (await res.json()) as ResourceYaml;
+  },
+
+  changeWorkload: async (change: WorkloadChange, signal?: AbortSignal) => {
+    const res = await send("POST", "/live/workloads/change", change, { ...(signal ? { signal } : {}), cache: "no-store" });
+    return (await res.json()) as WorkloadChangeResult;
   },
 
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
