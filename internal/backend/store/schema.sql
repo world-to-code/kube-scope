@@ -263,3 +263,12 @@ create table if not exists cluster_binding (
   checked_at timestamptz not null,
   primary key (user_id, namespace, role)
 );
+
+-- 관리기가 마지막으로 시도한 결과 한 줄. 화면에 보여 주는 데만 쓴다. ok_at 은 마지막으로 모두 성공한 시각이다.
+create table if not exists binder_status (
+  id        boolean     primary key default true check (id),
+  tried_at  timestamptz not null,
+  ok_at     timestamptz,
+  problem   text        not null,
+  unrevoked integer     not null
+);
