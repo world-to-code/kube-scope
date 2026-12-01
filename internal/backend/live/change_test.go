@@ -191,7 +191,7 @@ func TestImpersonatePatch(t *testing.T) {
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		got = append(got, strings.Join([]string{r.Method, r.URL.Path, r.URL.Query().Get("dryRun"), r.URL.Query().Get("fieldManager"), r.Header.Get("Impersonate-User"), r.Header.Get("Content-Type"), string(raw)}, " "))
+		got = append(got, strings.Join([]string{r.Method, r.URL.Path, r.URL.Query().Get("dryRun"), r.URL.Query().Get("fieldManager"), r.URL.Query().Get("fieldValidation"), r.Header.Get("Impersonate-User"), r.Header.Get("Content-Type"), string(raw)}, " "))
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"}}`))
 	}))
@@ -206,8 +206,8 @@ func TestImpersonatePatch(t *testing.T) {
 		}
 	}
 	want := []string{
-		"PATCH /apis/apps/v1/namespaces/shop/deployments/web All kubescope someone application/merge-patch+json {}",
-		"PATCH /apis/apps/v1/namespaces/shop/deployments/web/scale  kubescope someone application/merge-patch+json {}",
+		"PATCH /apis/apps/v1/namespaces/shop/deployments/web All kubescope Strict someone application/merge-patch+json {}",
+		"PATCH /apis/apps/v1/namespaces/shop/deployments/web/scale  kubescope Strict someone application/merge-patch+json {}",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("%q", got)

@@ -290,9 +290,18 @@ func TestEditResource(t *testing.T) {
 }
 
 func TestBadFields(t *testing.T) {
-	err := &apierrors.StatusError{ErrStatus: metav1.Status{Details: &metav1.StatusDetails{Causes: []metav1.StatusCause{{Field: "spec.a", Message: "SECRET"}, {Field: "spec.a"}, {Field: ""}, {Field: strings.Repeat("x", 201)}}}}}
+	err := &apierrors.StatusError{ErrStatus: metav1.Status{Details: &metav1.StatusDetails{Causes: []metav1.StatusCause{{Field: "patch"}, {Field: "spec.a", Message: "SECRET"}, {Field: "spec.a"}, {Field: ""}, {Field: strings.Repeat("x", 201)}}}}}
 	if got := badFields(err); len(got) != 1 || got[0] != "spec.a" {
 		t.Error(got)
+	}
+	// 실제 API 서버처럼 객체 전체가 앞에 오고, 객체 안에 비슷한 글이 있어도 마지막 것만 본다.
+	strict := apierrors.NewInvalid(schema.GroupKind{Group: "apps", Kind: "Deployment"}, "web", field.ErrorList{field.Invalid(field.NewPath("patch"),
+		`{"env":"SECRET strict decoding error: unknown field \"SECRET\""}`, `strict decoding error: unknown field "spec.replicaz", unknown field "spec.template.spec.containers[0].imag"`)})
+	if got := strings.Join(badFields(strict), ","); got != "spec.replicaz,spec.template.spec.containers[0].imag" {
+		t.Error(got)
+	}
+	if status, code, msg := editError(strict); status != 422 || code != "rejected" || strings.Contains(msg, "SECRET") || !strings.Contains(msg, "spec.replicaz") {
+		t.Error(status, code, msg)
 	}
 }
 

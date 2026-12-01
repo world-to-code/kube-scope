@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -550,14 +551,26 @@ func editError(err error) (status int, code, msg string) {
 	return status, code, msg
 }
 
+// strictError 뒤에만 API 서버가 적은 필드 이름이 있다. 그 앞에는 객체 전체(가린 값까지)가 들어 있다.
+const strictError = "strict decoding error: "
+
+var unknownField = regexp.MustCompile(`(?:unknown|duplicate) field "([A-Za-z0-9_.\[\]-]{1,200})"`)
+
 func badFields(err error) []string {
+	if i := strings.LastIndex(err.Error(), strictError); i >= 0 {
+		var out []string
+		for _, m := range unknownField.FindAllStringSubmatch(err.Error()[i:], 5) {
+			out = append(out, m[1])
+		}
+		return out
+	}
 	var status apierrors.APIStatus
 	if !errors.As(err, &status) || status.Status().Details == nil {
 		return nil
 	}
 	var out []string
 	for _, c := range status.Status().Details.Causes {
-		if c.Field != "" && len(c.Field) <= 200 && !slices.Contains(out, c.Field) && len(out) < 5 {
+		if c.Field != "" && c.Field != "patch" && len(c.Field) <= 200 && !slices.Contains(out, c.Field) && len(out) < 5 {
 			out = append(out, c.Field)
 		}
 	}
