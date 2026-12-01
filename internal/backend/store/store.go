@@ -75,14 +75,19 @@ where excluded.count > runtime_event.count or excluded.ts > runtime_event.ts`
 
 // 같은 resourceVersion 을 다시 받으면 버린다. 예외: 에이전트가 새 버전으로 뜨면서 같은 객체에서 뽑는 필드가 달라진 경우
 // (스냅샷인데 내용이 다르다)에는 그 행의 내용만 새로 쓴다. 객체는 같으므로 시각과 종류는 그대로 둔다.
+// 바뀐 키(changedKeys)는 두 버전을 비교해야 알 수 있어 스냅샷에는 없다. 먼저 적은 것을 지킨다.
 const insertObservation = `
 insert into resource_observation (cluster_id, idempotency_key, event_type, uid, resource_version, observed_at,
   kind, namespace, name, snapshot, derived_status, status_reason, owner_refs, status_json, truncated)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 on conflict (cluster_id, idempotency_key, deleted) do update
-  set status_json = excluded.status_json, derived_status = excluded.derived_status, status_reason = excluded.status_reason,
+  set status_json = case when resource_observation.status_json ? 'changedKeys'
+        then coalesce(excluded.status_json, '{}') || jsonb_strip_nulls(jsonb_build_object(
+          'changedKeys', resource_observation.status_json->'changedKeys', 'changedKeysMore', resource_observation.status_json->'changedKeysMore'))
+        else excluded.status_json end,
+      derived_status = excluded.derived_status, status_reason = excluded.status_reason,
       owner_refs = excluded.owner_refs, truncated = excluded.truncated
-where excluded.snapshot and resource_observation.status_json is distinct from excluded.status_json`
+where excluded.snapshot and resource_observation.status_json - 'changedKeys' - 'changedKeysMore' is distinct from excluded.status_json`
 
 // Write 는 한 배치를 한 트랜잭션으로 저장한다. 전부 들어가거나 전부 안 들어간다:
 // 실패하면 에이전트에 ack 를 보내지 않고, 에이전트가 같은 배치를 다시 보낸다.
@@ -224,7 +229,7 @@ func (s *Store) Reconcile(ctx context.Context, cluster string, takenAt time.Time
 insert into resource_observation (cluster_id, idempotency_key, event_type, uid, resource_version, observed_at,
   kind, namespace, name, snapshot, derived_status, status_reason, owner_refs, status_json, truncated)
 select l.cluster_id, l.uid || '/gone', 'Deleted', l.uid, l.resource_version, $2,
-  l.kind, l.namespace, l.name, true, l.derived_status, 'GoneWhileUnwatched', l.owner_refs, l.status_json, l.truncated
+  l.kind, l.namespace, l.name, true, l.derived_status, 'GoneWhileUnwatched', l.owner_refs, l.status_json - 'changedKeys' - 'changedKeysMore', l.truncated
 from (select distinct on (uid) * from resource_observation
        where cluster_id = $1 and kind = any($3)
        order by uid, observed_at desc, seq desc) l

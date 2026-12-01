@@ -827,15 +827,8 @@ func TestNormalizer_ResourceTypes(t *testing.T) {
 				}
 				return c
 			},
-			// Changing a VALUE is a non-whitelisted change (only key names are tracked).
-			makeNonWhitelisted: func(base *unstructured.Unstructured) *unstructured.Unstructured {
-				c := bumpRV(base, "2")
-				c.Object["data"] = map[string]interface{}{
-					"key1": "CHANGED_BUT_NOT_TRACKED",
-					"key2": "ALSO_CHANGED",
-				}
-				return c
-			},
+			// Value changes are tracked too (configkeys_test.go), so only metadata churn is suppressed.
+			makeNonWhitelisted: withAnnotation,
 			checkPayload: func(t *testing.T, obs ResourceObservation) {
 				t.Helper()
 				m := mustUnmarshalStatusJSON(t, obs)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,6 +229,42 @@ func TestSnapshotRefreshesExtractedFields(t *testing.T) {
 	r, err := s.ResourceAt(ctx, "default", "a", t0)
 	if err != nil || string(r.StatusJSON) != `{"phase": "Running", "targets": ["p1"]}` {
 		t.Fatalf("내용은 바뀌고 시각은 그대로여야 한다: %s %v", r.StatusJSON, err)
+	}
+}
+
+// 바뀐 키는 스냅샷에 없다. 에이전트가 다시 떠서 같은 버전을 보내도 남고, 자동으로 넣은 삭제에는 옮기지 않는다.
+func TestSnapshotKeepsChangedKeys(t *testing.T) {
+	s, ctx := open(t)
+	first := obs("cm", "2", normalizer.EventTypeUpdated, t0)
+	first.Kind, first.StatusJSON = "ConfigMap", json.RawMessage(`{"dataKeys":["a"],"changedKeys":["a"],"changedKeysMore":true}`)
+	again := first
+	again.EventType, again.Snapshot, again.ObservedAt = normalizer.EventTypeCreated, true, t0.Add(time.Minute)
+	again.StatusJSON = json.RawMessage(`{"dataKeys":["a"]}`)
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{first}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Write(ctx, nil, []normalizer.ResourceObservation{again}); err != nil || n.Observations != 0 {
+		t.Fatalf("내용이 같은데 다시 썼다: %+v %v", n, err)
+	}
+	again.StatusJSON = json.RawMessage(`{"dataKeys":["a"],"meta":{}}`)
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{again}); err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.ResourceAt(ctx, "default", "cm", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"changedKeys": ["a"]`, `"changedKeysMore": true`, `"meta"`} {
+		if !strings.Contains(string(r.StatusJSON), want) {
+			t.Errorf("%s 가 없다: %s", want, r.StatusJSON)
+		}
+	}
+	if n, err := s.Reconcile(ctx, "default", t0.Add(time.Hour), []string{"ConfigMap"}, nil); err != nil || n != 1 {
+		t.Fatalf("삭제 %d건 %v", n, err)
+	}
+	seen, err := s.Observations(ctx, "default", nil, t0, t0.Add(2*time.Hour), 10)
+	if err != nil || len(seen) != 2 || strings.Contains(string(seen[1].StatusJSON), "changedKeys") || !strings.Contains(string(seen[1].StatusJSON), "dataKeys") {
+		t.Errorf("자동으로 넣은 삭제: %+v %v", seen, err)
 	}
 }
 

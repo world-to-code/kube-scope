@@ -70,7 +70,7 @@ func seedObjects(t *testing.T, s *Store, ctx context.Context, at time.Time) {
 			v.OwnerReferences = append(v.OwnerReferences, normalizer.OwnerRef{APIVersion: version, Kind: up.kind, Name: up.name, UID: up.uid(), Controller: true})
 		}
 		if o.kind == "ConfigMap" {
-			v.StatusJSON = json.RawMessage(`{"dataKeys":["open","closed"],"binaryDataKeys":["blob"],"labels":{"app":"x"}}`)
+			v.StatusJSON = json.RawMessage(`{"dataKeys":["open","closed"],"binaryDataKeys":["blob"],"changedKeys":["open","closed"],"labels":{"app":"x"}}`)
 		}
 		rows = append(rows, v)
 		e := event("e-"+o.uid(), 1, at)

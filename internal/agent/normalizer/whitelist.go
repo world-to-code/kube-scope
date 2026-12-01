@@ -19,7 +19,7 @@ import (
 //
 // SECURITY INVARIANTS (enforced here, never in Helm):
 //   - Secret extractors MUST NOT access .data or .stringData.
-//   - ConfigMap extractors MUST NOT include .data values — only key names.
+//   - ConfigMap extractors MUST NOT include .data values or hashes — only key names.
 type extractorFn func(obj *unstructured.Unstructured) map[string]interface{}
 
 // gvrExtractors maps each of the 16 watched resource GVRs to its extractor.

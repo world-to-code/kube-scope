@@ -150,7 +150,7 @@ func hideKeys(ctx context.Context, r *ResourceRow) {
 		return
 	}
 	hidden := false
-	for _, field := range []string{"dataKeys", "binaryDataKeys"} {
+	for _, field := range []string{"dataKeys", "binaryDataKeys", "changedKeys"} {
 		raw, ok := doc[field]
 		if !ok {
 			continue

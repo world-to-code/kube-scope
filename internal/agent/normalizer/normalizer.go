@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"sort"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -31,7 +32,8 @@ type ObservationSink interface {
 //
 // Emission rules (per AGENT.md §2):
 //   - OnAdd:    always emits (EventTypeCreated). Snapshot=true when isInInitialList.
-//   - OnUpdate: emits (EventTypeUpdated) only when whitelisted fields differ.
+//   - OnUpdate: emits (EventTypeUpdated) only when whitelisted fields differ,
+//     or when ConfigMap values differ (rate limited; only key names are sent).
 //     Suppresses: annotation/label churn, managedFields, resync no-ops.
 //   - OnDelete: always emits (EventTypeDeleted).
 //
@@ -42,6 +44,8 @@ type Normalizer struct {
 	clusterID string
 	sink      ObservationSink
 	reporter  metrics.Reporter
+
+	valueChanges sync.Map // ConfigMap uid → *rate.Limiter
 }
 
 // Ensure Normalizer implements informer.ResourceHandler at compile time.
@@ -86,10 +90,12 @@ func (n *Normalizer) OnAdd(gvr schema.GroupVersionResource, obj *unstructured.Un
 // no-ops) are suppressed before the per-field comparison.
 // Increments observations_produced_total when the gate passes.
 func (n *Normalizer) OnUpdate(gvr schema.GroupVersionResource, oldObj, newObj *unstructured.Unstructured) {
-	if !n.hasWhitelistedChange(gvr, oldObj, newObj) {
+	keys := changedConfigKeys(gvr, oldObj, newObj)
+	if !n.hasWhitelistedChange(gvr, oldObj, newObj) && (len(keys) == 0 || !n.allowValueChange(string(newObj.GetUID()))) {
 		return
 	}
 	obs := n.buildObservation(gvr, newObj, EventTypeUpdated, false)
+	addChangedKeys(&obs, keys)
 	n.sink.Push(obs)
 	n.safeReporter().ObservationProduced()
 }
@@ -98,6 +104,7 @@ func (n *Normalizer) OnUpdate(gvr schema.GroupVersionResource, oldObj, newObj *u
 // Always emits a Deleted observation so the backend can mark the resource gone.
 // Increments observations_produced_total.
 func (n *Normalizer) OnDelete(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) {
+	n.valueChanges.Delete(string(obj.GetUID()))
 	obs := n.buildObservation(gvr, obj, EventTypeDeleted, false)
 	n.sink.Push(obs)
 	n.safeReporter().ObservationProduced()
