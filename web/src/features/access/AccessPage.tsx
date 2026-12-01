@@ -1,20 +1,20 @@
 import { useState, type ReactNode } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import { api } from "../../api/client";
-import { accessAuditQuery, accessDirectoryQuery, accessMeQuery, meQuery } from "../../api/queries";
+import { accessDirectoryQuery, accessMeQuery, meQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
+import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
-import { actionText, dependents, grantsOf, unitRows } from "../../lib/access";
+import { dependents, grantsOf, KIND_TEXT, type Kind } from "../../lib/access";
 import { useChange } from "../../lib/useChange";
-import { formatFull, parseTime } from "../../lib/time";
-import { GrantForm } from "./GrantForm";
+import { AuditLog } from "./AuditLog";
+import { Directory } from "./Directory";
+import { PolicyEditor } from "./PolicyEditor";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
 
 type Tab = "manage" | "mine" | "audit";
-type Kind = "user" | "group";
 const PATH: Record<Kind, string> = { user: "/users", group: "/groups" };
-const KIND_TEXT: Record<Kind, string> = { user: "사용자", group: "그룹" };
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
@@ -42,43 +42,9 @@ function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
   );
 }
 
-function Audit({ me, directory }: { me: AccessMe; directory: AccessDirectory }) {
-  const audit = useInfiniteQuery(accessAuditQuery());
-  if (audit.isPending) return <SkeletonRows />;
-  if (audit.isError) return <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />;
-  const names = new Map([...directory.users, ...directory.groups, ...directory.units].map((v) => [v.id, v.name]));
-  return (
-    <Section title="감사 기록">
-      <ul className="divide-y divide-line">
-        {audit.data.pages.flatMap((p) => p.items).map((e) => {
-          const at = parseTime(e.at);
-          return (
-            <li key={e.seq} className="px-5 py-3 text-sm">
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ink">
-                <strong>{e.actor || e.actorId}</strong>
-                <span>{actionText(e.action, me.catalog)}</span>
-                {e.target ? <span className="break-all text-ink-2">{names.get(e.target) ?? e.target}</span> : null}
-                {e.outcome === "denied" ? <span className="rounded-full bg-st-error-soft px-2 py-px text-xs font-bold text-st-error">거부됨</span> : null}
-              </p>
-              <p className="tnum mt-0.5 text-xs text-ink-3">{at === null ? e.at : formatFull(at)}</p>
-              {Object.keys(e.detail).length > 0 ? <p className="mt-1 font-mono text-xs break-all text-ink-2">{JSON.stringify(e.detail)}</p> : null}
-            </li>
-          );
-        })}
-      </ul>
-      {audit.hasNextPage ? (
-        <div className="border-t border-line p-3 text-center">
-          <button type="button" disabled={audit.isFetchingNextPage} onClick={() => void audit.fetchNextPage()} className={BUTTON}>
-            더 보기
-          </button>
-        </div>
-      ) : null}
-    </Section>
-  );
-}
-
 function Members({ d, kind, id, unitOf }: { d: AccessDirectory; kind: Kind; id: string; unitOf: (id: string) => AccessUnit | undefined }) {
   const [add, setAdd] = useState("");
+  const [moving, setMoving] = useState("");
   const change = useChange();
   const other: Kind = kind === "group" ? "user" : "group";
   const all = kind === "group" ? d.users : d.groups;
@@ -87,21 +53,47 @@ function Members({ d, kind, id, unitOf }: { d: AccessDirectory; kind: Kind; id: 
   const self = kind === "group" ? d.groups.find((g) => g.id === id) : d.users.find((u) => u.id === id);
   const may = (p: string, unit: string) => Boolean(unitOf(unit)?.can.includes(p) && self && unitOf(self.unit)?.can.includes(p));
   const candidates = all.filter((v) => !linked.has(v.id) && may("group.member.add", v.unit));
+  const option = (v: { id: string; name: string; unit: string }) => ({ value: v.id, label: v.name, note: unitOf(v.unit)?.name ?? "" });
   const title = kind === "group" ? "구성원" : "들어 있는 그룹";
   return (
     <Section title={`${title} ${linked.size}${kind === "group" ? "명" : "개"}`}>
       {linked.size === 0 ? <p className="px-5 py-4 text-sm text-ink-3">없습니다.</p> : null}
       <ul className="divide-y divide-line">
-        {all.filter((v) => linked.has(v.id)).map((v) => (
-          <li key={v.id} className="flex flex-wrap items-center justify-between gap-2 px-5 py-2.5 text-base text-ink">
-            {v.name}
-            {may("group.member.remove", v.unit) ? (
-              <Confirm label="빼기" name={v.name} warning="그룹으로 받은 권한을 더 이상 쓸 수 없습니다." run={() => api.accessChange("DELETE", "/members", body(v.id))} />
-            ) : null}
-          </li>
-        ))}
+        {all.filter((v) => linked.has(v.id)).map((v) => {
+          const removable = may("group.member.remove", v.unit);
+          return (
+            <li key={v.id} className="flex flex-col gap-2 px-5 py-2.5 text-base text-ink">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="min-w-0 break-all">{v.name}</span>
+                {removable ? (
+                  <span className="flex flex-wrap items-center gap-2">
+                    {kind === "user" && candidates.length > 0 ? (
+                      <button type="button" aria-label={`${v.name}에서 다른 그룹으로 옮기기`} aria-expanded={moving === v.id} onClick={() => setMoving(moving === v.id ? "" : v.id)} className={BUTTON}>
+                        옮기기
+                      </button>
+                    ) : null}
+                    <Confirm label="빼기" name={v.name} warning="이 그룹으로 받은 권한을 더 이상 쓸 수 없습니다." run={() => api.accessChange("DELETE", "/members", body(v.id))} />
+                  </span>
+                ) : null}
+              </div>
+              {moving === v.id ? (
+                <div className="flex flex-col gap-1">
+                  <Combobox
+                    label={`${v.name} 대신 들어갈 그룹`}
+                    placeholder="옮길 그룹 검색"
+                    value=""
+                    options={candidates.map(option)}
+                    className="max-w-[320px]"
+                    onChange={(to) => change.mutate(() => api.accessChange("POST", "/members/move", { user: id, from: v.id, to }), { onSuccess: () => setMoving("") })}
+                  />
+                  <p className="text-xs text-ink-3">고르면 바로 옮깁니다. 이 그룹의 권한은 없어지고 새 그룹의 권한을 받습니다.</p>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
       </ul>
-      {candidates.length > 0 ? (
+      {candidates.length > 0 || change.error ? (
         <form
           className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3"
           onSubmit={(e) => {
@@ -109,14 +101,7 @@ function Members({ d, kind, id, unitOf }: { d: AccessDirectory; kind: Kind; id: 
             change.mutate(() => api.accessChange("POST", "/members", body(add)), { onSuccess: () => setAdd("") });
           }}
         >
-          <select aria-label={`추가할 ${KIND_TEXT[other]}`} value={add} onChange={(e) => setAdd(e.target.value)} className={`${FIELD} max-w-[260px] flex-1`}>
-            <option value="">{KIND_TEXT[other]} 선택</option>
-            {candidates.map((v) => (
-              <option key={v.id} value={v.id}>
-                {`${v.name} (${unitOf(v.unit)?.name ?? ""})`}
-              </option>
-            ))}
-          </select>
+          <Combobox label={`추가할 ${KIND_TEXT[other]}`} placeholder={`${KIND_TEXT[other]} 이름 검색`} value={add} options={candidates.map(option)} onChange={setAdd} className="max-w-[320px] flex-1" />
           <button type="submit" disabled={!add || change.isPending} className={BUTTON}>
             추가
           </button>
@@ -185,7 +170,7 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
           ) : null
         }
       >
-        {giving ? <GrantForm me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} onDone={() => setGiving(false)} /> : null}
+        {giving ? <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} onDone={() => setGiving(false)} /> : null}
         {grants.length === 0 ? <p className="px-5 py-4 text-sm text-ink-3">내가 볼 수 있는 권한이 없습니다.</p> : null}
         <ul className="divide-y divide-line">
           {grants.map((g) => {
@@ -261,93 +246,16 @@ function Identity({ user }: { user: AccessUser }) {
   );
 }
 
-type Making = { unit: string; what: "unit" | Kind };
-const MAKE: ReadonlyArray<{ what: Making["what"]; label: string; permission: string; path: string }> = [
-  { what: "user", label: "사용자", permission: "user.create", path: "/users" },
-  { what: "group", label: "그룹", permission: "group.create", path: "/groups" },
-  { what: "unit", label: "하위 영역", permission: "unit.create", path: "/units" },
-];
-
-function UnitBlock({ unit, depth, d, selected, onSelect }: { unit: AccessUnit; depth: number; d: AccessDirectory; selected: string; onSelect: (kind: Kind, id: string) => void }) {
-  const [open, setOpen] = useState<"closed" | "menu" | "rename" | Making["what"]>("closed");
-  const makes = MAKE.filter((m) => unit.can.includes(m.permission));
-  const rename = unit.can.includes("unit.update");
-  const remove = unit.can.includes("unit.delete") && unit.parent !== "";
-  const close = () => setOpen("closed");
-  const making = MAKE.find((m) => m.what === open);
-  const path = `/units/${encodeURIComponent(unit.id)}`;
-  const items = [
-    ...d.groups.filter((g) => g.unit === unit.id).map((g) => ({ kind: "group" as const, id: g.id, name: g.name, note: "그룹" })),
-    ...d.users.filter((u) => u.unit === unit.id).map((u) => ({ kind: "user" as const, id: u.id, name: u.name, note: u.root ? "최고 관리자" : u.disabled ? "사용 중지" : "사용자" })),
-  ];
-  return (
-    <section aria-label={`${unit.name} 영역`} style={{ marginLeft: Math.min(depth, 4) * 14 }} className="rounded-lg border border-line bg-surface">
-      <div className="flex min-h-11 items-center justify-between gap-2 px-4 py-1.5">
-        <h3 className="min-w-0 truncate text-sm font-bold text-ink">{unit.name}</h3>
-        {makes.length > 0 || rename || remove ? (
-          <button type="button" aria-expanded={open !== "closed"} aria-label={`${unit.name} 영역 관리`} onClick={() => setOpen(open === "closed" ? "menu" : "closed")} className={`${BUTTON} h-8`}>
-            관리
-          </button>
-        ) : null}
-      </div>
-      {open === "closed" ? null : (
-        <div className="border-t border-line bg-raised px-4 py-3">
-          {making ? (
-            <NameForm key={making.what} label={`새 ${making.label} 이름`} submit="만들기" onDone={close} run={(name) => api.accessChange("POST", making.path, { unit: unit.id, name })} />
-          ) : open === "rename" ? (
-            <NameForm label="새 영역 이름" initial={unit.name} submit="저장" onDone={close} run={(name) => api.accessChange("PUT", `${path}/name`, { name })} />
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {makes.map((m) => (
-                <button key={m.what} type="button" onClick={() => setOpen(m.what)} className={BUTTON}>
-                  {m.label} 만들기
-                </button>
-              ))}
-              {rename ? (
-                <button type="button" onClick={() => setOpen("rename")} className={BUTTON}>
-                  이름 바꾸기
-                </button>
-              ) : null}
-              {remove ? <Confirm label="영역 삭제" name={unit.name} warning="비어 있는 영역만 지울 수 있습니다." run={() => api.accessChange("DELETE", path)} /> : null}
-            </div>
-          )}
-        </div>
-      )}
-      {items.length > 0 ? (
-        <ul className="border-t border-line py-1">
-          {items.map((v) => (
-            <li key={v.id}>
-              <button
-                type="button"
-                aria-current={selected === `${v.kind}:${v.id}` ? "true" : undefined}
-                onClick={() => onSelect(v.kind, v.id)}
-                className={`flex min-h-10 w-full items-center justify-between gap-3 px-4 py-1.5 text-left text-base ${selected === `${v.kind}:${v.id}` ? "bg-accent-soft font-bold text-accent" : "text-ink hover:bg-raised"}`}
-              >
-                <span className="min-w-0 truncate">{v.name}</span>
-                <span className="shrink-0 text-xs font-medium text-ink-3">{v.note}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </section>
-  );
-}
-
 function Manage({ me, d, selected, onSelect }: { me: AccessMe; d: AccessDirectory; selected: string; onSelect: (kind: Kind, id: string) => void }) {
   if (d.units.length === 0) return <EmptyState title="관리할 수 있는 사용자나 그룹이 없습니다" hint="관리 권한을 받으면 여기에 나옵니다." />;
   const [kind, id] = selected.split(":", 2);
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
-      <div className="flex flex-col gap-3">
-        {unitRows(d.units).map(({ unit, depth }) => (
-          <UnitBlock key={unit.id} unit={unit} depth={depth} d={d} selected={selected} onSelect={onSelect} />
-        ))}
-      </div>
+      <Directory d={d} selected={selected} onSelect={onSelect} />
       {id && (kind === "user" || kind === "group") ? (
         <Detail key={selected} me={me} d={d} kind={kind} id={id} />
       ) : (
-        <EmptyState title="사용자나 그룹을 고르세요" hint="가진 권한을 보고, 주거나 거둘 수 있습니다." />
+        <EmptyState title="사용자나 그룹을 고르세요" hint="가진 권한을 보고, 주거나 거둘 수 있습니다. 사람을 끌어서 그룹에 놓으면 그룹에 넣거나 옮깁니다." />
       )}
     </div>
   );
@@ -404,7 +312,7 @@ export default function AccessPage() {
         </div>
         {tab === "manage" ? <Manage me={me.data} d={directory.data} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
-        {tab === "audit" ? <Audit me={me.data} directory={directory.data} /> : null}
+        {tab === "audit" ? <AuditLog me={me.data} directory={directory.data} /> : null}
       </div>
     </div>
   );

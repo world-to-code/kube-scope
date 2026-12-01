@@ -78,10 +78,10 @@ func TestAccessCascadeAndAudit(t *testing.T) {
 	if _, err := w.CreateGrant(w.ctx, w.lead, child); !errors.Is(err, access.ErrDenied) {
 		t.Fatalf("근거가 없는데 줬다: %v", err)
 	}
-	if w.count(t, `select count(*) from audit_log where actor_id = $1 and action = 'grant.create' and outcome = 'denied' and detail->>'group' = $2`, w.lead.ID, group) != 1 {
+	if w.count(t, `select count(*) from audit_log where actor_id = $1 and action = 'grant.create' and outcome = 'denied' and target = $2 and reason = 'forbidden' and names->$2->>'name' = '개발'`, w.lead.ID, group) != 1 {
 		t.Error("거부한 시도가 기록되지 않았다")
 	}
-	if w.count(t, `select count(*) from audit_log where target = $1 and action = 'grant.revoke' and outcome = 'allowed'`, source) != 1 {
+	if w.count(t, `select count(*) from audit_log where target = $1 and action = 'grant.revoke' and outcome = 'allowed' and detail->>'derived' = '1' and detail->'grants'->0->>'permission' = 'resource.view' and names->$2->>'name' = 'lead'`, source, w.lead.ID) != 1 {
 		t.Error("거둔 일이 기록되지 않았다")
 	}
 }
@@ -183,8 +183,17 @@ func TestEnsureRootOnce(t *testing.T) {
 	if _, err := s.ActorFor(ctx, "https://idp", "first"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("사용 중지된 사용자가 들어왔다: %v", err)
 	}
-	got, err := s.Audit(ctx, 0, 10)
+	got, err := s.Audit(ctx, AuditFilter{Limit: 10})
 	if err != nil || len(got) != 1 || got[0].Action != "root.bootstrap" {
 		t.Fatalf("감사 기록: %+v %v", got, err)
 	}
+}
+
+// CreateGrant 는 권한 하나를 준다.
+func (s *Store) CreateGrant(ctx context.Context, who Actor, g access.Grant) (string, error) {
+	ids, err := s.CreateGrants(ctx, who, []access.Grant{g})
+	if err != nil {
+		return "", err
+	}
+	return ids[0], nil
 }

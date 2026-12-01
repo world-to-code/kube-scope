@@ -501,8 +501,20 @@ export interface CatalogObjectsParams {
   resource?: string;
   namespace?: string;
   q?: string;
+  /** 권한의 이름 칸과 같은 뜻 (web-*) */
+  name?: string;
+  /** 권한의 워크로드 칸과 같은 뜻 */
+  owner?: string;
   limit?: number;
   cursor?: string;
+}
+
+export interface AuditFilter {
+  q: string;
+  type: string;
+  outcome: string;
+  /** 이 시각부터 (RFC 3339). 빈 문자열이면 전체 */
+  from: string;
 }
 
 export interface CatalogObjectsResponse {
@@ -527,8 +539,27 @@ export interface AccessScope {
   namespace: string;
   group: string;
   resource: string;
+  /** name 과 owner 는 하나만 쓴다. owner 를 쓰면 빈 문자열 */
   name: string;
+  /** 이 워크로드가 만든 것 ("그룹/리소스/이름") */
+  owner?: string;
   key?: string;
+}
+
+/** 동작 × 대상의 짝마다 권한 하나가 된다. */
+export interface AccessStatement {
+  actions: string[];
+  resources: AccessScope[];
+  delegable: boolean;
+  expires?: string;
+}
+
+/** 미리 확인한 권한 하나. */
+export interface AccessPreview {
+  permission: string;
+  scope: AccessScope;
+  statement: number;
+  result: "ok" | "forbidden" | "invalid";
 }
 
 export interface AccessPermission {
@@ -583,6 +614,10 @@ export interface AuditEntry {
   target: string;
   outcome: "allowed" | "denied";
   detail: Record<string, unknown>;
+  /** 그때의 이름. 예전 기록에는 없다 */
+  names?: Record<string, { kind: "user" | "group" | "unit"; name: string }>;
+  client?: { id?: string; ip?: string; agent?: string; method?: string; path?: string };
+  reason?: string;
 }
 
 export type SchedulingResult = "excluded" | "unknown" | "passed";

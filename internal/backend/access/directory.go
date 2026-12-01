@@ -14,6 +14,45 @@ type Directory struct {
 	Grants  []Grant
 }
 
+// Named 는 사용자, 그룹, 영역의 종류와 이름이다.
+type Named struct {
+	Kind string `json:"kind"` // user | group | unit
+	Name string `json:"name"`
+}
+
+// Names 는 ids 가운데 아는 것의 이름을 준다. 볼 수 있는지는 확인하지 않으므로 감사 기록에만 쓴다.
+func (s *State) Names(ids ...string) map[string]Named {
+	out := map[string]Named{}
+	for _, id := range ids {
+		if v, ok := s.users[id]; ok {
+			out[id] = Named{"user", v.Name}
+		} else if v, ok := s.groups[id]; ok {
+			out[id] = Named{"group", v.Name}
+		} else if v, ok := s.units[id]; ok {
+			out[id] = Named{"unit", v.Name}
+		}
+	}
+	return out
+}
+
+// Derived 는 id 의 권한에서 (몇 단계를 거쳐서든) 나온 권한의 수다. 감사 기록에만 쓴다.
+func (s *State) Derived(id string) int {
+	n := 0
+	for _, g := range s.grants {
+		for range len(s.grants) {
+			if g.Parent == "" {
+				break
+			}
+			if g.Parent == id {
+				n++
+				break
+			}
+			g = s.grants[g.Parent]
+		}
+	}
+	return n
+}
+
 // Root 는 사용 중인 최고 관리자인지 알려 준다.
 func (s *State) Root(user string) bool { return s.root(user) }
 

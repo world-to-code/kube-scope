@@ -54,6 +54,7 @@ type config struct {
 	clusterID     string
 	auth          auth.Config
 	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
+	ipHeader      string // 감사 기록에 남길 사용자 IP 가 든 헤더. 앞단 프록시가 항상 덮어써야 한다.
 	rootSubject   string // 첫 최고 관리자가 될 로그인 계정. root 가 이미 있으면 쓰지 않는다.
 }
 
@@ -65,6 +66,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		httpAddr:    orDefault(getenv("HTTP_ADDR"), ":8080"),
 		clusterID:   orDefault(getenv("CLUSTER_ID"), "default"),
 		rootSubject: getenv("ACCESS_ROOT_SUBJECT"),
+		ipHeader:    getenv("CLIENT_IP_HEADER"),
 	}
 	if c.databaseURL == "" {
 		return c, errors.New("DATABASE_URL 이 비어 있다")
@@ -225,7 +227,7 @@ func run(log *slog.Logger) error {
 	au := auth.New(cfg.auth, st, log)
 	au.UseLocal(st)
 	au.Routes(mux)
-	hs := &http.Server{Addr: cfg.httpAddr, Handler: au.Protect(mux), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
+	hs := &http.Server{Addr: cfg.httpAddr, Handler: manage.RecordClient(cfg.ipHeader, au.Protect(mux)), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 
 	errc := make(chan error, 2)
 	go func() { errc <- gs.Serve(lis) }()

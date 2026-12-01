@@ -25,12 +25,16 @@ func (s *Server) catalogKinds(r *http.Request) (any, error) {
 
 func (s *Server) catalogObjects(r *http.Request) (any, error) {
 	q := r.URL.Query()
-	f := store.CatalogFilter{Group: q.Get("group"), Resource: q.Get("resource"), Namespace: parseNamespace(r), Query: strings.TrimSpace(q.Get("q"))}
+	f := store.CatalogFilter{Group: q.Get("group"), Resource: q.Get("resource"), Namespace: parseNamespace(r), Query: strings.TrimSpace(q.Get("q")),
+		Name: q.Get("name"), Owner: q.Get("owner")}
 	if f.Resource == "" && utf8.RuneCountInString(f.Query) < 2 {
 		return nil, badRequest("모든 종류에서 찾을 때는 q 가 두 글자 이상이어야 한다")
 	}
 	if utf8.RuneCountInString(f.Query) > 253 {
 		return nil, badRequest("q 가 너무 길다")
+	}
+	if len(f.Name) > 253 || len(f.Owner) > 400 || strings.Count(f.Name, "*") > 3 {
+		return nil, badRequest("name 이나 owner 가 올바르지 않다")
 	}
 	limit, err := parseLimit(r)
 	if err != nil {

@@ -244,7 +244,7 @@ type ChangeFilter struct {
 // 변경(Updated)으로 남긴다.
 func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]ChangeRow, error) {
 	q := newQuery(`select seq, observed_at, case when snapshot and prev is not null then 'Updated' else event_type end, uid, kind, namespace, name, derived_status, status_reason, prev from (
-  select seq, observed_at, event_type, uid, kind, namespace, name, derived_status, status_reason, snapshot,
+  select cluster_id, seq, observed_at, event_type, uid, kind, namespace, name, derived_status, status_reason, snapshot,
          lag(derived_status) over (partition by uid order by observed_at, seq) as prev
     from resource_observation where cluster_id = `, cluster)
 	if f.UID != "" {

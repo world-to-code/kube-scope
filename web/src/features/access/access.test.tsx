@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AccessDirectory, AccessMe, AccessPermission } from "../../api/types";
 import { dependents, givable, scopeText, unitRows } from "../../lib/access";
@@ -10,6 +10,7 @@ const perm = (id: string, label: string, patch: Partial<AccessPermission> = {}):
 const CATALOG = [
   perm("resource.view", "리소스 보기"),
   perm("resource.history", "변경 이력 보기", { implies: ["resource.view"] }),
+  perm("resource.events", "이벤트 보기", { implies: ["resource.view"] }),
   perm("resource.delete", "삭제", { ready: false }),
   perm("configmap.keys.view", "ConfigMap 키 이름 보기", { keyed: true, resources: ["/configmaps"], implies: ["resource.view"] }),
   perm("user.create", "사용자 만들기", { management: true }),
@@ -33,26 +34,37 @@ const DIR: AccessDirectory = {
 
 interface Sent { method: string; path: string; body: unknown }
 let sent: Sent[] = [];
+let asked: string[] = [];
+let preview = "ok";
+let dir = DIR;
 
-/** fail 을 주면 그 번째 변경 요청을 거부한다. */
-function setup(me: AccessMe, path = "/access", fail = 0) {
+function setup(me: AccessMe, path = "/access") {
   sent = [];
+  asked = [];
   const routes: Record<string, unknown> = {
     "/access/me": me,
-    "/access/directory": DIR,
+    "/access/directory": dir,
     "/access/audit": { items: [{ seq: 1, at: "2026-12-01T00:00:00Z", actorId: "me", actor: "lead", action: "user.create", target: "dev", outcome: "denied", detail: {} }], next: 0 },
+    "/catalog/objects": { items: [{ group: "apps", resource: "deployments", namespace: "shop", name: "web-api", uid: "w", createdAt: null, cells: {} }], nextCursor: null },
     "/meta": { namespaces: ["", "shop"], kinds: [] },
     "/catalog/kinds": {
-      items: [["", "pods", "Pod", true], ["", "nodes", "Node", false], ["", "configmaps", "ConfigMap", true], ["", "secrets", "Secret", true]].map(([group, resource, kind, namespaced]) => ({
+      items: [["apps", "deployments", "Deployment", true], ["", "pods", "Pod", true], ["", "nodes", "Node", false], ["", "configmaps", "ConfigMap", true], ["", "secrets", "Secret", true]].map(([group, resource, kind, namespaced]) => ({
         group, resource, kind, namespaced, access: resource === "secrets" ? "excluded" : "allowed",
       })),
     },
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    asked.push(String(input));
     const p = new URL(String(input), "http://x").pathname.replace("/api/v1", "");
     if (init?.method) {
       sent.push({ method: init.method, path: p, body: init.body ? JSON.parse(String(init.body)) : undefined });
-      if (sent.length === fail) return new Response(JSON.stringify({ error: { code: "forbidden", message: "이 작업을 할 권한이 없습니다" } }), { status: 403 });
+      const body = sent.at(-1)?.body as { dryRun?: boolean; statements: { actions: string[]; resources: object[] }[] } | undefined;
+      if (body?.dryRun) {
+        const items = body.statements.flatMap((v, statement) =>
+          v.resources.flatMap((r) => v.actions.map((permission) => ({ permission, scope: { namespace: "", group: "", name: "", ...r }, statement, result: preview }))),
+        );
+        return new Response(JSON.stringify({ items }));
+      }
       if (p.endsWith("/invite")) return new Response(JSON.stringify({ token: "tok", expires: "2026-12-02T00:00:00Z" }));
       return new Response(null, { status: 204 });
     }
@@ -62,7 +74,11 @@ function setup(me: AccessMe, path = "/access", fail = 0) {
   return userEvent.setup();
 }
 
-beforeEach(() => vi.stubGlobal("scrollTo", vi.fn()));
+beforeEach(() => {
+  preview = "ok";
+  dir = DIR;
+  vi.stubGlobal("scrollTo", vi.fn());
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("권한 도우미", () => {
@@ -75,6 +91,7 @@ describe("권한 도우미", () => {
     expect(scopeText({ namespace: "", group: "", resource: "nodes", name: "n1" }, [])).toBe("클러스터 범위 › nodes › n1");
     expect(scopeText({ namespace: "*", group: "*", resource: "*", name: "*" }, [])).toBe("모든 네임스페이스 › 모든 종류 › 모든 이름");
     expect(scopeText({ ...pods, resource: "configmaps", key: "a" }, [])).toContain("키 a");
+    expect(scopeText({ ...pods, name: "", owner: "apps/deployments/web" }, [])).toBe("shop › pods › deployments/web에서 만든 것");
     expect(scopeText({ ...pods, unit: "team" }, DIR.units)).toBe("팀 영역과 그 아래");
   });
   it("영역은 위에서 아래로 놓고, 위가 보이지 않으면 맨 위에 둔다", () => {
@@ -116,70 +133,174 @@ describe("AccessPage", () => {
     await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/access/grants/g1", body: undefined }]));
   });
 
-  it("범위를 모두 고르기 전에는 줄 수 없고, 동작마다 하나씩 준다", async () => {
-    const user = setup(ROOT, "/access?subject=user:dev");
+  const openForm = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(await screen.findByRole("button", { name: "권한 주기" }));
-    const form = within(screen.getByRole("form", { name: "권한 주기" }));
-    const submit = () => form.getByRole("button", { name: /주기$/ });
-    await form.findByRole("option", { name: "ConfigMap" });
-    expect(form.queryByRole("option", { name: "Secret" })).toBeNull();
+    return within(screen.getByRole("form", { name: "권한 주기" }));
+  };
+  const choose = async (user: ReturnType<typeof userEvent.setup>, form: ReturnType<typeof within>, label: string, type: string, option: RegExp) => {
+    await user.type(form.getByRole("combobox", { name: label }), type);
+    await user.click(await within(form.getByRole("listbox", { name: `${label} 후보` })).findByRole("option", { name: option }));
+  };
+
+  it("일부만 입력해 찾고, Pod 는 워크로드로 고르며, 확인한 정책을 한 번에 준다", async () => {
+    const user = setup(ROOT, "/access?subject=user:dev");
+    const form = await openForm(user);
     expect(form.queryByLabelText("삭제")).toBeNull();
     await user.click(form.getByLabelText("리소스 보기"));
-    await user.click(form.getByLabelText("ConfigMap 키 이름 보기"));
-    expect(submit()).toBeDisabled();
-    await user.selectOptions(form.getByLabelText("리소스 종류"), "/configmaps");
-    await user.selectOptions(form.getByLabelText("네임스페이스"), "shop");
-    await user.type(form.getByLabelText(/^이름/), "app");
-    expect(submit()).toBeDisabled();
-    await user.type(form.getByLabelText(/^ConfigMap 키정확한/), "a.yaml");
-    await user.click(submit());
-    await waitFor(() => expect(sent).toHaveLength(2));
-    const scope = { namespace: "shop", group: "", resource: "configmaps", name: "app" };
-    expect(sent.map((s) => s.body)).toEqual([
-      { user: "dev", permission: "resource.view", scope, delegable: false },
-      { user: "dev", permission: "configmap.keys.view", scope: { ...scope, key: "a.yaml" }, delegable: false },
-    ]);
-  });
-
-  it("네임스페이스가 없는 종류와 모든 종류의 범위를 구별해 보낸다", async () => {
-    const user = setup(ROOT, "/access?subject=group:devs");
-    await user.click(await screen.findByRole("button", { name: "권한 주기" }));
-    const form = within(screen.getByRole("form", { name: "권한 주기" }));
-    await form.findByRole("option", { name: "Node" });
-    await user.selectOptions(form.getByLabelText("리소스 종류"), "*");
-    expect(form.queryByLabelText("ConfigMap 키 이름 보기")).toBeNull();
-    await user.selectOptions(form.getByLabelText("네임스페이스"), "*");
-    await user.selectOptions(form.getByLabelText("리소스 종류"), "/nodes");
-    expect(form.queryByLabelText("네임스페이스")).toBeNull();
-    await user.type(form.getByLabelText(/^이름/), "*");
-    await user.click(form.getByLabelText("리소스 보기"));
-    await user.click(form.getByRole("button", { name: "권한 주기" }));
-    await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.body).toMatchObject({ group: "devs", scope: { namespace: "", group: "", resource: "nodes", name: "*" } });
-  });
-
-  it("중간에 거부되면 이미 준 것을 알리고 남은 것만 다시 준다", async () => {
-    const user = setup(ROOT, "/access?subject=user:dev", 2);
-    await user.click(await screen.findByRole("button", { name: "권한 주기" }));
-    const form = within(screen.getByRole("form", { name: "권한 주기" }));
-    await form.findByRole("option", { name: "Pod" });
-    await user.selectOptions(form.getByLabelText("리소스 종류"), "/pods");
-    await user.selectOptions(form.getByLabelText("네임스페이스"), "shop");
-    await user.type(form.getByLabelText(/^이름/), "web");
-    await user.click(form.getByLabelText("리소스 보기"));
     await user.click(form.getByLabelText("변경 이력 보기"));
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("리소스 종류를 고르세요");
+    await choose(user, form, "대상 1 리소스 종류", "po", /^Pod/);
+    expect(form.getByRole("radio", { name: "워크로드가 만든 것" })).toBeChecked();
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("네임스페이스를 고르세요");
+    // 네임스페이스를 고르지 않고 이름을 찾으면 찾은 것의 네임스페이스가 채워진다.
+    await choose(user, form, "대상 1 워크로드", "we", /web-api/);
+    expect(form.getByRole("combobox", { name: "대상 1 네임스페이스" })).toHaveValue("shop");
+    expect(sent).toEqual([]);
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByText("이 권한 2개를 줍니다")).toBeInTheDocument();
+    expect(form.getAllByText("shop › pods › deployments/web-api에서 만든 것")).toHaveLength(2);
+    const statements = [{ actions: ["resource.view", "resource.history"], resources: [{ namespace: "shop", resource: "pods", owner: "apps/deployments/web-api" }] }];
+    expect(sent).toEqual([{ method: "POST", path: "/access/policies", body: { user: "dev", statements, dryRun: true } }]);
     await user.click(form.getByRole("button", { name: "권한 2개 주기" }));
-    expect(await form.findByRole("alert")).toHaveTextContent("권한이 없습니다");
-    expect(form.getByText("이미 준 권한: 리소스 보기")).toBeInTheDocument();
-    await user.click(form.getByRole("button", { name: "권한 주기" }));
-    await waitFor(() => expect(sent).toHaveLength(3));
-    expect(sent.map((s) => (s.body as { permission: string }).permission)).toEqual(["resource.view", "resource.history", "resource.history"]);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.body).toEqual({ user: "dev", statements });
+  });
+
+  it("확인한 뒤 고치면 다시 확인해야 하고, 하나라도 줄 수 없으면 주기 버튼이 없다", async () => {
+    const user = setup(ROOT, "/access?subject=group:devs");
+    const form = await openForm(user);
+    await choose(user, form, "대상 1 리소스 종류", "no", /^Node/);
+    expect(form.queryByRole("combobox", { name: "대상 1 네임스페이스" })).toBeNull();
+    expect(form.queryByRole("radio", { name: "워크로드가 만든 것" })).toBeNull();
+    await user.type(form.getByRole("combobox", { name: "대상 1 이름" }), "node-*");
+    await user.click(form.getByLabelText("리소스 보기"));
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByRole("button", { name: "권한 1개 주기" })).toBeInTheDocument();
+    expect(sent[0]?.body).toMatchObject({ group: "devs", statements: [{ resources: [{ namespace: "", resource: "nodes", name: "node-*" }] }] });
+    await user.click(form.getByLabelText("변경 이력 보기"));
+    expect(form.queryByRole("button", { name: /개 주기/ })).toBeNull();
+    preview = "forbidden";
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByText(/아무것도 주지 않습니다/)).toBeInTheDocument();
+    expect(form.getAllByText("줄 권한이 없음")).toHaveLength(2);
+    expect(form.queryByRole("button", { name: /개 주기/ })).toBeNull();
+  });
+
+  it("모든 종류를 골라도 네임스페이스를 고르기 전에는 클러스터 범위로 주지 않는다", async () => {
+    const user = setup(ROOT, "/access?subject=user:dev");
+    const form = await openForm(user);
+    await choose(user, form, "대상 1 리소스 종류", "모든", /모든 종류/);
+    expect(form.getByRole("combobox", { name: "대상 1 네임스페이스" })).toHaveValue("");
+    await user.click(form.getByRole("radio", { name: "전부" }));
+    await user.click(form.getByLabelText("리소스 보기"));
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("네임스페이스를 고르세요");
+    expect(sent).toEqual([]);
+  });
+
+  it("바뀌는 Pod 이름을 고르면 알리고, 키를 나누는 동작은 키를 함께 정한다", async () => {
+    const user = setup(ROOT, "/access?subject=user:dev");
+    const form = await openForm(user);
+    await choose(user, form, "대상 1 리소스 종류", "po", /^Pod/);
+    await user.click(form.getByRole("radio", { name: "이름으로" }));
+    await user.type(form.getByRole("combobox", { name: "대상 1 이름" }), "web-7d9f8c6b5-x2x4z");
+    expect(form.getByRole("note")).toHaveTextContent("이름이 바뀌어 권한이 끊깁니다");
+    await user.click(form.getByRole("button", { name: "워크로드로 고르기" }));
+    expect(form.getByRole("radio", { name: "워크로드가 만든 것" })).toBeChecked();
+    await choose(user, form, "대상 1 리소스 종류", "config", /^ConfigMap/);
+    await user.click(form.getByLabelText("리소스 보기"));
+    await user.click(form.getByLabelText("ConfigMap 키 이름 보기"));
+    expect(form.getByLabelText("리소스 보기")).not.toBeChecked(); // 대상의 모양이 달라 함께 쓸 수 없다
+    expect(form.queryByRole("radio", { name: "워크로드가 만든 것" })).toBeNull();
+    expect(form.getByLabelText("ConfigMap 키")).toBeInTheDocument();
+  });
+
+  it("예시와 YAML, JSON, 화면이 같은 정책을 보여 주고, 읽을 수 없는 글은 버리지 않는다", async () => {
+    const user = setup(ROOT, "/access?subject=user:dev");
+    const form = await openForm(user);
+    // 덜 채운 양식도 글로 봤다가 돌아올 수 있다.
+    await user.click(form.getByRole("button", { name: "YAML" }));
+    await form.findByLabelText("정책 YAML");
+    await user.click(form.getByRole("button", { name: "화면에서 고르기" }));
+    await form.findByRole("combobox", { name: "대상 1 리소스 종류" });
+
+    await user.click(form.getByText("예시로 시작하기"));
+    await user.click(form.getByRole("button", { name: /^네임스페이스 하나 전체/ }));
+    await user.click(form.getByRole("button", { name: "YAML" }));
+    const yaml = await form.findByLabelText<HTMLTextAreaElement>("정책 YAML");
+    expect(yaml.value).toContain("namespace: my-namespace");
+    const good = yaml.value;
+    fireEvent.change(yaml, { target: { value: "statements:\n  - resources:\n      - name: *\n" } });
+    await user.click(form.getByRole("button", { name: "JSON" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("따옴표로 묶어야 합니다");
+    expect(form.getByLabelText("정책 YAML")).toHaveValue("statements:\n  - resources:\n      - name: *\n");
+    fireEvent.change(yaml, { target: { value: good.replace("my-namespace", "shop") } });
+    await user.click(form.getByRole("button", { name: "JSON" }));
+    const json = await form.findByLabelText<HTMLTextAreaElement>("정책 JSON");
+    expect(JSON.parse(json.value)).toEqual({ statements: [{ actions: ["resource.history", "resource.events"], resources: [{ namespace: "shop", group: "*", resource: "*", name: "*" }] }] });
+    await user.click(form.getByRole("button", { name: "화면에서 고르기" }));
+    expect(await form.findByRole("combobox", { name: "대상 1 네임스페이스" })).toHaveValue("shop");
+  });
+
+  const dragTo = (name: string, group: string) => {
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "", dropEffect: "" };
+    const zone = screen.getByRole("button", { name: `${group} 구성원 접기` }).closest("li");
+    if (!zone) throw new Error("그룹이 없다");
+    fireEvent.dragStart(screen.getByRole("button", { name: new RegExp(`^${name}`) }), { dataTransfer });
+    const allowed = !fireEvent.dragOver(zone, { dataTransfer });
+    fireEvent.drop(zone, { dataTransfer });
+    return allowed;
+  };
+
+  it("사람을 그룹에 끌어다 놓으면 확인한 뒤에 넣는다", async () => {
+    const user = setup(ME);
+    expect(await screen.findByRole("list", { name: "파트 영역에서 그룹에 없는 사람" })).toHaveTextContent("dev");
+    expect(dragTo("dev", "개발")).toBe(true);
+    expect(sent).toEqual([]);
+    const ask = within(screen.getByRole("group", { name: "그룹에 넣기 확인" }));
+    expect(ask.getByText(/볼 수 있는 권한 1개/)).toBeInTheDocument();
+    expect(ask.queryByRole("button", { name: "옮기기" })).toBeNull();
+    await user.click(ask.getByRole("button", { name: "넣기" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/members", body: { group: "devs", user: "dev" } }]));
+    await waitFor(() => expect(screen.queryByRole("group", { name: "그룹에 넣기 확인" })).toBeNull());
+  });
+
+  it("그룹 안의 사람은 그룹 아래에 나오고, 다른 그룹에 놓으면 옮기거나 함께 넣을 수 있다", async () => {
+    const full = ["group.member.add", "group.member.remove"];
+    dir = { ...DIR, units: [{ id: "part", parent: "", name: "파트", can: full }], groups: [...DIR.groups, { id: "ops", unit: "part", name: "운영" }], members: [{ group: "devs", user: "dev" }] };
+    const user = setup(ME);
+    expect(await screen.findByRole("list", { name: "개발 구성원" })).toHaveTextContent("dev");
+    expect(screen.queryByText("그룹에 없는 사람")).toBeNull();
+    expect(dragTo("dev", "개발")).toBe(false); // 이미 있는 그룹
+    expect(dragTo("dev", "운영")).toBe(true);
+    const ask = within(screen.getByRole("group", { name: "그룹에 넣기 확인" }));
+    expect(ask.getByRole("button", { name: "두 그룹에 모두 넣기" })).toBeInTheDocument();
+    await user.click(ask.getByRole("button", { name: "옮기기" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/members/move", body: { user: "dev", from: "devs", to: "ops" } }]));
+    await user.type(screen.getByRole("searchbox"), "운영");
+    expect(screen.queryByRole("button", { name: /^개발그룹/ })).toBeNull();
+  });
+
+  it("끌지 않고도 그룹에서 사람을 찾아 넣고, 사람에서 그룹을 옮긴다", async () => {
+    const user = setup(ME, "/access?subject=group:devs");
+    const pick = await screen.findByRole("combobox", { name: "추가할 사용자" });
+    await user.type(pick, "de{ArrowDown}{Enter}");
+    expect(sent).toEqual([]); // 고르는 Enter 로 바로 넣지 않는다
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/members", body: { group: "devs", user: "dev" } }]));
   });
 
   it("최고 관리자는 거부된 시도까지 감사 기록을 본다", async () => {
-    setup(ROOT, "/access?view=audit");
-    expect(await screen.findByText("거부됨")).toBeInTheDocument();
-    expect(screen.getByText("사용자 만들기")).toBeInTheDocument();
+    const user = setup(ROOT, "/access?view=audit");
+    const row = await screen.findByRole("button", { name: /lead.*사용자 만들기.*dev.*거부됨/ });
+    expect(screen.queryByText("누가")).toBeNull();
+    await user.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    for (const title of ["누가", "무엇을, 언제", "대상", "어떻게"]) expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("결과"), "denied");
+    await waitFor(() => expect(asked.some((u) => u.includes("outcome=denied"))).toBe(true));
   });
 
   it("초대 링크의 값은 서버로 보내지지 않는 # 뒤에 둔다", async () => {
@@ -188,7 +309,7 @@ describe("AccessPage", () => {
     expect(await screen.findByLabelText("초대 링크")).toHaveValue(`${window.location.origin}/invite#tok`);
     expect(sent).toEqual([{ method: "POST", path: "/access/users/dev/invite", body: undefined }]);
     // 다른 대상을 고르면 링크가 남지 않는다. 엉뚱한 사람에게 보내면 안 된다.
-    await user.click(screen.getByRole("button", { name: /^개발/ }));
+    await user.click(screen.getByRole("button", { name: /^개발\s*그룹/ }));
     await user.click(screen.getByRole("button", { name: /^dev/ }));
     expect(await screen.findByRole("button", { name: "초대 링크 만들기" })).toBeInTheDocument();
     expect(screen.queryByLabelText("초대 링크")).toBeNull();

@@ -62,6 +62,48 @@ create index if not exists resource_observation_uid on resource_observation (clu
 create index if not exists resource_observation_ns on resource_observation (cluster_id, namespace, observed_at);
 create index if not exists resource_observation_time on resource_observation (observed_at);
 
+-- 무엇이 만들었나: 리소스마다 마지막으로 알려진 컨트롤러 하나. 워크로드로 정한 권한이 쓴다.
+-- 트리거로 채워, 관측이 어떤 경로로 들어와도 (배포 중인 예전 버전이 써도) 같은 트랜잭션에서 맞춰진다.
+create table if not exists resource_owner (
+  cluster_id  text        not null,
+  uid         text        not null,
+  owner_uid   text        not null, -- 컨트롤러가 없으면 빈 문자열
+  owner_group text        not null,
+  owner_kind  text        not null,
+  owner_name  text        not null,
+  observed_at timestamptz not null,
+  primary key (cluster_id, uid)
+);
+create index if not exists resource_owner_parent on resource_owner (cluster_id, owner_uid) where owner_uid <> '';
+create index if not exists resource_owner_name on resource_owner (owner_kind, owner_name) where owner_uid <> '';
+create or replace function resource_owner_of(refs jsonb, out owner_uid text, out owner_group text, out owner_kind text, out owner_name text)
+language sql immutable as $$
+  select coalesce(max(o->>'uid'), ''), coalesce(max(case when o->>'apiVersion' like '%/%' then split_part(o->>'apiVersion', '/', 1) end), ''),
+         coalesce(max(o->>'kind'), ''), coalesce(max(o->>'name'), '')
+    from (select o from jsonb_array_elements(case when jsonb_typeof(refs) = 'array' then refs else '[]' end) o
+           where o->>'controller' = 'true' limit 1) c
+$$;
+create or replace function resource_owner_track() returns trigger language plpgsql as $$
+begin
+  -- 삭제 관측에는 소유자가 빠져 있을 수 있다. 아는 것이 있으면 그대로 둔다.
+  insert into resource_owner as t (cluster_id, uid, owner_uid, owner_group, owner_kind, owner_name, observed_at)
+  select new.cluster_id, new.uid, o.owner_uid, o.owner_group, o.owner_kind, o.owner_name, new.observed_at
+    from resource_owner_of(new.owner_refs) o
+  on conflict (cluster_id, uid) do update set owner_uid = excluded.owner_uid, owner_group = excluded.owner_group,
+    owner_kind = excluded.owner_kind, owner_name = excluded.owner_name, observed_at = excluded.observed_at
+  where new.event_type <> 'Deleted' and excluded.observed_at >= t.observed_at;
+  return null;
+end $$;
+create or replace trigger resource_owner_track after insert or update on resource_observation
+  for each row execute function resource_owner_track();
+-- 처음 한 번, 이미 있는 관측으로 채운다. 트리거를 만들 때 쓰기가 막히므로 그 사이에 빠지는 관측은 없다.
+insert into resource_owner (cluster_id, uid, owner_uid, owner_group, owner_kind, owner_name, observed_at)
+select l.cluster_id, l.uid, o.owner_uid, o.owner_group, o.owner_kind, o.owner_name, l.observed_at
+  from (select distinct on (cluster_id, uid) cluster_id, uid, owner_refs, observed_at from resource_observation
+         order by cluster_id, uid, deleted, observed_at desc, seq desc) l, resource_owner_of(l.owner_refs) o
+ where not exists (select 1 from resource_owner)
+on conflict do nothing;
+
 -- 전체 목록: API 서버가 제공하는 모든 종류와 그 리소스의 이름. 지금 것만 두고 이력은 남기지 않는다.
 create table if not exists catalog_kind (
   cluster_id   text        not null,
@@ -148,6 +190,7 @@ create table if not exists access_grant (
   created_at timestamptz not null default now(),
   check ((user_id is null) <> (group_id is null))
 );
+alter table access_grant add column if not exists owner text not null default ''; -- 쓰면 name 은 비운다
 create index if not exists access_grant_parent on access_grant (parent_id);
 
 -- 로그인 계정과 사용자의 연결. 이름은 IdP 에서 바꾸거나 다시 만들 수 있어 쓰지 않는다.
@@ -194,4 +237,8 @@ create table if not exists audit_log (
   outcome   text        not null check (outcome in ('allowed', 'denied')),
   detail    jsonb       not null default '{}'
 );
+-- 그때의 이름({id: {kind, name}}), 요청한 방법, 거부한 이유. 예전 기록에는 없다.
+alter table audit_log add column if not exists names  jsonb not null default '{}';
+alter table audit_log add column if not exists client jsonb not null default '{}';
+alter table audit_log add column if not exists reason text  not null default '';
 create index if not exists audit_log_ts on audit_log (ts desc);

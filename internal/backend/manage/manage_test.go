@@ -68,7 +68,7 @@ func setup(t *testing.T) client {
 	mux := http.NewServeMux()
 	New(st, false, log).Routes(mux)
 	a := auth.New(auth.Config{Issuer: issuer, ClientID: "c", ClientSecret: "s", PublicURL: site, AllowedGroup: "ops"}, st, log)
-	c := client{t, a.Protect(mux), conn, st}
+	c := client{t, RecordClient("X-Real-Client", a.Protect(mux)), conn, st}
 	if _, err := st.EnsureRoot(ctx, issuer, "root"); err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +86,9 @@ func (c client) do(who, method, path, body string) (int, map[string]any) {
 	c.t.Helper()
 	r := httptest.NewRequest(method, "/api/v1/access"+path, strings.NewReader(body))
 	r.Header.Set("Origin", site)
+	r.Header.Set("User-Agent", "browser\xff")
+	r.Header.Set("X-Real-Client", "203.0.113.7")
+	r.Header.Set("X-Forwarded-For", "198.51.100.9") // 정하지 않은 헤더는 쓰지 않는다
 	r.AddCookie(&http.Cookie{Name: "__Host-kubescope", Value: who})
 	w := httptest.NewRecorder()
 	c.h.ServeHTTP(w, r)
@@ -311,5 +314,89 @@ func TestOrigin(t *testing.T) {
 	c.h.ServeHTTP(w, r)
 	if w.Code != 403 || !strings.Contains(w.Body.String(), "bad_origin") {
 		t.Fatalf("다른 사이트의 요청: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPolicyMoveAndAudit(t *testing.T) {
+	c := setup(t)
+	id := func(out map[string]any) string { return out["id"].(string) }
+	count := func() (n int) {
+		if err := c.conn.QueryRow(context.Background(), `select (select count(*) from access_grant) + (select count(*) from audit_log)`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	top := id(map[string]any{"id": c.want(200, "root", "GET", "/directory", "")["units"].([]any)[0].(map[string]any)["id"]})
+	dev := id(c.want(200, "root", "POST", "/users", `{"unit":"`+top+`","name":"김개발"}`))
+	a := id(c.want(200, "root", "POST", "/groups", `{"unit":"`+top+`","name":"옛 그룹"}`))
+	b := id(c.want(200, "root", "POST", "/groups", `{"unit":"`+top+`","name":"새 그룹"}`))
+
+	web := `{"namespace":"shop","resource":"pods","owner":"apps/deployments/web"}`
+	good := `{"actions":["resource.view","resource.events","resource.view"],"resources":[` + web + `,{"namespace":"shop","group":"apps","resource":"deployments","name":"web"}]}`
+	bad := `{"actions":["resource.delete"],"resources":[` + web + `]}` // 아직 없는 기능
+	body := func(dry bool, statements ...string) string {
+		return fmt.Sprintf(`{"group":"%s","dryRun":%v,"statements":[%s]}`, a, dry, strings.Join(statements, ","))
+	}
+	before := count()
+	items := c.want(200, "root", "POST", "/policies", body(true, good, bad))["items"].([]any)
+	if len(items) != 5 || items[0].(map[string]any)["result"] != "ok" || items[4].(map[string]any)["result"] != "invalid" || items[4].(map[string]any)["statement"] != 1.0 {
+		t.Fatalf("미리 확인: %v", items)
+	}
+	if count() != before {
+		t.Error("미리 확인만 했는데 무언가 저장됐다")
+	}
+	c.want(400, "root", "POST", "/policies", body(false, good, bad))
+	if n := count(); n != before+1 { // 거부 기록 하나만
+		t.Errorf("하나가 틀렸는데 일부가 저장됐다: %d → %d", before, n)
+	}
+	for _, v := range []string{
+		body(true),
+		body(true, `{"actions":["resource.view"],"resources":[{"resource":"nodes","name":"*"}]}`), // 네임스페이스를 빠뜨렸다
+		body(true, `{"actions":[],"resources":[`+web+`]}`),
+		body(true, `{"actions":["resource.view"],"resources":[`+web+`],"effect":"deny"}`),
+		body(true, `{"actions":["resource.view"],"resources":[`+strings.Repeat(`{"namespace":"a","resource":"pods","name":"a"},`, 3)+strings.Repeat(web+",", 2)+web+`],"expires":"0001-01-01T00:00:00Z"}`),
+	} {
+		c.want(400, "root", "POST", "/policies", v)
+	}
+	c.want(404, "root", "POST", "/policies", strings.Replace(body(true, good), a, dev, 1))
+	if ids := c.want(200, "root", "POST", "/policies", body(false, good))["ids"].([]any); len(ids) != 4 {
+		t.Errorf("준 권한: %v", ids)
+	}
+
+	c.want(204, "root", "POST", "/members", `{"group":"`+a+`","user":"`+dev+`"}`)
+	c.want(204, "root", "POST", "/members/move", `{"user":"`+dev+`","from":"`+a+`","to":"`+b+`"}`)
+	c.want(404, "root", "POST", "/members/move", `{"user":"`+dev+`","from":"`+a+`","to":"`+b+`"}`)
+	members := c.want(200, "root", "GET", "/directory", "")["members"].([]any)
+	if len(members) != 1 || members[0].(map[string]any)["group"] != b {
+		t.Errorf("옮긴 뒤의 구성원: %v", members)
+	}
+	c.want(204, "root", "PUT", "/groups/"+b+"/name", `{"name":"운영"}`)
+	c.want(204, "root", "DELETE", "/groups/"+a, "")
+
+	find := func(query string) []any { return c.want(200, "root", "GET", "/audit?"+query, "")["items"].([]any) }
+	moved := find("type=member&outcome=allowed&q=" + url.QueryEscape("옛 그룹"))
+	if len(moved) != 2 { // 넣기와 옮기기. 지운 그룹도 그때의 이름으로 찾는다.
+		t.Fatalf("구성원 기록: %v", moved)
+	}
+	e := moved[0].(map[string]any)
+	names, cl := e["names"].(map[string]any), e["client"].(map[string]any)
+	if e["action"] != "group.member.move" || names[a].(map[string]any)["name"] != "옛 그룹" || names[b].(map[string]any)["name"] != "새 그룹" ||
+		names[dev].(map[string]any)["name"] != "김개발" {
+		t.Errorf("옮긴 기록: %v", e)
+	}
+	if cl["ip"] != "203.0.113.7" || cl["agent"] != "browser?" || cl["path"] != "/api/v1/access/members/move" || cl["method"] != "POST" || cl["id"] == "" {
+		t.Errorf("요청 정보: %v", cl)
+	}
+	if v := find("type=group&q=" + url.QueryEscape("운영")); len(v) != 1 || v[0].(map[string]any)["detail"].(map[string]any)["before"] != "새 그룹" {
+		t.Errorf("이름을 바꾼 기록: %v", v)
+	}
+	if v := find("type=grant&outcome=denied"); len(v) != 1 || v[0].(map[string]any)["reason"] != "invalid" {
+		t.Errorf("거부한 이유: %v", v)
+	}
+	if v := find("from=2999-01-01T00:00:00Z"); len(v) != 0 {
+		t.Errorf("기간: %v", v)
+	}
+	for _, q := range []string{"type=x", "outcome=x", "from=x", "before=-1", "q=%00", "q=%ff"} {
+		c.want(400, "root", "GET", "/audit?"+q, "")
 	}
 }

@@ -225,7 +225,10 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - `GET /access/me` → `{ id, name, root, grants, catalog }`. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
-- `GET /access/audit?before=<seq>` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.
+- `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.
+  - `type` 은 `login|grant|member|user|group|unit`, `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
+  - `names` 는 그때의 이름(`{ id: { kind, name } }`), `client` 는 `{ id, ip, agent, method, path }`, `reason` 은 거부한 이유(`not_found|forbidden|invalid`)다. 예전 기록에는 비어 있다.
+  - `ip` 는 `CLIENT_IP_HEADER` 로 정한 헤더의 값이다. 그 프록시를 거치지 않고 들어온 요청은 값을 꾸밀 수 있다. 쿼리 문자열은 남기지 않는다.
 - `POST /access/units|users|groups` `{ unit, name }` → `{ id }`. `units` 의 `unit` 은 상위 영역이다.
 - `PUT /access/units|users|groups/{id}/name` `{ name }`, `PUT /access/users/{id}/disabled` `{ disabled }` → 204
 - `DELETE /access/units|users|groups/{id}` → 204. 사용자나 그룹을 지우면 거기서 나온 권한도 사라진다.
@@ -233,8 +236,15 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - `POST /access/accept` `{ token }` → 204. (OIDC 만) 로그인했지만 등록되지 않은 계정이 쓴다. 초대를 만든 사람이 **지금도** 그 사용자를 초대할 수 있는지 다시 확인한다. 실패한 이유는 구별하지 않고 404 다.
 - `DELETE /access/users/{id}/identity` → 204. OIDC 연결, 비밀번호, 세션, 남은 초대를 모두 없앤다. 최고 관리자의 연결은 끊을 수 없다.
 - `POST|DELETE /access/members` `{ group, user }` → 204
+- `POST /access/members/move` `{ user, from, to }` → 204. 빼기와 넣기를 모두 할 수 있어야 하고, 둘 다 되거나 둘 다 되지 않는다. 관리 영역은 바뀌지 않는다.
 - `POST /access/grants` `{ user | group, permission, scope, delegable?, expires? }` → `{ id }`
   - `scope` 는 리소스 권한이면 `{ namespace, group, resource, name, key? }`, 관리 권한이면 `{ unit }`. `*` 는 그 칸의 모든 값이다. `namespace` 의 빈 값은 클러스터 범위 리소스이고 `*` 에 들어가지 않는다.
+  - `namespace`, `name`, `key` 에는 `*` 를 섞어 쓸 수 있다 (`web-*`, 한 칸에 3개까지, `**` 는 안 됨). `group` 과 `resource` 는 정확한 값이거나 `*` 다.
+  - `name` 대신 `owner`(`그룹/리소스/이름`, 예: `apps/deployments/web`)를 쓰면 그 워크로드가 (몇 단계를 거쳐서든) 만든 것이다. 워크로드 자신은 들어가지 않는다. 컨트롤러 소유자 참조로 판단하고 워크로드는 이름으로 찾으므로, Pod 가 바뀌거나 워크로드를 다시 만들어도 이어진다. 소유자 참조는 그 네임스페이스에 리소스를 만들 수 있는 사람이 정할 수 있다.
+  - 나눠 줄 때는 범위가 근거 안에 완전히 들어가야 한다. 이름의 일부(`web-*`)로 받은 권한으로는 `owner` 를 줄 수 없다.
+- `POST /access/policies` `{ user | group, statements, dryRun? }` → `{ ids }`
+  - `statements` 는 `[{ actions, resources, delegable?, expires? }]` 이고 `resources` 는 위의 `scope` 다 (`namespace` 는 빠뜨릴 수 없다). 동작과 대상의 짝마다 권한 하나가 되고, 100개까지 모두 주거나 하나도 주지 않는다.
+  - `dryRun` 이면 바꾸지 않고 `{ items: [{ permission, scope, statement, result }] }` 로 하나씩 답한다 (`ok|forbidden|invalid`).
 - `DELETE /access/grants/{id}` → 204. 이 권한에서 나온 권한도 모두 사라진다.
 
 ## GET /api/v1/catalog/kinds
@@ -253,7 +263,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - API 서버가 제공하는, 목록을 볼 수 있는 모든 종류다. 자세히 수집하지 않는 종류도 있다. 에이전트가 10분마다 새로 읽고 이력은 남기지 않으므로 `at` 을 받지 않는다 (`KUBESCOPE_CATALOG=true` 일 때만).
 - 에이전트는 표 형식(Table)만 받아 이름, 네임스페이스, UID, 만든 시각과 정해 둔 열(상태, 개수 등)만 보낸다. 문장이나 주소처럼 보이는 값은 버린다. Secret, Event, Role 계열, External Secrets, 인증서 서명 요청 등은 읽지 않는다.
 
-## GET /api/v1/catalog/objects?group=&resource=&namespace=&q=&limit=&cursor=
+## GET /api/v1/catalog/objects?group=&resource=&namespace=&q=&name=&owner=&limit=&cursor=
 
 ```ts
 { items: Array<{ group: string; resource: string; namespace: string; name: string; uid: string;
@@ -262,6 +272,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 ```
 - `group`, `resource`, `namespace`, `name` 순서로 정렬하고, 마지막 항목 다음부터 이어 읽는 커서를 쓴다. 뒤쪽을 읽어도 느려지지 않는다.
 - `resource` 를 빼면 모든 종류에서 이름으로 찾는다. 이때 `q` 는 두 글자 이상이어야 한다 (아니면 400).
+- `name` 과 `owner` 는 권한의 범위와 같은 뜻이다 (`web-*`, `apps/deployments/web`). 권한을 주기 전에 무엇이 맞는지 볼 때 쓴다.
 
 ## GET /api/v1/problems/context?namespace=&at=
 

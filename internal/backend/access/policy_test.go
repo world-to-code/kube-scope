@@ -288,3 +288,95 @@ func TestCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchName(t *testing.T) {
+	for _, c := range []struct {
+		have, want string
+		ok         bool
+	}{
+		{"web-*", "web-1", true}, {"web-*", "web-", true}, {"web-*", "web", false}, {"web-*", "my-web-1", false},
+		{"*", "", true}, {"*", "a*b", true}, {"web-*", "*", false}, {"web-*", "web-a-*", true}, {"web-a-*", "web-*", false},
+		{"web-*", "web*", false}, {"a*b", "a*", false}, {"a*b", "ab", true}, {"ab*ba", "aba", false}, {"a*b*c", "a-b-b-c", true},
+		{"*a*", "b*a*", true}, {"*a*", "b*", false}, {"a.b", "axb", false},
+	} {
+		if got := MatchName(c.have, c.want); got != c.ok {
+			t.Errorf("MatchName(%q, %q) = %v", c.have, c.want, got)
+		}
+	}
+	// 덮는다고 답했으면 want 에 맞는 값은 모두 have 에도 맞아야 한다. 나눠 준 권한이 근거보다 넓어지면 안 된다.
+	var all func(chars string, n int) []string
+	all = func(chars string, n int) []string {
+		out := []string{""}
+		if n > 0 {
+			for _, v := range all(chars, n-1) {
+				for _, c := range chars {
+					out = append(out, v+string(c))
+				}
+			}
+		}
+		return out
+	}
+	values, covered := all("ab", 5), 0
+	for _, have := range all("ab*", 4) {
+		for _, want := range all("ab*", 4) {
+			if !MatchName(have, want) {
+				continue
+			}
+			covered++
+			for _, v := range values {
+				if MatchName(want, v) && !MatchName(have, v) {
+					t.Fatalf("%q 는 %q 를 덮는다고 했지만 %q 는 벗어난다", have, want, v)
+				}
+			}
+		}
+	}
+	if covered < 1000 {
+		t.Errorf("비교한 쌍이 %d개뿐이다", covered)
+	}
+}
+
+func TestDelegateNarrower(t *testing.T) {
+	owner := func(v string) Scope { return Scope{Namespace: "shop", Resource: "pods", Owner: v} }
+	const web, admin = "apps/deployments/web", "apps/deployments/web-admin"
+	for _, c := range []struct {
+		name string
+		have Scope
+		give Scope
+		err  error
+	}{
+		{"앞부분을 더 좁게", pods("shop", "web-*"), pods("shop", "web-a-*"), nil},
+		{"앞부분을 더 넓게", pods("shop", "web-*"), pods("shop", "*"), ErrDenied},
+		{"네임스페이스를 더 넓게", pods("team-a-*", "*"), pods("team-*", "*"), ErrDenied},
+		{"모든 이름에서 워크로드로", pods("shop", Any), owner(web), nil},
+		{"앞부분으로는 워크로드를 줄 수 없다", pods("shop", "web-*"), owner(web), ErrDenied},
+		{"워크로드로는 이름을 줄 수 없다", owner(web), pods("shop", "web-1"), ErrDenied},
+		{"같은 워크로드", owner(web), owner(web), nil},
+		{"이름이 비슷한 워크로드", owner(web), owner(admin), ErrDenied},
+		{"근거가 있어도 이름과 워크로드를 함께 쓸 수 없다", pods("shop", Any), Scope{Namespace: "shop", Resource: "pods", Name: "a", Owner: web}, ErrInvalid},
+		{"클러스터 범위에는 워크로드가 없다", Scope{Resource: "pods", Name: Any}, Scope{Resource: "pods", Owner: web}, ErrInvalid},
+		{"워크로드에는 * 를 쓸 수 없다", pods("shop", Any), owner("apps/deployments/*"), ErrInvalid},
+		{"별이 너무 많다", pods("shop", Any), pods("shop", "a*b*c*d*e"), ErrInvalid},
+		{"별을 잇달아 쓸 수 없다", pods("shop", Any), pods("shop", "a**"), ErrInvalid},
+	} {
+		s := state(nil, Grant{ID: "src", User: "lead", Permission: ResourceEvents, Scope: c.have, Delegable: true})
+		_, err := s.Issue("lead", Grant{User: "dev", Permission: ResourceEvents, Scope: c.give})
+		want(t, c.name, err, c.err)
+	}
+	s := state(nil)
+	want(t, "종류의 일부에 *", s.Validate(ResourceView, Scope{Namespace: "a", Resource: "pod*", Name: "a"}), ErrInvalid)
+	_, err := s.IssueAll("root", []Grant{{User: "dev", Permission: ResourceView, Scope: pods("a", "b")}, {User: "dev", Permission: ResourceDelete, Scope: pods("a", "b")}})
+	var ge *GrantError
+	if !errors.As(err, &ge) || ge.Index != 1 || !errors.Is(err, ErrInvalid) {
+		t.Errorf("몇 번째가 틀렸는지: %v", err)
+	}
+}
+
+func TestMoveMember(t *testing.T) {
+	members := []Member{{Group: "devs", User: "dev"}}
+	s := state(members)
+	want(t, "옮기기", s.MoveMember("root", "devs", "strong", "dev"), nil)
+	want(t, "들어 있지 않은 그룹에서", s.MoveMember("root", "strong", "devs", "dev"), ErrNotFound)
+	want(t, "같은 그룹으로", s.MoveMember("root", "devs", "devs", "dev"), ErrInvalid)
+	want(t, "줄 수 없는 권한이 있는 그룹으로", s.MoveMember("lead", "devs", "strong", "dev"), ErrDenied)
+	want(t, "보이지 않는 그룹으로", s.MoveMember("sub", "devs", "leads", "dev"), ErrNotFound)
+}

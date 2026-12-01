@@ -1,0 +1,268 @@
+import { Fragment, useState, type ReactNode } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { accessAuditQuery } from "../../api/queries";
+import type { AccessDirectory, AccessMe, AccessScope, AuditEntry, AuditFilter } from "../../api/types";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { actionText, scopeText } from "../../lib/access";
+import { auditGrants, auditRecipient, browserText, reasonText, resolveName, type Named } from "../../lib/audit";
+import { formatFull, parseTime } from "../../lib/time";
+import { BUTTON, FIELD, PRIMARY } from "./parts";
+
+const TYPES = [
+  ["", "모든 작업"],
+  ["login", "로그인과 계정"],
+  ["grant", "권한"],
+  ["member", "그룹 구성원"],
+  ["user", "사용자"],
+  ["group", "그룹"],
+  ["unit", "관리 영역"],
+] as const;
+const PERIODS = [
+  ["", "전체 기간"],
+  ["1", "지난 24시간"],
+  ["7", "지난 7일"],
+  ["30", "지난 30일"],
+] as const;
+const KIND_LABEL: Record<Named["kind"], string> = { user: "사용자", group: "그룹", unit: "관리 영역", grant: "권한", unknown: "" };
+
+function Table({ title, rows }: { title: string; rows: ReadonlyArray<readonly [string, ReactNode]> }) {
+  const shown = rows.filter(([, v]) => v !== "" && v !== null && v !== undefined);
+  if (shown.length === 0) return null;
+  return (
+    <section>
+      <h4 className="mb-1.5 text-sm font-bold text-ink">{title}</h4>
+      <dl className="grid grid-cols-[minmax(84px,130px)_minmax(0,1fr)] overflow-hidden rounded-md border border-line bg-surface text-sm">
+        {shown.map(([k, v], i) => (
+          <Fragment key={k}>
+            <dt className={`bg-raised px-3 py-1.5 font-semibold text-ink-2 ${i > 0 ? "border-t border-line" : ""}`}>{k}</dt>
+            <dd className={`px-3 py-1.5 break-all text-ink ${i > 0 ? "border-t border-line" : ""}`}>{v}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function NameAndId({ v }: { v: Named }) {
+  return (
+    <>
+      {v.name ? <span className="block">{v.name}</span> : null}
+      <span className="block font-mono text-xs text-ink-3">{v.id}</span>
+    </>
+  );
+}
+
+function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory: AccessDirectory }) {
+  const at = parseTime(e.at);
+  const name = (id: unknown) => (typeof id === "string" && id !== "" ? resolveName(e, directory, id) : null);
+  const str = (key: string) => (typeof e.detail[key] === "string" ? e.detail[key] : "");
+  const grants = auditGrants(e);
+  const recipient = auditRecipient(e);
+  const target = name(recipient || e.target);
+  const member = e.action.startsWith("group.member.") ? name(e.detail.user) : null;
+  const from = name(e.detail.from);
+  const unit = e.action.endsWith(".create") ? name(e.detail.unit) : null;
+  const units = directory.units.concat(
+    // 지워진 영역도 그때의 이름으로 보여 준다.
+    Object.entries(e.names ?? {}).filter(([id, v]) => v.kind === "unit" && !directory.units.some((u) => u.id === id)).map(([id, v]) => ({ id, name: v.name, parent: "", can: [] })),
+  );
+  const failed = e.detail.failedBefore;
+  const derived = e.detail.derived;
+  return (
+    <div className="grid gap-4 border-t border-line bg-raised px-4 py-4 lg:grid-cols-2">
+      <Table
+        title="누가"
+        rows={[
+          ["이름", e.actor],
+          ["ID", <span className="font-mono text-xs">{e.actorId}</span>],
+          ["구분", e.actorId === "system" ? "서버 명령" : e.actorId === "invite" ? "초대받은 사람" : e.actorId.startsWith("login:") ? "로그인 계정" : "KubeScope 사용자"],
+        ]}
+      />
+      <Table
+        title="무엇을, 언제"
+        rows={[
+          ["작업", actionText(e.action, me.catalog)],
+          ["작업 코드", <span className="font-mono text-xs">{e.action}</span>],
+          ["시각", at === null ? e.at : formatFull(at)],
+          ["결과", e.outcome === "denied" ? "거부됨" : "성공"],
+          ["거부한 이유", e.outcome === "denied" ? reasonText(e.reason) : ""],
+        ]}
+      />
+      <Table
+        title="대상"
+        rows={[
+          [target ? KIND_LABEL[target.kind] || "대상" : "대상", target ? <NameAndId v={target} /> : ""],
+          ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
+          ["원래 그룹", from ? <NameAndId v={from} /> : ""],
+          ["만든 영역", unit ? <NameAndId v={unit} /> : ""],
+        ]}
+      />
+      <Table
+        title="어떻게"
+        rows={[
+          ["IP 주소", e.client?.ip ? `${e.client.ip} (프록시가 알려 준 값)` : ""],
+          ["브라우저", e.client?.agent ? <span title={e.client.agent}>{browserText(e.client.agent)}</span> : ""],
+          ["요청", e.client?.path ? <span className="font-mono text-xs">{`${e.client.method ?? ""} ${e.client.path}`}</span> : ""],
+          ["요청 ID", e.client?.id ? <span className="font-mono text-xs">{e.client.id}</span> : ""],
+          ["앞선 로그인 실패", typeof failed === "number" ? `${failed}번` : ""],
+          ["접속 정보", e.client?.path || e.client?.agent ? "" : "남아 있지 않습니다"],
+        ]}
+      />
+      {e.action.endsWith(".update") || (e.action.endsWith(".create") && grants.length === 0) ? (
+        <Table
+          title="바뀐 내용"
+          rows={[
+            ["이전 이름", str("before")],
+            [e.action.endsWith(".update") ? "새 이름" : "이름", str("name")],
+          ]}
+        />
+      ) : null}
+      {grants.length > 0 ? (
+        <section className="min-w-0 lg:col-span-2">
+          <h4 className="mb-1.5 text-sm font-bold text-ink">
+            {e.action === "grant.revoke" ? "거둔 권한" : e.outcome === "denied" ? "주려던 권한" : "준 권한"} {grants.length}개
+            {typeof derived === "number" && derived > 0 ? ` · 여기서 나온 권한 ${derived}개도 함께 사라짐` : ""}
+          </h4>
+          <div className="overflow-x-auto rounded-md border border-line bg-surface">
+            <table className="w-full min-w-[560px] text-left text-sm">
+              <thead className="bg-raised text-ink-2">
+                <tr>
+                  {["동작", "범위", "나눠 주기", "만료"].map((h) => (
+                    <th key={h} scope="col" className="px-3 py-1.5 font-semibold">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {grants.map((g, i) => {
+                  const until = parseTime(g.expires);
+                  return (
+                    <tr key={i} className="border-t border-line align-top text-ink">
+                      <td className="px-3 py-1.5">{me.catalog.find((p) => p.id === g.permission)?.label ?? g.permission}</td>
+                      <td className="px-3 py-1.5 break-all">{scopeText(g.scope as AccessScope, units)}</td>
+                      <td className="px-3 py-1.5">{g.delegable ? "가능" : "불가"}</td>
+                      <td className="tnum px-3 py-1.5">{until === null ? "없음" : formatFull(until)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+      <details className="min-w-0 text-sm text-ink-2 lg:col-span-2">
+        <summary className="cursor-pointer font-semibold">원본 기록 보기 (번호 {e.seq})</summary>
+        <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-surface p-3 font-mono text-xs text-ink">{JSON.stringify(e, null, 2)}</pre>
+      </details>
+    </div>
+  );
+}
+
+/** 감사 기록. 한 줄을 누르면 누가, 무엇을, 언제, 어떻게 했는지 표로 열린다. */
+export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDirectory }) {
+  const [filter, setFilter] = useState<AuditFilter>({ q: "", type: "", outcome: "", from: "" });
+  const [text, setText] = useState("");
+  const [days, setDays] = useState("");
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const audit = useInfiniteQuery(accessAuditQuery(filter));
+  const items = audit.data?.pages.flatMap((p) => p.items) ?? [];
+
+  return (
+    <section aria-label="감사 기록" className="overflow-hidden rounded-lg border border-line bg-surface">
+      <form
+        role="search"
+        className="grid gap-2 border-b border-line p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_150px_130px_140px_auto]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFilter({ ...filter, q: text.trim() });
+        }}
+      >
+        <input type="search" aria-label="감사 기록 검색" placeholder="사람, 대상, 네임스페이스, IP 검색" maxLength={60} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
+        <select aria-label="작업 종류" value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })} className={FIELD}>
+          {TYPES.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <select aria-label="결과" value={filter.outcome} onChange={(e) => setFilter({ ...filter, outcome: e.target.value })} className={FIELD}>
+          <option value="">모든 결과</option>
+          <option value="allowed">성공</option>
+          <option value="denied">거부됨</option>
+        </select>
+        <select
+          aria-label="기간"
+          value={days}
+          onChange={(e) => {
+            setDays(e.target.value);
+            setFilter({ ...filter, from: e.target.value ? new Date(Date.now() - Number(e.target.value) * 86_400_000).toISOString() : "" });
+          }}
+          className={FIELD}
+        >
+          {PERIODS.map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <button type="submit" className={PRIMARY}>
+          검색
+        </button>
+      </form>
+
+      {audit.isPending ? (
+        <SkeletonRows />
+      ) : audit.isError && !audit.data ? (
+        <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyState title="맞는 기록이 없습니다" hint="검색어나 기간을 바꿔 보세요." />
+      ) : (
+        <ul className="divide-y divide-line" aria-busy={audit.isPlaceholderData}>
+          {items.map((e) => {
+            const at = parseTime(e.at);
+            const shown = open.has(e.seq);
+            const id = auditRecipient(e) || e.target;
+            const target = id ? resolveName(e, directory, id) : null;
+            const user = e.action.startsWith("group.member.") && typeof e.detail.user === "string" ? resolveName(e, directory, e.detail.user) : null;
+            const label = target ? target.name || target.id : "";
+            return (
+              <li key={e.seq}>
+                <button
+                  type="button"
+                  aria-expanded={shown}
+                  onClick={() => {
+                    const next = new Set(open);
+                    if (shown) next.delete(e.seq);
+                    else next.add(e.seq);
+                    setOpen(next);
+                  }}
+                  className="grid w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 text-left text-sm hover:bg-raised md:grid-cols-[20px_170px_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_64px]"
+                >
+                  <span aria-hidden className={`row-span-3 text-center text-ink-2 transition-transform md:row-span-1 ${shown ? "rotate-90" : ""}`}>
+                    ›
+                  </span>
+                  <span className="tnum order-3 col-start-2 text-ink-3 md:order-none md:col-start-auto">{at === null ? e.at : formatFull(at)}</span>
+                  <strong className="order-1 min-w-0 truncate text-ink md:order-none">{e.actor || e.actorId}</strong>
+                  <span className="order-4 col-start-2 min-w-0 truncate text-ink md:order-none md:col-start-auto">{actionText(e.action, me.catalog)}</span>
+                  <span className="order-5 col-start-2 min-w-0 truncate text-ink-2 md:order-none md:col-start-auto">{user ? `${user.name || user.id} → ${label}` : label}</span>
+                  <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.outcome === "denied" ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>
+                    {e.outcome === "denied" ? "거부됨" : "성공"}
+                  </span>
+                </button>
+                {shown ? <Details e={e} me={me} directory={directory} /> : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {audit.hasNextPage ? (
+        <div className="border-t border-line p-3 text-center">
+          <button type="button" disabled={audit.isFetchingNextPage} onClick={() => void audit.fetchNextPage()} className={BUTTON}>
+            더 보기
+          </button>
+        </div>
+      ) : null}
+    </section>
+  );
+}

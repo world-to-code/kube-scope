@@ -26,7 +26,32 @@ func (o object) scope() access.Scope {
 
 var objects = []object{
 	{"Pod", "a", "x"}, {"Pod", "a", "y"}, {"Pod", "b", "x"}, {"ConfigMap", "a", "x"}, {"ConfigMap", "b", "y"},
+	{"Pod", "a", "x-1"}, {"Pod", "b", "x-1"}, {"Pod", "ab", "x_1"}, {"ReplicaSet", "a", "rs"}, {"ReplicaSet", "b", "rs"}, {"Deployment", "b", "x"},
 	{"Deployment", "a", "x"}, {"Node", "", "x"}, {"Node", "", "y"}, {"Cluster", "b", "x"},
+}
+
+// parents 는 리소스를 만든 컨트롤러다. Pod 는 ReplicaSet 을 거쳐 Deployment 에 이어진다. a/y 의 소유자는 컨트롤러가 아니다.
+var parents = map[object]object{
+	{"Pod", "a", "x-1"}: {"ReplicaSet", "a", "rs"}, {"ReplicaSet", "a", "rs"}: {"Deployment", "a", "x"},
+	{"Pod", "b", "x-1"}: {"ReplicaSet", "b", "rs"}, {"ReplicaSet", "b", "rs"}: {"Deployment", "b", "x"},
+	{"Pod", "b", "x"}: {"Cluster", "b", "x"},
+}
+
+// can 은 이름으로든, 만든 워크로드로든 허용되는지 본다.
+func (o object) can(st *access.State, p access.Permission) bool {
+	sc := o.scope()
+	if st.Can("u", p, sc) {
+		return true
+	}
+	sc.Name = ""
+	for up, ok := parents[o]; ok; up, ok = parents[up] {
+		k := KindResources[up.kind]
+		sc.Owner = k.Group + "/" + k.Name + "/" + up.name
+		if st.Can("u", p, sc) {
+			return true
+		}
+	}
+	return false
 }
 
 // seedObjects 는 objects 마다 지금의 관측, 최근 Event, 전체 종류의 항목을 넣는다.
@@ -39,6 +64,11 @@ func seedObjects(t *testing.T, s *Store, ctx context.Context, at time.Time) {
 	for _, o := range objects {
 		v := obs(o.uid(), "1", normalizer.EventTypeCreated, at)
 		v.Kind, v.Namespace, v.Name = o.kind, o.ns, o.name
+		v.OwnerReferences = []normalizer.OwnerRef{{APIVersion: "apps/v1", Kind: "Deployment", Name: "x", UID: "other"}} // 컨트롤러가 아니다
+		if up, ok := parents[o]; ok {
+			version := strings.TrimPrefix(KindResources[up.kind].Group+"/v1", "/")
+			v.OwnerReferences = append(v.OwnerReferences, normalizer.OwnerRef{APIVersion: version, Kind: up.kind, Name: up.name, UID: up.uid(), Controller: true})
+		}
 		if o.kind == "ConfigMap" {
 			v.StatusJSON = json.RawMessage(`{"dataKeys":["open","closed"],"binaryDataKeys":["blob"],"labels":{"app":"x"}}`)
 		}
@@ -103,9 +133,11 @@ func TestGrantsMatchPolicy(t *testing.T) {
 		var grants []access.Grant
 		for range rnd.Intn(4) {
 			p := perms[rnd.Intn(len(perms))]
-			sc := access.Scope{Namespace: pick("a", "b", "*", ""), Group: pick("", "", "*", "apps"), Resource: pick("pods", "nodes", "*", "configmaps", "deployments"), Name: pick("x", "y", "*")}
+			sc := access.Scope{Namespace: pick("a", "b", "*", "", "a*", "*b"), Group: pick("", "", "*", "apps"), Resource: pick("pods", "nodes", "*", "configmaps", "deployments"), Name: pick("x", "y", "*", "x*", "x-*", "*_1", "*x*")}
 			if p == access.ConfigKeys {
-				sc.Group, sc.Resource, sc.Key = "", "configmaps", pick("open", "*")
+				sc.Group, sc.Resource, sc.Key = "", "configmaps", pick("open", "*", "*o*", "b*b")
+			} else if rnd.Intn(3) == 0 {
+				sc.Name, sc.Owner = "", pick("apps/deployments/x", "apps/replicasets/rs", "postgresql.cnpg.io/clusters/x", "apps/deployments/none", "/nodes/x")
 			}
 			if p == access.UserView {
 				sc = access.Scope{Unit: "top"}
@@ -116,7 +148,7 @@ func TestGrantsMatchPolicy(t *testing.T) {
 		sctx := WithScope(ctx, scopeFor(t, st, "u"))
 		want := func(p access.Permission) (out []string) {
 			for _, o := range objects {
-				if st.Can("u", p, o.scope()) {
+				if o.can(st, p) {
 					out = append(out, o.uid())
 				}
 			}
@@ -181,7 +213,7 @@ func TestGrantsMatchPolicy(t *testing.T) {
 			t.Fatalf("%d 모르는 종류의 Event: %v, 기대 %v, 권한 %+v", round, odd, w, grants)
 		}
 		for _, o := range objects {
-			if got := scopeFor(t, st, "u").Sees(View, o.kind, o.ns, o.name); got != slices.Contains(want(access.ResourceView), o.uid()) {
+			if got := scopeFor(t, st, "u").Sees(View, o.kind, o.ns, o.name); got != st.Can("u", access.ResourceView, o.scope()) {
 				t.Fatalf("%d Sees(%s): %v, 권한 %+v", round, o.uid(), got, grants)
 			}
 		}
@@ -281,7 +313,7 @@ func TestGrantScopeReads(t *testing.T) {
 		name  string
 		scope *Scope
 		want  int
-	}{{"KubeScope 만", podsAnywhere, 3}, {"쿠버네티스만", kube, 3}, {"둘 다", Intersect(podsAnywhere, kube), 1}, {"조건 없음", &Scope{}, 0}} {
+	}{{"KubeScope 만", podsAnywhere, 6}, {"쿠버네티스만", kube, 4}, {"둘 다", Intersect(podsAnywhere, kube), 2}, {"조건 없음", &Scope{}, 0}} {
 		rows, err := s.StateAt(WithScope(ctx, c.scope), "default", time.Now())
 		if err != nil || len(rows) != c.want {
 			t.Errorf("%s: %d개, 기대 %d, %v", c.name, len(rows), c.want, err)
@@ -307,5 +339,77 @@ func TestAccessScopeKey(t *testing.T) {
 	all := scopeFor(t, stateOf(access.Grant{Permission: access.ResourceView, Scope: access.Scope{Namespace: "*", Group: "*", Resource: "*", Name: "*"}}), "u")
 	if !all.SeesAll(View, "Pod") || all.SeesAll(History, "Pod") || all.SeesAll(View, "Node") || all.SeesAll(View, "없는 종류") {
 		t.Error("전체를 볼 수 있는지 잘못 판단했다")
+	}
+}
+
+// 워크로드로 준 권한은 Pod 가 바뀌어도 이어지고, 컨트롤러가 없어지면 사라진다.
+func TestOwnerGrantFollowsWorkload(t *testing.T) {
+	s, ctx := open(t)
+	at := time.Now().Add(-10 * time.Second)
+	ref := func(kind, name, uid string) []normalizer.OwnerRef {
+		return []normalizer.OwnerRef{{APIVersion: "apps/v1", Kind: kind, Name: name, UID: uid, Controller: true}}
+	}
+	put := func(kind, uid, rv string, et normalizer.EventType, at time.Time, refs []normalizer.OwnerRef) {
+		t.Helper()
+		v := obs(uid, rv, et, at)
+		v.Kind, v.Namespace, v.Name, v.OwnerReferences = kind, "a", uid, refs
+		if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{v}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sc := access.Scope{Namespace: "a", Resource: "pods", Owner: "apps/deployments/web"}
+	sctx := WithScope(ctx, scopeFor(t, stateOf(access.Grant{Permission: access.ResourceHistory, Scope: sc}), "u"))
+	check := func(name string, want ...string) {
+		t.Helper()
+		rows, err := s.StateAt(sctx, "default", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []string{}
+		for _, r := range rows {
+			got = append(got, r.UID)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: %v, 기대 %v", name, got, want)
+		}
+	}
+	// Pod 가 ReplicaSet 보다 먼저 들어와도 된다.
+	put("Pod", "web-1", "1", normalizer.EventTypeCreated, at, ref("ReplicaSet", "web-rs", "rs1"))
+	check("ReplicaSet 을 아직 모른다")
+	put("ReplicaSet", "rs1", "1", normalizer.EventTypeCreated, at, ref("Deployment", "web", "d1"))
+	put("ReplicaSet", "rs9", "1", normalizer.EventTypeCreated, at, ref("Deployment", "web-admin", "d9"))
+	put("Pod", "web-admin-1", "1", normalizer.EventTypeCreated, at, ref("ReplicaSet", "web-admin-rs", "rs9"))
+	check("이름이 비슷한 워크로드는 빠진다", "web-1")
+	put("ReplicaSet", "rs2", "1", normalizer.EventTypeCreated, at, ref("Deployment", "web", "d2"))
+	put("Pod", "web-2", "1", normalizer.EventTypeCreated, at, ref("ReplicaSet", "web-rs2", "rs2"))
+	check("새 버전, 다시 만든 Deployment", "web-1", "web-2")
+	put("Pod", "web-1", "2", normalizer.EventTypeDeleted, at.Add(time.Second), nil)
+	if _, err := s.ResourceAt(sctx, "default", "web-1", time.Now()); err != nil {
+		t.Errorf("지워진 Pod 의 기록: %v", err)
+	}
+	put("Pod", "web-2", "2", normalizer.EventTypeUpdated, at.Add(time.Second), nil)
+	check("컨트롤러에서 떨어져 나왔다")
+	put("Pod", "web-2", "1b", normalizer.EventTypeUpdated, at, ref("ReplicaSet", "web-rs2", "rs2"))
+	check("늦게 온 예전 관측은 되살리지 않는다")
+
+	// 트리거가 없던 때의 관측도 스키마를 적용하면 채워진다.
+	var before, after string
+	const dump = `select string_agg(uid || owner_uid || owner_group || owner_kind || owner_name, ',' order by uid) from resource_owner`
+	if err := s.pool.QueryRow(ctx, dump).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `delete from resource_owner`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.pool.QueryRow(ctx, dump).Scan(&after); err != nil || before != after {
+		t.Errorf("다시 채운 값이 다르다 (%v)\n%s\n%s", err, before, after)
+	}
+	objs, err := s.CatalogObjects(ctx, "default", CatalogFilter{Resource: "pods", Owner: "apps/deployments/web", Limit: 5})
+	if err != nil || len(objs) != 0 { // 목록에 넣은 것이 없다. SQL 이 맞는지만 본다.
+		t.Errorf("워크로드로 찾기: %v %v", objs, err)
 	}
 }

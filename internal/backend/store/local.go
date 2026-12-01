@@ -93,7 +93,7 @@ where u.id::text = $1 and p.hash = $2 and not u.disabled for share`, v.Subject, 
 		}
 		c := change{action: "login"}
 		if failed > 0 {
-			c.detail = map[string]int{"failedBefore": failed}
+			c.detail = map[string]any{"failedBefore": failed}
 		}
 		if err := audit(ctx, tx, Actor{ID: "login:" + v.Subject, Name: v.Username}, c, "allowed"); err != nil {
 			return err

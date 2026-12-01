@@ -45,6 +45,8 @@ type CatalogFilter struct {
 	Group, Resource string
 	Namespace       *string
 	Query           string
+	Name            string // 권한의 이름 칸과 같은 뜻 (web-*)
+	Owner           string // 권한의 워크로드 칸과 같은 뜻
 	After           *CatalogKey
 	Limit           int
 }
@@ -195,6 +197,16 @@ func (s *Store) CatalogObjects(ctx context.Context, cluster string, f CatalogFil
 	}
 	if f.Query != "" {
 		add("name ilike $%d", "%"+escapeLike(f.Query)+"%")
+	}
+	if f.Name != "" {
+		add("name like $%d", likeName(f.Name))
+	}
+	if f.Owner != "" {
+		t := newTable()
+		if t.owner(f.Owner) == 0 {
+			return nil, nil
+		}
+		sql += " and (cluster_id, uid, 1) in (" + descendants(t.ownerGroups, t.ownerKinds, t.ownerNames, &args) + ")"
 	}
 	if a := f.After; a != nil {
 		add("(api_group, resource, namespace, name) > ($%d, $%d, $%d, $%d)", a.Group, a.Resource, a.Namespace, a.Name)

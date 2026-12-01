@@ -2,6 +2,14 @@ import type { AccessDirectory, AccessGrant, AccessMe, AccessPermission, AccessSc
 
 export const ANY = "*";
 
+export type Kind = "user" | "group";
+export const KIND_TEXT: Record<Kind, string> = { user: "사용자", group: "그룹" };
+
+/** 칸 몇 개를 뺀 사본. */
+export function without<T extends object, K extends keyof T>(v: T, ...keys: K[]): Omit<T, K> {
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !(keys as PropertyKey[]).includes(k))) as Omit<T, K>;
+}
+
 /** have 가 want 를 포함하는가 (이어지는 포함까지). */
 export function impliesPermission(catalog: readonly AccessPermission[], have: string, want: string): boolean {
   return have === want || (catalog.find((p) => p.id === have)?.implies ?? []).some((next) => impliesPermission(catalog, next, want));
@@ -23,7 +31,8 @@ export function scopeText(scope: AccessScope, units: readonly AccessUnit[]): str
   const where = scope.namespace === ANY ? "모든 네임스페이스" : scope.namespace === "" ? "클러스터 범위" : scope.namespace;
   const group = scope.group === ANY ? " (모든 API 그룹)" : scope.group ? `.${scope.group}` : "";
   const what = scope.resource === ANY ? (scope.group === ANY ? "모든 종류" : `${scope.group || "기본"} API 그룹의 모든 종류`) : `${scope.resource}${group}`;
-  const parts = [where, what, scope.name === ANY ? "모든 이름" : scope.name];
+  const [, kind = "", owner = ""] = (scope.owner ?? "").split("/");
+  const parts = [where, what, scope.owner ? `${kind}/${owner}에서 만든 것` : scope.name === ANY ? "모든 이름" : scope.name];
   if (scope.key) parts.push(scope.key === ANY ? "모든 키" : `키 ${scope.key}`);
   return parts.join(" › ");
 }
@@ -61,6 +70,7 @@ export function grantsOf(d: AccessDirectory, kind: "user" | "group", id: string)
 
 const ACTIONS: Record<string, string> = {
   "root.bootstrap": "첫 최고 관리자 만들기",
+  "group.member.move": "그룹 옮기기",
   login: "로그인",
   logout: "로그아웃",
   "user.invite": "초대 링크 만들기",

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -61,11 +62,11 @@ func loadAccess(ctx context.Context, q querier) (*access.State, error) {
 	}
 	grants, err := collect[access.Grant](ctx, q, `
 select id::text, coalesce(user_id::text, ''), coalesce(group_id::text, ''), permission, coalesce(unit_id::text, ''),
-  namespace, api_group, resource, name, key, delegable, coalesce(parent_id::text, ''), expires_at from access_grant`,
+  namespace, api_group, resource, name, owner, key, delegable, coalesce(parent_id::text, ''), expires_at from access_grant`,
 		func(r pgx.CollectableRow, v *access.Grant) error {
 			var exp *time.Time
 			if err := r.Scan(&v.ID, &v.User, &v.Group, &v.Permission, &v.Scope.Unit, &v.Scope.Namespace, &v.Scope.Group,
-				&v.Scope.Resource, &v.Scope.Name, &v.Scope.Key, &v.Delegable, &v.Parent, &exp); err != nil {
+				&v.Scope.Resource, &v.Scope.Name, &v.Scope.Owner, &v.Scope.Key, &v.Delegable, &v.Parent, &exp); err != nil {
 				return err
 			}
 			if exp != nil {
@@ -96,14 +97,76 @@ type Actor struct{ ID, Name string }
 
 type change struct {
 	action, target string
-	detail         any
+	detail         map[string]any
+	names          map[string]access.Named // 그때의 이름. 나중에 바뀌거나 지워져도 기록을 읽을 수 있다.
+	reason         string                  // 거부한 이유
+}
+
+// Client 는 요청이 들어온 방법이다. 감사 기록에만 쓴다.
+type Client struct {
+	ID     string `json:"id,omitempty"` // 요청마다 다른 값
+	IP     string `json:"ip,omitempty"` // 프록시가 알려 준 값
+	Agent  string `json:"agent,omitempty"`
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path,omitempty"`
+}
+
+type clientKey struct{}
+
+// WithClient 는 이 요청에서 남기는 감사 기록에 요청한 방법을 적는다.
+func WithClient(ctx context.Context, c Client) context.Context {
+	return context.WithValue(ctx, clientKey{}, c)
+}
+
+// auditDetailMax 는 기록 하나에 남길 수 있는 내용의 크기다.
+const auditDetailMax = 64 << 10
+
+// refs 는 기록에 나오는 사용자, 그룹, 영역의 ID 다.
+func (c change) refs() []string {
+	ids := []string{c.target}
+	for _, v := range c.detail {
+		switch v := v.(type) {
+		case string:
+			ids = append(ids, v)
+		case []grantDetail:
+			for _, g := range v {
+				ids = append(ids, g.Scope.Unit)
+			}
+		}
+	}
+	return ids
+}
+
+// grantDetail 은 감사 기록에 남기는 권한이다.
+type grantDetail struct {
+	Permission access.Permission `json:"permission"`
+	Scope      access.Scope      `json:"scope"`
+	Delegable  bool              `json:"delegable"`
+	Expires    *time.Time        `json:"expires,omitempty"`
+}
+
+func detailOf(g access.Grant) grantDetail {
+	d := grantDetail{Permission: g.Permission, Scope: g.Scope, Delegable: g.Delegable}
+	if !g.Expires.IsZero() {
+		at := g.Expires.UTC()
+		d.Expires = &at
+	}
+	return d
 }
 
 // changeAccess 는 잠금, 확인과 변경(do), 감사 기록을 한 트랜잭션으로 한다. do 가 거부하면 거부를 기록한다.
 // do 는 대상의 ID 를 돌려준다 (새로 만든 것이면 새 ID).
 func (s *Store) changeAccess(ctx context.Context, who Actor, c change, do func(tx pgx.Tx, st *access.State) (string, error)) (string, error) {
-	id, err := s.tryAccess(ctx, who, c, do)
-	if errors.Is(err, access.ErrDenied) || errors.Is(err, access.ErrNotFound) || errors.Is(err, access.ErrInvalid) {
+	id, err := s.tryAccess(ctx, who, &c, do)
+	switch { // 응답과 같은 순서로 고른다
+	case errors.Is(err, access.ErrNotFound):
+		c.reason = "not_found"
+	case errors.Is(err, access.ErrDenied):
+		c.reason = "forbidden"
+	case errors.Is(err, access.ErrInvalid):
+		c.reason = "invalid"
+	}
+	if c.reason != "" {
 		if aerr := audit(ctx, s.pool, who, c, "denied"); aerr != nil {
 			return "", errors.Join(err, aerr)
 		}
@@ -111,7 +174,7 @@ func (s *Store) changeAccess(ctx context.Context, who Actor, c change, do func(t
 	return id, err
 }
 
-func (s *Store) tryAccess(ctx context.Context, who Actor, c change, do func(tx pgx.Tx, st *access.State) (string, error)) (string, error) {
+func (s *Store) tryAccess(ctx context.Context, who Actor, c *change, do func(tx pgx.Tx, st *access.State) (string, error)) (string, error) {
 	tx, err := s.pool.Begin(ctx) // READ COMMITTED: 잠금을 얻은 뒤의 조회는 앞선 변경을 모두 본다
 	if err != nil {
 		return "", fmt.Errorf("권한 변경 시작: %w", err)
@@ -124,6 +187,7 @@ func (s *Store) tryAccess(ctx context.Context, who Actor, c change, do func(tx p
 	if err != nil {
 		return "", err
 	}
+	c.names = st.Names(c.refs()...)
 	id, err := do(tx, st)
 	if err != nil {
 		return "", err
@@ -131,7 +195,8 @@ func (s *Store) tryAccess(ctx context.Context, who Actor, c change, do func(tx p
 	if c.target == "" {
 		c.target = id
 	}
-	if err := audit(ctx, tx, who, c, "allowed"); err != nil {
+	c.names = st.Names(c.refs()...) // do 가 내용을 더했을 수 있다. 지운 것의 이름도 남도록 바꾸기 전의 값을 쓴다.
+	if err := audit(ctx, tx, who, *c, "allowed"); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -141,19 +206,25 @@ func (s *Store) tryAccess(ctx context.Context, who Actor, c change, do func(tx p
 }
 
 func audit(ctx context.Context, q querier, who Actor, c change, outcome string) error {
-	detail := []byte("{}")
-	if c.detail != nil {
-		raw, err := json.Marshal(c.detail)
+	client, _ := ctx.Value(clientKey{}).(Client)
+	var docs [3]string
+	for i, v := range []any{c.detail, c.names, client} {
+		raw, err := json.Marshal(v)
 		if err != nil {
 			return fmt.Errorf("감사 기록 변환: %w", err)
 		}
+		docs[i] = string(raw)
 		// 거부된 요청에는 무엇이든 들어올 수 있다. jsonb 가 받지 못하는 값 때문에 기록을 빠뜨리지 않는다.
-		if len(raw) <= 4096 && !strings.Contains(string(raw), `\u0000`) {
-			detail = raw
+		if docs[i] == "null" {
+			docs[i] = "{}"
+		} else if len(raw) > auditDetailMax || strings.Contains(docs[i], `\u0000`) {
+			docs[i] = `{"omitted": true}`
 		}
 	}
-	rows, err := q.Query(ctx, `insert into audit_log (actor_id, actor, action, target, outcome, detail) values ($1,$2,$3,$4,$5,$6::jsonb)`,
-		clean(who.ID), clean(who.Name), c.action, clean(c.target), outcome, string(detail))
+	rows, err := q.Query(ctx, `
+insert into audit_log (actor_id, actor, action, target, outcome, detail, names, client, reason)
+values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9)`,
+		clean(who.ID), clean(who.Name), c.action, clean(c.target), outcome, docs[0], docs[1], docs[2], c.reason)
 	if err == nil {
 		rows.Close()
 		err = rows.Err()
@@ -185,7 +256,7 @@ func displayName(v string) (string, error) {
 
 // create 는 unit 안에 하나를 만든다. 영역을 볼 수 없으면 없는 영역과 똑같이 ErrNotFound 다.
 func (s *Store) create(ctx context.Context, who Actor, action string, p access.Permission, unit, name, sql string) (string, error) {
-	return s.changeAccess(ctx, who, change{action: action, detail: map[string]string{"unit": clean(unit), "name": clean(name)}},
+	return s.changeAccess(ctx, who, change{action: action, detail: map[string]any{"unit": clean(unit), "name": clean(name)}},
 		func(tx pgx.Tx, st *access.State) (string, error) {
 			if err := st.CreateIn(who.ID, p, unit); err != nil {
 				return "", err
@@ -233,7 +304,9 @@ func (s *Store) alter(ctx context.Context, who Actor, c change, check func(*acce
 
 func (s *Store) rename(ctx context.Context, who Actor, action, id, name string, visible func(*access.State) error, sql string) error {
 	fixed, nameErr := displayName(name)
-	return s.alter(ctx, who, change{action: action, target: id, detail: map[string]string{"name": clean(name)}}, func(st *access.State) error {
+	detail := map[string]any{"name": clean(name)}
+	return s.alter(ctx, who, change{action: action, target: id, detail: detail}, func(st *access.State) error {
+		detail["before"] = st.Names(id)[id].Name
 		return errors.Join(visible(st), nameErr)
 	}, sql, fixed)
 }
@@ -296,47 +369,86 @@ func (s *Store) DeleteGroup(ctx context.Context, who Actor, id string) error {
 
 // AddMember 는 사용자를 그룹에 넣는다. 이미 있으면 그대로 둔다.
 func (s *Store) AddMember(ctx context.Context, who Actor, group, user string) error {
-	return s.alter(ctx, who, change{action: "group.member.add", target: group, detail: map[string]string{"user": clean(user)}},
+	return s.alter(ctx, who, change{action: "group.member.add", target: group, detail: map[string]any{"user": clean(user)}},
 		func(st *access.State) error { return st.AddMember(who.ID, group, user) },
 		`insert into access_member (group_id, user_id) values ($1,$2) on conflict do nothing`, user)
 }
 
 // RemoveMember 는 사용자를 그룹에서 뺀다.
 func (s *Store) RemoveMember(ctx context.Context, who Actor, group, user string) error {
-	return s.alter(ctx, who, change{action: "group.member.remove", target: group, detail: map[string]string{"user": clean(user)}},
+	return s.alter(ctx, who, change{action: "group.member.remove", target: group, detail: map[string]any{"user": clean(user)}},
 		func(st *access.State) error { return st.RemoveMember(who.ID, group, user) },
 		`delete from access_member where group_id = $1 and user_id = $2`, user)
 }
 
-// CreateGrant 는 권한을 준다. 근거(parent)는 판정 코드가 정한다.
-func (s *Store) CreateGrant(ctx context.Context, who Actor, g access.Grant) (string, error) {
-	detail := map[string]any{"user": g.User, "group": g.Group, "permission": g.Permission, "scope": g.Scope, "delegable": g.Delegable}
-	if !g.Expires.IsZero() {
-		detail["expires"] = g.Expires.UTC()
+// MoveMember 는 사용자를 from 에서 빼고 to 에 넣는다. 둘 다 되거나 둘 다 되지 않는다. 관리 영역은 바뀌지 않는다.
+func (s *Store) MoveMember(ctx context.Context, who Actor, from, to, user string) error {
+	c := change{action: "group.member.move", target: to, detail: map[string]any{"user": clean(user), "from": clean(from)}}
+	_, err := s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		if err := st.MoveMember(who.ID, from, to, user); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, `delete from access_member where group_id = $1 and user_id = $2`, from, user); err != nil {
+			return "", fmt.Errorf("그룹에서 빼기: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `insert into access_member (group_id, user_id) values ($1,$2) on conflict do nothing`, to, user); err != nil {
+			return "", fmt.Errorf("그룹에 넣기: %w", err)
+		}
+		return to, nil
+	})
+	return err
+}
+
+// CreateGrants 는 같은 사용자나 그룹에 권한을 준다. 모두 주거나 하나도 주지 않는다. 근거(parent)는 판정 코드가 정한다.
+func (s *Store) CreateGrants(ctx context.Context, who Actor, grants []access.Grant) ([]string, error) {
+	c := change{action: "grant.create"}
+	if len(grants) > 0 {
+		c.target = cmp.Or(grants[0].User, grants[0].Group)
+		items := make([]grantDetail, 0, len(grants))
+		for _, g := range grants {
+			items = append(items, detailOf(g))
+		}
+		c.detail = map[string]any{"grants": items}
 	}
-	return s.changeAccess(ctx, who, change{action: "grant.create", detail: detail}, func(tx pgx.Tx, st *access.State) (string, error) {
-		g, err := st.Issue(who.ID, g)
+	var ids []string
+	_, err := s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		issued, err := st.IssueAll(who.ID, grants)
 		if err != nil {
 			return "", err
 		}
-		var id string
-		err = tx.QueryRow(ctx, `
-insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, key, delegable, parent_id, expires_at)
-values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10, nullif($11,'')::uuid, $12) returning id::text`,
-			g.User, g.Group, string(g.Permission), g.Scope.Unit, g.Scope.Namespace, g.Scope.Group, g.Scope.Resource, g.Scope.Name,
-			g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires)).Scan(&id)
-		if err != nil {
-			return "", fmt.Errorf("권한 저장: %w", err)
+		if raw, err := json.Marshal(c.detail); err != nil || len(raw) > auditDetailMax { // 기록을 남길 수 없으면 주지 않는다
+			return "", errors.Join(access.ErrInvalid, err)
 		}
-		return id, nil
+		for _, g := range issued {
+			var id string
+			err := tx.QueryRow(ctx, `
+insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, owner, key, delegable, parent_id, expires_at)
+values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10,$11, nullif($12,'')::uuid, $13) returning id::text`,
+				g.User, g.Group, string(g.Permission), g.Scope.Unit, g.Scope.Namespace, g.Scope.Group, g.Scope.Resource, g.Scope.Name,
+				g.Scope.Owner, g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires)).Scan(&id)
+			if err != nil {
+				return "", fmt.Errorf("권한 저장: %w", err)
+			}
+			ids = append(ids, id)
+		}
+		return c.target, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 // RevokeGrant 는 권한과, 거기서 나온 권한을 모두 지운다.
 func (s *Store) RevokeGrant(ctx context.Context, who Actor, id string) error {
-	return s.alter(ctx, who, change{action: "grant.revoke", target: id}, func(st *access.State) error {
-		_, err := st.Grant(who.ID, id, access.GrantRevoke)
-		return err
+	detail := map[string]any{}
+	return s.alter(ctx, who, change{action: "grant.revoke", target: id, detail: detail}, func(st *access.State) error {
+		g, err := st.Grant(who.ID, id, access.GrantRevoke)
+		if err != nil {
+			return err
+		}
+		detail["recipient"], detail["grants"], detail["derived"] = cmp.Or(g.User, g.Group), []grantDetail{detailOf(g)}, st.Derived(id)
+		return nil
 	}, `delete from access_grant where id = $1`)
 }
 
@@ -402,18 +514,62 @@ type AuditEntry struct {
 	Target  string          `json:"target"`
 	Outcome string          `json:"outcome"`
 	Detail  json.RawMessage `json:"detail"`
+	Names   json.RawMessage `json:"names"`
+	Client  json.RawMessage `json:"client"`
+	Reason  string          `json:"reason"`
 }
 
-// Audit 은 before 보다 오래된 기록을 최근 것부터 준다. before 가 0이면 처음부터다. 볼 수 있는지는 부르는 쪽이 확인한다.
-func (s *Store) Audit(ctx context.Context, before int64, limit int) ([]AuditEntry, error) {
-	rows, err := s.pool.Query(ctx, `
-select seq, ts, actor_id, actor, action, target, outcome, detail from audit_log
-where $1 = 0 or seq < $1 order by seq desc limit $2`, before, limit)
+// AuditFilter 는 감사 기록을 고르는 조건이다. 빈 값은 조건이 아니다.
+type AuditFilter struct {
+	Before  int64
+	Type    string // AuditTypes 의 이름
+	Outcome string
+	Query   string // 사람, 대상, 내용, 접속 정보
+	From    time.Time
+	To      time.Time
+	Limit   int
+}
+
+// AuditTypes 는 작업의 종류마다 포함하는 action 이다 (LIKE).
+var AuditTypes = map[string][]string{
+	"login":  {"login", "logout", "user.password.%", "user.link", "user.unlink", "user.invite", "root.%"},
+	"grant":  {"grant.%"},
+	"member": {"group.member.%"},
+	"user":   {"user.create", "user.update", "user.delete", "user.enable", "user.disable"},
+	"group":  {"group.create", "group.update", "group.delete"},
+	"unit":   {"unit.%"},
+}
+
+// Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.
+func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) {
+	var q query
+	q.sql.WriteString(`select seq, ts, actor_id, actor, action, target, outcome, detail, names, client, reason from audit_log where true`)
+	if f.Before > 0 {
+		q.and("seq < ", f.Before)
+	}
+	if f.Type != "" {
+		q.and("action like any(", AuditTypes[f.Type], ")")
+	}
+	if f.Outcome != "" {
+		q.and("outcome = ", f.Outcome)
+	}
+	if f.Query != "" {
+		q.and("concat_ws(' ', actor, actor_id, target, action, names::text, detail::text, client::text) ilike ", "%"+escapeLike(f.Query)+"%")
+	}
+	if !f.From.IsZero() {
+		q.and("ts >= ", f.From)
+	}
+	if !f.To.IsZero() {
+		q.and("ts <= ", f.To)
+	}
+	q.sql.WriteString(" order by seq desc limit ")
+	q.arg(f.Limit)
+	rows, err := s.pool.Query(ctx, q.sql.String(), q.args...)
 	if err != nil {
 		return nil, fmt.Errorf("감사 기록 조회: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (v AuditEntry, err error) {
-		return v, r.Scan(&v.Seq, &v.At, &v.ActorID, &v.Actor, &v.Action, &v.Target, &v.Outcome, &v.Detail)
+		return v, r.Scan(&v.Seq, &v.At, &v.ActorID, &v.Actor, &v.Action, &v.Target, &v.Outcome, &v.Detail, &v.Names, &v.Client, &v.Reason)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("감사 기록 해석: %w", err)

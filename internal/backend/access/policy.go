@@ -27,8 +27,12 @@ type Scope struct {
 	Namespace string `json:"namespace"`
 	Group     string `json:"group"`
 	Resource  string `json:"resource"`
-	Name      string `json:"name"`
-	Key       string `json:"key,omitempty"` // Keyed 권한만
+	// Name 과 Owner 는 하나만 쓴다. Namespace, Name, Key 의 * 는 어디에 있든 아무 글자나 (없어도) 뜻한다.
+	Name string `json:"name"`
+	// Owner("그룹/리소스/이름")는 이 워크로드가 만든 것이다. 만든 것이 다시 만든 것도 들어가고, 워크로드 자신은 들어가지 않는다.
+	// 이때 Name 은 비운다: Owner 를 모르는 예전 버전이 읽어도 아무것도 허용하지 않는다.
+	Owner string `json:"owner,omitempty"`
+	Key   string `json:"key,omitempty"` // Keyed 권한만
 }
 
 // Unit 은 관리 영역이다. Parent 가 비면 맨 위다.
@@ -102,13 +106,23 @@ func (s *State) Validate(p Permission, sc Scope) error {
 		}
 		return nil
 	}
-	for _, v := range []string{sc.Namespace, sc.Group, sc.Resource, sc.Name, sc.Key} {
-		if len(v) > 253 || strings.ContainsFunc(v, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	for _, v := range []string{sc.Namespace, sc.Group, sc.Resource, sc.Name, sc.Owner, sc.Key} {
+		if len(v) > 400 || v != sc.Owner && len(v) > 253 || strings.Contains(v, "**") || strings.Count(v, Any) > maxStars || strings.ContainsFunc(v, func(r rune) bool { return r <= ' ' || r > '~' }) {
 			return ErrInvalid
 		}
 	}
-	if sc.Unit != "" || sc.Resource == "" || sc.Name == "" || info.Keyed != (sc.Key != "") {
+	if sc.Unit != "" || sc.Resource == "" || (sc.Name == "") == (sc.Owner == "") || info.Keyed != (sc.Key != "") {
 		return ErrInvalid
+	}
+	for _, v := range []string{sc.Group, sc.Resource} { // 종류는 하나이거나 전부다
+		if v != Any && strings.Contains(v, Any) {
+			return ErrInvalid
+		}
+	}
+	if sc.Owner != "" {
+		if _, _, _, ok := SplitOwner(sc.Owner); !ok || sc.Namespace == "" || info.Keyed {
+			return ErrInvalid
+		}
 	}
 	if len(info.Resources) > 0 && !slices.Contains(info.Resources, sc.Group+"/"+sc.Resource) {
 		return ErrInvalid
@@ -181,11 +195,56 @@ func (s *State) within(unit, top string) bool {
 
 func (s *State) below(unit, top string) bool { return unit != top && s.within(unit, top) }
 
-// Match 는 범위의 한 칸이 값과 맞는지 본다.
+// maxStars 는 한 칸에 쓸 수 있는 * 의 수다. 많으면 DB 에서 비교하는 비용이 커진다.
+const maxStars = 3
+
+// Match 는 종류를 정하는 칸(그룹, 리소스)이 값과 맞는지 본다. 하나이거나 전부다.
 func Match(have, want string) bool { return have == want || have == Any }
 
-// MatchNamespace 는 네임스페이스 칸을 본다. 클러스터 범위(빈 값)는 Any 에 들어가지 않는다.
-func MatchNamespace(have, want string) bool { return have == want || have == Any && want != "" }
+// MatchName 은 * 가 들어갈 수 있는 칸이 값과 맞는지 본다. want 도 * 가 든 범위일 수 있다: want 의 * 는
+// have 의 * 로만 덮이므로, 참이면 want 에 맞는 모든 값이 have 에도 맞는다. 나눠 줄 때 범위를 벗어나지 않는지도 이것으로 본다.
+func MatchName(have, want string) bool {
+	parts := strings.Split(have, Any)
+	last := len(parts) - 1
+	if last == 0 {
+		return have == want
+	}
+	rest, ok := strings.CutPrefix(want, parts[0])
+	if !ok {
+		return false
+	}
+	for _, p := range parts[1:last] {
+		_, after, found := strings.Cut(rest, p)
+		if !found {
+			return false
+		}
+		rest = after
+	}
+	return strings.HasSuffix(rest, parts[last])
+}
+
+// MatchNamespace 는 네임스페이스 칸을 본다. 클러스터 범위(빈 값)는 빈 값하고만 맞는다.
+func MatchNamespace(have, want string) bool {
+	return have == want || want != "" && MatchName(have, want)
+}
+
+// SplitOwner 는 "그룹/리소스/이름" 을 나눈다. 워크로드는 정확히 하나여야 한다.
+func SplitOwner(v string) (group, resource, name string, ok bool) {
+	parts := strings.Split(v, "/")
+	if len(parts) != 3 || parts[1] == "" || parts[2] == "" || len(parts[2]) > 253 || strings.Contains(v, Any) {
+		return "", "", "", false
+	}
+	return parts[0], parts[1], parts[2], true
+}
+
+// target 은 이름이나 워크로드로 정한 대상을 비교한다. 이름의 일부(web-*)로는 워크로드를 덮을 수 없다:
+// 워크로드가 만드는 것의 이름은 정해져 있지 않다.
+func target(have, want Scope) bool {
+	if want.Owner != "" {
+		return have.Owner == want.Owner || have.Owner == "" && have.Name == Any
+	}
+	return have.Owner == "" && MatchName(have.Name, want.Name)
+}
 
 // covers 는 g 가 (p, sc) 를 전부 포함하는지 본다.
 func (s *State) covers(g Grant, p Permission, sc Scope) bool {
@@ -196,8 +255,8 @@ func (s *State) covers(g Grant, p Permission, sc Scope) bool {
 		return s.within(sc.Unit, g.Scope.Unit)
 	}
 	return MatchNamespace(g.Scope.Namespace, sc.Namespace) && Match(g.Scope.Group, sc.Group) &&
-		Match(g.Scope.Resource, sc.Resource) && Match(g.Scope.Name, sc.Name) &&
-		(!Catalog[p].Keyed || Match(g.Scope.Key, sc.Key))
+		Match(g.Scope.Resource, sc.Resource) && target(g.Scope, sc) &&
+		(!Catalog[p].Keyed || MatchName(g.Scope.Key, sc.Key))
 }
 
 func (s *State) root(user string) bool {
@@ -366,6 +425,34 @@ func (s *State) Issue(actor string, g Grant) (Grant, error) {
 	return g, nil
 }
 
+// GrantError 는 여러 권한 가운데 몇 번째(0부터)가 왜 안 되는지다.
+type GrantError struct {
+	Index int
+	Err   error
+}
+
+func (e *GrantError) Error() string { return e.Err.Error() }
+func (e *GrantError) Unwrap() error { return e.Err }
+
+// maxGrants 는 한 번에 줄 수 있는 권한의 수다.
+const maxGrants = 100
+
+// IssueAll 은 모두 줄 수 있을 때만 근거를 채워 돌려준다.
+func (s *State) IssueAll(actor string, grants []Grant) ([]Grant, error) {
+	if len(grants) == 0 || len(grants) > maxGrants {
+		return nil, ErrInvalid
+	}
+	out := make([]Grant, 0, len(grants))
+	for i, g := range grants {
+		issued, err := s.Issue(actor, g)
+		if err != nil {
+			return nil, &GrantError{Index: i, Err: err}
+		}
+		out = append(out, issued)
+	}
+	return out, nil
+}
+
 // derived 는 g 가 actor 의 권한에서 (몇 단계를 거쳐서든) 나왔는지 본다.
 func (s *State) derived(actor string, g Grant) bool {
 	if s.root(actor) {
@@ -423,6 +510,20 @@ func (s *State) RemoveMember(actor, group, user string) error {
 		return ErrNotFound
 	}
 	return s.canIssueAll(actor, func(g Grant) bool { return g.Group == group })
+}
+
+// MoveMember 는 user 를 from 에서 to 로 옮길 수 있는지 본다. 빼기와 넣기를 모두 할 수 있어야 한다.
+func (s *State) MoveMember(actor, from, to, user string) error {
+	if err := s.RemoveMember(actor, from, user); err != nil {
+		return err
+	}
+	if err := s.AddMember(actor, to, user); err != nil {
+		return err
+	}
+	if from == to {
+		return ErrInvalid
+	}
+	return nil
 }
 
 // canIssueAll 은 고른 권한을 모두 actor 가 줄 수 있는지 본다. 지금 효력이 없는 권한도 확인한다.

@@ -166,6 +166,11 @@ where o.observed_at < $1
 		return n, fmt.Errorf("지워진 리소스 정리: %w", err)
 	}
 	n.Observations += tag.RowsAffected()
+	if _, err := s.pool.Exec(ctx, `
+delete from resource_owner w where observed_at < $1
+  and not exists (select 1 from resource_observation o where o.cluster_id = w.cluster_id and o.uid = w.uid)`, olderThan); err != nil {
+		return n, fmt.Errorf("소유 관계 정리: %w", err)
+	}
 	return n, nil
 }
 

@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api } from "./client";
-import type { Kind, Resource, ResourceRef, Severity } from "./types";
+import type { AuditFilter, CatalogObjectsParams, Kind, Resource, ResourceRef, Severity } from "./types";
 import { unresolvedOwners } from "../lib/problems";
 import { getRefresh, pollInterval } from "../lib/refresh";
 import { PROBLEM_STATUSES } from "../lib/status";
@@ -36,10 +36,11 @@ export const accessMeQuery = () =>
 export const accessDirectoryQuery = () =>
   queryOptions({ queryKey: ["access", "directory"] as const, queryFn: ({ signal }) => api.accessDirectory(signal), staleTime: 10_000, retry: false });
 
-export const accessAuditQuery = () =>
+export const accessAuditQuery = (f: AuditFilter) =>
   infiniteQueryOptions({
-    queryKey: ["access", "audit"] as const,
-    queryFn: ({ signal, pageParam }) => api.accessAudit(pageParam, signal),
+    queryKey: ["access", "audit", f] as const,
+    queryFn: ({ signal, pageParam }) => api.accessAudit(f, pageParam, signal),
+    placeholderData: keepPreviousData,
     initialPageParam: 0,
     getNextPageParam: (last) => last.next || undefined,
     retry: false,
@@ -84,6 +85,15 @@ export const catalogObjectsQuery = (p: { group: string | null; resource: string 
     refetchInterval: () => (getRefresh() === "off" ? false : 300_000),
     staleTime: 60_000,
     placeholderData: keepPreviousData,
+  });
+
+/** 이름을 고르거나, 권한의 범위에 지금 무엇이 있는지 볼 때 쓴다. 내가 볼 수 있는 것만 나온다. */
+export const catalogMatchQuery = (p: CatalogObjectsParams, enabled: boolean) =>
+  queryOptions({
+    queryKey: ["catalogMatch", p] as const,
+    queryFn: ({ signal }) => api.catalogObjects(p, signal),
+    enabled,
+    staleTime: 30_000,
   });
 
 export const securityQuery = (namespace: string | null, at: string | null) =>

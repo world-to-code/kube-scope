@@ -1,7 +1,9 @@
 import type {
   AccessDirectory,
   AccessMe,
+  AccessPreview,
   AuditEntry,
+  AuditFilter,
   CatalogKind,
   CatalogObjectsParams,
   CatalogObjectsResponse,
@@ -143,11 +145,22 @@ export const api = {
   accessDirectory: (signal?: AbortSignal) => getJson<AccessDirectory>("/access/directory", {}, signal),
 
   /** next 가 0 이면 끝이다. */
-  accessAudit: (before: number, signal?: AbortSignal) => getJson<{ items: AuditEntry[]; next: number }>("/access/audit", { before: before || undefined }, signal),
+  accessAudit: (f: AuditFilter, before: number, signal?: AbortSignal) =>
+    getJson<{ items: AuditEntry[]; next: number }>(
+      "/access/audit",
+      { before: before || undefined, q: f.q || undefined, type: f.type || undefined, outcome: f.outcome || undefined, from: f.from || undefined },
+      signal,
+    ),
 
   /** 권한 관리의 변경. path 의 ID 는 부르는 쪽이 인코딩한다. */
   accessChange: async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {
     await send(method, `/access${path}`, body);
+  },
+
+  /** 정책을 주기 전에 하나씩 줄 수 있는지 확인한다. 아무것도 바꾸지 않는다. */
+  accessPreview: async (target: { user: string } | { group: string }, statements: unknown) => {
+    const res = await send("POST", "/access/policies", { ...target, statements, dryRun: true });
+    return ((await res.json()) as { items: AccessPreview[] }).items;
   },
 
   /** 초대 값은 이때 한 번만 받을 수 있다. */
@@ -163,7 +176,7 @@ export const api = {
   catalogKinds: (signal?: AbortSignal) => getJson<{ items: CatalogKind[] }>("/catalog/kinds", {}, signal),
 
   catalogObjects: (p: CatalogObjectsParams, signal?: AbortSignal) =>
-    getJson<CatalogObjectsResponse>("/catalog/objects", { group: p.group, resource: p.resource, namespace: p.namespace, q: p.q, limit: p.limit, cursor: p.cursor }, signal),
+    getJson<CatalogObjectsResponse>("/catalog/objects", { group: p.group, resource: p.resource, namespace: p.namespace, q: p.q, name: p.name, owner: p.owner, limit: p.limit, cursor: p.cursor }, signal),
 
   security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),

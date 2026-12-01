@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
@@ -22,7 +23,7 @@ import (
 type Store interface {
 	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
 	LoadAccess(ctx context.Context) (*access.State, error)
-	Audit(ctx context.Context, before int64, limit int) ([]store.AuditEntry, error)
+	Audit(ctx context.Context, f store.AuditFilter) ([]store.AuditEntry, error)
 	CreateUnit(ctx context.Context, who store.Actor, parent, name string) (string, error)
 	RenameUnit(ctx context.Context, who store.Actor, id, name string) error
 	DeleteUnit(ctx context.Context, who store.Actor, id string) error
@@ -39,7 +40,8 @@ type Store interface {
 	DeleteGroup(ctx context.Context, who store.Actor, id string) error
 	AddMember(ctx context.Context, who store.Actor, group, user string) error
 	RemoveMember(ctx context.Context, who store.Actor, group, user string) error
-	CreateGrant(ctx context.Context, who store.Actor, g access.Grant) (string, error)
+	MoveMember(ctx context.Context, who store.Actor, from, to, user string) error
+	CreateGrants(ctx context.Context, who store.Actor, grants []access.Grant) ([]string, error)
 	RevokeGrant(ctx context.Context, who store.Actor, id string) error
 }
 
@@ -69,6 +71,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"POST /api/v1/access/groups":  s.create(s.store.CreateGroup),
 		"POST /api/v1/access/grants":  s.grant,
 		"POST /api/v1/access/members": s.member(s.store.AddMember),
+
+		"POST /api/v1/access/members/move": s.move,
+		"POST /api/v1/access/policies":     s.policy,
 
 		"PUT /api/v1/access/units/{id}/name":     s.rename(s.store.RenameUnit),
 		"PUT /api/v1/access/users/{id}/name":     s.rename(s.store.RenameUser),
@@ -229,6 +234,14 @@ func (s *Server) member(f func(ctx context.Context, who store.Actor, group, user
 	}
 }
 
+func (s *Server) move(r *http.Request, who store.Actor) (any, error) {
+	var in struct{ User, From, To string }
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	return nil, s.store.MoveMember(r.Context(), who, in.From, in.To, in.User)
+}
+
 func (s *Server) disabled(r *http.Request, who store.Actor) (any, error) {
 	var in struct{ Disabled *bool }
 	if err := decode(r, &in); err != nil {
@@ -276,13 +289,123 @@ func (s *Server) grant(r *http.Request, who store.Actor) (any, error) {
 		return nil, err
 	}
 	g := access.Grant{User: in.User, Group: in.Group, Permission: in.Permission, Scope: in.Scope, Delegable: in.Delegable}
-	if in.Expires != nil {
-		if in.Expires.IsZero() { // 0 시각은 "만료 없음" 으로 읽힌다
+	if err := setExpires(&g, in.Expires); err != nil {
+		return nil, err
+	}
+	ids, err := s.store.CreateGrants(r.Context(), who, []access.Grant{g})
+	if err != nil {
+		return nil, err
+	}
+	return created(ids[0], nil)
+}
+
+func setExpires(g *access.Grant, at *time.Time) error {
+	if at == nil {
+		return nil
+	}
+	if at.IsZero() { // 0 시각은 "만료 없음" 으로 읽힌다
+		return access.ErrInvalid
+	}
+	g.Expires = *at
+	return nil
+}
+
+// statement 는 동작 여러 개를 범위 여러 개에 주는 정책 한 묶음이다. 동작과 범위의 짝마다 권한 하나가 된다.
+type statement struct {
+	Actions   []access.Permission
+	Resources []struct {
+		access.Scope
+		// 빠뜨린 네임스페이스를 클러스터 범위(빈 값)로 읽지 않는다.
+		Namespace *string `json:"namespace"`
+	}
+	Delegable bool
+	Expires   *time.Time
+}
+
+// policyItem 은 정책에서 나온 권한 하나와, 지금 줄 수 있는지다.
+type policyItem struct {
+	grantDetail
+	Statement int    `json:"statement"`
+	Result    string `json:"result"` // ok | forbidden | invalid
+}
+
+type grantDetail struct {
+	Permission access.Permission `json:"permission"`
+	Scope      access.Scope      `json:"scope"`
+	Delegable  bool              `json:"delegable"`
+	Expires    *time.Time        `json:"expires,omitempty"`
+}
+
+// policyMax 는 정책 하나에서 나올 수 있는 권한의 수다. access 가 한 번에 주는 수와 같다.
+const policyMax = 100
+
+// policy 는 정책을 권한으로 풀어 한 번에 준다. dryRun 이면 줄 수 있는지만 확인하고 아무것도 바꾸지 않는다.
+func (s *Server) policy(r *http.Request, who store.Actor) (any, error) {
+	var in struct {
+		User, Group string
+		Statements  []statement
+		DryRun      bool
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	var grants []access.Grant
+	var items []policyItem
+	seen := map[access.Grant]bool{}
+	for i, st := range in.Statements {
+		if len(st.Actions) == 0 || len(st.Resources) == 0 {
 			return nil, access.ErrInvalid
 		}
-		g.Expires = *in.Expires
+		for _, res := range st.Resources {
+			sc := res.Scope
+			if res.Namespace != nil {
+				sc.Namespace = *res.Namespace
+			} else if sc.Unit == "" {
+				return nil, access.ErrInvalid
+			}
+			for _, p := range st.Actions {
+				g := access.Grant{User: in.User, Group: in.Group, Permission: p, Scope: sc, Delegable: st.Delegable}
+				if err := setExpires(&g, st.Expires); err != nil {
+					return nil, err
+				}
+				g.Expires = g.Expires.UTC()
+				if seen[g] {
+					continue
+				}
+				if len(grants) == policyMax {
+					return nil, access.ErrInvalid
+				}
+				seen[g] = true
+				grants = append(grants, g)
+				items = append(items, policyItem{grantDetail{p, sc, st.Delegable, st.Expires}, i, "ok"})
+			}
+		}
 	}
-	return created(s.store.CreateGrant(r.Context(), who, g))
+	if len(grants) == 0 {
+		return nil, access.ErrInvalid
+	}
+	if !in.DryRun {
+		ids, err := s.store.CreateGrants(r.Context(), who, grants)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"ids": ids}, nil
+	}
+	state, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	for i, g := range grants {
+		switch _, err := state.Issue(who.ID, g); {
+		case errors.Is(err, access.ErrNotFound): // 받을 사람이 보이지 않으면 다른 것도 알려 주지 않는다
+			return nil, err
+		case errors.Is(err, access.ErrDenied):
+			items[i].Result = "forbidden"
+		case err != nil:
+			items[i].Result = "invalid"
+		}
+	}
+	return map[string]any{"items": items}, nil
 }
 
 // me 는 내 권한과, 줄 수 있는 권한의 설명이다. 누가 줬는지는 들어 있지 않다.
@@ -350,13 +473,25 @@ func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 	if !st.Root(who.ID) {
 		return nil, access.ErrDenied
 	}
-	var before int64
-	if v := r.URL.Query().Get("before"); v != "" {
-		if before, err = strconv.ParseInt(v, 10, 64); err != nil || before <= 0 {
+	q := r.URL.Query()
+	f := store.AuditFilter{Type: q.Get("type"), Outcome: q.Get("outcome"), Query: q.Get("q"), Limit: auditPage + 1}
+	if v := q.Get("before"); v != "" {
+		if f.Before, err = strconv.ParseInt(v, 10, 64); err != nil || f.Before <= 0 {
 			return nil, access.ErrInvalid
 		}
 	}
-	items, err := s.store.Audit(r.Context(), before, auditPage+1)
+	for name, at := range map[string]*time.Time{"from": &f.From, "to": &f.To} {
+		if v := q.Get(name); v != "" {
+			if *at, err = time.Parse(time.RFC3339, v); err != nil {
+				return nil, access.ErrInvalid
+			}
+		}
+	}
+	if _, ok := store.AuditTypes[f.Type]; f.Type != "" && !ok || !slices.Contains([]string{"", "allowed", "denied"}, f.Outcome) ||
+		len(f.Query) > 200 || !utf8.ValidString(f.Query) || strings.ContainsRune(f.Query, 0) {
+		return nil, access.ErrInvalid
+	}
+	items, err := s.store.Audit(r.Context(), f)
 	if err != nil {
 		return nil, err
 	}
