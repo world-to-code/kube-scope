@@ -15,6 +15,8 @@ function res(kind: Kind, name: string, status: Status, reason: string, owner: Re
   return { ...ref(kind, name), status, reason, observedAt, firstSeenAt: "2026-11-30T09:00:00Z", owner };
 }
 
+const startsOf = (rs: readonly Resource[]) => Object.fromEntries(rs.map((r) => [r.uid, r.observedAt]));
+
 describe("groupProblems", () => {
   const deploy = ref("Deployment", "cart");
   const rs = ref("ReplicaSet", "cart-7d9");
@@ -25,13 +27,14 @@ describe("groupProblems", () => {
       res("Pod", "cart-7d9-b", "error", "CrashLoopBackOff", rs, "2026-11-30T10:02:00Z"),
     ];
     expect(unresolvedOwners(pods)).toEqual([rs.uid]);
-    const groups = groupProblems(pods, new Map([[rs.uid, [deploy]]]));
+    const groups = groupProblems(pods, new Map([[rs.uid, [deploy]]]), startsOf(pods));
     expect(groups).toHaveLength(1);
     const g = groups[0];
     expect(g?.root).toEqual(deploy);
     expect(g?.rootStatus).toBeNull();
     expect(g?.pods).toHaveLength(2);
     expect(g?.since).toBe(Date.parse("2026-11-30T10:02:00Z")); // 가장 먼저 나빠진 때
+    expect(groupProblems(pods, new Map(), {})[0]?.since).toBeNull(); // 시작 시각을 모르면 observedAt 으로 대신하지 않는다
     expect(g && summarize(g)).toBe("Pod 2개 CrashLoopBackOff");
     expect(g?.focusUid).toBe("Pod-cart-7d9-a");
   });
@@ -42,7 +45,7 @@ describe("groupProblems", () => {
     const p = res("Pod", "cart-7d9-a", "pending", "Unschedulable", rs);
     const orphan = res("Pod", "job-x-1", "error", "Error", ref("Job", "job-x"));
     expect(unresolvedOwners([d, r, p, orphan])).toEqual(["Job-job-x"]);
-    const groups = groupProblems([d, r, p, orphan], new Map());
+    const groups = groupProblems([d, r, p, orphan], new Map(), {});
     expect(groups.map((g) => g.root.name)).toEqual(["job-x", "cart"]); // 오류가 저하보다 먼저
     const cart = groups[1];
     expect(cart?.members).toHaveLength(3);
@@ -54,7 +57,7 @@ describe("groupProblems", () => {
   it("소유자가 없는 리소스는 자기 자신이 한 건이고, 정상인 것은 버린다", () => {
     const pv = res("PersistentVolume", "pvc-1", "degraded", "Released");
     const ok = res("Pod", "fine", "healthy", "");
-    const groups = groupProblems([pv, ok], new Map());
+    const groups = groupProblems([pv, ok], new Map(), {});
     expect(groups).toHaveLength(1);
     expect(groups[0] && summarize(groups[0])).toBe("Released");
     expect(explainReason("Released")).toMatch(/볼륨/);
@@ -63,7 +66,7 @@ describe("groupProblems", () => {
 
   it("묶음에 속한 리소스의 가장 최근 경고 이벤트를 찾는다", () => {
     const p = res("Pod", "cart-7d9-a", "error", "CrashLoopBackOff", rs);
-    const [g] = groupProblems([p], new Map([[rs.uid, [deploy]]]));
+    const [g] = groupProblems([p], new Map([[rs.uid, [deploy]]]), {});
     const ev = (id: string, object: ResourceRef, severity: "WARN" | "INFO" = "WARN"): KubeEvent => ({ id, ts: "2026-11-30T10:00:00Z", firstTs: null, count: 1, severity, reason: "BackOff", message: id, component: "kubelet", object });
     const events = [ev("other", ref("Pod", "else")), ev("info", p, "INFO"), ev("on-root", deploy), ev("older", p)];
     expect(g && latestEventFor(g, events)?.id).toBe("on-root");

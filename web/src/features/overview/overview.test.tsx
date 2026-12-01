@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
-import type { Resource, ResourceRef } from "../../api/types";
+import type { Resource, ResourceRef, SharedProblem } from "../../api/types";
 import { ClockProvider } from "../../lib/clock";
 import { renderApp, stubFetch } from "../../test/utils";
 import OverviewPage from "./OverviewPage";
@@ -12,11 +12,12 @@ const rs: ResourceRef = { uid: "rs-cart", kind: "ReplicaSet", namespace: "shop",
 const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
 
 function pod(name: string): Resource {
-  return { uid: `p-${name}`, kind: "Pod", namespace: "shop", name, status: "error", reason: "CrashLoopBackOff", observedAt: iso(35.5), firstSeenAt: iso(90), owner: rs };
+  return { uid: `p-${name}`, kind: "Pod", namespace: "shop", name, status: "error", reason: "CrashLoopBackOff", observedAt: iso(1), firstSeenAt: iso(90), owner: rs };
 }
 
-function stub(problems: Resource[]) {
+function stub(problems: Resource[], shared: SharedProblem[] = []) {
   return stubFetch({
+    "/api/v1/problems/context": () => ({ at: iso(0), since: Object.fromEntries(problems.map((p) => [p.uid, iso(35.5)])), shared }),
     "/api/v1/meta": () => ({ clusterId: "test", oldest: iso(600), newest: iso(0), retentionDays: 14, kinds: [], namespaces: ["shop"] }),
     "/api/v1/resources": () => ({ at: iso(0), items: problems, nextCursor: null, total: problems.length }),
     "/api/v1/resources/rs-cart": () => ({
@@ -99,6 +100,18 @@ describe("OverviewPage", () => {
     expect(await screen.findByRole("link", { name: "Node 2개" })).toHaveAttribute("href", "/resources/cluster?kind=Node");
     expect(screen.getByRole("link", { name: "PV 26개" })).toHaveAttribute("href", "/resources/storage?kind=PersistentVolume");
     expect(screen.getByRole("link", { name: "네임스페이스 없는 경고 7건" })).toHaveAttribute("href", "/explore?namespace=_cluster&tab=events");
+  });
+
+  it("문제가 있는 노드와 거기서 실행되는 워크로드를 원인이라고 하지 않고 잇는다", async () => {
+    const node: Resource = { uid: "n1", kind: "Node", namespace: "", name: "worker-1", status: "error", reason: "NodeStatusUnknown", observedAt: iso(1), firstSeenAt: iso(500), owner: null };
+    stub([pod("cart-7d9-a")], [{ resource: node, since: iso(40), affected: [{ root: deploy, status: "error", pods: 1, since: null }] }]);
+    renderApp(page, "/");
+    const box = (await screen.findByRole("heading", { name: "함께 쓰는 리소스에도 문제가 있습니다" })).closest("section") as HTMLElement;
+    expect(within(box).getByText("노드가 응답하지 않습니다")).toBeInTheDocument();
+    expect(within(box).getByText("이 노드에서 실행되는 워크로드 1개에도 문제가 있습니다")).toBeInTheDocument();
+    expect(within(box).getByRole("link", { name: /cart/ })).toHaveTextContent("시작 시각 모름");
+    expect(within(box).getByRole("link", { name: /cart/ }).getAttribute("href")).toContain("uid=d-cart");
+    expect(within(box).getByText(/어느 쪽이 원인인지는 판단하지 않습니다/)).toBeInTheDocument();
   });
 
   it("문제가 없으면 그렇다고 말한다", async () => {

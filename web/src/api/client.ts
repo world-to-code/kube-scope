@@ -25,6 +25,7 @@ import type {
   StoryResponse,
   TimelineParams,
   TimelineResponse,
+  ProblemContext,
 } from "./types";
 
 export const API_BASE = "/api/v1";
@@ -179,6 +180,9 @@ export const api = {
 
   resource: (uid: string, p: { at?: string }, signal?: AbortSignal) =>
     getJson<ResourceDetailResponse>(`/resources/${encodeURIComponent(uid)}`, { at: p.at }, signal),
+
+  problemContext: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
+    getJson<ProblemContext>("/problems/context", { namespace: p.namespace, at: p.at }, signal),
 
   graph: (p: GraphParams, signal?: AbortSignal) =>
     getJson<GraphResponse>("/graph", { namespace: p.namespace, at: p.at, status: p.status, kind: p.kind }, signal),

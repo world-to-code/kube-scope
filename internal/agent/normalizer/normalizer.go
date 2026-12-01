@@ -592,23 +592,25 @@ func jobDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 func nodeDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	raw := obj.Object
 	conds, _, _ := unstructured.NestedSlice(raw, "status", "conditions")
+	status := map[string]string{}
 	for _, condRaw := range conds {
-		cond, ok := condRaw.(map[string]interface{})
-		if !ok {
-			continue
+		if cond, ok := condRaw.(map[string]interface{}); ok {
+			t, _ := cond["type"].(string)
+			status[t], _ = cond["status"].(string)
 		}
-		t, _ := cond["type"].(string)
-		s, _ := cond["status"].(string)
-		if t == "Ready" {
-			switch s {
-			case "True":
-				return DerivedStatusHealthy, ""
-			case "False":
-				return DerivedStatusError, "NodeNotReady"
-			case "Unknown":
-				return DerivedStatusUnknown, "NodeStatusUnknown"
+	}
+	switch status["Ready"] {
+	case "True":
+		for _, t := range []string{"MemoryPressure", "DiskPressure", "PIDPressure"} {
+			if status[t] == "True" {
+				return DerivedStatusDegraded, t
 			}
 		}
+		return DerivedStatusHealthy, ""
+	case "False":
+		return DerivedStatusError, "NodeNotReady"
+	case "Unknown": // 노드가 꺼지거나 kubelet 이 멈추면 컨트롤러가 Unknown 으로 바꾼다
+		return DerivedStatusError, "NodeStatusUnknown"
 	}
 	return DerivedStatusUnknown, ""
 }

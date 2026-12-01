@@ -28,9 +28,10 @@ export interface ProblemGroup {
 
 /**
  * 문제 리소스를 최상위 소유자별로 묶는다.
+ * `starts` 는 uid 마다 문제가 시작된 시각이다. observedAt 은 내용만 바뀌어도 새로워지므로 쓰지 않는다.
  * `ancestors` 는 문제 목록에 없는 소유자(건강한 ReplicaSet 등)의 조상 사슬이다 (직속부터 최상위까지).
  */
-export function groupProblems(problems: readonly Resource[], ancestors: ReadonlyMap<string, readonly ResourceRef[]>): ProblemGroup[] {
+export function groupProblems(problems: readonly Resource[], ancestors: ReadonlyMap<string, readonly ResourceRef[]>, starts: Readonly<Record<string, string>>): ProblemGroup[] {
   const byUid = new Map<string, Resource>();
   for (const r of problems) if (isProblem(r.status)) byUid.set(r.uid, r);
 
@@ -74,8 +75,12 @@ export function groupProblems(problems: readonly Resource[], ancestors: Readonly
     }
     let since: number | null = null;
     for (const m of members) {
-      const t = parseTime(m.observedAt);
-      if (t !== null && (since === null || t < since)) since = t;
+      const t = parseTime(starts[m.uid]);
+      if (t === null) {
+        since = null; // 하나라도 모르면 그것이 더 먼저일 수 있다
+        break;
+      }
+      if (since === null || t < since) since = t;
     }
     out.push({
       key: root.uid,
@@ -126,7 +131,11 @@ const REASON_TEXT: Record<string, string> = {
   ContainersNotReady: "컨테이너가 준비 상태가 아닙니다",
   ContainerCreating: "컨테이너를 만드는 중입니다",
   Pending: "아직 시작하지 못했습니다",
-  NodeNotReady: "노드가 응답하지 않습니다",
+  NodeNotReady: "노드가 준비되지 않았습니다",
+  NodeStatusUnknown: "노드가 응답하지 않습니다",
+  MemoryPressure: "노드의 메모리가 부족합니다",
+  DiskPressure: "노드의 디스크가 부족합니다",
+  PIDPressure: "노드에서 만들 수 있는 프로세스가 부족합니다",
   BackoffLimitExceeded: "재시도 한도를 넘겨 실패했습니다",
   ProgressDeadlineExceeded: "롤아웃이 제한 시간 안에 끝나지 않았습니다",
   MinimumReplicasUnavailable: "준비된 Pod 수가 모자랍니다",

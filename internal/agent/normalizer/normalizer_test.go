@@ -1199,11 +1199,15 @@ func TestNormalizer_DerivedStatus_Node(t *testing.T) {
 	tests := []struct {
 		name        string
 		readyStatus string
+		pressure    string
 		wantStatus  DerivedStatus
+		wantReason  string
 	}{
-		{"Ready_True_Healthy", "True", DerivedStatusHealthy},
-		{"Ready_False_Error", "False", DerivedStatusError},
-		{"Ready_Unknown_Unknown", "Unknown", DerivedStatusUnknown},
+		{"Ready_True_Healthy", "True", "", DerivedStatusHealthy, ""},
+		{"Ready_False_Error", "False", "", DerivedStatusError, "NodeNotReady"},
+		{"Ready_Unknown_Error", "Unknown", "", DerivedStatusError, "NodeStatusUnknown"},
+		{"DiskPressure_Degraded", "True", "DiskPressure", DerivedStatusDegraded, "DiskPressure"},
+		{"Down_Beats_Pressure", "Unknown", "MemoryPressure", DerivedStatusError, "NodeStatusUnknown"},
 	}
 
 	for _, tc := range tests {
@@ -1212,6 +1216,7 @@ func TestNormalizer_DerivedStatus_Node(t *testing.T) {
 			t.Parallel()
 			u := makeNode("node-1")
 			u.Object["status"].(map[string]interface{})["conditions"] = []interface{}{
+				map[string]interface{}{"type": tc.pressure, "status": "True"},
 				map[string]interface{}{"type": "Ready", "status": tc.readyStatus},
 			}
 
@@ -1221,8 +1226,8 @@ func TestNormalizer_DerivedStatus_Node(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("expected 1 observation, got %d", len(got))
 			}
-			if got[0].DerivedStatus != tc.wantStatus {
-				t.Errorf("DerivedStatus: want %s, got %s", tc.wantStatus, got[0].DerivedStatus)
+			if got[0].DerivedStatus != tc.wantStatus || got[0].StatusReason != tc.wantReason {
+				t.Errorf("want %s %q, got %s %q", tc.wantStatus, tc.wantReason, got[0].DerivedStatus, got[0].StatusReason)
 			}
 		})
 	}

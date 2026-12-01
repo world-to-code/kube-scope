@@ -70,6 +70,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"ProblemSince": func(ctx context.Context) (out []string, err error) {
+			m, err := s.ProblemSince(ctx, c, []string{"pod-a", "cm-a", "pod-b", "node"}, to)
+			for uid := range m {
+				out = append(out, uid)
+			}
+			return out, err
+		},
 		"Events": func(ctx context.Context) (out []string, err error) {
 			rows, err := s.Events(ctx, c, EventFilter{Limit: 100})
 			for _, r := range rows {
@@ -116,7 +123,7 @@ func TestScope(t *testing.T) {
 	s, ctx := open(t)
 	res := func(uid, kind, ns string) normalizer.ResourceObservation {
 		o := obs(uid, "1", normalizer.EventTypeCreated, t0)
-		o.Kind, o.Namespace = kind, ns
+		o.Kind, o.Namespace, o.DerivedStatus = kind, ns, normalizer.DerivedStatusError
 		return o
 	}
 	ev := func(uid, kind, ns string) normalizer.RuntimeEvent {
@@ -153,7 +160,7 @@ func TestScope(t *testing.T) {
 	both := func(v ...string) []string { return v }
 	same := func(uids []string, more map[string][]string) map[string][]string {
 		out := map[string][]string{}
-		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations"} {
+		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "ProblemSince"} {
 			out[name] = uids
 		}
 		for k, v := range more {

@@ -13,6 +13,7 @@
 ```ts
 type Status = "healthy" | "degraded" | "error" | "pending" | "terminating" | "unknown";
 // unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob, Ingress, ServiceAccount, ResourceQuota, LimitRange, PriorityClass, StorageClass, IngressClass).
+// Node 는 Ready 가 False 거나 Unknown(노드가 꺼짐, kubelet 이 멈춤)이면 error, 메모리·디스크·PID 가 부족하면 degraded 다.
 // 대상 Pod 가 없는 PodDisruptionBudget, 멈춰 둔 InferenceService, 실패로 끝난 Workflow(지난 결과)도 unknown 이다. 문제로 세지 않는다.
 
 type Kind = "Pod" | "Deployment" | "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob"
@@ -30,7 +31,7 @@ interface ResourceRef { uid: string; kind: Kind; namespace: string; name: string
 interface Resource extends ResourceRef {
   status: Status;
   reason: string;            // 상태의 이유 (CrashLoopBackOff, Pending ...). 없으면 ""
-  observedAt: string;        // 이 상태가 관측된 시각 (마지막 변화)
+  observedAt: string;        // 마지막으로 기록된 변화의 시각. 상태는 그대로이고 내용만 바뀌어도 새로워진다. 문제가 시작된 시각은 /problems/context 의 since
   firstSeenAt: string;       // 이 리소스를 처음 본 시각
   owner: ResourceRef | null; // 직속 소유자 (controller ownerReference). 수집되지 않은 종류면 null
   summary: Summary | null;   // 표의 열로 쓰는 종류별 요약. 읽을 것이 없으면 null
@@ -261,6 +262,17 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 ```
 - `group`, `resource`, `namespace`, `name` 순서로 정렬하고, 마지막 항목 다음부터 이어 읽는 커서를 쓴다. 뒤쪽을 읽어도 느려지지 않는다.
 - `resource` 를 빼면 모든 종류에서 이름으로 찾는다. 이때 `q` 는 두 글자 이상이어야 한다 (아니면 400).
+
+## GET /api/v1/problems/context?namespace=&at=
+
+```ts
+{ at: string;
+  since: Record<string, string>;   // 문제 리소스의 uid → 시작 시각
+  shared: Array<{ resource: Resource; since: string | null;
+                  affected: Array<{ root: ResourceRef; status: Status; pods: number; since: string | null }> }> }
+```
+- 문제는 `error`, `degraded`, `pending` 이다. 시작 시각은 **마지막으로 문제가 아니던 기록 다음의 첫 기록**이다. 그 사이에 문제의 종류가 바뀌어도 이어진 것으로 본다. `resource.history` 로 볼 수 없는 리소스는 없고, 여러 Pod 의 시각은 하나라도 모르면 null 이다. 수집을 시작했을 때나 남아 있는 첫 기록에 이미 문제였다면 실제로는 더 먼저 시작했을 수 있다.
+- `shared` 는 문제가 있는 Node·PersistentVolumeClaim·PersistentVolume 과, 그것을 쓰면서 **역시 문제가 있는** Pod 의 워크로드다 (`runsOn`, `uses`, `binds`). PV 가 문제면 그 PVC 는 따로 나오지 않는다. 원인이라는 뜻은 아니다. 볼 수 없는 리소스는 잇지 않는다. `namespace` 는 Pod 의 네임스페이스에 적용한다.
 
 ## GET /api/v1/graph?namespace=&at=&status=&kind=
 

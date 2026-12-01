@@ -197,6 +197,27 @@ export interface GraphResponse {
   truncated: boolean;
 }
 
+export interface SharedWorkload {
+  root: ResourceRef;
+  status: Status;
+  /** 문제가 있는 Pod 수 */
+  pods: number;
+  since: string | null;
+}
+
+export interface SharedProblem {
+  resource: Resource;
+  since: string | null;
+  affected: SharedWorkload[];
+}
+
+export interface ProblemContext {
+  at: string;
+  /** uid → 끊기지 않고 이어진 문제가 시작된 시각. 이력을 볼 수 없는 리소스는 없다 */
+  since: Record<string, string>;
+  shared: SharedProblem[];
+}
+
 export interface EventsResponse {
   items: KubeEvent[];
   nextCursor: string | null;

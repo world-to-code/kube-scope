@@ -248,6 +248,15 @@ export const problemsQuery = (namespace: string | null, at: string | null) =>
     placeholderData: keepPreviousData,
   });
 
+/** 문제가 시작된 시각과, 문제가 있는 리소스를 함께 쓰는 워크로드. */
+export const problemContextQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["problemContext", namespace, at] as const,
+    queryFn: ({ signal }) => api.problemContext({ namespace: opt(namespace), at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+  });
+
 export const resourceDetailQuery = (uid: string, at: string | null) =>
   queryOptions({
     queryKey: ["resource", uid, at] as const,

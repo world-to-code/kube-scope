@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { changesQuery, eventsQuery, kindCountsQuery, metaQuery, namespacesQuery, problemsQuery } from "../../api/queries";
+import { changesQuery, eventsQuery, kindCountsQuery, metaQuery, namespacesQuery, problemContextQuery, problemsQuery } from "../../api/queries";
 import type { Kind, KubeEvent, NamespaceSummary, Status } from "../../api/types";
 import { CloseIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -22,6 +22,7 @@ import { groupTrouble, mergeTrouble, type Trouble, type TroubleGroup } from "../
 import { dismiss, loadDismissed, saveDismissed } from "../../lib/dismissed";
 import { useTimeline } from "../../lib/useTimeline";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warnings";
+import { SharedProblems } from "./SharedProblems";
 
 const section = "min-w-0 rounded-xl border border-line bg-surface";
 const openBtn =
@@ -52,8 +53,8 @@ const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, old
     // refTime 은 10초마다 움직인다. "6시간 안인가" 만 쓰므로 링크는 그대로다.
   }, [group.root.kind, group.root.uid, group.since, refTime, namespace, at]);
   return (
-    <li className="flex items-stretch border-t border-line first:border-t-0">
-      <Link to={{ pathname: "/explore", search }} className={`group relative grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 py-4 pl-7 hover:bg-raised focus-visible:relative ${replay ? "pr-3" : "pr-5"}`}>
+    <li className="flex flex-col border-t border-line first:border-t-0 md:flex-row md:items-stretch">
+      <Link to={{ pathname: "/explore", search }} className={`group relative grid min-w-0 flex-1 grid-cols-1 items-center md:grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-2 py-4 pl-7 hover:bg-raised focus-visible:relative ${replay ? "pr-3" : "pr-5"}`}>
         <span className={`absolute top-3 bottom-3 left-2.5 w-1.5 rounded-full ${STATUS_BAR[group.worst]}`} aria-hidden />
         <span className="flex min-w-0 flex-col gap-1.5">
           <span className="flex min-w-0 items-center gap-2.5">
@@ -81,17 +82,17 @@ const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, old
         </span>
         <span className="flex shrink-0 items-center gap-5">
           {group.since === null ? null : sinceIsKnown(group.since, oldest) ? (
-            <span className="flex flex-col items-end" title={`${formatFull(group.since)}에 이 상태가 관측됐습니다`}>
+            <span className="flex flex-col items-start md:items-end" title={`${formatFull(group.since)}부터 문제가 이어지고 있습니다`}>
               <span className="tnum text-lg font-bold text-ink">{formatDuration(refTime - group.since)}</span>
               <span className="tnum text-xs text-ink-3">{formatHm(group.since, refTime)}부터</span>
             </span>
           ) : (
-            <span className="flex flex-col items-end" title={`수집을 시작한 ${formatFull(group.since)}에 이미 이 상태였습니다. 실제로 언제 시작됐는지는 알 수 없습니다.`}>
+            <span className="flex flex-col items-start md:items-end" title={`수집을 시작한 ${formatFull(group.since)}에 이미 이 상태였습니다. 실제로 언제 시작됐는지는 알 수 없습니다.`}>
               <span className="text-lg font-bold text-ink">수집 시작 전부터</span>
               <span className="tnum text-xs text-ink-3">{formatDuration(refTime - group.since).replace(/째$/, "")} 넘게 이어짐</span>
             </span>
           )}
-          <span className={openBtn}>탐색기에서 열기</span>
+          <span className={`${openBtn} max-md:hidden`}>탐색기에서 열기</span>
         </span>
       </Link>
       {replay ? (
@@ -99,7 +100,7 @@ const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, old
           to={replay}
           aria-label={`${group.root.name} 재연`}
           title={`${group.root.name} 에 일어난 일을 순서대로 다시 봅니다`}
-          className="mr-5 inline-flex h-9 shrink-0 items-center gap-1.5 self-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold whitespace-nowrap text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+          className="mb-4 ml-7 inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-md md:mr-5 md:mb-0 md:ml-0 md:self-center border border-line-strong bg-surface px-3 text-sm font-bold whitespace-nowrap text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
         >
           <ReplayIcon width={15} height={15} />
           재연
@@ -121,7 +122,8 @@ function Problems() {
   const warnEvents = events.data?.pages[0]?.items;
   const [showAll, setShowAll] = useState(false);
 
-  const groups = useMemo(() => (q.data ? groupProblems(q.data.items, new Map(q.data.ancestors)) : []), [q.data]);
+  const starts = useQuery(problemContextQuery(url.namespace, url.at)).data?.since;
+  const groups = useMemo(() => (q.data ? groupProblems(q.data.items, new Map(q.data.ancestors), starts ?? {}) : []), [q.data, starts]);
   const namespaces = useMemo(() => new Set(groups.map((g) => g.root.namespace).filter((ns) => ns !== "")).size, [groups]);
   const scope = url.namespace ? `${namespaceLabel(url.namespace)}에 ` : "";
   const when = url.atMs === null ? "지금" : "이 시점에";
@@ -179,6 +181,7 @@ function Problems() {
           그래프에서 문제만 보기
         </Link>
       </div>
+      <SharedProblems refTime={refTime} oldest={oldest} />
       <ul className={`${section} overflow-hidden`}>
         {shown.map((g) => (
           <ProblemRow
