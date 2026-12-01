@@ -10,6 +10,7 @@
    상태색(빨강·호박·청록·자주·초록)은 상태에만 쓰고, 항상 모양이 다른 아이콘과 같이 나온다. */
 :root {
   color-scheme: light;
+  --time-col: 116px; /* 날짜까지 나오는 시각(MM-DD HH:MM:SS)이 한 줄에 들어가는 폭 */
   --bg: #f0f1ed;
   --surface: #ffffff;
   --raised: #f5f5f2;

@@ -11,7 +11,7 @@ const ROW_HEIGHT = 60;
 /** 좁은 패널에서는 네 칸을 세 줄로 접는다. */
 const COMPACT_ROW_HEIGHT = 82;
 const COMPACT_BELOW = 700;
-const GRID = "grid grid-cols-[76px_148px_minmax(0,0.9fr)_minmax(0,1.6fr)] items-center gap-4 px-5";
+const GRID = "grid grid-cols-[var(--time-col)_148px_minmax(0,0.9fr)_minmax(0,1.6fr)] items-center gap-4 px-5";
 
 const Row = memo(function Row({ step, current, past, refTime, compact, onPick }: { step: StoryStep; current: boolean; past: boolean; refTime: number; compact: boolean; onPick: (t: number) => void }) {
   const ms = parseTime(step.at);

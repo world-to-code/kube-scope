@@ -45,7 +45,7 @@ const Row = memo(function Row({ m, current, future, refTime, onPick }: { m: Mome
         onClick={() => onPick(m)}
         aria-current={current ? "step" : undefined}
         title={what}
-        className={`grid w-full grid-cols-[84px_72px_minmax(0,1.1fr)_minmax(0,1.6fr)] items-center gap-3 border-l-4 px-3 py-1 text-left text-sm focus-visible:outline-offset-[-2px] ${
+        className={`grid w-full grid-cols-[var(--time-col)_72px_minmax(0,1.1fr)_minmax(0,1.6fr)] items-center gap-3 border-l-4 px-3 py-1 text-left text-sm focus-visible:outline-offset-[-2px] ${
           current ? "border-l-past bg-raised" : "border-l-transparent hover:bg-raised"
         } ${future ? "opacity-60" : ""}`}
       >

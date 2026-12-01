@@ -49,7 +49,7 @@ const EventRow = memo(function EventRow({
         type="button"
         onClick={() => onSelect(event.object.uid)}
         aria-current={selected ? "true" : undefined}
-        className="grid min-w-0 flex-1 grid-cols-[84px_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
+        className="grid min-w-0 flex-1 grid-cols-[var(--time-col)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
       >
         <TimeText iso={event.ts} stacked />
         <span className="flex min-w-0 flex-col gap-1">

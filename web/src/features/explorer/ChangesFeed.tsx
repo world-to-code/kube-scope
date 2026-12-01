@@ -58,7 +58,7 @@ export const ChangeRow = memo(function ChangeRow({
         type="button"
         onClick={() => onSelect(change.resource.uid)}
         aria-current={selected ? "true" : undefined}
-        className="grid min-w-0 flex-1 grid-cols-[84px_48px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
+        className="grid min-w-0 flex-1 grid-cols-[var(--time-col)_48px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
       >
         <TimeText iso={change.observedAt} stacked />
         <span className={`inline-flex h-6 items-center justify-center rounded-[5px] border text-xs font-semibold ${CHANGE_CLASS[change.change]}`}>
@@ -77,7 +77,13 @@ export const ChangeRow = memo(function ChangeRow({
           <ReplayIcon width={14} height={14} />
           <span className="hidden 2xl:inline">재연</span>
         </Link>
-      ) : null}
+      ) : (
+        // 같은 크기의 빈자리를 두어, 버튼이 없는 행에서도 상태 열이 밀리지 않게 한다.
+        <span aria-hidden className="invisible mr-2 inline-flex h-8 shrink-0 items-center gap-1.5 self-center border px-2.5 text-xs font-semibold">
+          <ReplayIcon width={14} height={14} />
+          <span className="hidden 2xl:inline">재연</span>
+        </span>
+      )}
       <JumpButton iso={change.observedAt} onJump={onJump} />
     </div>
   );

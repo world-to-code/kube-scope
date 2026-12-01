@@ -487,7 +487,7 @@ const TroubleRow = memo(function TroubleRow({ item, search, outcome, past, onDis
       </button>
     <Link
       to={{ pathname: "/explore", search }}
-      className={`grid grid-cols-[76px_minmax(0,1fr)] gap-x-3 py-2.5 pr-11 pl-5 hover:bg-raised focus-visible:relative ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
+      className={`grid grid-cols-[var(--time-col)_minmax(0,1fr)] gap-x-3 py-2.5 pr-11 pl-5 hover:bg-raised focus-visible:relative ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
     >
       <TimeText iso={item.iso} stacked />
       <span className="flex min-w-0 flex-col gap-1">
@@ -540,7 +540,7 @@ function TroubleGroupRow({ group, outcome, past, onDismiss, children }: { group:
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`grid w-full grid-cols-[76px_minmax(0,1fr)] gap-x-3 py-2.5 pr-11 pl-5 text-left hover:bg-raised focus-visible:outline-offset-[-2px] ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
+        className={`grid w-full grid-cols-[var(--time-col)_minmax(0,1fr)] gap-x-3 py-2.5 pr-11 pl-5 text-left hover:bg-raised focus-visible:outline-offset-[-2px] ${outcome === "cleared" ? "opacity-70 hover:opacity-100" : ""}`}
       >
         <TimeText iso={group.latest.iso} stacked />
         <span className="flex min-w-0 flex-col gap-1">
