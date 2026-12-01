@@ -1,0 +1,27 @@
+# 초안이다. policy.yaml 을 적용하고 막는지 확인한 뒤에만 적용한다.
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: kubescope-access, namespace: kubescope }
+automountServiceAccountToken: false
+---
+# update, patch, deletecollection, escalate, impersonate 와 Role 을 읽거나 바꾸는 권한은 주지 않는다.
+# 클러스터 전체의 RoleBinding 을 만들고 지울 수 있다. 어디에 무엇을 할 수 있는지는 policy.yaml 이 좁힌다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-access }
+rules:
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [rolebindings]
+    verbs: [get, list, create, delete]
+  # 자신에게 없는 권한이 든 역할이라도 이 셋만 연결할 수 있다. policy.yaml 의 목록과 같다.
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [kubescope-user-configmap-read, kubescope-user-pod-logs, kubescope-user-yaml-read]
+    verbs: [bind]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: kubescope-access }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kubescope-access }
+subjects:
+  - { kind: ServiceAccount, name: kubescope-access, namespace: kubescope }
