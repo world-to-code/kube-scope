@@ -39,4 +39,10 @@ var KindResources = map[string]KindResource{
 	"ValidatingPolicy":               {"policies.kyverno.io", "validatingpolicies", true},
 	"ImageValidatingPolicy":          {"policies.kyverno.io", "imagevalidatingpolicies", true},
 	"PolicyReport":                   {"wgpolicyk8s.io", "policyreports", false},
+
+	// 최고 관리자만 본다 (rbac.go)
+	"Role":               {rbacGroup, "roles", false},
+	"ClusterRole":        {rbacGroup, "clusterroles", true},
+	"RoleBinding":        {rbacGroup, "rolebindings", false},
+	"ClusterRoleBinding": {rbacGroup, "clusterrolebindings", true},
 }

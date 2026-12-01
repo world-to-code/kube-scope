@@ -215,6 +215,7 @@ type Result = "excluded" | "unknown" | "passed";
 - Pod 를 볼 수 있으면 그 Pod 가 쓰는 ConfigMap·PVC 의 이름도 보인다. Event 의 문장에 다른 리소스나 키의 이름이 들어 있을 수 있다.
 - 변화와 Event 에 붙는 소유자의 이름은 그 소유자를 `resource.view` 로 볼 수 있을 때만 나온다 (이미 지워진 소유자 포함).
 - `/security` 는 Pod 와 모든 정책 종류를 클러스터 전체에서 볼 수 있어야 한다 (과거 시점은 이력까지). 아니면 403.
+- **RBAC(Role, ClusterRole, RoleBinding, ClusterRoleBinding)은 최고 관리자만 본다.** 어떤 권한을 받아도 목록, 변화, Event, 타임라인의 개수, 전체 종류에 나오지 않는다. 누가 무엇을 할 수 있는지 적혀 있어 상위 권한이 드러나기 때문이다.
 - 과거 기록도 **지금** 권한으로 판단한다.
 
 `AUTHZ_KUBERNETES=true` 를 주면 쿠버네티스 RBAC 도 함께 본다. **둘 다** 허용해야 보인다. 백엔드가 종류(와 네임스페이스)마다 `list` 할 수 있는지 `SubjectAccessReview` 로 묻는다.
@@ -520,6 +521,15 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 - 이미 수집한 것만 모은다. 로그인한 사용자가 볼 수 있는 리소스만 쓰므로, 권한이 좁으면 일부만 나온다.
 - 구성 요소는 실행 중인 Pod 의 이미지로 찾고 버전은 태그다. 정해 둔 것만 찾는다. OCI 런타임(runc 등)은 쿠버네티스 API 에 없어서 알 수 없다.
 - 차트는 Deployment, StatefulSet, DaemonSet 의 `helm.sh/chart` 라벨과 Argo CD 앱의 차트 설정으로 찾는다. **Helm 의 릴리스 기록은 Secret 에 있어 읽지 않는다.** 그래서 Argo CD 를 쓰지 않고 이 라벨도 없는 차트는 나오지 않고, 업그레이드 기록도 없다. `version` 은 라벨의 값이고(없으면 빈 문자열), `app.version` 은 앱에 적은 값이다. `oldest` 는 가장 오래된 워크로드가 만들어진 때라 설치한 때와 다를 수 있다.
+
+## GET /api/v1/security/rbac?at=&namespace=
+
+`{ at, collected, roles, bindings }`. 로그인을 켰으면 최고 관리자만 본다. 아니면 403. `namespace` 를 주면 그 네임스페이스와 클러스터 전체의 바인딩을 준다.
+
+- `collected` 가 false 면 아직 수집하지 않은 것이다 (권한이 없다는 뜻이 아니다).
+- `bindings[]`: `{ uid, kind, namespace, name, roleKind, roleName, role, subjects }`. `role` 은 `roles` 의 uid 이고, 빈 값이면 역할이 없어 아무 권한도 주지 않는다.
+- `roles[]`: 바인딩에서 쓰는 역할만 준다. `{ uid, kind, namespace, name, aggregated, rules, risks }`. Secret 의 이름이 드러나지 않게, 규칙의 `resourceNames` 는 정해 둔 리소스(역할, ServiceAccount, 네임스페이스 등)만 수집한다. 이름으로 좁힌 규칙에는 항상 `nameCount` 가 있다.
+- `risks[]`: `{ code, named }`. 규칙에 든 강한 권한이고 `named` 면 정해 둔 이름에만 쓸 수 있다. `all`(모든 것. 이때는 이것만), `rbac`(역할의 escalate, bind), `impersonate`, `tokens`(ServiceAccount 토큰 만들기), `secrets`(읽기), `exec`(exec, attach), `nodes`(nodes/proxy), `workloads`(Pod 를 실행하는 리소스를 만들거나 바꿈). 정해 둔 것만 찾으므로, 없다고 해서 안전하다는 뜻은 아니다. 정책(ValidatingAdmissionPolicy)이 막는 것은 반영하지 않는다.
 
 ## GET /api/v1/security?at=&namespace=
 

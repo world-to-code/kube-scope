@@ -58,7 +58,11 @@ func NewAccessScope(st *access.State, user string) (*Scope, error) {
 		f.rules[a] = normalize(f.rules[a])
 	}
 	f.keys = normalize(f.keys)
-	return newScope(f, []any{f.rules, f.keys})
+	sc, err := newScope(f, []any{f.rules, f.keys, st.Root(user)})
+	if err == nil && !st.Root(user) {
+		sc.filters = append(sc.filters, hideRBAC{})
+	}
+	return sc, err
 }
 
 // normalize 는 순서와 중복이 달라도 같은 범위가 같은 키를 갖게 한다.

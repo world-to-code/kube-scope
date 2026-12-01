@@ -67,6 +67,11 @@ var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 	inferenceServiceGVR: statusOnly(),
 	certificateGVR:      statusOnly("notAfter", "renewalTime"),
 	workflowGVR:         statusOnly("phase", "progress", "startedAt", "finishedAt"),
+	// 추출기는 rbac.go
+	roleGVR:               extractRole,
+	clusterRoleGVR:        extractRole,
+	roleBindingGVR:        extractBinding,
+	clusterRoleBindingGVR: extractBinding,
 	// Config (security-sensitive)
 	{Group: "", Version: "v1", Resource: "configmaps"}: extractConfigMap,
 	{Group: "", Version: "v1", Resource: "secrets"}:    extractSecret,

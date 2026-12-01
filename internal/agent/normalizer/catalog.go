@@ -28,7 +28,8 @@ var (
 
 // annotationsDenied 는 어노테이션을 통째로 싣지 않는 종류다. Secret 이름이나 설정의 사본이 적힐 수 있다.
 var annotationsDenied = map[string]bool{"Secret": true, "ServiceAccount": true, "StorageClass": true,
-	"Cluster": true, "InferenceService": true, "Certificate": true, "Workflow": true}
+	"Cluster": true, "InferenceService": true, "Certificate": true, "Workflow": true,
+	"Role": true, "ClusterRole": true, "RoleBinding": true, "ClusterRoleBinding": true}
 
 func extractPDB(obj *unstructured.Unstructured) map[string]interface{} {
 	status := asMap(obj.Object["status"])

@@ -239,6 +239,167 @@ func TestGrantsMatchPolicy(t *testing.T) {
 	}
 }
 
+// 모든 권한을 받아도 RBAC 은 최고 관리자만 본다. 지금 상태, 이력, Event, 전체 종류 어디로도 새지 않는다.
+func TestRBACIsRootOnly(t *testing.T) {
+	s, ctx := open(t)
+	before := objects
+	t.Cleanup(func() { objects = before })
+	objects = []object{{"Pod", "a", "x"}, {"Role", "a", "x"}, {"RoleBinding", "a", "x"}, {"ClusterRole", "", "x"}, {"ClusterRoleBinding", "", "x"}}
+	seedObjects(t, s, ctx, time.Now().Add(-10*time.Minute))
+	grants := everything()
+	for _, kind := range RBACKinds { // 그 종류를 콕 집어 준 권한
+		k := KindResources[kind]
+		for _, ns := range []string{access.Any, ""} {
+			grants = append(grants, access.Grant{Permission: access.ResourceHistory, Scope: access.Scope{Namespace: ns, Group: k.Group, Resource: k.Name, Name: access.Any}})
+		}
+	}
+	st := stateOf(grants...)
+	user, root := scopeFor(t, st, "u"), scopeFor(t, st, "root")
+	if user.Key() == root.Key() {
+		t.Error("최고 관리자와 캐시를 같이 쓴다")
+	}
+	isRBAC := func(uid string) bool {
+		kind, _, _ := strings.Cut(uid, "|")
+		return slices.Contains(RBACKinds, kind)
+	}
+	const c = "default"
+	now := time.Now()
+	from, to := now.Add(-time.Hour), now.Add(time.Minute)
+	var uids []string
+	for _, o := range objects[1:] {
+		uids = append(uids, o.uid())
+	}
+	for name, read := range map[string]func(context.Context) ([]string, error){
+		"StateAt": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.StateAt(ctx, c, now)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
+		"과거의 StateAt": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.StateAt(ctx, c, now.Add(-5*time.Minute))
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
+		"ResourceAt": func(ctx context.Context) (out []string, err error) {
+			for _, uid := range uids {
+				if _, err := s.ResourceAt(ctx, c, uid, now); err == nil {
+					out = append(out, uid)
+				} else if !errors.Is(err, ErrNotFound) {
+					return nil, err
+				}
+			}
+			return out, nil
+		},
+		"History": func(ctx context.Context) (out []string, err error) {
+			for _, uid := range uids {
+				rows, err := s.History(ctx, c, uid, now, 10)
+				if err != nil {
+					return nil, err
+				}
+				if len(rows) > 0 {
+					out = append(out, uid)
+				}
+			}
+			return out, nil
+		},
+		"Owners": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.Owners(ctx, c, uids)
+			for uid := range rows {
+				out = append(out, uid)
+			}
+			return out, err
+		},
+		"CatalogKinds": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.CatalogKinds(ctx, c)
+			for _, k := range rows {
+				if k.Count != nil {
+					out = append(out, k.Kind+"|")
+				}
+			}
+			return out, err
+		},
+		"Changes": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.Changes(ctx, c, ChangeFilter{Limit: 100})
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
+		"Observations": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.Observations(ctx, c, nil, from, to, 100)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
+		"Events": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.Events(ctx, c, EventFilter{Limit: 100})
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
+		"CatalogObjects": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.CatalogObjects(ctx, c, CatalogFilter{Limit: 100})
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
+	} {
+		for who, sc := range map[string]*Scope{"u": user, "root": root} {
+			got, err := read(WithScope(ctx, sc))
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			seen := map[string]bool{}
+			for _, v := range got {
+				if isRBAC(v) {
+					seen[v] = true
+				}
+			}
+			want := len(RBACKinds)
+			if who == "u" {
+				want = 0
+			}
+			if len(seen) != want {
+				t.Errorf("%s: %s 에게 RBAC %d개, 기대 %d개", name, who, len(seen), want)
+			}
+		}
+	}
+	count := func(sc *Scope) (events, changes int) {
+		rows, err := s.Timeline(WithScope(ctx, sc), c, nil, from, to, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range rows {
+			events, changes = events+b.Events, changes+b.Changes
+		}
+		return events, changes
+	}
+	ue, uc := count(user)
+	re, rc := count(root)
+	if re-ue != len(RBACKinds) || rc-uc != len(RBACKinds) {
+		t.Errorf("타임라인의 개수: 사용자 %d %d, 최고 관리자 %d %d", ue, uc, re, rc)
+	}
+	for _, kind := range RBACKinds {
+		k := KindResources[kind]
+		res := k.Group + "/" + k.Name
+		for _, a := range []Action{View, History, Events} {
+			if user.Sees(a, kind, "a", "x") || user.SeesAll(a, kind) || !root.SeesAll(a, kind) {
+				t.Errorf("%s %d: 판정이 다르다", kind, a)
+			}
+		}
+		if user.filters[1].partial(res) || !root.filters[0].partial(res) {
+			t.Errorf("%s: 전체 종류의 판정이 다르다", res)
+		}
+	}
+}
+
 func TestGrantScopeReads(t *testing.T) {
 	s, ctx := open(t)
 	recent, old := time.Now().Add(-10*time.Second), time.Now().Add(-time.Hour)

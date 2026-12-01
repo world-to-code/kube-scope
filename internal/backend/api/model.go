@@ -81,23 +81,27 @@ type State struct {
 	children  map[string][]string // 소유자 uid → 자식 uid
 	out, in   map[string][]Edge   // owns 가 아닌 관계
 	summaries []*Summary          // Rows 와 같은 순서
+	rbac      []store.ResourceRow // 역할과 바인딩. RBAC 보기에서만 쓴다
 	security  []store.ResourceRow // 정책과 검사 결과. 목록·그래프·집계에는 넣지 않고 보안 보기에서만 쓴다
 }
 
 // NewState 는 행들로 State 를 만든다: 색인과 관계를 한 번 계산해 둔다.
 func NewState(at time.Time, all []store.ResourceRow) *State {
 	rows := make([]store.ResourceRow, 0, len(all))
-	var security []store.ResourceRow
+	var security, rbac []store.ResourceRow
 	for _, r := range all {
-		if slices.Contains(store.SecurityKinds, r.Kind) {
+		switch {
+		case slices.Contains(store.SecurityKinds, r.Kind):
 			security = append(security, r)
-		} else {
+		case slices.Contains(store.RBACKinds, r.Kind):
+			rbac = append(rbac, r)
+		default:
 			rows = append(rows, r)
 		}
 	}
 	s := &State{At: at, Rows: rows, byUID: make(map[string]int, len(rows)), owner: map[string]string{},
 		children: map[string][]string{}, out: map[string][]Edge{}, in: map[string][]Edge{}}
-	s.security = security
+	s.security, s.rbac = security, rbac
 	s.summaries = make([]*Summary, len(rows))
 	nodeByName, pvByName := map[string]string{}, map[string]string{}
 	named := map[[3]string]string{} // 종류, 네임스페이스, 이름 → uid (이름으로 가리키는 대상)

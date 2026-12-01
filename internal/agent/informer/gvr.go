@@ -70,6 +70,11 @@ var OptionalGVRs = map[string]schema.GroupVersionResource{
 	"inferenceservices.serving.kserve.io":      {Group: "serving.kserve.io", Version: "v1beta1", Resource: "inferenceservices"},
 	"certificates.cert-manager.io":             {Group: "cert-manager.io", Version: "v1", Resource: "certificates"},
 	"workflows.argoproj.io":                    {Group: "argoproj.io", Version: "v1alpha1", Resource: "workflows"},
+	// RBAC. 백엔드는 최고 관리자에게만 보여 준다
+	"roles.rbac.authorization.k8s.io":               {Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "roles"},
+	"clusterroles.rbac.authorization.k8s.io":        {Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterroles"},
+	"rolebindings.rbac.authorization.k8s.io":        {Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "rolebindings"},
+	"clusterrolebindings.rbac.authorization.k8s.io": {Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterrolebindings"},
 	// 보안 보기: 네트워크 정책, 어드미션 정책, 정책 검사 결과
 	"networkpolicies.networking.k8s.io":           {Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"},
 	"ciliumnetworkpolicies.cilium.io":             {Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"},
@@ -103,6 +108,10 @@ var kindOf = map[string]string{
 	"inferenceservices":    "InferenceService",
 	"certificates":         "Certificate",
 	"workflows":            "Workflow",
+	"roles":                "Role",
+	"clusterroles":         "ClusterRole",
+	"rolebindings":         "RoleBinding",
+	"clusterrolebindings":  "ClusterRoleBinding",
 }
 
 // KindOf returns the Kind for gvr, or "" when unknown.
@@ -111,17 +120,19 @@ func KindOf(gvr schema.GroupVersionResource) string { return kindOf[gvr.Resource
 // clusterScopedResources maps GVRs that have no namespace to true.
 // These resources always bypass namespace exclusion filtering.
 var clusterScopedResources = map[schema.GroupVersionResource]bool{
-	{Group: "scheduling.k8s.io", Version: "v1", Resource: "priorityclasses"}:           true,
-	{Group: "storage.k8s.io", Version: "v1", Resource: "storageclasses"}:               true,
-	{Group: "storage.k8s.io", Version: "v1", Resource: "volumeattachments"}:            true,
-	{Group: "networking.k8s.io", Version: "v1", Resource: "ingressclasses"}:            true,
-	{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gatewayclasses"}:    true,
-	{Group: "", Version: "v1", Resource: "nodes"}:                                      true,
-	{Group: "", Version: "v1", Resource: "persistentvolumes"}:                          true,
-	{Group: "", Version: "v1", Resource: "namespaces"}:                                 true,
-	{Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"}:  true,
-	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:      true,
-	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}: true,
+	{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterroles"}:        true,
+	{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterrolebindings"}: true,
+	{Group: "scheduling.k8s.io", Version: "v1", Resource: "priorityclasses"}:             true,
+	{Group: "storage.k8s.io", Version: "v1", Resource: "storageclasses"}:                 true,
+	{Group: "storage.k8s.io", Version: "v1", Resource: "volumeattachments"}:              true,
+	{Group: "networking.k8s.io", Version: "v1", Resource: "ingressclasses"}:              true,
+	{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "gatewayclasses"}:      true,
+	{Group: "", Version: "v1", Resource: "nodes"}:                                        true,
+	{Group: "", Version: "v1", Resource: "persistentvolumes"}:                            true,
+	{Group: "", Version: "v1", Resource: "namespaces"}:                                   true,
+	{Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"}:    true,
+	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:        true,
+	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}:   true,
 }
 
 // IsClusterScoped reports whether gvr is a cluster-scoped (non-namespaced) resource.
