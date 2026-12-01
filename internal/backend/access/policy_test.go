@@ -162,7 +162,7 @@ func TestIssue(t *testing.T) {
 		{"대상이 둘", "lead", Grant{User: "dev", Group: "devs", Permission: ResourceView, Scope: pods("shop", "a")}, ErrInvalid, ""},
 		{"관리 권한이 없는 사람", "far", to("dev", ResourceView, pods("shop", "a")), ErrNotFound, ""},
 		{"root", "root", to("boss", ResourceView, pods(Any, Any)), nil, ""},
-		{"아직 없는 기능은 root 도 못 준다", "root", to("dev", PodExec, pods("shop", Any)), ErrInvalid, ""},
+		{"아직 없는 기능은 root 도 못 준다", "root", to("dev", AuditView, Scope{Unit: "part"}), ErrInvalid, ""},
 		{"쓸 수 없는 리소스", "root", to("dev", ConfigKeys, Scope{Namespace: "a", Resource: "pods", Name: "x", Key: "k"}), ErrInvalid, ""},
 		{"키가 빠짐", "root", to("dev", ConfigKeys, config("")), ErrInvalid, ""},
 		{"키를 쓰지 않는 권한에 키", "root", to("dev", ResourceView, config("a")), ErrInvalid, ""},

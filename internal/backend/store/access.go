@@ -541,7 +541,7 @@ var AuditTypes = map[string][]string{
 	"config": {"configmap.%"},
 	"logs":   {"pod.logs.%"},
 	"yaml":   {"resource.yaml.%"},
-	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create"},
+	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec"},
 }
 
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.
@@ -753,6 +753,7 @@ const (
 // WorkloadChange 는 워크로드를 바꾸거나 리소스를 만들거나 고치거나 지우려 한 것이다.
 type WorkloadChange struct {
 	Action, Kind, Namespace, Name, UID string
+	Container                          string // exec 만
 	From, To                           *int64 // 복제본 수
 	Preview                            bool
 	Phase, Reason                      string
@@ -771,6 +772,9 @@ func (s *Store) AuditChange(ctx context.Context, who Actor, c WorkloadChange) er
 			detail["from"] = *c.From
 		}
 	}
+	if c.Container != "" {
+		detail["container"] = c.Container
+	}
 	if c.Preview {
 		detail["preview"] = true
 	}
@@ -785,6 +789,8 @@ func changeAction(action string) string {
 		return string(access.ResourceCreate)
 	case "edit":
 		return string(access.ResourcePatch)
+	case "exec":
+		return string(access.PodExec)
 	}
 	return "workload." + action
 }

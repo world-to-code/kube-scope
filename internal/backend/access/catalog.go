@@ -84,7 +84,7 @@ var Catalog = map[Permission]Info{
 	WorkloadRestart: {Label: "재시작", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}, Change: true, Ready: true},
 	PodLogs:         {Label: "로그 보기", Implies: view, Resources: podOnly, Ready: true},
 	PodMetrics:      {Label: "사용량 보기", Implies: view, Resources: podOnly, Ready: true},
-	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly, Change: true},
+	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly, Change: true, Ready: true},
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
 	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Ready: true},
 	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Change: true, Ready: true},
@@ -101,6 +101,7 @@ var Catalog = map[Permission]Info{
 	ClusterResourceEdit:   {Label: "쿠버네티스: Service, NetworkPolicy, PDB YAML 수정", Role: "kubescope-user-resource-edit", Change: true, Ready: true},
 	ClusterWorkloadCreate: {Label: "쿠버네티스: Pod와 워크로드 만들기", Role: "kubescope-user-workload-create", Change: true, Ready: true},
 	ClusterResourceCreate: {Label: "쿠버네티스: Service, NetworkPolicy, PDB 만들기", Role: "kubescope-user-resource-create", Change: true, Ready: true},
+	ClusterExec:           {Label: "쿠버네티스: Pod 터미널 접속(exec)", Role: "kubescope-user-pod-exec", Change: true, Ready: true},
 	ClusterScale:          {Label: "쿠버네티스: 워크로드 크기 조정", Role: "kubescope-user-workload-scale", Change: true, Ready: true},
 
 	UnitView:     {Label: "관리 영역 보기", Management: true, Ready: true},

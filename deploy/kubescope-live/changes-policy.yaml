@@ -33,6 +33,11 @@ spec:
         request.operation == 'CREATE' && request.?subResource.orValue('') == '' &&
         (request.resource.group + '/' + request.resource.resource) in ['/pods', 'apps/deployments', 'apps/statefulsets',
         'apps/daemonsets', 'batch/jobs', 'batch/cronjobs', '/services', 'networking.k8s.io/networkpolicies', 'policy/poddisruptionbudgets']
+    # 터미널(exec)만. attach, portforward, proxy 는 막는다. 컨테이너 안에서 하는 일은 정책이 볼 수 없다.
+    - name: exec
+      expression: >-
+        request.operation == 'CONNECT' && request.resource.group == '' && request.resource.resource == 'pods' &&
+        request.?subResource.orValue('') == 'exec'
     - name: createPods
       expression: "variables.create && (request.resource.group in ['apps', 'batch'] || request.resource.resource == 'pods')"
     - name: newPod
@@ -84,7 +89,7 @@ spec:
   validations:
     - expression: "!(request.?namespace.orValue('') in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users'])"
       message: "kubescope-users: 바꿀 수 없는 네임스페이스다"
-    - expression: "variables.restart || variables.scale || variables.config || variables.remove || variables.edit || variables.create"
+    - expression: "variables.restart || variables.scale || variables.config || variables.remove || variables.edit || variables.create || variables.exec"
       message: "kubescope-users: 정해 둔 변경만 할 수 있다"
     # UID 를 적어야 그 사이에 다시 만들어진 것을 지우지 않는다. 종료 대기를 바꾸거나 하위 리소스를 남기는 삭제는 막는다.
     - expression: >-

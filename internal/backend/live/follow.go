@@ -231,6 +231,14 @@ var errAccessLost = errors.New("권한이 없어졌다")
 func (s *Server) recheck(ctx context.Context, t *logTarget) error {
 	ctx, cancel := context.WithTimeout(ctx, recheckLimit)
 	defer cancel()
+	if err := s.stillAllowed(ctx, t.who.ID, t.scope(), t.in.UID, access.PodLogs); err != nil {
+		return err
+	}
+	return s.podAccess(ctx, t)
+}
+
+// stillAllowed 는 로그인, 계정, KubeScope 권한을 다시 확인한다. 하나라도 없어졌으면 errAccessLost 다.
+func (s *Server) stillAllowed(ctx context.Context, id string, scope access.Scope, uid string, p access.Permission) error {
 	session, err := auth.Recheck(ctx)
 	if errors.Is(err, store.ErrNotFound) {
 		return errAccessLost
@@ -239,20 +247,20 @@ func (s *Server) recheck(ctx context.Context, t *logTarget) error {
 		return err
 	}
 	who, err := s.store.ActorFor(ctx, session.Issuer, session.Subject)
-	if errors.Is(err, store.ErrNotFound) || err == nil && who.ID != t.who.ID {
+	if errors.Is(err, store.ErrNotFound) || err == nil && who.ID != id {
 		return errAccessLost
 	}
 	if err != nil {
 		return err
 	}
-	can, err := s.checker(ctx, t.who.ID, t.scope(), t.in.UID)
+	can, err := s.checker(ctx, id, scope, uid)
 	if err != nil {
 		return err
 	}
-	if !can(access.PodLogs) {
+	if !can(p) {
 		return errAccessLost
 	}
-	return s.podAccess(ctx, t)
+	return nil
 }
 
 // endReason 은 화면에 알릴 이유다. 권한 때문이면 감사 기록도 남긴다.

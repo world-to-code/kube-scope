@@ -201,3 +201,16 @@ rules:
   - apiGroups: [policy]
     resources: [poddisruptionbudgets]
     verbs: [create]
+---
+# 터미널. 컨테이너 안에서 할 수 있는 모든 것을 할 수 있다: 그 Pod 의 Secret, 환경 변수, ServiceAccount 에 닿고,
+# 호스트에 접근하는 Pod 라면 노드까지 닿는다. create 만 준다 (GET 으로 여는 WebSocket 은 쓰지 않는다).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-pod-exec }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]

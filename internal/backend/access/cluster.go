@@ -20,6 +20,7 @@ const (
 	ClusterWorkloadEdit   Permission = "cluster.workloads.patch"
 	ClusterResourceEdit   Permission = "cluster.resources.patch"
 	ClusterWorkloadCreate Permission = "cluster.workloads.create"
+	ClusterExec           Permission = "cluster.pods.exec"
 	ClusterResourceCreate Permission = "cluster.resources.create"
 	ClusterScale          Permission = "cluster.workloads.scale"
 )

@@ -74,8 +74,13 @@ type Server struct {
 	now        func() time.Time
 	follow     followLimits
 	slots      slots
-	stopping   context.Context
-	stop       context.CancelFunc
+	terminals  Terminals // 없으면 터미널을 쓰지 않는다
+	origin     string
+	exec       execLimits
+	// 터미널과 이어보기는 따로 센다.
+	terminalSlots slots
+	stopping      context.Context
+	stop          context.CancelFunc
 }
 
 // Stop 은 열려 있는 이어보기를 끝낸다. 그러지 않으면 종료할 때 연결이 끝나기를 기다린다.
@@ -84,7 +89,7 @@ func (s *Server) Stop() { s.stop() }
 func New(st Store, get GetConfigMap, pods Pods, object GetObject, patch PatchObject, remove DeleteObject, create CreateObject, cluster, identities string, log *slog.Logger) *Server {
 	stopping, stop := context.WithCancel(context.Background())
 	return &Server{store: st, get: get, pods: pods, object: object, patch: patch, remove: remove, create: create, cluster: cluster, identities: identities, log: log, now: time.Now,
-		follow: defaultFollow, stopping: stopping, stop: stop}
+		follow: defaultFollow, exec: defaultExec, stopping: stopping, stop: stop}
 }
 
 // Routes 는 엔드포인트를 단다. 반드시 auth.Protect 안에 둔다.
@@ -99,6 +104,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"resources/delete", s.deleteResource)
 	mux.HandleFunc("POST "+Path+"resources/edit", s.editResource)
 	mux.HandleFunc("POST "+Path+"resources/create", s.createResource)
+	if s.terminals != nil {
+		mux.HandleFunc("GET "+Path+"pods/exec", s.execPod) // WebSocket. 대상은 주소가 아니라 첫 메시지로 받는다
+	}
 }
 
 type configInput struct {
