@@ -253,3 +253,13 @@ alter table audit_log add column if not exists names  jsonb not null default '{}
 alter table audit_log add column if not exists client jsonb not null default '{}';
 alter table audit_log add column if not exists reason text  not null default '';
 create index if not exists audit_log_ts on audit_log (ts desc);
+
+-- 쿠버네티스 권한을 맞춘 상태. 관리기(binder)가 매번 모두 바꾸고, 화면에 보여 주는 데만 쓴다.
+create table if not exists cluster_binding (
+  user_id    text        not null,
+  namespace  text        not null,
+  role       text        not null,
+  state      text        not null,
+  checked_at timestamptz not null,
+  primary key (user_id, namespace, role)
+);

@@ -609,6 +609,8 @@ export interface AccessStatement {
   resources: AccessScope[];
   delegable: boolean;
   expires?: string;
+  /** 아직 동작을 고르지 않은 쿠버네티스 권한 묶음. 화면에서만 쓰고 보내지 않는다 */
+  cluster?: boolean;
 }
 
 /** 미리 확인한 권한 하나. */
@@ -624,12 +626,17 @@ export interface AccessPermission {
   label: string;
   management: boolean;
   keyed: boolean;
+  /** 쿠버네티스 RBAC 으로 연결하는 권한. 범위는 네임스페이스 하나다 */
+  cluster?: boolean;
   /** false 면 아직 없는 기능이라 줄 수 없다 */
   ready: boolean;
   /** 쓸 수 있는 "그룹/리소스". 비어 있으면 모두 */
   resources: string[];
   implies: string[];
 }
+
+/** 쿠버네티스 권한을 실제로 연결한 상태. none 은 받을 사람이 없는 것이다. */
+export type ClusterState = "applied" | "pending" | "none" | "denied" | "missing" | "conflict" | "error";
 
 export interface AccessGrant {
   id?: string;
@@ -640,6 +647,7 @@ export interface AccessGrant {
   delegable: boolean;
   parent?: string;
   expires?: string;
+  cluster?: ClusterState;
 }
 
 export interface AccessMe {

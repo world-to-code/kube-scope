@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand"
 	"net/url"
 	"os"
@@ -444,44 +445,45 @@ func TestAuditConfigRead(t *testing.T) {
 }
 
 // live 의 DB 계정은 배포 파일의 권한만으로 동작하고, 그 밖의 것은 할 수 없다.
-func TestLiveRole(t *testing.T) {
-	s, ctx := open(t)
-	grants, err := os.ReadFile("../../../deploy/kubescope-live/db-role.sql")
+// connectAs 는 배포에 쓰는 SQL 그대로 DB 계정을 만들어 그 계정으로 연결한다.
+func connectAs(t *testing.T, s *Store, ctx context.Context, role, sqlFile, manifestFile string) *Store {
+	t.Helper()
+	grants, err := os.ReadFile(sqlFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Job 이 실행하는 것도 같은 내용이어야 한다.
-	manifest, err := os.ReadFile("../../../deploy/kubescope/live.yaml")
+	manifest, err := os.ReadFile(manifestFile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if indented := "    " + strings.ReplaceAll(strings.TrimSpace(string(grants)), "\n", "\n    ") + "\n"; !strings.Contains(string(manifest), indented) {
-		t.Error("live.yaml 의 ConfigMap 이 db-role.sql 과 다르다")
+		t.Errorf("%s 의 ConfigMap 이 %s 와 다르다", manifestFile, sqlFile)
 	}
 	var schema string
 	if err := s.pool.QueryRow(ctx, "select current_schema()").Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
 	// 시험마다 다른 이름을 써서, 다른 시험이 같은 DB 에서 돌아도 부딪치지 않게 한다.
-	role := "live_" + schema
+	name := role + "_" + schema
 	for _, q := range []string{
-		"create role " + role + " login password 'live'",
-		"grant usage on schema " + schema + " to " + role,
-		strings.ReplaceAll(string(grants), "kubescope_live", role),
+		"create role " + name + " login password 'test'",
+		"grant usage on schema " + schema + " to " + name,
+		strings.ReplaceAll(string(grants), role, name),
 	} {
 		if _, err := s.pool.Exec(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
 	t.Cleanup(func() {
-		_, _ = s.pool.Exec(context.Background(), "drop owned by "+role)
-		_, _ = s.pool.Exec(context.Background(), "drop role "+role)
+		_, _ = s.pool.Exec(context.Background(), "drop owned by "+name)
+		_, _ = s.pool.Exec(context.Background(), "drop role "+name)
 	})
 	u, err := url.Parse(os.Getenv("KUBESCOPE_TEST_DSN"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	u.User = url.UserPassword(role, "live")
+	u.User = url.UserPassword(name, "test")
 	q := u.Query()
 	q.Set("search_path", schema)
 	u.RawQuery = q.Encode()
@@ -489,7 +491,24 @@ func TestLiveRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
+	t.Cleanup(l.Close)
+	return l
+}
+
+// refused 는 이 계정으로 할 수 없어야 하는 것들이다.
+func refused(t *testing.T, ctx context.Context, l *Store, queries ...string) {
+	t.Helper()
+	for _, q := range queries {
+		var pg *pgconn.PgError
+		if _, err := l.pool.Exec(ctx, q); !errors.As(err, &pg) || pg.Code != "42501" {
+			t.Errorf("권한 없이 했다: %s: %v", q, err)
+		}
+	}
+}
+
+func TestLiveRole(t *testing.T) {
+	s, ctx := open(t)
+	l := connectAs(t, s, ctx, "kubescope_live", "../../../deploy/kubescope-live/db-role.sql", "../../../deploy/kubescope/live.yaml")
 
 	if _, err := l.GetSession(ctx, []byte("x"), time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("세션 조회: %v", err)
@@ -514,16 +533,39 @@ func TestLiveRole(t *testing.T) {
 	if _, err := l.OwnerScopes(ctx, "default", "x"); err != nil {
 		t.Errorf("워크로드 조회: %v", err)
 	}
-	for _, q := range []string{
+	refused(t, ctx, l,
 		"delete from resource_owner", "select * from access_password", "select * from audit_log", "delete from audit_log", "update audit_log set actor = ''",
 		"insert into auth_session (id_hash) values ('x')", "delete from auth_session", "update access_user set root = true",
-		"insert into access_grant (permission) values ('x')", "select * from resource_observation", "create table x (a int)",
-	} {
-		var pg *pgconn.PgError
-		if _, err := l.pool.Exec(ctx, q); !errors.As(err, &pg) || pg.Code != "42501" {
-			t.Errorf("권한 없이 했다: %s: %v", q, err)
+		"insert into access_grant (permission) values ('x')", "select * from resource_observation", "select * from cluster_binding", "create table x (a int)")
+}
+
+func TestBinderRole(t *testing.T) {
+	s, ctx := open(t)
+	l := connectAs(t, s, ctx, "kubescope_binder", "../../../deploy/kubescope-access/db-role.sql", "../../../deploy/kubescope-access/binder.yaml")
+	if _, err := l.LoadAccess(ctx); err != nil {
+		t.Errorf("권한 조회: %v", err)
+	}
+	a, b := access.Binding{User: "u1", Namespace: "shop", Role: "r"}, access.Binding{User: "u2", Namespace: "shop", Role: "r"}
+	start := time.Now().Add(-time.Minute)
+	for _, states := range []map[access.Binding]string{{a: BindingApplied, b: BindingDenied}, {a: BindingMissing}, {}} {
+		if err := l.SaveBindings(ctx, states); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.BindingStates(ctx, start); err != nil || !maps.Equal(got, states) {
+			t.Errorf("%v, 기대 %v, %v", got, states, err)
 		}
 	}
+	if err := l.SaveBindings(ctx, map[access.Binding]string{a: BindingApplied}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.BindingStates(ctx, time.Now().Add(time.Minute)); err != nil || len(got) != 0 {
+		t.Errorf("오래된 상태를 줬다: %v %v", got, err)
+	}
+	refused(t, ctx, l,
+		"select * from auth_session", "select * from access_password", "select * from access_identity", "select * from access_invite",
+		"select * from audit_log", "insert into audit_log (actor) values ('x')", "select * from resource_observation",
+		"update access_user set root = true", "delete from access_grant", "insert into access_grant (permission) values ('x')",
+		"insert into access_member values (gen_random_uuid(), gen_random_uuid())", "truncate cluster_binding", "create table x (a int)")
 }
 
 func TestOwnerScopes(t *testing.T) {

@@ -122,11 +122,30 @@ function readResource(v: unknown, at: string): AccessScope {
   };
 }
 
+/** 쿠버네티스 권한의 범위. 네임스페이스만 고른다. */
+export const clusterScope = (namespace: string): AccessScope => ({ namespace, group: ANY, resource: ANY, name: ANY });
+
+export function isCluster(s: AccessStatement, catalog: readonly AccessPermission[]): boolean {
+  return s.cluster === true || s.actions.some((a) => catalog.find((p) => p.id === a)?.cluster);
+}
+
 /** 화면에서 더 채워야 할 것. 없으면 null. 줄 수 있는지는 서버가 판정한다. */
 export function missing(s: AccessStatement, catalog: readonly AccessPermission[]): string | null {
   if (s.actions.length === 0) return "허용할 동작을 고르세요.";
   if (s.resources.length === 0) return "대상을 추가하세요.";
   const perms = s.actions.map((a) => catalog.find((p) => p.id === a));
+  if (isCluster(s, catalog)) {
+    if (perms.some((p) => !p?.cluster)) return "쿠버네티스 권한은 다른 권한과 다른 묶음에 넣으세요.";
+    for (const r of s.resources) {
+      const { namespace } = r;
+      if (!namespace || namespace === UNSET) return "네임스페이스를 고르세요.";
+      if (namespace.includes(ANY)) return "쿠버네티스 권한은 네임스페이스를 하나씩 정해야 합니다.";
+      if (r.group !== ANY || r.resource !== ANY || r.name !== ANY || r.owner || r.key || r.unit !== undefined) {
+        return '쿠버네티스 권한의 대상은 네임스페이스 전체입니다. group, resource, name 을 "*" 로 적으세요.';
+      }
+    }
+    return null;
+  }
   for (const r of s.resources) {
     if (r.unit !== undefined) {
       if (!r.unit) return "관리 영역을 고르세요.";
@@ -186,6 +205,11 @@ export function policyExamples(unit: string): PolicyExample[] {
       title: "ConfigMap 의 키 하나",
       hint: "그 키의 이름만 보이고 다른 키는 숨깁니다.",
       statements: [one(["configmap.keys.view"], scope({ resource: "configmaps", name: "my-config", key: "app.yaml" }))],
+    },
+    {
+      title: "로그와 YAML 을 실제로 읽기",
+      hint: "KubeScope 권한과 쿠버네티스 권한이 모두 있어야 읽을 수 있습니다.",
+      statements: [one(["pod.logs", "resource.yaml.view"], scope({})), one(["cluster.pods.logs", "cluster.yaml.get"], clusterScope("my-namespace"))],
     },
     {
       title: "사용자와 그룹 관리자",

@@ -13,12 +13,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -193,6 +195,93 @@ func TestManage(t *testing.T) {
 	// 중지하면 남은 세션으로도 바로 막힌다.
 	c.want(204, "root", "PUT", "/users/"+lead+"/disabled", `{"disabled":true}`)
 	c.want(403, "lead", "GET", "/directory", "")
+}
+
+func TestClusterGrants(t *testing.T) {
+	c := setup(t)
+	ctx := context.Background()
+	id := func(out map[string]any) string { return out["id"].(string) }
+	first := c.want(200, "root", "GET", "/directory", "")
+	top := first["units"].([]any)[0].(map[string]any)["id"].(string)
+	root := first["users"].([]any)[0].(map[string]any)["id"].(string)
+	team := id(c.want(200, "root", "POST", "/units", `{"unit":"`+top+`","name":"팀"}`))
+	part := id(c.want(200, "root", "POST", "/units", `{"unit":"`+team+`","name":"파트"}`))
+	lead := id(c.want(200, "root", "POST", "/users", `{"unit":"`+team+`","name":"lead"}`))
+	if _, err := c.conn.Exec(ctx, `insert into access_identity values ($1, 'lead', $2)`, issuer, lead); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"user.create", "group.create", "group.member.add", "grant.create", "grant.revoke"} {
+		c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`","permission":"`+p+`","scope":{"unit":"`+team+`"}}`)
+	}
+	scope := func(p access.Permission, ns string) string {
+		return `"permission":"` + string(p) + `","scope":{"namespace":"` + ns + `","group":"*","resource":"*","name":"*"}`
+	}
+	c.want(400, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ClusterLogs, "*")+`}`)
+	source := id(c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ClusterLogs, "shop")+`,"delegable":true}`))
+	c.want(200, "root", "POST", "/grants", `{"user":"`+root+`",`+scope(access.ClusterLogs, "shop")+`}`)
+
+	dev := id(c.want(200, "lead", "POST", "/users", `{"unit":"`+part+`","name":"dev"}`))
+	group := id(c.want(200, "lead", "POST", "/groups", `{"unit":"`+part+`","name":"개발"}`))
+	c.want(403, "lead", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ClusterLogs, "bank")+`}`)
+	c.want(403, "lead", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ClusterYAML, "shop")+`}`)
+	given := id(c.want(200, "lead", "POST", "/grants", `{"group":"`+group+`",`+scope(access.ClusterLogs, "shop")+`}`))
+
+	role := access.Catalog[access.ClusterLogs].Role
+	binding := func(user string) access.Binding {
+		return access.Binding{User: user, Namespace: "shop", Role: role}
+	}
+	// state 는 who 에게 보이는 권한 grant 의 상태다. 없으면 "안 보임".
+	state := func(who, grant string) string {
+		for _, v := range c.want(200, who, "GET", "/directory", "")["grants"].([]any) {
+			if g := v.(map[string]any); g["id"] == grant {
+				return fmt.Sprint(g["cluster"])
+			}
+		}
+		return "안 보임"
+	}
+	check := func(name, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s: %s, 기대 %s", name, got, want)
+		}
+	}
+	save := func(states map[access.Binding]string) {
+		t.Helper()
+		if err := c.st.SaveBindings(ctx, states); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("그룹원이 없다", state("lead", given), "none")
+	c.want(204, "lead", "POST", "/members", `{"group":"`+group+`","user":"`+dev+`"}`)
+	check("아직 확인하지 않았다", state("lead", given), "pending")
+	save(map[access.Binding]string{binding(dev): store.BindingApplied, binding(lead): store.BindingDenied})
+	check("적용됨", state("lead", given), "applied")
+	check("상위 권한의 상태", state("root", source), "denied")
+	check("상위 권한은 보이지 않는다", state("lead", source), "안 보임")
+	mine, _ := json.Marshal(c.want(200, "lead", "GET", "/me", "")["grants"])
+	if !strings.Contains(string(mine), `"cluster":"denied"`) || strings.Contains(string(mine), lead) || strings.Contains(string(mine), source) {
+		t.Errorf("내 권한: %s", mine)
+	}
+	// 그룹이면 가장 나쁜 것을 보여 준다.
+	other := id(c.want(200, "lead", "POST", "/users", `{"unit":"`+part+`","name":"other"}`))
+	c.want(204, "lead", "POST", "/members", `{"group":"`+group+`","user":"`+other+`"}`)
+	check("한 명은 아직", state("lead", given), "pending")
+	save(map[access.Binding]string{binding(dev): store.BindingApplied, binding(other): store.BindingMissing})
+	check("한 명은 실패", state("lead", given), "missing")
+	// 관리기가 멈추면 예전 상태를 보여 주지 않는다.
+	if _, err := c.conn.Exec(ctx, `update cluster_binding set checked_at = now() - interval '3 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	check("오래된 상태", state("lead", given), "pending")
+	// 근거를 거두면 나온 권한과 함께 연결할 것도 없어진다.
+	c.want(204, "root", "DELETE", "/grants/"+source, "")
+	st, err := c.st.LoadAccess(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Bindings(); !slices.Equal(got, []access.Binding{binding(root)}) {
+		t.Errorf("남은 바인딩: %v", got)
+	}
 }
 
 func TestInvite(t *testing.T) {

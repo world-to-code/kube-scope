@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import type { AccessGrant, AccessPermission, AccessUnit } from "../../api/types";
-import { scopeText } from "../../lib/access";
+import type { AccessGrant, AccessPermission, AccessUnit, ClusterState } from "../../api/types";
+import { grantScopeText } from "../../lib/access";
 import { useChange } from "../../lib/useChange";
 import { errorMessage } from "../../lib/errors";
 import { formatFull, parseTime } from "../../lib/time";
@@ -74,6 +74,16 @@ export function NameForm({ label, initial = "", submit, onDone, run }: { label: 
   );
 }
 
+const CLUSTER_STATE: Record<ClusterState, { text: string; color: string }> = {
+  applied: { text: "클러스터에 적용됨", color: "text-st-healthy" },
+  pending: { text: "아직 확인되지 않음. 적용 중이거나 관리기가 멈췄을 수 있습니다", color: "text-ink-3" },
+  none: { text: "적용할 사람 없음", color: "text-ink-3" },
+  denied: { text: "클러스터가 거부함. 이 네임스페이스를 허용했는지 확인하세요", color: "text-st-error" },
+  missing: { text: "적용하지 못함. 네임스페이스가 없습니다", color: "text-st-error" },
+  conflict: { text: "적용하지 못함. 같은 이름의 다른 바인딩이 있습니다", color: "text-st-error" },
+  error: { text: "적용하지 못함. 다시 시도하는 중입니다", color: "text-st-error" },
+};
+
 export function GrantRow({ grant, catalog, units, children }: { grant: AccessGrant; catalog: readonly AccessPermission[]; units: readonly AccessUnit[]; children?: ReactNode }) {
   const expires = parseTime(grant.expires);
   return (
@@ -83,7 +93,8 @@ export function GrantRow({ grant, catalog, units, children }: { grant: AccessGra
           {catalog.find((p) => p.id === grant.permission)?.label ?? grant.permission}
           {grant.delegable ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">나눠 줄 수 있음</span> : null}
         </p>
-        <p className="mt-0.5 text-sm break-all text-ink-2">{scopeText(grant.scope, units)}</p>
+        <p className="mt-0.5 text-sm break-all text-ink-2">{grantScopeText(grant.permission, grant.scope, catalog, units)}</p>
+        {grant.cluster ? <p className={`mt-0.5 text-sm font-semibold ${CLUSTER_STATE[grant.cluster].color}`}>{CLUSTER_STATE[grant.cluster].text}</p> : null}
         {expires === null ? null : <p className="tnum mt-0.5 text-xs text-ink-3">{formatFull(expires)}까지</p>}
       </div>
       {children}

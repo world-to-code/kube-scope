@@ -56,6 +56,7 @@ type Info struct {
 	Keyed      bool         // ConfigMap 의 키까지 나눌 수 있다
 	Resources  []string     // 쓸 수 있는 "그룹/리소스". 비어 있으면 모두
 	Implies    []Permission // 같은 범위에서 함께 허용하는 것
+	Role       string       // 쿠버네티스 권한이면 연결할 ClusterRole. 범위는 ClusterScope 다
 	// Ready 가 아니면 줄 수 없다. 미리 준 권한이 기능을 배포하는 순간 살아나면 안 된다.
 	Ready bool
 }
@@ -83,6 +84,11 @@ var Catalog = map[Permission]Info{
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
 	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Ready: true},
 	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}},
+
+	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이 셋만 허용한다.
+	ClusterConfigMaps: {Label: "쿠버네티스: ConfigMap 읽기", Role: "kubescope-user-configmap-read", Ready: true},
+	ClusterLogs:       {Label: "쿠버네티스: Pod 로그 읽기", Role: "kubescope-user-pod-logs", Ready: true},
+	ClusterYAML:       {Label: "쿠버네티스: 기본 종류의 YAML 읽기", Role: "kubescope-user-yaml-read", Ready: true},
 
 	UnitView:     {Label: "관리 영역 보기", Management: true, Ready: true},
 	UnitCreate:   {Label: "하위 영역 만들기", Management: true, Implies: []Permission{UnitView}, Ready: true},

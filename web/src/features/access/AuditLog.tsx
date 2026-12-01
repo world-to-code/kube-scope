@@ -3,7 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { accessAuditQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessScope, AuditEntry, AuditFilter } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
-import { actionText, scopeText } from "../../lib/access";
+import { actionText, grantScopeText } from "../../lib/access";
 import { auditGrants, auditRecipient, browserText, reasonText, resolveName, type Named } from "../../lib/audit";
 import { formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "./parts";
@@ -146,7 +146,7 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
                   return (
                     <tr key={i} className="border-t border-line align-top text-ink">
                       <td className="px-3 py-1.5">{me.catalog.find((p) => p.id === g.permission)?.label ?? g.permission}</td>
-                      <td className="px-3 py-1.5 break-all">{scopeText(g.scope as AccessScope, units)}</td>
+                      <td className="px-3 py-1.5 break-all">{grantScopeText(g.permission, g.scope as AccessScope, me.catalog, units)}</td>
                       <td className="px-3 py-1.5">{g.delegable ? "가능" : "불가"}</td>
                       <td className="tnum px-3 py-1.5">{until === null ? "없음" : formatFull(until)}</td>
                     </tr>

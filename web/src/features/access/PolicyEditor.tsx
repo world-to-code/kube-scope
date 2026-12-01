@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { metaQuery } from "../../api/queries";
 import type { AccessMe, AccessPermission, AccessPreview, AccessScope, AccessStatement, AccessUnit } from "../../api/types";
+import { Combobox } from "../../components/Combobox";
 import { Toggle } from "../../components/States";
-import { fitsResource, givable, scopeText, unitRows, without } from "../../lib/access";
+import { fitsResource, givable, grantScopeText, unitRows, without } from "../../lib/access";
 import { errorMessage } from "../../lib/errors";
-import { formatPolicy, missing, parsePolicy, policyExamples, toDocument, UNSET, type PolicyFormat } from "../../lib/policy";
+import { clusterScope, formatPolicy, isCluster, missing, parsePolicy, policyExamples, toDocument, UNSET, type PolicyFormat } from "../../lib/policy";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, Failure, FIELD, PRIMARY } from "./parts";
 import { TargetFields } from "./TargetFields";
@@ -23,6 +26,7 @@ const RESULT: Record<AccessPreview["result"], string> = {
 
 const target = (): AccessScope => ({ namespace: UNSET, group: "", resource: "", name: "" });
 const inUnit = (): AccessScope => ({ ...target(), namespace: "", unit: "" });
+const emptyCluster = (): AccessStatement => ({ actions: [], resources: [clusterScope(UNSET)], delegable: false, cluster: true });
 const isManagement = (s: AccessStatement) => s.resources[0]?.unit !== undefined;
 
 /** 서버의 시각을 datetime-local 의 값(내 시간대)으로. */
@@ -30,6 +34,24 @@ function localTime(iso: string | undefined): string {
   if (!iso) return "";
   const at = new Date(iso);
   return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** 쿠버네티스 권한의 대상. 네임스페이스 하나 전체이고 더 좁힐 수 없다. */
+function NamespaceField({ scope, label, onChange }: { scope: AccessScope; label: string; onChange: (next: AccessScope) => void }) {
+  const meta = useQuery(metaQuery(null));
+  return (
+    <div className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-ink-2">
+      네임스페이스
+      <Combobox
+        label={`${label} 네임스페이스`}
+        placeholder="하나를 고르거나 이름을 입력"
+        free
+        value={scope.namespace === UNSET ? "" : scope.namespace}
+        options={(meta.data?.namespaces ?? []).filter(Boolean).map((ns) => ({ value: ns, label: ns }))}
+        onChange={(v) => onChange(clusterScope(v || UNSET))}
+      />
+    </div>
+  );
 }
 
 function StatementFields({ value, index, offered, units, onChange, onRemove }: {
@@ -41,8 +63,9 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
   onRemove: (() => void) | null;
 }) {
   const management = isManagement(value);
+  const cluster = isCluster(value, offered);
   const shown = offered.filter(
-    (p) => p.management === management && (management || value.actions.includes(p.id) || value.resources.every((r) => !r.resource || fitsResource(p, `${r.group}/${r.resource}`))),
+    (p) => p.management === management && (p.cluster ?? false) === cluster && (management || cluster || value.actions.includes(p.id) || value.resources.every((r) => !r.resource || fitsResource(p, `${r.group}/${r.resource}`))),
   );
   const keyed = value.actions.some((a) => offered.find((p) => p.id === a)?.keyed);
   const setResources = (resources: AccessScope[]) => onChange({ ...value, resources });
@@ -62,13 +85,18 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
   return (
     <section aria-label={`권한 묶음 ${index + 1}`} className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-sm font-bold text-ink">{management ? "사용자와 그룹 관리" : "리소스"}</h4>
+        <h4 className="text-sm font-bold text-ink">{management ? "사용자와 그룹 관리" : cluster ? "쿠버네티스 권한 (RBAC)" : "리소스"}</h4>
         {onRemove ? (
           <button type="button" aria-label={`권한 묶음 ${index + 1} 빼기`} onClick={onRemove} className={BUTTON}>
             빼기
           </button>
         ) : null}
       </div>
+      {cluster ? (
+        <p className="text-sm text-ink-2">
+          값, 로그, YAML 을 읽으려면 KubeScope 권한과 이 권한이 모두 있어야 합니다. 이 권한만으로는 KubeScope 에 아무것도 보이지 않습니다. 받은 사람의 신원에 네임스페이스 전체의 읽기 권한이 생기고, 이름이나 키로 좁히는 일은 KubeScope 권한이 합니다.
+        </p>
+      ) : null}
       {value.resources.map((r, i) => (
         <div key={i} className="flex flex-col gap-2 border-l-2 border-line-strong pl-3">
           {management ? (
@@ -83,6 +111,8 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
                 ))}
               </select>
             </label>
+          ) : cluster ? (
+            <NamespaceField scope={r} label={`대상 ${i + 1}`} onChange={(next) => setResources(value.resources.map((v, j) => (j === i ? next : v)))} />
           ) : (
             <TargetFields scope={r} keyed={keyed} label={`대상 ${i + 1}`} onChange={(next) => setResources(value.resources.map((v, j) => (j === i ? next : v)))} />
           )}
@@ -93,7 +123,7 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
           ) : null}
         </div>
       ))}
-      <button type="button" onClick={() => setResources([...value.resources, management ? inUnit() : target()])} className={`${BUTTON} self-start`}>
+      <button type="button" onClick={() => setResources([...value.resources, management ? inUnit() : cluster ? clusterScope(UNSET) : target()])} className={`${BUTTON} self-start`}>
         대상 추가
       </button>
 
@@ -137,9 +167,10 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
 export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; units: readonly AccessUnit[]; target: { user: string } | { group: string }; onDone: () => void }) {
   const offered = useMemo(() => givable(me), [me]);
   const ids = useMemo(() => new Set(offered.map((p) => p.id)), [offered]);
-  const canResource = offered.some((p) => !p.management);
+  const canResource = offered.some((p) => !p.management && !p.cluster);
+  const canCluster = offered.some((p) => p.cluster);
   const canManage = offered.some((p) => p.management);
-  const [statements, setStatements] = useState<AccessStatement[]>(() => [{ actions: [], resources: [canResource ? target() : inUnit()], delegable: false }]);
+  const [statements, setStatements] = useState<AccessStatement[]>(() => [canResource || canManage ? { actions: [], resources: [canResource ? target() : inUnit()], delegable: false } : emptyCluster()]);
   const [mode, setMode] = useState<Mode>("form");
   const [text, setText] = useState("");
   // 화면의 내용으로 만든 글. 고치지 않았으면 다시 읽지 않는다: 덜 채운 양식은 글로 읽을 수 없다.
@@ -278,6 +309,11 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
                   리소스 권한 더하기
                 </button>
               ) : null}
+              {canCluster ? (
+                <button type="button" onClick={() => edit([...statements, emptyCluster()])} className={BUTTON}>
+                  쿠버네티스 권한 더하기
+                </button>
+              ) : null}
               {canManage ? (
                 <button type="button" onClick={() => edit([...statements, { actions: [], resources: [inUnit()], delegable: false }])} className={BUTTON}>
                   사용자·그룹 관리 권한 더하기
@@ -309,6 +345,7 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
                 <li>name: 이름, web-* 또는 &quot;*&quot;. owner 와 함께 쓸 수 없습니다.</li>
                 <li>owner: 만든 워크로드. apps/deployments/web 처럼 씁니다.</li>
                 <li>key: ConfigMap 키. 키를 나누는 동작에만 씁니다.</li>
+                <li>cluster.* 동작: 네임스페이스 하나를 정하고 group, resource, name 은 모두 &quot;*&quot; 로 씁니다. 다른 동작과 다른 묶음에 넣습니다.</li>
                 <li>unit: 관리 영역의 ID. 관리 권한에만 쓰고 다른 항목과 함께 쓸 수 없습니다.</li>
               </ul>
               <ul aria-label="쓸 수 있는 동작" className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
@@ -333,7 +370,7 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
               <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 text-sm">
                 <div className="min-w-0">
                   <p className="font-semibold text-ink">{me.catalog.find((p) => p.id === item.permission)?.label ?? item.permission}</p>
-                  <p className="break-all text-ink-2">{scopeText(item.scope, units)}</p>
+                  <p className="break-all text-ink-2">{grantScopeText(item.permission, item.scope, me.catalog, units)}</p>
                 </div>
                 <span className={`text-xs font-bold ${item.result === "ok" ? "text-st-healthy" : "text-st-error"}`}>{RESULT[item.result]}</span>
               </li>

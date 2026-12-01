@@ -1,4 +1,4 @@
-# 에이전트, 백엔드, 실시간 조회가 같은 Dockerfile 을 쓴다: --build-arg CMD=agent | backend | live
+# 에이전트, 백엔드, 실시간 조회가 같은 Dockerfile 을 쓴다: --build-arg CMD=agent | backend | live | binder
 FROM --platform=$BUILDPLATFORM golang:1.25 AS build
 ARG CMD=agent
 ARG TARGETOS TARGETARCH

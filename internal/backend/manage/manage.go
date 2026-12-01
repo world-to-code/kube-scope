@@ -43,6 +43,7 @@ type Store interface {
 	MoveMember(ctx context.Context, who store.Actor, from, to, user string) error
 	CreateGrants(ctx context.Context, who store.Actor, grants []access.Grant) ([]string, error)
 	RevokeGrant(ctx context.Context, who store.Actor, id string) error
+	BindingStates(ctx context.Context, since time.Time) (map[access.Binding]string, error)
 }
 
 // Server 는 /api/v1/access 핸들러다.
@@ -265,6 +266,8 @@ type grantJSON struct {
 	Delegable  bool              `json:"delegable"`
 	Parent     string            `json:"parent,omitempty"`
 	Expires    *time.Time        `json:"expires,omitempty"`
+	// Cluster 는 쿠버네티스 권한을 실제로 연결한 상태다: none, pending 과 store 의 상태들.
+	Cluster string `json:"cluster,omitempty"`
 }
 
 func toJSON(grants []access.Grant) []grantJSON {
@@ -278,6 +281,47 @@ func toJSON(grants []access.Grant) []grantJSON {
 		out = append(out, v)
 	}
 	return out
+}
+
+// staleBindings 보다 오래 확인하지 않은 상태는 쓰지 않는다. 관리기는 10초마다 확인한다.
+const staleBindings = 2 * time.Minute
+
+// bindingOrder 는 그룹처럼 여러 명일 때 보여 줄 상태의 순서다. 나쁜 것이 먼저다.
+var bindingOrder = []string{store.BindingDenied, store.BindingConflict, store.BindingMissing, store.BindingError, "pending", store.BindingApplied}
+
+// withStates 는 쿠버네티스 권한마다 상태를 붙인다. 이미 보여 주기로 한 권한에만 붙이고, 누가 문제인지는 알리지 않는다.
+func (s *Server) withStates(ctx context.Context, st *access.State, grants []access.Grant, user string) ([]grantJSON, error) {
+	out := toJSON(grants)
+	var states map[access.Binding]string
+	for i, g := range grants {
+		if access.Catalog[g.Permission].Role == "" {
+			continue
+		}
+		if states == nil {
+			var err error
+			if states, err = s.store.BindingStates(ctx, time.Now().Add(-staleBindings)); err != nil {
+				return nil, err
+			}
+		}
+		if user != "" { // 내 권한에는 받은 사람과 근거가 들어 있지 않다
+			g.User, g.Group, g.Parent = user, "", ""
+		}
+		worst := len(bindingOrder)
+		for _, b := range st.GrantBindings(g) {
+			state, ok := states[b]
+			if !ok {
+				state = "pending"
+			}
+			if n := slices.Index(bindingOrder, state); n < worst {
+				worst = max(n, 0)
+			}
+		}
+		out[i].Cluster = "none"
+		if worst < len(bindingOrder) {
+			out[i].Cluster = bindingOrder[worst]
+		}
+	}
+	return out, nil
 }
 
 func (s *Server) grant(r *http.Request, who store.Actor) (any, error) {
@@ -422,17 +466,21 @@ func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 		Label      string              `json:"label"`
 		Management bool                `json:"management"`
 		Keyed      bool                `json:"keyed"`
+		Cluster    bool                `json:"cluster"`
 		Ready      bool                `json:"ready"`
 		Resources  []string            `json:"resources"`
 		Implies    []access.Permission `json:"implies"`
 	}
 	catalog := []item{}
 	for id, v := range access.Catalog {
-		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Ready,
+		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Role != "", v.Ready,
 			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...)})
 	}
 	slices.SortFunc(catalog, func(a, b item) int { return strings.Compare(string(a.ID), string(b.ID)) })
-	mine := toJSON(st.Effective(who.ID))
+	mine, err := s.withStates(r.Context(), st, st.Effective(who.ID), who.ID)
+	if err != nil {
+		return nil, err
+	}
 	slices.SortFunc(mine, func(a, b grantJSON) int { return strings.Compare(string(a.Permission), string(b.Permission)) })
 	return map[string]any{"id": who.ID, "name": who.Name, "root": st.Root(who.ID), "grants": mine, "catalog": catalog, "live": s.Live}, nil
 }
@@ -447,6 +495,10 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 		return nil, err
 	}
 	d := st.Directory(who.ID)
+	grants, err := s.withStates(r.Context(), st, d.Grants, "")
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"units": objects(d.Units, func(u access.Unit) any {
 		return map[string]any{"id": u.ID, "parent": u.Parent, "name": u.Name, "can": st.UnitCan(who.ID, u.ID)}
 	}), "users": objects(d.Users, func(u access.User) any {
@@ -455,7 +507,7 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 		return map[string]any{"id": g.ID, "unit": g.Unit, "name": g.Name}
 	}), "members": objects(d.Members, func(m access.Member) any {
 		return map[string]any{"group": m.Group, "user": m.User}
-	}), "grants": toJSON(d.Grants)}, nil
+	}), "grants": grants}, nil
 }
 
 func objects[T any](in []T, f func(T) any) []any {

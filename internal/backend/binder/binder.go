@@ -1,0 +1,155 @@
+// Package binder 는 KubeScope 에서 준 쿠버네티스 권한과 실제 RoleBinding 을 맞춘다.
+//
+// 이벤트를 따라가지 않고 매번 전부 비교한다. 그래서 실패하거나 꺼져 있던 동안의 변경도 다음 번에 맞춰진다.
+// 만들고 지우기만 하며, 무엇을 할 수 있는지는 deploy/kubescope-access 의 정책이 한 번 더 좁힌다.
+package binder
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+const (
+	managedLabel = "app.kubernetes.io/managed-by"
+	manager      = "kubescope-access"
+	syncTimeout  = time.Minute
+)
+
+// Store 는 있어야 하는 것을 읽고 확인한 상태를 남긴다.
+type Store interface {
+	LoadAccess(ctx context.Context) (*access.State, error)
+	SaveBindings(ctx context.Context, states map[access.Binding]string) error
+}
+
+// Binder 는 관리기다.
+type Binder struct {
+	store      Store
+	kube       kubernetes.Interface
+	identities string
+	log        *slog.Logger
+	last       map[access.Binding]string // 바뀐 것만 로그에 남기려고 기억한다
+}
+
+func New(st Store, kube kubernetes.Interface, identities string, log *slog.Logger) *Binder {
+	return &Binder{store: st, kube: kube, identities: identities, log: log}
+}
+
+// want 는 b 를 나타내는 RoleBinding 이다. 이름이 정해져 있어서 다시 시도해도 하나만 생긴다.
+func (b *Binder) want(v access.Binding) (*rbacv1.RoleBinding, error) {
+	username, err := kubeid.Username(b.identities, v.User)
+	if err != nil {
+		return nil, err
+	}
+	name := username[strings.LastIndex(username, ":")+1:]
+	return &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Namespace: v.Namespace, Name: v.Role + "." + name, Labels: map[string]string{managedLabel: manager}},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: v.Role},
+		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: name, Namespace: b.identities}},
+	}, nil
+}
+
+// read 는 관리기가 만든 바인딩이면 그것이 나타내는 값을 준다. 하나라도 다르면 아니다.
+func (b *Binder) read(rb rbacv1.RoleBinding) (access.Binding, bool) {
+	role, name, _ := strings.Cut(rb.Name, ".")
+	v := access.Binding{User: strings.TrimPrefix(name, "u-"), Namespace: rb.Namespace, Role: role}
+	want, err := b.want(v)
+	return v, err == nil && want.Name == rb.Name && rb.Labels[managedLabel] == manager && rb.RoleRef == want.RoleRef &&
+		len(rb.Subjects) == 1 && rb.Subjects[0] == want.Subjects[0]
+}
+
+// Sync 는 한 번 맞춘다. 있어야 하는 것이나 실제로 있는 것을 읽지 못하면 아무것도 바꾸지 않는다.
+// 하나가 실패해도 나머지는 계속한다. 오류가 있으면 다음 번에 다시 한다.
+func (b *Binder) Sync(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
+	defer cancel()
+	list, err := b.kube.RbacV1().RoleBindings(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: managedLabel + "=" + manager})
+	if err != nil {
+		return fmt.Errorf("바인딩 목록: %s", reason(err))
+	}
+	// 목록보다 나중에 읽는다. 먼저 읽으면 그 사이에 거둔 권한을 다시 만들 수 있다.
+	st, err := b.store.LoadAccess(ctx)
+	if err != nil {
+		return err
+	}
+	states := map[access.Binding]string{}
+	for _, v := range st.Bindings() {
+		states[v] = ""
+	}
+
+	// 거두는 것을 먼저 한다.
+	failed := 0
+	for _, rb := range list.Items {
+		v, ours := b.read(rb)
+		if !ours {
+			b.log.Warn("표시만 같은 바인딩은 건드리지 않는다", "namespace", rb.Namespace, "name", rb.Name)
+			continue
+		}
+		if _, ok := states[v]; ok {
+			states[v] = store.BindingApplied
+			continue
+		}
+		// UID 를 정해서, 그 사이에 지우고 다시 만든 것은 지우지 않는다.
+		err := b.kube.RbacV1().RoleBindings(rb.Namespace).Delete(ctx, rb.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &rb.UID}})
+		if err != nil && !apierrors.IsNotFound(err) {
+			failed++
+			b.log.Error("바인딩을 거두지 못했다", "namespace", rb.Namespace, "name", rb.Name, "reason", reason(err))
+			continue
+		}
+		b.log.Info("바인딩을 거뒀다", "namespace", rb.Namespace, "name", rb.Name)
+	}
+	for v, state := range states {
+		if state == "" {
+			states[v] = b.create(ctx, v)
+		}
+		if states[v] != b.last[v] {
+			b.log.Info("바인딩 상태", "user", v.User, "namespace", v.Namespace, "role", v.Role, "state", states[v])
+		}
+	}
+	b.last = states
+	if err := b.store.SaveBindings(ctx, states); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("거두지 못한 바인딩 %d개", failed)
+	}
+	return nil
+}
+
+func (b *Binder) create(ctx context.Context, v access.Binding) string {
+	rb, err := b.want(v)
+	if err != nil {
+		return store.BindingError
+	}
+	_, err = b.kube.RbacV1().RoleBindings(v.Namespace).Create(ctx, rb, metav1.CreateOptions{})
+	switch {
+	case err == nil:
+		return store.BindingApplied
+	case apierrors.IsAlreadyExists(err): // 목록에 없었거나 내용이 다르다. 덮어쓰지 않는다
+		return store.BindingConflict
+	case apierrors.IsNotFound(err):
+		return store.BindingMissing
+	case apierrors.IsForbidden(err), apierrors.IsInvalid(err): // 정책은 Invalid 로 거부한다
+		return store.BindingDenied
+	}
+	b.log.Error("바인딩을 만들지 못했다", "namespace", v.Namespace, "name", rb.Name, "reason", reason(err))
+	return store.BindingError
+}
+
+func reason(err error) string {
+	if r := apierrors.ReasonForError(err); r != metav1.StatusReasonUnknown {
+		return string(r)
+	}
+	return fmt.Sprintf("%T", err)
+}

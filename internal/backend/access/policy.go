@@ -106,6 +106,12 @@ func (s *State) Validate(p Permission, sc Scope) error {
 		}
 		return nil
 	}
+	if info.Role != "" {
+		if !namespaceName.MatchString(sc.Namespace) || sc != ClusterScope(sc.Namespace) {
+			return ErrInvalid
+		}
+		return nil
+	}
 	for _, v := range []string{sc.Namespace, sc.Group, sc.Resource, sc.Name, sc.Owner, sc.Key} {
 		if len(v) > 400 || v != sc.Owner && len(v) > 253 || strings.Contains(v, "**") || strings.Count(v, Any) > maxStars || strings.ContainsFunc(v, func(r rune) bool { return r <= ' ' || r > '~' }) {
 			return ErrInvalid

@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AccessDirectory, AccessMe, AccessPermission } from "../../api/types";
 import { dependents, givable, scopeText, unitRows } from "../../lib/access";
+import { clusterScope, missing } from "../../lib/policy";
 import { renderApp } from "../../test/utils";
 import AccessPage from "./AccessPage";
 
@@ -13,6 +14,8 @@ const CATALOG = [
   perm("resource.events", "이벤트 보기", { implies: ["resource.view"] }),
   perm("resource.delete", "삭제", { ready: false }),
   perm("configmap.keys.view", "ConfigMap 키 이름 보기", { keyed: true, resources: ["/configmaps"], implies: ["resource.view"] }),
+  perm("cluster.pods.logs", "쿠버네티스: Pod 로그 읽기", { cluster: true }),
+  perm("cluster.yaml.get", "쿠버네티스: YAML 읽기", { cluster: true }),
   perm("user.create", "사용자 만들기", { management: true }),
 ];
 const pods = { namespace: "shop", group: "", resource: "pods", name: "*" };
@@ -319,5 +322,49 @@ describe("AccessPage", () => {
     setup(ME, "/access?view=mine");
     expect(await screen.findByText("shop › pods › 모든 이름")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /거두기/ })).toBeNull();
+  });
+
+  it("쿠버네티스 권한은 네임스페이스와 역할만 고르고, 리소스 권한과 섞이지 않는다", async () => {
+    const user = setup(ROOT, "/access?subject=user:dev");
+    const form = await openForm(user);
+    expect(form.queryByLabelText("쿠버네티스: Pod 로그 읽기")).toBeNull();
+    await user.click(form.getByRole("button", { name: "쿠버네티스 권한 더하기" }));
+    await user.click(form.getByRole("button", { name: "권한 묶음 1 빼기" }));
+    expect(form.queryByLabelText("리소스 보기")).toBeNull();
+    expect(form.queryByRole("combobox", { name: "대상 1 리소스 종류" })).toBeNull();
+    await user.click(form.getByLabelText("쿠버네티스: Pod 로그 읽기"));
+    await user.click(form.getByLabelText("쿠버네티스: YAML 읽기"));
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("네임스페이스를 고르세요");
+    expect(sent).toEqual([]);
+
+    await choose(user, form, "대상 1 네임스페이스", "sh", /^shop/);
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await screen.findAllByText("shop 네임스페이스 전체")).toHaveLength(2);
+    expect(sent[0]?.body).toEqual(expect.objectContaining({
+      dryRun: true,
+      statements: [{ actions: ["cluster.pods.logs", "cluster.yaml.get"], resources: [{ namespace: "shop", group: "*", resource: "*", name: "*" }] }],
+    }));
+  });
+
+  it("쿠버네티스 권한이 실제로 적용됐는지 보여 준다", async () => {
+    const scope = clusterScope("shop");
+    dir = { ...DIR, grants: [
+      { id: "c1", user: "dev", permission: "cluster.pods.logs", scope, delegable: false, cluster: "applied" },
+      { id: "c2", user: "dev", permission: "cluster.yaml.get", scope, delegable: false, cluster: "denied" },
+    ] };
+    setup(ROOT, "/access?subject=user:dev");
+    expect(await screen.findByText("클러스터에 적용됨")).toBeInTheDocument();
+    expect(screen.getByText(/클러스터가 거부함/)).toBeInTheDocument();
+    expect(screen.getAllByText("shop 네임스페이스 전체")).toHaveLength(2);
+  });
+
+  it("글로 쓴 쿠버네티스 권한도 범위를 확인한다", () => {
+    const check = (actions: string[], patch: object) => missing({ actions, resources: [{ ...clusterScope("shop"), ...patch }], delegable: false }, CATALOG);
+    expect(check(["cluster.pods.logs"], {})).toBeNull();
+    expect(check(["cluster.pods.logs", "resource.view"], {})).toMatch(/다른 묶음/);
+    expect(check(["cluster.pods.logs"], { namespace: "*" })).toMatch(/하나씩/);
+    expect(check(["cluster.pods.logs"], { namespace: "" })).toMatch(/네임스페이스를 고르세요/);
+    expect(check(["cluster.pods.logs"], { resource: "pods", group: "" })).toMatch(/네임스페이스 전체/);
   });
 });
