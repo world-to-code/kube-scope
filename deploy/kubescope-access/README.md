@@ -6,8 +6,8 @@ KubeScope 에서 준 쿠버네티스 권한(`cluster.*`)을 RoleBinding 으로 �
 |---|---|---|
 | `policy.yaml` | 관리기가 만들고 지울 수 있는 바인딩을 좁히는 정책 | 클러스터 관리자 (platform). **가장 먼저** |
 | `manager.yaml` | 관리기의 RBAC | 클러스터 관리자 (platform) |
-| `db-role.sql` | 관리기의 DB 권한 | Job 이 실행 (`binder.yaml` 의 ConfigMap 에 같은 내용이 있고, 시험이 확인한다) |
-| `binder.yaml` | ServiceAccount, DB 비밀번호와 계정, Deployment, 네트워크 정책 | `deploy/kubescope` 로 옮겨서 적용 |
+| `db-role.sql` | 관리기의 DB 권한 | Job 이 실행 (`../kubescope/binder.yaml` 의 ConfigMap 에 같은 내용이 있고, 시험이 확인한다) |
+| `../kubescope/binder.yaml` | ServiceAccount, DB 비밀번호와 계정, Deployment, 네트워크 정책 | Argo CD (`deploy/kubescope`) |
 
 ## 켜는 순서
 1. `kubescope-live/rbac.yaml` 의 ClusterRole 이 있는지 확인하고 `policy.yaml` 을 적용한다.

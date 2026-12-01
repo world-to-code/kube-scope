@@ -541,7 +541,7 @@ func TestLiveRole(t *testing.T) {
 
 func TestBinderRole(t *testing.T) {
 	s, ctx := open(t)
-	l := connectAs(t, s, ctx, "kubescope_binder", "../../../deploy/kubescope-access/db-role.sql", "../../../deploy/kubescope-access/binder.yaml")
+	l := connectAs(t, s, ctx, "kubescope_binder", "../../../deploy/kubescope-access/db-role.sql", "../../../deploy/kubescope/binder.yaml")
 	if _, err := l.LoadAccess(ctx); err != nil {
 		t.Errorf("권한 조회: %v", err)
 	}
