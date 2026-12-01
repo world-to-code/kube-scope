@@ -27,7 +27,7 @@ export interface Moment {
 
 const ceilSecond = (ms: number) => Math.ceil(ms / 1000) * 1000;
 
-function changeType(c: Change): MomentType {
+export function changeType(c: Change): MomentType {
   const wasBad = c.prevStatus !== null && isProblem(c.prevStatus);
   if (c.change === "Deleted") return "other";
   if (isProblem(c.status)) return c.status === c.prevStatus ? "other" : "bad";

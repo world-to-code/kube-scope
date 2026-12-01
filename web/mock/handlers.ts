@@ -9,6 +9,7 @@ import type {
   Meta,
   NamespacesResponse,
   Resource,
+  ResourceRef,
   ResourceDetailResponse,
   ResourcesResponse,
   Status,
@@ -125,6 +126,13 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     const now = clock();
     const at = parseTimeParam(q, "at");
     return at === null ? now : Math.min(at, now);
+  }
+
+  /** 소유 사슬의 맨 위. 자신이 맨 위면 없다 */
+  function rootOf(uid: string): { root?: ResourceRef } {
+    let cur = w.resources.get(uid);
+    for (let i = 0; i < 8 && cur?.ownerUid; i += 1) cur = w.resources.get(cur.ownerUid) ?? cur;
+    return cur && cur.ref.uid !== uid ? { root: cur.ref } : {};
   }
 
   function materializeEvent(e: World["events"][number], until: number): (KubeEvent & { tsMs: number }) | null {
@@ -362,7 +370,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       parseTimeParam(q, "from"),
       parseTimeParam(q, "to"),
     );
-    return page(all, q);
+    return page(all.map((e) => ({ ...e, ...rootOf(e.object.uid) })), q);
   }
 
   function changes(q: URLSearchParams): ChangesResponse {
@@ -382,7 +390,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       if (!res || !inNs(res.ref.namespace)) continue;
       if (kinds && !kinds.has(res.ref.kind)) continue;
       if (onlyStatus && c.change === "Updated" && c.status === c.prevStatus) continue;
-      all.push({ id: c.id, observedAt: iso(c.t), change: c.change, resource: res.ref, status: c.status, reason: c.reason, prevStatus: c.prevStatus });
+      all.push({ id: c.id, observedAt: iso(c.t), change: c.change, resource: res.ref, status: c.status, reason: c.reason, prevStatus: c.prevStatus, ...rootOf(c.uid) });
     }
     return page(all, q);
   }

@@ -1,7 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
-/** 높이가 같은 행의 가상 목록. 끝에 닿으면 다음 쪽을 부른다. */
+/** 자동으로 더 부르려면 지난번보다 줄이 이만큼은 늘어야 한다. */
+const MIN_GROWTH = 8;
+
+/**
+ * 높이가 같은 행의 가상 목록. 끝에 닿으면 다음 쪽을 부른다.
+ * 묶여서 접힌 목록은 더 불러도 줄이 거의 늘지 않는다. 그럴 때 기록을 끝까지 부르지 않게 멈추고 버튼을 둔다.
+ */
 export function VirtualFeed<T>({
   items,
   rowHeight,
@@ -35,8 +41,13 @@ export function VirtualFeed<T>({
   const virtualItems = virtualizer.getVirtualItems();
   const lastIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
 
+  const loadedAt = useRef<number | null>(null);
   useEffect(() => {
-    if (hasMore && !loadingMore && lastIndex >= items.length - 8) onLoadMore();
+    if (!hasMore || loadingMore || lastIndex < items.length - 8) return;
+    const before = loadedAt.current;
+    if (before !== null && items.length >= before && items.length - before < MIN_GROWTH) return;
+    loadedAt.current = items.length;
+    onLoadMore();
   }, [hasMore, loadingMore, lastIndex, items.length, onLoadMore]);
 
   return (
@@ -53,7 +64,13 @@ export function VirtualFeed<T>({
         })}
         {hasMore ? (
           <div className="absolute bottom-0 left-0 flex h-10 w-full items-center justify-center text-sm text-ink-3">
-            {loadingMore ? "이전 기록을 불러오는 중…" : "아래로 내리면 더 불러옵니다"}
+            {loadingMore ? (
+              "이전 기록을 불러오는 중…"
+            ) : (
+              <button type="button" onClick={onLoadMore} className="font-semibold text-accent hover:underline">
+                이전 기록 더 불러오기
+              </button>
+            )}
           </div>
         ) : null}
       </div>

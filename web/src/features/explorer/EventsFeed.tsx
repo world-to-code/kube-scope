@@ -8,7 +8,12 @@ import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/S
 import { TimeText } from "../../components/TimeText";
 import { VirtualFeed } from "../../components/VirtualFeed";
 import { useUrlState } from "../../lib/params";
+import { useNow } from "../../lib/clock";
+import { groupReplay } from "../../lib/replay";
+import { parseTime } from "../../lib/time";
 import { JumpButton } from "./ChangesFeed";
+import { useFeedGroups } from "../../lib/useFeedGroups";
+import { FeedGroupRow, InnerRow } from "./FeedGroup";
 
 const ROW_HEIGHT = 68;
 
@@ -67,6 +72,8 @@ const EventRow = memo(function EventRow({
   );
 });
 
+const readEvent = (e: KubeEvent) => ({ key: e.id, ts: parseTime(e.ts) ?? 0, root: e.root ?? e.object });
+
 export function EventsFeed() {
   const [url, update] = useUrlState();
   const query = useInfiniteQuery(eventsQuery({ namespace: url.namespace, at: url.at, severity: url.includeInfo ? null : "WARN" }));
@@ -76,12 +83,17 @@ export function EventsFeed() {
   const { fetchNextPage } = query;
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const showNamespace = url.namespace === null;
+  const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readEvent, query.hasNextPage);
+  const now = useNow();
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-5">
         <Toggle checked={url.includeInfo} onChange={(v) => update({ includeInfo: v })} title="기본은 경고(WARN)만 보여 줍니다">
           정보(INFO) 이벤트도 보기
+        </Toggle>
+        <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다">
+          워크로드별로 묶기
         </Toggle>
         <span className="tnum ml-auto text-xs text-ink-3">
           {query.data ? `${items.length.toLocaleString("ko-KR")}건${query.hasNextPage ? "+" : ""}` : ""}
@@ -99,14 +111,42 @@ export function EventsFeed() {
         />
       ) : (
         <VirtualFeed
-          items={items}
+          items={rows}
           rowHeight={ROW_HEIGHT}
           label="이벤트"
-          getKey={(e) => e.id}
+          getKey={(r) => r.key}
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={(e) => <EventRow event={e} selected={e.object.uid === url.uid} showNamespace={showNamespace} onSelect={onSelect} onJump={onJump} />}
+          renderRow={(r) => {
+            if (r.type === "item")
+              return (
+                <InnerRow inner={r.inner}>
+                  <EventRow event={r.item} selected={r.item.object.uid === url.uid} showNamespace={showNamespace} onSelect={onSelect} onJump={onJump} />
+                </InnerRow>
+              );
+            const { root, items: inside, latest, first } = r.group;
+            const warn = inside.filter((e) => e.severity === "WARN").length;
+            return (
+              <FeedGroupRow
+                root={root}
+                latest={latest.ts}
+                count={inside.length}
+                partial={r.partial}
+                open={r.open}
+                showNamespace={showNamespace}
+                summary={
+                  <span className="tnum flex gap-2">
+                    {warn > 0 ? <span className="font-bold text-st-degraded">경고 {warn}</span> : null}
+                    {inside.length > warn ? <span>정보 {inside.length - warn}</span> : null}
+                  </span>
+                }
+                detail={[...new Set(inside.map((e) => e.reason))].join(", ")}
+                replayTo={groupReplay(root, readEvent(first).ts, readEvent(latest).ts, now, url.namespace)}
+                onToggle={() => toggle(inside, !r.open)}
+              />
+            );
+          }}
         />
       )}
     </div>

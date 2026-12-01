@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo } from "react";
 import { Link } from "react-router";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { changesQuery, resourcesQuery } from "../../api/queries";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { changesQuery } from "../../api/queries";
 import type { Change, ChangeType } from "../../api/types";
 import { ReplayIcon, RewindIcon } from "../../components/icons";
 import { ResourceName, StatusTransition } from "../../components/ResourceBits";
@@ -10,8 +10,11 @@ import { TimeText } from "../../components/TimeText";
 import { VirtualFeed } from "../../components/VirtualFeed";
 import { useNow } from "../../lib/clock";
 import { useUrlState } from "../../lib/params";
-import { aroundWindow, canReplay, replaySearch, rootWorkload } from "../../lib/replay";
+import { changeType } from "../../lib/moments";
+import { aroundWindow, canReplay, groupReplay, replaySearch } from "../../lib/replay";
 import { parseTime } from "../../lib/time";
+import { useFeedGroups } from "../../lib/useFeedGroups";
+import { FeedGroupRow, InnerRow } from "./FeedGroup";
 
 const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
 const CHANGE_CLASS: Record<ChangeType, string> = {
@@ -89,6 +92,24 @@ export const ChangeRow = memo(function ChangeRow({
   );
 });
 
+const readChange = (c: Change) => ({ key: c.id, ts: parseTime(c.observedAt) ?? 0, root: c.root ?? c.resource });
+
+/** 묶음 안의 변화를 세어 나쁜 것부터 적는다. */
+function ChangeSummary({ changes }: { changes: readonly Change[] }) {
+  const n = { bad: 0, recovered: 0, other: 0 };
+  for (const c of changes) {
+    const type = changeType(c);
+    if (type !== "warn") n[type] += 1;
+  }
+  return (
+    <span className="tnum flex gap-2">
+      {n.bad > 0 ? <span className="font-bold text-st-error">나빠짐 {n.bad}</span> : null}
+      {n.recovered > 0 ? <span className="font-bold text-st-healthy">회복 {n.recovered}</span> : null}
+      {n.other > 0 ? <span>그 밖의 변화 {n.other}</span> : null}
+    </span>
+  );
+}
+
 export function ChangesFeed() {
   const [url, update] = useUrlState();
   const query = useInfiniteQuery(changesQuery({ namespace: url.namespace, at: url.at, onlyStatus: !url.allChanges }));
@@ -99,20 +120,18 @@ export function ChangesFeed() {
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const showNamespace = url.namespace === null;
 
-  // 변화에는 소유자가 실려 오지 않는다. 탐색기 목록이 이미 받아 둔 리소스에서 소유 사슬을 따라가
-  // 맨 위 워크로드를 찾고, 못 찾으면(지워진 Pod 등) 링크를 달지 않는다.
-  const resources = useQuery(resourcesQuery(url.namespace, url.at));
-  const byUid = useMemo(() => new Map((resources.data?.items ?? []).map((r) => [r.uid, r])), [resources.data]);
+  const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readChange, query.hasNextPage);
   const now = useNow();
   const replayFor = useCallback(
     (c: Change) => {
-      const root = canReplay(c.resource.kind) ? c.resource : rootWorkload(c.resource.uid, byUid);
+      // 소유 사슬의 맨 위는 이미 지워진 리소스에도 실려 온다.
+      const root = [c.resource, c.root].find((r) => r && canReplay(r.kind));
       const t = parseTime(c.observedAt);
       if (!root || t === null) return null;
       const win = aroundWindow(t, now);
       return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, t: c.observedAt }) };
     },
-    [byUid, now, url.namespace],
+    [now, url.namespace],
   );
 
   return (
@@ -120,6 +139,9 @@ export function ChangesFeed() {
       <div className="flex h-12 shrink-0 items-center gap-4 border-b border-line px-5">
         <Toggle checked={!url.allChanges} onChange={(v) => update({ allChanges: !v })} title="끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다">
           상태가 바뀐 것만
+        </Toggle>
+        <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 변화를 한 줄로 묶습니다">
+          워크로드별로 묶기
         </Toggle>
         <span className="tnum ml-auto text-xs text-ink-3">
           {query.data ? `${items.length.toLocaleString("ko-KR")}건${query.hasNextPage ? "+" : ""}` : ""}
@@ -137,14 +159,33 @@ export function ChangesFeed() {
         />
       ) : (
         <VirtualFeed
-          items={items}
+          items={rows}
           rowHeight={ROW_HEIGHT}
           label="리소스 변화"
-          getKey={(c) => c.id}
+          getKey={(r) => r.key}
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={(c) => <ChangeRow change={c} selected={c.resource.uid === url.uid} showNamespace={showNamespace} replayTo={replayFor(c)} onSelect={onSelect} onJump={onJump} />}
+          renderRow={(r) =>
+            r.type === "group" ? (
+              <FeedGroupRow
+                root={r.group.root}
+                latest={r.group.latest.observedAt}
+                count={r.group.items.length}
+                partial={r.partial}
+                open={r.open}
+                showNamespace={showNamespace}
+                summary={<ChangeSummary changes={r.group.items} />}
+                detail={[...new Set(r.group.items.map((c) => c.reason).filter(Boolean))].join(", ")}
+                replayTo={groupReplay(r.group.root, readChange(r.group.first).ts, readChange(r.group.latest).ts, now, url.namespace)}
+                onToggle={() => toggle(r.group.items, !r.open)}
+              />
+            ) : (
+              <InnerRow inner={r.inner}>
+                <ChangeRow change={r.item} selected={r.item.resource.uid === url.uid} showNamespace={showNamespace} replayTo={replayFor(r.item)} onSelect={onSelect} onJump={onJump} />
+              </InnerRow>
+            )
+          }
         />
       )}
     </div>

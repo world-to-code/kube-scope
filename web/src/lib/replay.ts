@@ -695,12 +695,11 @@ export function aroundWindow(t: number, now: number, padMs: number = 10 * MIN): 
   return { from: iso(t - padMs), to: t + padMs >= now ? null : iso(t + padMs) };
 }
 
-/** 소유 사슬을 타고 올라가 맨 위 워크로드를 찾는다. 사슬이 끊겼거나(목록에 없음) 맨 위가 워크로드가 아니면 null. */
-export function rootWorkload<T extends { uid: string; kind: string; owner: { uid: string } | null }>(uid: string, byUid: ReadonlyMap<string, T>): T | null {
-  let cur = byUid.get(uid);
-  for (let depth = 0; cur && depth < 8; depth += 1) {
-    if (cur.owner === null) return canReplay(cur.kind) ? cur : null;
-    cur = byUid.get(cur.owner.uid);
-  }
-  return null;
+/** 묶음의 처음부터 끝까지를 앞뒤 2분과 함께 재연하는 주소. 재연할 수 있는 종류가 아니면 null. 24시간을 넘으면 최근 쪽만 본다. */
+export function groupReplay(root: { uid: string; kind: string }, first: number, latest: number, now: number, namespace: string | null): { pathname: string; search: string } | null {
+  if (!canReplay(root.kind) || !root.uid) return null;
+  const pad = 2 * MIN;
+  const win = aroundWindow(latest, now, pad);
+  const from = aroundWindow(Math.max(first, latest - 23 * 60 * MIN), now, pad).from;
+  return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace, from, to: win.to, t: from }) };
 }

@@ -21,7 +21,7 @@ import {
   replaySearch,
   rolloutDuration,
   rolloutWindow,
-  rootWorkload,
+  groupReplay,
   shortImage,
   podsAtByOwner,
   stateAt,
@@ -417,14 +417,13 @@ describe("링크와 표기", () => {
     expect(replaySearch({ namespace: null, from: null, to: null })).toBe("");
   });
 
-  it("소유 사슬의 맨 위 워크로드: 사슬이 끊기거나 워크로드가 아니면 null", () => {
-    const r = (uid: string, kind: string, owner: string | null) => ({ uid, kind, owner: owner === null ? null : { uid: owner } });
-    const byUid = new Map([r("d", "Deployment", null), r("rs", "ReplicaSet", "d"), r("p", "Pod", "rs"), r("orphan", "Pod", "gone"), r("bare", "Pod", null)].map((x) => [x.uid, x]));
-    expect(rootWorkload("p", byUid)?.uid).toBe("d");
-    expect(rootWorkload("rs", byUid)?.uid).toBe("d");
-    expect(rootWorkload("orphan", byUid)).toBeNull();
-    expect(rootWorkload("bare", byUid)).toBeNull();
-    expect(rootWorkload("nope", byUid)).toBeNull();
+  it("묶음은 처음부터 끝까지를 재연하고, 24시간을 넘기지 않는다", () => {
+    const dep = { uid: "d", kind: "Deployment" };
+    const sp = (first: number, latest: number) => new URLSearchParams(groupReplay(dep, first, latest, T0 + 1e9, null)?.search);
+    expect(sp(T0, T0 + 600_000).get("from")).toBe(new Date(T0 - 120_000).toISOString().replace(".000Z", "Z"));
+    const long = sp(T0 - 50 * 3_600_000, T0);
+    expect(Date.parse(long.get("to") ?? "") - Date.parse(long.get("from") ?? "")).toBeLessThanOrEqual(24 * 3_600_000);
+    expect(groupReplay({ uid: "n", kind: "Node" }, T0, T0, T0, null)).toBeNull();
   });
 
   it("이미지 이름 줄이기", () => {
