@@ -502,6 +502,7 @@ export function describeStep(s: StoryStep): StepText {
   if (s.type === "event") return describeEvent(s);
   if (s.type === "edit") return { text: `${s.object.kind} 의 내용(spec)을 바꿨습니다`, translated: true };
   if (s.type === "deploy") return { text: `커밋 ${shortRevision(s.message)} 의 동기화를 마쳤습니다 (앱 ${s.object.name})`, translated: true };
+  if (s.type === "config") return { text: `설정 값이 바뀌었습니다 — 바뀐 키: ${changedKeysText(s)}`, translated: true };
   const status: Status | undefined = s.status;
   const now = status ? STATUS_LABEL[status] : "";
   const why = s.reason && s.reason !== "Pending" && s.reason !== "Terminating" ? ` (${s.reason})` : "";
@@ -510,6 +511,19 @@ export function describeStep(s: StoryStep): StepText {
   if (status === "terminating" && s.prevStatus === "terminating") return { text: `종료 과정에서 컨테이너가 끝났습니다${why}`, translated: true };
   if (s.prevStatus && status && s.prevStatus !== status) return { text: `상태가 ${STATUS_LABEL[s.prevStatus]}에서 ${now}(으)로 바뀌었습니다${why}`, translated: true };
   return { text: `상태: ${now || "알 수 없음"}${why}`, translated: true };
+}
+
+const KEYS_SHOWN = 6;
+
+/** 바뀐 ConfigMap 키. 볼 수 없거나 싣지 못한 것이 있으면 그것도 적는다. */
+export function changedKeysText(c: { keys?: readonly string[]; keysMore?: boolean; keysHidden?: boolean }): string {
+  const keys = c.keys ?? [];
+  const rest = keys.length - KEYS_SHOWN;
+  const parts = [keys.slice(0, KEYS_SHOWN).join(", ")];
+  if (rest > 0) parts.push(c.keysMore ? `외 ${rest}개 이상` : `외 ${rest}개`);
+  else if (c.keysMore) parts.push(keys.length > 0 ? "외 더 있음" : "이름을 기록하지 못한 키");
+  if (c.keysHidden) parts.push(keys.length > 0 ? "(볼 권한이 없는 키는 빠져 있습니다)" : "볼 권한이 없는 키");
+  return parts.filter(Boolean).join(" ");
 }
 
 /** 커밋 해시는 앞 7자만. 태그·차트 버전 같은 것은 그대로. */

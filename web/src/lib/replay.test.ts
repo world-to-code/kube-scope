@@ -8,6 +8,7 @@ import {
   aroundWindow,
   buildHeadline,
   canReplay,
+  changedKeysText,
   countSeries,
   describeStep,
   filterSteps,
@@ -299,6 +300,11 @@ describe("단계 기록", () => {
     const ref = { uid: "a", kind: "Application", namespace: "cicd", name: "shop" } as const;
     expect(describeStep({ at: "2026-11-30T10:00:00Z", type: "deploy", source: "argocd", reason: "Sync", message: "0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c", object: ref }).text).toBe("커밋 0f6b2ed 의 동기화를 마쳤습니다 (앱 shop)");
     expect(describeStep({ at: "2026-11-30T10:00:00Z", type: "edit", source: "argocd-controller", reason: "Apply", object: { ...ref, kind: "Deployment" } }).text).toBe("Deployment 의 내용(spec)을 바꿨습니다");
+    const config = { at: "2026-11-30T10:00:00Z", type: "config", source: "", reason: "DataChanged", object: { ...ref, kind: "ConfigMap" } } as const;
+    expect(describeStep({ ...config, keys: ["a", "b"], keysHidden: true }).text).toBe("설정 값이 바뀌었습니다 — 바뀐 키: a, b (볼 권한이 없는 키는 빠져 있습니다)");
+    expect(changedKeysText({ keysHidden: true })).toBe("볼 권한이 없는 키");
+    expect(changedKeysText({ keysMore: true })).toBe("이름을 기록하지 못한 키");
+    expect(changedKeysText({ keys: [..."abcdefgh"], keysMore: true })).toBe("a, b, c, d, e, f 외 2개 이상");
     expect(commitUrl("https://github.com/o/r.git", "0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c")).toBe("https://github.com/o/r/commit/0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c");
     expect(commitUrl("git@github.com:o/r.git", "0f6b2ed582e7c6fac4a62e2484edb512d9c47e6c")).toBeNull();
     expect(commitUrl("https://charts.example", "1.2.3")).toBeNull();

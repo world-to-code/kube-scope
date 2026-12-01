@@ -68,7 +68,7 @@ type storyStep struct {
 	At         time.Time   `json:"at"`
 	hint       time.Time   // 같은 초에 에이전트가 받은 시각. 모르면 0
 	PlayAt     time.Time   `json:"playAt"` // 재생에 쓰는 시각. At 이 초 단위이면 그 초 안에서 순서에 맞게 놓은 어림값이다
-	Type       string      `json:"type"`   // event | change | edit | deploy
+	Type       string      `json:"type"`   // event | change | edit | deploy | config
 	Source     string      `json:"source"` // event: 보고한 구성요소 (deployment-controller, default-scheduler, kubelet ...)
 	Object     ResourceRef `json:"object"`
 	Reason     string      `json:"reason"`
@@ -78,6 +78,10 @@ type storyStep struct {
 	Change     string      `json:"change,omitempty"` // change: Created | Updated | Deleted
 	Status     string      `json:"status,omitempty"`
 	PrevStatus *string     `json:"prevStatus,omitempty"`
+	// config: 바뀐 ConfigMap 키 중 볼 수 있는 것
+	Keys       []string `json:"keys,omitempty"`
+	KeysMore   bool     `json:"keysMore,omitempty"`
+	KeysHidden bool     `json:"keysHidden,omitempty"`
 }
 
 func sourceOrder(source string) int {
@@ -338,6 +342,12 @@ func (s *Server) story(r *http.Request) (any, error) {
 		steps = append(steps, storyStep{At: d.DeployedAt, Type: "deploy", Source: "argocd", Object: d.Application, Reason: "Sync", Message: d.Revision})
 	}
 
+	sc, err := s.scene(ctx, base, obs, uid, ns, in, from, to)
+	if err != nil {
+		return nil, err
+	}
+	steps = append(steps, configSteps(obs, sc.related)...)
+
 	inferred := map[string]time.Time{}
 	for _, m := range members {
 		if m.Kind != "Pod" {
@@ -386,10 +396,6 @@ func (s *Server) story(r *http.Request) (any, error) {
 	workload := members[uid]
 	if workload == nil { // 구간 내내 변화가 없었고 시작 시점에도 없던 경우 (구간 뒤에 지워진 리소스 등)
 		workload = &storyMember{ResourceRef: refOf(root), Phases: []storyPhase{}, Points: []storyPoint{}}
-	}
-	sc, err := s.scene(ctx, base, obs, uid, ns, in, from, to)
-	if err != nil {
-		return nil, err
 	}
 	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "deploys": deploys, "truncated": truncated, "recordedFrom": recordedFrom,
 		"related": sc.related, "links": sc.links, "linksApprox": sc.approx, "relatedTruncated": sc.truncated}, nil

@@ -164,7 +164,9 @@ func (s storyStep) when() time.Time {
 	return s.At
 }
 
-func floating(s storyStep) bool { return s.Type != "change" && s.At.Nanosecond() == 0 }
+func floating(s storyStep) bool {
+	return s.Type != "change" && s.Type != "config" && s.At.Nanosecond() == 0
+}
 
 func placeSecond(steps []storyStep, owner map[string]string, sec, from, to time.Time) {
 	orderSecond(steps, owner)

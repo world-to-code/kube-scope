@@ -443,7 +443,7 @@ interface Member extends ResourceRef {
   workload: Member;
   members: Member[];             // 워크로드 아래 전부 (ReplicaSet, Pod, Job …), 구간 안에서 지워진 것 포함
   steps: Array<{                 // 시간순. 최대 2000개 (넘으면 최근 것만, truncated=true)
-    at: string; type: "event" | "change"; object: ResourceRef; reason: string;
+    at: string; type: "event" | "change" | "edit" | "deploy" | "config"; object: ResourceRef; reason: string;
     // type=event: 구성요소가 남긴 기록
     source: string;              // deployment-controller, replicaset-controller, default-scheduler, kubelet … ("" 일 수 있다)
     message?: string; severity?: "INFO" | "WARN"; count?: number;
@@ -453,6 +453,9 @@ interface Member extends ResourceRef {
     //            (argocd-controller, kubectl-client-side-apply, kubectl-rollout, helm …), reason = "Apply" | "Update"
     // type=deploy: Argo CD 가 이 워크로드를 관리하는 Application 을 동기화했다. source = "argocd",
     //              object = Application, message = 커밋(리비전)
+    // type=config: 그림(related)에 이어진 ConfigMap 의 값이 바뀐 것. object = ConfigMap, reason = "DataChanged".
+    //              바뀐 키 중 볼 수 있는 것만 오고 값은 없다. 원인이라는 뜻은 아니다.
+    keys?: string[]; keysMore?: boolean; keysHidden?: boolean;
   }>;
   deploys: Array<{               // 구간 안(과 2분 앞)의 Argo CD 배포, 시간순. Application 을 수집하지 않으면 항상 []
     application: ResourceRef; revision: string; deployedAt: string;

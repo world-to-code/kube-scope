@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"sort"
 	"time"
 
@@ -79,5 +80,31 @@ func (s *State) changedBefore(users map[string]map[string]*sharedWorkload, chang
 	}
 	// 여러 워크로드에 걸친 변경부터. 같으면 최신순 그대로.
 	sort.SliceStable(out, func(i, j int) bool { return len(out[i].Affected) > len(out[j].Affected) })
+	return out
+}
+
+// configSteps 는 그림에 이어진 ConfigMap 의 값이 바뀐 것을 재연의 단계로 만든다.
+// obs 는 이력 권한과 키별 권한으로 이미 거른 것이다.
+func configSteps(obs []store.ObservationRow, related []*storyMember) []storyStep {
+	linked := map[string]bool{}
+	for _, m := range related {
+		linked[m.UID] = m.Kind == "ConfigMap"
+	}
+	var out []storyStep
+	for _, o := range obs {
+		if !linked[o.UID] || o.Snapshot || o.Deleted || o.Change != "Updated" {
+			continue
+		}
+		var d struct {
+			Keys   *[]string `json:"changedKeys"`
+			More   bool      `json:"changedKeysMore"`
+			Hidden bool      `json:"keysHidden"`
+		}
+		if json.Unmarshal(o.StatusJSON, &d) != nil || d.Keys == nil {
+			continue // 라벨만 바뀐 것 등
+		}
+		out = append(out, storyStep{At: o.ObservedAt.UTC(), Type: "config", Object: refOf(o.ResourceRow), Reason: "DataChanged",
+			Keys: *d.Keys, KeysMore: d.More, KeysHidden: d.Hidden})
+	}
 	return out
 }

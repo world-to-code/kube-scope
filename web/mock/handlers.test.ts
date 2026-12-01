@@ -175,7 +175,8 @@ describe("배포 기록과 재연", () => {
     const times = story.steps.map((s) => Date.parse(s.at));
     expect([...times].sort((a, b) => a - b)).toEqual(times);
     expect(new Set(story.steps.map((s) => s.source))).toEqual(new Set(["deployment-controller", "replicaset-controller", "default-scheduler", "kubelet", ""]));
-    expect(story.steps[0]).toMatchObject({ type: "event", source: "deployment-controller", reason: "ScalingReplicaSet" });
+    expect(story.steps[0]).toMatchObject({ type: "config", object: { kind: "ConfigMap" } });
+    expect(story.steps[1]).toMatchObject({ type: "event", source: "deployment-controller", reason: "ScalingReplicaSet" });
   });
 
   it("멈춘 배포: 새 Pod 는 준비되지 못하고 경고가 남는다. 없는 리소스는 404", () => {

@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { problemContextQuery } from "../../api/queries";
-import type { ChangedConfig, SharedProblem, SharedWorkload } from "../../api/types";
+import type { SharedProblem, SharedWorkload } from "../../api/types";
 import { KindBadge } from "../../components/KindBadge";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { explainReason, sinceIsKnown } from "../../lib/problems";
+import { changedKeysText } from "../../lib/replay";
 import { formatHm, parseTime } from "../../lib/time";
 
 const SHOWN = 6;
@@ -16,17 +17,6 @@ const SHOWN = 6;
 function relation(p: SharedProblem): string {
   const n = p.affected.length.toLocaleString("ko-KR");
   return p.resource.kind === "Node" ? `이 노드에서 실행되는 워크로드 ${n}개에도 문제가 있습니다` : `이 볼륨을 쓰는 워크로드 ${n}개에도 문제가 있습니다`;
-}
-
-/** 바뀐 키. 볼 수 없거나 싣지 못한 것이 있으면 그것도 적는다. */
-function changedKeys(c: ChangedConfig): string {
-  const shown = c.keys.slice(0, SHOWN);
-  const rest = c.keys.length - shown.length;
-  const parts = [shown.join(", ")];
-  if (rest > 0) parts.push(c.keysMore ? `외 ${rest}개 이상` : `외 ${rest}개`);
-  else if (c.keysMore) parts.push("외 더 있음");
-  if (c.keysHidden) parts.push(c.keys.length > 0 ? "(볼 권한이 없는 키는 빠져 있습니다)" : "볼 권한이 없는 키");
-  return parts.filter(Boolean).join(" ");
 }
 
 /** 문제가 있는 워크로드와 이어진 것: 함께 쓰는 Node·볼륨의 문제, 직전에 바뀐 ConfigMap. 원인이라고 하지 않는다. */
@@ -116,7 +106,7 @@ export function SharedProblems({ refTime, oldest }: { refTime: number; oldest: n
                 <span className="text-sm text-ink-3">{namespaceLabel(c.resource.namespace)}</span>
                 <span className="tnum text-base font-semibold text-ink-2">{hm(c.at)}에 바뀜</span>
               </Link>
-              <p className="mt-1 text-sm break-words text-ink-2">바뀐 키: {changedKeys(c)}</p>
+              <p className="mt-1 text-sm break-words text-ink-2">바뀐 키: {changedKeysText(c)}</p>
               <p className="mt-2 text-base text-ink-2">이 ConfigMap 을 쓰는 워크로드 {c.affected.length.toLocaleString("ko-KR")}개에서 그 뒤에 문제가 시작됐습니다</p>
               {workloads(c.affected)}
             </li>

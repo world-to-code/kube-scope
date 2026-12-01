@@ -472,8 +472,8 @@ export interface StoryStep {
   at: string;
   /** 재생에 쓰는 시각. at 이 초 단위이면 그 초 안에서 일어난 순서대로 놓은 값이다 */
   playAt?: string;
-  /** edit = 워크로드의 내용을 바꾼 도구(source), deploy = Argo CD 동기화(object = Application, message = 커밋) */
-  type: "event" | "change" | "edit" | "deploy";
+  /** config = 이어진 ConfigMap 의 값이 바뀜, edit = 워크로드의 내용을 바꾼 도구(source), deploy = Argo CD 동기화(object = Application, message = 커밋) */
+  type: "event" | "change" | "edit" | "deploy" | "config";
   object: ResourceRef;
   reason: string;
   /** deployment-controller, replicaset-controller, default-scheduler, kubelet … ("" 일 수 있다) */
@@ -484,6 +484,10 @@ export interface StoryStep {
   change?: ChangeType;
   status?: Status;
   prevStatus?: Status | null;
+  /** config: 바뀐 ConfigMap 키 중 볼 수 있는 것 */
+  keys?: string[];
+  keysMore?: boolean;
+  keysHidden?: boolean;
 }
 
 /** 관계와 그것이 이어져 있던 시간 */
