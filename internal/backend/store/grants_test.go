@@ -421,3 +421,19 @@ func TestOwnerGrantFollowsWorkload(t *testing.T) {
 		t.Errorf("워크로드로 찾기: %v %v", objs, err)
 	}
 }
+
+// 값을 보려 한 것은 키 이름까지 남고, 종류로 찾을 수 있다.
+func TestAuditConfigRead(t *testing.T) {
+	s, ctx := open(t)
+	who := Actor{ID: "u1", Name: "사용자"}
+	for _, reason := range []string{"", "kubernetes_forbidden"} {
+		if err := s.AuditConfigRead(ctx, who, "shop", "conf", "app.yaml", reason); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Audit(ctx, AuditFilter{Type: "config", Limit: 10})
+	if err != nil || len(got) != 2 || got[0].Outcome != "denied" || got[0].Reason != "kubernetes_forbidden" || got[1].Outcome != "allowed" ||
+		got[1].Target != "shop/conf" || !strings.Contains(string(got[1].Detail), `"app.yaml"`) {
+		t.Fatalf("감사 기록: %+v %v", got, err)
+	}
+}

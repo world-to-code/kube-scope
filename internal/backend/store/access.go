@@ -538,6 +538,7 @@ var AuditTypes = map[string][]string{
 	"user":   {"user.create", "user.update", "user.delete", "user.enable", "user.disable"},
 	"group":  {"group.create", "group.update", "group.delete"},
 	"unit":   {"unit.%"},
+	"config": {"configmap.%"},
 }
 
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.
@@ -705,6 +706,16 @@ func (s *Store) Linked(ctx context.Context, local bool) (map[string]bool, error)
 		out[id] = true
 	}
 	return out, nil
+}
+
+// AuditConfigRead 는 ConfigMap 키 하나의 값을 보려 한 것을 남긴다. 값은 남기지 않는다. reason 이 있으면 거부한 것이다.
+func (s *Store) AuditConfigRead(ctx context.Context, who Actor, namespace, name, key, reason string) error {
+	outcome := "allowed"
+	if reason != "" {
+		outcome = "denied"
+	}
+	return audit(ctx, s.pool, who, change{action: "configmap.value.view", target: namespace + "/" + name,
+		detail: map[string]any{"namespace": namespace, "name": name, "key": key}, reason: reason}, outcome)
 }
 
 // AuditLogin 은 로그인, 로그아웃, 거부한 로그인을 기록한다. 아직 등록되지 않은 계정일 수 있어 subject 로 남긴다.

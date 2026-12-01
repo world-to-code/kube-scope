@@ -282,6 +282,23 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - `resource` 를 빼면 모든 종류에서 이름으로 찾는다. 이때 `q` 는 두 글자 이상이어야 한다 (아니면 400).
 - `name` 과 `owner` 는 권한의 범위와 같은 뜻이다 (`web-*`, `apps/deployments/web`). 권한을 주기 전에 무엇이 맞는지 볼 때 쓴다.
 
+## POST /api/v1/live/configmaps/value
+
+**아직 배포하지 않았다.** 조회용 백엔드가 아니라 따로 실행하는 부품(`cmd/live`)이 받는다. `LIVE_ENABLED=true` 와 로그인 설정이 없으면 시작하지 않는다.
+
+```ts
+// 요청
+{ namespace: string; name: string; key: string }
+// 응답 (Cache-Control: no-store)
+{ value: string; binary: boolean;      // binary 면 value 는 base64
+  resourceVersion: string; readAt: string }
+```
+- 누른 순간에 API 서버에서 읽는다. KubeScope 의 `configmap.values.view`(키별)와 쿠버네티스 RBAC 의 `get configmaps` 가 **모두** 허용해야 한다. 최고 관리자도 RBAC 을 따른다.
+- RBAC 은 이 부품이 아니라 `system:serviceaccount:<LIVE_IDENTITY_NAMESPACE>:u-<사용자 ID>` 로 확인한다. ServiceAccount 객체와 토큰은 만들지 않는다.
+- 값은 응답에만 싣는다. 감사 기록(`configmap.value.view`)에는 누가 어떤 키를 봤는지만 남고, 기록하지 못하면 값도 주지 않는다. KubeScope 권한이나 RBAC 이 거부한 요청도 남긴다. 형식이 틀린 요청, 로그인하지 않았거나 등록되지 않은 사람의 요청, 다른 사이트에서 온 요청, 권한은 있지만 대상이 없거나 API 서버에서 읽지 못한 요청은 남기지 않는다.
+- 403 `forbidden` 은 키 이름은 볼 수 있지만 값은 볼 수 없다는 뜻이다. 키 이름도 볼 수 없으면 404 다. 403 `kubernetes_forbidden` 은 RBAC 이 거부한 것이고, 502 는 API 서버에서 읽지 못한 것이다.
+- 워크로드로 정한 권한(`owner`)으로는 아직 값을 볼 수 없다.
+
 ## GET /api/v1/problems/context?namespace=&at=
 
 ```ts
