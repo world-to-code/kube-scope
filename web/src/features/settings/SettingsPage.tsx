@@ -27,7 +27,7 @@ interface ResetItem {
 const RESETS: readonly ResetItem[] = [
   { id: "replay", title: "재연 화면 배치", hint: "옮기거나 크기를 바꾼 패널, 요약과 범례를 펼친 상태", prefixes: ["kubescope.replay."] },
   { id: "panels", title: "패널 너비와 메뉴", hint: "목록과 상세 패널의 너비, 왼쪽 메뉴를 접은 상태", prefixes: ["kubescope.panel.", "kubescope.rail."] },
-  { id: "folds", title: "접고 펼친 상태", hint: "리소스 목록의 종류별 묶음과 상세 패널의 묶음", prefixes: ["kubescope.list.", "kubescope.detail."] },
+  { id: "folds", title: "접고 펼친 상태", hint: "리소스 목록의 종류별 묶음, 상세 패널의 묶음과 숨긴 항목, 로그를 원문으로 보는지", prefixes: ["kubescope.list.", "kubescope.detail.", "kubescope.logs."] },
   { id: "timebar", title: "시점 이동 막대", hint: "막대와 목록을 펼친 상태, 닫은 사용법 안내, 위의 생성·삭제 표시", prefixes: ["kubescope.timebar.", "kubescope.moments."] },
   { id: "dismissed", title: "숨긴 알림", hint: "개요의 '방금 일어난 일' 에서 숨긴 항목을 다시 보이게 합니다. 기록 자체는 지워진 적이 없습니다", prefixes: ["kubescope.overview.dismissed."] },
 ];

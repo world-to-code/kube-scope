@@ -1,10 +1,10 @@
-import { Fragment, memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { Children, Fragment, isValidElement, memo, useCallback, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { resourceDetailQuery } from "../../api/queries";
 import type { ChangeType, EdgeType, HistoryEntry, KubeEvent, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, GraphIcon, ReplayIcon, RewindIcon, WarnIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, ReplayIcon, RewindIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
@@ -14,10 +14,10 @@ import { detailBlocks, type DetailBlock, type EndpointRow } from "../../lib/deta
 import { OLD_REPLICA_SETS, isOldReplicaSet, withoutOld } from "../../lib/oldReplicaSets";
 import { UNLINKED_KINDS } from "../../lib/graph";
 import { kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
-import { carrySearch, useUrlState } from "../../lib/params";
+import { carrySearch, useUrlState, withView } from "../../lib/params";
 import { canReplay, replaySearch } from "../../lib/replay";
 import { summaryFacts } from "../../lib/resourceTable";
-import { useStoredFlag } from "../../lib/storage";
+import { useStoredFlag, useStoredSet } from "../../lib/storage";
 import { parseTime, toIso } from "../../lib/time";
 import { USAGE_KINDS } from "../../lib/usage";
 import { useLiveValues } from "../../lib/useLiveValues";
@@ -25,6 +25,7 @@ import { useRefTime } from "../../lib/useRefTime";
 import { explainReason } from "../../lib/problems";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { ConfigValueView } from "./ConfigValue";
+import { containerNames } from "../../lib/containers";
 import { PodLogsView } from "./PodLogs";
 import { SchedulingSection } from "./SchedulingSection";
 import { UsageSection } from "./UsageSection";
@@ -71,6 +72,46 @@ function Section({ id, title, count, open: initial = true, children }: { id: str
       </h3>
       {open ? <div className="px-5 pb-4">{children}</div> : null}
     </section>
+  );
+}
+
+/**
+ * 바로 아래의 묶음(id 와 title 이 있는 것)을 그리고, 보일 것을 고르게 한다.
+ * 고른 것은 모든 리소스에 쓰고 기억한다. 새로 생긴 묶음은 보인다. 숨긴 것이 있으면 몇 개인지 늘 보여 준다.
+ */
+function Sections({ children }: { children: ReactNode }) {
+  const [hidden, toggle, setHidden] = useStoredSet("kubescope.detail.hidden");
+  const [choosing, setChoosing] = useState(false);
+  const items = Children.toArray(children).filter((c): c is ReactElement<{ id: string; title: string }> => isValidElement(c));
+  const off = items.filter((c) => hidden.has(c.props.id)).length;
+  return (
+    <>
+      <div className="border-t border-line px-5 py-2">
+        <div className="flex flex-wrap items-center gap-x-3">
+          <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
+            보일 항목 고르기
+          </button>
+          {off > 0 ? <span className="text-sm text-ink-3">{off}개 숨김</span> : null}
+          {off > 0 ? (
+            <button type="button" onClick={() => setHidden([])} className="ml-auto inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
+              모두 보기
+            </button>
+          ) : null}
+        </div>
+        {choosing ? (
+          <fieldset className="mt-1 flex flex-wrap gap-1.5 pb-1.5">
+            <legend className="sr-only">보일 항목</legend>
+            {items.map(({ props: { id, title } }) => (
+              <label key={id} className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-sm text-ink hover:bg-raised">
+                <input type="checkbox" checked={!hidden.has(id)} onChange={() => toggle(id)} />
+                {title}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+      </div>
+      {items.filter((c) => !hidden.has(c.props.id))}
+    </>
   );
 }
 
@@ -176,7 +217,7 @@ function EndpointTable({ rows, onSelect }: { rows: readonly EndpointRow[]; onSel
 }
 
 /** config 를 주면 키마다 지금 값을 볼 수 있다. */
-function DetailBlockView({ block, config, onSelect }: { block: DetailBlock; config?: Resource; onSelect: (r: ResourceRef) => void }) {
+function DetailBlockView({ block, config, onSelect }: { id: string; title: string; block: DetailBlock; config?: Resource; onSelect: (r: ResourceRef) => void }) {
   return (
     <Section id={block.id} title={block.title} count={block.count} open={block.open}>
       {block.count === 0 ? <p className="text-sm text-ink-3">{block.empty}</p> : null}
@@ -437,7 +478,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const why = isProblem(r.status) ? explainReason(r.reason) : null;
   const facts = summaryFacts(r, { refTime });
   const blocks = detailBlocks(r.kind, r.detail);
-  const containers = ["containers", "init-containers"].flatMap((id) => blocks.find((b) => b.id === id)?.groups.flatMap((g) => (g.title ? [g.title] : [])) ?? []);
+  const containers = containerNames(r.kind, r.detail);
   const children = withoutOld(data.children, showOld);
   // 컨테이너 묶음이 있으면 이미지가 거기 나온다.
   const images = blocks.some((b) => b.id === "containers") ? [] : (r.summary?.images ?? []);
@@ -455,6 +496,14 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
           <div className="flex flex-wrap gap-2 empty:hidden">
+              <Link
+                to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: carrySearch(url) }}
+                title="전체 너비의 화면에서 정보(describe)와 로그를 봅니다"
+                className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+              >
+                <FileIcon width={16} height={16} />
+                크게 보기
+              </Link>
               {!graphLink && !r.deleted && !UNLINKED_KINDS.has(r.kind) && url.focus !== r.uid ? (
                 <button
                   type="button"
@@ -520,83 +569,88 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           {query.isError ? <p className="text-xs text-st-error">갱신 실패, 이전 결과를 보여 주는 중</p> : null}
         </div>
 
-        {USAGE_KINDS.has(r.kind) ? (
-          <Section id="usage" title="CPU·메모리 사용량">
-            <UsageSection key={r.uid} resource={r} onSelect={onSelect} />
+        <Sections>
+          {USAGE_KINDS.has(r.kind) ? (
+            <Section id="usage" title="CPU·메모리 사용량">
+              <UsageSection key={r.uid} resource={r} onSelect={onSelect} />
+            </Section>
+          ) : null}
+
+          {images.length > 0 ? (
+            <Section id="images" title="컨테이너 이미지" count={images.length}>
+              <ul className="flex flex-col gap-1.5">
+                {images.map((image, i) => (
+                  <li key={`${image}-${i}`} className="rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all text-ink">
+                    {image}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          ) : null}
+
+          {data.owners.length > 0 ? (
+            <Section id="owners" title="소유 사슬">
+              <OwnerChain owners={data.owners} current={r} onSelect={onSelect} />
+            </Section>
+          ) : null}
+
+          {data.children.length > 0 ? (
+            <Section id="children" title="소유한 리소스" count={children.items.length}>
+              {data.children.some(isOldReplicaSet) ? (
+                <button type="button" onClick={() => setShowOld(!showOld)} className="mb-1 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
+                  {showOld ? "이전 ReplicaSet 숨기기" : `이전 ReplicaSet ${children.hidden}개 보기`}
+                </button>
+              ) : null}
+              <Collapsible items={children.items} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
+            </Section>
+          ) : null}
+
+          {data.related.length > 0 ? (
+            <Section id="related" title="관련 리소스" count={data.related.length}>
+              <RelatedList related={data.related} onSelect={onSelect} />
+            </Section>
+          ) : null}
+
+          {r.kind === "Pod" && !r.deleted ? (
+            <Section id="security" title="보안">
+              <PodSecuritySection pod={r} />
+            </Section>
+          ) : null}
+
+          {r.kind === "Pod" && !r.deleted ? (
+            <Section id="scheduling" title="배정할 수 있는 노드">
+              <SchedulingSection uid={r.uid} />
+            </Section>
+          ) : null}
+
+          {blocks.map((b) => (
+            <DetailBlockView key={b.id} id={b.id} title={b.title} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />
+          ))}
+
+          {live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
+            <Section id="logs" title="로그">
+              <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withView(carrySearch(url), "logs") }} className="mb-2 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
+                로그 크게 보기
+              </Link>
+              <PodLogsView key={r.uid} pod={r} containers={containers} />
+            </Section>
+          ) : null}
+
+          <Section id="history" title="상태 기록" count={data.history.length}>
+            {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
           </Section>
-        ) : null}
 
-        {images.length > 0 ? (
-          <Section id="images" title="컨테이너 이미지" count={images.length}>
-            <ul className="flex flex-col gap-1.5">
-              {images.map((image, i) => (
-                <li key={`${image}-${i}`} className="rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all text-ink">
-                  {image}
-                </li>
-              ))}
-            </ul>
+          <Section id="events" title="이벤트" count={data.events.length}>
+            {data.events.length === 0 ? <p className="text-sm text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
           </Section>
-        ) : null}
 
-        {data.owners.length > 0 ? (
-          <Section id="owners" title="소유 사슬">
-            <OwnerChain owners={data.owners} current={r} onSelect={onSelect} />
+          <Section id="raw" title="수집한 원본 (JSON)" open={false}>
+            {r.truncated ? <p className="mb-1.5 text-xs text-st-degraded">내용이 커서 수집할 때 일부를 덜어 냈습니다.</p> : null}
+            <pre className="max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink-2">
+              {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
+            </pre>
           </Section>
-        ) : null}
-
-        {data.children.length > 0 ? (
-          <Section id="children" title="소유한 리소스" count={children.items.length}>
-            {data.children.some(isOldReplicaSet) ? (
-              <button type="button" onClick={() => setShowOld(!showOld)} className="mb-1 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
-                {showOld ? "이전 ReplicaSet 숨기기" : `이전 ReplicaSet ${children.hidden}개 보기`}
-              </button>
-            ) : null}
-            <Collapsible items={children.items} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
-          </Section>
-        ) : null}
-
-        {data.related.length > 0 ? (
-          <Section id="related" title="관련 리소스" count={data.related.length}>
-            <RelatedList related={data.related} onSelect={onSelect} />
-          </Section>
-        ) : null}
-
-        {r.kind === "Pod" && !r.deleted ? (
-          <Section id="security" title="보안">
-            <PodSecuritySection pod={r} />
-          </Section>
-        ) : null}
-
-        {r.kind === "Pod" && !r.deleted ? (
-          <Section id="scheduling" title="배정할 수 있는 노드">
-            <SchedulingSection uid={r.uid} />
-          </Section>
-        ) : null}
-
-        {blocks.map((b) => (
-          <DetailBlockView key={b.id} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />
-        ))}
-
-        {live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
-          <Section id="logs" title="로그">
-            <PodLogsView key={r.uid} pod={r} containers={containers} />
-          </Section>
-        ) : null}
-
-        <Section id="history" title="상태 기록" count={data.history.length}>
-          {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
-        </Section>
-
-        <Section id="events" title="이벤트" count={data.events.length}>
-          {data.events.length === 0 ? <p className="text-sm text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
-        </Section>
-
-        <Section id="raw" title="수집한 원본 (JSON)" open={false}>
-          {r.truncated ? <p className="mb-1.5 text-xs text-st-degraded">내용이 커서 수집할 때 일부를 덜어 냈습니다.</p> : null}
-          <pre className="max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink-2">
-            {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
-          </pre>
-        </Section>
+        </Sections>
       </div>
     </div>
   );

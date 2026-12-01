@@ -171,12 +171,10 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/browse", search: carry }} active={location.pathname === "/browse"} compact={compact} icon={<SearchIcon {...iconSize} />}>
           전체 종류
         </RailLink>
-        {compact ? null : (
-          <>
-            <RailSoon icon={<LogIcon {...iconSize} />}>로그</RailSoon>
-            <RailSoon icon={<FileIcon {...iconSize} />}>YAML</RailSoon>
-          </>
-        )}
+        <RailLink to={{ pathname: "/logs", search: carry }} active={location.pathname === "/logs" || (location.pathname.startsWith("/inspect/") && new URLSearchParams(location.search).get("view") === "logs")} compact={compact} icon={<LogIcon {...iconSize} />}>
+          로그
+        </RailLink>
+        {compact ? null : <RailSoon icon={<FileIcon {...iconSize} />}>YAML</RailSoon>}
       </div>
 
       <div className="flex shrink-0 flex-col px-2 pb-2">
@@ -244,6 +242,10 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
               ? "전체 종류"
             : location.pathname === "/access"
               ? "권한"
+            : location.pathname === "/logs"
+              ? "로그"
+            : location.pathname.startsWith("/inspect/")
+              ? "자세히 보기"
             : location.pathname === "/settings"
               ? "설정"
             : (group?.label ?? "KubeScope");

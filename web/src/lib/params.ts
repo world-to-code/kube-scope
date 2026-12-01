@@ -116,6 +116,13 @@ export function carrySearch(state: Pick<UrlState, "namespace" | "at" | "range"> 
   return s ? `?${s}` : "";
 }
 
+/** 자세히 보기(/inspect)에서 처음 열 보기를 더한다. */
+export function withView(search: string, view: "logs"): string {
+  const sp = new URLSearchParams(search);
+  sp.set("view", view);
+  return `?${sp.toString()}`;
+}
+
 export type UpdateUrl = (patch: UrlPatch, opts?: { replace?: boolean }) => void;
 
 export function useUrlState(): [UrlState, UpdateUrl] {
