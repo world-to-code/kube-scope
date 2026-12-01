@@ -81,7 +81,7 @@ var Catalog = map[Permission]Info{
 	PodMetrics:      {Label: "사용량 보기", Implies: view, Resources: podOnly, Ready: true},
 	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly},
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
-	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}},
+	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Ready: true},
 	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}},
 
 	UnitView:     {Label: "관리 영역 보기", Management: true, Ready: true},
