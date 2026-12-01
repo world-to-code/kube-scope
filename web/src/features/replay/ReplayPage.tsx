@@ -392,8 +392,8 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               onChange={(e) => seek(Number(e.target.value))}
             />
           </label>
-          <div className="flex min-w-0 items-baseline gap-3 text-sm" aria-live={playing ? "off" : "polite"} data-testid="state-at">
-            <span className="text-ink-3">이 시각의 상태</span>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-sm" aria-live={playing ? "off" : "polite"} data-testid="state-at">
+            <span className="whitespace-nowrap text-ink-3">이 시각의 상태</span>
             <span className="tnum text-lg font-bold text-ink">{formatClock(cursor, refTime)}</span>
             {state.desired !== null ? (
               <span className="tnum whitespace-nowrap text-ink-2">

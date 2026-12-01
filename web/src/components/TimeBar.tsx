@@ -27,6 +27,7 @@ import {
 import { useTimeline } from "../lib/useTimeline";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, RewindIcon } from "./icons";
 import { MomentPanel } from "./MomentPanel";
+import { useNarrow } from "../lib/useNarrow";
 
 const KEY_COMMIT_MS = 220;
 /** 이만큼 넘게 끌면 구간 선택, 덜 움직였으면 시점 클릭으로 본다 (px). */
@@ -254,7 +255,9 @@ export function TimeBar() {
   const rangeLabel = RANGES.find((r) => r.key === url.range)?.label ?? "";
   const shownClip = picking ?? url.clip;
   const cursorFraction = cursor === null ? 1 : fractionOfTime(win, cursor);
-  const ticks = useMemo(() => axisTicks(win, 6), [win]);
+  // 좁으면 눈금 글자가 겹치므로 처음, 가운데, 끝만 적는다.
+  const [axisRef, axisNarrow] = useNarrow(480);
+  const ticks = useMemo(() => axisTicks(win, axisNarrow ? 2 : 6), [win, axisNarrow]);
   const hoverBucket = hover === null ? null : findBucket(timeline.data, hover);
   const cursorLabel = cursor === null ? "지금 (LIVE)" : formatFull(cursor);
 
@@ -457,7 +460,7 @@ export function TimeBar() {
             </div>
           </div>
 
-          <div className="relative mt-1.5 h-4 text-2xs text-ink-3" aria-hidden>
+          <div ref={axisRef} className="relative mt-1.5 h-4 text-2xs text-ink-3" aria-hidden>
             {ticks.map((t, i) => (
               <span
                 key={i}
