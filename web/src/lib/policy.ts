@@ -223,16 +223,13 @@ export function policyExamples(unit: string): PolicyExample[] {
     },
     {
       title: "로그와 YAML 을 실제로 읽기",
-      hint: "KubeScope 권한과 쿠버네티스 권한이 모두 있어야 읽을 수 있습니다.",
-      statements: [one(["pod.logs", "resource.yaml.view"], scope({})), one(["cluster.pods.logs", "cluster.yaml.get"], clusterScope("my-namespace"))],
+      hint: "읽는 데 필요한 쿠버네티스 권한(RBAC)은 관리기가 저절로 연결합니다.",
+      statements: [one(["pod.logs", "resource.yaml.view"], scope({}))],
     },
     {
       title: "재시작과 크기 조정 (8시간)",
-      hint: "KubeScope 권한과 쿠버네티스 권한이 모두 있어야 합니다.",
-      statements: [
-        { ...one(["workload.restart", "workload.scale"], scope({ group: "apps", resource: "deployments" })), expires: soon() },
-        { ...one(["cluster.workloads.restart", "cluster.workloads.scale"], clusterScope("my-namespace")), expires: soon() },
-      ],
+      hint: "쿠버네티스 권한(RBAC)도 같은 시각에 함께 거둡니다.",
+      statements: [{ ...one(["workload.restart", "workload.scale"], scope({ group: "apps", resource: "deployments" })), expires: soon() }],
     },
     {
       title: "사용자와 그룹 관리자",

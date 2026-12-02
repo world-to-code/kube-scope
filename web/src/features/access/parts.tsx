@@ -75,7 +75,7 @@ export function NameForm({ label, initial = "", submit, onDone, run }: { label: 
 }
 
 const CLUSTER_STATE: Record<ClusterState, { text: string; color: string }> = {
-  applied: { text: "클러스터에 적용됨", color: "text-st-healthy" },
+  applied: { text: "쿠버네티스 권한(RBAC)도 적용됨", color: "text-st-healthy" },
   pending: { text: "아직 확인되지 않음. 적용 중이거나 관리기가 멈췄을 수 있습니다", color: "text-ink-3" },
   none: { text: "적용할 사람 없음", color: "text-ink-3" },
   denied: { text: "클러스터의 정책이나 권한이 거부함", color: "text-st-error" },

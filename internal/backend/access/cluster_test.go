@@ -10,93 +10,101 @@ import (
 
 var existing = append([]string{"shop", "shop-a", "bank"}, Protected...)
 
-func TestClusterScope(t *testing.T) {
-	s := state(nil)
-	for _, p := range []Permission{ClusterConfigMaps, ClusterLogs, ClusterYAML} {
-		want(t, string(p), s.Validate(p, ClusterScope("demo")), nil)
-	}
-	for _, ns := range append([]string{"", "**", "a**", "Team-*", "a/*", "*\n", "*a*b*c*", "Demo", "-demo", "demo-", "a/b", "demo\n"}, Protected...) {
-		want(t, "네임스페이스 "+ns, s.Validate(ClusterLogs, ClusterScope(ns)), ErrInvalid)
-	}
-	for _, sc := range []Scope{
-		{Namespace: "demo", Resource: "pods", Name: Any},
-		{Namespace: "demo", Group: Any, Resource: Any, Name: "web-1"},
-		{Namespace: "demo", Group: Any, Resource: Any, Name: Any, Key: "k"},
-		{Namespace: "demo", Group: Any, Resource: Any, Owner: "apps/deployments/web"},
-		{Unit: "top"},
-	} {
-		want(t, "범위", s.Validate(ClusterLogs, sc), ErrInvalid)
-	}
-	for _, ns := range []string{Any, "team-*", "*-prod", "kube-*"} {
-		want(t, "패턴 "+ns, s.Validate(ClusterLogs, ClusterScope(ns)), nil)
-	}
-	// 다른 권한을 포함하지 않고, 다른 권한도 이것을 포함하지 않는다.
+// 예전의 쿠버네티스 권한(cluster.*)은 더 줄 수 없고, 남아 있어도 아무것도 연결하지 않는다.
+func TestOldClusterGrants(t *testing.T) {
 	for p, info := range Catalog {
-		for q, other := range Catalog {
-			if p != q && (info.Role != "" || other.Role != "") && Implies(p, q) {
-				t.Errorf("%s 가 %s 를 포함한다", p, q)
+		if info.Role == "" {
+			continue
+		}
+		if info.Ready || len(info.Roles) > 0 {
+			t.Errorf("%s 를 아직 줄 수 있다", p)
+		}
+		s := state(nil, Grant{ID: "old", User: "dev", Permission: p, Scope: ClusterScope("shop")})
+		_, err := s.Issue("root", Grant{User: "dev", Permission: p, Scope: ClusterScope("shop")})
+		want(t, string(p), err, ErrInvalid)
+		if got := s.GrantBindings(s.grants["old"], existing); got != nil {
+			t.Errorf("%s 가 남아 연결한다: %v", p, got)
+		}
+	}
+}
+
+// RolesFor 는 권한과 종류에 맞는 역할만 고르고, 포함하는 권한의 역할도 넣는다.
+func TestRolesFor(t *testing.T) {
+	for _, c := range []struct {
+		p               Permission
+		group, resource string
+		want            []string
+	}{
+		{ResourceView, Any, Any, []string{RoleView}},
+		{ResourceView, "", "secrets", nil}, // 보는 역할에 Secret 은 없다
+		{ResourceView, "", "nodes", nil},
+		{ResourceEvents, "", "pods", []string{RoleView}},
+		{PodLogs, "", "pods", []string{"kubescope-user-pod-logs", RoleView}},
+		{ResourceYAML, "", "configmaps", []string{RoleView}}, // YAML 읽기 역할에 ConfigMap 은 없다
+		{ResourcePatch, "apps", "deployments", []string{"kubescope-user-view", "kubescope-user-workload-edit", "kubescope-user-yaml-read"}},
+		{ResourceDelete, "", "pods", []string{"kubescope-user-pod-delete", RoleView}},
+		{ResourceDelete, "apps", "deployments", []string{"kubescope-user-resource-delete", RoleView}},
+		{ResourceDelete, Any, Any, []string{"kubescope-user-pod-delete", "kubescope-user-resource-delete", RoleView}},
+		{ConfigEdit, "", "configmaps", []string{"kubescope-user-configmap-edit", "kubescope-user-configmap-read", RoleView}},
+		{WorkloadScale, "apps", "statefulsets", []string{RoleView, "kubescope-user-workload-scale"}},
+		{ResourceCreate, "", "services", []string{"kubescope-user-resource-create"}},
+		{UserCreate, "", "", nil},
+	} {
+		if got := RolesFor(c.p, c.group, c.resource); !slices.Equal(got, c.want) {
+			t.Errorf("%s %s/%s: %v, 기대 %v", c.p, c.group, c.resource, got, c.want)
+		}
+	}
+	for p, info := range Catalog {
+		for _, role := range info.Roles {
+			if _, ok := RoleResources[role]; !ok {
+				t.Errorf("%s 의 역할 %s 가 목록에 없다", p, role)
 			}
 		}
 	}
-	s = state(nil, Grant{ID: "c", User: "dev", Permission: ClusterYAML, Scope: ClusterScope("demo")})
-	if s.Can("dev", ResourceView, pods("demo", "x")) || s.Can("dev", ResourceYAML, pods("demo", "x")) || !s.Can("dev", ClusterYAML, ClusterScope("demo")) {
-		t.Error("쿠버네티스 권한이 KubeScope 권한까지 준다")
-	}
 }
 
-func TestClusterDelegation(t *testing.T) {
-	give := func(p Permission, ns string) Grant {
-		return Grant{User: "dev", Permission: p, Scope: ClusterScope(ns)}
-	}
-	s := state(nil,
-		Grant{ID: "lead-logs", User: "lead", Permission: ClusterLogs, Scope: ClusterScope("shop"), Delegable: true},
-		Grant{ID: "lead-yaml", User: "lead", Permission: ClusterYAML, Scope: ClusterScope("shop")})
-	g, err := s.Issue("lead", give(ClusterLogs, "shop"))
-	want(t, "받은 것을 그대로", err, nil)
-	if g.Parent != "lead-logs" {
-		t.Errorf("근거 %q", g.Parent)
-	}
-	_, err = s.Issue("lead", give(ClusterLogs, "bank"))
-	want(t, "다른 네임스페이스", err, ErrDenied)
-	_, err = s.Issue("lead", give(ClusterConfigMaps, "shop"))
-	want(t, "받지 않은 역할", err, ErrDenied)
-	_, err = s.Issue("lead", give(ClusterYAML, "shop"))
-	want(t, "나눠 줄 수 없게 받은 역할", err, ErrDenied)
-	self := give(ClusterLogs, "shop")
-	self.User = "lead"
-	_, err = s.Issue("lead", self)
-	want(t, "자기 자신", err, ErrNotFound)
-}
-
-// given 은 최고 관리자에게 자동으로 연결하는 것을 뺀 바인딩이다.
+// given 은 기본 시험 권한과 최고 관리자의 것을 뺀, 이 시험에서 준 권한의 바인딩이다.
 func given(s *State) []Binding {
-	return slices.DeleteFunc(s.Bindings(existing), func(b Binding) bool { return b.User == "root" })
+	before := state(nil).Bindings(existing)
+	return slices.DeleteFunc(s.Bindings(existing), func(b Binding) bool { return b.User == "root" || slices.Contains(before, b) })
+}
+
+func bound(user, ns string, roles ...string) []Binding {
+	var out []Binding
+	for _, r := range roles {
+		out = append(out, Binding{user, ns, r})
+	}
+	return out
 }
 
 func TestBindings(t *testing.T) {
-	role := func(p Permission) string { return Catalog[p].Role }
+	const logs, view, yamlRead = "kubescope-user-pod-logs", RoleView, "kubescope-user-yaml-read"
+	everything := Scope{Namespace: "shop", Group: Any, Resource: Any, Name: Any}
 	members := []Member{{"devs", "dev"}, {"devs", "lead"}}
 	grants := func(expires time.Time) []Grant {
 		return []Grant{
-			{ID: "a", User: "lead", Permission: ClusterLogs, Scope: ClusterScope("shop"), Delegable: true, Expires: expires},
-			{ID: "b", User: "dev", Permission: ClusterLogs, Scope: ClusterScope("shop"), Parent: "a"},
-			{ID: "c", Group: "devs", Permission: ClusterYAML, Scope: ClusterScope("shop")},
-			{ID: "d", User: "dev", Permission: ClusterYAML, Scope: ClusterScope("shop")},
-			{ID: "bad", User: "dev", Permission: ClusterLogs, Scope: ClusterScope("kube-system")}, // 저장된 값이 잘못됐다
-			{ID: "other", User: "dev", Permission: PodLogs, Scope: pods("shop", Any)},
+			{ID: "a", User: "lead", Permission: PodLogs, Scope: pods("shop", Any), Delegable: true, Expires: expires},
+			{ID: "b", User: "dev", Permission: PodLogs, Scope: pods("shop", "web-*"), Parent: "a"}, // 이름은 RBAC 으로 좁힐 수 없다
+			{ID: "c", Group: "devs", Permission: ResourceYAML, Scope: everything},
+			{ID: "d", User: "dev", Permission: ResourceYAML, Scope: everything},
+			{ID: "kube", User: "dev", Permission: PodLogs, Scope: pods("kube-system", Any)}, // 보호하는 네임스페이스: 기록은 보지만 연결하지 않는다
+			{ID: "node", User: "dev", Permission: ResourceView, Scope: Scope{Group: "", Resource: "nodes", Name: Any}}, // 클러스터 범위
+			{ID: "user", User: "dev", Permission: UserView, Scope: Scope{Unit: "top"}},
 		}
 	}
-	yaml := []Binding{{"dev", "shop", role(ClusterYAML)}, {"lead", "shop", role(ClusterYAML)}}
-	all := []Binding{{"dev", "shop", role(ClusterLogs)}, yaml[0], {"lead", "shop", role(ClusterLogs)}, yaml[1]}
+	// 기본 시험 권한으로 lead 는 shop 의 보는 역할을 이미 받았으므로 given 에서 빠진다.
+	yaml := slices.Concat(bound("dev", "shop", view, yamlRead), bound("lead", "shop", yamlRead))
+	all := slices.Concat(bound("dev", "shop", logs, view, yamlRead), bound("lead", "shop", logs, yamlRead))
+	whole := slices.Concat(bound("dev", "shop", view, yamlRead), bound("lead", "shop", view, yamlRead)) // 이 권한 하나로 있어야 하는 것
 
 	s := state(members, grants(time.Time{})...)
 	if got := given(s); !slices.Equal(got, all) {
 		t.Errorf("모두: %v", got)
 	}
-	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, yaml) {
+	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, whole) {
 		t.Errorf("그룹의 권한: %v", got)
 	}
-	for _, id := range []string{"bad", "other"} {
+	for _, id := range []string{"kube", "node", "user"} {
 		if got := s.GrantBindings(s.grants[id], existing); got != nil {
 			t.Errorf("%s: %v", id, got)
 		}
@@ -113,10 +121,10 @@ func TestBindings(t *testing.T) {
 	off := s.users["dev"]
 	off.Disabled = true
 	s.users["dev"] = off
-	if got := given(s); !slices.Equal(got, yaml[1:]) {
+	if got := given(s); !slices.Equal(got, yaml[2:]) {
 		t.Errorf("사용 중지: %v", got)
 	}
-	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, yaml[1:]) {
+	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, whole[2:]) {
 		t.Errorf("사용 중지한 그룹원: %v", got)
 	}
 	// 최고 관리자는 받지 않아도 모든 곳에 있고, 보호하는 네임스페이스에서는 보는 역할만 있다. 사용 중지하면 없다.
@@ -124,16 +132,16 @@ func TestBindings(t *testing.T) {
 		return NewState(now, []Unit{{ID: "top"}}, []User{{ID: "r", Unit: "top", Root: true, Disabled: disabled}}, nil, nil, nil).Bindings(existing)
 	}
 	got := root(false)
-	for _, info := range Catalog {
-		if info.Role == "" {
-			continue
-		}
+	for role := range RoleResources {
 		for _, ns := range existing {
-			expect := info.Ready && (!info.Change || !slices.Contains(Protected, ns))
-			if slices.Contains(got, Binding{"r", ns, info.Role}) != expect {
-				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, info.Role, expect)
+			expect := !ChangeRole(role) || !slices.Contains(Protected, ns)
+			if slices.Contains(got, Binding{"r", ns, role}) != expect {
+				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, role, expect)
 			}
 		}
+	}
+	if ChangeRole(RoleView) || ChangeRole("kubescope-user-pod-logs") || !ChangeRole("kubescope-user-pod-exec") {
+		t.Error("바꾸는 역할의 구분이 틀렸다")
 	}
 	if got := root(true); len(got) != 0 {
 		t.Errorf("사용 중지한 최고 관리자: %v", got)
@@ -141,32 +149,24 @@ func TestBindings(t *testing.T) {
 }
 
 func TestBindingPatterns(t *testing.T) {
-	role := Catalog[ClusterLogs].Role
+	roles := []string{"kubescope-user-pod-logs", RoleView}
 	for pattern, want := range map[string][]string{
 		Any: {"bank", "shop", "shop-a"}, "shop*": {"shop", "shop-a"}, "shop-*": {"shop-a"}, "kube*": nil, "none-*": nil,
 		"later": {"later"}, // 이름 하나면 아직 없어도 넣는다
 	} {
-		s := state(nil, Grant{ID: "g", User: "dev", Permission: ClusterLogs, Scope: ClusterScope(pattern)})
+		s := state(nil, Grant{ID: "g", User: "dev", Permission: PodLogs, Scope: pods(pattern, Any)})
 		var expect []Binding
 		for _, ns := range want {
-			expect = append(expect, Binding{"dev", ns, role})
-		}
-		if got := given(s); !slices.Equal(got, expect) {
-			t.Errorf("%s: %v", pattern, got)
+			expect = append(expect, bound("dev", ns, roles...)...)
 		}
 		if got := s.GrantBindings(s.grants["g"], existing); !slices.Equal(got, expect) {
 			t.Errorf("%s 의 권한: %v", pattern, got)
 		}
-	}
-	// 받은 패턴 안에서만 나눠 줄 수 있고, 보호하는 네임스페이스는 최고 관리자도 줄 수 없다.
-	s := state(nil, Grant{ID: "g", User: "lead", Permission: ClusterLogs, Scope: ClusterScope("shop*"), Delegable: true})
-	for ns, expect := range map[string]error{"shop-a": nil, "shop-*": nil, Any: ErrDenied, "bank": ErrDenied} {
-		_, err := s.Issue("lead", Grant{User: "dev", Permission: ClusterLogs, Scope: ClusterScope(ns)})
-		want(t, ns, err, expect)
-	}
-	for _, ns := range Protected {
-		_, err := s.Issue("root", Grant{User: "dev", Permission: ClusterLogs, Scope: ClusterScope(ns)})
-		want(t, ns, err, ErrInvalid)
+		for _, b := range expect {
+			if !slices.Contains(s.Bindings(existing), b) {
+				t.Errorf("%s: %v 가 없다", pattern, b)
+			}
+		}
 	}
 }
 

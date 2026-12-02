@@ -48,6 +48,60 @@ subjects:
 # 바인딩하기 전에는 아무에게도 적용되지 않는다. 목록(list)은 주지 않는다: 이름을 아는 하나만 읽는다.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
+metadata: { name: kubescope-user-view }
+# 저장된 기록을 보는 권한에 함께 연결한다. 목록(list)만 있고 Secret 은 없다. 백엔드가 RBAC 을 상한으로 쓸 때 묻는 것이다.
+rules:
+  - apiGroups: [""]
+    resources: [pods, services, endpoints, configmaps, persistentvolumeclaims, serviceaccounts, resourcequotas, limitranges, events]
+    verbs: [list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [list]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [list]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [list]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [list]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [list]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [gateways, httproutes, grpcroutes]
+    verbs: [list]
+  - apiGroups: [argoproj.io]
+    resources: [applications, workflows]
+    verbs: [list]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [list]
+  - apiGroups: [serving.kserve.io]
+    resources: [inferenceservices]
+    verbs: [list]
+  - apiGroups: [cert-manager.io]
+    resources: [certificates]
+    verbs: [list]
+  - apiGroups: [cilium.io]
+    resources: [ciliumnetworkpolicies]
+    verbs: [list]
+  - apiGroups: [wgpolicyk8s.io]
+    resources: [policyreports]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
 metadata: { name: kubescope-user-configmap-read }
 rules:
   - apiGroups: [""]

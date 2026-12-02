@@ -294,7 +294,7 @@ func (s *Server) withStates(ctx context.Context, st *access.State, grants []acce
 	var states map[access.Binding]string
 	var namespaces []string // 관리기가 확인한 네임스페이스. 패턴은 여기서 맞는 것을 본다
 	for i, g := range grants {
-		if access.Catalog[g.Permission].Role == "" {
+		if len(access.RolesFor(g.Permission, g.Scope.Group, g.Scope.Resource)) == 0 {
 			continue
 		}
 		if states == nil {

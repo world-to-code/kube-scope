@@ -359,7 +359,7 @@ describe("AccessPage", () => {
       { id: "c2", user: "dev", permission: "cluster.yaml.get", scope, delegable: false, cluster: "denied" },
     ] };
     setup(ROOT, "/access?subject=user:dev");
-    expect(await screen.findByText("클러스터에 적용됨")).toBeInTheDocument();
+    expect(await screen.findByText("쿠버네티스 권한(RBAC)도 적용됨")).toBeInTheDocument();
     expect(screen.getByText(/정책이나 권한이 거부함/)).toBeInTheDocument();
     expect(screen.getAllByText("shop 네임스페이스 전체")).toHaveLength(2);
   });
@@ -437,7 +437,7 @@ describe("AccessPage", () => {
         return ok(input, init);
       }));
       await vi.advanceTimersByTimeAsync(5_500);
-      expect(await screen.findByText("클러스터에 적용됨")).toBeInTheDocument();
+      expect(await screen.findByText("쿠버네티스 권한(RBAC)도 적용됨")).toBeInTheDocument();
 
       const before = count;
       status = 503;
@@ -447,7 +447,7 @@ describe("AccessPage", () => {
 
       status = 403;
       await vi.advanceTimersByTimeAsync(5_500);
-      await waitFor(() => expect(screen.queryByText("클러스터에 적용됨")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("쿠버네티스 권한(RBAC)도 적용됨")).toBeNull());
     } finally {
       vi.useRealTimers();
       localStorage.clear();

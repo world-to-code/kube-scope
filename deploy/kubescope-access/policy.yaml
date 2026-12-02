@@ -26,7 +26,7 @@ spec:
     # 클러스터의 핵심과 KubeScope 자신에는 보는 역할만 연결한다 (최고 관리자에게 쓴다). 잘못 생긴 것을 거둘 수는 있어야 하므로 DELETE 는 보지 않는다.
     - expression: >-
         request.operation == 'DELETE' ||
-        variables.role in ['kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read'] ||
+        variables.role in ['kubescope-user-view', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read'] ||
         !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users'])
       message: "kubescope-access: 허용하지 않은 네임스페이스다"
     - expression: >-
@@ -35,7 +35,7 @@ spec:
       message: "kubescope-access: KubeScope 가 만들었다는 표시가 없다"
     - expression: >-
         variables.target.roleRef.kind == 'ClusterRole' &&
-        variables.role in ['kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read',
+        variables.role in ['kubescope-user-view', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read',
         'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit',
         'kubescope-user-pod-delete', 'kubescope-user-resource-delete',
         'kubescope-user-workload-edit', 'kubescope-user-resource-edit',

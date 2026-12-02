@@ -348,7 +348,7 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
                 <li>name: 이름, web-* 또는 &quot;*&quot;. owner 와 함께 쓸 수 없습니다.</li>
                 <li>owner: 만든 워크로드. apps/deployments/web 처럼 씁니다.</li>
                 <li>key: ConfigMap 키. 키를 나누는 동작에만 씁니다.</li>
-                <li>cluster.* 동작: namespace 는 이름, team-* 또는 &quot;*&quot; (시스템 네임스페이스는 빠짐). group, resource, name 은 모두 &quot;*&quot; 로 씁니다. 다른 동작과 다른 묶음에 넣습니다.</li>
+                <li>쿠버네티스 권한(RBAC)은 따로 적지 않습니다. 관리기가 동작과 종류에 맞는 역할을 네임스페이스마다 저절로 연결하고, 권한을 거두거나 만료되면 함께 거둡니다. 이름과 소유자는 RBAC 으로 좁힐 수 없어 KubeScope 가 다시 좁힙니다. 시스템 네임스페이스와 클러스터 범위 리소스에는 연결하지 않습니다.</li>
                 <li>expires: 2026-12-31T09:00:00Z 같은 시각. 바꾸는 동작에는 꼭 적고 30일을 넘길 수 없습니다.</li>
                 <li>unit: 관리 영역의 ID. 관리 권한에만 쓰고 다른 항목과 함께 쓸 수 없습니다.</li>
               </ul>

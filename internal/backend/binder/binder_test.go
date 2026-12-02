@@ -28,7 +28,7 @@ const (
 	user2 = "22222222-2222-4222-8222-222222222222"
 )
 
-var logsRole = access.Catalog[access.ClusterLogs].Role
+var logsRole = access.RoleView // 보기 권한 하나에 연결하는 역할 하나
 
 type fakeStore struct {
 	grants  []access.Grant
@@ -58,7 +58,7 @@ func (f *fakeStore) SaveSync(ctx context.Context, problem string, unrevoked int)
 }
 
 func logs(user, ns string) access.Grant {
-	return access.Grant{ID: user + ns, User: user, Permission: access.ClusterLogs, Scope: access.ClusterScope(ns)}
+	return access.Grant{ID: user + ns, User: user, Permission: access.ResourceView, Scope: access.Scope{Namespace: ns, Resource: "pods", Name: access.Any}}
 }
 
 func binding(user, ns string) access.Binding {

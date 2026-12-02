@@ -58,7 +58,10 @@ type Info struct {
 	Keyed      bool         // ConfigMap 의 키까지 나눌 수 있다
 	Resources  []string     // 쓸 수 있는 "그룹/리소스". 비어 있으면 모두
 	Implies    []Permission // 같은 범위에서 함께 허용하는 것
-	Role       string       // 쿠버네티스 권한이면 연결할 ClusterRole. 범위는 ClusterScope 다
+	Role       string       // 예전의 쿠버네티스 권한(cluster.*)이면 연결할 ClusterRole. 이제 줄 수 없다
+	// Roles 는 이 권한을 받으면 관리기가 함께 연결하는 ClusterRole 이다 (포함하는 권한의 것도 연결한다).
+	// 실시간 조회와 변경은 KubeScope 권한과 RBAC 이 모두 허용해야 하므로, 따로 쿠버네티스 권한을 주지 않아도 되게 한다.
+	Roles []string
 	// Change 면 클러스터를 바꾼다. 줄 때 만료(최대 MaxChange)를 꼭 정한다.
 	Change bool
 	// Ready 가 아니면 줄 수 없다. 미리 준 권한이 기능을 배포하는 순간 살아나면 안 된다.
@@ -73,36 +76,37 @@ var (
 
 // Catalog 는 줄 수 있는 모든 권한이다. 여기 없는 권한은 없다.
 var Catalog = map[Permission]Info{
-	ResourceView:    {Label: "리소스 보기", Ready: true},
+	ResourceView:    {Label: "리소스 보기", Roles: []string{RoleView}, Ready: true},
 	ResourceHistory: {Label: "변경 이력 보기", Implies: view, Ready: true},
 	ResourceEvents:  {Label: "이벤트 보기", Implies: view, Ready: true},
-	ResourceYAML:    {Label: "YAML 보기", Implies: view, Ready: true},
-	ResourceCreate:  {Label: "만들기", Change: true, Ready: true},
-	ResourcePatch:   {Label: "YAML 수정", Implies: []Permission{ResourceYAML}, Change: true, Ready: true},
-	ResourceDelete:  {Label: "삭제", Implies: view, Change: true, Ready: true},
-	WorkloadScale:   {Label: "크기 조정", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets"}, Change: true, Ready: true},
-	WorkloadRestart: {Label: "재시작", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}, Change: true, Ready: true},
-	PodLogs:         {Label: "로그 보기", Implies: view, Resources: podOnly, Ready: true},
+	ResourceYAML:    {Label: "YAML 보기", Implies: view, Roles: []string{"kubescope-user-yaml-read"}, Ready: true},
+	ResourceCreate:  {Label: "만들기", Roles: []string{"kubescope-user-workload-create", "kubescope-user-resource-create"}, Change: true, Ready: true},
+	ResourcePatch:   {Label: "YAML 수정", Implies: []Permission{ResourceYAML}, Roles: []string{"kubescope-user-workload-edit", "kubescope-user-resource-edit"}, Change: true, Ready: true},
+	ResourceDelete:  {Label: "삭제", Implies: view, Roles: []string{"kubescope-user-pod-delete", "kubescope-user-resource-delete"}, Change: true, Ready: true},
+	WorkloadScale:   {Label: "크기 조정", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets"}, Roles: []string{"kubescope-user-workload-scale"}, Change: true, Ready: true},
+	WorkloadRestart: {Label: "재시작", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}, Roles: []string{"kubescope-user-workload-restart"}, Change: true, Ready: true},
+	PodLogs:         {Label: "로그 보기", Implies: view, Resources: podOnly, Roles: []string{"kubescope-user-pod-logs"}, Ready: true},
 	PodMetrics:      {Label: "사용량 보기", Implies: view, Resources: podOnly, Ready: true},
-	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly, Change: true, Ready: true},
+	PodExec:         {Label: "터미널 접속(exec)", Implies: view, Resources: podOnly, Roles: []string{"kubescope-user-pod-exec"}, Change: true, Ready: true},
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
-	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Ready: true},
-	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Change: true, Ready: true},
+	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Roles: []string{"kubescope-user-configmap-read"}, Ready: true},
+	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Roles: []string{"kubescope-user-configmap-edit"}, Change: true, Ready: true},
 
+	// 예전의 쿠버네티스 권한. 이제 위의 권한(Roles)에서 저절로 연결하므로 줄 수 없고(Ready 아님), 남은 것은 연결하지 않는다.
 	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.
-	ClusterConfigMaps:     {Label: "쿠버네티스: ConfigMap 읽기", Role: "kubescope-user-configmap-read", Ready: true},
-	ClusterConfigEdit:     {Label: "쿠버네티스: ConfigMap 값 수정", Role: "kubescope-user-configmap-edit", Change: true, Ready: true},
-	ClusterLogs:           {Label: "쿠버네티스: Pod 로그 읽기", Role: "kubescope-user-pod-logs", Ready: true},
-	ClusterYAML:           {Label: "쿠버네티스: 기본 종류의 YAML 읽기", Role: "kubescope-user-yaml-read", Ready: true},
-	ClusterRestart:        {Label: "쿠버네티스: 워크로드 재시작", Role: "kubescope-user-workload-restart", Change: true, Ready: true},
-	ClusterPodDelete:      {Label: "쿠버네티스: Pod 삭제", Role: "kubescope-user-pod-delete", Change: true, Ready: true},
-	ClusterDelete:         {Label: "쿠버네티스: 워크로드, Service 등 삭제", Role: "kubescope-user-resource-delete", Change: true, Ready: true},
-	ClusterWorkloadEdit:   {Label: "쿠버네티스: 워크로드 YAML 수정 (이미지와 명령 포함)", Role: "kubescope-user-workload-edit", Change: true, Ready: true},
-	ClusterResourceEdit:   {Label: "쿠버네티스: Service, NetworkPolicy, PDB YAML 수정", Role: "kubescope-user-resource-edit", Change: true, Ready: true},
-	ClusterWorkloadCreate: {Label: "쿠버네티스: Pod와 워크로드 만들기", Role: "kubescope-user-workload-create", Change: true, Ready: true},
-	ClusterResourceCreate: {Label: "쿠버네티스: Service, NetworkPolicy, PDB 만들기", Role: "kubescope-user-resource-create", Change: true, Ready: true},
-	ClusterExec:           {Label: "쿠버네티스: Pod 터미널 접속(exec)", Role: "kubescope-user-pod-exec", Change: true, Ready: true},
-	ClusterScale:          {Label: "쿠버네티스: 워크로드 크기 조정", Role: "kubescope-user-workload-scale", Change: true, Ready: true},
+	ClusterConfigMaps:     {Label: "쿠버네티스: ConfigMap 읽기", Role: "kubescope-user-configmap-read"},
+	ClusterConfigEdit:     {Label: "쿠버네티스: ConfigMap 값 수정", Role: "kubescope-user-configmap-edit", Change: true},
+	ClusterLogs:           {Label: "쿠버네티스: Pod 로그 읽기", Role: "kubescope-user-pod-logs"},
+	ClusterYAML:           {Label: "쿠버네티스: 기본 종류의 YAML 읽기", Role: "kubescope-user-yaml-read"},
+	ClusterRestart:        {Label: "쿠버네티스: 워크로드 재시작", Role: "kubescope-user-workload-restart", Change: true},
+	ClusterPodDelete:      {Label: "쿠버네티스: Pod 삭제", Role: "kubescope-user-pod-delete", Change: true},
+	ClusterDelete:         {Label: "쿠버네티스: 워크로드, Service 등 삭제", Role: "kubescope-user-resource-delete", Change: true},
+	ClusterWorkloadEdit:   {Label: "쿠버네티스: 워크로드 YAML 수정 (이미지와 명령 포함)", Role: "kubescope-user-workload-edit", Change: true},
+	ClusterResourceEdit:   {Label: "쿠버네티스: Service, NetworkPolicy, PDB YAML 수정", Role: "kubescope-user-resource-edit", Change: true},
+	ClusterWorkloadCreate: {Label: "쿠버네티스: Pod와 워크로드 만들기", Role: "kubescope-user-workload-create", Change: true},
+	ClusterResourceCreate: {Label: "쿠버네티스: Service, NetworkPolicy, PDB 만들기", Role: "kubescope-user-resource-create", Change: true},
+	ClusterExec:           {Label: "쿠버네티스: Pod 터미널 접속(exec)", Role: "kubescope-user-pod-exec", Change: true},
+	ClusterScale:          {Label: "쿠버네티스: 워크로드 크기 조정", Role: "kubescope-user-workload-scale", Change: true},
 
 	UnitView:     {Label: "관리 영역 보기", Management: true, Ready: true},
 	UnitCreate:   {Label: "하위 영역 만들기", Management: true, Implies: []Permission{UnitView}, Ready: true},

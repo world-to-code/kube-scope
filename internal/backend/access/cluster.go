@@ -49,6 +49,58 @@ func ClusterScope(namespace string) Scope {
 	return Scope{Namespace: namespace, Group: Any, Resource: Any, Name: Any}
 }
 
+// RoleView 는 저장된 기록을 보는 권한에 함께 연결하는 역할이다. 목록(list)만 있고 Secret 은 없다.
+// 백엔드가 RBAC 을 상한으로 쓸 때(AUTHZ_KUBERNETES) 묻는 것과 같다.
+const RoleView = "kubescope-user-view"
+
+// RoleResources 는 역할이 다루는 "그룹/리소스" 다 (하위 리소스 제외). deploy/kubescope-live/rbac.yaml 과 같아야 한다 (시험이 확인한다).
+// 권한의 종류가 이 중 하나와 맞을 때만 그 역할을 연결한다. 이름과 소유자는 RBAC 으로 좁힐 수 없어 네임스페이스 단위다.
+var RoleResources = map[string][]string{
+	RoleView: {"/pods", "/services", "/endpoints", "/configmaps", "/persistentvolumeclaims", "/serviceaccounts", "/resourcequotas", "/limitranges", "/events",
+		"apps/deployments", "apps/replicasets", "apps/statefulsets", "apps/daemonsets", "batch/jobs", "batch/cronjobs",
+		"discovery.k8s.io/endpointslices", "networking.k8s.io/ingresses", "networking.k8s.io/networkpolicies",
+		"autoscaling/horizontalpodautoscalers", "policy/poddisruptionbudgets", "events.k8s.io/events", "metrics.k8s.io/pods",
+		"gateway.networking.k8s.io/gateways", "gateway.networking.k8s.io/httproutes", "gateway.networking.k8s.io/grpcroutes",
+		"argoproj.io/applications", "argoproj.io/workflows", "postgresql.cnpg.io/clusters", "serving.kserve.io/inferenceservices",
+		"cert-manager.io/certificates", "cilium.io/ciliumnetworkpolicies", "wgpolicyk8s.io/policyreports"},
+	"kubescope-user-configmap-read":   {"/configmaps"},
+	"kubescope-user-configmap-edit":   {"/configmaps"},
+	"kubescope-user-pod-logs":         {"/pods"},
+	"kubescope-user-pod-exec":         {"/pods"},
+	"kubescope-user-pod-delete":       {"/pods"},
+	"kubescope-user-yaml-read":        {"/pods", "/services", "/persistentvolumeclaims", "apps/deployments", "apps/replicasets", "apps/statefulsets", "apps/daemonsets", "batch/jobs", "batch/cronjobs", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
+	"kubescope-user-workload-restart": {"apps/deployments", "apps/statefulsets", "apps/daemonsets"},
+	"kubescope-user-workload-scale":   {"apps/deployments", "apps/statefulsets"},
+	"kubescope-user-resource-delete":  {"/services", "apps/deployments", "apps/replicasets", "apps/statefulsets", "apps/daemonsets", "batch/jobs", "batch/cronjobs", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
+	"kubescope-user-workload-edit":    {"apps/deployments", "apps/statefulsets", "apps/daemonsets", "batch/cronjobs"},
+	"kubescope-user-resource-edit":    {"/services", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
+	"kubescope-user-workload-create":  {"/pods", "apps/deployments", "apps/statefulsets", "apps/daemonsets", "batch/jobs", "batch/cronjobs"},
+	"kubescope-user-resource-create":  {"/services", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
+}
+
+// RolesFor 는 이 권한을 이 종류에 받았을 때 연결할 역할이다. 포함하는 권한의 역할도 들어간다.
+func RolesFor(p Permission, group, resource string) []string {
+	var out []string
+	var walk func(Permission)
+	walk = func(p Permission) {
+		for _, role := range Catalog[p].Roles {
+			for _, r := range RoleResources[role] {
+				g, res, _ := strings.Cut(r, "/")
+				if (group == Any || group == g) && (resource == Any || resource == res) {
+					out = append(out, role)
+					break
+				}
+			}
+		}
+		for _, q := range Catalog[p].Implies {
+			walk(q)
+		}
+	}
+	walk(p)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // Binding 은 사용자 한 명에게 네임스페이스 하나에서 연결할 ClusterRole 이다.
 type Binding struct{ User, Namespace, Role string }
 
@@ -76,17 +128,24 @@ func (s *State) Bindings(namespaces []string) []Binding {
 // 사용자 신원으로 확인하는 것은 최고 관리자도 같으므로, 확인을 건너뛰지 않고 실제 권한을 연결한다.
 func rootBindings(user string, namespaces []string) []Binding {
 	var out []Binding
-	for _, info := range Catalog {
-		if info.Role == "" || !info.Ready {
-			continue
-		}
+	for role := range RoleResources {
 		for _, ns := range namespaces {
-			if !info.Change || !slices.Contains(Protected, ns) {
-				out = append(out, Binding{User: user, Namespace: ns, Role: info.Role})
+			if !ChangeRole(role) || !slices.Contains(Protected, ns) {
+				out = append(out, Binding{User: user, Namespace: ns, Role: role})
 			}
 		}
 	}
 	return out
+}
+
+// ChangeRole 은 클러스터를 바꾸는 권한에 연결하는 역할인지다. 보호하는 네임스페이스에는 연결하지 않는다.
+func ChangeRole(role string) bool {
+	for _, info := range Catalog {
+		if info.Change && slices.Contains(info.Roles, role) {
+			return true
+		}
+	}
+	return false
 }
 
 // GrantBindings 는 이 권한 때문에 있어야 하는 바인딩이다. 쿠버네티스 권한이 아니면 없다.
@@ -115,8 +174,12 @@ func (s *State) Recipients(g Grant) []string {
 }
 
 func (s *State) grantBindings(g Grant, users, namespaces []string) []Binding {
-	role := Catalog[g.Permission].Role
-	if role == "" || s.Validate(g.Permission, g.Scope) != nil { // 저장된 값이 잘못됐으면 연결하지 않는다
+	roles := RolesFor(g.Permission, g.Scope.Group, g.Scope.Resource)
+	// 클러스터 범위 리소스(네임스페이스 없음)는 RoleBinding 으로 줄 수 없다. 보호하는 네임스페이스에는 연결하지 않는다.
+	if len(roles) == 0 || g.Scope.Namespace == "" || s.Validate(g.Permission, g.Scope) != nil { // 저장된 값이 잘못됐으면 연결하지 않는다
+		return nil
+	}
+	if !strings.Contains(g.Scope.Namespace, Any) && !clusterNamespace(g.Scope.Namespace) {
 		return nil
 	}
 	in := []string{g.Scope.Namespace} // 이름 하나면 지금 없어도 넣는다: 없다고 알려야 한다
@@ -131,7 +194,9 @@ func (s *State) grantBindings(g Grant, users, namespaces []string) []Binding {
 	var out []Binding
 	for _, id := range users {
 		for _, ns := range in {
-			out = append(out, Binding{User: id, Namespace: ns, Role: role})
+			for _, role := range roles {
+				out = append(out, Binding{User: id, Namespace: ns, Role: role})
+			}
 		}
 	}
 	return out
