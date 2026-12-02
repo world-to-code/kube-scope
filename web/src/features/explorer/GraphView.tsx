@@ -894,7 +894,7 @@ function GraphInner() {
           >
             <Background variant={BackgroundVariant.Dots} gap={26} size={1.2} color="var(--line)" />
             <Controls showInteractive={false} showFitView={false} position="bottom-right" aria-label="확대/축소" />
-            {nodes.length > 60 ? <MiniMap<AnyNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128 }} ariaLabel="미니맵" /> : null}
+            {nodes.length > 60 ? <MiniMap<AnyNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128, border: "1px solid var(--line-strong)", borderRadius: 8, boxShadow: "0 2px 8px rgb(0 0 0 / 0.12)", overflow: "hidden" }} ariaLabel="미니맵" /> : null}
           </ReactFlow>
         )}
         {menu ? <NodeMenu key={`${menu.node.uid}:${menu.x}:${menu.y}`} {...menu} focused={focus === menu.node.uid} onDetail={openDetail} onFocus={openFocus} onClose={closeMenu} /> : null}

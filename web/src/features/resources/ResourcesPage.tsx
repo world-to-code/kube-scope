@@ -51,7 +51,7 @@ function KindTabs({
     refs.current.get(k)?.focus();
   };
   return (
-    <div role="tablist" aria-label={`${group.label} 종류`} onKeyDown={onKeyDown} className="flex flex-wrap items-center gap-1.5">
+    <div role="tablist" aria-label={`${group.label} 종류`} onKeyDown={onKeyDown} className="-mx-5 flex items-center gap-1.5 overflow-x-auto px-5 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
       {kinds.map((k) => {
         const selected = k === active;
         const c = counts.get(k);

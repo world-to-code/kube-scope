@@ -168,7 +168,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         </RailLink>
       </div>
 
-      <div className="flex shrink-0 flex-col px-2 pb-2">
+      <div className="flex shrink-0 flex-col border-t border-rail-line px-2 pt-2 pb-2">
         {me.data?.user ? (
           <RailLink to={{ pathname: "/access", search: carry }} active={location.pathname === "/access"} compact={compact} icon={<KeyIcon {...iconSize} />}>
             권한
