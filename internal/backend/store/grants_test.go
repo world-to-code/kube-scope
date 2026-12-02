@@ -814,3 +814,39 @@ func TestOwnerScopes(t *testing.T) {
 		}
 	}
 }
+
+// 백엔드는 슈퍼유저가 아닌 계정으로, 넘겨받은 표에 스키마를 다시 적용하고 기록한다.
+func TestAppRole(t *testing.T) {
+	s, ctx := open(t)
+	if _, err := s.Write(ctx, []normalizer.RuntimeEvent{event("e1", 1, t0)}, []normalizer.ResourceObservation{obs("p1", "1", normalizer.EventTypeCreated, t0)}); err != nil {
+		t.Fatal(err)
+	}
+	l := connectAs(t, s, ctx, "kubescope_app", "../../../deploy/kubescope-backend/db-role.sql", "../../../deploy/kubescope/backend.yaml")
+	for range 2 {
+		if err := l.Migrate(ctx); err != nil {
+			t.Fatalf("일반 계정으로 스키마 적용: %v", err)
+		}
+	}
+	var others int
+	if err := s.pool.QueryRow(ctx, `select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = current_schema() and c.relkind in ('r', 'p', 'v', 'm', 'S') and c.relowner::regrole::text not like 'kubescope_app%'`).Scan(&others); err != nil || others != 0 {
+		t.Errorf("넘겨받지 못한 표 %d개: %v", others, err)
+	}
+	n, err := l.Write(ctx, []normalizer.RuntimeEvent{event("e2", 1, t0)}, []normalizer.ResourceObservation{obs("p1", "2", normalizer.EventTypeUpdated, t0.Add(time.Second))})
+	if err != nil || n.Events != 1 || n.Observations != 1 {
+		t.Errorf("기록: %+v %v", n, err)
+	}
+	if got := count(t, l, ctx, "resource_owner"); got != 1 {
+		t.Errorf("소유자 트리거: %d", got)
+	}
+	if _, err := l.Purge(ctx, t0.Add(time.Hour)); err != nil {
+		t.Errorf("오래된 기록 지우기: %v", err)
+	}
+	// 앞으로 스키마에 더하는 표도 만들 수 있다.
+	if _, err := l.pool.Exec(ctx, "create table app_role_new (id int)"); err != nil {
+		t.Errorf("새 표: %v", err)
+	}
+	// 넘겨받은 뒤에도 다른 계정의 권한을 줄 수 있다 (슈퍼유저가 준다).
+	connectAs(t, s, ctx, "kubescope_live", "../../../deploy/kubescope-live/db-role.sql", "../../../deploy/kubescope/live.yaml")
+	refused(t, ctx, l, "create role x", "create database x", "select * from pg_authid", "alter role current_user superuser", "create schema x")
+}
