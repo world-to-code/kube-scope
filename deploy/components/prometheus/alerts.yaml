@@ -1,0 +1,20 @@
+# 권한 요청이 결정을 기다리면 알린다. backend 의 kubescope_access_requests_pending (30초마다 셈, 로그인을 켰을 때만) 을 본다.
+# 누가 무엇을 요청했는지는 알림에 넣지 않는다 (요청 화면에서 본다). 모두 결정되거나 만료(24시간)되면 해소된다.
+# 기다리는 동안 요청이 더 와도 새 알림은 없다: 같은 알림이 이어진다.
+# Prometheus 가 이 규칙을 읽으려면 그 ruleSelector 에 맞는 레이블이 필요하다 (예: kube-prometheus-stack 의 release). 덧씌우기에서 붙인다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kubescope
+  namespace: kubescope
+spec:
+  groups:
+    - name: kubescope.access
+      rules:
+        - alert: KubeScopeAccessRequestPending
+          expr: max by (namespace) (kubescope_access_requests_pending) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "KubeScope 권한 요청 {{ $value }}건이 결정을 기다립니다"
+            description: "그 권한을 줄 수 있는 사람이 승인하거나 거절합니다. 24시간 안에 정하지 않으면 요청은 만료됩니다."

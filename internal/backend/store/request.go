@@ -261,3 +261,13 @@ func lockRequest(ctx context.Context, tx pgx.Tx, id string) (Request, error) {
 	}
 	return r, nil
 }
+
+// PendingRequests 는 결정을 기다리는 요청 수다 (만료되지 않은 것만). 알림용 메트릭에 쓴다. 누가 무엇을 요청했는지는 내보내지 않는다.
+func (s *Store) PendingRequests(ctx context.Context) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `select count(*) from access_request where status = 'pending' and created_at > now() - $1::interval`, RequestTTL.String()).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("기다리는 요청 세기: %w", err)
+	}
+	return n, nil
+}

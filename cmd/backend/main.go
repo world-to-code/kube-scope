@@ -292,6 +292,12 @@ func run(log *slog.Logger) error {
 		go purgeLoop(ctx, st, time.Duration(cfg.retentionDays)*24*time.Hour, purged, purgeErrors, log)
 	}
 	go purgeUsageLoop(ctx, st, cfg.usageKeep, purged, purgeErrors, log)
+	if cfg.auth.Enabled() {
+		// 기다리는 권한 요청 수. 알림은 Prometheus 규칙(components/prometheus)이 이 값으로 보낸다.
+		pending := prometheus.NewGauge(prometheus.GaugeOpts{Name: "kubescope_access_requests_pending", Help: "결정을 기다리는 권한 요청 수 (만료 전)"})
+		reg.MustRegister(pending)
+		go pendingLoop(ctx, st, pending, log)
+	}
 	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays, "login", cfg.auth.Method())
 
 	select {
@@ -334,6 +340,29 @@ func openStore(ctx context.Context, dsn string, wait time.Duration, log *slog.Lo
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+// pendingLoop 은 기다리는 권한 요청 수를 30초마다 센다. 세지 못하면 이전 값을 그대로 둔다 (알림이 잘못 풀리거나 생기지 않게).
+func pendingLoop(ctx context.Context, st *store.Store, g prometheus.Gauge, log *slog.Logger) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		n, err := st.PendingRequests(qctx)
+		cancel()
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Warn("기다리는 권한 요청을 세지 못했다", "error", err)
+			}
+		} else {
+			g.Set(float64(n))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
 		}
 	}
 }

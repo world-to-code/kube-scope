@@ -26,6 +26,25 @@ patches:
                   - { name: CLIENT_IP_HEADER, value: "CF-Connecting-IP" }
                   # 48시간보다 앞의 사용량과 노드 추이 (components/prometheus 의 NetworkPolicy 와 함께)
                   - { name: PROMETHEUS_URL, value: "http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090" }
+  # 권한 요청 알림: 이 클러스터의 Prometheus 가 읽는 레이블, Slack 알림의 "대응 문서" 링크를 요청 화면으로
+  - patch: |
+      apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+        name: kubescope
+        namespace: kubescope
+        labels: { release: kube-prometheus }
+      spec:
+        groups:
+          - name: kubescope.access
+            rules:
+              - alert: KubeScopeAccessRequestPending
+                expr: max by (namespace) (kubescope_access_requests_pending) > 0
+                labels: { severity: warning }
+                annotations:
+                  summary: "KubeScope 권한 요청 {{ $value }}건이 결정을 기다립니다"
+                  description: "그 권한을 줄 수 있는 사람이 승인하거나 거절합니다. 24시간 안에 정하지 않으면 요청은 만료됩니다."
+                  runbook_url: "https://scope.ascode.click/access?view=requests"
   - patch: |
       apiVersion: apps/v1
       kind: Deployment

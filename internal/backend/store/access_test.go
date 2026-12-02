@@ -230,3 +230,21 @@ func TestMigrateRemovesLegacyClusterGrants(t *testing.T) {
 		t.Fatalf("감사 기록 수: %d %v", n, err)
 	}
 }
+
+// 기다리는 요청 수는 만료 전이고 결정하지 않은 것만 센다 (알림 메트릭).
+func TestPendingRequests(t *testing.T) {
+	w, _ := newAccessWorld(t)
+	for _, row := range []struct {
+		status string
+		age    string
+	}{{"pending", "1 minute"}, {"pending", "2 hours"}, {"pending", "25 hours"}, {"approved", "1 minute"}, {"rejected", "1 minute"}} {
+		if _, err := w.pool.Exec(w.ctx, `insert into access_request (user_id, permission, namespace, api_group, resource, name, minutes, reason, status, created_at)
+values ($1, 'pod.logs', 'demo', '', 'pods', '', 60, '시험', $2, now() - $3::interval)`, w.lead.ID, row.status, row.age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := w.PendingRequests(w.ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("기다리는 요청: %d %v", n, err)
+	}
+}
