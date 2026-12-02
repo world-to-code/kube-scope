@@ -45,6 +45,12 @@ func InCluster() (Review, error) {
 	if err != nil {
 		return nil, fmt.Errorf("권한 확인용 API 서버 설정: %w", err)
 	}
+	return FromConfig(cfg)
+}
+
+// FromConfig 는 주어진 설정의 신원으로 API 서버에 묻는다.
+func FromConfig(cfg *rest.Config) (Review, error) {
+	cfg = rest.CopyConfig(cfg)
 	cfg.QPS, cfg.Burst, cfg.Timeout = 200, 400, 10*time.Second
 	cs, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
@@ -131,6 +137,15 @@ func (a *Authorizer) entry(key string) *entry {
 }
 
 func (a *Authorizer) resolve(ctx context.Context, user string, groups []string) (*store.Scope, error) {
+	grants, err := a.grants(ctx, user, groups)
+	if err != nil {
+		return nil, err
+	}
+	return store.NewScope(grants)
+}
+
+// grants 는 API 서버의 답으로 만든 권한이다.
+func (a *Authorizer) grants(ctx context.Context, user string, groups []string) ([]store.Grant, error) {
 	namespaces, err := a.source.NamespaceNames(ctx, a.cluster)
 	if err != nil {
 		return nil, err
@@ -197,7 +212,7 @@ func (a *Authorizer) resolve(ctx context.Context, user string, groups []string) 
 	for i, t := range targets {
 		grants[i] = t.grant
 	}
-	return store.NewScope(grants)
+	return grants, nil
 }
 
 // parallel 은 f(0..n-1) 을 나눠 실행하고 첫 오류를 돌려준다. 오류가 나면 남은 것은 시작하지 않는다.
