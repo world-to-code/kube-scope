@@ -807,6 +807,11 @@ spec:
       message: 'kubescope-access: RoleBinding 을 만들고 지우기만 한다'
     - expression: request.operation == 'DELETE' || variables.role != 'kubescope-user-root' || request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']
       message: 'kubescope-access: 표시 역할은 보호하는 네임스페이스에만 연결한다'
+    - expression: |-
+        request.operation == 'DELETE' || variables.role == 'kubescope-user-root' || !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']) || variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) &&
+
+          authorizer.serviceAccount(s.namespace, s.name).group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-root').allowed())
+      message: 'kubescope-access: 보호하는 네임스페이스에는 최고 관리자 표시가 먼저 있어야 한다'
     - expression: has(variables.target.metadata.labels) && variables.target.metadata.labels[?'app.kubernetes.io/managed-by'].orValue('') == 'kubescope-access'
       message: 'kubescope-access: KubeScope 가 만들었다는 표시가 없다'
     - expression: variables.target.roleRef.kind == 'ClusterRole' && variables.role in ['kubescope-user-view', 'kubescope-user-root', 'kubescope-user-secret-list', 'kubescope-user-secret-read', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read', 'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit', 'kubescope-user-pod-delete', 'kubescope-user-resource-delete', 'kubescope-user-workload-edit', 'kubescope-user-resource-edit', 'kubescope-user-workload-create', 'kubescope-user-resource-create', 'kubescope-user-pod-exec']
