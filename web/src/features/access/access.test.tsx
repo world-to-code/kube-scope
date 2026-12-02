@@ -207,7 +207,7 @@ describe("AccessPage", () => {
   });
 
   it("접속 중인지 보이고, 강제 로그아웃은 한 번 더 눌러야 한다", async () => {
-    dir = { ...DIR, users: [{ ...DIR.users[0]!, sessions: 2, seenAt: new Date().toISOString() }] };
+    dir = { ...DIR, users: DIR.users.map((u) => ({ ...u, sessions: 2, seenAt: new Date().toISOString() })) };
     const user = setup(ME, "/access?subject=user:dev");
     expect(await screen.findByText(/접속 중 · 세션 2개/)).toBeInTheDocument();
     expect(screen.getAllByRole("img", { name: "접속 중" }).length).toBeGreaterThan(0);
