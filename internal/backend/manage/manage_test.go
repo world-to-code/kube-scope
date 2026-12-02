@@ -213,20 +213,22 @@ func TestClusterGrants(t *testing.T) {
 	for _, p := range []string{"user.create", "group.create", "group.member.add", "grant.create", "grant.revoke"} {
 		c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`","permission":"`+p+`","scope":{"unit":"`+team+`"}}`)
 	}
+	// Pod 보기 권한 하나에는 보는 역할 하나가 따라온다.
 	scope := func(p access.Permission, ns string) string {
-		return `"permission":"` + string(p) + `","scope":{"namespace":"` + ns + `","group":"*","resource":"*","name":"*"}`
+		return `"permission":"` + string(p) + `","scope":{"namespace":"` + ns + `","group":"","resource":"pods","name":"*"}`
 	}
-	c.want(400, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ClusterLogs, "kube-system")+`}`)
-	source := id(c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ClusterLogs, "shop")+`,"delegable":true}`))
-	c.want(200, "root", "POST", "/grants", `{"user":"`+root+`",`+scope(access.ClusterLogs, "shop")+`}`)
+	old := `"permission":"` + string(access.ClusterLogs) + `","scope":{"namespace":"shop","group":"*","resource":"*","name":"*"}`
+	c.want(400, "root", "POST", "/grants", `{"user":"`+lead+`",`+old+`}`) // 예전의 쿠버네티스 권한은 더 줄 수 없다
+	source := id(c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`",`+scope(access.ResourceView, "shop")+`,"delegable":true}`))
+	c.want(200, "root", "POST", "/grants", `{"user":"`+root+`",`+scope(access.ResourceView, "shop")+`}`)
 
 	dev := id(c.want(200, "lead", "POST", "/users", `{"unit":"`+part+`","name":"dev"}`))
 	group := id(c.want(200, "lead", "POST", "/groups", `{"unit":"`+part+`","name":"개발"}`))
-	c.want(403, "lead", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ClusterLogs, "bank")+`}`)
-	c.want(403, "lead", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ClusterYAML, "shop")+`}`)
-	given := id(c.want(200, "lead", "POST", "/grants", `{"group":"`+group+`",`+scope(access.ClusterLogs, "shop")+`}`))
+	c.want(403, "lead", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ResourceView, "bank")+`}`)
+	c.want(403, "lead", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.PodLogs, "shop")+`}`)
+	given := id(c.want(200, "lead", "POST", "/grants", `{"group":"`+group+`",`+scope(access.ResourceView, "shop")+`}`))
 
-	role := access.Catalog[access.ClusterLogs].Role
+	role := access.RoleView
 	binding := func(user string) access.Binding {
 		return access.Binding{User: user, Namespace: "shop", Role: role}
 	}
@@ -269,7 +271,7 @@ func TestClusterGrants(t *testing.T) {
 	save(map[access.Binding]string{binding(dev): store.BindingApplied, binding(other): store.BindingMissing})
 	check("한 명은 실패", state("lead", given), "missing")
 	// 패턴이면 맞는 네임스페이스 가운데 가장 나쁜 것을 보여 준다.
-	all := id(c.want(200, "root", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ClusterLogs, "*")+`}`))
+	all := id(c.want(200, "root", "POST", "/grants", `{"user":"`+dev+`",`+scope(access.ResourceView, "*")+`}`))
 	save(nil)
 	check("맞는 네임스페이스를 모른다", state("root", all), "pending")
 	bank := binding(dev)
