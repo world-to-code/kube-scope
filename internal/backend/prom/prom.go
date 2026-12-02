@@ -270,3 +270,10 @@ func alternation(names []string) string {
 	}
 	return strings.Join(q, "|")
 }
+
+// Check 는 Prometheus 에 닿는지 본다. 시작할 때 한 번 불러 로그로 알린다 (네트워크 정책이 막고 있으면 여기서 드러난다).
+func (c *Client) Check(ctx context.Context) error {
+	now := time.Now()
+	_, err := c.Range(ctx, "vector(1)", now.Add(-time.Minute), now, time.Minute)
+	return err
+}

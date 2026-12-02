@@ -61,6 +61,9 @@ func TestErrors(t *testing.T) {
 	if _, err := c.NodeUsage(context.Background(), time.Unix(0, 0), time.Unix(3600, 0), time.Minute); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("%v", err)
 	}
+	if err := c.Check(context.Background()); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("확인: %v", err)
+	}
 	if _, err := c.Range(context.Background(), "up", time.Unix(0, 0), time.Unix(86400*30, 0), time.Second); err == nil {
 		t.Fatal("점이 너무 많은데 질의했다")
 	}

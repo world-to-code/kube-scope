@@ -227,7 +227,15 @@ func run(log *slog.Logger) error {
 	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
 	if cfg.prom != nil {
 		apiSrv.WithPrometheus(cfg.prom, cfg.usageKeep)
-		log.Info("사용량 추이를 Prometheus 에서도 읽는다")
+		go func() {
+			cctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if err := cfg.prom.Check(cctx); err != nil {
+				log.Warn("Prometheus 에 닿지 못했다. 48시간보다 앞의 사용량과 노드 추이는 오류가 난다", "error", err)
+				return
+			}
+			log.Info("사용량 추이를 Prometheus 에서도 읽는다")
+		}()
 	}
 	if cfg.auth.Enabled() {
 		// 로그인을 켜면 권한 확인도 함께 켠다. 준비하지 못하면 시작하지 않는다.
