@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: agent
-          image: ghcr.io/world-to-code/kube-scope/agent:8442346ede72b584177f700bccd188d24b2f9fb8
+          image: ghcr.io/world-to-code/kube-scope/agent:31639d1861f539ff93e3438046ab893630dcf486
           ports:
             - { name: metrics, containerPort: 9090 }
           env:
@@ -37,6 +37,7 @@ spec:
             - name: KUBESCOPE_BACKEND_API_KEY
               valueFrom: { secretKeyRef: { name: kubescope-ingest, key: api-key } }
             - { name: KUBESCOPE_EXCLUDE_RESOURCES, value: secrets }
+            # RBAC 4종은 백엔드가 최고 관리자에게만 보여 준다. 숨기는 백엔드가 먼저 배포돼 있어야 한다.
             # Argo CD Application: 어떤 커밋이 언제 배포됐나 (재연). 권한은 homelab 의 ClusterRole kubescope-agent.
             # 쉼표로 구분. 읽기 권한(homelab 의 rbac/kubescope-agent.yaml)이 먼저 있어야 한다.
             - name: KUBESCOPE_EXTRA_RESOURCES
@@ -49,7 +50,8 @@ spec:
                 storageclasses.storage.k8s.io,volumeattachments.storage.k8s.io,ingressclasses.networking.k8s.io,\
                 gatewayclasses.gateway.networking.k8s.io,grpcroutes.gateway.networking.k8s.io,\
                 clusters.postgresql.cnpg.io,inferenceservices.serving.kserve.io,certificates.cert-manager.io,\
-                workflows.argoproj.io"
+                workflows.argoproj.io,roles.rbac.authorization.k8s.io,clusterroles.rbac.authorization.k8s.io,\
+                rolebindings.rbac.authorization.k8s.io,clusterrolebindings.rbac.authorization.k8s.io"
             # 노드의 현재 CPU·메모리 사용량 (metrics-server)
             - { name: KUBESCOPE_NODE_METRICS, value: "true" }
             # Pod 마다의 사용량 (30초마다, 백엔드가 48시간 보관)
