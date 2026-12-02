@@ -3,6 +3,7 @@ package informer
 import (
 	"fmt"
 	"slices"
+	"sort"
 	"sync"
 	"time"
 
@@ -32,6 +33,11 @@ type FactoryConfig struct {
 	// built-in ones, by OptionalGVRs key (e.g. "applications.argoproj.io").
 	ExtraResources []string
 
+	// Usable 은 추가 종류를 이 클러스터에서 볼 수 있는지 확인한다 (API 가 있고 list·watch 권한이 있는가).
+	// 볼 수 없는 종류는 건너뛴다: 없는 CRD 의 informer 는 끝내 동기화되지 않아 에이전트가 준비되지 못한다.
+	// nil 이면 확인하지 않는다.
+	Usable func(schema.GroupVersionResource) (bool, string)
+
 	// ResyncPeriod is the SharedInformer resync period.
 	// Zero → DefaultResyncPeriod (10 minutes).
 	ResyncPeriod time.Duration
@@ -48,6 +54,7 @@ type Factory struct {
 	config         FactoryConfig
 	mu             sync.Mutex
 	registeredGVRs []schema.GroupVersionResource
+	skipped        map[string]string // 건너뛴 추가 종류 → 이유
 }
 
 // NewFactory creates a Factory backed by the given dynamic client.
@@ -82,10 +89,21 @@ func (f *Factory) RegisterHandlers(handler ResourceHandler) error {
 	}
 
 	allGVRs := AllWatchedGVRs()
-	for _, name := range f.config.ExtraResources {
+	for _, name := range expandExtras(f.config.ExtraResources) {
 		gvr, ok := OptionalGVRs[name]
 		if !ok {
 			return fmt.Errorf("informer factory: unknown extra resource %q", name)
+		}
+		if f.config.Usable != nil {
+			if usable, why := f.config.Usable(gvr); !usable {
+				f.mu.Lock()
+				if f.skipped == nil {
+					f.skipped = map[string]string{}
+				}
+				f.skipped[name] = why
+				f.mu.Unlock()
+				continue
+			}
 		}
 		allGVRs = append(allGVRs, gvr)
 	}
@@ -105,6 +123,44 @@ func (f *Factory) RegisterHandlers(handler ResourceHandler) error {
 		f.registeredGVRs = append(f.registeredGVRs, gvr)
 	}
 	return nil
+}
+
+// expandExtras 는 "all" 을 OptionalGVRs 전체로 바꾼다. 같은 이름은 한 번만 남긴다.
+func expandExtras(names []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(n string) {
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	for _, n := range names {
+		if n != "all" {
+			add(n)
+			continue
+		}
+		all := make([]string, 0, len(OptionalGVRs))
+		for k := range OptionalGVRs {
+			all = append(all, k)
+		}
+		sort.Strings(all)
+		for _, k := range all {
+			add(k)
+		}
+	}
+	return out
+}
+
+// Skipped 는 볼 수 없어 건너뛴 추가 종류와 그 이유다.
+func (f *Factory) Skipped() map[string]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make(map[string]string, len(f.skipped))
+	for k, v := range f.skipped {
+		out[k] = v
+	}
+	return out
 }
 
 // RegisteredGVRs returns a copy of the GVRs for which informers have been

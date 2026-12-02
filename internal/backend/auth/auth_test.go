@@ -323,9 +323,15 @@ func TestLoadConfig(t *testing.T) {
 			t.Errorf("%s 없이 시작한다", k)
 		}
 	}
-	for _, v := range []string{"http://scope.test", "https://scope.test/app", "scope.test"} {
+	for _, v := range []string{"http://scope.test", "https://scope.test/app", "scope.test", "http://localhost.evil.test", "http://127.0.0.1.nip.io:8080"} {
 		if _, err := load("", "PUBLIC_URL", v); err == nil {
 			t.Errorf("PUBLIC_URL %q 를 받았다", v)
+		}
+	}
+	// port-forward 로 시험할 때
+	for _, v := range []string{"http://localhost:8080", "http://127.0.0.1:8080", "http://localhost"} {
+		if _, err := load("", "PUBLIC_URL", v); err != nil {
+			t.Errorf("PUBLIC_URL %q: %v", v, err)
 		}
 	}
 	if c, err := LoadConfig(func(string) string { return "" }); err != nil || c.Enabled() {

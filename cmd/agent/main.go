@@ -288,10 +288,17 @@ func main() {
 	// ── 9. Informer factory ────────────────────────────────────────────────────
 	// Registers cluster-wide SharedInformers for all 16 resource types and both
 	// Kubernetes Event API GVRs.  Namespace exclusion is applied in the filteredHandler.
+	// 추가 종류는 이 클러스터에 있고 읽을 수 있는 것만 본다 (없는 CRD 는 건너뛴다).
+	usableCheck, err := informer.UsableCheck(restCfg)
+	if err != nil {
+		log.Error("failed to build resource check", "err", err)
+		os.Exit(1)
+	}
 	factory = informer.NewFactory(dynClient, informer.FactoryConfig{
 		ExcludeNamespaces: cfg.ExcludeNamespaces,
 		ExcludeResources:  cfg.ExcludeResources,
 		ExtraResources:    cfg.ExtraResources,
+		Usable:            usableCheck,
 		ResyncPeriod:      cfg.Informer.ResyncPeriod(),
 	})
 
@@ -309,6 +316,9 @@ func main() {
 	if err := factory.RegisterHandlers(handler); err != nil {
 		log.Error("failed to register informer handlers", "err", err)
 		os.Exit(1)
+	}
+	for name, why := range factory.Skipped() {
+		log.Warn("추가 종류를 건너뜀", "resource", name, "reason", why)
 	}
 
 	// ── 10. Health / readiness / metrics HTTP server ──────────────────────────

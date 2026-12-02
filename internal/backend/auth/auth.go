@@ -85,10 +85,13 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 	return c, checkPublicURL(c.PublicURL)
 }
 
+// checkPublicURL 은 https 만 받는다. 시험 삼아 port-forward 로 띄울 때를 위해 http://localhost 와
+// http://127.0.0.1 은 받는다: 브라우저는 이 둘을 안전한 출처로 보고 Secure 쿠키를 보낸다.
 func checkPublicURL(v string) error {
 	u, err := url.Parse(v)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
-		return fmt.Errorf("PUBLIC_URL 은 경로 없는 https 주소여야 한다: %q", v)
+	local := err == nil && u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1")
+	if err != nil || (u.Scheme != "https" && !local) || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.User != nil {
+		return fmt.Errorf("PUBLIC_URL 은 경로 없는 https 주소여야 한다 (시험용으로 http://localhost 도 된다): %q", v)
 	}
 	return nil
 }
