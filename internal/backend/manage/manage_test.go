@@ -631,3 +631,110 @@ func TestCheck(t *testing.T) {
 		c.want(400, "root", "POST", "/check", `{"user":"`+dev+`","scope":`+bad+`}`)
 	}
 }
+
+// 권한 요청: 다른 사람이 승인해야 하고, 승인하면 요청한 시간만큼의 권한이 생긴다.
+func TestRequests(t *testing.T) {
+	c := setup(t)
+	ctx := context.Background()
+	id := func(out map[string]any) string { return out["id"].(string) }
+	first := c.want(200, "root", "GET", "/directory", "")
+	top := first["units"].([]any)[0].(map[string]any)["id"].(string)
+	team := id(c.want(200, "root", "POST", "/units", `{"unit":"`+top+`","name":"팀"}`))
+	users := map[string]string{}
+	for _, name := range []string{"lead", "dev"} {
+		users[name] = id(c.want(200, "root", "POST", "/users", `{"unit":"`+team+`","name":"`+name+`"}`))
+		if _, err := c.conn.Exec(ctx, `insert into access_identity values ($1, $2, $3)`, issuer, name, users[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.login("dev") // lead 는 setup 이 로그인했다
+	lead, dev := users["lead"], users["dev"]
+	week := time.Now().Add(7 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`","permission":"user.view","scope":{"unit":"`+team+`"}}`)
+	c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`","permission":"grant.create","scope":{"unit":"`+team+`"}}`)
+	c.want(200, "root", "POST", "/grants", `{"user":"`+lead+`","permission":"pod.exec","scope":{"namespace":"shop","group":"","resource":"pods","name":"*"},"delegable":true,"expires":"`+week+`"}`)
+
+	ask := func(ns string) string {
+		return `{"permission":"pod.exec","scope":{"namespace":"` + ns + `","group":"","resource":"pods","name":"web-1"},"minutes":60,"reason":"장애 확인"}`
+	}
+	for _, bad := range []string{
+		`{"permission":"pod.exec","scope":{"namespace":"shop","group":"","resource":"pods","name":"web-1"},"minutes":60,"reason":"  "}`,
+		`{"permission":"pod.exec","scope":{"namespace":"shop","group":"","resource":"pods","name":"web-1"},"minutes":2,"reason":"x"}`,
+		`{"permission":"pod.exec","scope":{"namespace":"shop","group":"","resource":"pods","name":"web-1"},"minutes":1441,"reason":"x"}`,
+		`{"permission":"grant.create","scope":{"unit":"` + team + `"},"minutes":60,"reason":"x"}`,
+		`{"permission":"pod.exec","scope":{"namespace":"shop","group":"","resource":"configmaps","name":"x"},"minutes":60,"reason":"x"}`,
+	} {
+		c.want(400, "dev", "POST", "/requests", bad)
+	}
+	c.want(400, "root", "POST", "/requests", ask("shop")) // 최고 관리자는 요청할 것이 없다
+	req := id(c.want(200, "dev", "POST", "/requests", ask("shop")))
+	other := id(c.want(200, "dev", "POST", "/requests", ask("bank"))) // lead 가 줄 수 없는 곳
+
+	list := func(who string) map[string]map[string]any {
+		t.Helper()
+		out := map[string]map[string]any{}
+		for _, v := range c.want(200, who, "GET", "/requests", "")["items"].([]any) {
+			m := v.(map[string]any)
+			out[m["id"].(string)] = m
+		}
+		return out
+	}
+	if mine := list("dev"); len(mine) != 2 || mine[req]["canDecide"] != false || mine[req]["status"] != "pending" || mine[req]["userName"] != "dev" {
+		t.Errorf("내 요청: %v", mine)
+	}
+	if seen := list("lead"); len(seen) != 1 || seen[req]["canDecide"] != true {
+		t.Errorf("lead 가 결정할 요청: %v", seen)
+	}
+	c.want(403, "dev", "POST", "/requests/"+req+"/approve", "") // 자기 요청
+	c.want(403, "lead", "POST", "/requests/"+other+"/approve", "")
+	c.want(404, "lead", "POST", "/requests/not-a-uuid/approve", "")
+	c.want(204, "lead", "POST", "/requests/"+req+"/approve", `{"note":"30분 안에 끝내세요"}`)
+	c.want(400, "lead", "POST", "/requests/"+req+"/approve", "") // 이미 결정함
+
+	got := list("dev")[req]
+	if got["status"] != "approved" || got["decidedBy"] != lead || got["note"] != "30분 안에 끝내세요" || got["grant"] == nil {
+		t.Errorf("승인한 요청: %v", got)
+	}
+	var expires time.Time
+	if err := c.conn.QueryRow(ctx, `select expires_at from access_grant where id = $1 and user_id = $2 and name = 'web-1'`, got["grant"], dev).Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Until(expires); d < 55*time.Minute || d > 61*time.Minute {
+		t.Errorf("만료: %v", d)
+	}
+	check := c.want(200, "root", "POST", "/check", `{"user":"`+dev+`","scope":{"namespace":"shop","resource":"pods","name":"web-1"}}`)
+	for _, v := range check["items"].([]any) {
+		if m := v.(map[string]any); m["permission"] == "pod.exec" && m["allowed"] != true {
+			t.Errorf("승인한 뒤에도 못 한다: %v", m)
+		}
+	}
+
+	c.want(404, "lead", "DELETE", "/requests/"+other, "") // 요청한 사람만 거둔다
+	c.want(204, "dev", "DELETE", "/requests/"+other, "")
+	c.want(400, "dev", "DELETE", "/requests/"+other, "")
+	third := id(c.want(200, "dev", "POST", "/requests", ask("shop")))
+	c.want(204, "root", "POST", "/requests/"+third+"/reject", `{"note":"필요 없음"}`)
+	if got := list("dev")[third]; got["status"] != "rejected" || got["grant"] != nil {
+		t.Errorf("거절한 요청: %v", got)
+	}
+	if _, err := c.conn.Exec(ctx, `update access_request set created_at = now() - interval '25 hours' where status = 'pending'`); err != nil {
+		t.Fatal(err)
+	}
+	late := id(c.want(200, "dev", "POST", "/requests", ask("shop")))
+	if _, err := c.conn.Exec(ctx, `update access_request set created_at = now() - interval '25 hours' where id = $1`, late); err != nil {
+		t.Fatal(err)
+	}
+	if got := list("dev")[late]; got["status"] != "expired" || got["canDecide"] != false {
+		t.Errorf("만료된 요청: %v", got)
+	}
+	c.want(400, "lead", "POST", "/requests/"+late+"/approve", "")
+
+	audit := c.want(200, "root", "GET", "/audit?type=grant&outcome=allowed&q=request", "")["items"].([]any)
+	actions := map[string]int{}
+	for _, v := range audit {
+		actions[v.(map[string]any)["action"].(string)]++
+	}
+	if actions["grant.request.approve"] != 1 || actions["grant.request.create"] != 4 || actions["grant.request.cancel"] != 1 || actions["grant.request.reject"] != 1 {
+		t.Errorf("감사 기록: %v", actions)
+	}
+}

@@ -95,6 +95,9 @@ function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: AccessMe; 
           ["결과", changeText(e) ?? (e.outcome === "denied" ? "거부됨" : "성공")],
           ["이유", e.outcome !== "denied" && e.reason ? reasonText(e.reason) : ""],
           ["거부한 이유", e.outcome === "denied" ? reasonText(e.reason) : ""],
+          ["요청 이유", e.action.startsWith("grant.request.") ? str("reason") : ""],
+          ["쓸 시간", e.action.startsWith("grant.request.") && typeof e.detail.minutes === "number" ? `${e.detail.minutes}분` : ""],
+          ["메모", e.action.startsWith("grant.request.") ? str("note") : ""],
         ]}
       />
       <Table

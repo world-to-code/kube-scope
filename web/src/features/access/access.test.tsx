@@ -59,6 +59,13 @@ function setup(me: AccessMe, path = "/access") {
       ],
       next: 0,
     },
+    "/access/requests": {
+      ttlHours: 24,
+      items: [
+        { id: "r1", user: "dev", userName: "dev", permission: "resource.history", scope: pods, minutes: 60, reason: "장애 확인", status: "pending", createdAt: "2026-12-02T00:00:00Z", canDecide: true },
+        { id: "r2", user: "me", userName: "lead", permission: "resource.view", scope: pods, minutes: 30, reason: "배포 확인", status: "pending", createdAt: "2026-12-02T00:00:00Z", canDecide: false },
+      ],
+    },
     "/catalog/objects": { items: [{ group: "apps", resource: "deployments", namespace: "shop", name: "web-api", uid: "w", createdAt: null, cells: {} }], nextCursor: null },
     "/meta": { namespaces: ["", "shop"], kinds: [] },
     "/catalog/kinds": {
@@ -237,6 +244,45 @@ describe("AccessPage", () => {
     expect(result.getByText("쿠버네티스 권한도 연결됨")).toBeInTheDocument();
     expect(result.getByText("변경 이력 보기")).toBeInTheDocument();
     expect(sent).toEqual([{ method: "POST", path: "/access/check", body: { user: "dev", scope: { namespace: "shop", group: "", resource: "pods", name: "web-1" } } }]);
+  });
+
+  it("권한 요청: 결정할 요청 수를 탭에 보이고, 메모와 함께 승인한다", async () => {
+    const user = setup(ME, "/access?view=requests");
+    expect(await screen.findByRole("button", { name: "권한 요청 (1)" })).toBeInTheDocument();
+    const decide = within(await screen.findByRole("region", { name: "결정할 요청" }));
+    expect(decide.getByText("dev: 변경 이력 보기")).toBeInTheDocument();
+    expect(decide.getByText("이유: 장애 확인")).toBeInTheDocument();
+    await user.type(decide.getByLabelText("dev의 요청에 남길 메모"), "30분 안에");
+    await user.click(decide.getByRole("button", { name: "승인 (1시간)" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/requests/r1/approve", body: { note: "30분 안에" } }]));
+    const mine = within(screen.getByRole("region", { name: "내 요청" }));
+    await user.click(mine.getByRole("button", { name: "요청 거두기" }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/access/requests/r2", body: undefined }));
+  });
+
+  it("권한 요청: 대상, 할 일, 시간, 이유를 정해 요청한다", async () => {
+    const user = setup(ME, "/access?view=requests");
+    const form = within(await screen.findByRole("form", { name: "권한 요청하기" }));
+    expect(form.getByRole("button", { name: "요청하기" })).toBeDisabled();
+    await choose(user, form, "요청할 대상 리소스 종류", "po", /^Pod/);
+    await user.click(form.getByRole("radio", { name: "전부" }));
+    await choose(user, form, "요청할 대상 네임스페이스", "sh", /shop/);
+    const action = form.getByLabelText("할 일");
+    expect(within(action).queryByRole("option", { name: "사용자 만들기" })).toBeNull(); // 관리 권한은 요청하지 않는다
+    expect(within(action).queryByRole("option", { name: "ConfigMap 키 이름 보기" })).toBeNull(); // Pod 에 쓸 수 없다
+    await user.selectOptions(action, "변경 이력 보기");
+    await user.selectOptions(form.getByLabelText("쓸 시간"), "2시간");
+    await user.type(form.getByLabelText("이유 (승인하는 사람이 봅니다)"), "  장애 확인 ");
+    await user.click(form.getByRole("button", { name: "요청하기" }));
+    expect(await form.findByRole("status")).toHaveTextContent("요청했습니다");
+    expect(sent).toEqual([{ method: "POST", path: "/access/requests", body: { permission: "resource.history", scope: { namespace: "shop", group: "", resource: "pods", name: "*" }, minutes: 120, reason: "장애 확인" } }]);
+  });
+
+  it("최고 관리자는 요청할 것이 없고, 결정할 요청만 본다", async () => {
+    setup(ROOT, "/access?view=requests");
+    await screen.findByRole("region", { name: "결정할 요청" });
+    expect(screen.queryByRole("form", { name: "권한 요청하기" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "내 요청" })).toBeNull();
   });
 
   it("세션이 없으면 강제 로그아웃 단추가 없다", async () => {

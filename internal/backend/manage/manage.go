@@ -37,6 +37,10 @@ type Store interface {
 	Linked(ctx context.Context, local bool) (map[string]bool, error)
 	Activity(ctx context.Context, local bool) (map[string]store.Activity, error)
 	RevokeSessions(ctx context.Context, who store.Actor, id string) error
+	CreateRequest(ctx context.Context, who store.Actor, in store.RequestInput) (string, error)
+	Requests(ctx context.Context, who store.Actor) ([]store.Request, error)
+	DecideRequest(ctx context.Context, who store.Actor, id string, approve bool, note string) error
+	CancelRequest(ctx context.Context, who store.Actor, id string) error
 	CreateGroup(ctx context.Context, who store.Actor, unit, name string) (string, error)
 	RenameGroup(ctx context.Context, who store.Actor, id, name string) error
 	DeleteGroup(ctx context.Context, who store.Actor, id string) error
@@ -92,6 +96,12 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"POST /api/v1/access/users/{id}/invite":     s.invite,
 		"DELETE /api/v1/access/users/{id}/identity": s.remove(s.store.UnlinkUser),
 		"DELETE /api/v1/access/users/{id}/sessions": s.remove(s.store.RevokeSessions),
+
+		"GET /api/v1/access/requests":               s.requests,
+		"POST /api/v1/access/requests":              s.request,
+		"POST /api/v1/access/requests/{id}/approve": s.decide(true),
+		"POST /api/v1/access/requests/{id}/reject":  s.decide(false),
+		"DELETE /api/v1/access/requests/{id}":       s.remove(s.store.CancelRequest),
 
 		"DELETE /api/v1/access/units/{id}":  s.remove(s.store.DeleteUnit),
 		"DELETE /api/v1/access/users/{id}":  s.remove(s.store.DeleteUser),
@@ -688,4 +698,43 @@ func (s *Server) check(r *http.Request, who store.Actor) (any, error) {
 	}
 	slices.SortFunc(items, func(a, b checkItem) int { return strings.Compare(string(a.Permission), string(b.Permission)) })
 	return map[string]any{"root": st.Root(in.User), "items": items}, nil
+}
+
+// requests 는 내가 한 요청과 내가 결정할 수 있는 요청이다.
+func (s *Server) requests(r *http.Request, who store.Actor) (any, error) {
+	items, err := s.store.Requests(r.Context(), who)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"items": items, "ttlHours": int(store.RequestTTL.Hours())}, nil
+}
+
+// request 는 나에게 줄 권한을 요청한다. 정해진 시간이 지나면 사라지는 권한만 요청할 수 있다.
+func (s *Server) request(r *http.Request, who store.Actor) (any, error) {
+	var in struct {
+		Permission access.Permission
+		Scope      access.Scope
+		Minutes    int
+		Reason     string
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	id, err := s.store.CreateRequest(r.Context(), who, store.RequestInput{Permission: in.Permission, Scope: in.Scope, Minutes: in.Minutes, Reason: in.Reason})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"id": id}, nil
+}
+
+func (s *Server) decide(approve bool) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Note string }
+		if r.ContentLength != 0 {
+			if err := decode(r, &in); err != nil {
+				return nil, err
+			}
+		}
+		return nil, s.store.DecideRequest(r.Context(), who, r.PathValue("id"), approve, in.Note)
+	}
 }

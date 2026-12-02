@@ -432,14 +432,9 @@ func (s *Store) CreateGrants(ctx context.Context, who Actor, grants []access.Gra
 			return "", errors.Join(access.ErrInvalid, err)
 		}
 		for _, g := range issued {
-			var id string
-			err := tx.QueryRow(ctx, `
-insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, owner, key, delegable, parent_id, expires_at)
-values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10,$11, nullif($12,'')::uuid, $13) returning id::text`,
-				g.User, g.Group, string(g.Permission), g.Scope.Unit, g.Scope.Namespace, g.Scope.Group, g.Scope.Resource, g.Scope.Name,
-				g.Scope.Owner, g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires)).Scan(&id)
+			id, err := insertGrant(ctx, tx, g)
 			if err != nil {
-				return "", fmt.Errorf("권한 저장: %w", err)
+				return "", err
 			}
 			ids = append(ids, id)
 		}
@@ -449,6 +444,20 @@ values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6
 		return nil, err
 	}
 	return ids, nil
+}
+
+// insertGrant 는 판정을 마친 권한 하나를 저장한다.
+func insertGrant(ctx context.Context, tx pgx.Tx, g access.Grant) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `
+insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, owner, key, delegable, parent_id, expires_at)
+values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10,$11, nullif($12,'')::uuid, $13) returning id::text`,
+		g.User, g.Group, string(g.Permission), g.Scope.Unit, g.Scope.Namespace, g.Scope.Group, g.Scope.Resource, g.Scope.Name,
+		g.Scope.Owner, g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires)).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("권한 저장: %w", err)
+	}
+	return id, nil
 }
 
 // RevokeGrant 는 권한과, 거기서 나온 권한을 모두 지운다.
@@ -555,7 +564,7 @@ var AuditTypes = map[string][]string{
 	"config": {"configmap.%"},
 	"logs":   {"pod.logs.%"},
 	"yaml":   {"resource.yaml.%"},
-	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec"},
+	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec", "pod.exec.%"},
 }
 
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.

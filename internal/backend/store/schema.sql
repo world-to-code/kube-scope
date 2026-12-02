@@ -297,3 +297,26 @@ returns text language sql stable as $$
            <= last_at + interval '2 seconds' then 'starting'
     else '' end
 $$;
+
+-- 권한 요청. 요청한 사람은 승인할 수 없고, 그 권한을 줄 수 있는 다른 사람이 승인하면 만료가 있는 권한이 생긴다.
+create table if not exists access_request (
+  id         uuid        primary key default gen_random_uuid(),
+  user_id    uuid        not null references access_user (id) on delete cascade,
+  permission text        not null,
+  namespace  text        not null,
+  api_group  text        not null,
+  resource   text        not null,
+  name       text        not null,
+  owner      text        not null default '',
+  key        text        not null default '',
+  minutes    integer     not null check (minutes between 5 and 1440),
+  reason     text        not null,
+  status     text        not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'cancelled')),
+  created_at timestamptz not null default now(),
+  decided_by uuid        references access_user (id) on delete set null,
+  decided_at timestamptz,
+  note       text        not null default '',
+  grant_id   uuid        references access_grant (id) on delete set null
+);
+create index if not exists access_request_user on access_request (user_id, created_at);
+create index if not exists access_request_pending on access_request (created_at) where status = 'pending';

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, api } from "../../api/client";
-import { accessDirectoryQuery, accessMeQuery, meQuery } from "../../api/queries";
+import { accessDirectoryQuery, accessMeQuery, accessRequestsQuery, meQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -13,11 +13,12 @@ import { useChange } from "../../lib/useChange";
 import { AuditLog } from "./AuditLog";
 import { BinderStatus } from "./BinderStatus";
 import { CheckPanel } from "./CheckPanel";
+import { Requests } from "./Requests";
 import { Directory, PresenceDot } from "./Directory";
 import { PolicyEditor } from "./PolicyEditor";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
 
-type Tab = "manage" | "mine" | "audit";
+type Tab = "manage" | "mine" | "requests" | "audit";
 const PATH: Record<Kind, string> = { user: "/users", group: "/groups" };
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -34,15 +35,30 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
   if (me.root) return <EmptyState title="최고 관리자입니다" hint="권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다." />;
-  if (me.grants.length === 0) return <EmptyState title="받은 권한이 없습니다" hint="관리자에게 필요한 권한을 요청하세요." />;
+  const ask = (
+    <Link to="/access?view=requests" className={BUTTON}>
+      필요한 권한 요청하기
+    </Link>
+  );
+  if (me.grants.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-3">
+        <EmptyState title="받은 권한이 없습니다" hint="필요한 권한을 정해 요청하면 그 권한을 줄 수 있는 관리자가 승인합니다." />
+        {ask}
+      </div>
+    );
+  }
   return (
-    <Section title={`내 권한 ${me.grants.length}개`}>
-      <ul className="divide-y divide-line">
-        {me.grants.map((g, i) => (
-          <GrantRow key={i} grant={g} catalog={me.catalog} units={units} />
-        ))}
-      </ul>
-    </Section>
+    <div className="flex flex-col gap-3">
+      <Section title={`내 권한 ${me.grants.length}개`}>
+        <ul className="divide-y divide-line">
+          {me.grants.map((g, i) => (
+            <GrantRow key={i} grant={g} catalog={me.catalog} units={units} />
+          ))}
+        </ul>
+      </Section>
+      <div>{ask}</div>
+    </div>
   );
 }
 
@@ -315,6 +331,9 @@ export default function AccessPage() {
   const refetchInterval = () => pollInterval(getRefresh(), null, "fast");
   const me = useQuery({ ...accessMeQuery(), refetchInterval });
   const directory = useQuery({ ...accessDirectoryQuery(), refetchInterval });
+  // 탭에 붙이는 숫자: 내가 결정할 요청의 수
+  const requests = useQuery({ ...accessRequestsQuery(), refetchInterval: 30_000 });
+  const pending = requests.data?.items.filter((r) => r.canDecide).length ?? 0;
   // 잠깐 실패했다고 화면을 바꾸면 쓰던 내용이 사라진다. 볼 권한을 잃었으면 받은 것도 보여 주지 않는다.
   const error = [me, directory].find((q) => q.error && (!q.data || (q.error instanceof ApiError && [401, 403].includes(q.error.status))))?.error;
   if (error) {
@@ -333,6 +352,7 @@ export default function AccessPage() {
   const tabs: ReadonlyArray<{ key: Tab; label: string }> = [
     { key: "manage", label: "사용자와 그룹" },
     { key: "mine", label: "내 권한" },
+    { key: "requests", label: pending > 0 ? `권한 요청 (${pending})` : "권한 요청" },
     ...(me.data.root ? [{ key: "audit" as const, label: "감사 기록" }] : []),
   ];
   const fallback: Tab = directory.data.units.length > 0 ? "manage" : "mine";
@@ -363,6 +383,7 @@ export default function AccessPage() {
         {me.data.root && tab !== "audit" ? <BinderStatus live={me.data.live ?? false} /> : null}
         {tab === "manage" ? <Manage me={me.data} d={directory.data} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
+        {tab === "requests" ? <Requests me={me.data} units={directory.data.units} /> : null}
         {tab === "audit" ? <AuditLog me={me.data} directory={directory.data} /> : null}
       </div>
     </div>

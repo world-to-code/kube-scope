@@ -39,6 +39,9 @@ export const accessDirectoryQuery = () =>
 export const accessBinderQuery = () =>
   queryOptions({ queryKey: ["access", "binder"] as const, queryFn: ({ signal }) => api.accessBinder(signal), staleTime: 10_000, retry: false });
 
+export const accessRequestsQuery = () =>
+  queryOptions({ queryKey: ["access", "requests"] as const, queryFn: ({ signal }) => api.accessRequests(signal), staleTime: 10_000, retry: false });
+
 export const accessAuditQuery = (f: AuditFilter) =>
   infiniteQueryOptions({
     queryKey: ["access", "audit", f] as const,

@@ -93,6 +93,10 @@ const ACTIONS: Record<string, string> = {
   "user.unlink": "로그인 계정 연결 끊기",
   "user.enable": "사용자 다시 사용",
   "user.disable": "사용자 사용 중지",
+  "grant.request.create": "권한 요청",
+  "grant.request.approve": "권한 요청 승인",
+  "grant.request.reject": "권한 요청 거절",
+  "grant.request.cancel": "권한 요청 거둠",
 };
 
 export function actionText(action: string, catalog: readonly AccessPermission[]): string {

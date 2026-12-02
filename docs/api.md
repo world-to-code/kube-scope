@@ -268,6 +268,13 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
   - `items` 는 그 종류에 쓸 수 있는 관리 아닌 권한마다 하나다. `via` 는 그 동작을 할 수 있게 해 주는 권한(직접 받았거나 그룹으로)이며 내가 볼 수 있는 것만 싣고, 나머지는 `hidden` 에 센다. 키가 있는 권한에서 `key` 를 비웠는데 일부 키만 되면 `allowed: false`, `partial: true` 다.
   - `kubernetes` 는 쿠버네티스 권한(RBAC)이 필요한 동작에만 있다: 근거 가운데 가장 잘 연결된 상태이고, 근거가 없으면 `none` 이다. 최고 관리자는 `applied` 다.
 - `DELETE /access/grants/{id}` → 204. 이 권한에서 나온 권한도 모두 사라진다.
+- **권한 요청**: 필요한 동안만 쓸 권한을 요청하고, 그 권한을 줄 수 있는 **다른** 사람이 승인한다.
+  - `POST /access/requests` `{ permission, scope, minutes, reason }` → `{ id }`. 나에게 줄 권한만 요청한다. `minutes` 는 5~1440, `reason` 은 비울 수 없고 500자까지다. 관리 권한과 예전 쿠버네티스 권한(`cluster.*`)은 요청할 수 없고, `scope` 에는 `namespace` 가 있어야 한다. 최고 관리자는 요청할 것이 없어 400 이다. 한 사람이 동시에 기다릴 수 있는 요청은 20개다.
+  - `GET /access/requests` → `{ items, ttlHours }`. 최근 30일 동안 내가 한 요청, 내가 결정할 수 있는 요청, 내가 결정한 요청이다. 항목은 `{ id, user, userName, permission, scope, minutes, reason, status, createdAt, decidedBy?, decidedAt?, note?, grant?, canDecide }` 이고 `status` 는 `pending|approved|rejected|cancelled|expired` 다. 24시간 동안 결정하지 않으면 `expired` 다.
+  - `POST /access/requests/{id}/approve` `{ note? }` → 204. 지금부터 `minutes` 동안의 권한을 준다. 근거는 승인한 사람의 권한이므로, 그 권한을 줄 수 있어야 한다(아니면 403). 자기 요청은 403, 볼 수 없는 사람의 요청은 404, 이미 결정했거나 만료됐으면 400 이다. 쿠버네티스 권한은 관리기가 연결한다.
+  - `POST /access/requests/{id}/reject` `{ note? }` → 204. 승인과 같은 사람만 거절할 수 있다.
+  - `DELETE /access/requests/{id}` → 204. 요청한 사람이 기다리는 요청을 거둔다.
+  - 감사 기록: `grant.request.create`, `grant.request.approve`, `grant.request.reject`, `grant.request.cancel` (이유, 시간, 메모, 준 권한).
 
 ## GET /api/v1/catalog/kinds
 

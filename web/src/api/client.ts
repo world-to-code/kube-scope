@@ -1,5 +1,6 @@
 import type {
   AccessCheck,
+  AccessRequest,
   AccessDirectory,
   AccessMe,
   AccessPreview,
@@ -187,6 +188,16 @@ export const api = {
   accessCheck: async (user: string, scope: { namespace: string; group: string; resource: string; name?: string; key?: string }) => {
     const res = await send("POST", "/access/check", { user, scope });
     return (await res.json()) as AccessCheck;
+  },
+
+  accessRequests: (signal?: AbortSignal) => getJson<{ items: AccessRequest[]; ttlHours: number }>("/access/requests", {}, signal),
+
+  accessRequestCreate: async (body: { permission: string; scope: object; minutes: number; reason: string }) => {
+    await send("POST", "/access/requests", body);
+  },
+
+  accessRequestDecide: async (id: string, approve: boolean, note: string) => {
+    await send("POST", `/access/requests/${encodeURIComponent(id)}/${approve ? "approve" : "reject"}`, note ? { note } : undefined);
   },
 
   /** 초대 값은 이때 한 번만 받을 수 있다. */

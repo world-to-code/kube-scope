@@ -653,6 +653,25 @@ export interface AccessPreview {
   result: "ok" | "forbidden" | "invalid";
 }
 
+/** 권한 요청. 다른 사람이 승인하면 정한 시간만큼의 권한이 생긴다. */
+export interface AccessRequest {
+  id: string;
+  user: string;
+  userName: string;
+  permission: string;
+  scope: AccessScope;
+  minutes: number;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | "cancelled" | "expired";
+  createdAt: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  note?: string;
+  grant?: string;
+  /** 내가 승인하거나 거절할 수 있다 */
+  canDecide: boolean;
+}
+
 /** 권한 확인(dry-run)의 동작 하나. */
 export interface AccessCheckItem {
   permission: string;
