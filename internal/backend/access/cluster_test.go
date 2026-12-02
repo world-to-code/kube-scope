@@ -130,14 +130,14 @@ func TestBindings(t *testing.T) {
 	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, whole[2:]) {
 		t.Errorf("사용 중지한 그룹원: %v", got)
 	}
-	// 최고 관리자는 받지 않아도 모든 곳에 있고, 보호하는 네임스페이스에서는 보는 역할만 있다. 사용 중지하면 없다.
+	// 최고 관리자는 받지 않아도 보호하는 네임스페이스까지 모든 곳에 모든 역할이 있다. 표시 역할은 보호하는 곳에만 있다. 사용 중지하면 없다.
 	root := func(disabled bool) []Binding {
 		return NewState(now, []Unit{{ID: "top"}}, []User{{ID: "r", Unit: "top", Root: true, Disabled: disabled}}, nil, nil, nil).Bindings(existing)
 	}
 	got := root(false)
 	for role := range RoleResources {
 		for _, ns := range existing {
-			expect := !ProtectedRole(role) || !slices.Contains(Protected, ns)
+			expect := role != RoleRoot || slices.Contains(Protected, ns)
 			if slices.Contains(got, Binding{"r", ns, role}) != expect {
 				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, role, expect)
 			}

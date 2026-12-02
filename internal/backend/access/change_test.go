@@ -2,7 +2,6 @@ package access
 
 import (
 	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -115,22 +114,13 @@ func TestRoleLists(t *testing.T) {
 	if len(inFile) > 0 {
 		t.Errorf("코드에 없는 역할: %v", inFile)
 	}
-	// 관리기의 정책이 보호하는 네임스페이스에서 허용하는 역할은 보는 역할과 같아야 한다.
+	// 관리기의 정책은 표시 역할을 보호하는 네임스페이스에만 허용한다.
 	policy, err := os.ReadFile("../../../deploy/kubescope-access/policy.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	views := regexp.MustCompile(`(?s)variables\.role in \[([^]]*)\] \|\|`).FindStringSubmatch(string(policy))
-	if len(views) != 2 {
-		t.Fatal("보는 역할의 목록이 정책에 없다")
-	}
-	for role := range RoleResources {
-		if strings.Contains(views[1], "'"+role+"'") == ProtectedRole(role) {
-			t.Errorf("%s 가 보호하는 네임스페이스의 정책과 다르다", role)
-		}
+	if err != nil || !strings.Contains(string(policy), "variables.role != '"+RoleRoot+"' || request.namespace in ['"+strings.Join(Protected, "', '")+"']") {
+		t.Errorf("관리기 정책의 표시 역할 규칙이 다르다: %v", err)
 	}
 	raw, err = os.ReadFile("../../../deploy/kubescope-live/changes-policy.yaml")
-	if err != nil || !strings.Contains(string(raw), "['"+strings.Join(Protected, "', '")+"']") {
+	if err != nil || !strings.Contains(string(raw), "['"+strings.Join(Protected, "', '")+"']") || !strings.Contains(string(raw), "check('kubescope-root')") {
 		t.Errorf("변경 정책이 막는 네임스페이스가 다르다: %v", err)
 	}
 }

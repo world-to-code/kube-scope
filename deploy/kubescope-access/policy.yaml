@@ -23,19 +23,19 @@ spec:
   validations:
     - expression: "request.resource.resource == 'rolebindings' && request.operation in ['CREATE', 'DELETE']"
       message: "kubescope-access: RoleBinding 을 만들고 지우기만 한다"
-    # 클러스터의 핵심과 KubeScope 자신에는 보는 역할만 연결한다 (최고 관리자에게 쓴다). 잘못 생긴 것을 거둘 수는 있어야 하므로 DELETE 는 보지 않는다.
+    # 최고 관리자는 보호하는 네임스페이스에서도 모든 역할을 받는다. 일반 사용자에게 연결하지 않는 것은 관리기의 코드가 지킨다.
+    # 표시 역할은 보호하는 네임스페이스에만 있다: 다른 곳에서는 뜻이 없다.
     - expression: >-
         request.operation == 'DELETE' ||
-        variables.role in ['kubescope-user-view', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read'] ||
-        !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users'])
-      message: "kubescope-access: 허용하지 않은 네임스페이스다"
+        variables.role != 'kubescope-user-root' || request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']
+      message: "kubescope-access: 표시 역할은 보호하는 네임스페이스에만 연결한다"
     - expression: >-
         has(variables.target.metadata.labels) &&
         variables.target.metadata.labels[?'app.kubernetes.io/managed-by'].orValue('') == 'kubescope-access'
       message: "kubescope-access: KubeScope 가 만들었다는 표시가 없다"
     - expression: >-
         variables.target.roleRef.kind == 'ClusterRole' &&
-        variables.role in ['kubescope-user-view', 'kubescope-user-secret-list', 'kubescope-user-secret-read', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read',
+        variables.role in ['kubescope-user-view', 'kubescope-user-root', 'kubescope-user-secret-list', 'kubescope-user-secret-read', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read',
         'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit',
         'kubescope-user-pod-delete', 'kubescope-user-resource-delete',
         'kubescope-user-workload-edit', 'kubescope-user-resource-edit',

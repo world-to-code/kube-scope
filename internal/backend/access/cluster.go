@@ -53,6 +53,10 @@ func ClusterScope(namespace string) Scope {
 // 백엔드가 RBAC 을 상한으로 쓸 때(AUTHZ_KUBERNETES) 묻는 것과 같다.
 const RoleView = "kubescope-user-view"
 
+// RoleRoot 는 최고 관리자에게만, 보호하는 네임스페이스에만 연결하는 표시다. 리소스 권한은 없고 kubescope-root 동사 하나만 있다.
+// 사용자 변경 정책(changes-policy.yaml)이 이 동사를 확인해야 보호하는 네임스페이스의 변경과 터미널을 허용한다.
+const RoleRoot = "kubescope-user-root"
+
 // Secret 을 읽는 역할. 클러스터를 바꾸지는 않지만 보호하는 네임스페이스에는 최고 관리자에게도 연결하지 않는다.
 const (
 	RoleSecretList = "kubescope-user-secret-list"
@@ -70,6 +74,7 @@ var RoleResources = map[string][]string{
 		"argoproj.io/applications", "argoproj.io/workflows", "postgresql.cnpg.io/clusters", "serving.kserve.io/inferenceservices",
 		"cert-manager.io/certificates", "cilium.io/ciliumnetworkpolicies", "wgpolicyk8s.io/policyreports"},
 	"kubescope-user-configmap-read":   {"/configmaps"},
+	RoleRoot:                          {"kubescope.io/namespaces"},
 	RoleSecretList:                    {"/secrets"},
 	RoleSecretRead:                    {"/secrets"},
 	"kubescope-user-configmap-edit":   {"/configmaps"},
@@ -138,7 +143,7 @@ func rootBindings(user string, namespaces []string) []Binding {
 	var out []Binding
 	for role := range RoleResources {
 		for _, ns := range namespaces {
-			if !ProtectedRole(role) || !slices.Contains(Protected, ns) {
+			if role != RoleRoot || slices.Contains(Protected, ns) {
 				out = append(out, Binding{User: user, Namespace: ns, Role: role})
 			}
 		}

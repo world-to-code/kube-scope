@@ -87,7 +87,12 @@ spec:
     - name: newMeta
       expression: "variables.restart ? object.metadata.?annotations.orValue({}) : {}"
   validations:
-    - expression: "!(request.?namespace.orValue('') in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users'])"
+    # 보호하는 네임스페이스는 최고 관리자 표시(kubescope-user-root)가 있는 신원만 바꾼다. 아래의 다른 제한은 그대로다.
+    # 모든 동사(*)를 주는 역할(cluster-admin 등)도 표시를 통과하므로, 아무 역할도 주지 않는 동사가 허용되면 표시로 보지 않는다.
+    - expression: >-
+        !(request.?namespace.orValue('') in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']) || (
+        authorizer.group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-root').allowed() &&
+        !authorizer.group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-never').allowed())
       message: "kubescope-users: 바꿀 수 없는 네임스페이스다"
     - expression: "variables.restart || variables.scale || variables.config || variables.remove || variables.edit || variables.create || variables.exec"
       message: "kubescope-users: 정해 둔 변경만 할 수 있다"

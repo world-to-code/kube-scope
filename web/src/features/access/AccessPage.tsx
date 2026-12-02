@@ -31,7 +31,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 }
 
 function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
-  if (me.root) return <EmptyState title="최고 관리자입니다" hint="권한을 따로 받지 않아도 모든 기능을 쓸 수 있습니다. 시스템과 KubeScope의 네임스페이스는 보기만 됩니다." />;
+  if (me.root) return <EmptyState title="최고 관리자입니다" hint="권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다." />;
   if (me.grants.length === 0) return <EmptyState title="받은 권한이 없습니다" hint="관리자에게 필요한 권한을 요청하세요." />;
   return (
     <Section title={`내 권한 ${me.grants.length}개`}>
@@ -175,8 +175,11 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
         {giving ? <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} onDone={() => setGiving(false)} /> : null}
         {user?.root ? (
           <p className="px-5 py-4 text-sm text-ink-2">
-            최고 관리자는 권한을 따로 받지 않아도 모든 기능을 쓸 수 있습니다. 새 네임스페이스에도 자동으로 적용됩니다. 시스템과 KubeScope의 네임스페이스는 보기만 됩니다.
+            최고 관리자는 권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다. 새 네임스페이스에도 자동으로 적용됩니다.
           </p>
+        ) : null}
+        {user?.root && grants.length > 0 ? (
+          <p className="px-5 pb-3 text-sm text-ink-3">아래는 최고 관리자가 되기 전에 받았거나 예전 방식으로 받은 권한입니다. 아무 효과가 없으니 거두어도 됩니다.</p>
         ) : null}
         {grants.length === 0 && !user?.root ? <p className="px-5 py-4 text-sm text-ink-3">내가 볼 수 있는 권한이 없습니다.</p> : null}
         <ul className="divide-y divide-line">

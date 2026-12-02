@@ -102,6 +102,16 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
+metadata: { name: kubescope-user-root }
+# 최고 관리자에게만, 보호하는 네임스페이스에만 연결하는 표시다. 리소스를 읽거나 바꾸는 권한은 없다.
+# 사용자 변경 정책(kubescope-users-changes)이 이 동사를 확인해야 보호하는 네임스페이스에서 바꾸거나 터미널을 열 수 있다.
+rules:
+  - apiGroups: [kubescope.io]
+    resources: [namespaces]
+    verbs: [kubescope-root]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
 metadata: { name: kubescope-user-secret-list }
 # Secret 의 이름, 종류, 키 개수를 보는 권한(secret.view)에 함께 연결한다. live 는 표 형식으로만 읽어 값을 받지 않는다.
 rules:
