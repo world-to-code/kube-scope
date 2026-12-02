@@ -138,3 +138,32 @@ jobs:
           kubectl -n kubescope get pods,jobs -o wide || true
           kubectl -n kubescope describe pods | tail -80 || true
           for d in backend agent live binder web; do echo "== $d"; kubectl -n kubescope logs deploy/$d --tail=40 || true; done
+
+  # 차트를 OCI 로 올린다. 버전은 바꿀 수 없으므로 Chart.yaml 의 version 을 올렸을 때만 올라간다.
+  # 차트에는 그때의 이미지 태그(zz-image-tags.yaml)가 담긴다.
+  publish:
+    needs: helm-install
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 버전이 새 차트만 올리기
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -e
+          echo "$TOKEN" | helm registry login ghcr.io -u "$ACTOR" --password-stdin
+          repo="oci://ghcr.io/${GITHUB_REPOSITORY}/charts"
+          for c in kubescope kubescope-agent; do
+            v=$(sed -n 's/^version: *//p' "charts/$c/Chart.yaml")
+            if helm show chart "$repo/$c" --version "$v" > /dev/null 2>&1; then
+              echo "$c $v 는 이미 올라가 있다"; continue
+            fi
+            helm package "charts/$c" --app-version "${GITHUB_SHA::12}" -d dist
+            helm push "dist/$c-$v.tgz" "$repo"
+            echo "$c $v 를 올렸다" >> "$GITHUB_STEP_SUMMARY"
+          done

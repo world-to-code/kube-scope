@@ -80,6 +80,14 @@ helm install kubescope charts/kubescope -n kubescope --create-namespace \
   --set ingress.className=nginx --set ingress.tlsSecret=kubescope-tls
 ```
 
+저장소를 받지 않고 OCI 레지스트리에서 바로 깔 수도 있습니다. 차트의 버전마다 그때의 이미지 태그가 담겨 있습니다.
+
+```sh
+helm show values oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.1.0
+helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.1.0 -n kubescope --create-namespace \
+  --set publicUrl=https://kubescope.example.com
+```
+
 | 값 | 기본값 | 뜻 |
 |---|---|---|
 | `publicUrl` | `https://kubescope.example.com` | 브라우저가 여는 주소 (경로 없이) |
@@ -181,7 +189,7 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
    ```sh
    kubectl create namespace kubescope
    read -rs KEY && kubectl -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$KEY"
-   helm install kubescope-agent charts/kubescope-agent -n kubescope \
+   helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.1.0 -n kubescope \
      --set clusterId=prod-east --set backend.address=ingest.example.com:443
    ```
    agent 는 backend 에 연결돼야 Ready 가 됩니다. 전체 종류 화면의 읽기 권한은 그 클러스터에서도 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)처럼 따로 만듭니다.

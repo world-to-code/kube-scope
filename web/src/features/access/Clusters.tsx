@@ -15,11 +15,11 @@ const NAME = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/;
 /** 다른 클러스터에 agent 를 설치하는 명령. 키는 명령줄(셸 기록)에 남지 않게 Secret 으로 따로 넣는다. */
 function installCommand(id: string): string {
   return [
-    "# 그 클러스터의 kubectl 문맥에서 (kube-scope 저장소 안)",
+    "# 그 클러스터의 kubectl 문맥에서",
     "kubectl create namespace kubescope",
     "read -rs KEY   # 위의 키를 붙여 넣는다",
     'kubectl -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$KEY"',
-    "helm install kubescope-agent ./charts/kubescope-agent -n kubescope \\",
+    "helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent -n kubescope \\",
     `  --set clusterId=${id} --set backend.address=<수집 주소>:443`,
   ].join("\n");
 }
