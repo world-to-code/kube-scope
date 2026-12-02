@@ -159,7 +159,7 @@ type EventRow struct {
 
 // eventExpected 와 eventSeverity 는 읽을 때 정하는 값이다 (schema.sql 의 event_expected).
 const (
-	eventExpected = `event_expected(cluster_id, uid, object_kind, reason, message, coalesce(first_ts, ts), coalesce(last_ts, ts))`
+	eventExpected = `event_expected(cluster_id, uid, object_kind, reason, message, coalesce(first_ts, ts), coalesce(last_ts, ts), count)`
 	eventSeverity = `(case when severity = 'WARN' and ` + eventExpected + ` = '' then 'WARN' else 'INFO' end)`
 )
 

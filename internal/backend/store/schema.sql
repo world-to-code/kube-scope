@@ -277,7 +277,8 @@ create table if not exists binder_status (
 --   starting: Pod 가 처음 Ready 가 되기 전에만 실패했고, 10분 안에 Ready 가 됐다.
 --   stopping: Pod 가 종료를 시작한 뒤에 실패했다.
 -- 이미 Ready 였다가 실패했거나, Ready 가 된 뒤에도 실패가 이어졌거나, 아직 Ready 가 아니면 '' (경고 그대로).
-create or replace function event_expected(c text, u text, kind text, reason text, msg text, first_at timestamptz, last_at timestamptz)
+-- 인자 7개짜리 예전 함수는 롤아웃 중인 예전 백엔드가 쓰므로 지우지 않는다.
+create or replace function event_expected(c text, u text, kind text, reason text, msg text, first_at timestamptz, last_at timestamptz, n bigint)
 returns text language sql stable as $$
   select case
     when kind <> 'Pod' or reason <> 'Unhealthy' or msg not like 'Readiness probe failed%' then ''
@@ -285,5 +286,12 @@ returns text language sql stable as $$
                   and o.derived_status = 'terminating' and o.observed_at <= first_at + interval '2 seconds') then 'stopping'
     when (select min(o.observed_at) from resource_observation o where o.cluster_id = c and o.uid = u and o.derived_status = 'healthy')
          between last_at and first_at + interval '10 minutes' then 'starting'
+    -- kubelet 은 같은 Pod 의 시작 때와 종료 때의 실패를 한 이벤트로 합쳐 센다. 처음이 Ready 전, 마지막이 종료 시작 뒤이고
+    -- 횟수가 적으면 둘 다 정상이다. 그 사이에도 실패했는지는 알 수 없으므로 많이 반복된 것은 경고로 둔다.
+    when n <= 6 and
+         (select min(o.observed_at) from resource_observation o where o.cluster_id = c and o.uid = u and o.derived_status = 'healthy')
+           between first_at and first_at + interval '10 minutes' and
+         (select min(o.observed_at) from resource_observation o where o.cluster_id = c and o.uid = u and o.derived_status = 'terminating')
+           <= last_at + interval '2 seconds' then 'starting'
     else '' end
 $$;
