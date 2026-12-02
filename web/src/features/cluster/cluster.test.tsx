@@ -67,3 +67,26 @@ it("볼 수 있는 것이 없으면 없다고 한다", async () => {
   expect(await screen.findByText("볼 수 있는 노드가 없습니다.")).toBeInTheDocument();
   expect(screen.getByText("찾은 차트가 없습니다")).toBeInTheDocument();
 });
+
+it("Prometheus 가 연결돼 있으면 노드 사용 추이를 7일까지 고를 수 있다", async () => {
+  const { calls } = stubFetch({
+    "/api/v1/cluster/info": () => INFO,
+    "/api/v1/catalog/kinds": () => ({ items: [] }),
+    "/api/v1/catalog/objects": () => ({ items: [], nextCursor: null }),
+    "/api/v1/meta": () => ({ clusterId: "c", oldest: null, newest: null, retentionDays: 7, kinds: [], namespaces: [], usageMaxMinutes: 10080, nodeHistory: true }),
+    "/api/v1/usage/nodes/history": () => ({ from: "2026-12-01T18:00:00Z", to: "2026-12-02T00:00:00Z", stepSeconds: 120, items: [{ node: "a", points: [[1796169600, 1_500_000, 2 ** 30]] }] }),
+  });
+  const user = userEvent.setup();
+  renderApp(<ClusterPage />, "/cluster");
+  const trends = await screen.findByRole("region", { name: "노드 사용 추이" });
+  expect(await within(trends).findByRole("region", { name: "a 사용 추이" })).toBeInTheDocument();
+  await user.click(within(trends).getByRole("button", { name: "7일" }));
+  expect(calls).toContain("/api/v1/usage/nodes/history?minutes=10080");
+});
+
+it("Prometheus 가 없으면 노드 사용 추이를 보이지 않는다", async () => {
+  stub();
+  renderApp(<ClusterPage />, "/cluster");
+  await screen.findByRole("region", { name: "노드" });
+  expect(screen.queryByRole("region", { name: "노드 사용 추이" })).toBeNull();
+});

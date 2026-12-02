@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
+	"github.com/world-to-code/kube-scope/internal/backend/prom"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -33,6 +34,7 @@ type Reader interface {
 	WarningsByNamespace(ctx context.Context, cluster string, from, to time.Time) (map[string]int, error)
 	Range(ctx context.Context, cluster string) (oldest, newest *time.Time, err error)
 	PodUsage(ctx context.Context, cluster string, f store.UsageFilter) ([]store.PodUsage, bool, error)
+	UsagePods(ctx context.Context, cluster string, f store.UsageFilter) ([]store.PodUsage, bool, error)
 	CatalogKinds(ctx context.Context, cluster string) ([]store.CatalogKind, error)
 	CatalogObjects(ctx context.Context, cluster string, f store.CatalogFilter) ([]store.CatalogObject, error)
 }
@@ -53,6 +55,16 @@ type Server struct {
 
 	usageMu sync.Mutex
 	usage   map[string]NodeUsage // 노드 이름 → 가장 최근 사용량
+
+	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.
+	prom      *prom.Client
+	usageKeep time.Duration // DB 에 사용량을 남기는 기간
+}
+
+// WithPrometheus 는 사용량 추이를 Prometheus 에서도 읽게 한다. keep 은 DB 에 사용량을 남기는 기간이다.
+func (s *Server) WithPrometheus(c *prom.Client, keep time.Duration) *Server {
+	s.prom, s.usageKeep = c, keep
+	return s
 }
 
 // NodeUsage 는 노드 하나의 현재 사용량이다.
@@ -142,6 +154,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/security/rbac", h(s.rbac))
 	mux.Handle("GET /api/v1/cluster/info", h(s.clusterInfo))
 	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
+	mux.Handle("GET /api/v1/usage/nodes/history", h(s.nodeHistory))
 	mux.Handle("GET /api/v1/catalog/kinds", h(s.catalogKinds))
 	mux.Handle("GET /api/v1/catalog/objects", h(s.catalogObjects))
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -386,7 +399,7 @@ func (s *Server) meta(r *http.Request) (any, error) {
 		set[row.Namespace] = true
 	}
 	return map[string]any{"clusterId": s.cluster, "oldest": utcPtr(oldest), "newest": utcPtr(newest),
-		"retentionDays": s.retentionDays, "kinds": Kinds, "namespaces": keys(set)}, nil
+		"retentionDays": s.retentionDays, "kinds": Kinds, "namespaces": keys(set), "usageMaxMinutes": s.usageMaxMinutes(), "nodeHistory": s.prom != nil}, nil
 }
 
 func utcPtr(t *time.Time) *time.Time {

@@ -33,6 +33,7 @@ import type {
   Me,
   Meta,
   NamespacesResponse,
+  NodeHistory,
   NodeUsage,
   UsageResponse,
   ResourceDetailResponse,
@@ -299,6 +300,7 @@ export const api = {
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
 
   nodeUsage: (signal?: AbortSignal) => getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),
+  nodeHistory: (minutes: number, signal?: AbortSignal) => getJson<NodeHistory>("/usage/nodes/history", { minutes }, signal),
 
   podUsage: (namespace: string | undefined, signal?: AbortSignal) => getJson<UsageResponse>("/usage/pods", { namespace }, signal),
 

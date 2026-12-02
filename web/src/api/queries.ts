@@ -83,6 +83,16 @@ export const resourceUsageQuery = (uid: string, at: string | null, minutes: numb
   });
 
 /** 노드의 현재 사용량. 과거 시점을 보는 중에는 묻지 않는다 (현재 값뿐이다). */
+export const nodeHistoryQuery = (minutes: number, enabled: boolean) =>
+  queryOptions({
+    queryKey: ["nodeHistory", minutes] as const,
+    queryFn: ({ signal }) => api.nodeHistory(minutes, signal),
+    enabled,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+  });
+
 export const nodeUsageQuery = (at: string | null, enabled: boolean) =>
   queryOptions({
     queryKey: ["nodeUsage"] as const,

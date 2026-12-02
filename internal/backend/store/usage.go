@@ -122,3 +122,57 @@ select v.uid, v.namespace, v.name, v.deleted, max(m.at), max(m.cpu_micro), max(m
 	}
 	return out, false, nil
 }
+
+// UsagePods 는 기간 안에 있었고 사용자가 사용량을 볼 수 있는 Pod 들이다. Prometheus 에서 읽을 때 쓴다.
+// 고르는 조건과 순서는 PodUsage 와 같지만, DB 의 측정값이 없어도 된다 (48시간보다 오래된 기간).
+// 지워진 Pod 는 기간이 시작한 뒤에 지워진 것만 넣는다.
+func (s *Store) UsagePods(ctx context.Context, cluster string, f UsageFilter) (out []PodUsage, more bool, err error) {
+	args := []any{cluster, f.From, f.To}
+	arg := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	only, where := "", ""
+	if f.Root != "" {
+		only = ` and uid in (with recursive made as (
+      select ` + arg(f.Root) + `::text as u
+      union
+      select o.uid from made join resource_owner o on o.cluster_id = $1 and o.owner_uid = made.u)
+    select u from made)`
+	}
+	if f.Namespace != nil {
+		where += " and namespace = " + arg(*f.Namespace)
+	}
+	if f.Alive {
+		where += " and not deleted"
+	}
+	where += scopeKinds(ctx, Metrics, &args)
+	if ScopeFrom(ctx) != nil {
+		where += " and (not deleted or (true" + scopeKinds(ctx, History, &args) + "))"
+	}
+	rows, err := s.pool.Query(ctx, `
+with first as (
+  select uid, min(observed_at) as born from resource_observation
+   where cluster_id = $1 and kind = 'Pod'`+only+` group by uid),
+l as (
+  select distinct on (uid) cluster_id, uid, kind, namespace, name, deleted, observed_at from resource_observation
+   where cluster_id = $1 and kind = 'Pod'`+only+`
+   order by uid, observed_at desc, seq desc)
+select uid, namespace, name, deleted from (select l.* from l join first using (uid) where first.born <= $3) l
+ where (not deleted or observed_at >= $2)`+where+`
+ order by deleted, observed_at desc, uid limit `+arg(f.Pods+1), args...)
+	if err != nil {
+		return nil, false, fmt.Errorf("사용량 Pod 조회: %w", err)
+	}
+	var p PodUsage
+	if _, err = pgx.ForEachRow(rows, []any{&p.UID, &p.Namespace, &p.Name, &p.Deleted}, func() error {
+		out = append(out, p)
+		return nil
+	}); err != nil {
+		return nil, false, fmt.Errorf("사용량 Pod 조회: %w", err)
+	}
+	if len(out) > f.Pods {
+		return out[:f.Pods], true, nil
+	}
+	return out, false, nil
+}

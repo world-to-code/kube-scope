@@ -24,6 +24,8 @@ patches:
                 env:
                   - { name: PUBLIC_URL, value: "https://scope.ascode.click" }
                   - { name: CLIENT_IP_HEADER, value: "CF-Connecting-IP" }
+                  # 48시간보다 앞의 사용량과 노드 추이 (components/prometheus 의 NetworkPolicy 와 함께)
+                  - { name: PROMETHEUS_URL, value: "http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090" }
   - patch: |
       apiVersion: apps/v1
       kind: Deployment

@@ -129,6 +129,10 @@ export interface Meta {
   retentionDays: number;
   kinds: Kind[];
   namespaces: string[];
+  /** 사용량을 볼 수 있는 가장 긴 기간 (분). Prometheus 를 연결하면 보존 기간까지 */
+  usageMaxMinutes?: number;
+  /** 노드 사용 추이를 볼 수 있다 (Prometheus 연결) */
+  nodeHistory?: boolean;
 }
 
 export interface NamespaceSummary {
@@ -461,6 +465,16 @@ export interface UsageResponse {
   stepSeconds: number;
   truncated: boolean;
   items: PodUsage[];
+  /** kubescope: 에이전트가 모은 값 (구간의 가장 큰 값). prometheus: Prometheus 에서 읽은 값 */
+  source?: "kubescope" | "prometheus";
+}
+
+export interface NodeHistory {
+  from: string;
+  to: string;
+  stepSeconds: number;
+  /** points 는 [유닉스 초, CPU(마이크로코어), 메모리(바이트)] */
+  items: { node: string; points: [number, number, number][] }[];
 }
 
 export interface NodeUsage {

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { catalogKindsQuery, clusterInfoQuery, crdsQuery } from "../../api/queries";
+import { catalogKindsQuery, clusterInfoQuery, crdsQuery, metaQuery } from "../../api/queries";
 import type { CatalogKind, ClusterChart, ClusterComponent, ResourceRef } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { kindKey } from "../../lib/browse";
@@ -10,6 +10,7 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { formatAge } from "../../lib/resourceTable";
 import { parseTime } from "../../lib/time";
 import { useRefTime } from "../../lib/useRefTime";
+import { NodeTrends } from "./NodeTrends";
 
 const ROLES: Array<[ClusterComponent["role"], string]> = [
   ["control", "쿠버네티스"],
@@ -164,6 +165,7 @@ export default function ClusterPage() {
   const [url] = useUrlState();
   const now = useRefTime();
   const query = useQuery(clusterInfoQuery(url.at));
+  const meta = useQuery(metaQuery(null));
   const data = query.data;
   if (!data) return query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : <SkeletonRows rows={10} />;
 
@@ -202,6 +204,12 @@ export default function ClusterPage() {
           </>
         )}
       </Section>
+
+      {meta.data?.nodeHistory && data.nodes.length > 0 ? (
+        <Section title="노드 사용 추이" note="지금 시각까지의 추이입니다. 과거 시점을 골라도 지금을 기준으로 보여 줍니다.">
+          <NodeTrends longest={meta.data.usageMaxMinutes ?? 2880} />
+        </Section>
+      ) : null}
 
       <Section title="구성 요소" note="실행 중인 Pod의 이미지 태그입니다. 알려진 구성 요소만 찾습니다.">
         {data.components.length === 0 ? <p className="text-sm text-ink-2">찾은 구성 요소가 없습니다.</p> : null}

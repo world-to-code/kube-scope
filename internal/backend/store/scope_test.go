@@ -78,6 +78,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"UsagePods": func(ctx context.Context) (out []string, err error) {
+			rows, _, err := s.UsagePods(ctx, c, UsageFilter{From: t0.Add(-time.Hour), To: to, Pods: 10})
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
 		"ProblemSince": func(ctx context.Context) (out []string, err error) {
 			m, err := s.ProblemSince(ctx, c, []string{"pod-a", "cm-a", "pod-b", "node"}, to)
 			for uid := range m {
@@ -201,7 +208,7 @@ func TestScope(t *testing.T) {
 		{"제한 없음 (대조)", nil, same(both("cm-a", "node", "pod-a", "pod-b"), map[string][]string{
 			"Events": {"cm-a", "node", "other-a", "pod-a", "pod-b"}, "WarningsByNamespace": {"=1", "a=3", "b=1"},
 			"Timeline":       {"events=5 warnings=5 changes=4"},
-			"PodUsage":       {"pod-a", "pod-b"},
+			"PodUsage":       {"pod-a", "pod-b"}, "UsagePods": {"pod-a", "pod-b"},
 			"CatalogKinds":   {"configmaps:allowed=1", "nodes:allowed=1", "pods:allowed=2"},
 			"CatalogObjects": {"configmaps/cm-a", "nodes/node", "pods/pod-a", "pods/pod-b"},
 		})},
@@ -210,18 +217,18 @@ func TestScope(t *testing.T) {
 		{"a 의 Pod 만", []Grant{grant("pods", "Pod", false, "a"), grant("events", "", false, "a", ""), grant("configmaps", "ConfigMap", false), grant("nodes", "Node", false, ""), {Group: "metrics.k8s.io", Resource: "pods", Namespaces: []string{"a"}}},
 			same(both("pod-a"), map[string][]string{
 				"Events": {"other-a", "pod-a"}, "WarningsByNamespace": {"a=2"}, "Timeline": {"events=2 warnings=2 changes=1"},
-				"PodUsage":       {"pod-a"},
+				"PodUsage":       {"pod-a"}, "UsagePods": {"pod-a"},
 				"CatalogKinds":   {"configmaps:forbidden=-1", "nodes:allowed=0", "pods:allowed=1"},
 				"CatalogObjects": {"pods/pod-a"},
 			})},
 		{"Pod 전체, Event 권한 없음", []Grant{grant("pods", "Pod", true)},
 			same(both("pod-a", "pod-b"), map[string][]string{
-				"Events": nil, "WarningsByNamespace": nil, "Timeline": {"events=0 warnings=0 changes=2"}, "PodUsage": nil,
+				"Events": nil, "WarningsByNamespace": nil, "Timeline": {"events=0 warnings=0 changes=2"}, "PodUsage": nil, "UsagePods": nil,
 				"CatalogKinds":   {"configmaps:forbidden=-1", "nodes:forbidden=-1", "pods:allowed=2"},
 				"CatalogObjects": {"pods/pod-a", "pods/pod-b"},
 			})},
 		{"권한 없음", []Grant{}, same(nil, map[string][]string{
-			"Events": nil, "WarningsByNamespace": nil, "Timeline": nil, "CatalogObjects": nil, "PodUsage": nil,
+			"Events": nil, "WarningsByNamespace": nil, "Timeline": nil, "CatalogObjects": nil, "PodUsage": nil, "UsagePods": nil,
 			"CatalogKinds": {"configmaps:forbidden=-1", "nodes:forbidden=-1", "pods:forbidden=-1"},
 		})},
 	}

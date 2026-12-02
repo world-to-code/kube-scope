@@ -241,6 +241,7 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 |---|---|---|---|
 | backend | `RETENTION_DAYS` | `7` | 이벤트와 변경 이력을 두는 날 수. `0` 이면 지우지 않습니다 |
 | backend | `USAGE_RETENTION_HOURS` | `48` | Pod 사용량을 두는 시간 |
+| backend | `PROMETHEUS_URL` | 없음 | 있으면 48시간보다 앞의 사용량(보존 기간까지)과 노드 사용 추이를 Prometheus 에서 읽습니다 (예: `http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090`). backend 가 Prometheus 의 9090 에 닿아야 하고(`deploy/components/prometheus` 의 NetworkPolicy), Prometheus 쪽에 들어오는 정책이 있으면 kubescope 의 backend 를 허용해야 합니다. cAdvisor(kubelet)와 node-exporter 를 긁고 있어야 합니다 |
 | backend, live | `CLIENT_IP_HEADER` | 없음 | 감사 기록에 남길 접속 IP의 헤더 (예: `X-Forwarded-For`). **믿을 수 있는 프록시가 덮어쓰는 헤더만** 쓰세요 |
 | agent | `KUBESCOPE_EXTRA_RESOURCES` | `all` | 기본 종류 말고 더 볼 종류. 쉼표로 이름을 적거나 `all`. 없는 CRD나 권한 없는 종류는 건너뜁니다 |
 | agent | `KUBESCOPE_EXCLUDE_NAMESPACES` | `kube-public,kube-node-lease` | 지켜보지 않을 네임스페이스 |

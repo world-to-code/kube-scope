@@ -83,3 +83,13 @@ export function indexUsage(r: UsageResponse | undefined): UsageIndex | undefined
 
 /** 사용량을 보여 줄 종류: Pod 와, Pod 를 만드는 것. */
 export const USAGE_KINDS: ReadonlySet<string> = new Set(["Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Cluster", "InferenceService", "Workflow"]);
+
+/** 48시간이 넘는 기간은 Prometheus 를 연결했을 때만 나온다 (meta.usageMaxMinutes). */
+export const USAGE_RANGES = [
+  { minutes: 15, label: "15분" },
+  { minutes: 60, label: "1시간" },
+  { minutes: 360, label: "6시간" },
+  { minutes: 1440, label: "24시간" },
+  { minutes: 4320, label: "3일" },
+  { minutes: 10080, label: "7일" },
+] as const;

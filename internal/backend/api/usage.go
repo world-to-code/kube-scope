@@ -1,10 +1,13 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
+	"github.com/world-to-code/kube-scope/internal/backend/prom"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -32,6 +35,57 @@ type usageResponse struct {
 	StepSeconds int        `json:"stepSeconds"` // 점 하나가 나타내는 시간. 이 안에서 가장 큰 값을 쓴다
 	Truncated   bool       `json:"truncated"`   // 볼 수 있는 Pod 가 더 있다
 	Items       []podUsage `json:"items"`
+	// Source 는 kubescope(에이전트가 모은 값, 구간의 가장 큰 값) 또는 prometheus(구간 끝의 값과 창 안의 평균 CPU)다.
+	Source string `json:"source"`
+}
+
+// usageMaxMinutes 는 사용량을 볼 수 있는 가장 긴 기간이다. Prometheus 가 있으면 KubeScope 의 보존 기간까지다.
+func (s *Server) usageMaxMinutes() int {
+	if s.prom != nil && s.retentionDays*24*60 > usageMaxMinutes {
+		return s.retentionDays * 24 * 60
+	}
+	return usageMaxMinutes
+}
+
+// promFailed 는 Prometheus 오류를 로그에만 남기고 사용자에게는 짧게 알린다.
+func (s *Server) promFailed(r *http.Request, err error) error {
+	if errors.Is(err, r.Context().Err()) && r.Context().Err() != nil {
+		return err
+	}
+	s.log.Warn("Prometheus 조회 실패", "path", r.URL.Path, "error", err)
+	return &apiError{http.StatusBadGateway, "usage_unavailable", "사용량 기록(Prometheus)을 읽지 못했습니다"}
+}
+
+// readPromUsage 는 볼 수 있는 Pod 를 DB 에서 고른 뒤 그 Pod 들의 사용량만 Prometheus 에서 읽는다.
+func (s *Server) readPromUsage(r *http.Request, f store.UsageFilter) (any, error) {
+	pods, more, err := s.store.UsagePods(r.Context(), s.cluster, f)
+	if err != nil {
+		return nil, err
+	}
+	out := usageResponse{From: f.From, To: f.To, StepSeconds: int(f.Step.Seconds()), Truncated: more, Items: []podUsage{}, Source: "prometheus"}
+	if len(pods) == 0 {
+		return out, nil
+	}
+	refs := make([]prom.Pod, len(pods))
+	for i, p := range pods {
+		refs[i] = prom.Pod{UID: p.UID, Namespace: p.Namespace, Name: p.Name}
+	}
+	got, err := s.prom.PodUsage(r.Context(), refs, f.From, f.To, f.Step)
+	if err != nil {
+		return nil, s.promFailed(r, err)
+	}
+	for _, p := range pods {
+		values := got[p.UID]
+		if len(values) == 0 {
+			continue
+		}
+		points := make([][3]int64, len(values))
+		for j, v := range values {
+			points[j] = [3]int64{v.At, v.CPUMicro, v.MemoryBytes}
+		}
+		out.Items = append(out.Items, podUsage{UID: p.UID, Namespace: p.Namespace, Name: p.Name, Deleted: p.Deleted, Points: points})
+	}
+	return out, nil
 }
 
 func (s *Server) readUsage(r *http.Request, f store.UsageFilter) (any, error) {
@@ -39,7 +93,7 @@ func (s *Server) readUsage(r *http.Request, f store.UsageFilter) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := usageResponse{From: f.From, To: f.To, StepSeconds: int(f.Step.Seconds()), Truncated: more, Items: make([]podUsage, len(rows))}
+	out := usageResponse{From: f.From, To: f.To, StepSeconds: int(f.Step.Seconds()), Truncated: more, Items: make([]podUsage, len(rows)), Source: "kubescope"}
 	for i, p := range rows {
 		points := make([][3]int64, len(p.Points))
 		for j, v := range p.Points {
@@ -64,8 +118,8 @@ func (s *Server) resourceUsage(r *http.Request) (any, error) {
 	}
 	minutes := 60
 	if v := r.URL.Query().Get("minutes"); v != "" {
-		if minutes, err = strconv.Atoi(v); err != nil || minutes < 5 || minutes > usageMaxMinutes {
-			return nil, badRequest("minutes 는 5~%d 이어야 한다: %q", usageMaxMinutes, v)
+		if minutes, err = strconv.Atoi(v); err != nil || minutes < 5 || minutes > s.usageMaxMinutes() {
+			return nil, badRequest("minutes 는 5~%d 이어야 한다: %q", s.usageMaxMinutes(), v)
 		}
 	}
 	uid := r.PathValue("uid")
@@ -73,5 +127,50 @@ func (s *Server) resourceUsage(r *http.Request) (any, error) {
 		return nil, err
 	}
 	span := time.Duration(minutes) * time.Minute
-	return s.readUsage(r, store.UsageFilter{Root: uid, From: to.Add(-span), To: to, Step: max(usageSample, (span / usagePoints).Truncate(usageSample)), Pods: usageDetailPods})
+	f := store.UsageFilter{Root: uid, From: to.Add(-span), To: to, Step: max(usageSample, (span / usagePoints).Truncate(usageSample)), Pods: usageDetailPods}
+	// DB 에는 usageKeep 동안만 남는다. 그보다 앞이 들어가면 Prometheus 에서 읽는다.
+	if s.prom != nil && f.From.Before(s.now().Add(-s.usageKeep+usageSample)) {
+		return s.readPromUsage(r, f)
+	}
+	return s.readUsage(r, f)
+}
+
+type nodeHistory struct {
+	Node   string     `json:"node"`
+	Points [][3]int64 `json:"points"`
+}
+
+// nodeHistory 는 노드마다의 CPU·메모리 추이다. Prometheus 가 있어야 하고, 볼 수 있는 노드만 준다.
+func (s *Server) nodeHistory(r *http.Request) (any, error) {
+	if s.prom == nil {
+		return nil, &apiError{http.StatusNotFound, "not_configured", "노드 사용 추이는 Prometheus 를 연결해야 볼 수 있습니다"}
+	}
+	minutes := 360
+	if v := r.URL.Query().Get("minutes"); v != "" {
+		var err error
+		if minutes, err = strconv.Atoi(v); err != nil || minutes < 15 || minutes > s.usageMaxMinutes() {
+			return nil, badRequest("minutes 는 15~%d 이어야 한다: %q", s.usageMaxMinutes(), v)
+		}
+	}
+	to := s.now().UTC().Truncate(usageSample)
+	span := time.Duration(minutes) * time.Minute
+	step := max(usageSample, (span / usagePoints).Truncate(usageSample))
+	got, err := s.prom.NodeUsage(r.Context(), to.Add(-span), to, step)
+	if err != nil {
+		return nil, s.promFailed(r, err)
+	}
+	scope := store.ScopeFrom(r.Context())
+	items := []nodeHistory{}
+	for node, values := range got {
+		if !scope.Sees(store.View, "Node", "", node) {
+			continue
+		}
+		points := make([][3]int64, len(values))
+		for j, v := range values {
+			points[j] = [3]int64{v.At, v.CPUMicro, v.MemoryBytes}
+		}
+		items = append(items, nodeHistory{Node: node, Points: points})
+	}
+	sort.Slice(items, func(i, j int) bool { return items[i].Node < items[j].Node })
+	return map[string]any{"from": to.Add(-span), "to": to, "stepSeconds": int(step.Seconds()), "items": items}, nil
 }

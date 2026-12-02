@@ -1,5 +1,6 @@
-# Prometheus Operator 의 ServiceMonitor. agent 와 backend 의 /metrics 를 긁는다.
+# Prometheus Operator 의 ServiceMonitor (agent 와 backend 의 /metrics 를 긁는다)와, backend 가 Prometheus 에서 사용량 추이를 읽는 길.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:
   - servicemonitors.yaml
+  - prometheus-read.yaml

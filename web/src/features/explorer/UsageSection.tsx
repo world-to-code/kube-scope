@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { resourceUsageQuery } from "../../api/queries";
+import { metaQuery, resourceUsageQuery } from "../../api/queries";
 import type { PodUsage, ResourceDetail, ResourceRef } from "../../api/types";
 import { Sparkline } from "../../components/Sparkline";
 import { UsageChart } from "../../components/UsageChart";
@@ -8,16 +8,9 @@ import { errorMessage } from "../../lib/errors";
 import { useUrlState } from "../../lib/params";
 import { podRequest } from "../../lib/resourceTable";
 import { formatClock, formatSpan } from "../../lib/time";
-import { formatUsage, indexUsage, latest, METRIC_LABEL, pointsOf, type UsageIndex, type UsageMetric } from "../../lib/usage";
+import { formatUsage, indexUsage, latest, METRIC_LABEL, pointsOf, USAGE_RANGES, type UsageIndex, type UsageMetric } from "../../lib/usage";
 
 const METRICS: readonly UsageMetric[] = ["cpu", "memory"];
-const RANGES = [
-  { minutes: 15, label: "15분" },
-  { minutes: 60, label: "1시간" },
-  { minutes: 360, label: "6시간" },
-  { minutes: 1440, label: "24시간" },
-] as const;
-
 function PodRow({ pod, index, onSelect }: { pod: PodUsage; index: UsageIndex; onSelect: (r: ResourceRef) => void }) {
   return (
     <li className="border-b border-line last:border-b-0">
@@ -54,6 +47,10 @@ function PodRow({ pod, index, onSelect }: { pod: PodUsage; index: UsageIndex; on
 export function UsageSection({ resource, onSelect }: { resource: ResourceDetail; onSelect: (r: ResourceRef) => void }) {
   const [url] = useUrlState();
   const [minutes, setMinutes] = useState<number>(60);
+  const meta = useQuery(metaQuery(null));
+  const longest = meta.data?.usageMaxMinutes ?? 2880;
+  const ranges = USAGE_RANGES.filter((r) => r.minutes <= longest);
+  const prometheus = longest > 2880;
   const query = useQuery(resourceUsageQuery(resource.uid, url.at, minutes));
   const index = useMemo(() => indexUsage(query.data), [query.data]);
   const pod = resource.kind === "Pod" ? index?.pods.get(resource.uid) : undefined;
@@ -62,7 +59,7 @@ export function UsageSection({ resource, onSelect }: { resource: ResourceDetail;
   return (
     <div className="flex flex-col gap-4">
       <div role="group" aria-label="사용량 기간" className="flex flex-wrap gap-1.5">
-        {RANGES.map((r) => (
+        {ranges.map((r) => (
           <button
             key={r.minutes}
             type="button"
@@ -79,7 +76,7 @@ export function UsageSection({ resource, onSelect }: { resource: ResourceDetail;
       ) : !index ? (
         <p className="text-sm text-ink-3">{errorMessage(query.error)}</p>
       ) : index.pods.size === 0 ? (
-        <p className="text-sm text-ink-2">이 기간에 볼 수 있는 측정값이 없습니다. 측정값은 48시간 동안 남고, 새 Pod 는 1분쯤 뒤에 나옵니다. 사용량 보기 권한이 없어도 나오지 않습니다.</p>
+        <p className="text-sm text-ink-2">{`이 기간에 볼 수 있는 측정값이 없습니다. ${prometheus ? "48시간보다 앞은 Prometheus 에서 읽고," : "측정값은 48시간 동안 남고,"} 새 Pod 는 1분쯤 뒤에 나옵니다. 사용량 보기 권한이 없어도 나오지 않습니다.`}</p>
       ) : (
         <div className={`flex flex-col gap-4 transition-opacity ${query.isPlaceholderData ? "opacity-60" : ""}`}>
           {pod ? (
@@ -120,7 +117,12 @@ export function UsageSection({ resource, onSelect }: { resource: ResourceDetail;
           )}
           {query.data?.truncated ? <p className="text-sm font-semibold text-st-degraded">볼 수 있는 Pod 가 더 있습니다. 앞의 {index.pods.size}개만 보여 줍니다.</p> : null}
           <p className="text-xs text-ink-3">
-            {index.step > 30 ? `점 하나는 ${formatSpan(index.step)} 동안의 가장 큰 값입니다.` : "30초마다 측정합니다."} 측정이 없는 때는 비워 둡니다.
+            {query.data?.source === "prometheus"
+              ? `Prometheus 에서 읽었습니다. 점 하나는 ${formatSpan(index.step)} 간격이고, CPU 는 그 동안의 평균, 메모리는 가장 큰 값입니다.`
+              : index.step > 30
+                ? `점 하나는 ${formatSpan(index.step)} 동안의 가장 큰 값입니다.`
+                : "30초마다 측정합니다."}{" "}
+            측정이 없는 때는 비워 둡니다.
             {pod ? " 요청은 Pod 전체의 합입니다." : " 작은 그래프의 높이는 Pod 마다 달라, 서로 비교할 때는 숫자를 보세요."}
           </p>
         </div>

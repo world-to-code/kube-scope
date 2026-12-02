@@ -12,6 +12,10 @@ import (
 )
 
 func usageUIDs(t *testing.T, s *Store, ctx context.Context, f UsageFilter) []string {
+	return usageRead(t, s.PodUsage, ctx, f)
+}
+
+func usageRead(t *testing.T, read func(context.Context, string, UsageFilter) ([]PodUsage, bool, error), ctx context.Context, f UsageFilter) []string {
 	t.Helper()
 	if f.To.IsZero() {
 		f.From, f.To = time.Now().Add(-time.Hour), time.Now()
@@ -22,7 +26,7 @@ func usageUIDs(t *testing.T, s *Store, ctx context.Context, f UsageFilter) []str
 	if f.Pods == 0 {
 		f.Pods = 100
 	}
-	rows, _, err := s.PodUsage(ctx, "default", f)
+	rows, _, err := read(ctx, "default", f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,6 +127,34 @@ func TestPodUsage(t *testing.T) {
 		if got := usageUIDs(t, s, c.ctx, c.f); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, 기대 %v", c.name, got, c.want)
 		}
+	}
+
+	// Prometheus 에서 읽을 Pod: 측정값이 없어도 되고 (quiet), 기간 안에 있었어야 한다. 권한은 같다.
+	for _, c := range []struct {
+		name string
+		ctx  context.Context
+		f    UsageFilter
+		want []string
+	}{
+		{"제한 없음", ctx, UsageFilter{}, []string{"p-old", "p1", "p2", "p3", "quiet"}},
+		{"지금 있는 것, 네임스페이스", ctx, UsageFilter{Alive: true, Namespace: &a}, []string{"p1", "p2", "quiet"}},
+		{"워크로드가 만든 것", ctx, UsageFilter{Root: "dep"}, []string{"p-old", "p1"}},
+		{"기간 전에 지워진 것은 빠진다", ctx, UsageFilter{From: base.Add(6 * time.Minute), To: time.Now()}, []string{"p1", "p2", "p3", "quiet"}},
+		{"기간 뒤에 생긴 것은 빠진다", ctx, UsageFilter{From: base.Add(-time.Hour), To: base.Add(-time.Minute)}, nil},
+		{"사용량만", under(give(access.PodMetrics, "*", "")), UsageFilter{}, []string{"p1", "p2", "quiet"}},
+		{"사용량과 이력", under(give(access.PodMetrics, "*", ""), give(access.ResourceHistory, "*", "")), UsageFilter{}, []string{"p-old", "p1", "p2", "quiet"}},
+		{"이름의 일부", under(give(access.PodMetrics, "web-*", "")), UsageFilter{}, []string{"p1"}},
+		{"워크로드 기준 권한", under(give(access.PodMetrics, "", "apps/deployments/web")), UsageFilter{}, []string{"p1"}},
+		{"워크로드를 물어도 권한 없는 Pod 는 빠진다", under(give(access.PodMetrics, "other", "")), UsageFilter{Root: "dep"}, nil},
+		{"쿠버네티스: 둘 다", kube("a", "pods", "metrics"), UsageFilter{}, []string{"p-old", "p1", "p2", "quiet"}},
+		{"권한 없음", under(), UsageFilter{}, nil},
+	} {
+		if got := usageRead(t, s.UsagePods, c.ctx, c.f); !slices.Equal(got, c.want) {
+			t.Errorf("Prometheus %s: %v, 기대 %v", c.name, got, c.want)
+		}
+	}
+	if rows, more, err := s.UsagePods(ctx, "default", UsageFilter{From: base, To: time.Now(), Pods: 2}); err != nil || !more || len(rows) != 2 {
+		t.Errorf("수 제한: %+v %v %v", rows, more, err)
 	}
 
 	if n, err := s.PurgePodUsage(ctx, base.Add(40*time.Second)); err != nil || n != 10 {

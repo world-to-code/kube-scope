@@ -44,6 +44,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
 	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/manage"
+	"github.com/world-to-code/kube-scope/internal/backend/prom"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -54,6 +55,7 @@ type config struct {
 	httpAddr      string
 	retentionDays int
 	usageKeep     time.Duration
+	prom          *prom.Client
 	clusterID     string
 	auth          auth.Config
 	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
@@ -107,6 +109,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.authzKube {
 		if c.identities, err = kubeid.Namespace(getenv(kubeid.Env)); err != nil {
+			return c, err
+		}
+	}
+	if v := getenv("PROMETHEUS_URL"); v != "" {
+		if c.prom, err = prom.New(v); err != nil {
 			return c, err
 		}
 	}
@@ -218,6 +225,10 @@ func run(log *slog.Logger) error {
 	})
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
+	if cfg.prom != nil {
+		apiSrv.WithPrometheus(cfg.prom, cfg.usageKeep)
+		log.Info("사용량 추이를 Prometheus 에서도 읽는다")
+	}
 	if cfg.auth.Enabled() {
 		// 로그인을 켜면 권한 확인도 함께 켠다. 준비하지 못하면 시작하지 않는다.
 		az := &manage.Authorizer{Accounts: st}

@@ -535,7 +535,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 ## GET /api/v1/resources/{uid}/usage?minutes=60&at=
 
 ```ts
-{ from: string; to: string; stepSeconds: number; truncated: boolean;
+{ from: string; to: string; stepSeconds: number; truncated: boolean; source: "kubescope" | "prometheus";
   items: Array<{ uid: string; namespace: string; name: string; deleted: boolean;
                  points: Array<[unixSeconds: number, cpuMicro: number, memoryBytes: number]> }> }
 ```
@@ -543,6 +543,16 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 - 점 하나는 `stepSeconds` 동안의 **가장 큰 값**이고 시각은 그 안의 마지막 측정이다. CPU 와 메모리의 최댓값은 서로 다른 때일 수 있다. 측정값이 없으면 점도 없다 (0 이 아니다).
 - `pod.metrics` 권한이 있는 Pod 만 나온다. 지워진 Pod 는 `resource.history` 도 있어야 한다. `AUTHZ_KUBERNETES=true` 면 `pods` 와 `pods.metrics.k8s.io` 를 모두 list 할 수 있어야 한다. 숨긴 Pod 를 짐작할 수 있어 합계는 주지 않는다. 볼 수 없는 리소스는 404 다.
 - 에이전트에서 `KUBESCOPE_POD_METRICS=true` 일 때 30초마다 저장하고 `USAGE_RETENTION_HOURS`(기본 48) 동안 둔다. 이름이 아니라 UID 로 저장한다. 측정 구간이 그 Pod 가 만들어지기 전에 시작했거나 컨테이너 하나라도 읽지 못한 측정은 버린다.
+- **Prometheus**: backend 에 `PROMETHEUS_URL` 을 주면 `minutes` 를 `RETENTION_DAYS` 일까지 쓸 수 있고(`/meta` 의 `usageMaxMinutes`), 기간이 DB 에 남은 범위보다 앞이면 Prometheus 에서 읽는다(`source: "prometheus"`). 볼 수 있는 Pod 를 위와 같은 권한으로 DB 에서 먼저 고르고, 그 Pod 들의 이름으로만 질의한다. 값은 cAdvisor 의 `container_cpu_usage_seconds_total`(창 안의 평균)과 `container_memory_working_set_bytes`(창 안의 가장 큰 값)를 Pod 마다 더한 것이고, 같은 이름으로 다시 만든 Pod 는 cgroup 경로의 UID 로 나눈다. Prometheus 의 오류 글은 로그에만 남고 응답은 `502 usage_unavailable` 이다.
+
+## GET /api/v1/usage/nodes/history?minutes=360
+
+```ts
+{ from: string; to: string; stepSeconds: number;
+  items: Array<{ node: string; points: Array<[unixSeconds: number, cpuMicro: number, memoryBytes: number]> }> }
+```
+- `PROMETHEUS_URL` 이 있을 때만 쓸 수 있다 (없으면 404 `not_configured`, `/meta` 의 `nodeHistory`). `minutes` 는 15 ~ `usageMaxMinutes`.
+- node-exporter 의 값이다. CPU 는 idle·iowait·steal 을 뺀 사용, 메모리는 `MemTotal - MemAvailable`. `node_uname_info` 의 `nodename` 을 노드 이름으로 쓴다. 노드를 볼 수 있는(`resource.view`) 사람에게 그 노드만 준다.
 
 ## GET /api/v1/cluster/info?at=
 

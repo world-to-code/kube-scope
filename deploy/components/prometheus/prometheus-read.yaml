@@ -1,0 +1,18 @@
+# backend → Prometheus:9090. 사용량 추이(48시간보다 앞, 노드 추이)를 읽는다. backend 의 PROMETHEUS_URL 과 함께 쓴다.
+# kube-prometheus-stack 의 기본값(네임스페이스 monitoring, 레이블 app.kubernetes.io/name=prometheus)을 가정한다. 다르면 고친다.
+# Prometheus 쪽에도 들어오는 정책이 있으면 kubescope 의 backend 를 허용해야 한다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: backend-prometheus, namespace: kubescope }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: prometheus }
+      ports:
+        - { port: 9090, protocol: TCP }

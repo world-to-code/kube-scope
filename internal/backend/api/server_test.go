@@ -93,6 +93,10 @@ func (f *fakeReader) PodUsage(_ context.Context, _ string, flt store.UsageFilter
 	f.lastUsage = flt
 	return []store.PodUsage{{UID: "p", Namespace: "demo", Name: "web", Points: []store.UsagePoint{{At: t0, CPUMicro: 1500, MemoryBytes: 2 << 20}}}}, true, f.err
 }
+func (f *fakeReader) UsagePods(_ context.Context, _ string, flt store.UsageFilter) ([]store.PodUsage, bool, error) {
+	f.lastUsage = flt
+	return []store.PodUsage{{UID: "11111111-2222-3333-4444-555555555555", Namespace: "demo", Name: "web.1"}, {UID: "gone", Namespace: "demo", Name: "old", Deleted: true}}, false, f.err
+}
 func (f *fakeReader) CatalogKinds(context.Context, string) ([]store.CatalogKind, error) {
 	return nil, nil
 }
