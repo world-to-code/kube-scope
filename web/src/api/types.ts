@@ -729,6 +729,51 @@ export interface AccessGrant {
   cluster?: ClusterState;
 }
 
+export interface RbacRule {
+  apiGroups?: string[];
+  resources?: string[];
+  verbs?: string[];
+  nonResourceURLs?: string[];
+  /** 역할, ServiceAccount 등 정해 둔 리소스의 이름만 온다 */
+  resourceNames?: string[];
+  nameCount?: number;
+}
+export interface RbacRisk {
+  code: "all" | "rbac" | "impersonate" | "tokens" | "secrets" | "exec" | "nodes" | "workloads";
+  named: boolean;
+}
+export interface RbacRole {
+  uid: string;
+  kind: string;
+  namespace: string;
+  name: string;
+  aggregated: boolean;
+  rules: RbacRule[];
+  risks: RbacRisk[];
+}
+export interface RbacSubject {
+  kind: string;
+  name: string;
+  namespace?: string;
+}
+export interface RbacBinding {
+  uid: string;
+  kind: string;
+  namespace: string;
+  name: string;
+  roleKind: string;
+  roleName: string;
+  /** roles 의 uid. 빈 값이면 역할이 없다 */
+  role: string;
+  subjects: RbacSubject[];
+}
+export interface RbacResponse {
+  at: string;
+  collected: boolean;
+  roles: RbacRole[];
+  bindings: RbacBinding[];
+}
+
 /** 쿠버네티스 권한을 맞추는 관리기의 상태. 기록이 없으면 triedAt 이 null 이다. */
 export interface BinderStatus {
   triedAt: string | null;

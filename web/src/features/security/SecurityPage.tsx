@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { securityQuery } from "../../api/queries";
+import { accessMeQuery, meQuery, securityQuery } from "../../api/queries";
 import type { AnyRef, NetworkPolicyInfo, ResourceRef, SecurityResponse, Violation } from "../../api/types";
 import { ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -10,12 +10,14 @@ import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { coverageGroups, describePolicy, findingGroups, highCount, policyNames, type PodGroup } from "../../lib/security";
 import { CoverageTag, FindingList } from "./parts";
+import { RbacView } from "./RbacView";
 
 const VIEWS = [
   { key: "coverage", label: "정책 적용 범위" },
   { key: "policies", label: "네트워크 정책" },
   { key: "pods", label: "Pod 권한" },
   { key: "kyverno", label: "Kyverno 검사" },
+  { key: "rbac", label: "RBAC" },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]["key"];
 
@@ -268,7 +270,11 @@ function KyvernoView({ data }: { data: SecurityResponse }) {
 export default function SecurityPage() {
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
-  const view: ViewKey = VIEWS.find((v) => v.key === sp.get("view"))?.key ?? "coverage";
+  // RBAC 은 최고 관리자만 본다. 로그인을 끈 설치에서는 모두 본다.
+  const auth = useQuery(meQuery()).data;
+  const root = useQuery({ ...accessMeQuery(), enabled: auth?.enabled === true }).data?.root === true;
+  const views = VIEWS.filter((v) => v.key !== "rbac" || root || auth?.enabled === false);
+  const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "coverage";
   const all = sp.get("all") === "1";
   const query = useQuery(securityQuery(url.namespace, url.at));
   const data = query.data;
@@ -288,7 +294,7 @@ export default function SecurityPage() {
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <div className="flex min-h-[57px] shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3">
         <div role="group" aria-label="보기" className="inline-flex shrink-0 flex-wrap overflow-hidden rounded-md border border-line-strong">
-          {VIEWS.map((v) => (
+          {views.map((v) => (
             <button
               key={v.key}
               type="button"
@@ -307,7 +313,11 @@ export default function SecurityPage() {
         ) : null}
         {query.isError && data ? <p className="text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
       </div>
-      {query.isPending ? (
+      {view === "rbac" ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <RbacView />
+        </div>
+      ) : query.isPending ? (
         <SkeletonRows rows={8} height={48} />
       ) : !data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />

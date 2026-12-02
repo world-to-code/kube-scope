@@ -127,7 +127,7 @@ describe("SecurityPage", () => {
     const list = await screen.findByRole("list", { name: "정책 적용 범위" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     expect(list).toHaveTextContent("webPod 2개");
-    expect(calls[0]).toContain("namespace=demo");
+    expect(calls.find((c) => c.startsWith("/api/v1/security?"))).toContain("namespace=demo");
     await userEvent.click(screen.getByRole("checkbox", { name: "전체 보기" }));
     expect(within(screen.getByRole("list", { name: "정책 적용 범위" })).getAllByText("대상 아님")).toHaveLength(2);
   });

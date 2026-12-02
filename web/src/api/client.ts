@@ -5,6 +5,7 @@ import type {
   AuditEntry,
   AuditFilter,
   BinderStatus,
+  RbacResponse,
   CatalogKind,
   CatalogObjectsParams,
   CatalogObjectsResponse,
@@ -279,6 +280,8 @@ export const api = {
 
   security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),
+
+  rbac: (p: { namespace?: string; at?: string }, signal?: AbortSignal) => getJson<RbacResponse>("/security/rbac", { namespace: p.namespace, at: p.at }, signal),
 
   namespaces: (p: { at?: string }, signal?: AbortSignal) =>
     getJson<NamespacesResponse>("/namespaces", { at: p.at }, signal),

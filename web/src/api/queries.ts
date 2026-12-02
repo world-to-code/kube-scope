@@ -147,6 +147,15 @@ export const crdsQuery = () =>
     staleTime: 60_000,
   });
 
+export const rbacQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["security", "rbac", namespace, at] as const,
+    queryFn: ({ signal }) => api.rbac({ namespace: opt(namespace), at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    retry: false,
+  });
+
 export const securityQuery = (namespace: string | null, at: string | null) =>
   queryOptions({
     queryKey: ["security", namespace, at] as const,

@@ -495,6 +495,27 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
     if (path === "/auth/me") return { enabled: false, method: "", user: null };
     if (path === "/meta") return meta();
+    if (path === "/security/rbac") {
+      const role = (uid: string, kind: string, namespace: string, name: string, rules: object[], risks: object[]) => ({ uid, kind, namespace, name, aggregated: false, rules, risks });
+      const bind = (uid: string, kind: string, namespace: string, roleKind: string, roleName: string, role: string, subjects: object[]) => ({ uid, kind, namespace, name: uid, roleKind, roleName, role, subjects });
+      return {
+        at: new Date(clock()).toISOString(), collected: true,
+        roles: [
+          role("cr-admin", "ClusterRole", "", "cluster-admin", [{ apiGroups: ["*"], resources: ["*"], verbs: ["*"] }, { nonResourceURLs: ["*"], verbs: ["*"] }], [{ code: "all", named: false }]),
+          role("cr-ci", "ClusterRole", "", "ci-deployer", [{ apiGroups: ["apps"], resources: ["deployments"], verbs: ["get", "patch"] }, { apiGroups: [""], resources: ["secrets"], verbs: ["get"], nameCount: 2 }], [{ code: "secrets", named: true }, { code: "workloads", named: false }]),
+          role("cr-view", "ClusterRole", "", "view", [{ apiGroups: ["", "apps"], resources: ["pods", "deployments"], verbs: ["get", "list", "watch"] }], []),
+          role("r-exec", "Role", "shop", "debug", [{ apiGroups: [""], resources: ["pods/exec"], verbs: ["create"] }], [{ code: "exec", named: false }]),
+        ],
+        bindings: [
+          bind("crb-admin", "ClusterRoleBinding", "", "ClusterRole", "cluster-admin", "cr-admin", [{ kind: "Group", name: "system:masters" }]),
+          bind("crb-argocd", "ClusterRoleBinding", "", "ClusterRole", "cluster-admin", "cr-admin", [{ kind: "ServiceAccount", name: "argocd-application-controller", namespace: "cicd" }]),
+          bind("rb-ci", "RoleBinding", "shop", "ClusterRole", "ci-deployer", "cr-ci", [{ kind: "ServiceAccount", name: "runner", namespace: "cicd" }]),
+          bind("rb-debug", "RoleBinding", "shop", "Role", "debug", "r-exec", [{ kind: "User", name: "kim@example.com" }, { kind: "Group", name: "oncall" }]),
+          bind("rb-view", "RoleBinding", "shop", "ClusterRole", "view", "cr-view", [{ kind: "ServiceAccount", name: "u-11111111-1111-4111-8111-111111111111", namespace: "kubescope-users" }]),
+          bind("rb-gone", "RoleBinding", "shop", "Role", "removed", "", []),
+        ],
+      };
+    }
     if (path === "/security")
       return { at: new Date(clock()).toISOString(), collected: { networkPolicies: false, podSettings: false, reports: false }, pods: [], policies: [], admission: [], results: [], resultsOmitted: 0, violations: [] };
     if (path === "/cluster/info") {
