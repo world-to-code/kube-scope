@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"sort"
@@ -40,8 +41,8 @@ type usageResponse struct {
 }
 
 // usageMaxMinutes 는 사용량을 볼 수 있는 가장 긴 기간이다. Prometheus 가 있으면 KubeScope 의 보존 기간까지다.
-func (s *Server) usageMaxMinutes() int {
-	if s.prom != nil && s.retentionDays*24*60 > usageMaxMinutes {
+func (s *Server) usageMaxMinutes(ctx context.Context) int {
+	if s.promFor(ctx) != nil && s.retentionDays*24*60 > usageMaxMinutes {
 		return s.retentionDays * 24 * 60
 	}
 	return usageMaxMinutes
@@ -58,7 +59,7 @@ func (s *Server) promFailed(r *http.Request, err error) error {
 
 // readPromUsage 는 볼 수 있는 Pod 를 DB 에서 고른 뒤 그 Pod 들의 사용량만 Prometheus 에서 읽는다.
 func (s *Server) readPromUsage(r *http.Request, f store.UsageFilter) (any, error) {
-	pods, more, err := s.store.UsagePods(r.Context(), s.cluster, f)
+	pods, more, err := s.store.UsagePods(r.Context(), s.cl(r.Context()), f)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +90,7 @@ func (s *Server) readPromUsage(r *http.Request, f store.UsageFilter) (any, error
 }
 
 func (s *Server) readUsage(r *http.Request, f store.UsageFilter) (any, error) {
-	rows, more, err := s.store.PodUsage(r.Context(), s.cluster, f)
+	rows, more, err := s.store.PodUsage(r.Context(), s.cl(r.Context()), f)
 	if err != nil {
 		return nil, err
 	}
@@ -118,18 +119,18 @@ func (s *Server) resourceUsage(r *http.Request) (any, error) {
 	}
 	minutes := 60
 	if v := r.URL.Query().Get("minutes"); v != "" {
-		if minutes, err = strconv.Atoi(v); err != nil || minutes < 5 || minutes > s.usageMaxMinutes() {
-			return nil, badRequest("minutes 는 5~%d 이어야 한다: %q", s.usageMaxMinutes(), v)
+		if minutes, err = strconv.Atoi(v); err != nil || minutes < 5 || minutes > s.usageMaxMinutes(r.Context()) {
+			return nil, badRequest("minutes 는 5~%d 이어야 한다: %q", s.usageMaxMinutes(r.Context()), v)
 		}
 	}
 	uid := r.PathValue("uid")
-	if _, err := s.store.ResourceAt(r.Context(), s.cluster, uid, to); err != nil {
+	if _, err := s.store.ResourceAt(r.Context(), s.cl(r.Context()), uid, to); err != nil {
 		return nil, err
 	}
 	span := time.Duration(minutes) * time.Minute
 	f := store.UsageFilter{Root: uid, From: to.Add(-span), To: to, Step: max(usageSample, (span / usagePoints).Truncate(usageSample)), Pods: usageDetailPods}
 	// DB 에는 usageKeep 동안만 남는다. 그보다 앞이 들어가면 Prometheus 에서 읽는다.
-	if s.prom != nil && f.From.Before(s.now().Add(-s.usageKeep+usageSample)) {
+	if s.promFor(r.Context()) != nil && f.From.Before(s.now().Add(-s.usageKeep+usageSample)) {
 		return s.readPromUsage(r, f)
 	}
 	return s.readUsage(r, f)
@@ -142,14 +143,14 @@ type nodeHistory struct {
 
 // nodeHistory 는 노드마다의 CPU·메모리 추이다. Prometheus 가 있어야 하고, 볼 수 있는 노드만 준다.
 func (s *Server) nodeHistory(r *http.Request) (any, error) {
-	if s.prom == nil {
+	if s.promFor(r.Context()) == nil {
 		return nil, &apiError{http.StatusNotFound, "not_configured", "노드 사용 추이는 Prometheus 를 연결해야 볼 수 있습니다"}
 	}
 	minutes := 360
 	if v := r.URL.Query().Get("minutes"); v != "" {
 		var err error
-		if minutes, err = strconv.Atoi(v); err != nil || minutes < 15 || minutes > s.usageMaxMinutes() {
-			return nil, badRequest("minutes 는 15~%d 이어야 한다: %q", s.usageMaxMinutes(), v)
+		if minutes, err = strconv.Atoi(v); err != nil || minutes < 15 || minutes > s.usageMaxMinutes(r.Context()) {
+			return nil, badRequest("minutes 는 15~%d 이어야 한다: %q", s.usageMaxMinutes(r.Context()), v)
 		}
 	}
 	to := s.now().UTC().Truncate(usageSample)
@@ -173,4 +174,12 @@ func (s *Server) nodeHistory(r *http.Request) (any, error) {
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Node < items[j].Node })
 	return map[string]any{"from": to.Add(-span), "to": to, "stepSeconds": int(step.Seconds()), "items": items}, nil
+}
+
+// promFor 는 고른 클러스터의 Prometheus 다. 연결한 Prometheus 는 자기 클러스터의 것이라 다른 클러스터에는 없다.
+func (s *Server) promFor(ctx context.Context) *prom.Client {
+	if s.cl(ctx) != s.cluster {
+		return nil
+	}
+	return s.prom
 }

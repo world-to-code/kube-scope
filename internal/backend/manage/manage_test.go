@@ -749,3 +749,32 @@ func TestRequests(t *testing.T) {
 		t.Errorf("감사 기록: %v", actions)
 	}
 }
+
+func TestClusters(t *testing.T) {
+	c := setup(t)
+	list := func() []any { return c.want(200, "root", "GET", "/clusters", "")["items"].([]any) }
+	if got := list(); len(got) != 1 || got[0].(map[string]any)["local"] != true {
+		t.Fatalf("처음에는 자기 클러스터만: %v", got)
+	}
+	created := c.want(200, "root", "POST", "/clusters", `{"id":"east"}`)
+	if key, _ := created["key"].(string); len(key) != 64 {
+		t.Fatalf("키: %v", created)
+	}
+	if got := list(); len(got) != 2 || got[1].(map[string]any)["id"] != "east" || got[1].(map[string]any)["key"] != nil {
+		t.Fatalf("목록에 키가 나오면 안 된다: %v", got)
+	}
+	c.want(409, "root", "POST", "/clusters", `{"id":"east"}`)
+	for _, bad := range []string{`{"id":"default"}`, `{"id":"East"}`, `{"id":"-x"}`, `{"id":""}`, `{"id":"east","x":1}`} {
+		c.want(400, "root", "POST", "/clusters", bad)
+	}
+	// 최고 관리자가 아니면 목록도 볼 수 없다.
+	c.want(403, "lead", "GET", "/clusters", "")
+	c.want(403, "lead", "POST", "/clusters", `{"id":"west"}`)
+	c.want(403, "lead", "DELETE", "/clusters/east", "")
+	c.want(204, "root", "DELETE", "/clusters/east", "")
+	c.want(404, "root", "DELETE", "/clusters/east", "")
+	n := 0
+	if err := c.conn.QueryRow(context.Background(), `select count(*) from audit_log where action like 'cluster.%' and target = 'east'`).Scan(&n); err != nil || n != 2 {
+		t.Errorf("감사 기록 %d %v", n, err)
+	}
+}

@@ -62,6 +62,8 @@ func TestSecrets(t *testing.T) {
 		{name: "목록: 허락된 이름만", path: list, body: `{"namespace":"shop"}`, grants: []access.Grant{view}, status: 200, asked: true, has: []string{`"app-db"`, `"more":false`}, lacks: []string{`"other"`}, audit: ""},
 		{name: "목록: 최고 관리자는 모두", path: list, body: `{"namespace":"shop"}`, root: true, status: 200, asked: true, has: []string{`"app-db"`, `"other"`}, audit: ""},
 		{name: "목록: 권한이 없으면 묻지 않는다", path: list, body: `{"namespace":"shop"}`, status: 403, audit: "forbidden"},
+		{name: "다른 클러스터를 고른 화면: 묻지도 기록하지도 않는다", path: list + "?cluster=east", body: `{"namespace":"shop"}`, root: true, status: 404, audit: "-"},
+		{name: "자기 클러스터 이름은 된다", path: list + "?cluster=default", body: `{"namespace":"shop"}`, root: true, status: 200, asked: true, has: []string{`"other"`}, audit: ""},
 		{name: "목록: 다른 네임스페이스", path: list, body: `{"namespace":"bank"}`, grants: []access.Grant{view}, status: 403, audit: "forbidden"},
 		{name: "목록: RBAC 거부", path: list, body: `{"namespace":"shop"}`, grants: []access.Grant{view}, kube: apierrors.NewForbidden(gr, "", errors.New("SECRETVALUE")), status: 403, asked: true, audit: "kubernetes_forbidden"},
 		{name: "목록: API 서버 오류", path: list, body: `{"namespace":"shop"}`, grants: []access.Grant{view}, kube: errors.New("SECRETVALUE"), status: 502, asked: true, audit: "-"},

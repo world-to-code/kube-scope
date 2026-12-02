@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -54,11 +55,13 @@ type Server struct {
 	cache map[stateKey]*cached
 
 	usageMu sync.Mutex
-	usage   map[string]NodeUsage // 노드 이름 → 가장 최근 사용량
+	usage   map[nodeKey]NodeUsage // 클러스터와 노드 이름 → 가장 최근 사용량
 
 	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.
 	prom      *prom.Client
 	usageKeep time.Duration // DB 에 사용량을 남기는 기간
+
+	clusters Clusters
 }
 
 // WithPrometheus 는 사용량 추이를 Prometheus 에서도 읽게 한다. keep 은 DB 에 사용량을 남기는 기간이다.
@@ -78,31 +81,34 @@ type NodeUsage struct {
 // usageFresh 보다 오래된 표본은 "지금" 이 아니므로 돌려주지 않는다.
 const usageFresh = 3 * time.Minute
 
-// SetNodeUsage 는 에이전트가 보낸 최신 사용량을 기억한다. 이력은 남기지 않는다.
-func (s *Server) SetNodeUsage(items []flusher.NodeUsage) {
+// SetNodeUsage 는 에이전트가 보낸 최신 사용량을 클러스터마다 기억한다. 이력은 남기지 않는다.
+func (s *Server) SetNodeUsage(cluster string, items []flusher.NodeUsage) {
 	s.usageMu.Lock()
 	defer s.usageMu.Unlock()
 	if s.usage == nil {
-		s.usage = map[string]NodeUsage{}
+		s.usage = map[nodeKey]NodeUsage{}
 	}
 	for _, u := range items {
 		if u.Node != "" {
-			s.usage[u.Node] = NodeUsage{Node: u.Node, CPUMilli: u.CPUMilli, MemoryBytes: u.MemoryBytes, At: u.At.UTC()}
+			s.usage[nodeKey{cluster, u.Node}] = NodeUsage{Node: u.Node, CPUMilli: u.CPUMilli, MemoryBytes: u.MemoryBytes, At: u.At.UTC()}
 		}
 	}
 }
 
+type nodeKey struct{ cluster, node string }
+
 func (s *Server) nodeUsage(r *http.Request) (any, error) {
 	scope := store.ScopeFrom(r.Context())
+	cluster := s.cl(r.Context())
 	now := s.now()
 	s.usageMu.Lock()
 	out := make([]NodeUsage, 0, len(s.usage))
-	for name, u := range s.usage {
+	for k, u := range s.usage {
 		if now.Sub(u.At) > usageFresh {
-			delete(s.usage, name)
+			delete(s.usage, k)
 			continue
 		}
-		if scope.Sees(store.View, "Node", "", name) { // DB 를 거치지 않으므로 여기서 따로 확인한다
+		if k.cluster == cluster && scope.Sees(store.View, "Node", "", k.node) { // DB 를 거치지 않으므로 여기서 따로 확인한다
 			out = append(out, u)
 		}
 	}
@@ -119,8 +125,9 @@ type Authorizer interface {
 
 // stateKey 에 범위를 넣어, 다른 권한으로 만든 상태를 돌려주지 않는다.
 type stateKey struct {
-	at    int64 // 초 단위 시각
-	scope string
+	at      int64 // 초 단위 시각
+	scope   string
+	cluster string
 }
 
 type cached struct {
@@ -197,6 +204,18 @@ func (s *Server) wrap(f func(*http.Request) (any, error)) http.Handler {
 			}
 			ctx = store.WithScope(ctx, scope)
 		}
+		cluster, err := s.pickCluster(ctx, r.URL.Query().Get("cluster"))
+		if err != nil {
+			var ae *apiError
+			if errors.As(err, &ae) {
+				writeError(w, ae.status, ae.code, ae.message)
+			} else {
+				s.log.Error("클러스터 확인 실패", "error", err)
+				writeError(w, http.StatusServiceUnavailable, "unavailable", "클러스터를 확인하지 못했습니다")
+			}
+			return
+		}
+		ctx = context.WithValue(ctx, clusterKey{}, cluster)
 		out, err := f(r.WithContext(ctx))
 		var ae *apiError
 		switch {
@@ -352,7 +371,7 @@ func decodeCursor(v string) (time.Time, string, error) {
 // state 는 at 시각의 상태를 돌려준다. 같은 초의 요청은 한 번 읽은 것을 같이 쓴다:
 // 화면 하나가 네임스페이스·목록·그래프를 한꺼번에 묻는다. 지금에 가까운 시각은 곧 바뀌므로 짧게, 과거는 길게 둔다.
 func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
-	key := stateKey{at: at.Unix(), scope: store.ScopeFrom(ctx).Key()}
+	key := stateKey{at: at.Unix(), scope: store.ScopeFrom(ctx).Key(), cluster: s.cl(ctx)}
 	now := s.now()
 	s.mu.Lock()
 	if c, ok := s.cache[key]; ok && now.Before(c.expires) {
@@ -361,7 +380,7 @@ func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
 	}
 	s.mu.Unlock()
 
-	rows, err := s.store.StateAt(ctx, s.cluster, at)
+	rows, err := s.store.StateAt(ctx, s.cl(ctx), at)
 	if err != nil {
 		return nil, err
 	}
@@ -386,7 +405,7 @@ func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
 // ── 핸들러 ────────────────────────────────────────────────────────────────────
 
 func (s *Server) meta(r *http.Request) (any, error) {
-	oldest, newest, err := s.store.Range(r.Context(), s.cluster)
+	oldest, newest, err := s.store.Range(r.Context(), s.cl(r.Context()))
 	if err != nil {
 		return nil, err
 	}
@@ -398,8 +417,9 @@ func (s *Server) meta(r *http.Request) (any, error) {
 	for _, row := range st.Rows {
 		set[row.Namespace] = true
 	}
-	return map[string]any{"clusterId": s.cluster, "oldest": utcPtr(oldest), "newest": utcPtr(newest),
-		"retentionDays": s.retentionDays, "kinds": Kinds, "namespaces": keys(set), "usageMaxMinutes": s.usageMaxMinutes(), "nodeHistory": s.prom != nil}, nil
+	return map[string]any{"clusterId": s.cl(r.Context()), "oldest": utcPtr(oldest), "newest": utcPtr(newest),
+		"retentionDays": s.retentionDays, "kinds": Kinds, "namespaces": keys(set), "usageMaxMinutes": s.usageMaxMinutes(r.Context()), "nodeHistory": s.promFor(r.Context()) != nil,
+		"local": s.cl(r.Context()) == s.cluster}, nil
 }
 
 func utcPtr(t *time.Time) *time.Time {
@@ -419,7 +439,7 @@ func (s *Server) namespaces(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	warnings, err := s.store.WarningsByNamespace(r.Context(), s.cluster, at.Add(-time.Hour), at)
+	warnings, err := s.store.WarningsByNamespace(r.Context(), s.cl(r.Context()), at.Add(-time.Hour), at)
 	if err != nil {
 		return nil, err
 	}
@@ -495,7 +515,7 @@ func (s *Server) resource(r *http.Request) (any, error) {
 	row, alive := st.Get(uid)
 	if !alive {
 		// at 시각에 살아 있지 않다: 지워졌거나 없는 uid 다
-		if row, err = s.store.ResourceAt(r.Context(), s.cluster, uid, at); err != nil {
+		if row, err = s.store.ResourceAt(r.Context(), s.cl(r.Context()), uid, at); err != nil {
 			return nil, err
 		}
 	}
@@ -504,7 +524,7 @@ func (s *Server) resource(r *http.Request) (any, error) {
 	if len(res.Detail) == 0 {
 		res.Detail = json.RawMessage("null")
 	}
-	hist, err := s.store.History(r.Context(), s.cluster, uid, at, 200)
+	hist, err := s.store.History(r.Context(), s.cl(r.Context()), uid, at, 200)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +532,7 @@ func (s *Server) resource(r *http.Request) (any, error) {
 	for i, h := range hist {
 		history[i] = historyItem{ObservedAt: h.ObservedAt.UTC(), Change: h.Change, Status: normStatus(h.Status), Reason: h.Reason}
 	}
-	evs, err := s.store.Events(r.Context(), s.cluster, store.EventFilter{UID: uid, To: at, Limit: 100})
+	evs, err := s.store.Events(r.Context(), s.cl(r.Context()), store.EventFilter{UID: uid, To: at, Limit: 100})
 	if err != nil {
 		return nil, err
 	}
@@ -595,7 +615,7 @@ func (s *Server) events(r *http.Request) (any, error) {
 			return nil, err
 		}
 	}
-	rows, err := s.store.Events(r.Context(), s.cluster, f)
+	rows, err := s.store.Events(r.Context(), s.cl(r.Context()), f)
 	if err != nil {
 		return nil, err
 	}
@@ -657,7 +677,7 @@ func (s *Server) changes(r *http.Request) (any, error) {
 			return nil, badRequest("cursor 가 올바르지 않다")
 		}
 	}
-	rows, err := s.store.Changes(r.Context(), s.cluster, f)
+	rows, err := s.store.Changes(r.Context(), s.cl(r.Context()), f)
 	if err != nil {
 		return nil, err
 	}
@@ -733,7 +753,7 @@ func (s *Server) timeline(r *http.Request) (any, error) {
 	width = width.Round(time.Second)
 	n = int(to.Sub(from)/width) + 1
 	end := from.Add(time.Duration(n) * width)
-	rows, err := s.store.Timeline(r.Context(), s.cluster, parseNamespace(r), from, end, n)
+	rows, err := s.store.Timeline(r.Context(), s.cl(r.Context()), parseNamespace(r), from, end, n)
 	if err != nil {
 		return nil, err
 	}
@@ -746,4 +766,43 @@ func (s *Server) timeline(r *http.Request) (any, error) {
 		buckets[b.Index].Changes, buckets[b.Index].Bad = b.Changes, b.Bad
 	}
 	return map[string]any{"from": from, "to": to, "bucketSeconds": int(width.Seconds()), "buckets": buckets}, nil
+}
+
+type clusterKey struct{}
+
+// cl 은 요청이 고른 클러스터다. 고르지 않았으면 자기 클러스터.
+func (s *Server) cl(ctx context.Context) string {
+	if c, ok := ctx.Value(clusterKey{}).(string); ok && c != "" {
+		return c
+	}
+	return s.cluster
+}
+
+// Clusters 는 등록한 다른 클러스터의 이름을 준다. nil 이면 자기 클러스터만 있다.
+type Clusters func(ctx context.Context) ([]string, error)
+
+// WithClusters 는 다른 클러스터도 고를 수 있게 한다.
+func (s *Server) WithClusters(f Clusters) *Server {
+	s.clusters = f
+	return s
+}
+
+// pickCluster 는 ?cluster= 를 확인한다. 자기 클러스터가 아니면 등록돼 있어야 하고, 모든 클러스터를 볼 수 있는 사람(최고 관리자)만 고른다.
+// 권한에는 아직 클러스터가 없어서, 다른 사람에게 다른 클러스터를 열면 같은 이름의 네임스페이스가 모두 열린다.
+func (s *Server) pickCluster(ctx context.Context, want string) (string, error) {
+	if want == "" || want == s.cluster {
+		return s.cluster, nil
+	}
+	notFound := &apiError{http.StatusNotFound, "cluster_not_found", "없는 클러스터입니다"}
+	if s.clusters == nil || !store.ScopeFrom(ctx).AllClusters() {
+		return "", notFound
+	}
+	known, err := s.clusters(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(known, want) {
+		return "", notFound
+	}
+	return want, nil
 }

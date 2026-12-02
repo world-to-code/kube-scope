@@ -26,7 +26,7 @@ func (s *Server) rootsOf(ctx context.Context, uids []string) (map[string]Resourc
 		if len(ask) == 0 {
 			break
 		}
-		found, err := s.store.Owners(ctx, s.cluster, ask)
+		found, err := s.store.Owners(ctx, s.cl(ctx), ask)
 		if err != nil {
 			return nil, err
 		}

@@ -141,7 +141,7 @@ func (s *Server) problemContext(r *http.Request) (any, error) {
 		uids = append(uids, p.Resource.UID)
 	}
 	slices.Sort(uids)
-	since, err := s.store.ProblemSince(r.Context(), s.cluster, slices.Compact(uids), st.At)
+	since, err := s.store.ProblemSince(r.Context(), s.cl(r.Context()), slices.Compact(uids), st.At)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (s *Server) problemContext(r *http.Request) (any, error) {
 	users := st.problemUsers(namespace, st.configMapsOf)
 	var changes []store.ConfigChange
 	if from, to, ok := configWindow(users, since); ok {
-		if changes, err = s.store.ConfigChanges(r.Context(), s.cluster, slices.Sorted(maps.Keys(users)), from, to); err != nil {
+		if changes, err = s.store.ConfigChanges(r.Context(), s.cl(r.Context()), slices.Sorted(maps.Keys(users)), from, to); err != nil {
 			return nil, err
 		}
 	}

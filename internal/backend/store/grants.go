@@ -61,6 +61,7 @@ func NewAccessScope(st *access.State, user string) (*Scope, error) {
 	sc, err := newScope(f, []any{f.rules, f.keys, st.Root(user)})
 	if err == nil && !st.Root(user) {
 		sc.filters = append(sc.filters, hideRBAC{})
+		sc.local = true // 다른 클러스터는 최고 관리자만 (권한에 클러스터가 없다)
 	}
 	return sc, err
 }

@@ -98,7 +98,17 @@ func New(st Store, get GetConfigMap, pods Pods, object GetObject, patch PatchObj
 
 // Routes 는 엔드포인트를 단다. 반드시 auth.Protect 안에 둔다.
 // 키 이름이 주소에 실려 프록시 로그에 남지 않게 본문으로 받는다. POST 라서 다른 사이트에서 온 요청도 걸러진다.
-func (s *Server) Routes(mux *http.ServeMux) {
+func (s *Server) Routes(outer *http.ServeMux) {
+	mux := http.NewServeMux()
+	// 다른 클러스터를 고른 화면에서 온 요청은 받지 않는다. live 는 이 클러스터의 API 서버에만 닿으므로,
+	// 같은 이름의 다른 대상을 보여 주거나 바꾸게 된다.
+	outer.Handle(Path, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c := r.URL.Query().Get("cluster"); c != "" && c != s.cluster {
+			fail(w, http.StatusNotFound, "cluster_not_found", "다른 클러스터의 지금 값은 볼 수 없습니다")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
 	mux.HandleFunc("POST "+Path+"configmaps/value", s.configValue)
 	mux.HandleFunc("POST "+Path+"configmaps/edit", s.editConfig)
 	if s.secrets.List != nil && s.secrets.Get != nil {

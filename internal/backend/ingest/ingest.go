@@ -66,8 +66,19 @@ type Server struct {
 	log     *slog.Logger
 	// WriteTimeout 은 배치 하나를 저장하는 데 주는 시간이다.
 	WriteTimeout time.Duration
-	// OnNodeUsage 는 노드 사용량 표본을 받는다 (저장하지 않고 최신 값만 쓴다). nil 이면 버린다.
-	OnNodeUsage func([]flusher.NodeUsage)
+	// OnNodeUsage 는 클러스터마다 노드 사용량 표본을 받는다 (저장하지 않고 최신 값만 쓴다). nil 이면 버린다.
+	OnNodeUsage func(cluster string, items []flusher.NodeUsage)
+	// Local 은 apiKey 로 들어온 agent 의 클러스터다. 기본은 "default".
+	Local string
+	// Keys 는 다른 클러스터의 키를 찾는다. nil 이면 apiKey 만 받는다.
+	Keys Keys
+	// Recheck 는 다른 클러스터의 키를 다시 확인하는 간격이다. 거둔 키의 스트림을 이 안에 끊는다.
+	Recheck time.Duration
+}
+
+// Keys 는 키로 클러스터를 찾는다. 없거나 거둔 키면 store.ErrNotFound 다.
+type Keys interface {
+	ClusterByKey(ctx context.Context, key string) (string, error)
 }
 
 // New 는 수신 서버를 만든다. apiKey 가 비어 있으면 만들지 않는다: 인증 없는 수신은 허용하지 않는다.
@@ -75,7 +86,7 @@ func New(w Writer, apiKey string, m *Metrics, log *slog.Logger) (*Server, error)
 	if strings.TrimSpace(apiKey) == "" {
 		return nil, errors.New("수신 API 키가 비어 있다")
 	}
-	return &Server{store: w, apiKey: apiKey, metrics: m, log: log, WriteTimeout: 20 * time.Second}, nil
+	return &Server{store: w, apiKey: apiKey, metrics: m, log: log, WriteTimeout: 20 * time.Second, Local: "default", Recheck: time.Minute}, nil
 }
 
 var _ transport.IngestServiceServer = (*Server)(nil)
@@ -83,17 +94,20 @@ var _ transport.IngestServiceServer = (*Server)(nil)
 // StreamRecords 는 스트림 하나를 끝까지 처리한다.
 func (s *Server) StreamRecords(stream transport.IngestService_StreamRecordsServer) error {
 	ctx := stream.Context()
-	if !s.authorized(ctx) {
+	key, cluster, ok := s.authorize(ctx)
+	if !ok {
 		s.metrics.Rejected.Inc()
 		return status.Error(codes.Unauthenticated, "invalid api key")
 	}
 	s.metrics.Streams.Inc()
 	defer s.metrics.Streams.Dec()
-	s.log.Info("에이전트 연결")
+	log := s.log.With("cluster", cluster)
+	log.Info("에이전트 연결")
+	checked := time.Now()
 	for {
 		msg, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
-			s.log.Info("에이전트 연결 종료")
+			log.Info("에이전트 연결 종료")
 			return nil
 		}
 		if err != nil {
@@ -102,7 +116,20 @@ func (s *Server) StreamRecords(stream transport.IngestService_StreamRecordsServe
 			}
 			return err
 		}
-		if err := s.handle(ctx, msg.GetValue()); err != nil {
+		// 다른 클러스터의 키는 거둘 수 있다. 오래 열린 스트림도 다시 확인한다.
+		if cluster != s.Local && time.Since(checked) > s.Recheck {
+			if got, err := s.Keys.ClusterByKey(ctx, key); err != nil || got != cluster {
+				if err != nil && !errors.Is(err, store.ErrNotFound) {
+					log.Warn("키 다시 확인 실패", "error", err)
+					return status.Error(codes.Unavailable, "store unavailable")
+				}
+				s.metrics.Rejected.Inc()
+				log.Info("거둔 키의 연결을 끊음")
+				return status.Error(codes.Unauthenticated, "api key revoked")
+			}
+			checked = time.Now()
+		}
+		if err := s.handle(ctx, cluster, msg.GetValue()); err != nil {
 			return err
 		}
 		if err := stream.Send(wrapperspb.Bytes([]byte("ack"))); err != nil {
@@ -111,7 +138,8 @@ func (s *Server) StreamRecords(stream transport.IngestService_StreamRecordsServe
 	}
 }
 
-func (s *Server) handle(ctx context.Context, payload []byte) error {
+// handle 은 배치 하나를 저장한다. 배치 안의 클러스터는 믿지 않고, 키로 정한 cluster 로 덮어쓴다.
+func (s *Server) handle(ctx context.Context, cluster string, payload []byte) error {
 	var batch flusher.Batch
 	if err := json.Unmarshal(payload, &batch); err != nil {
 		// 형식이 틀린 배치는 다시 보내도 틀리다. 스트림을 끊으면 에이전트가 같은 배치를 끝없이 다시 보내므로
@@ -121,16 +149,27 @@ func (s *Server) handle(ctx context.Context, payload []byte) error {
 		return nil
 	}
 	if len(batch.NodeUsage) > 0 && s.OnNodeUsage != nil {
-		s.OnNodeUsage(batch.NodeUsage)
+		s.OnNodeUsage(cluster, batch.NodeUsage)
+	}
+	batch.ClusterID = cluster
+	if batch.Inventory != nil {
+		batch.Inventory.ClusterID = cluster
+	}
+	if batch.Catalog != nil {
+		batch.Catalog.ClusterID = cluster
 	}
 	events := make([]normalizer.RuntimeEvent, 0, len(batch.Records))
 	obs := make([]normalizer.ResourceObservation, 0, len(batch.Records))
 	for _, r := range batch.Records {
 		switch {
 		case r.Event != nil && r.Event.IdempotencyKey != "":
-			events = append(events, *r.Event)
+			e := *r.Event
+			e.ClusterID = cluster
+			events = append(events, e)
 		case r.Observation != nil && r.Observation.IdempotencyKey != "" && r.Observation.UID != "":
-			obs = append(obs, *r.Observation)
+			o := *r.Observation
+			o.ClusterID = cluster
+			obs = append(obs, o)
 		default:
 			s.metrics.Records.WithLabelValues("unknown", "dropped").Inc()
 		}
@@ -181,16 +220,29 @@ func (s *Server) handle(ctx context.Context, payload []byte) error {
 	return nil
 }
 
-func (s *Server) authorized(ctx context.Context) bool {
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
-		return false
+// authorize 는 키와 그 키의 클러스터를 돌려준다. apiKey 는 Local, 그 밖은 Keys 에서 찾는다.
+func (s *Server) authorize(ctx context.Context) (key, cluster string, ok bool) {
+	md, found := metadata.FromIncomingContext(ctx)
+	if !found {
+		return "", "", false
 	}
 	for _, v := range md.Get("authorization") {
-		got, found := strings.CutPrefix(v, "Bearer ")
-		if found && subtle.ConstantTimeCompare([]byte(got), []byte(s.apiKey)) == 1 {
-			return true
+		got, bearer := strings.CutPrefix(v, "Bearer ")
+		if !bearer || got == "" {
+			continue
+		}
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.apiKey)) == 1 {
+			return got, s.Local, true
+		}
+		if s.Keys != nil {
+			id, err := s.Keys.ClusterByKey(ctx, got)
+			if err == nil && id != "" && id != s.Local {
+				return got, id, true
+			}
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				s.log.Warn("클러스터 키 확인 실패", "error", err)
+			}
 		}
 	}
-	return false
+	return "", "", false
 }

@@ -198,6 +198,10 @@ func run(log *slog.Logger) error {
 	reg.MustRegister(purged, purgeErrors)
 
 	srv, err := ingest.New(st, cfg.apiKey, ingest.NewMetrics(reg), log)
+	if srv != nil {
+		// INGEST_API_KEY 는 이 클러스터, 등록한 다른 클러스터는 각자의 키 (cluster 표)
+		srv.Local, srv.Keys = cfg.clusterID, st
+	}
 	if err != nil {
 		return err
 	}
@@ -225,6 +229,14 @@ func run(log *slog.Logger) error {
 	})
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
 	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
+	apiSrv.WithClusters(func(ctx context.Context) ([]string, error) {
+		rows, err := st.Clusters(ctx)
+		names := make([]string, len(rows))
+		for i, c := range rows {
+			names[i] = c.ID
+		}
+		return names, err
+	})
 	if cfg.prom != nil {
 		apiSrv.WithPrometheus(cfg.prom, cfg.usageKeep)
 		go func() {
@@ -259,6 +271,7 @@ func run(log *slog.Logger) error {
 		}
 		ms := manage.New(st, cfg.auth.Local(), log)
 		ms.Live = cfg.live
+		ms.Cluster = cfg.clusterID
 		ms.Routes(mux)
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage

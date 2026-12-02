@@ -13,7 +13,7 @@ import (
 // 전체 목록: 자세히 수집하지 않는 종류까지 이름으로 훑어본다. 지금 것만 있다 (at 을 받지 않는다).
 
 func (s *Server) catalogKinds(r *http.Request) (any, error) {
-	kinds, err := s.store.CatalogKinds(r.Context(), s.cluster)
+	kinds, err := s.store.CatalogKinds(r.Context(), s.cl(r.Context()))
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +49,7 @@ func (s *Server) catalogObjects(r *http.Request) (any, error) {
 		f.After = &store.CatalogKey{Group: key[0], Resource: key[1], Namespace: key[2], Name: key[3]}
 	}
 	f.Limit = limit + 1 // 다음 쪽이 있는지 보려고 하나 더 읽는다
-	rows, err := s.store.CatalogObjects(r.Context(), s.cluster, f)
+	rows, err := s.store.CatalogObjects(r.Context(), s.cl(r.Context()), f)
 	if err != nil {
 		return nil, err
 	}

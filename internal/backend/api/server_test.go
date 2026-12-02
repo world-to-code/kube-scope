@@ -304,8 +304,8 @@ func TestTimelineFillsEmptyBuckets(t *testing.T) {
 func TestNodeUsage(t *testing.T) {
 	s, h := newTestServer(&fakeReader{})
 	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
-	s.SetNodeUsage([]flusher.NodeUsage{{Node: "w2", CPUMilli: 100, MemoryBytes: 1, At: t0.Add(9 * time.Minute)}, {Node: "old", At: t0}})
-	s.SetNodeUsage([]flusher.NodeUsage{{Node: "w2", CPUMilli: 900, MemoryBytes: 2, At: t0.Add(10 * time.Minute)}, {Node: "w1", CPUMilli: 5, At: t0.Add(10 * time.Minute)}})
+	s.SetNodeUsage("default", []flusher.NodeUsage{{Node: "w2", CPUMilli: 100, MemoryBytes: 1, At: t0.Add(9 * time.Minute)}, {Node: "old", At: t0}})
+	s.SetNodeUsage("default", []flusher.NodeUsage{{Node: "w2", CPUMilli: 900, MemoryBytes: 2, At: t0.Add(10 * time.Minute)}, {Node: "w1", CPUMilli: 5, At: t0.Add(10 * time.Minute)}})
 	var out struct{ Items []NodeUsage }
 	get(t, h, "/api/v1/usage/nodes", &out)
 	if len(out.Items) != 2 || out.Items[0].Node != "w1" || out.Items[1].CPUMilli != 900 {

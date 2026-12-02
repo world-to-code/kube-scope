@@ -22,6 +22,9 @@ import (
 // Store 는 관리 API 가 쓰는 저장소다.
 type Store interface {
 	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
+	Clusters(ctx context.Context) ([]store.Cluster, error)
+	CreateCluster(ctx context.Context, who store.Actor, id, local string) (string, error)
+	DeleteCluster(ctx context.Context, who store.Actor, id string) error
 	LoadAccess(ctx context.Context) (*access.State, error)
 	Audit(ctx context.Context, f store.AuditFilter) ([]store.AuditEntry, error)
 	CreateUnit(ctx context.Context, who store.Actor, parent, name string) (string, error)
@@ -61,6 +64,8 @@ type Server struct {
 
 	// Live 는 실시간 조회(cmd/live)를 함께 배포했는지다. 화면의 값 보기 단추에만 쓰고, 권한과는 관계없다.
 	Live bool
+	// Cluster 는 자기 클러스터의 이름이다 (CLUSTER_ID).
+	Cluster string
 }
 
 // New 는 Server 를 만든다. local 은 자체 로그인을 쓰는지다.
@@ -77,6 +82,10 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"GET /api/v1/access/directory": s.directory,
 		"GET /api/v1/access/audit":     s.audit,
 		"GET /api/v1/access/binder":    s.binder,
+
+		"GET /api/v1/access/clusters":         s.clusters,
+		"POST /api/v1/access/clusters":        s.createCluster,
+		"DELETE /api/v1/access/clusters/{id}": s.deleteCluster,
 
 		"POST /api/v1/access/units":   s.create(s.store.CreateUnit),
 		"POST /api/v1/access/users":   s.create(s.store.CreateUser),
@@ -152,6 +161,8 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, out any, err err
 		reply(w, http.StatusNotFound, problem("not_found", "대상을 찾을 수 없습니다"))
 	case errors.Is(err, access.ErrDenied):
 		reply(w, http.StatusForbidden, problem("forbidden", "이 작업을 할 권한이 없습니다"))
+	case errors.Is(err, store.ErrClusterExists):
+		reply(w, http.StatusConflict, problem("exists", "같은 이름의 클러스터가 이미 있습니다"))
 	case errors.Is(err, access.ErrInvalid):
 		reply(w, http.StatusBadRequest, problem("bad_request", "입력값이 올바르지 않습니다"))
 	default:

@@ -152,7 +152,7 @@ func (s *Server) story(r *http.Request) (any, error) {
 		return nil, err
 	}
 	ctx := r.Context()
-	root, err := s.store.ResourceAt(ctx, s.cluster, uid, to)
+	root, err := s.store.ResourceAt(ctx, s.cl(ctx), uid, to)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func (s *Server) story(r *http.Request) (any, error) {
 		return nil, err
 	}
 	ns := root.Namespace
-	obs, err := s.store.Observations(ctx, s.cluster, &ns, from, to, maxStoryObservations)
+	obs, err := s.store.Observations(ctx, s.cl(ctx), &ns, from, to, maxStoryObservations)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +290,7 @@ func (s *Server) story(r *http.Request) (any, error) {
 		}
 	}
 
-	evs, err := s.store.Events(ctx, s.cluster, store.EventFilter{Namespace: &ns, From: from, To: to, Limit: maxStoryEvents})
+	evs, err := s.store.Events(ctx, s.cl(ctx), store.EventFilter{Namespace: &ns, From: from, To: to, Limit: maxStoryEvents})
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +415,7 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	obs, err := s.store.Observations(r.Context(), s.cluster, parseNamespace(r), from, to, maxStoryObservations)
+	obs, err := s.store.Observations(r.Context(), s.cl(r.Context()), parseNamespace(r), from, to, maxStoryObservations)
 	if err != nil {
 		return nil, err
 	}

@@ -168,7 +168,7 @@ func TestStoreErrorEndsStreamWithoutAck(t *testing.T) {
 	fs := &fakeStore{err: errors.New("db down")}
 	s, m := newServer(t, fs, "k")
 	payload, _ := json.Marshal(sampleBatch())
-	err := s.handle(context.Background(), payload)
+	err := s.handle(context.Background(), "default", payload)
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("저장 실패는 Unavailable 이어야 한다 (에이전트가 다시 보낸다): %v", err)
 	}
@@ -180,7 +180,7 @@ func TestStoreErrorEndsStreamWithoutAck(t *testing.T) {
 func TestBadPayloadIsDroppedNotRetried(t *testing.T) {
 	fs := &fakeStore{}
 	s, m := newServer(t, fs, "k")
-	if err := s.handle(context.Background(), []byte("{not json")); err != nil {
+	if err := s.handle(context.Background(), "default", []byte("{not json")); err != nil {
 		t.Fatalf("형식이 틀린 배치는 버리고 넘어가야 한다: %v", err)
 	}
 	if testutil.ToFloat64(m.Batches.WithLabelValues("bad_payload")) != 1 {
@@ -196,7 +196,7 @@ func TestRecordsWithoutKeyAreDropped(t *testing.T) {
 		sampleBatch().Records[0],
 	}}
 	payload, _ := json.Marshal(b)
-	if err := s.handle(context.Background(), payload); err != nil {
+	if err := s.handle(context.Background(), "default", payload); err != nil {
 		t.Fatal(err)
 	}
 	if e, o := fs.counts(); e != 1 || o != 0 {
@@ -215,7 +215,7 @@ func TestInventoryIsReconciled(t *testing.T) {
 	s, _ := newServer(t, fs, "k")
 	send := func(inv *flusher.Inventory) {
 		b, _ := json.Marshal(flusher.Batch{Inventory: inv})
-		if err := s.handle(context.Background(), b); err != nil {
+		if err := s.handle(context.Background(), "default", b); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -224,5 +224,87 @@ func TestInventoryIsReconciled(t *testing.T) {
 	send(&flusher.Inventory{Kinds: []string{"Pod"}})
 	if len(fs.inventories) != 1 || fs.inventories[0][0][0] != "Pod" || fs.inventories[0][1][0] != "a" {
 		t.Fatalf("%v", fs.inventories)
+	}
+}
+
+type fakeKeys struct {
+	mu   sync.Mutex
+	keys map[string]string
+}
+
+func (f *fakeKeys) ClusterByKey(_ context.Context, key string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if id, ok := f.keys[key]; ok {
+		return id, nil
+	}
+	return "", store.ErrNotFound
+}
+
+// 다른 클러스터의 키로 들어온 배치는 그 클러스터로 저장된다. 배치 안의 클러스터 이름은 믿지 않는다.
+// 키를 거두면 열린 스트림도 다음 배치에서 끊는다.
+func TestClusterComesFromKey(t *testing.T) {
+	fs := &fakeStore{}
+	s, m := newServer(t, fs, "local-key")
+	keys := &fakeKeys{keys: map[string]string{"remote-key": "east", "liar": "default"}}
+	s.Keys, s.Local, s.Recheck = keys, "default", 0
+	var nodes []string
+	var mu sync.Mutex
+	s.OnNodeUsage = func(cluster string, items []flusher.NodeUsage) {
+		mu.Lock()
+		defer mu.Unlock()
+		nodes = append(nodes, cluster+"/"+items[0].Node)
+	}
+	addr := serve(t, s)
+
+	send := func(key string, b flusher.Batch) (context.CancelFunc, *transport.Client) {
+		c := transport.New(transport.Config{Address: addr, APIKey: key, BackoffBase: time.Millisecond, BackoffMax: 5 * time.Millisecond}, noSnapshot, nil, nil, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		go c.Run(ctx)
+		go c.SendBatch(ctx, b) //nolint:errcheck
+		return cancel, c
+	}
+	b := sampleBatch() // 배치는 "default" 라고 말한다
+	b.NodeUsage = []flusher.NodeUsage{{Node: "n1", At: time.Now()}}
+	cancel, _ := send("remote-key", b)
+	waitFor(t, "저장", func() bool { e, o := fs.counts(); return e == 1 && o == 1 })
+	cancel()
+	fs.mu.Lock()
+	if fs.events[0].ClusterID != "east" || fs.obs[0].ClusterID != "east" {
+		t.Errorf("키의 클러스터로 바뀌지 않았다: %s %s", fs.events[0].ClusterID, fs.obs[0].ClusterID)
+	}
+	fs.mu.Unlock()
+	mu.Lock()
+	if len(nodes) != 1 || nodes[0] != "east/n1" {
+		t.Errorf("노드 사용량의 클러스터: %v", nodes)
+	}
+	mu.Unlock()
+
+	// 자기 클러스터의 이름을 가진 등록은 받지 않는다 (자기 클러스터는 원래 키만).
+	before := testutil.ToFloat64(m.Rejected)
+	cancel, _ = send("liar", sampleBatch())
+	waitFor(t, "거절", func() bool { return testutil.ToFloat64(m.Rejected) > before })
+	cancel()
+
+	// 거둔 키: 연결된 뒤 거두면 다음 배치에서 끊긴다.
+	keys.mu.Lock()
+	keys.keys["later"] = "west"
+	keys.mu.Unlock()
+	c := transport.New(transport.Config{Address: addr, APIKey: "later", BackoffBase: time.Millisecond, BackoffMax: 5 * time.Millisecond}, noSnapshot, nil, nil, nil)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	go c.Run(ctx)
+	if err := c.SendBatch(ctx, sampleBatch()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "west 저장", func() bool { e, _ := fs.counts(); return e == 2 })
+	keys.mu.Lock()
+	delete(keys.keys, "later")
+	keys.mu.Unlock()
+	before = testutil.ToFloat64(m.Rejected)
+	go c.SendBatch(ctx, sampleBatch()) //nolint:errcheck
+	waitFor(t, "거둔 키 끊기", func() bool { return testutil.ToFloat64(m.Rejected) > before })
+	if e, _ := fs.counts(); e != 2 {
+		t.Errorf("거둔 키로 저장됐다: %d", e)
 	}
 }

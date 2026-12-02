@@ -320,3 +320,13 @@ create table if not exists access_request (
 );
 create index if not exists access_request_user on access_request (user_id, created_at);
 create index if not exists access_request_pending on access_request (created_at) where status = 'pending';
+
+-- 다른 클러스터의 agent. 키는 SHA-256 만 둔다. 자기 클러스터(CLUSTER_ID)는 여기에 없고 INGEST_API_KEY 를 쓴다.
+-- 지워도 그 클러스터에서 받은 기록은 남는다 (보존 기간이 지나면 지워진다).
+create table if not exists cluster (
+  id           text        primary key check (id ~ '^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$'),
+  key_hash     bytea       not null unique,
+  created_at   timestamptz not null default now(),
+  created_by   text        not null,
+  last_seen_at timestamptz
+);

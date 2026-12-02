@@ -145,7 +145,7 @@ func receiving(r store.ResourceRow) (out store.ResourceRow, known bool) {
 func (s *Server) scene(ctx context.Context, base *State, obs []store.ObservationRow, root, ns string, in map[string]bool, from, to time.Time) (scene, error) {
 	out := scene{related: []*storyMember{}, links: []storyLink{}}
 	load := func(namespace string) error {
-		more, err := s.store.Observations(ctx, s.cluster, &namespace, from, to, maxStoryObservations)
+		more, err := s.store.Observations(ctx, s.cl(ctx), &namespace, from, to, maxStoryObservations)
 		out.truncated = out.truncated || len(more) == maxStoryObservations
 		obs = obs[:len(obs):len(obs)]
 		for _, o := range more {

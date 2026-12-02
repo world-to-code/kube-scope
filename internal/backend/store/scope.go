@@ -52,6 +52,13 @@ type filter interface {
 type Scope struct {
 	key     string
 	filters []filter
+	// local 이면 자기 클러스터만 본다. 권한에 클러스터가 없으므로 최고 관리자가 아니면 local 이다.
+	local bool
+}
+
+// AllClusters 는 다른 클러스터도 볼 수 있는지 알려 준다. nil(로그인을 쓰지 않음)이면 볼 수 있다.
+func (s *Scope) AllClusters() bool {
+	return s == nil || !s.local
 }
 
 func newScope(f filter, source any) (*Scope, error) {
@@ -67,7 +74,7 @@ func Intersect(a, b *Scope) *Scope {
 	if a == nil || b == nil {
 		return nil
 	}
-	return &Scope{key: a.key + "&" + b.key, filters: slices.Concat(a.filters, b.filters)}
+	return &Scope{key: a.key + "&" + b.key, filters: slices.Concat(a.filters, b.filters), local: a.local || b.local}
 }
 
 // Key 는 범위가 같으면 같은 값이다. 사용자마다 다른 결과를 캐시에서 섞지 않는 데 쓴다.
