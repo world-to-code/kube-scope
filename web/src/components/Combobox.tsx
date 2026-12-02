@@ -17,6 +17,7 @@ export function Combobox({
   onChange,
   onSearch,
   free = false,
+  adder = false,
   placeholder,
   loading = false,
   className = "",
@@ -27,6 +28,8 @@ export function Combobox({
   onChange: (value: string) => void;
   onSearch?: (text: string) => void;
   free?: boolean;
+  /** 여러 개를 더하는 칸: 고르거나 Enter 를 눌렀을 때만 onChange 를 부르고 비운다. free 와 함께 쓰면 입력한 값을 그대로 더한다 */
+  adder?: boolean;
   placeholder?: string;
   loading?: boolean;
   className?: string;
@@ -66,7 +69,11 @@ export function Combobox({
       e.preventDefault(); // 고르는 중에는 양식을 보내지 않는다
       const option = shown[active];
       if (option) pick(option.value);
-      else if (free) close();
+      else if (free) {
+        const typedValue = (draft ?? "").trim();
+        if (adder && typedValue) onChange(typedValue);
+        close();
+      }
     } else if (e.key === "Escape" && open) {
       e.stopPropagation();
       close();
@@ -96,7 +103,7 @@ export function Combobox({
           setOpen(true);
           setActive(-1);
           onSearch?.(e.target.value.trim());
-          if (free) onChange(e.target.value.trim());
+          if (free && !adder) onChange(e.target.value.trim());
         }}
         className="h-9 w-full min-w-0 rounded-md border border-line-strong bg-surface px-2.5 text-sm font-normal text-ink hover:border-ink-3"
       />
@@ -130,7 +137,7 @@ export function Combobox({
         ) : null}
         {shown.length === 0 ? (
           <li role="presentation" className="px-2.5 py-1.5 text-sm font-normal text-ink-3">
-            {loading ? "찾는 중" : free ? "찾은 것이 없습니다. 입력한 값을 그대로 쓸 수 있습니다." : "찾은 것이 없습니다."}
+            {loading ? "찾는 중" : free && adder ? "찾은 것이 없습니다. Enter 를 누르면 입력한 값을 더합니다." : free ? "찾은 것이 없습니다. 입력한 값을 그대로 쓸 수 있습니다." : "찾은 것이 없습니다."}
           </li>
         ) : null}
       </ul>

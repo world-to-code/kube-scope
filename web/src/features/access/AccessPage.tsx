@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { accessDirectoryQuery, accessMeQuery, accessRequestsQuery, meQuery } from "../../api/queries";
-import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
+import type { AccessDirectory, AccessGrant, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { dependents, grantsOf, KIND_TEXT, presence, type Kind } from "../../lib/access";
@@ -13,6 +13,8 @@ import { useChange } from "../../lib/useChange";
 import { AuditLog } from "./AuditLog";
 import { BinderStatus } from "./BinderStatus";
 import { CheckPanel } from "./CheckPanel";
+import { EditorSheet } from "./EditorSheet";
+import { GrantGroups } from "./GrantGroups";
 import { Requests } from "./Requests";
 import { Directory, PresenceDot } from "./Directory";
 import { PolicyEditor } from "./PolicyEditor";
@@ -51,11 +53,7 @@ function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
   return (
     <div className="flex flex-col gap-3">
       <Section title={`내 권한 ${me.grants.length}개`}>
-        <ul className="divide-y divide-line">
-          {me.grants.map((g, i) => (
-            <GrantRow key={i} grant={g} catalog={me.catalog} units={units} />
-          ))}
-        </ul>
+        <GrantGroups grants={me.grants.map((g, i) => ({ ...g, id: g.id ?? `mine-${i}` }))} catalog={me.catalog} units={units} />
       </Section>
       <div>{ask}</div>
     </div>
@@ -135,6 +133,7 @@ function Members({ d, kind, id, unitOf }: { d: AccessDirectory; kind: Kind; id: 
 function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; now: number; kind: Kind; id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [giving, setGiving] = useState(false);
+  const [view, setView] = useState<"group" | "list">("group");
   const toggle = useChange();
   const unitOf = (u: string) => d.units.find((v) => v.id === u);
   const user = kind === "user" ? d.users.find((u) => u.id === id) : undefined;
@@ -143,6 +142,10 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
   const can = (p: string) => unitOf(item.unit)?.can.includes(p) ?? false;
   const path = `${PATH[kind]}/${encodeURIComponent(id)}`;
   const grants = grantsOf(d, kind, id);
+  const revokeWarning = (g: AccessGrant) => {
+    const n = dependents(d.grants, g.id ?? "");
+    return n > 0 ? `여기서 나온 권한도 사라집니다 (보이는 것만 ${n}개).` : "여기서 나온 권한이 있으면 함께 사라집니다.";
+  };
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface px-5 py-4">
@@ -197,15 +200,33 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
       <Section
         title={user?.root ? "모든 권한" : `권한 ${grants.length}개`}
         action={
-          can("grant.create") && !giving && !user?.root ? (
-            <button type="button" onClick={() => setGiving(true)} className={PRIMARY}>
-              권한 주기·고치기
-            </button>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            {grants.length > 0 ? (
+              <div role="group" aria-label="권한 보기 방식" className="flex rounded-md border border-line-strong p-0.5">
+                {(
+                  [
+                    ["group", "묶어 보기"],
+                    ["list", "하나씩 보기"],
+                  ] as const
+                ).map(([v, label]) => (
+                  <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`h-7 rounded px-2.5 text-xs font-bold ${view === v ? "bg-ink text-surface" : "text-ink-2 hover:bg-raised"}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {can("grant.create") && !user?.root ? (
+              <button type="button" onClick={() => setGiving(true)} className={PRIMARY}>
+                권한 주기·고치기
+              </button>
+            ) : null}
+          </div>
         }
       >
         {giving ? (
-          <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} existing={grants} canRevoke={can("grant.revoke")} onDone={() => setGiving(false)} />
+          <EditorSheet title={`${item.name}에게 권한 주기·고치기`} onClose={() => setGiving(false)}>
+            <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} existing={grants} canRevoke={can("grant.revoke")} onDone={() => setGiving(false)} />
+          </EditorSheet>
         ) : null}
         {user?.root ? (
           <p className="px-5 py-4 text-sm text-ink-2">
@@ -215,24 +236,30 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
         {user?.root && grants.length > 0 ? (
           <p className="px-5 pb-3 text-sm text-ink-3">아래는 최고 관리자가 되기 전에 받았거나 예전 방식으로 받은 권한입니다. 아무 효과가 없으니 거두어도 됩니다.</p>
         ) : null}
-        {grants.length === 0 && !user?.root ? <p className="px-5 py-4 text-sm text-ink-3">내가 볼 수 있는 권한이 없습니다.</p> : null}
-        <ul className="divide-y divide-line">
-          {grants.map((g) => {
-            const n = dependents(d.grants, g.id ?? "");
-            return (
+        {grants.length === 0 && !user?.root ? <p className="px-5 py-4 text-sm text-ink-3">내가 볼 수 있는 권한이 없습니다. 권한 주기·고치기로 줄 수 있습니다.</p> : null}
+        {view === "group" ? (
+          <GrantGroups
+            grants={grants}
+            catalog={me.catalog}
+            units={d.units}
+            {...(can("grant.revoke") ? { revoke: { warning: revokeWarning, run: (g: AccessGrant) => api.accessChange("DELETE", `/grants/${encodeURIComponent(g.id ?? "")}`) } } : {})}
+          />
+        ) : (
+          <ul className="divide-y divide-line">
+            {grants.map((g) => (
               <GrantRow key={g.id} grant={g} catalog={me.catalog} units={d.units}>
                 {can("grant.revoke") ? (
                   <Confirm
                     label="거두기"
                     name={me.catalog.find((p) => p.id === g.permission)?.label ?? g.permission}
-                    warning={n > 0 ? `여기서 나온 권한도 사라집니다 (보이는 것만 ${n}개).` : "여기서 나온 권한이 있으면 함께 사라집니다."}
+                    warning={revokeWarning(g)}
                     run={() => api.accessChange("DELETE", `/grants/${encodeURIComponent(g.id ?? "")}`)}
                   />
                 ) : null}
               </GrantRow>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+        )}
       </Section>
       {user && !user.root ? (
         <Section title="할 수 있는 일 확인 (dry-run)">

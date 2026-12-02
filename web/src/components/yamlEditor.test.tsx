@@ -70,3 +70,26 @@ it("예시는 모두 바른 YAML 이고 고른 종류와 네임스페이스로 �
     expect(parse(createExample(kind, "")).metadata.namespace).toBe("");
   }
 });
+
+it("추천을 흐린 글씨로 보이고, Tab 으로 넣으며, 입력한 글로 좁힌다", async () => {
+  const { startCompletion, completionStatus, currentCompletions } = await import("@codemirror/autocomplete");
+  const { waitFor } = await import("@testing-library/react");
+  const onChange = vi.fn();
+  const complete = (text: string, pos: number) => {
+    const typed = /\S*$/.exec(text.slice(0, pos))?.[0] ?? "";
+    return { from: pos - typed.length, options: [{ label: "demo", detail: "네임스페이스" }, { label: "default" }, { label: "shop" }] };
+  };
+  render(<CodeEditor label="정책" value="namespace: " format="yaml" complete={complete} onChange={onChange} />);
+  const v = viewOf("정책");
+  v.focus();
+  v.dispatch({ selection: { anchor: 11 } });
+  startCompletion(v);
+  await waitFor(() => expect(completionStatus(v.state)).toBe("active"));
+  expect(document.querySelector(".cm-ghost")?.textContent).toBe("demo");
+  v.dispatch({ changes: { from: 11, insert: "de" }, selection: { anchor: 13 }, userEvent: "input.type" });
+  await waitFor(() => expect(currentCompletions(v.state).map((c) => c.label)).toEqual(["demo", "default"]));
+  await waitFor(() => expect(document.querySelector(".cm-ghost")?.textContent).toBe("mo"));
+  v.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  await waitFor(() => expect(v.state.doc.toString()).toBe("namespace: demo"));
+  expect(onChange).toHaveBeenLastCalledWith("namespace: demo");
+});

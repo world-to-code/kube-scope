@@ -473,7 +473,7 @@ func (e *GrantError) Error() string { return e.Err.Error() }
 func (e *GrantError) Unwrap() error { return e.Err }
 
 // maxGrants 는 한 번에 줄 수 있는 권한의 수다.
-const maxGrants = 100
+const maxGrants = 300
 
 // IssueAll 은 모두 줄 수 있을 때만 근거를 채워 돌려준다.
 func (s *State) IssueAll(actor string, grants []Grant) ([]Grant, error) {

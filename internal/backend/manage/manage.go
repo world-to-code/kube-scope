@@ -407,7 +407,7 @@ type grantDetail struct {
 }
 
 // policyMax 는 정책 하나에서 나올 수 있는 권한의 수다. access 가 한 번에 주는 수와 같다.
-const policyMax = 100
+const policyMax = 300
 
 // policy 는 정책을 권한으로 풀어 한 번에 준다. dryRun 이면 줄 수 있는지만 확인하고 아무것도 바꾸지 않는다.
 func (s *Server) policy(r *http.Request, who store.Actor) (any, error) {

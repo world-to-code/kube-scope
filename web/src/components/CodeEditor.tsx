@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
+import { acceptCompletion, autocompletion, completionStatus, selectedCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
 import { codeFolding, foldAll, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState } from "@codemirror/state";
-import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from "@codemirror/view";
+import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
+import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { indentationMarkers } from "@replit/codemirror-indentation-markers";
 import type { EditorProps } from "./YamlEditor";
@@ -32,7 +33,78 @@ const theme = EditorView.theme({
   ".cm-textfield, .cm-button": { backgroundColor: "var(--surface)", backgroundImage: "none", color: "var(--ink)", border: "1px solid var(--line-strong)" },
   ".cm-searchMatch": { backgroundColor: "var(--st-degraded-soft)" },
   ".cm-searchMatch-selected": { outline: "1px solid var(--st-degraded)" },
+  ".cm-ghost": { color: "var(--ink-3)", opacity: "0.75", pointerEvents: "none" },
+  ".cm-tooltip": { backgroundColor: "var(--surface)", color: "var(--ink)", border: "1px solid var(--line-strong)", borderRadius: "6px", boxShadow: "0 6px 20px rgb(0 0 0 / 0.18)" },
+  ".cm-tooltip-autocomplete > ul": { fontFamily: "inherit", maxHeight: "16em" },
+  ".cm-tooltip-autocomplete > ul > li": { padding: "3px 8px" },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--ink)" },
+  ".cm-completionDetail": { color: "var(--ink-3)", fontStyle: "normal", marginLeft: "1em" },
+  ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "700", color: "var(--accent)" },
 });
+
+class Ghost extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: Ghost) {
+    return other.text === this.text;
+  }
+  toDOM() {
+    const span = document.createElement("span");
+    span.className = "cm-ghost";
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = this.text;
+    return span;
+  }
+}
+
+/** 고른 추천이 지금 입력한 글로 시작하면 남은 부분을 커서 뒤에 흐리게 보여 준다. */
+function ghostAt(view: EditorView): DecorationSet {
+  if (completionStatus(view.state) !== "active") return Decoration.none;
+  const chosen = selectedCompletion(view.state);
+  if (!chosen) return Decoration.none;
+  const text = typeof chosen.apply === "string" ? chosen.apply : chosen.label;
+  const head = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(head);
+  const typed = /[\w.*/"'-]*$/.exec(line.text.slice(0, head - line.from))?.[0] ?? "";
+  if (!text.toLowerCase().startsWith(typed.toLowerCase()) || text.length === typed.length) return Decoration.none;
+  return Decoration.set([Decoration.widget({ widget: new Ghost(text.slice(typed.length)), side: 1 }).range(head)]);
+}
+
+const ghost = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = ghostAt(view);
+    }
+    update(u: ViewUpdate) {
+      this.decorations = ghostAt(u.view);
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+type Complete = NonNullable<EditorProps["complete"]>;
+
+/** 추천: 목록, 흐린 글씨, Tab 으로 넣기. 추천 함수는 바뀔 수 있어 ref 로 부른다. */
+function completion(get: () => Complete | undefined): Extension {
+  const source = async (ctx: CompletionContext): Promise<CompletionResult | null> => {
+    const fn = get();
+    if (!fn) return null;
+    const r = await fn(ctx.state.doc.toString(), ctx.pos);
+    if (!r || ctx.aborted) return null;
+    return {
+      from: r.from,
+      // 준 순서를 지킨다 (모든 네임스페이스 "*" 가 맨 앞 등). 편집기는 맞는 정도가 같으면 이름 순으로 정렬한다.
+      options: r.options.map((o, i) => ({ label: o.label, boost: 99 - Math.min(i, 198), ...(o.detail ? { detail: o.detail } : {}), ...(o.apply ? { apply: o.apply } : {}) })),
+    };
+  };
+  return [
+    autocompletion({ override: [source], activateOnTyping: true, icons: false, closeOnBlur: true, maxRenderedOptions: 60 }),
+    ghost,
+    Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }])),
+  ];
+}
 
 const korean = EditorState.phrases.of({
   Find: "찾기", Replace: "바꾸기", next: "다음", previous: "이전", all: "모두", "match case": "대소문자 구분", "by word": "단어 단위", regexp: "정규식",
@@ -43,15 +115,19 @@ const access = (readOnly: boolean) => [EditorState.readOnly.of(readOnly), Editor
 const BUTTON = "inline-flex h-7 items-center rounded-md border border-line-strong bg-surface px-2 text-xs font-bold text-ink hover:bg-raised";
 
 /** 접기, 들여쓰기 선, 줄 번호, 찾기(Ctrl+F)가 있는 YAML 편집기. YamlEditor 로 불러서 쓴다. */
-export default function CodeEditor({ label, value, onChange, readOnly = false }: EditorProps) {
+export default function CodeEditor({ label, value, onChange, readOnly = false, format = "yaml", complete }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const changed = useRef(onChange);
   const mode = useRef(new Compartment());
-  const first = useRef({ label, value, readOnly });
+  const first = useRef({ label, value, readOnly, format, completes: complete !== undefined });
+  const completeRef = useRef(complete);
   useEffect(() => {
     changed.current = onChange;
   }, [onChange]);
+  useEffect(() => {
+    completeRef.current = complete;
+  }, [complete]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -71,8 +147,9 @@ export default function CodeEditor({ label, value, onChange, readOnly = false }:
           highlightActiveLineGutter(),
           indentUnit.of("  "),
           EditorState.tabSize.of(2),
-          yaml(),
+          start.format === "yaml" ? yaml() : [],
           syntaxHighlighting(colors),
+          start.completes ? completion(() => completeRef.current) : [],
           indentationMarkers({ thickness: 1, activeThickness: 2, colors: { light: "var(--line-strong)", dark: "var(--line-strong)", activeLight: "var(--accent)", activeDark: "var(--accent)" } }),
           search({ top: true }),
           keymap.of([...searchKeymap, ...foldKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
@@ -112,7 +189,10 @@ export default function CodeEditor({ label, value, onChange, readOnly = false }:
         <button type="button" className={BUTTON} onClick={() => view.current && unfoldAll(view.current)}>
           모두 펼치기
         </button>
-        <span className="text-xs text-ink-3">찾기 Ctrl+F{readOnly ? "" : ", 편집기에서 나가기 Esc 누르고 Tab"}</span>
+        <span className="text-xs text-ink-3">
+          찾기 Ctrl+F{readOnly ? "" : ", 편집기에서 나가기 Esc 누르고 Tab"}
+          {complete && !readOnly ? ", 추천 받기 Ctrl+Space, 넣기 Tab" : ""}
+        </span>
       </div>
       <div ref={host} className="min-h-0 flex-1 overflow-hidden" />
     </div>

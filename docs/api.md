@@ -261,7 +261,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
   - `name` 대신 `owner`(`그룹/리소스/이름`, 예: `apps/deployments/web`)를 쓰면 그 워크로드가 (몇 단계를 거쳐서든) 만든 것이다. 워크로드 자신은 들어가지 않는다. 컨트롤러 소유자 참조로 판단하고 워크로드는 이름으로 찾으므로, Pod 가 바뀌거나 워크로드를 다시 만들어도 이어진다. 소유자 참조는 그 네임스페이스에 리소스를 만들 수 있는 사람이 정할 수 있다.
   - 나눠 줄 때는 범위가 근거 안에 완전히 들어가야 한다. 이름의 일부(`web-*`)로 받은 권한으로는 `owner` 를 줄 수 없다.
 - `POST /access/policies` `{ user | group, statements, dryRun? }` → `{ ids }`
-  - `statements` 는 `[{ actions, resources, delegable?, expires? }]` 이고 `resources` 는 위의 `scope` 다 (`namespace` 는 빠뜨릴 수 없다). 동작과 대상의 짝마다 권한 하나가 되고, 100개까지 모두 주거나 하나도 주지 않는다.
+  - `statements` 는 `[{ actions, resources, delegable?, expires? }]` 이고 `resources` 는 위의 `scope` 다 (`namespace` 는 빠뜨릴 수 없다). 동작과 대상의 짝마다 권한 하나가 되고, 300개까지 모두 주거나 하나도 주지 않는다.
   - `dryRun` 이면 바꾸지 않고 `{ items: [{ permission, scope, statement, result }] }` 로 하나씩 답한다 (`ok|forbidden|invalid`).
 - `POST /access/check` `{ user, scope: { namespace, group, resource, name?, key? } }` → `{ root, items: [{ permission, allowed, partial?, via, hidden?, kubernetes? }] }`. 권한의 dry-run 이다: 이 사용자가 대상 하나에서 무엇을 할 수 있는지와 그 근거를 보여 주고, 바꾸는 것은 없다.
   - 내가 볼 수 있는 사용자만 물을 수 있다 (아니면 404). 나 자신은 언제나 된다. 대상은 하나여야 한다: `resource` 와 `namespace` 에 `*` 를 쓰거나, `unit`, `owner`, 이름 패턴을 주면 400 이다. `name` 을 비우면 그 종류의 모든 것을 묻는다.

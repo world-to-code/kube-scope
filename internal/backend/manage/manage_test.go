@@ -501,6 +501,17 @@ func TestPolicyMoveAndAudit(t *testing.T) {
 	} {
 		c.want(400, "root", "POST", "/policies", v)
 	}
+	many := func(n int) string { // 동작 3개 × 대상 n개
+		var rs []string
+		for i := range n {
+			rs = append(rs, fmt.Sprintf(`{"namespace":"ns%d","resource":"pods","name":"*"}`, i))
+		}
+		return `{"actions":["resource.view","resource.events","resource.history"],"resources":[` + strings.Join(rs, ",") + `]}`
+	}
+	if items := c.want(200, "root", "POST", "/policies", body(true, many(100)))["items"].([]any); len(items) != 300 {
+		t.Errorf("300개까지 한 번에: %d", len(items))
+	}
+	c.want(400, "root", "POST", "/policies", body(true, many(101)))
 	c.want(404, "root", "POST", "/policies", strings.Replace(body(true, good), a, dev, 1))
 	if ids := c.want(200, "root", "POST", "/policies", body(false, good))["ids"].([]any); len(ids) != 4 {
 		t.Errorf("준 권한: %v", ids)

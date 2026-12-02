@@ -1,13 +1,19 @@
 import { lazy, Suspense } from "react";
 
+import type { CompleteResult } from "../lib/policyComplete";
+
 export interface EditorProps {
   label: string;
   value: string;
   onChange?: (value: string) => void;
   readOnly?: boolean;
+  /** 글의 형식. 기본은 yaml */
+  format?: "yaml" | "json";
+  /** 커서 자리의 추천. 있으면 목록과 흐린 글씨로 보여 주고 Tab 이나 Enter 로 넣는다 */
+  complete?: (text: string, pos: number) => CompleteResult | Promise<CompleteResult | null> | null;
 }
 
-function PlainEditor({ label, value, onChange, readOnly = false }: EditorProps) {
+function PlainEditor({ label, value, onChange, readOnly = false }: Pick<EditorProps, "label" | "value" | "onChange" | "readOnly">) {
   return (
     <textarea
       aria-label={label}
@@ -30,7 +36,7 @@ export function YamlEditor({ className = "", ...props }: EditorProps & { classNa
   return (
     <div className={`overflow-hidden rounded-md border border-line-strong ${className}`}>
       {/* 받는 동안 쓴 글을 잃거나 커서가 튀지 않게, 편집기가 나올 때까지는 읽기만 한다. */}
-      <Suspense fallback={<PlainEditor {...props} readOnly />}>
+      <Suspense fallback={<PlainEditor label={props.label} value={props.value} {...(props.onChange ? { onChange: props.onChange } : {})} readOnly />}>
         <CodeEditor {...props} />
       </Suspense>
     </div>
