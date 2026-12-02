@@ -151,9 +151,10 @@ spec:
             - { name: grpc, containerPort: 9090 }
             - { name: http, containerPort: 8080 }
           env:
+            # 슈퍼유저가 아니라 표를 소유한 계정으로 접속한다 (위의 app-db-role Job).
             - name: PGPASSWORD
-              valueFrom: { secretKeyRef: { name: kubescope-postgres, key: password } }
-            - { name: DATABASE_URL, value: "postgres://kubescope:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable" }
+              valueFrom: { secretKeyRef: { name: kubescope-app-db, key: password } }
+            - { name: DATABASE_URL, value: "postgres://kubescope_app:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable" }
             - name: INGEST_API_KEY
               valueFrom: { secretKeyRef: { name: kubescope-ingest, key: api-key } }
             - { name: RETENTION_DAYS, value: "7" }
