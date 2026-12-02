@@ -60,10 +60,11 @@ export function RefreshControl() {
         onClick={refreshNow}
         aria-busy={fetching}
         title="지금 화면의 데이터를 모두 다시 받습니다"
-        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised"
+        aria-label="새로고침"
+        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2.5 text-sm font-bold text-ink hover:bg-raised sm:px-3"
       >
         <RefreshIcon width={15} height={15} className={fetching ? "animate-spin" : ""} />
-        새로고침
+        <span className="max-sm:hidden">새로고침</span>
       </button>
       <label className="flex items-center gap-1.5 text-sm text-ink-2" title={past ? "과거 시점은 바뀌지 않습니다" : "자동으로 다시 받는 주기"}>
         <span className="hidden shrink-0 2xl:inline">자동 갱신</span>

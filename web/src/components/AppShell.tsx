@@ -253,12 +253,13 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
       <h1 className="display shrink-0 text-xl">{title}</h1>
       <ClusterPicker />
 
-      <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 ${NO_SCOPE.has(location.pathname) ? "hidden" : "flex"}`}>
+      {/* 휴대폰에서는 네임스페이스를 둘째 줄 전체로, 새로고침은 첫 줄 오른쪽에 둔다. */}
+      <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 max-sm:order-last max-sm:w-full ${NO_SCOPE.has(location.pathname) ? "hidden" : "flex"}`}>
         <span className="shrink-0">네임스페이스</span>
         <select
           value={url.namespace ?? ""}
           onChange={(e) => update({ namespace: e.target.value || null, uid: null }, { replace: false })}
-          className="h-9 max-w-[260px] min-w-[180px] rounded-md border border-line-strong bg-surface px-2.5 text-base font-semibold text-ink hover:border-ink-3"
+          className="h-9 min-w-[180px] rounded-md max-sm:min-w-0 max-sm:flex-1 sm:max-w-[260px] border border-line-strong bg-surface px-2.5 text-base font-semibold text-ink hover:border-ink-3"
         >
           <option value="">전체</option>
           {extra ? <option value={extra}>{extra}</option> : null}

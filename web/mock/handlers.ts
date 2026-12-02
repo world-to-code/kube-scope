@@ -198,6 +198,60 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     }));
   }
 
+  // 보안 화면을 볼 수 있게: 네임스페이스마다 정책이 있거나 없고, 몇몇 Pod 는 권한이 넓다.
+  function security(q: URLSearchParams) {
+    const at = resolveAt(q);
+    const top = (uid: string): ResourceRef | null => {
+      let cur = w.resources.get(uid);
+      let up: ResourceRef | null = null;
+      while (cur?.ownerUid) {
+        cur = w.resources.get(cur.ownerUid);
+        if (cur) up = cur.ref;
+      }
+      return up;
+    };
+    const covered = new Set(["shop", "payments", "kubescope"]);
+    const egress = new Set(["payments"]);
+    const system = new Set(["kube-system", "longhorn-system", "monitoring"]);
+    const policies: { uid: string; kind: string; namespace: string; name: string; pods: string[]; readable: boolean; detail: Record<string, unknown> }[] = [];
+    const pods = [];
+    for (const res of w.list) {
+      if (res.ref.kind !== "Pod" || !alive(res, at)) continue;
+      const ns = res.ref.namespace;
+      let pol = policies.find((p) => p.namespace === ns);
+      if (!pol && covered.has(ns)) {
+        pol = { uid: `np-${ns}`, kind: "NetworkPolicy", namespace: ns, name: "default-deny", pods: [], readable: true, detail: { podSelector: {}, policyTypes: egress.has(ns) ? ["Ingress", "Egress"] : ["Ingress"] } };
+        policies.push(pol);
+      }
+      pol?.pods.push(res.ref.uid);
+      const name = res.ref.name;
+      const findings: { code: string; severity: "high" | "low"; containers: string[] }[] = [];
+      if (system.has(ns) && /node|exporter|cilium|longhorn|csi/.test(name)) findings.push({ code: "hostPath", severity: "high", containers: [] }, { code: "hostNetwork", severity: "high", containers: [] });
+      if (/exporter/.test(name)) findings.push({ code: "hostPID", severity: "high", containers: [] });
+      if (!covered.has(ns)) findings.push({ code: "mayRunAsRoot", severity: "low", containers: [name.split("-")[0] ?? name] }, { code: "noSeccomp", severity: "low", containers: [] });
+      pods.push({
+        pod: res.ref,
+        owner: top(res.ref.uid),
+        ingress: pol ? "covered" : system.has(ns) ? "exempt" : "none",
+        egress: pol && egress.has(ns) ? "covered" : system.has(ns) ? "exempt" : "none",
+        policies: pol ? [{ uid: pol.uid, kind: pol.kind, namespace: ns, name: pol.name }] : [],
+        findings,
+        settings: true,
+        partial: false,
+      });
+    }
+    return {
+      at: iso(at),
+      collected: { networkPolicies: true, podSettings: true, reports: true },
+      pods,
+      policies,
+      admission: [{ uid: "kp-1", kind: "ClusterPolicy", namespace: "", name: "disallow-privileged", actions: ["Enforce"], resources: ["Pod"] }],
+      results: [{ policy: "disallow-privileged", counts: { pass: 112, fail: 3 } }],
+      resultsOmitted: 0,
+      violations: [],
+    };
+  }
+
   function meta(): Meta {
     const namespaces = [...new Set(w.list.map((r) => r.ref.namespace).filter((ns) => ns !== ""))].sort();
     return { clusterId: w.clusterId, oldest: iso(w.oldest), newest: iso(clock()), retentionDays: 14, kinds: KINDS, namespaces };
@@ -517,8 +571,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
         ],
       };
     }
-    if (path === "/security")
-      return { at: new Date(clock()).toISOString(), collected: { networkPolicies: false, podSettings: false, reports: false }, pods: [], policies: [], admission: [], results: [], resultsOmitted: 0, violations: [] };
+    if (path === "/security") return security(q);
     if (path === "/cluster/info") {
       const app = (name: string, chart: string, version: string) => ({ uid: `app-${name}`, kind: "Application", namespace: "argocd", name, chart, version, sync: "Synced", health: "Healthy", syncedAt: new Date(clock() - 26 * 3600_000).toISOString() });
       const chart = (name: string, version: string, appVersion: string, namespace: string, by: ReturnType<typeof app> | null) => ({ chart: name, version, appVersion, namespace, release: name, workloads: version ? 1 : 0, oldest: version ? new Date(clock() - 40 * 86_400_000).toISOString() : null, app: by });

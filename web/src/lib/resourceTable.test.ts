@@ -178,3 +178,11 @@ describe("정렬과 거르기", () => {
     expect(filterRows(rows, "", [])).toHaveLength(5);
   });
 });
+
+describe("표가 모르는 종류", () => {
+  it("사용자 리소스(Rollout 등)가 와도 깨지지 않고 공통 열만 쓴다", () => {
+    const r = { uid: "a", kind: "Rollout" as Kind, namespace: "shop", name: "web", status: "healthy", reason: "", observedAt: "2026-12-03T00:00:00Z", firstSeenAt: "2026-12-01T00:00:00Z", owner: null } as Resource;
+    expect(columnsFor(r.kind).map((c) => c.id)).toEqual(["status", "name", "namespace", "age"]);
+    expect(summaryFacts(r, { refTime: Date.parse("2026-12-03T00:00:00Z") })).toEqual([]);
+  });
+});

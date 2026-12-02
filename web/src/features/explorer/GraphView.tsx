@@ -12,6 +12,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  Panel,
   useStore,
   useViewport,
   type Edge,
@@ -185,6 +186,17 @@ type FrameNode = Node<FrameData, "frame">;
 const zoomOf = (s: ReactFlowState) => s.transform[2];
 
 /** 네임스페이스 상자. 멀리서 봐도 이름이 읽히게, 줄인 만큼 글자를 키운다. */
+// 전체 네임스페이스를 한눈에 보는 배율에서는 이름이 작다. 들어가는 방법을 알려 준다.
+function FrameHint() {
+  const zoom = useStore(zoomOf);
+  if (zoom >= 0.6) return null;
+  return (
+    <Panel position="top-center" className="pointer-events-none whitespace-nowrap rounded-full border border-line bg-surface/95 px-3.5 py-1.5 text-sm text-ink-2 shadow-sm">
+      네임스페이스 이름을 누르면 그곳만 크게 봅니다
+    </Panel>
+  );
+}
+
 const FrameBox = memo(function FrameBox({ data }: NodeProps<FrameNode>) {
   const zoom = useStore(zoomOf);
   const { frame, isolated, problems, worst } = data;
@@ -894,6 +906,7 @@ function GraphInner() {
           >
             <Background variant={BackgroundVariant.Dots} gap={26} size={1.2} color="var(--line)" />
             <Controls showInteractive={false} showFitView={false} position="bottom-right" aria-label="확대/축소" />
+            {framed && !focus ? <FrameHint /> : null}
             {nodes.length > 60 ? <MiniMap<AnyNode> pannable zoomable position="bottom-left" nodeColor={minimapColor} nodeStrokeWidth={0} maskColor="color-mix(in srgb, var(--bg) 70%, transparent)" bgColor="var(--surface)" style={{ width: 200, height: 128, border: "1px solid var(--line-strong)", borderRadius: 8, boxShadow: "0 2px 8px rgb(0 0 0 / 0.12)", overflow: "hidden" }} ariaLabel="미니맵" /> : null}
           </ReactFlow>
         )}

@@ -414,8 +414,11 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
   ],
 };
 
+/** 표가 모르는 종류(사용자 리소스, Argo CD Application 등)도 온다. 그때는 공통 열만 쓴다. */
+const GENERIC: readonly Column[] = [COL.status, COL.name, COL.namespace, COL.age];
+
 export function columnsFor(kind: Kind): readonly Column[] {
-  return COLUMNS[kind];
+  return (COLUMNS as Partial<Record<string, readonly Column[]>>)[kind] ?? GENERIC;
 }
 
 export function gridTemplate(columns: readonly Column[]): string {
