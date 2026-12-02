@@ -1,3 +1,4 @@
+import { useCluster } from "../../lib/cluster";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -225,6 +226,7 @@ function Objects({ kind, kinds, q, onPick }: { kind: CatalogKind | null; kinds: 
 }
 
 export default function BrowsePage() {
+  const cluster = useCluster();
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
   const now = useNow();
@@ -334,6 +336,8 @@ export default function BrowsePage() {
         <div className={`min-h-0 flex-1 overflow-auto md:block ${open ? "" : "hidden"}`}>
           {unknown ? (
             <EmptyState title="이 종류가 지금 클러스터에 없습니다" hint={active ?? undefined} />
+          ) : secrets && cluster !== "" ? (
+            <EmptyState title="다른 클러스터의 Secret 은 여기서 볼 수 없습니다" hint="Secret 은 저장하지 않고 누를 때 읽습니다. 지금 값은 KubeScope 가 설치된 클러스터에서만 읽습니다." />
           ) : secrets ? (
             <SecretsView namespace={url.namespace} q={text} />
           ) : kind && kind.access !== "allowed" ? (

@@ -133,6 +133,18 @@ export interface Meta {
   usageMaxMinutes?: number;
   /** 노드 사용 추이를 볼 수 있다 (Prometheus 연결) */
   nodeHistory?: boolean;
+  /** 이 KubeScope 가 설치된 클러스터인지. 아니면 지금 값, 바꾸기, 터미널을 쓸 수 없다 */
+  local?: boolean;
+}
+
+/** 등록한 클러스터. local 은 이 KubeScope 가 설치된 클러스터다. */
+export interface ClusterEntry {
+  id: string;
+  local: boolean;
+  createdAt?: string;
+  createdBy?: string;
+  /** agent 가 마지막으로 연결한 때 */
+  lastSeen?: string;
 }
 
 export interface NamespaceSummary {

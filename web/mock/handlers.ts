@@ -549,6 +549,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/access/me") return ACCESS_ME;
     if (path === "/access/directory") return ACCESS_DIR;
     if (path === "/access/binder") return ACCESS_BINDER;
+    if (path === "/access/clusters") return { items: [{ id: "default", local: true }, { id: "prod-east", local: false, createdAt: new Date(Date.now() - 86_400_000).toISOString(), createdBy: "root", lastSeen: new Date(Date.now() - 20_000).toISOString() }, { id: "staging", local: false, createdAt: new Date().toISOString(), createdBy: "root" }] };
     if (path === "/access/requests") return { items: [], ttlHours: 24 };
     if (path === "/usage/nodes") return { items: [] };
     if (path === "/usage/pods") return usage(resources(new URLSearchParams([...q, ["kind", "Pod"], ["limit", "500"]])).items, clock(), 15, 60);

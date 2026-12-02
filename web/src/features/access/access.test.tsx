@@ -51,6 +51,7 @@ function setup(me: AccessMe, path = "/access") {
     "/access/me": me,
     "/access/directory": dir,
     ...(binder ? { "/access/binder": binder } : {}),
+    "/access/clusters": { items: [{ id: "default", local: true }, { id: "east", local: false, createdAt: "2026-12-01T00:00:00Z", createdBy: "root", lastSeen: "2026-12-02T00:00:00Z" }] },
     "/access/audit": {
       items: [
         { seq: 2, at: "2026-12-01T00:01:00Z", actorId: "me", actor: "lead", action: "pod.exec.command", target: "shop/web-1", outcome: "allowed",
@@ -92,6 +93,7 @@ function setup(me: AccessMe, path = "/access") {
         );
         return new Response(JSON.stringify({ items }));
       }
+      if (p === "/access/clusters" && init.method === "POST") return new Response(JSON.stringify({ id: "west", key: "k".repeat(64) }));
       if (p.endsWith("/invite")) return new Response(JSON.stringify({ token: "tok", expires: "2026-12-02T00:00:00Z" }));
       if (p === "/access/check") {
         return new Response(JSON.stringify({ root: false, items: [
@@ -470,6 +472,31 @@ describe("AccessPage", () => {
     setup(ROOT, "/access?view=audit");
     expect(await screen.findByText("터미널 명령")).toBeInTheDocument();
     expect(screen.getByText("ls -al /data")).toBeInTheDocument();
+  });
+
+  it("최고 관리자: 클러스터를 등록하면 키를 한 번 보여 주고, 지울 수 있다", async () => {
+    const user = setup(ROOT, "/access?view=clusters");
+    expect(await screen.findByText("east")).toBeInTheDocument();
+    expect(screen.getByText(/이 KubeScope 가 설치된 클러스터/)).toBeInTheDocument();
+    const name = screen.getByPlaceholderText("예: prod-east");
+    await user.type(name, "West");
+    expect(screen.getByRole("button", { name: "등록하고 키 받기" })).toBeDisabled();
+    await user.clear(name);
+    await user.type(name, "west");
+    await user.click(screen.getByRole("button", { name: "등록하고 키 받기" }));
+    expect(await screen.findByText("k".repeat(64))).toBeInTheDocument();
+    expect(sent.at(-1)).toMatchObject({ method: "POST", path: "/access/clusters", body: { id: "west" } });
+    expect(screen.getByText(/--set clusterID=west/)).toBeInTheDocument();
+    expect(screen.getByText(/--set clusterID=west/).textContent).not.toContain("k".repeat(64)); // 키는 명령줄에 넣지 않는다
+    await user.click(screen.getByRole("button", { name: "east 지우기" }));
+    await user.click(screen.getByRole("button", { name: "지우기" }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: "/access/clusters/east" }));
+  });
+
+  it("최고 관리자가 아니면 클러스터 탭이 없다", async () => {
+    setup(ME);
+    await screen.findByRole("button", { name: "내 권한" });
+    expect(screen.queryByRole("button", { name: "클러스터" })).toBeNull();
   });
 
   it("감사 기록을 한 사람이나 한 터미널로 좁히고, 조건을 지울 수 있다", async () => {

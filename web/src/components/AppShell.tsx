@@ -1,3 +1,4 @@
+import { ClusterPicker } from "./ClusterPicker";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -250,6 +251,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
         </button>
       ) : null}
       <h1 className="display shrink-0 text-xl">{title}</h1>
+      <ClusterPicker />
 
       <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 ${NO_SCOPE.has(location.pathname) ? "hidden" : "flex"}`}>
         <span className="shrink-0">네임스페이스</span>

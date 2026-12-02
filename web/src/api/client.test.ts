@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api, buildQuery, toApiError } from "./client";
+import { getCluster, setCluster } from "../lib/cluster";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -102,5 +103,33 @@ describe("오류 변환", () => {
     const err = await api.meta().catch((e: unknown) => e);
     expect(err).not.toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("다른 클러스터", () => {
+  afterEach(() => setCluster(""));
+
+  it("조회와 live 에는 cluster 를 붙이고, 권한 관리에는 붙이지 않는다", async () => {
+    setCluster("east");
+    const fn = mockFetch(new Response(JSON.stringify({ clusterId: "east" })));
+    await api.meta();
+    expect(fn.mock.calls[0]?.[0]).toBe("/api/v1/meta?cluster=east");
+    fn.mockResolvedValue(new Response(JSON.stringify({ items: [] })));
+    await api.clusters();
+    expect(fn.mock.calls[1]?.[0]).toBe("/api/v1/access/clusters");
+    fn.mockResolvedValue(new Response(JSON.stringify({})));
+    await api.resourceYaml({ kind: "Pod", namespace: "a", name: "b", uid: "u" }, new AbortController().signal).catch(() => undefined);
+    expect(String(fn.mock.calls[2]?.[0])).toBe("/api/v1/live/resources/yaml?cluster=east");
+  });
+
+  it("자기 클러스터면 붙이지 않는다", async () => {
+    const fn = mockFetch(new Response(JSON.stringify({ clusterId: "default" })));
+    await api.meta();
+    expect(fn.mock.calls[0]?.[0]).toBe("/api/v1/meta");
+  });
+
+  it("이상한 이름은 고르지 않는다", () => {
+    setCluster("../x");
+    expect(getCluster()).toBe("");
   });
 });

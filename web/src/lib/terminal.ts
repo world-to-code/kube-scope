@@ -1,3 +1,4 @@
+import { getCluster } from "./cluster";
 /** 터미널을 열 컨테이너. */
 export interface TerminalTarget {
   namespace: string;
@@ -56,7 +57,8 @@ export function connectTerminal(
   size: TerminalSize,
   on: { ready: () => void; output: (data: Uint8Array) => void; end: (reason: string) => void },
 ): TerminalLink {
-  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/live/pods/exec`);
+  const cluster = getCluster(); // 다른 클러스터를 고른 채면 서버가 거절한다
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/live/pods/exec${cluster ? `?cluster=${encodeURIComponent(cluster)}` : ""}`);
   ws.binaryType = "arraybuffer";
   let done = false;
   let ready = false;

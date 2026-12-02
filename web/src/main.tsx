@@ -6,6 +6,8 @@ import { ApiError } from "./api/client";
 import { meQuery } from "./api/queries";
 import { LoginGate } from "./features/auth/LoginGate";
 import { captureInvite } from "./lib/invite";
+import { captureCluster, getCluster } from "./lib/cluster";
+import { switchCluster } from "./lib/switchCluster";
 import { getRefresh } from "./lib/refresh";
 import { router } from "./router";
 import "./styles.css";
@@ -15,6 +17,8 @@ const queryClient: QueryClient = new QueryClient({
     // 세션이 끝났으면 로그인 상태를 다시 물어 로그인 화면으로 바꾼다.
     onError: (error) => {
       if (error instanceof ApiError && error.status === 401) void queryClient.invalidateQueries({ queryKey: meQuery().queryKey });
+      // 고른 클러스터가 지워졌거나 볼 수 없게 됐으면 자기 클러스터로 돌아간다.
+      if (error instanceof ApiError && error.code === "cluster_not_found" && getCluster() !== "") switchCluster("");
     },
   }),
   defaultOptions: {
@@ -28,6 +32,7 @@ const queryClient: QueryClient = new QueryClient({
 });
 
 captureInvite();
+captureCluster();
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root 가 없습니다");

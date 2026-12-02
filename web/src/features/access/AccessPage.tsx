@@ -1,3 +1,4 @@
+import { Clusters } from "./Clusters";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
@@ -20,7 +21,7 @@ import { Directory, PresenceDot } from "./Directory";
 import { PolicyEditor } from "./PolicyEditor";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
 
-type Tab = "manage" | "mine" | "requests" | "audit";
+type Tab = "manage" | "mine" | "requests" | "audit" | "clusters";
 const PATH: Record<Kind, string> = { user: "/users", group: "/groups" };
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -380,7 +381,7 @@ export default function AccessPage() {
     { key: "manage", label: "사용자와 그룹" },
     { key: "mine", label: "내 권한" },
     { key: "requests", label: pending > 0 ? `권한 요청 (${pending})` : "권한 요청" },
-    ...(me.data.root ? [{ key: "audit" as const, label: "감사 기록" }] : []),
+    ...(me.data.root ? [{ key: "audit" as const, label: "감사 기록" }, { key: "clusters" as const, label: "클러스터" }] : []),
   ];
   const fallback: Tab = directory.data.units.length > 0 ? "manage" : "mine";
   const tab = tabs.find((t) => t.key === params.get("view"))?.key ?? fallback;
@@ -407,11 +408,12 @@ export default function AccessPage() {
             </button>
           ))}
         </div>
-        {me.data.root && tab !== "audit" ? <BinderStatus live={me.data.live ?? false} /> : null}
+        {me.data.root && tab !== "audit" && tab !== "clusters" ? <BinderStatus live={me.data.live ?? false} /> : null}
         {tab === "manage" ? <Manage me={me.data} d={directory.data} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
         {tab === "requests" ? <Requests me={me.data} units={directory.data.units} /> : null}
         {tab === "audit" ? <AuditLog me={me.data} directory={directory.data} /> : null}
+        {tab === "clusters" ? <Clusters /> : null}
       </div>
     </div>
   );

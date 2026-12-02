@@ -1,4 +1,6 @@
+import { getCluster } from "../lib/cluster";
 import type {
+  ClusterEntry,
   AccessCheck,
   AccessRequest,
   AccessDirectory,
@@ -114,7 +116,10 @@ export async function toApiError(res: Response): Promise<ApiError> {
 async function getJson<T>(path: string, params: Record<string, QueryValue>, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}${buildQuery(params)}`, {
+    // 다른 클러스터를 골랐으면 조회는 모두 그 클러스터로 (권한 관리 API 는 클러스터와 관계없다).
+    const cluster = getCluster();
+    const all = cluster && !path.startsWith("/access/") ? { ...params, cluster } : params;
+    res = await fetch(`${API_BASE}${path}${buildQuery(all)}`, {
       signal,
       headers: { Accept: "application/json" },
     });
@@ -134,7 +139,9 @@ async function getJson<T>(path: string, params: Record<string, QueryValue>, sign
 async function send(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown, init?: Pick<RequestInit, "signal" | "cache">): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, {
+    // live 는 자기 클러스터에만 닿는다. 다른 클러스터를 고른 채 부르면 서버가 거절하도록 알린다.
+    const cluster = getCluster();
+    res = await fetch(`${API_BASE}${path}${cluster && path.startsWith("/live/") ? `?cluster=${encodeURIComponent(cluster)}` : ""}`, {
       method,
       headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -165,6 +172,15 @@ export const api = {
   accessDirectory: (signal?: AbortSignal) => getJson<AccessDirectory>("/access/directory", {}, signal),
 
   accessBinder: (signal?: AbortSignal) => getJson<BinderStatus>("/access/binder", {}, signal),
+
+  /** 자기 클러스터와 등록한 다른 클러스터 (최고 관리자만). */
+  clusters: (signal?: AbortSignal) => getJson<{ items: ClusterEntry[] }>("/access/clusters", {}, signal),
+
+  /** 다른 클러스터를 등록한다. 돌려준 키는 다시 볼 수 없다. */
+  createCluster: async (id: string) => {
+    const res = await send("POST", "/access/clusters", { id });
+    return (await res.json()) as { id: string; key: string };
+  },
 
   /** next 가 0 이면 끝이다. */
   accessAudit: (f: AuditFilter, before: number, signal?: AbortSignal) =>
