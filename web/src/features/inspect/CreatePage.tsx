@@ -15,6 +15,7 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { PROTECTED } from "../../lib/policy";
 import { useUnsaved } from "../../lib/unsaved";
 import { useLiveValues } from "../../lib/useLiveValues";
+import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: CreateResult } | { at: "running" } | { at: "done"; result: CreateResult };
 
@@ -45,6 +46,12 @@ export default function CreatePage() {
   useEffect(() => () => request.current?.abort(), []);
 
   useUnsaved(text !== createExample(kind, namespace) && state.at !== "done");
+
+  // 쓰는 자리의 키와 값을 추천한다. 이름은 쓸 때 찾는다 (기록된 것이라 권한으로 걸러진다).
+  const hints: ManifestHints = {
+    namespaces: (namespaces.data?.items ?? []).map((n) => n.namespace).filter(usable),
+    names: async (ns, resource, prefix) => (await api.catalogObjects({ namespace: ns, group: "", resource, limit: 30, ...(prefix ? { q: prefix } : {}) })).items.map((o) => o.name),
+  };
 
   if (!live) return <EmptyState title="리소스를 만들 수 없습니다" hint="로그인하고 실시간 조회를 켠 설치에서만 만들 수 있습니다." />;
 
@@ -151,6 +158,7 @@ export default function CreatePage() {
           label="만들 YAML"
           value={text}
           readOnly={!editing}
+          complete={(doc, pos) => suggestManifest(doc, pos, hints)}
           onChange={(v) => {
             setText(v);
             setState({ at: "edit" });
