@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useChangeCount } from "../lib/hooks";
 import type { Status } from "../api/types";
-import { STATUS_LABEL } from "../lib/status";
+import { STATUS_LABEL, isCompleted } from "../lib/status";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "./statusClasses";
 
 /**
@@ -52,11 +52,14 @@ function Glyph({ status }: { status: Status }) {
 
 export const StatusIcon = memo(function StatusIcon({
   status,
+  reason,
   size = 16,
   className = "",
   decorative = false,
 }: {
   status: Status;
+  /** 정상이면서 Completed 이면 '완료' 모양(빈 원 안의 체크)으로 그린다 */
+  reason?: string;
   size?: number;
   className?: string;
   /** 옆에 상태 글자가 이미 있으면 true (스크린 리더에 두 번 읽히지 않게) */
@@ -64,6 +67,8 @@ export const StatusIcon = memo(function StatusIcon({
 }) {
   // 보고 있는 동안 상태가 바뀌면 아이콘이 한 번 튄다. 처음 그려질 때는 움직이지 않는다.
   const changes = useChangeCount(status);
+  const done = isCompleted(status, reason);
+  const label = done ? "완료" : STATUS_LABEL[status];
   return (
     <svg
       key={changes}
@@ -71,19 +76,34 @@ export const StatusIcon = memo(function StatusIcon({
       height={size}
       viewBox="0 0 16 16"
       fill="none"
-      className={`shrink-0 ${STATUS_TEXT[status]} ${changes > 0 ? "status-pop" : ""} ${className}`}
+      className={`shrink-0 ${done ? "text-ink-3" : STATUS_TEXT[status]} ${changes > 0 ? "status-pop" : ""} ${className}`}
       role={decorative ? undefined : "img"}
       aria-hidden={decorative ? true : undefined}
-      aria-label={decorative ? undefined : STATUS_LABEL[status]}
+      aria-label={decorative ? undefined : label}
     >
-      {decorative ? null : <title>{STATUS_LABEL[status]}</title>}
-      <Glyph status={status} />
+      {decorative ? null : <title>{label}</title>}
+      {done ? (
+        <>
+          <circle cx="8" cy="8" r="6.2" stroke="currentColor" strokeWidth="1.6" />
+          <path d="m5.2 8.2 1.9 1.9 3.7-4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : (
+        <Glyph status={status} />
+      )}
     </svg>
   );
 });
 
 /** 아이콘 + 한글 상태 이름 (+ 이유). */
 export function StatusPill({ status, reason, className = "" }: { status: Status; reason?: string; className?: string }) {
+  if (isCompleted(status, reason)) {
+    return (
+      <span className={`inline-flex min-w-0 items-center gap-1.5 rounded-full bg-raised py-1 pr-3 pl-2 text-sm font-semibold text-ink-2 ${className}`}>
+        <StatusIcon status={status} reason={reason} size={16} decorative />
+        <span className="shrink-0">완료</span>
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex min-w-0 items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-sm font-semibold ${STATUS_SOFT_BG[status]} ${STATUS_TEXT[status]} ${className}`}

@@ -1,5 +1,5 @@
 import type { Kind, Resource, Summary } from "../api/types";
-import { STATUS_LABEL, statusRank } from "./status";
+import { STATUS_LABEL, isCompleted, statusRank } from "./status";
 import { formatFull, formatRelative, parseTime } from "./time";
 import { formatUsage, latest, METRIC_LABEL, pointsOf, type UsageIndex, type UsageMetric, type UsagePoint } from "./usage";
 
@@ -189,7 +189,10 @@ const COL = {
     label: "상태",
     track: "minmax(176px, 1fr)",
     special: "status",
-    cell: (r) => ({ text: r.reason || STATUS_LABEL[r.status], sort: statusRank(r.status) * 1000, title: `${STATUS_LABEL[r.status]}${r.reason ? ` (${r.reason})` : ""}` }),
+    cell: (r) =>
+      isCompleted(r.status, r.reason)
+        ? { text: "완료", sort: statusRank(r.status) * 1000 - 1, title: "정상적으로 실행을 마쳤습니다" }
+        : { text: r.reason || STATUS_LABEL[r.status], sort: statusRank(r.status) * 1000, title: `${STATUS_LABEL[r.status]}${r.reason ? ` (${r.reason})` : ""}` },
   },
   name: { id: "name", label: "이름", track: "minmax(220px, 2.4fr)", special: "name", cell: (r) => ({ text: r.name, sort: r.name }) },
   namespace: { id: "namespace", label: "네임스페이스", track: "minmax(100px, 0.8fr)", cell: (r) => text(r.namespace) },

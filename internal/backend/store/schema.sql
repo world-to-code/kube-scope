@@ -272,3 +272,18 @@ create table if not exists binder_status (
   problem   text        not null,
   unrevoked integer     not null
 );
+
+-- 배포 중의 정상적인 readiness 실패를 가린다. 저장된 이벤트는 그대로 두고 읽을 때 판정한다.
+--   starting: Pod 가 처음 Ready 가 되기 전에만 실패했고, 10분 안에 Ready 가 됐다.
+--   stopping: Pod 가 종료를 시작한 뒤에 실패했다.
+-- 이미 Ready 였다가 실패했거나, Ready 가 된 뒤에도 실패가 이어졌거나, 아직 Ready 가 아니면 '' (경고 그대로).
+create or replace function event_expected(c text, u text, kind text, reason text, msg text, first_at timestamptz, last_at timestamptz)
+returns text language sql stable as $$
+  select case
+    when kind <> 'Pod' or reason <> 'Unhealthy' or msg not like 'Readiness probe failed%' then ''
+    when exists (select 1 from resource_observation o where o.cluster_id = c and o.uid = u
+                  and o.derived_status = 'terminating' and o.observed_at <= first_at + interval '2 seconds') then 'stopping'
+    when (select min(o.observed_at) from resource_observation o where o.cluster_id = c and o.uid = u and o.derived_status = 'healthy')
+         between last_at and first_at + interval '10 minutes' then 'starting'
+    else '' end
+$$;

@@ -57,3 +57,6 @@ export function countByStatus(items: Iterable<{ status: Status }>): Record<Statu
 export function compareByStatusThenName(a: Pick<Resource, "status" | "name">, b: Pick<Resource, "status" | "name">): number {
   return RANK[a.status] - RANK[b.status] || a.name.localeCompare(b.name);
 }
+
+/** 끝난 Job 의 Pod 처럼 정상적으로 일을 마친 것. 서버가 정상 상태에 이 이유(Completed)를 붙인다. */
+export const isCompleted = (status: Status, reason?: string) => status === "healthy" && reason === "Completed";

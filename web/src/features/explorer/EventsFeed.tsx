@@ -27,6 +27,11 @@ export function SeverityReason({ event }: { event: KubeEvent }) {
       <span className="truncate" title={event.reason}>
         {event.reason}
       </span>
+      {event.expected ? (
+        <span className="shrink-0 rounded bg-raised px-1.5 text-xs font-medium text-ink-2" title="새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안 잠깐 준비되지 않은 것이라 경고로 세지 않습니다.">
+          {event.expected === "starting" ? "시작하는 동안, 정상" : "종료하는 동안, 정상"}
+        </span>
+      ) : null}
       {event.count > 1 ? (
         <span className="tnum shrink-0 rounded bg-raised px-1.5 text-xs font-medium text-ink-2" title={`${event.count}번 반복`}>
           {event.count}회

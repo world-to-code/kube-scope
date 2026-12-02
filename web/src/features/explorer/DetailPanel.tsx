@@ -266,7 +266,7 @@ const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { re
       title={`${resource.kind} ${resource.name}, ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`}
       className="-mx-2 flex h-9 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 text-left hover:bg-raised"
     >
-      <StatusIcon status={resource.status} />
+      <StatusIcon status={resource.status} reason={resource.reason} />
       <KindBadge kind={resource.kind} />
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{resource.name}</span>
       {resource.reason && resource.status !== "healthy" ? (

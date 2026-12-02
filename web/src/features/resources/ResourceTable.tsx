@@ -48,7 +48,7 @@ const Row = memo(function Row({
         if (c.special === "status") {
           return (
             <span key={c.id} role="gridcell" title={cell.title} className={`flex min-w-0 items-center gap-2 ${bad || resource.status === "terminating" ? `font-bold ${STATUS_TEXT[resource.status]}` : "text-ink-2"}`}>
-              <StatusIcon status={resource.status} size={16} decorative={!resource.reason} />
+              <StatusIcon status={resource.status} reason={resource.reason} size={16} decorative={!resource.reason} />
               <span className="truncate">{cell.text}</span>
             </span>
           );

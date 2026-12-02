@@ -43,7 +43,7 @@ const ItemRow = memo(function ItemRow({
         selected ? "border-accent bg-accent-soft" : "border-transparent hover:bg-raised"
       }`}
     >
-      <StatusIcon status={resource.status} />
+      <StatusIcon status={resource.status} reason={resource.reason} />
       <span data-name className={`min-w-0 flex-1 truncate text-sm ${problem ? "font-bold text-ink" : "font-medium text-ink"}`}>{resource.name}</span>
       {resource.reason && resource.status !== "healthy" && resource.status !== "unknown" ? (
         <span className={`max-w-[46%] shrink-0 truncate text-xs font-semibold ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>

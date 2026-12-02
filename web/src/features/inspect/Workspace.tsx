@@ -5,6 +5,7 @@ import { kindResourcesQuery, resourceDetailQuery } from "../../api/queries";
 import type { Kind } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
+import { isCompleted } from "../../lib/status";
 import { kindLabel, namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { RESOURCE_GROUPS, groupOfKind, isClusterScoped } from "../../lib/resourceTable";
@@ -28,7 +29,10 @@ export default function Workspace() {
   const items = query.data?.items;
   const found = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return (items ?? []).filter((r) => words.every((w) => `${r.namespace}/${r.name}`.toLowerCase().includes(w)));
+    // 끝난 Job 의 Pod 는 실행 중인 것 뒤에 둔다 (정렬은 안정적이라 나머지 순서는 그대로다).
+    return (items ?? [])
+      .filter((r) => words.every((w) => `${r.namespace}/${r.name}`.toLowerCase().includes(w)))
+      .sort((a, b) => Number(isCompleted(a.status, a.reason)) - Number(isCompleted(b.status, b.reason)));
   }, [items, q]);
 
   const view = sp.get("view");
@@ -79,10 +83,15 @@ export default function Workspace() {
                   aria-current={r.uid === uid ? "page" : undefined}
                   className={`flex min-h-11 items-center gap-2.5 px-3 py-2 focus-visible:outline-offset-[-2px] ${r.uid === uid ? "bg-accent-soft" : "hover:bg-raised"}`}
                 >
-                  <StatusIcon status={r.status} />
+                  <StatusIcon status={r.status} reason={r.reason} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-semibold break-all text-ink">{r.name}</span>
-                    {isClusterScoped(kind) ? null : <span className="block text-xs text-ink-3">{namespaceLabel(r.namespace)}</span>}
+                    {isClusterScoped(kind) ? null : (
+                      <span className="block text-xs text-ink-3">
+                        {namespaceLabel(r.namespace)}
+                        {isCompleted(r.status, r.reason) ? " · 실행 끝남" : ""}
+                      </span>
+                    )}
                   </span>
                 </Link>
               </li>

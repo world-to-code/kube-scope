@@ -219,3 +219,17 @@ func TestSummary(t *testing.T) {
 		t.Fatalf("해당하지 않는 필드는 빠진다: %s", b)
 	}
 }
+
+// 끝난 Job 의 Pod 는 정상이지만 '완료'라는 이유가 붙는다. 실패한 Pod 나 이유가 이미 있는 것은 그대로다.
+func TestCompletedPod(t *testing.T) {
+	pod := func(uid, status, phase string) store.ResourceRow {
+		return withJSON(row(uid, "Pod", "demo", uid, status), map[string]any{"status": map[string]any{"phase": phase}})
+	}
+	st := NewState(t0, []store.ResourceRow{pod("done", "healthy", "Succeeded"), pod("run", "healthy", "Running"), pod("fail", "error", "Failed")})
+	for uid, want := range map[string]string{"done": ReasonCompleted, "run": "", "fail": ""} {
+		r, _ := st.Get(uid)
+		if got := st.Resource(r).Reason; got != want {
+			t.Errorf("%s: %q", uid, got)
+		}
+	}
+}

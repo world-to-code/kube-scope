@@ -531,15 +531,17 @@ func (s *Server) graph(r *http.Request) (any, error) {
 }
 
 type eventItem struct {
-	ID        string      `json:"id"`
-	TS        time.Time   `json:"ts"`
-	FirstTS   *time.Time  `json:"firstTs"`
-	Count     int64       `json:"count"`
-	Severity  string      `json:"severity"`
-	Reason    string      `json:"reason"`
-	Message   string      `json:"message"`
-	Component string      `json:"component"`
-	Object    ResourceRef `json:"object"`
+	ID        string     `json:"id"`
+	TS        time.Time  `json:"ts"`
+	FirstTS   *time.Time `json:"firstTs"`
+	Count     int64      `json:"count"`
+	Severity  string     `json:"severity"`
+	Reason    string     `json:"reason"`
+	Message   string     `json:"message"`
+	Component string     `json:"component"`
+	// Expected 는 배포 중의 정상적인 실패다: starting(시작하는 동안), stopping(종료하는 동안). 그러면 경고가 아니라 정보다.
+	Expected string      `json:"expected,omitempty"`
+	Object   ResourceRef `json:"object"`
 	// Root 는 GET /events 에서만 채운다.
 	Root *ResourceRef `json:"root,omitempty"`
 }
@@ -552,7 +554,7 @@ func toEvents(rows []store.EventRow) []eventItem {
 			sev = "INFO"
 		}
 		out[i] = eventItem{ID: e.ID, TS: e.TS.UTC(), FirstTS: utcPtr(e.FirstTS), Count: e.Count, Severity: sev, Reason: e.Reason,
-			Message: e.Message, Component: e.Component, Object: ResourceRef{UID: e.UID, Kind: e.Kind, Namespace: e.Namespace, Name: e.Name}}
+			Message: e.Message, Component: e.Component, Expected: e.Expected, Object: ResourceRef{UID: e.UID, Kind: e.Kind, Namespace: e.Namespace, Name: e.Name}}
 	}
 	return out
 }

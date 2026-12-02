@@ -115,6 +115,8 @@ export interface KubeEvent {
   reason: string;
   message: string;
   component: string;
+  /** 배포 중의 정상적인 실패다. 시작하는 동안(starting)이나 종료하는 동안(stopping)의 readiness 실패. 그러면 severity 는 INFO 다 */
+  expected?: "starting" | "stopping";
   object: ResourceRef;
   /** 소유 사슬의 맨 위. 목록(/events)에서만 오고, 자신이 맨 위거나 모르면 없다 */
   root?: ResourceRef;

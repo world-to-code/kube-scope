@@ -153,7 +153,15 @@ type EventRow struct {
 	// ObservedAt 은 에이전트가 마지막으로 받은 시각이다. TS 와 달리 초보다 정밀하다.
 	ObservedAt time.Time
 	Snapshot   bool
+	// Expected 는 배포 중의 정상적인 실패다 (starting, stopping). 그러면 Severity 는 INFO 다.
+	Expected string
 }
+
+// eventExpected 와 eventSeverity 는 읽을 때 정하는 값이다 (schema.sql 의 event_expected).
+const (
+	eventExpected = `event_expected(cluster_id, uid, object_kind, reason, message, coalesce(first_ts, ts), coalesce(last_ts, ts))`
+	eventSeverity = `(case when severity = 'WARN' and ` + eventExpected + ` = '' then 'WARN' else 'INFO' end)`
+)
 
 // EventFilter 는 Events 의 조건이다. 빈 값은 조건 없음.
 type EventFilter struct {
@@ -171,7 +179,8 @@ type EventFilter struct {
 
 // Events 는 조건에 맞는 Event 를 최신순으로 돌려준다.
 func (s *Store) Events(ctx context.Context, cluster string, f EventFilter) ([]EventRow, error) {
-	q := newQuery(`select id, ts, first_ts, count, severity, reason, message, reporting_component, uid, object_kind, namespace, object_name, observed_at, snapshot
+	q := newQuery(`select id, ts, first_ts, count, `+eventSeverity+`, reason, message, reporting_component, uid, object_kind, namespace, object_name, observed_at, snapshot,
+ case when severity = 'WARN' then `+eventExpected+` else '' end
  from runtime_event where cluster_id = `, cluster)
 	if f.Namespace != nil {
 		q.and("namespace = ", *f.Namespace)
@@ -180,7 +189,7 @@ func (s *Store) Events(ctx context.Context, cluster string, f EventFilter) ([]Ev
 		q.and("uid = ", f.UID)
 	}
 	if len(f.Severities) > 0 {
-		q.and("severity = any(", f.Severities, ")")
+		q.and(eventSeverity+" = any(", f.Severities, ")")
 	}
 	if f.Reason != "" {
 		q.and("reason = ", f.Reason)
@@ -309,7 +318,7 @@ func (s *Store) Timeline(ctx context.Context, cluster string, namespace *string,
 		}
 		return byIndex[i]
 	}
-	ev := newQuery(`select floor(extract(epoch from ts - $2::timestamptz) / $3)::int, count(*) filter (where severity = 'WARN'), count(*)
+	ev := newQuery(`select floor(extract(epoch from ts - $2::timestamptz) / $3)::int, count(*) filter (where `+eventSeverity+` = 'WARN'), count(*)
  from runtime_event where cluster_id = `, cluster)
 	ev.arg0(from, width)
 	ev.and("ts >= ", from)
@@ -369,7 +378,7 @@ func (s *Store) WarningsByNamespace(ctx context.Context, cluster string, from, t
 	args := []any{cluster, from, to}
 	scope := scopeEvents(ctx, &args)
 	rows, err := s.pool.Query(ctx, `select namespace, count(*) from runtime_event
- where cluster_id = $1 and severity = 'WARN' and ts > $2 and ts <= $3`+scope+` group by 1`, args...)
+ where cluster_id = $1 and severity = 'WARN' and `+eventExpected+` = '' and ts > $2 and ts <= $3`+scope+` group by 1`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("경고 수 조회: %w", err)
 	}

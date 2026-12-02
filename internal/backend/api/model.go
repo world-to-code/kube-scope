@@ -264,8 +264,15 @@ func (s *State) Resource(r store.ResourceRow) Resource {
 	} else {
 		out.Summary = summarize(r) // 지워진 리소스: 상태에 없다
 	}
+	// 끝난 Job 의 Pod 는 문제가 아니지만 실행 중인 것도 아니다. 화면이 따로 보이도록 이유를 붙인다.
+	if r.Kind == "Pod" && out.Status == StatusHealthy && out.Reason == "" && out.Summary != nil && out.Summary.Phase == "Succeeded" {
+		out.Reason = ReasonCompleted
+	}
 	return out
 }
+
+// ReasonCompleted 는 모든 컨테이너가 성공하고 끝난 Pod 의 이유다.
+const ReasonCompleted = "Completed"
 
 // Owners 는 직속 소유자부터 최상위까지 돌려준다.
 func (s *State) Owners(uid string) []Resource {
