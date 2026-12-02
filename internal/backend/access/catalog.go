@@ -25,6 +25,8 @@ const (
 	ConfigKeys      Permission = "configmap.keys.view"
 	ConfigValues    Permission = "configmap.values.view"
 	ConfigEdit      Permission = "configmap.values.edit"
+	SecretView      Permission = "secret.view"        // 이름, 종류, 키 개수. 그때 사용자의 신원으로 읽고 저장하지 않는다
+	SecretValues    Permission = "secret.values.view" // 키 이름과 값
 )
 
 // 관리 권한. 범위는 관리 영역이다.
@@ -72,6 +74,7 @@ var (
 	view    = []Permission{ResourceView}
 	configs = []string{"/configmaps"}
 	podOnly = []string{"/pods"}
+	secrets = []string{"/secrets"}
 )
 
 // Catalog 는 줄 수 있는 모든 권한이다. 여기 없는 권한은 없다.
@@ -91,6 +94,9 @@ var Catalog = map[Permission]Info{
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Keyed: true, Resources: configs, Implies: view, Ready: true},
 	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Roles: []string{"kubescope-user-configmap-read"}, Ready: true},
 	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Roles: []string{"kubescope-user-configmap-edit"}, Change: true, Ready: true},
+	// Secret 은 수집하지 않는다. 보는 순간 live 가 사용자의 신원으로 읽고, 보호하는 네임스페이스에는 역할을 연결하지 않는다.
+	SecretView:   {Label: "Secret 목록 보기", Resources: secrets, Roles: []string{RoleSecretList}, Ready: true},
+	SecretValues: {Label: "Secret 값 보기", Keyed: true, Resources: secrets, Implies: []Permission{SecretView}, Roles: []string{RoleSecretRead}, Ready: true},
 
 	// 예전의 쿠버네티스 권한. 이제 위의 권한(Roles)에서 저절로 연결하므로 줄 수 없고(Ready 아님), 남은 것은 연결하지 않는다.
 	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.

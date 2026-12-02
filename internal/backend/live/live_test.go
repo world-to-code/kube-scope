@@ -59,6 +59,11 @@ func (f *fakeStore) AuditConfigRead(_ context.Context, who store.Actor, ns, name
 	return f.auditErr
 }
 
+func (f *fakeStore) AuditSecret(_ context.Context, who store.Actor, action, ns, name, key, reason string) error {
+	f.audits = append(f.audits, strings.Join([]string{who.ID, action, ns, name, key, reason}, "|"))
+	return f.auditErr
+}
+
 func (f *fakeStore) AuditLogRead(_ context.Context, who store.Actor, ns, name, uid, container string, _, follow bool, reason string) error {
 	if follow {
 		container += ":follow"

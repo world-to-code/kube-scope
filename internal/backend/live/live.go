@@ -38,6 +38,7 @@ type Store interface {
 	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
 	LoadAccess(ctx context.Context) (*access.State, error)
 	AuditConfigRead(ctx context.Context, who store.Actor, namespace, name, key, reason string) error
+	AuditSecret(ctx context.Context, who store.Actor, action, namespace, name, key, reason string) error
 	AuditLogRead(ctx context.Context, who store.Actor, namespace, name, uid, container string, previous, follow bool, reason string) error
 	AuditYAMLRead(ctx context.Context, who store.Actor, kind, namespace, name, uid, reason string) error
 	AuditConfigEdit(ctx context.Context, who store.Actor, namespace, name, key string, preview bool, phase, reason string) error
@@ -68,8 +69,9 @@ type Server struct {
 	patch      PatchObject
 	remove     DeleteObject
 	create     CreateObject
-	cluster    string // 수집한 소유자를 찾을 클러스터
-	identities string // 사용자 신원을 두는 네임스페이스
+	secrets    SecretReader // List 가 없으면 Secret 보기를 쓰지 않는다
+	cluster    string       // 수집한 소유자를 찾을 클러스터
+	identities string       // 사용자 신원을 두는 네임스페이스
 	log        *slog.Logger
 	now        func() time.Time
 	follow     followLimits
@@ -97,6 +99,11 @@ func New(st Store, get GetConfigMap, pods Pods, object GetObject, patch PatchObj
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"configmaps/value", s.configValue)
 	mux.HandleFunc("POST "+Path+"configmaps/edit", s.editConfig)
+	if s.secrets.List != nil && s.secrets.Get != nil {
+		mux.HandleFunc("POST "+Path+"secrets/list", s.secretList)
+		mux.HandleFunc("POST "+Path+"secrets/keys", s.secretKeys)
+		mux.HandleFunc("POST "+Path+"secrets/value", s.secretValue)
+	}
 	mux.HandleFunc("POST "+Path+"pods/logs", s.podLogs)
 	mux.HandleFunc("POST "+Path+"pods/logs/follow", s.followLogs)
 	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)

@@ -35,7 +35,7 @@ spec:
       message: "kubescope-access: KubeScope 가 만들었다는 표시가 없다"
     - expression: >-
         variables.target.roleRef.kind == 'ClusterRole' &&
-        variables.role in ['kubescope-user-view', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read',
+        variables.role in ['kubescope-user-view', 'kubescope-user-secret-list', 'kubescope-user-secret-read', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read',
         'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit',
         'kubescope-user-pod-delete', 'kubescope-user-resource-delete',
         'kubescope-user-workload-edit', 'kubescope-user-resource-edit',

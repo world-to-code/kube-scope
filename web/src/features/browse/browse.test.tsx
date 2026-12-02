@@ -17,6 +17,7 @@ const KINDS = [
   kind("longhorn.io", "volumes", "Volume", { columns: ["State", "Robustness", "Scheduled"], count: 3 }),
   kind("apiextensions.k8s.io", "customresourcedefinitions", "CustomResourceDefinition", { namespaced: false, count: 170 }),
   kind("kafka.strimzi.io", "kafkas", "Kafka", { count: 0 }),
+  kind("events.k8s.io", "events", "Event", { access: "excluded", count: null, listedAt: null }),
 ];
 const obj = (group: string, resource: string, name: string, cells: Record<string, string> = {}): CatalogObject => ({ group, resource, namespace: "demo", name, uid: `uid-${name}`, createdAt: null, cells });
 
@@ -91,8 +92,54 @@ describe("BrowsePage", () => {
   });
 
   it("읽지 않는 종류는 이유를 보여 주고 목록을 묻지 않는다", async () => {
-    const asked = setup("/browse?type=%2Fsecrets");
+    const asked = setup("/browse?type=events.k8s.io%2Fevents");
     expect(await screen.findByText(/일부러 읽지 않습니다/)).toBeInTheDocument();
     expect(asked).toEqual([]);
+  });
+
+  it("Secret 은 네임스페이스를 고른 뒤 그때 읽고, 키와 값은 누를 때 따로 읽는다", async () => {
+    const posts: string[] = [];
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://test.local");
+      if (url.pathname === "/api/v1/catalog/kinds") return json({ items: KINDS });
+      posts.push(`${url.pathname} ${String(init?.body)} ${init?.cache}`);
+      if (url.pathname === "/api/v1/live/secrets/list") return json({ items: [{ name: "app-db", type: "Opaque", keys: 2, created: "2026-12-01T00:00:00Z" }, { name: "tls", type: "kubernetes.io/tls", keys: 3, created: "2026-12-01T00:00:00Z" }], more: false, readAt: "2026-12-02T00:00:00Z" });
+      if (url.pathname === "/api/v1/live/secrets/keys") return json({ type: "Opaque", keys: [{ name: "user", bytes: 5 }], hidden: 1, readAt: "2026-12-02T00:00:00Z" });
+      if (url.pathname === "/api/v1/live/secrets/value") return json({ value: "admin", binary: false, resourceVersion: "3", readAt: "2026-12-02T00:00:00Z" });
+      return json({ error: { code: "not_found", message: "없음" } }, 404);
+    }));
+    const user = userEvent.setup();
+    const first = renderApp(<BrowsePage />, "/browse?type=%2Fsecrets");
+    expect(await screen.findByText("네임스페이스를 먼저 고르세요")).toBeInTheDocument();
+    expect(posts).toEqual([]);
+    first.unmount();
+
+    renderApp(<BrowsePage />, "/browse?type=%2Fsecrets&namespace=shop");
+    const table = await screen.findByRole("table", { name: "Secret 목록" });
+    expect(within(table).getByText("kubernetes.io/tls")).toBeInTheDocument();
+    expect(posts).toEqual(['/api/v1/live/secrets/list {"namespace":"shop"} no-store']);
+
+    await user.click(within(table).getByRole("button", { name: "app-db 키 보기" }));
+    expect(await screen.findByText(/권한이 없는 키 1개/)).toBeInTheDocument();
+    expect(screen.queryByText("admin")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "user 값 보기" }));
+    expect(await screen.findByLabelText("user 값")).toHaveTextContent("admin");
+    expect(posts.slice(1)).toEqual([
+      '/api/v1/live/secrets/keys {"namespace":"shop","name":"app-db"} no-store',
+      '/api/v1/live/secrets/value {"namespace":"shop","name":"app-db","key":"user"} no-store',
+    ]);
+    await user.click(screen.getByRole("button", { name: "user 값 숨기기" }));
+    expect(screen.queryByText("admin")).toBeNull();
+  });
+
+  it("Secret 을 볼 권한이 없으면 이유를 보여 준다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), "http://test.local").pathname;
+      if (path === "/api/v1/catalog/kinds") return new Response(JSON.stringify({ items: KINDS }), { status: 200 });
+      return new Response(JSON.stringify({ error: { code: "forbidden", message: "이 네임스페이스의 Secret을 볼 권한이 없습니다" } }), { status: 403 });
+    }));
+    renderApp(<BrowsePage />, "/browse?type=%2Fsecrets&namespace=bank");
+    expect(await screen.findByText("이 네임스페이스의 Secret을 볼 권한이 없습니다")).toBeInTheDocument();
   });
 });

@@ -125,7 +125,7 @@ func TestRoleLists(t *testing.T) {
 		t.Fatal("보는 역할의 목록이 정책에 없다")
 	}
 	for role := range RoleResources {
-		if strings.Contains(views[1], "'"+role+"'") == ChangeRole(role) {
+		if strings.Contains(views[1], "'"+role+"'") == ProtectedRole(role) {
 			t.Errorf("%s 가 보호하는 네임스페이스의 정책과 다르다", role)
 		}
 	}

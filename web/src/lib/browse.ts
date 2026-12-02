@@ -155,5 +155,5 @@ export const ACCESS_TEXT: Record<CatalogKind["access"], string> = {
   allowed: "",
   forbidden: "이 종류를 볼 권한이 없습니다.",
   denied: "에이전트에 이 종류를 읽을 권한이 없습니다.",
-  excluded: "Secret이나 권한 정보가 드러날 수 있거나, 계속 바뀌는 종류라서 일부러 읽지 않습니다.",
+  excluded: "권한 정보가 드러날 수 있거나, 계속 바뀌는 종류라서 일부러 읽지 않습니다.",
 };

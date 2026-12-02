@@ -11,6 +11,8 @@ import type {
   CatalogObjectsResponse,
   ConfigEditResult,
   ConfigValue,
+  SecretKeys,
+  SecretList,
   ClusterInfo,
   CreateResult,
   DeleteResult,
@@ -189,6 +191,20 @@ export const api = {
   /** 값은 부른 화면에만 둔다. 질의 캐시에 넣지 않는다. */
   configValue: async (target: { namespace: string; name: string; key: string }, signal: AbortSignal) => {
     const res = await send("POST", "/live/configmaps/value", target, { signal, cache: "no-store" });
+    return (await res.json()) as ConfigValue;
+  },
+
+  /** Secret 은 목록, 키, 값 모두 부른 화면에만 둔다. 질의 캐시에 넣지 않는다. */
+  secretList: async (target: { namespace: string }, signal: AbortSignal) => {
+    const res = await send("POST", "/live/secrets/list", target, { signal, cache: "no-store" });
+    return (await res.json()) as SecretList;
+  },
+  secretKeys: async (target: { namespace: string; name: string }, signal: AbortSignal) => {
+    const res = await send("POST", "/live/secrets/keys", target, { signal, cache: "no-store" });
+    return (await res.json()) as SecretKeys;
+  },
+  secretValue: async (target: { namespace: string; name: string; key: string }, signal: AbortSignal) => {
+    const res = await send("POST", "/live/secrets/value", target, { signal, cache: "no-store" });
     return (await res.json()) as ConfigValue;
   },
 

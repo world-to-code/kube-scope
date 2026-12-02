@@ -102,6 +102,24 @@ rules:
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
+metadata: { name: kubescope-user-secret-list }
+# Secret 의 이름, 종류, 키 개수를 보는 권한(secret.view)에 함께 연결한다. live 는 표 형식으로만 읽어 값을 받지 않는다.
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-secret-read }
+# Secret 값을 보는 권한(secret.values.view)에 함께 연결한다. 보호하는 네임스페이스에는 연결하지 않는다.
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
 metadata: { name: kubescope-user-configmap-read }
 rules:
   - apiGroups: [""]

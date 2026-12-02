@@ -12,6 +12,7 @@ import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { formatAge } from "../../lib/resourceTable";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
+import { SecretsView } from "./Secrets";
 
 const num = (n: number) => n.toLocaleString("ko-KR");
 const groupName = (group: string) => group || "기본 API";
@@ -34,6 +35,7 @@ function SearchBox({ value, onChange, label, className = "" }: { value: string; 
 }
 
 function KindCount({ kind }: { kind: CatalogKind }) {
+  if (kind.group === "" && kind.resource === "secrets") return <span className="shrink-0 text-xs text-ink-3">열 때 읽음</span>;
   if (kind.access !== "allowed") return <span className="shrink-0 text-xs text-ink-3">{kind.access === "excluded" ? "읽지 않음" : "권한 없음"}</span>;
   return <span className="tnum shrink-0 text-xs text-ink-3">{kind.count === null ? "확인 중" : `${num(kind.count)}${kind.truncated ? "+" : ""}`}</span>;
 }
@@ -256,6 +258,8 @@ export default function BrowsePage() {
   const groups = useMemo(() => groupKinds(all, { q: kindFilter, showEmpty }), [all, kindFilter, showEmpty]);
   const overview = useMemo(() => groupKinds(all, { q: "", showEmpty: false }), [all]);
   const kind = active ? (byKey.get(active) ?? null) : null;
+  // Secret 은 수집하지 않고 그때 사용자의 권한으로 읽는다.
+  const secrets = kind !== null && kind.group === "" && kind.resource === "secrets";
   const pick = (k: CatalogKind) => setParams(kindKey(k), "", false);
 
   if (kindsQuery.isPending) return <SkeletonRows rows={12} height={44} />;
@@ -308,7 +312,7 @@ export default function BrowsePage() {
               API 종류 <b className="tnum text-ink">{num(all.length)}개</b>, 이름을 볼 수 있는 리소스 <b className="tnum text-ink">{num(overview.reduce((n, g) => n + g.objects, 0))}개</b>
             </p>
           )}
-          {unknown || (kind && kind.access !== "allowed") ? null : (
+          {unknown || (kind && kind.access !== "allowed" && !secrets) ? null : (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <SearchBox
                 value={text}
@@ -319,10 +323,10 @@ export default function BrowsePage() {
                 label={kind ? `${kind.kind} 이름으로 찾기` : "모든 종류에서 이름으로 찾기 (두 글자 이상)"}
                 className="w-[360px] max-w-full"
               />
-              <span className="text-xs text-ink-3">
+              {secrets ? null : <span className="text-xs text-ink-3">
                 {url.at ? "과거 시점을 보는 중이어도 여기는 최근에 읽은 목록을 보여 줍니다. " : ""}
                 {listed !== null ? `${formatRelative(listed, now)} 읽음, 10분마다 갱신` : "약 10분마다 갱신"}
-              </span>
+              </span>}
             </div>
           )}
           {kind?.truncated ? <p className="text-sm font-semibold text-st-degraded">리소스가 너무 많아 앞부분만 읽었습니다.</p> : null}
@@ -330,6 +334,8 @@ export default function BrowsePage() {
         <div className={`min-h-0 flex-1 overflow-auto md:block ${open ? "" : "hidden"}`}>
           {unknown ? (
             <EmptyState title="이 종류가 지금 클러스터에 없습니다" hint={active ?? undefined} />
+          ) : secrets ? (
+            <SecretsView namespace={url.namespace} q={text} />
           ) : kind && kind.access !== "allowed" ? (
             <EmptyState title={`${kind.kind} 목록은 볼 수 없습니다`} hint={ACCESS_TEXT[kind.access]} />
           ) : kind && kind.listedAt === null ? (

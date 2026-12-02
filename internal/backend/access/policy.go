@@ -281,6 +281,21 @@ func (s *State) Can(user string, p Permission, sc Scope) bool {
 	return slices.ContainsFunc(s.held(user), func(g Grant) bool { return s.covers(g, p, sc) })
 }
 
+// MaySee 는 이 네임스페이스의 이 종류에서 p 로 볼 수 있는 것이 하나라도 있을 수 있는지다 (이름과 키는 따지지 않는다).
+// 목록을 API 서버에서 읽기 전에, 아무것도 볼 수 없는 사람의 요청을 거르는 데 쓴다. 읽은 뒤에는 하나씩 Can 으로 거른다.
+func (s *State) MaySee(user string, p Permission, namespace, group, resource string) bool {
+	if _, ok := Catalog[p]; !ok {
+		return false
+	}
+	if s.root(user) {
+		return true
+	}
+	return slices.ContainsFunc(s.held(user), func(g Grant) bool {
+		return Implies(g.Permission, p) && g.Scope.Owner == "" && MatchNamespace(g.Scope.Namespace, namespace) &&
+			Match(g.Scope.Group, group) && Match(g.Scope.Resource, resource)
+	})
+}
+
 // manages 는 actor 가 unit 의 대상에 p 를 할 수 있고, 대상이 actor 보다 확실히 아래인지 본다.
 // targets 는 대상이 가진 권한이다. 대상의 관리 영역이 모두 actor 의 영역보다 아래여야 한다.
 func (s *State) manages(actor string, p Permission, unit string, targets []Grant) bool {

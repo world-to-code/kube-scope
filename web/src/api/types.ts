@@ -827,6 +827,12 @@ export interface ConfigValue {
   readAt: string;
 }
 
+/** Secret 은 수집하지 않는다. 화면이 열 때 사용자의 권한으로 읽은 것이다. */
+export interface SecretRow { name: string; type: string; keys: number; created: string }
+export interface SecretList { items: SecretRow[]; more: boolean; readAt: string }
+/** 값 보기 권한이 있는 키만 온다. hidden 은 권한이 없어 뺀 키의 수다. */
+export interface SecretKeys { type: string; keys: Array<{ name: string; bytes: number }>; hidden: number; readAt: string }
+
 export interface AccessUnit { id: string; parent: string; name: string; can: string[] }
 export interface AccessUser { id: string; unit: string; name: string; root: boolean; disabled: boolean; linked: boolean }
 export interface AccessGroup { id: string; unit: string; name: string }

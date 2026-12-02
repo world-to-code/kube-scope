@@ -49,6 +49,9 @@ func TestRolesFor(t *testing.T) {
 		{WorkloadScale, "apps", "statefulsets", []string{RoleView, "kubescope-user-workload-scale"}},
 		{ResourceCreate, "", "services", []string{"kubescope-user-resource-create"}},
 		{UserCreate, "", "", nil},
+		{SecretView, "", "secrets", []string{RoleSecretList}},
+		{SecretValues, "", "secrets", []string{RoleSecretList, RoleSecretRead}},
+		{ResourceView, Any, Any, []string{RoleView}}, // 모든 종류를 보는 권한도 Secret 은 주지 않는다
 	} {
 		if got := RolesFor(c.p, c.group, c.resource); !slices.Equal(got, c.want) {
 			t.Errorf("%s %s/%s: %v, 기대 %v", c.p, c.group, c.resource, got, c.want)
@@ -134,13 +137,13 @@ func TestBindings(t *testing.T) {
 	got := root(false)
 	for role := range RoleResources {
 		for _, ns := range existing {
-			expect := !ChangeRole(role) || !slices.Contains(Protected, ns)
+			expect := !ProtectedRole(role) || !slices.Contains(Protected, ns)
 			if slices.Contains(got, Binding{"r", ns, role}) != expect {
 				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, role, expect)
 			}
 		}
 	}
-	if ChangeRole(RoleView) || ChangeRole("kubescope-user-pod-logs") || !ChangeRole("kubescope-user-pod-exec") {
+	if ProtectedRole(RoleView) || !ProtectedRole(RoleSecretRead) || ChangeRole(RoleSecretRead) || ChangeRole("kubescope-user-pod-logs") || !ChangeRole("kubescope-user-pod-exec") {
 		t.Error("바꾸는 역할의 구분이 틀렸다")
 	}
 	if got := root(true); len(got) != 0 {
@@ -183,5 +186,44 @@ func TestProtectedLists(t *testing.T) {
 		if !strings.Contains(string(raw), list) {
 			t.Errorf("%s 에 %s 가 없다", path, list)
 		}
+	}
+}
+
+// Secret 은 따로 받아야 보이고, 키를 정해 받으면 그 키만 본다. MaySee 는 이름과 키를 따지지 않는다.
+func TestSecretGrants(t *testing.T) {
+	sec := func(ns, name, key string) Scope { return Scope{Namespace: ns, Resource: "secrets", Name: name, Key: key} }
+	s := state(nil,
+		Grant{ID: "all", User: "dev", Permission: ResourceView, Scope: Scope{Namespace: Any, Group: Any, Resource: Any, Name: Any}},
+		Grant{ID: "list", User: "dev", Permission: SecretView, Scope: sec("shop", "app-*", "")},
+		Grant{ID: "key", User: "dev", Permission: SecretValues, Scope: sec("shop", "app-db", "user")})
+	for _, c := range []struct {
+		p     Permission
+		scope Scope
+		want  bool
+	}{
+		{SecretView, sec("shop", "app-db", ""), true},
+		{SecretView, sec("shop", "other", ""), false},
+		{SecretView, sec("bank", "app-db", ""), false},
+		{SecretValues, sec("shop", "app-db", "user"), true},
+		{SecretValues, sec("shop", "app-db", "password"), false},
+		{SecretValues, sec("shop", "app-x", "user"), false},
+	} {
+		if got := s.Can("dev", c.p, c.scope); got != c.want {
+			t.Errorf("%s %+v: %v", c.p, c.scope, got)
+		}
+	}
+	if s.Can("lead", SecretView, sec("shop", "app-db", "")) {
+		t.Error("모든 종류를 보는 권한으로 Secret 이 보인다")
+	}
+	if !s.MaySee("dev", SecretView, "shop", "", "secrets") || s.MaySee("dev", SecretView, "bank", "", "secrets") || s.MaySee("lead", SecretView, "shop", "", "secrets") {
+		t.Error("MaySee 가 틀렸다")
+	}
+	if !s.MaySee("root", SecretView, "kube-system", "", "secrets") {
+		t.Error("최고 관리자")
+	}
+	_, err := s.Issue("root", Grant{User: "dev", Permission: SecretValues, Scope: sec("shop", "x", "")})
+	want(t, "키 없이 값 권한", err, ErrInvalid)
+	if got := s.GrantBindings(s.grants["key"], existing); !slices.Equal(got, bound("dev", "shop", RoleSecretList, RoleSecretRead)) {
+		t.Errorf("바인딩: %v", got)
 	}
 }

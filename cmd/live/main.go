@@ -93,7 +93,8 @@ func run(log *slog.Logger) error {
 		}
 	})
 	srv := live.New(st, live.Impersonate(kube), live.ImpersonatePods(kube), live.ImpersonateObjects(kube), live.ImpersonatePatch(kube), live.ImpersonateDelete(kube), live.ImpersonateCreate(kube), cfg.cluster, cfg.identities, log).
-		WithTerminals(live.ImpersonateTerminals(kube), cfg.auth.PublicURL)
+		WithTerminals(live.ImpersonateTerminals(kube), cfg.auth.PublicURL).
+		WithSecrets(live.ImpersonateSecrets(kube))
 	srv.Routes(mux)
 	h := manage.RecordClient(cfg.ipHeader, auth.New(cfg.auth, st, log).Protect(mux))
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}

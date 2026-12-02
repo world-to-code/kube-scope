@@ -741,6 +741,26 @@ func (s *Store) AuditConfigRead(ctx context.Context, who Actor, namespace, name,
 		detail: map[string]any{"namespace": namespace, "name": name, "key": key}, reason: reason}, outcome)
 }
 
+// AuditSecret 은 Secret 을 보려 한 것을 남긴다. 값은 남기지 않는다. action 은 secret.list, secret.keys.view, secret.value.view 다.
+func (s *Store) AuditSecret(ctx context.Context, who Actor, action, namespace, name, key, reason string) error {
+	outcome := "allowed"
+	if reason != "" {
+		outcome = "denied"
+	}
+	target := namespace
+	if name != "" {
+		target += "/" + name
+	}
+	detail := map[string]any{"namespace": namespace}
+	if name != "" {
+		detail["name"] = name
+	}
+	if key != "" {
+		detail["key"] = key
+	}
+	return audit(ctx, s.pool, who, change{action: action, target: target, detail: detail, reason: reason}, outcome)
+}
+
 // WorkloadChange 의 단계. 실행하면 시도(started)를 먼저 남기고 결과를 하나 더 남긴다.
 const (
 	ChangeDenied  = "denied"
