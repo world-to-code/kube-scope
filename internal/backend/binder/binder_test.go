@@ -312,3 +312,36 @@ func TestSyncPattern(t *testing.T) {
 		t.Errorf("%v %v", err, writes(kube))
 	}
 }
+
+// 보호하는 네임스페이스의 다른 역할은 정책이 최고 관리자 표시를 확인한다. 표시를 먼저 만들어야 한 번에 맞춰진다.
+func TestSyncCreatesRootMarkerFirst(t *testing.T) {
+	st := &rootStore{}
+	b, kube := build(st, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system"}})
+	for i := 0; i < 5; i++ { // map 순서는 매번 다르다
+		kube.ClearActions()
+		for _, rb := range must(kube.RbacV1().RoleBindings("kube-system").List(context.Background(), metav1.ListOptions{})).Items {
+			_ = kube.RbacV1().RoleBindings("kube-system").Delete(context.Background(), rb.Name, metav1.DeleteOptions{})
+		}
+		kube.ClearActions()
+		if err := b.Sync(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		got := writes(kube)
+		if len(got) < 2 || got[0] != "create kube-system "+access.RoleRoot+".u-"+user1 {
+			t.Fatalf("표시가 먼저가 아니다: %v", got)
+		}
+	}
+}
+
+type rootStore struct{ fakeStore }
+
+func (f *rootStore) LoadAccess(context.Context) (*access.State, error) {
+	return access.NewState(time.Now(), []access.Unit{{ID: "top"}}, []access.User{{ID: user1, Unit: "top", Root: true}}, nil, nil, nil), nil
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}

@@ -137,7 +137,8 @@ func (s *State) Bindings(namespaces []string) []Binding {
 	return slices.Compact(out)
 }
 
-// rootBindings 는 최고 관리자의 바인딩이다: 모든 네임스페이스의 모든 역할이고, 보호하는 네임스페이스에서는 보는 역할만이다.
+// rootBindings 는 최고 관리자의 바인딩이다: 모든 네임스페이스의 모든 역할이고, 표시 역할은 보호하는 네임스페이스에만 더한다.
+// 보호하는 네임스페이스의 다른 역할은 정책이 표시를 먼저 확인한다 (binder 가 표시를 먼저 만든다).
 // 사용자 신원으로 확인하는 것은 최고 관리자도 같으므로, 확인을 건너뛰지 않고 실제 권한을 연결한다.
 func rootBindings(user string, namespaces []string) []Binding {
 	var out []Binding

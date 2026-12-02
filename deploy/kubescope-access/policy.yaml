@@ -23,12 +23,20 @@ spec:
   validations:
     - expression: "request.resource.resource == 'rolebindings' && request.operation in ['CREATE', 'DELETE']"
       message: "kubescope-access: RoleBinding 을 만들고 지우기만 한다"
-    # 최고 관리자는 보호하는 네임스페이스에서도 모든 역할을 받는다. 일반 사용자에게 연결하지 않는 것은 관리기의 코드가 지킨다.
+    # 최고 관리자는 보호하는 네임스페이스에서도 모든 역할을 받는다. 아래에서 표시를 먼저 가졌는지 확인한다.
     # 표시 역할은 보호하는 네임스페이스에만 있다: 다른 곳에서는 뜻이 없다.
     - expression: >-
         request.operation == 'DELETE' ||
         variables.role != 'kubescope-user-root' || request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']
       message: "kubescope-access: 표시 역할은 보호하는 네임스페이스에만 연결한다"
+    # 보호하는 네임스페이스의 다른 역할은 그 사용자가 이미 그곳에 최고 관리자 표시를 가졌을 때만 연결한다.
+    # Secret 읽기 같은 조회는 admission 을 거치지 않으므로, 관리기의 코드가 잘못돼도 일반 사용자에게 열리지 않게 여기서 막는다.
+    - expression: >-
+        request.operation == 'DELETE' || variables.role == 'kubescope-user-root' ||
+        !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']) ||
+        variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) &&
+          authorizer.serviceAccount(s.namespace, s.name).group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-root').allowed())
+      message: "kubescope-access: 보호하는 네임스페이스에는 최고 관리자 표시가 먼저 있어야 한다"
     - expression: >-
         has(variables.target.metadata.labels) &&
         variables.target.metadata.labels[?'app.kubernetes.io/managed-by'].orValue('') == 'kubescope-access'

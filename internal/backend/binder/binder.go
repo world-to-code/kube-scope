@@ -132,12 +132,19 @@ func (b *Binder) sync(ctx context.Context) (problem string, unrevoked int, err e
 		}
 		b.log.Info("바인딩을 거뒀다", "namespace", rb.Namespace, "name", rb.Name)
 	}
-	for v, state := range states {
-		if state == "" {
-			states[v] = b.create(ctx, v)
-		}
-		if states[v] != b.last[v] {
-			b.log.Info("바인딩 상태", "user", v.User, "namespace", v.Namespace, "role", v.Role, "state", states[v])
+	// 최고 관리자 표시를 먼저 만든다. 보호하는 네임스페이스의 다른 역할은 정책(policy.yaml)이 이 표시를 확인한다.
+	// 표시가 권한 확인에 보이기 전에 다른 것을 만들다 거절되면 다음 맞추기에서 다시 만든다.
+	for _, marker := range []bool{true, false} {
+		for v, state := range states {
+			if (v.Role == access.RoleRoot) != marker {
+				continue
+			}
+			if state == "" {
+				states[v] = b.create(ctx, v)
+			}
+			if states[v] != b.last[v] {
+				b.log.Info("바인딩 상태", "user", v.User, "namespace", v.Namespace, "role", v.Role, "state", states[v])
+			}
 		}
 	}
 	b.last = states
