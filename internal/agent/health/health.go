@@ -10,7 +10,8 @@
 //     hold:
 //     1. All SharedInformer caches have been populated (informers synced).
 //     2. The gRPC ingest stream is connected (at least one server ack received
-//        on the current stream connection).
+//        on the current stream connection), or it was connected before and has
+//        been down for less than DisconnectGrace (a backend rollout, for example).
 //     Returns 503 Service Unavailable otherwise, with a plain-text body
 //     describing which condition is not met.
 //
@@ -37,6 +38,8 @@ package health
 import (
 	"fmt"
 	"net/http"
+	"sync"
+	"time"
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -89,6 +92,12 @@ func (f ConnectedCheckerFunc) Connected() bool { return f() }
 type Server struct {
 	sync      SyncChecker
 	connected ConnectedChecker
+	// 한 번 연결된 뒤 잠깐 끊긴 것은 준비된 것으로 본다. 백엔드를 다시 배포하는 동안처럼 짧은 끊김에는
+	// 보낼 것을 모아 두었다가 다시 보내므로, 그때마다 Pod 가 준비되지 않았다는 경고를 내지 않는다.
+	grace    time.Duration
+	now      func() time.Time
+	mu       sync.Mutex
+	lastSeen time.Time // 마지막으로 연결을 확인한 때. 아직 없으면 0
 	// metricsHandler is the optional /metrics handler.
 	// nil when Prometheus metrics are not wired up.
 	metricsHandler http.Handler
@@ -99,7 +108,22 @@ type Server struct {
 //   - sync:      reports whether all SharedInformer caches are populated.
 //   - connected: reports whether the gRPC ingest stream is currently healthy.
 func New(sync SyncChecker, connected ConnectedChecker) *Server {
-	return &Server{sync: sync, connected: connected}
+	return &Server{sync: sync, connected: connected, grace: DisconnectGrace, now: time.Now}
+}
+
+// DisconnectGrace 는 연결이 끊겨도 준비된 것으로 보는 시간이다.
+const DisconnectGrace = 90 * time.Second
+
+// streamReady 는 지금 연결돼 있거나, 연결된 적이 있고 끊긴 지 grace 가 지나지 않았는지 본다.
+func (s *Server) streamReady() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if s.connected.Connected() {
+		s.lastSeen = now
+		return true
+	}
+	return !s.lastSeen.IsZero() && now.Sub(s.lastSeen) < s.grace
 }
 
 // WithMetrics attaches a Prometheus metrics handler to the Server.
@@ -160,7 +184,7 @@ func (s *Server) readinessHandler(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintln(w, "informers not synced")
 		return
 	}
-	if !s.connected.Connected() {
+	if !s.streamReady() {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprintln(w, "gRPC stream not connected")
 		return

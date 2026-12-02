@@ -369,7 +369,7 @@ func TestRegisterHandlers_WithMetrics(t *testing.T) {
 //  1. Startup: informers not synced, gRPC not connected → 503
 //  2. After sync: informers synced, gRPC not yet connected → 503
 //  3. After first gRPC ack: informers synced, gRPC connected → 200
-//  4. gRPC stream drops: informers synced, gRPC not connected → 503
+//  4. gRPC stream drops briefly: still 200 within DisconnectGrace (TestReadyGrace covers the timeout)
 //  5. Reconnect: informers synced, gRPC connected → 200
 //
 // The injected state is updated via a pointer so a single health.Server
@@ -397,6 +397,6 @@ func TestReadiness_StateTransitions(t *testing.T) {
 	step("1. startup", false, false, http.StatusServiceUnavailable)
 	step("2. informers synced, gRPC pending", true, false, http.StatusServiceUnavailable)
 	step("3. fully ready", true, true, http.StatusOK)
-	step("4. gRPC stream dropped", true, false, http.StatusServiceUnavailable)
+	step("4. gRPC stream dropped briefly", true, false, http.StatusOK)
 	step("5. gRPC reconnected", true, true, http.StatusOK)
 }
