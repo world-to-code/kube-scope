@@ -330,3 +330,15 @@ create table if not exists cluster (
   created_by   text        not null,
   last_seen_at timestamptz
 );
+
+-- 예전 cluster.* 권한 정리 (2026-12-03, 사용자 승인). 2026-12-02 에 새로 줄 수 없게 닫혔고 아무 역할도 연결되지 않아 효과가 없다.
+-- 지운 것은 감사 기록에 남긴다. 다시 생길 수 없으므로 시작할 때마다 돌아도 지울 것이 없다.
+with gone as (
+  delete from access_grant where permission like 'cluster.%'
+  returning id, permission, namespace, user_id, group_id
+)
+insert into audit_log (actor_id, actor, action, target, outcome, detail, reason)
+select 'system', '시스템', 'grant.revoke', id::text, 'allowed',
+       jsonb_build_object('permission', permission, 'namespace', namespace, 'user', user_id, 'group', group_id),
+       '예전 cluster.* 권한 정리 (효과 없음)'
+from gone;

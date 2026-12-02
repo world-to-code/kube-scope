@@ -197,3 +197,36 @@ func (s *Store) CreateGrant(ctx context.Context, who Actor, g access.Grant) (str
 	}
 	return ids[0], nil
 }
+
+// 예전 cluster.* 권한은 스키마를 적용할 때 지워지고, 지운 것은 감사 기록에 남는다 (2026-12-03).
+func TestMigrateRemovesLegacyClusterGrants(t *testing.T) {
+	w, _ := newAccessWorld(t)
+	var legacy, kept string
+	if err := w.pool.QueryRow(w.ctx, `insert into access_grant (user_id, permission, namespace) values ($1, 'cluster.pods.logs', 'demo') returning id::text`, w.root.ID).Scan(&legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pool.QueryRow(w.ctx, `insert into access_grant (user_id, permission, namespace) values ($1, 'pod.logs', 'demo') returning id::text`, w.lead.ID).Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Migrate(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := w.pool.QueryRow(w.ctx, `select count(*) from access_grant where permission like 'cluster.%'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("예전 권한이 남음: %d %v", n, err)
+	}
+	if err := w.pool.QueryRow(w.ctx, `select count(*) from access_grant where id = $1`, kept).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("다른 권한까지 지움: %d %v", n, err)
+	}
+	var action, perm string
+	if err := w.pool.QueryRow(w.ctx, `select action, detail->>'permission' from audit_log where target = $1 and actor_id = 'system'`, legacy).Scan(&action, &perm); err != nil || action != "grant.revoke" || perm != "cluster.pods.logs" {
+		t.Fatalf("감사 기록: %q %q %v", action, perm, err)
+	}
+	// 다시 적용해도 기록이 늘지 않는다
+	if err := w.Migrate(w.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pool.QueryRow(w.ctx, `select count(*) from audit_log where actor_id = 'system'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("감사 기록 수: %d %v", n, err)
+	}
+}
