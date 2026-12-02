@@ -1,4 +1,5 @@
 import type {
+  AccessCheck,
   AccessDirectory,
   AccessMe,
   AccessPreview,
@@ -180,6 +181,12 @@ export const api = {
   accessPreview: async (target: { user: string } | { group: string }, statements: unknown) => {
     const res = await send("POST", "/access/policies", { ...target, statements, dryRun: true });
     return ((await res.json()) as { items: AccessPreview[] }).items;
+  },
+
+  /** 이 사람이 이 대상에서 무엇을 할 수 있는지 (바꾸는 것은 없다). */
+  accessCheck: async (user: string, scope: { namespace: string; group: string; resource: string; name?: string; key?: string }) => {
+    const res = await send("POST", "/access/check", { user, scope });
+    return (await res.json()) as AccessCheck;
   },
 
   /** 초대 값은 이때 한 번만 받을 수 있다. */

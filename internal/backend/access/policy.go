@@ -281,6 +281,17 @@ func (s *State) Can(user string, p Permission, sc Scope) bool {
 	return slices.ContainsFunc(s.held(user), func(g Grant) bool { return s.covers(g, p, sc) })
 }
 
+// Explain 은 user 가 (p, sc) 를 할 수 있게 해 주는 권한들이다 (직접 받았거나 그룹으로). 최고 관리자는 권한 없이도 된다.
+func (s *State) Explain(user string, p Permission, sc Scope) []Grant {
+	var out []Grant
+	for _, g := range s.held(user) {
+		if s.covers(g, p, sc) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 // MaySee 는 이 네임스페이스의 이 종류에서 p 로 볼 수 있는 것이 하나라도 있을 수 있는지다 (이름과 키는 따지지 않는다).
 // 목록을 API 서버에서 읽기 전에, 아무것도 볼 수 없는 사람의 요청을 거르는 데 쓴다. 읽은 뒤에는 하나씩 Can 으로 거른다.
 func (s *State) MaySee(user string, p Permission, namespace, group, resource string) bool {

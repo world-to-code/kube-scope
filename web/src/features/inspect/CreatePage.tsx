@@ -7,6 +7,7 @@ import type { CreateResult } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { EmptyState } from "../../components/States";
 import { YamlEditor } from "../../components/YamlEditor";
+import { ImpactList } from "./ImpactList";
 import { CREATE_KINDS } from "../../lib/changeKinds";
 import { createExample, type CreateKind } from "../../lib/createExamples";
 import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
@@ -128,6 +129,7 @@ export default function CreatePage() {
             {PODS.has(state.result.kind) ? <li>적은 이미지를 이 네임스페이스에서 실행합니다. 믿을 수 있는 이미지인지 확인하세요.</li> : null}
             {EFFECT[state.result.kind] ? <li>{EFFECT[state.result.kind]}</li> : null}
           </ul>
+          {state.result.impact ? <ImpactList impact={state.result.impact} creating /> : null}
         </div>
       ) : null}
       {state.at === "done" ? (

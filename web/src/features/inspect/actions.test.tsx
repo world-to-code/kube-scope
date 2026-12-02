@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ResourceRef } from "../../api/types";
 import { changeText } from "../../lib/audit";
@@ -147,6 +147,22 @@ describe("YamlEdit", () => {
     expect(sent[1]).toEqual(body);
     await user.click(screen.getByRole("button", { name: "닫기" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("미리보기에서 어디에 어떤 영향이 가는지 보여 준다", async () => {
+    const impact = { pods: 3, strategy: "Recreate", services: ["web"], lost: ["canary"], hidden: 1, unknown: ["pods"] };
+    server({ body: answer({ impact }) });
+    const user = userEvent.setup();
+    renderApp(<YamlEdit target={ref("Deployment")} base={base} text={yaml} masked={0} onClose={() => undefined} />);
+    fireEvent.change(box(), { target: { value: yaml.replace("replicas: 1", "replicas: 2") } });
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    const list = within(await screen.findByRole("region", { name: "영향" }));
+    expect(list.getByText("지금 떠 있는 Pod 3개가 새 Pod로 바뀝니다.")).toBeInTheDocument();
+    expect(list.getByText(/Recreate.*서비스가 멈춥니다/)).toBeInTheDocument();
+    expect(list.getByText("Service web 이(가) 이 Pod로 통신을 보냅니다.")).toBeInTheDocument();
+    expect(list.getByText("Service canary 이(가) 더는 이 Pod로 통신을 보내지 않습니다.")).toBeInTheDocument();
+    expect(list.getByText("볼 권한이 없는 것 1개에도 닿습니다.")).toBeInTheDocument();
+    expect(list.getByText(/Pod 목록을 읽을 권한이 없어/)).toBeInTheDocument();
   });
 
   it("잘못된 YAML 은 보내지 않고, 거부돼도 고치던 내용이 남는다", async () => {

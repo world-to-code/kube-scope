@@ -552,3 +552,65 @@ func rootID(c client) string {
 	}
 	return a.ID
 }
+
+// 권한의 dry-run: 무엇을 할 수 있는지와 근거. 묻는 사람이 볼 수 있는 사용자와 근거만 보인다.
+func TestCheck(t *testing.T) {
+	c := setup(t)
+	ctx := context.Background()
+	id := func(out map[string]any) string { return out["id"].(string) }
+	first := c.want(200, "root", "GET", "/directory", "")
+	top := first["units"].([]any)[0].(map[string]any)["id"].(string)
+	rootID := first["users"].([]any)[0].(map[string]any)["id"].(string)
+	team := id(c.want(200, "root", "POST", "/units", `{"unit":"`+top+`","name":"팀"}`))
+	lead := id(c.want(200, "root", "POST", "/users", `{"unit":"`+team+`","name":"lead"}`))
+	if _, err := c.conn.Exec(ctx, `insert into access_identity values ($1, 'lead', $2)`, issuer, lead); err != nil {
+		t.Fatal(err)
+	}
+	dev := id(c.want(200, "root", "POST", "/users", `{"unit":"`+team+`","name":"dev"}`))
+	group := id(c.want(200, "root", "POST", "/groups", `{"unit":"`+team+`","name":"개발"}`))
+	c.want(204, "root", "POST", "/members", `{"group":"`+group+`","user":"`+dev+`"}`)
+	c.want(200, "root", "POST", "/grants", `{"group":"`+group+`","permission":"resource.view","scope":{"namespace":"shop","group":"","resource":"pods","name":"*"}}`)
+	c.want(200, "root", "POST", "/grants", `{"user":"`+dev+`","permission":"configmap.keys.view","scope":{"namespace":"shop","group":"","resource":"configmaps","name":"app","key":"mode"}}`)
+
+	ask := func(who, user, scope string) map[string]map[string]any {
+		t.Helper()
+		out := c.want(200, who, "POST", "/check", `{"user":"`+user+`","scope":`+scope+`}`)
+		items := map[string]map[string]any{}
+		for _, v := range out["items"].([]any) {
+			m := v.(map[string]any)
+			items[m["permission"].(string)] = m
+		}
+		return items
+	}
+	pods := ask("root", dev, `{"namespace":"shop","resource":"pods","name":"web-1"}`)
+	if pods["resource.view"]["allowed"] != true || len(pods["resource.view"]["via"].([]any)) != 1 || pods["resource.view"]["kubernetes"] != "pending" {
+		t.Errorf("그룹으로 받은 보기: %v", pods["resource.view"])
+	}
+	if pods["pod.logs"]["allowed"] != false || pods["pod.exec"] == nil {
+		t.Errorf("받지 않은 것: %v", pods["pod.logs"])
+	}
+	if _, ok := pods["configmap.keys.view"]; ok {
+		t.Error("Pod 에 ConfigMap 권한을 물었다")
+	}
+	if ask("root", dev, `{"namespace":"bank","resource":"pods"}`)["resource.view"]["allowed"] != false {
+		t.Error("다른 네임스페이스에서도 된다")
+	}
+	cm := ask("root", dev, `{"namespace":"shop","resource":"configmaps","name":"app"}`)
+	if cm["configmap.keys.view"]["allowed"] != false || cm["configmap.keys.view"]["partial"] != true {
+		t.Errorf("키 하나만 받은 것: %v", cm["configmap.keys.view"])
+	}
+	if ask("root", dev, `{"namespace":"shop","resource":"configmaps","name":"app","key":"mode"}`)["configmap.keys.view"]["allowed"] != true {
+		t.Error("받은 키")
+	}
+	if all := ask("root", rootID, `{"namespace":"kube-system","resource":"pods"}`); all["pod.exec"]["allowed"] != true || all["pod.exec"]["kubernetes"] != "applied" {
+		t.Errorf("최고 관리자: %v", all["pod.exec"])
+	}
+	// 관리 권한이 없는 사람은 다른 사람을 물을 수 없고, 자기 자신은 된다.
+	c.want(404, "lead", "POST", "/check", `{"user":"`+dev+`","scope":{"namespace":"shop","resource":"pods"}}`)
+	if ask("lead", lead, `{"namespace":"shop","resource":"pods"}`)["resource.view"]["allowed"] != false {
+		t.Error("lead 는 받은 것이 없다")
+	}
+	for _, bad := range []string{`{"namespace":"shop","resource":"*"}`, `{"namespace":"team-*","resource":"pods"}`, `{"unit":"` + team + `"}`, `{"namespace":"shop","resource":"pods","name":"web-*"}`} {
+		c.want(400, "root", "POST", "/check", `{"user":"`+dev+`","scope":`+bad+`}`)
+	}
+}

@@ -263,6 +263,10 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - `POST /access/policies` `{ user | group, statements, dryRun? }` → `{ ids }`
   - `statements` 는 `[{ actions, resources, delegable?, expires? }]` 이고 `resources` 는 위의 `scope` 다 (`namespace` 는 빠뜨릴 수 없다). 동작과 대상의 짝마다 권한 하나가 되고, 100개까지 모두 주거나 하나도 주지 않는다.
   - `dryRun` 이면 바꾸지 않고 `{ items: [{ permission, scope, statement, result }] }` 로 하나씩 답한다 (`ok|forbidden|invalid`).
+- `POST /access/check` `{ user, scope: { namespace, group, resource, name?, key? } }` → `{ root, items: [{ permission, allowed, partial?, via, hidden?, kubernetes? }] }`. 권한의 dry-run 이다: 이 사용자가 대상 하나에서 무엇을 할 수 있는지와 그 근거를 보여 주고, 바꾸는 것은 없다.
+  - 내가 볼 수 있는 사용자만 물을 수 있다 (아니면 404). 나 자신은 언제나 된다. 대상은 하나여야 한다: `resource` 와 `namespace` 에 `*` 를 쓰거나, `unit`, `owner`, 이름 패턴을 주면 400 이다. `name` 을 비우면 그 종류의 모든 것을 묻는다.
+  - `items` 는 그 종류에 쓸 수 있는 관리 아닌 권한마다 하나다. `via` 는 그 동작을 할 수 있게 해 주는 권한(직접 받았거나 그룹으로)이며 내가 볼 수 있는 것만 싣고, 나머지는 `hidden` 에 센다. 키가 있는 권한에서 `key` 를 비웠는데 일부 키만 되면 `allowed: false`, `partial: true` 다.
+  - `kubernetes` 는 쿠버네티스 권한(RBAC)이 필요한 동작에만 있다: 근거 가운데 가장 잘 연결된 상태이고, 근거가 없으면 `none` 이다. 최고 관리자는 `applied` 다.
 - `DELETE /access/grants/{id}` → 204. 이 권한에서 나온 권한도 모두 사라진다.
 
 ## GET /api/v1/catalog/kinds
@@ -373,7 +377,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 가린 값(`<가림>`)은 바꾸지 않은 자리에서만 서버가 지금 값으로 되돌린다. 목록은 그대로인 항목과 이름이 같은 항목을 짝짓는다. 다른 자리로 옮기거나 일부에 쓰면 422 `masked`, 숨긴 어노테이션을 덮어쓰면 422 `hidden` 이다. 되돌린 값은 답에 넣지 않는다.
 - 고칠 수 있는 부분이 `base` 와 다르면 409 `changed` 다. 상태만 바뀐 것은 괜찮다. 보낼 때는 UID 와 resourceVersion 으로 묶고, 모르는 필드는 거부한다. 바뀐 것이 없으면 409 `unchanged` 다.
 - 정책은 ServiceAccount, finalizer, 소유자의 변경과 호스트 권한(hostNetwork, hostPID, hostIPC, hostPath, privileged, capabilities 추가, procMount), Service 의 externalIPs 를 더하는 것, PVC 가 지워질 수 있는 변경을 막는다. 재시작 역할로는 고칠 수 없다.
-- 답: `{ "changes": [{ "path": "spec.template.spec.containers[app].image", "before": "app:1", "after": "app:2" }], "more": 0, "rolls": true, "argocd": false, "applied": true, "at": "…" }`. `changes` 는 화면이 보낸 두 객체를 비교한 것이다. `rolls` 는 Deployment, StatefulSet, DaemonSet 의 Pod 템플릿이 바뀐다는 뜻이다.
+- 답: `{ "changes": [{ "path": "spec.template.spec.containers[app].image", "before": "app:1", "after": "app:2" }], "more": 0, "rolls": true, "argocd": false, "applied": true, "at": "…" }`. `changes` 는 화면이 보낸 두 객체를 비교한 것이다. `rolls` 는 Deployment, StatefulSet, DaemonSet 의 Pod 템플릿이 바뀐다는 뜻이다. 미리보기(`preview`)에는 `impact` 가 붙을 수 있다 (아래).
 - API 서버가 거부하면 422 `rejected` 이고, 값 대신 필드의 이름만 알린다. 감사 기록은 `resource.patch` 이고 YAML 과 바뀐 내용은 남기지 않는다. 단계는 `workloads/change` 와 같다.
 
 ## POST /api/v1/live/resources/create
@@ -384,6 +388,26 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - KubeScope 의 `resource.create` 와 쿠버네티스 RBAC(Pod 와 워크로드는 `cluster.workloads.create`, 나머지는 `cluster.resources.create`)이 **모두** 있어야 한다. 아직 없는 리소스라 워크로드로 정한 권한은 맞지 않는다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다.
 - 정책은 호스트 권한과 호스트 포트, `nodeName`, `default` 가 아닌 ServiceAccount, 소유자와 finalizer, 100개가 넘는 복제본과 동시 실행, Service 의 externalIPs 를 막는다. **네임스페이스의 Secret 을 이름으로 넣는 것은 막지 않는다.**
 - 답: `{ "kind", "namespace", "name", "applied": true, "at": "…" }`. 할당량을 넘으면 403 `quota`, API 서버가 거부하면 422 `rejected` 이고 값은 알리지 않는다. 감사 기록은 `resource.create` 이고 YAML 은 남기지 않는다. 단계는 `workloads/change` 와 같다.
+
+### 미리보기의 영향 `impact`
+
+`resources/edit` 와 `resources/create` 의 미리보기에만 붙는다. **로그인한 사용자의 쿠버네티스 신원으로** 같은 네임스페이스의 Service(500개까지)나 Pod(200개까지)를 읽어 계산한다. 계산할 것이 없으면 빠진다.
+
+```ts
+{
+  pods?: number;        // 새로 띄우거나(만들기) 새 Pod 로 바뀔(고치기) Pod 수
+  strategy?: string;    // RollingUpdate | Recreate | OnDelete
+  services?: string[];  // 이 Pod 로 통신을 보낼 Service
+  lost?: string[];      // 고치면 더는 보내지 않는 Service (라벨을 바꾼 경우)
+  selected?: string[];  // Service 가 고를 Pod (10개까지, 나머지는 more)
+  more?: number;
+  noPods?: boolean;     // Service 가 고르는 Pod 가 하나도 없다
+  hidden?: number;      // KubeScope 에서 이름으로 볼 권한이 없어 이름을 뺀 것의 수
+  unknown?: string[];   // RBAC 이 없어 읽지 못한 것: "services" | "pods". 없다는 뜻이 아니다
+}
+```
+
+워크로드로만 받은 보기 권한은 이름을 싣지 않고 `hidden` 에 센다.
 
 ## GET /api/v1/live/pods/exec (WebSocket)
 

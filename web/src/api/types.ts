@@ -649,6 +649,25 @@ export interface AccessPreview {
   result: "ok" | "forbidden" | "invalid";
 }
 
+/** 권한 확인(dry-run)의 동작 하나. */
+export interface AccessCheckItem {
+  permission: string;
+  allowed: boolean;
+  /** 키를 정하지 않고 물었을 때 일부 키만 된다 */
+  partial?: boolean;
+  /** 이렇게 할 수 있게 해 주는 권한 (내가 볼 수 있는 것만) */
+  via: AccessGrant[];
+  /** 근거 가운데 내가 볼 수 없는 권한의 수 */
+  hidden?: number;
+  /** 쿠버네티스 권한(RBAC)이 필요한 동작이면 연결 상태 */
+  kubernetes?: ClusterState | "none";
+}
+
+export interface AccessCheck {
+  root: boolean;
+  items: AccessCheckItem[];
+}
+
 /** 워크로드를 바꾸는 요청. preview 면 서버가 확인만 하고 바꾸지 않는다. */
 export interface WorkloadChange {
   action: "restart" | "scale";
@@ -662,10 +681,30 @@ export interface WorkloadChange {
   preview?: boolean;
 }
 
+/** 만들거나 고치면 어디에 영향이 가는지. 미리보기에서만, 내 권한으로 읽은 만큼만 온다. */
+export interface ChangeImpact {
+  /** 새로 만들거나 바꿀 Pod 수 */
+  pods?: number;
+  strategy?: string;
+  /** 이 Pod 들로 통신을 보낼 Service */
+  services?: string[];
+  /** 고치면 더는 보내지 않는 Service */
+  lost?: string[];
+  /** Service 가 고를 Pod */
+  selected?: string[];
+  more?: number;
+  noPods?: boolean;
+  /** 볼 권한이 없어 이름을 빼고 센 것 */
+  hidden?: number;
+  /** 권한이 없어 확인하지 못한 것 */
+  unknown?: string[];
+}
+
 export interface CreateResult {
   kind: string;
   namespace: string;
   name: string;
+  impact?: ChangeImpact;
   applied: boolean;
   at: string;
 }
@@ -677,6 +716,7 @@ export interface EditResult {
   /** Pod 템플릿이 바뀐다 */
   rolls: boolean;
   argocd: boolean;
+  impact?: ChangeImpact;
   applied: boolean;
   at: string;
 }

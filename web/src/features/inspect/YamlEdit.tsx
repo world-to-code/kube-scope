@@ -3,6 +3,7 @@ import { ApiError, api } from "../../api/client";
 import type { EditResult, ResourceRef } from "../../api/types";
 import { useUnsaved } from "../../lib/unsaved";
 import { YamlEditor } from "../../components/YamlEditor";
+import { ImpactList } from "./ImpactList";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: EditResult } | { at: "running" } | { at: "done"; rolls: boolean };
 
@@ -98,6 +99,7 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
             {NETWORK.has(kind) ? <li className={WARN}>연결되던 통신이 끊기거나 막던 통신이 열릴 수 있습니다.</li> : null}
             {state.result.argocd ? <li>Argo CD가 관리합니다. 자동 복구(selfHeal)가 켜져 있으면 Git의 내용으로 되돌아갈 수 있습니다.</li> : null}
           </ul>
+          {state.result.impact ? <ImpactList impact={state.result.impact} creating={false} /> : null}
           <ul aria-label="바뀌는 곳" className="flex flex-col divide-y divide-line rounded-md border border-line bg-surface">
             {state.result.changes.map((c) => (
               <li key={c.path} className="flex flex-col gap-2 p-3">

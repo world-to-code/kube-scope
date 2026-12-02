@@ -71,6 +71,7 @@ type Server struct {
 	remove     DeleteObject
 	create     CreateObject
 	secrets    SecretReader // List 가 없으면 Secret 보기를 쓰지 않는다
+	list       ListObjects  // 없으면 바꾸기 전의 영향을 계산하지 않는다
 	cluster    string       // 수집한 소유자를 찾을 클러스터
 	identities string       // 사용자 신원을 두는 네임스페이스
 	log        *slog.Logger

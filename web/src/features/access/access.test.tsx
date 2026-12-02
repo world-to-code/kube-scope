@@ -80,6 +80,12 @@ function setup(me: AccessMe, path = "/access") {
         return new Response(JSON.stringify({ items }));
       }
       if (p.endsWith("/invite")) return new Response(JSON.stringify({ token: "tok", expires: "2026-12-02T00:00:00Z" }));
+      if (p === "/access/check") {
+        return new Response(JSON.stringify({ root: false, items: [
+          { permission: "resource.view", allowed: true, via: [{ id: "g2", group: "devs", permission: "resource.view", scope: pods, delegable: false }], kubernetes: "applied" },
+          { permission: "resource.history", allowed: false, via: [] },
+        ] }));
+      }
       return new Response(null, { status: 204 });
     }
     return new Response(JSON.stringify(routes[p] ?? {}), { status: p in routes ? 200 : 404 });
@@ -215,6 +221,22 @@ describe("AccessPage", () => {
     expect(sent).toEqual([]);
     await user.click(screen.getByRole("button", { name: "강제 로그아웃" }));
     await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/access/users/dev/sessions", body: undefined }]));
+  });
+
+  it("할 수 있는 일을 실행하지 않고 확인하고, 근거와 쿠버네티스 권한을 보여 준다", async () => {
+    const user = setup(ME, "/access?subject=user:dev");
+    const form = within(await screen.findByRole("form", { name: "할 수 있는 일 확인" }));
+    expect(form.getByRole("button", { name: "확인" })).toBeDisabled();
+    await user.type(form.getByRole("combobox", { name: "확인할 네임스페이스" }), "sh");
+    await user.click(await within(form.getByRole("listbox", { name: "확인할 네임스페이스 후보" })).findByRole("option", { name: /shop/ }));
+    await user.type(form.getByLabelText("이름 (비우면 전부)"), "web-1");
+    await user.click(form.getByRole("button", { name: "확인" }));
+    const result = within(await screen.findByLabelText("확인 결과"));
+    expect(result.getByText("할 수 있음 1")).toBeInTheDocument();
+    expect(result.getByText(/근거: 리소스 보기 · shop › pods › 모든 이름 · 그룹으로 받음/)).toBeInTheDocument();
+    expect(result.getByText("쿠버네티스 권한도 연결됨")).toBeInTheDocument();
+    expect(result.getByText("변경 이력 보기")).toBeInTheDocument();
+    expect(sent).toEqual([{ method: "POST", path: "/access/check", body: { user: "dev", scope: { namespace: "shop", group: "", resource: "pods", name: "web-1" } } }]);
   });
 
   it("세션이 없으면 강제 로그아웃 단추가 없다", async () => {

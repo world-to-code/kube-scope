@@ -12,6 +12,7 @@ import { getRefresh, pollInterval } from "../../lib/refresh";
 import { useChange } from "../../lib/useChange";
 import { AuditLog } from "./AuditLog";
 import { BinderStatus } from "./BinderStatus";
+import { CheckPanel } from "./CheckPanel";
 import { Directory, PresenceDot } from "./Directory";
 import { PolicyEditor } from "./PolicyEditor";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
@@ -212,6 +213,11 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
           })}
         </ul>
       </Section>
+      {user && !user.root ? (
+        <Section title="할 수 있는 일 확인 (dry-run)">
+          <CheckPanel me={me} units={d.units} user={user.id} />
+        </Section>
+      ) : null}
       {user && can("user.invite") ? <Identity user={user} /> : null}
       <Members key={`${kind}-${id}`} d={d} kind={kind} id={id} unitOf={unitOf} />
     </div>

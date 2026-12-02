@@ -82,6 +82,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 
 		"POST /api/v1/access/members/move": s.move,
 		"POST /api/v1/access/policies":     s.policy,
+		"POST /api/v1/access/check":        s.check,
 
 		"PUT /api/v1/access/units/{id}/name":     s.rename(s.store.RenameUnit),
 		"PUT /api/v1/access/users/{id}/name":     s.rename(s.store.RenameUser),
@@ -591,4 +592,99 @@ func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 		items = []store.AuditEntry{}
 	}
 	return map[string]any{"items": items, "next": next}, nil
+}
+
+// checkItem 은 동작 하나를 할 수 있는지와 그 근거다.
+type checkItem struct {
+	Permission access.Permission `json:"permission"`
+	Allowed    bool              `json:"allowed"`
+	// Partial 은 키를 정하지 않고 물었을 때 일부 키만 되는 것이다.
+	Partial bool        `json:"partial,omitempty"`
+	Via     []grantJSON `json:"via"`
+	Hidden  int         `json:"hidden,omitempty"` // 근거 가운데 묻는 사람이 볼 수 없는 권한의 수
+	// Kubernetes 는 이 동작에 쿠버네티스 권한(RBAC)이 필요할 때, 근거 가운데 가장 잘 연결된 상태다.
+	Kubernetes string `json:"kubernetes,omitempty"`
+}
+
+// check 는 사용자가 한 대상에서 무엇을 할 수 있는지 미리 본다 (권한의 dry-run). 바꾸는 것은 없다.
+// 묻는 사람이 볼 수 있는 사용자만 물을 수 있고, 근거도 묻는 사람이 볼 수 있는 권한만 보여 준다.
+func (s *Server) check(r *http.Request, who store.Actor) (any, error) {
+	var in struct {
+		User  string
+		Scope access.Scope
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	sc := in.Scope
+	if sc.Unit != "" || sc.Resource == "" || sc.Resource == access.Any || sc.Group == access.Any || strings.Contains(sc.Namespace, access.Any) ||
+		strings.Contains(sc.Name, access.Any) || sc.Owner != "" {
+		return nil, access.ErrInvalid // 하나의 대상을 묻는다
+	}
+	if sc.Name == "" {
+		sc.Name = access.Any // 이름을 비우면 그 종류의 모든 것
+	}
+	st, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	if in.User != who.ID {
+		if _, err := st.User(who.ID, in.User, access.UserView); err != nil {
+			return nil, err
+		}
+	}
+	visible := map[string]bool{}
+	for _, g := range st.Directory(who.ID).Grants {
+		visible[g.ID] = true
+	}
+	items := []checkItem{}
+	for p, info := range access.Catalog {
+		if info.Management || info.Role != "" || !info.Ready || !access.Fits(p, sc.Group+"/"+sc.Resource) {
+			continue
+		}
+		at := sc
+		if info.Keyed && at.Key == "" {
+			at.Key = access.Any
+		}
+		item := checkItem{Permission: p, Via: []grantJSON{}}
+		via := st.Explain(in.User, p, at)
+		if len(via) == 0 && info.Keyed && sc.Key == "" {
+			// 모든 키는 아니어도, 어떤 키는 될 수 있다.
+			for _, g := range st.Effective(in.User) {
+				if g.Scope.Key != "" && g.Scope.Key != access.Any && len(st.Explain(in.User, p, access.Scope{Namespace: sc.Namespace, Group: sc.Group, Resource: sc.Resource, Name: sc.Name, Key: g.Scope.Key})) > 0 {
+					item.Partial = true
+					via = st.Explain(in.User, p, access.Scope{Namespace: sc.Namespace, Group: sc.Group, Resource: sc.Resource, Name: sc.Name, Key: g.Scope.Key})
+					break
+				}
+			}
+		}
+		item.Allowed = st.Root(in.User) || len(via) > 0 && !item.Partial
+		var shown []access.Grant
+		for _, g := range via {
+			if visible[g.ID] {
+				shown = append(shown, g)
+			} else {
+				item.Hidden++
+			}
+		}
+		if len(shown) > 0 {
+			if item.Via, err = s.withStates(r.Context(), st, shown, ""); err != nil {
+				return nil, err
+			}
+		}
+		if len(access.RolesFor(p, sc.Group, sc.Resource)) > 0 && sc.Namespace != "" {
+			item.Kubernetes = "none"
+			for _, g := range item.Via {
+				if g.Cluster != "" && slices.Index(bindingOrder, g.Cluster) > slices.Index(bindingOrder, item.Kubernetes) {
+					item.Kubernetes = g.Cluster
+				}
+			}
+			if st.Root(in.User) {
+				item.Kubernetes = store.BindingApplied // 최고 관리자는 관리기가 모든 곳에 연결한다
+			}
+		}
+		items = append(items, item)
+	}
+	slices.SortFunc(items, func(a, b checkItem) int { return strings.Compare(string(a.Permission), string(b.Permission)) })
+	return map[string]any{"root": st.Root(in.User), "items": items}, nil
 }

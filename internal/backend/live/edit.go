@@ -60,6 +60,7 @@ type editOutput struct {
 	More    int           `json:"more"`  // 너무 많아서 싣지 않은 변경
 	Rolls   bool          `json:"rolls"` // Pod 템플릿이 바뀐다
 	ArgoCD  bool          `json:"argocd"`
+	Impact  *Impact       `json:"impact,omitempty"` // 미리보기에서만
 	Applied bool          `json:"applied"`
 	At      time.Time     `json:"at"`
 }
@@ -204,6 +205,7 @@ func (s *Server) editResource(w http.ResponseWriter, r *http.Request) {
 		out.Changes = append(out.Changes, c)
 	})
 	if in.Preview {
+		out.Impact = s.impact(ctx, username, in.Kind, in.Namespace, raw, next, obj.Object, out.Rolls, s.seer(ctx, who.ID, in.Namespace))
 		reply(w, http.StatusOK, out)
 		return
 	}

@@ -67,6 +67,7 @@ type createOutput struct {
 	Kind      string    `json:"kind"`
 	Namespace string    `json:"namespace"`
 	Name      string    `json:"name"`
+	Impact    *Impact   `json:"impact,omitempty"` // 미리보기에서만
 	Applied   bool      `json:"applied"`
 	At        time.Time `json:"at"`
 }
@@ -145,6 +146,7 @@ func (s *Server) createResource(w http.ResponseWriter, r *http.Request) {
 	}
 	out := createOutput{Kind: kind, Namespace: namespace, Name: name, At: s.now().UTC()}
 	if preview {
+		out.Impact = s.impact(ctx, username, kind, namespace, nil, obj.Object, nil, false, s.seer(ctx, who.ID, namespace))
 		reply(w, http.StatusOK, out)
 		return
 	}
