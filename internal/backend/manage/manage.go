@@ -562,7 +562,7 @@ func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 		return nil, access.ErrDenied
 	}
 	q := r.URL.Query()
-	f := store.AuditFilter{Type: q.Get("type"), Outcome: q.Get("outcome"), Query: q.Get("q"), Limit: auditPage + 1}
+	f := store.AuditFilter{Type: q.Get("type"), Outcome: q.Get("outcome"), Query: q.Get("q"), Actor: q.Get("actor"), Session: q.Get("session"), Limit: auditPage + 1}
 	if v := q.Get("before"); v != "" {
 		if f.Before, err = strconv.ParseInt(v, 10, 64); err != nil || f.Before <= 0 {
 			return nil, access.ErrInvalid
@@ -576,7 +576,8 @@ func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 		}
 	}
 	if _, ok := store.AuditTypes[f.Type]; f.Type != "" && !ok || !slices.Contains([]string{"", "allowed", "denied"}, f.Outcome) ||
-		len(f.Query) > 200 || !utf8.ValidString(f.Query) || strings.ContainsRune(f.Query, 0) {
+		len(f.Query) > 200 || !utf8.ValidString(f.Query) || strings.ContainsRune(f.Query, 0) ||
+		len(f.Actor) > 200 || !utf8.ValidString(f.Actor) || strings.ContainsRune(f.Actor, 0) || len(f.Session) > 64 || strings.Trim(f.Session, "0123456789abcdefABCDEF") != "" {
 		return nil, access.ErrInvalid
 	}
 	items, err := s.store.Audit(r.Context(), f)

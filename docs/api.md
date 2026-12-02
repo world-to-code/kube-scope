@@ -240,7 +240,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
   - `applied` 와 `failed` 는 최근 2분 안에 확인한 바인딩 가운데 있는 것과 만들지 못한 것의 수다. 최고 관리자에게 자동으로 연결하는 것도 센다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
-- `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다.
+- `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=&actor=&session=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다. `actor` 는 한 사람(`actorId`)이 한 일만, `session` 은 한 터미널(16진수)의 열고 닫음과 명령만 거른다.
   - `type` 은 `login|grant|member|user|group|unit|config|logs|yaml`, `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
   - `names` 는 그때의 이름(`{ id: { kind, name } }`), `client` 는 `{ id, ip, agent, method, path }`, `reason` 은 거부한 이유(`not_found|forbidden|invalid|kubernetes_forbidden`)다. 예전 기록에는 비어 있다.
   - `ip` 는 `CLIENT_IP_HEADER` 로 정한 헤더의 값이다. 그 프록시를 거치지 않고 들어온 요청은 값을 꾸밀 수 있다. 쿼리 문자열은 남기지 않는다.

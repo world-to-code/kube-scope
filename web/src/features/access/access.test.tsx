@@ -375,6 +375,24 @@ describe("AccessPage", () => {
     expect(screen.getByText("ls -al /data")).toBeInTheDocument();
   });
 
+  it("감사 기록을 한 사람이나 한 터미널로 좁히고, 조건을 지울 수 있다", async () => {
+    const user = setup(ROOT, "/access?view=audit");
+    await user.click(await screen.findByText("ls -al /data"));
+    await user.click(screen.getByRole("button", { name: "이 터미널의 열고 닫음과 명령 모두 보기" }));
+    await waitFor(() => expect(asked.some((a) => a.includes("/access/audit") && a.includes("session=abc123"))).toBe(true));
+    expect(within(screen.getByLabelText("좁힌 조건")).getByText(/터미널: abc123/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "lead이(가) 한 일만 보기" }));
+    await waitFor(() => expect(asked.some((a) => a.includes("actor=me") && a.includes("session=abc123"))).toBe(true));
+    await user.click(screen.getByRole("button", { name: "터미널 조건 지우기" }));
+    await user.click(screen.getByRole("button", { name: "사람 조건 지우기" }));
+    expect(screen.queryByLabelText("좁힌 조건")).toBeNull();
+  });
+
+  it("최고 관리자는 사용자 화면에서 그 사람의 감사 기록으로 간다", async () => {
+    setup(ROOT, "/access?subject=user:dev");
+    expect(await screen.findByRole("link", { name: "감사 기록 보기" })).toHaveAttribute("href", "/access?view=audit&actor=dev");
+  });
+
   it("최고 관리자는 거부된 시도까지 감사 기록을 본다", async () => {
     const user = setup(ROOT, "/access?view=audit");
     const row = await screen.findByRole("button", { name: /lead.*사용자 만들기.*dev.*거부됨/ });

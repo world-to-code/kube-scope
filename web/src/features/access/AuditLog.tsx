@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router";
 import { accessAuditQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessScope, AuditEntry, AuditFilter } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -59,7 +60,7 @@ function NameAndId({ v }: { v: Named }) {
   );
 }
 
-function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory: AccessDirectory }) {
+function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: AccessMe; directory: AccessDirectory; onNarrow: (name: "actor" | "session", value: string) => void }) {
   const at = parseTime(e.at);
   const name = (id: unknown) => (typeof id === "string" && id !== "" ? resolveName(e, directory, id) : null);
   const str = (key: string) => (typeof e.detail[key] === "string" ? e.detail[key] : "");
@@ -176,6 +177,18 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
           </div>
         </section>
       ) : null}
+      <div className="flex flex-wrap gap-2 lg:col-span-2">
+        {e.actorId && e.actorId !== "system" && e.actorId !== "invite" ? (
+          <button type="button" onClick={() => onNarrow("actor", e.actorId)} className={BUTTON}>
+            {`${e.actor || "이 사람"}이(가) 한 일만 보기`}
+          </button>
+        ) : null}
+        {(e.action === "pod.exec" || e.action === "pod.exec.command") && str("session") ? (
+          <button type="button" onClick={() => onNarrow("session", str("session"))} className={BUTTON}>
+            이 터미널의 열고 닫음과 명령 모두 보기
+          </button>
+        ) : null}
+      </div>
       <details className="min-w-0 text-sm text-ink-2 lg:col-span-2">
         <summary className="cursor-pointer font-semibold">원본 기록 보기 (번호 {e.seq})</summary>
         <pre className="mt-2 overflow-x-auto rounded-md border border-line bg-surface p-3 font-mono text-xs text-ink">{JSON.stringify(e, null, 2)}</pre>
@@ -186,7 +199,20 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
 
 /** 감사 기록. 한 줄을 누르면 누가, 무엇을, 언제, 어떻게 했는지 표로 열린다. */
 export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDirectory }) {
-  const [filter, setFilter] = useState<AuditFilter>({ q: "", type: "", outcome: "", from: "" });
+  // 사람과 터미널은 다른 화면에서 링크로 열 수 있게 주소에 둔다.
+  const [params, setParams] = useSearchParams();
+  const actor = params.get("actor") ?? "";
+  const session = params.get("session") ?? "";
+  const narrow = (name: "actor" | "session", value: string) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (value) next.set(name, value);
+      else next.delete(name);
+      return next;
+    });
+  const [base, setFilter] = useState<AuditFilter>({ q: "", type: "", outcome: "", from: "" });
+  const filter: AuditFilter = { ...base, ...(actor ? { actor } : {}), ...(session ? { session } : {}) };
+  const actorName = actor ? (directory.users.find((u) => u.id === actor)?.name ?? actor) : "";
   const [text, setText] = useState("");
   const [days, setDays] = useState("");
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
@@ -200,18 +226,18 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
         className="grid gap-2 border-b border-line p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_150px_130px_140px_auto]"
         onSubmit={(e) => {
           e.preventDefault();
-          setFilter({ ...filter, q: text.trim() });
+          setFilter({ ...base, q: text.trim() });
         }}
       >
         <input type="search" aria-label="감사 기록 검색" placeholder="사람, 대상, 네임스페이스, IP 검색" maxLength={60} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
-        <select aria-label="작업 종류" value={filter.type} onChange={(e) => setFilter({ ...filter, type: e.target.value })} className={FIELD}>
+        <select aria-label="작업 종류" value={filter.type} onChange={(e) => setFilter({ ...base, type: e.target.value })} className={FIELD}>
           {TYPES.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
           ))}
         </select>
-        <select aria-label="결과" value={filter.outcome} onChange={(e) => setFilter({ ...filter, outcome: e.target.value })} className={FIELD}>
+        <select aria-label="결과" value={filter.outcome} onChange={(e) => setFilter({ ...base, outcome: e.target.value })} className={FIELD}>
           <option value="">모든 결과</option>
           <option value="allowed">성공</option>
           <option value="denied">거부됨</option>
@@ -221,7 +247,7 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
           value={days}
           onChange={(e) => {
             setDays(e.target.value);
-            setFilter({ ...filter, from: e.target.value ? new Date(Date.now() - Number(e.target.value) * 86_400_000).toISOString() : "" });
+            setFilter({ ...base, from: e.target.value ? new Date(Date.now() - Number(e.target.value) * 86_400_000).toISOString() : "" });
           }}
           className={FIELD}
         >
@@ -236,6 +262,26 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
         </button>
       </form>
 
+      {actor || session ? (
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-sm" aria-label="좁힌 조건">
+          {actor ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent">
+              {`사람: ${actorName}`}
+              <button type="button" aria-label="사람 조건 지우기" onClick={() => narrow("actor", "")} className="px-1">
+                ×
+              </button>
+            </span>
+          ) : null}
+          {session ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 font-semibold text-accent">
+              {`터미널: ${session.slice(0, 8)}…`}
+              <button type="button" aria-label="터미널 조건 지우기" onClick={() => narrow("session", "")} className="px-1">
+                ×
+              </button>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       {audit.isPending ? (
         <SkeletonRows />
       ) : audit.isError && !audit.data ? (
@@ -278,7 +324,7 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
                     {PHASE_SHORT[changeText(e) === null ? "" : String(e.detail.phase)] ?? (e.outcome === "denied" ? "거부됨" : "성공")}
                   </span>
                 </button>
-                {shown ? <Details e={e} me={me} directory={directory} /> : null}
+                {shown ? <Details e={e} me={me} directory={directory} onNarrow={narrow} /> : null}
               </li>
             );
           })}

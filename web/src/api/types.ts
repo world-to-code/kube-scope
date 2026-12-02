@@ -600,6 +600,10 @@ export interface AuditFilter {
   outcome: string;
   /** 이 시각부터 (RFC 3339). 빈 문자열이면 전체 */
   from: string;
+  /** 한 사람이 한 일만 (사용자 ID) */
+  actor?: string;
+  /** 한 터미널의 열고 닫음과 명령만 */
+  session?: string;
 }
 
 export interface CatalogObjectsResponse {

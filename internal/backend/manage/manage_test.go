@@ -539,7 +539,24 @@ func TestPolicyMoveAndAudit(t *testing.T) {
 	if v := find("from=2999-01-01T00:00:00Z"); len(v) != 0 {
 		t.Errorf("기간: %v", v)
 	}
-	for _, q := range []string{"type=x", "outcome=x", "from=x", "before=-1", "q=%00", "q=%ff"} {
+	root := rootID(c)
+	if v := find("actor=" + root); len(v) == 0 || v[0].(map[string]any)["actorId"] != root {
+		t.Errorf("한 사람: %v", v)
+	}
+	if v := find("actor=" + dev); len(v) != 0 {
+		t.Errorf("한 일이 없는 사람: %v", v)
+	}
+	ctx := context.Background()
+	who := store.Actor{ID: root, Name: "최고 관리자"}
+	for _, sess := range []string{"aa11", "bb22"} {
+		if err := c.st.AuditCommand(ctx, who, "shop", "web-1", "uid", "app", sess, "ls "+sess, false, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v := find("session=aa11"); len(v) != 1 || v[0].(map[string]any)["detail"].(map[string]any)["command"] != "ls aa11" {
+		t.Errorf("한 터미널: %v", v)
+	}
+	for _, q := range []string{"type=x", "outcome=x", "from=x", "before=-1", "q=%00", "q=%ff", "session=zz", "actor=%00"} {
 		c.want(400, "root", "GET", "/audit?"+q, "")
 	}
 }

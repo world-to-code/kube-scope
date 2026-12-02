@@ -168,7 +168,7 @@ export const api = {
   accessAudit: (f: AuditFilter, before: number, signal?: AbortSignal) =>
     getJson<{ items: AuditEntry[]; next: number }>(
       "/access/audit",
-      { before: before || undefined, q: f.q || undefined, type: f.type || undefined, outcome: f.outcome || undefined, from: f.from || undefined },
+      { before: before || undefined, q: f.q || undefined, type: f.type || undefined, outcome: f.outcome || undefined, from: f.from || undefined, actor: f.actor || undefined, session: f.session || undefined },
       signal,
     ),
 

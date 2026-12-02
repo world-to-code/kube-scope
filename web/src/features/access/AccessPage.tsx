@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { accessDirectoryQuery, accessMeQuery, meQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
@@ -164,6 +164,11 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
               ) : (
                 <Confirm label="사용 중지 (차단)" name={item.name} warning="바로 로그아웃되고, 다시 사용으로 바꿀 때까지 로그인할 수 없습니다. 이 사람이 다른 사람에게 나눠 준 권한은 남습니다." run={() => api.accessChange("PUT", `${path}/disabled`, { disabled: true })} />
               )
+            ) : null}
+            {user && me.root ? (
+              <Link to={`/access?view=audit&actor=${encodeURIComponent(user.id)}`} className={BUTTON}>
+                감사 기록 보기
+              </Link>
             ) : null}
             {can(`${kind}.delete`) ? (
               <Confirm label="삭제" name={item.name} warning={`이 ${KIND_TEXT[kind]}의 권한과 거기서 나온 권한도 모두 사라집니다.`} run={() => api.accessChange("DELETE", path)} />

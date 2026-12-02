@@ -537,6 +537,8 @@ type AuditFilter struct {
 	Type    string // AuditTypes 의 이름
 	Outcome string
 	Query   string // 사람, 대상, 내용, 접속 정보
+	Actor   string // 한 사람이 한 일만 (actor_id 가 같은 것)
+	Session string // 한 터미널의 열고 닫음과 명령만
 	From    time.Time
 	To      time.Time
 	Limit   int
@@ -571,6 +573,12 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 	}
 	if f.Query != "" {
 		q.and("concat_ws(' ', actor, actor_id, target, action, names::text, detail::text, client::text) ilike ", "%"+escapeLike(f.Query)+"%")
+	}
+	if f.Actor != "" {
+		q.and("actor_id = ", f.Actor)
+	}
+	if f.Session != "" {
+		q.and("action like 'pod.exec%' and detail->>'session' = ", f.Session)
 	}
 	if !f.From.IsZero() {
 		q.and("ts >= ", f.From)
