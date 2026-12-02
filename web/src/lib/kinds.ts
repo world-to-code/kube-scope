@@ -101,7 +101,10 @@ export function namespaceLabel(ns: string): string {
  * 그래프가 읽을 네임스페이스. 클러스터 공통 리소스와 이어진 것(Node 위의 Pod, PV 를 쓰는 PVC)은 다른 네임스페이스에 있으므로,
  * 그런 리소스를 집중해서 볼 때는 전체를 읽는다.
  */
-export function graphNamespace(namespace: string | null, focus: string | null): string | null {
+export function graphNamespace(namespace: string | null, focus: string | null, focusKind?: string): string | null {
+  // Gateway 는 다른 네임스페이스의 HTTPRoute 를 거쳐 또 다른 네임스페이스의 Service 로 보낸다.
+  // 고른 네임스페이스만 읽으면 HTTPRoute 까지만 오므로, Gateway 에 집중할 때는 전체를 읽는다.
+  if (focus !== null && focusKind === "Gateway") return null;
   return focus !== null && namespace === CLUSTER_NAMESPACE_PARAM ? null : namespace;
 }
 

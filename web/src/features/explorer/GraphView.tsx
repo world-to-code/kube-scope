@@ -21,7 +21,7 @@ import {
   type ReactFlowState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { graphQuery } from "../../api/queries";
+import { graphQuery, resourceDetailQuery } from "../../api/queries";
 import type { EdgeType, GraphEdge, GraphNode, Kind, Status } from "../../api/types";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FitIcon, WarnIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonBlock, Toggle } from "../../components/States";
@@ -451,7 +451,13 @@ const FULL_FIT = { padding: 28, minZoom: 0.04, maxZoom: 1 };
 
 function GraphInner() {
   const [url, update] = useUrlState();
-  const query = useQuery(graphQuery(graphNamespace(url.namespace, url.focus), url.at, url.problemsOnly && url.focus === null));
+  // 집중한 리소스의 종류 (상세 패널이 이미 읽은 것을 함께 쓴다). 네임스페이스를 고른 채 Gateway 에 집중하면 전체를 읽는다.
+  const focusKind = useQuery({
+    ...resourceDetailQuery(url.focus ?? "", url.at),
+    enabled: url.focus !== null && url.namespace !== null,
+    select: (d) => d.resource.kind,
+  }).data;
+  const query = useQuery(graphQuery(graphNamespace(url.namespace, url.focus, focusKind), url.at, url.problemsOnly && url.focus === null));
   const flow = useReactFlow<AnyNode, Edge>();
 
   const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);

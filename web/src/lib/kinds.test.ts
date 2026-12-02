@@ -7,5 +7,7 @@ describe("graphNamespace", () => {
     expect(graphNamespace("_cluster", null)).toBe("_cluster");
     expect(graphNamespace("demo", "pod-1")).toBe("demo");
     expect(graphNamespace(null, null)).toBeNull();
+    expect(graphNamespace("ingress", "gw-1", "Gateway")).toBeNull();
+    expect(graphNamespace("ingress", "rt-1", "HTTPRoute")).toBe("ingress");
   });
 });
