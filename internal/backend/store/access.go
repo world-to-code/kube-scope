@@ -761,6 +761,19 @@ func (s *Store) AuditSecret(ctx context.Context, who Actor, action, namespace, n
 	return audit(ctx, s.pool, who, change{action: action, target: target, detail: detail, reason: reason}, outcome)
 }
 
+// AuditCommand 는 터미널에서 Enter 로 보낸 한 줄을 남긴다. 감사 기록을 볼 수 있는 관리자만 본다.
+// approx 는 탭, 방향키 등으로 실제 실행한 명령과 다를 수 있다는 뜻이고, cancelled 는 Ctrl-C 로 버린 줄이다.
+func (s *Store) AuditCommand(ctx context.Context, who Actor, namespace, name, uid, container, session, line string, approx, cancelled bool) error {
+	detail := map[string]any{"kind": "Pod", "namespace": namespace, "name": name, "uid": uid, "container": container, "session": session, "command": line}
+	if approx {
+		detail["approx"] = true
+	}
+	if cancelled {
+		detail["cancelled"] = true
+	}
+	return audit(ctx, s.pool, who, change{action: "pod.exec.command", target: namespace + "/" + name, detail: detail}, "allowed")
+}
+
 // WorkloadChange 의 단계. 실행하면 시도(started)를 먼저 남기고 결과를 하나 더 남긴다.
 const (
 	ChangeDenied  = "denied"
@@ -774,6 +787,7 @@ const (
 type WorkloadChange struct {
 	Action, Kind, Namespace, Name, UID string
 	Container                          string // exec 만
+	Session                            string // exec 만: 이 터미널의 명령 기록과 잇는다
 	From, To                           *int64 // 복제본 수
 	Preview                            bool
 	Phase, Reason                      string
@@ -794,6 +808,9 @@ func (s *Store) AuditChange(ctx context.Context, who Actor, c WorkloadChange) er
 	}
 	if c.Container != "" {
 		detail["container"] = c.Container
+	}
+	if c.Session != "" {
+		detail["session"] = c.Session
 	}
 	if c.Preview {
 		detail["preview"] = true

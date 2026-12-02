@@ -59,7 +59,7 @@ it("누를 때만 열고, 열린 동안에는 떠나기 전에 묻고, 다시 �
   expect(opened[0]?.target).toEqual({ namespace: "shop", name: "web-1", uid: "p1", container: "side" });
   expect(screen.getByText("연결하는 중")).toBeInTheDocument();
   act(() => opened[0]?.onReady());
-  expect(screen.getByText("연결됨")).toBeInTheDocument();
+  expect(screen.getByText("연결됨 · 입력한 명령을 기록하는 중")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "컨테이너" })).toBeDisabled();
   expect(opened).toHaveLength(1);
 

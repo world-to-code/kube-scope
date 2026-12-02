@@ -2,6 +2,8 @@ package live
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -136,6 +138,8 @@ func (in execInput) valid() bool {
 // execEvent 는 글자 메시지다. 출력은 이진 메시지로 보낸다.
 type execEvent struct {
 	Ready bool `json:"ready,omitempty"`
+	// Recorded 는 입력한 명령을 감사 기록에 남긴다는 뜻이다. 화면이 알린다.
+	Recorded bool `json:"recorded,omitempty"`
 	// End 는 끝난 이유다 (docs/api.md).
 	End string `json:"end,omitempty"`
 }
@@ -143,6 +147,7 @@ type execEvent struct {
 // 터미널을 끝내는 이유. context 의 원인으로 쓰며 글자가 곧 화면에 보내는 값이다.
 var (
 	errExecClosed   = errors.New("closed")
+	errExecRecord   = errors.New("record_failed") // 명령을 기록하지 못했다
 	errExecIdle     = errors.New("idle")
 	errExecTimeout  = errors.New("timeout")
 	errExecLimit    = errors.New("limit")
@@ -255,11 +260,12 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 		end("bad_request")
 		return
 	}
+	termID := newTermID() // 이 터미널의 명령 기록을 시작, 끝 기록과 잇는다
 	record := func(phase, reason string) error {
 		actx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), recheckLimit)
 		defer cancel()
 		err := s.store.AuditChange(actx, who, store.WorkloadChange{Action: "exec", Kind: "Pod", Namespace: in.Namespace, Name: in.Name, UID: in.UID,
-			Container: in.Container, Phase: phase, Reason: reason})
+			Container: in.Container, Session: termID, Phase: phase, Reason: reason})
 		if err != nil {
 			s.log.Error("감사 기록 실패", "error", err)
 		}
@@ -347,6 +353,10 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 	defer context.AfterFunc(ctx, func() { _ = stdin.CloseWithError(io.EOF); _ = input.Close() })()
 	queue := &sizes{ch: make(chan remotecommand.TerminalSize, 1), done: ctx.Done()}
 	queue.set(in.termSize)
+	// 입력한 명령을 줄 단위로 감사 기록에 남긴다. Enter 가 든 입력은 기록을 마친 뒤에 셸로 보낸다.
+	// 기록하지 못하면 그 입력은 보내지 않고 터미널을 끊는다: 기록되지 않은 명령은 실행되지 않는다.
+	var lines []CommandLine
+	commands := newCmdRecorder(func(l CommandLine) { lines = append(lines, l) })
 	go func() {
 		stop(readTerminal(ctx, conn, s.exec.pong, func(p []byte) error {
 			select {
@@ -355,6 +365,17 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 				return ctx.Err()
 			}
 			idle.Reset(s.exec.idle)
+			lines = lines[:0]
+			_, _ = commands.Write(p)
+			for _, l := range lines {
+				actx, cancel := context.WithTimeout(ctx, recheckLimit)
+				err := s.store.AuditCommand(actx, who, in.Namespace, in.Name, in.UID, in.Container, termID, l.Text, l.Approx, l.Cancelled)
+				cancel()
+				if err != nil {
+					s.log.Error("명령 기록 실패", "error", err)
+					return errExecRecord
+				}
+			}
 			_, err := input.Write(p)
 			return err
 		}, queue.set))
@@ -372,7 +393,7 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 			isReady = true
 			opening.Stop()
 			close(ready)
-			if err := out.event(execEvent{Ready: true}); err != nil {
+			if err := out.event(execEvent{Ready: true, Recorded: true}); err != nil {
 				stop(errExecClosed)
 				return 0, err
 			}
@@ -447,6 +468,13 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 	end(reason)
 }
 
+// newTermID 는 터미널 하나를 가리키는 임의의 값이다.
+func newTermID() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
 // errNoShell 은 컨테이너에 셸이 없어서 열지 못한 것이다.
 var errNoShell = errors.New("no_shell")
 
@@ -457,7 +485,7 @@ func isStatus(err error) bool {
 
 // execReason 은 화면에 알리고 감사 기록에 남길 이유다. denied 면 권한이나 정책 때문이다. 쿠버네티스의 오류 문장은 쓰지 않는다.
 func (s *Server) execReason(err error) (reason string, denied bool) {
-	for _, known := range []error{errExecClosed, errExecIdle, errExecTimeout, errExecLimit, errExecShutdown, errExecSetup, errNoShell} {
+	for _, known := range []error{errExecRecord, errExecClosed, errExecIdle, errExecTimeout, errExecLimit, errExecShutdown, errExecSetup, errNoShell} {
 		if errors.Is(err, known) {
 			return known.Error(), false
 		}
@@ -493,7 +521,10 @@ func readTerminal(ctx context.Context, conn *websocket.Conn, pong time.Duration,
 			return errExecClosed
 		}
 		if kind == websocket.BinaryMessage {
-			if input(raw) != nil {
+			if err := input(raw); err != nil {
+				if errors.Is(err, errExecRecord) {
+					return err
+				}
 				return errExecClosed
 			}
 			continue

@@ -43,6 +43,7 @@ type Store interface {
 	AuditYAMLRead(ctx context.Context, who store.Actor, kind, namespace, name, uid, reason string) error
 	AuditConfigEdit(ctx context.Context, who store.Actor, namespace, name, key string, preview bool, phase, reason string) error
 	AuditChange(ctx context.Context, who store.Actor, c store.WorkloadChange) error
+	AuditCommand(ctx context.Context, who store.Actor, namespace, name, uid, container, session, line string, approx, cancelled bool) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 }
 

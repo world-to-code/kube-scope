@@ -103,7 +103,20 @@ function Details({ e, me, directory }: { e: AuditEntry; me: AccessMe; directory:
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
           ["종류", e.action === "resource.yaml.view" || e.action === "resource.delete" || e.action === "resource.patch" || e.action === "resource.create" || e.action.startsWith("workload.") ? str("kind") : ""],
           ["크기", typeof e.detail.to === "number" ? `${typeof e.detail.from === "number" ? `${e.detail.from}개에서 ` : ""}${e.detail.to}개로` : ""],
-          ["컨테이너", e.action === "pod.exec" ? str("container") : e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
+          [
+            "명령",
+            e.action === "pod.exec.command" ? (
+              <span>
+                <code className="font-mono text-xs break-all whitespace-pre-wrap">{str("command")}</code>
+                {e.detail.cancelled === true ? <span className="ml-2 text-xs text-ink-3">Ctrl-C로 버림</span> : null}
+                {e.detail.approx === true ? <span className="ml-2 text-xs text-ink-3">탭 완성이나 방향키를 써서 실제 실행한 것과 다를 수 있음</span> : null}
+              </span>
+            ) : (
+              ""
+            ),
+          ],
+          ["터미널", e.action === "pod.exec" || e.action === "pod.exec.command" ? <span className="font-mono text-xs">{str("session")}</span> : ""],
+          ["컨테이너", e.action === "pod.exec" || e.action === "pod.exec.command" ? str("container") : e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
           ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],
           ["원래 그룹", from ? <NameAndId v={from} /> : ""],
           ["만든 영역", unit ? <NameAndId v={unit} /> : ""],
@@ -256,7 +269,10 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
                   </span>
                   <span className="tnum order-3 col-start-2 text-ink-3 md:order-none md:col-start-auto">{at === null ? e.at : formatFull(at)}</span>
                   <strong className="order-1 min-w-0 truncate text-ink md:order-none">{e.actor || e.actorId}</strong>
-                  <span className="order-4 col-start-2 min-w-0 truncate text-ink md:order-none md:col-start-auto">{actionText(e.action, me.catalog)}</span>
+                  <span className="order-4 col-start-2 min-w-0 truncate text-ink md:order-none md:col-start-auto">
+                    {actionText(e.action, me.catalog)}
+                    {e.action === "pod.exec.command" && typeof e.detail.command === "string" ? <code className="ml-2 font-mono text-xs text-ink-2">{e.detail.command}</code> : null}
+                  </span>
                   <span className="order-5 col-start-2 min-w-0 truncate text-ink-2 md:order-none md:col-start-auto">{user ? `${user.name || user.id} → ${label}` : label}</span>
                   <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.outcome === "denied" || BAD_PHASES.has(String(e.detail.phase)) ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>
                     {PHASE_SHORT[changeText(e) === null ? "" : String(e.detail.phase)] ?? (e.outcome === "denied" ? "거부됨" : "성공")}

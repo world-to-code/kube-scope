@@ -40,9 +40,11 @@ type fakeStore struct {
 	root     bool
 	auditErr error
 	// auditFail 은 기록하지 못할 변경의 단계다.
-	auditFail string
-	audits    []string
-	owners    map[string][]string
+	auditFail  string
+	audits     []string
+	owners     map[string][]string
+	commands   []string // 터미널에서 기록한 줄
+	commandErr error
 }
 
 func (f *fakeStore) GetSession(context.Context, []byte, time.Time) (store.Session, error) {
@@ -57,6 +59,14 @@ func (f *fakeStore) LoadAccess(context.Context) (*access.State, error) {
 func (f *fakeStore) AuditConfigRead(_ context.Context, who store.Actor, ns, name, key, reason string) error {
 	f.audits = append(f.audits, strings.Join([]string{who.ID, ns, name, key, reason}, "|"))
 	return f.auditErr
+}
+
+func (f *fakeStore) AuditCommand(_ context.Context, who store.Actor, ns, name, uid, container, session, line string, approx, cancelled bool) error {
+	f.commands = append(f.commands, line)
+	if f.commandErr != nil {
+		return f.commandErr
+	}
+	return nil
 }
 
 func (f *fakeStore) AuditSecret(_ context.Context, who store.Actor, action, ns, name, key, reason string) error {

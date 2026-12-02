@@ -51,7 +51,14 @@ function setup(me: AccessMe, path = "/access") {
     "/access/me": me,
     "/access/directory": dir,
     ...(binder ? { "/access/binder": binder } : {}),
-    "/access/audit": { items: [{ seq: 1, at: "2026-12-01T00:00:00Z", actorId: "me", actor: "lead", action: "user.create", target: "dev", outcome: "denied", detail: {} }], next: 0 },
+    "/access/audit": {
+      items: [
+        { seq: 2, at: "2026-12-01T00:01:00Z", actorId: "me", actor: "lead", action: "pod.exec.command", target: "shop/web-1", outcome: "allowed",
+          detail: { kind: "Pod", namespace: "shop", name: "web-1", container: "app", session: "abc123", command: "ls -al /data", approx: true } },
+        { seq: 1, at: "2026-12-01T00:00:00Z", actorId: "me", actor: "lead", action: "user.create", target: "dev", outcome: "denied", detail: {} },
+      ],
+      next: 0,
+    },
     "/catalog/objects": { items: [{ group: "apps", resource: "deployments", namespace: "shop", name: "web-api", uid: "w", createdAt: null, cells: {} }], nextCursor: null },
     "/meta": { namespaces: ["", "shop"], kinds: [] },
     "/catalog/kinds": {
@@ -298,6 +305,12 @@ describe("AccessPage", () => {
     expect(sent).toEqual([]); // 고르는 Enter 로 바로 넣지 않는다
     await user.click(screen.getByRole("button", { name: "추가" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/members", body: { group: "devs", user: "dev" } }]));
+  });
+
+  it("터미널에서 입력한 명령이 감사 기록에 보인다", async () => {
+    setup(ROOT, "/access?view=audit");
+    expect(await screen.findByText("터미널 명령")).toBeInTheDocument();
+    expect(screen.getByText("ls -al /data")).toBeInTheDocument();
   });
 
   it("최고 관리자는 거부된 시도까지 감사 기록을 본다", async () => {

@@ -30,6 +30,7 @@ const ENDED: Record<string, string> = {
   kubernetes_forbidden: "쿠버네티스 권한(RBAC)으로는 이 Pod에 접속할 수 없습니다.",
   policy_denied: "클러스터의 정책이 접속을 막았습니다.",
   access_lost: "로그인 상태나 권한이 바뀌어 터미널을 닫고 화면을 지웠습니다.",
+  record_failed: "입력한 명령을 감사 기록에 남기지 못해 그 명령은 보내지 않고 터미널을 닫았습니다.",
   gone: "Pod가 없어졌거나 다시 만들어졌습니다.",
   rejected: "이 컨테이너에 접속할 수 없습니다. 실행 중인지 확인하세요.",
   no_shell: "셸을 시작하지 못했습니다. 컨테이너에 sh가 없거나 실행 중이 아닐 수 있습니다.",

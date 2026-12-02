@@ -390,7 +390,8 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 서버의 이진 메시지는 출력이다. 글자 메시지는 `{ "ready": true }` 나 `{ "end": "이유" }` 다. **셸이 열린 뒤 로그인, 권한, RBAC, UID 를 다시 확인하고 `ready` 를 보낸다. 그 전에 받은 입력은 셸에 보내지 않는다.**
 - KubeScope 의 `pod.exec` 과 쿠버네티스 RBAC(`cluster.pods.exec`)이 **모두** 있어야 한다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다. 열린 뒤에도 10초마다 다시 확인한다. 확인은 길어도 5초이며, 권한이 없어졌거나 확인하지 못하면 끊는다. 그 사이에는 입력과 출력이 이어진다.
 - 한 사람이 2개, 전체 10개까지 연다. 15분 동안 입력이 없거나, 1시간이 지나거나, 출력이 64MiB 를 넘으면 끊는다.
-- `end`: `ended`, `closed`, `idle`, `timeout`, `limit`, `shutdown`, `gone`, `no_shell`, `rejected`, `access_lost`, `kubernetes_forbidden`, `policy_denied`, `forbidden`, `not_found`, `not_registered`, `too_many`, `bad_request`, `unavailable`.
+- 준비되면 `{"ready":true,"recorded":true}` 를 보낸다. Enter 로 보낸 줄은 셸에 보내기 전에 감사 기록(`pod.exec.command`, `detail.command`, `detail.session`, 필요하면 `approx`, `cancelled`)에 남는다. 남기지 못하면 그 입력은 보내지 않고 `record_failed` 로 끝낸다. 출력은 남기지 않는다.
+- `end`: `ended`, `closed`, `idle`, `timeout`, `limit`, `shutdown`, `gone`, `no_shell`, `rejected`, `access_lost`, `record_failed`, `kubernetes_forbidden`, `policy_denied`, `forbidden`, `not_found`, `not_registered`, `too_many`, `bad_request`, `unavailable`.
 - 감사 기록은 `pod.exec` 이고, 열기 전에 `started` 를 남기지 못하면 열지 않는다. 끝나면 `done`, `failed` 또는 거부를 남긴다. **입력과 출력은 어디에도 남기지 않는다.**
 - 연결을 끊어도 컨테이너에서 실행한 프로그램은 남을 수 있다.
 

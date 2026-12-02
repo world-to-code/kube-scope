@@ -79,6 +79,7 @@ const ACTIONS: Record<string, string> = {
   "configmap.value.view": "ConfigMap 값 보기",
   "configmap.value.edit": "ConfigMap 값 수정",
   "pod.logs.view": "로그 보기",
+  "pod.exec.command": "터미널 명령",
   "resource.yaml.view": "YAML 보기",
   "root.bootstrap": "첫 최고 관리자 만들기",
   "group.member.move": "그룹 옮기기",

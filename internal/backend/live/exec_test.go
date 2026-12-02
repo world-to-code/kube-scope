@@ -39,6 +39,29 @@ type term struct {
 	size   chan remotecommand.TerminalSize
 	opened chan struct{}
 	failOn string
+	lines  []string // 기록한 명령
+}
+
+func (f *term) AuditCommand(_ context.Context, _ store.Actor, ns, name, uid, container, session, line string, approx, cancelled bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ns != "shop" || name != "web-1" || uid != "p1" || container != "app" || len(session) != 24 {
+		return errors.New("기록할 것이 빠졌다")
+	}
+	if approx {
+		line += " (approx)"
+	}
+	f.lines = append(f.lines, line)
+	if f.failOn == "command" {
+		return errors.New("db")
+	}
+	return nil
+}
+
+func (f *term) commandLines() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.lines...)
 }
 
 func (f *term) AuditChange(_ context.Context, _ store.Actor, c store.WorkloadChange) error {
@@ -221,8 +244,8 @@ func TestExecOrigin(t *testing.T) {
 func TestExecSession(t *testing.T) {
 	r := newTerm(t, func(r *termRun) { r.exit = utilexec.CodeExitError{Err: errors.New("SECRET"), Code: 130} })
 	c := r.open(t, execHello)
-	if e, _ := read(t, c); !e.Ready {
-		t.Fatalf("준비 신호가 먼저 와야 한다: %+v", e)
+	if e, _ := read(t, c); !e.Ready || !e.Recorded {
+		t.Fatalf("준비 신호와 기록 알림이 먼저 와야 한다: %+v", e)
 	}
 	if _, out := read(t, c); out != "\r\n" {
 		t.Fatalf("출력 %q", out)
@@ -241,11 +264,38 @@ func TestExecSession(t *testing.T) {
 	if _, out := read(t, c); out != "SECRET \xff한" {
 		t.Errorf("돌려받은 것 %q", out)
 	}
+	_ = c.WriteMessage(websocket.BinaryMessage, []byte("\x15ls -al\r"))
+	if _, out := read(t, c); out != "\x15ls -al\r" {
+		t.Errorf("돌려받은 것 %q", out)
+	}
 	_ = c.WriteMessage(websocket.BinaryMessage, []byte("exit"))
 	if reason, _ := ended(t, c); reason != "ended" {
 		t.Errorf("끝난 이유 %q", reason)
 	}
 	r.wantAudits(t, "started| done|")
+	if got := r.commandLines(); len(got) != 1 || got[0] != "ls -al" {
+		t.Errorf("기록한 명령 %q", got)
+	}
+}
+
+// 명령을 기록하지 못하면 터미널을 끊고, 그 줄은 셸에 보내지 않는다.
+func TestExecRecordFails(t *testing.T) {
+	r := newTerm(t, func(r *termRun) { r.failOn = "command" })
+	c := r.open(t, execHello)
+	if e, _ := read(t, c); !e.Ready {
+		t.Fatalf("준비: %+v", e)
+	}
+	read(t, c)
+	_ = c.WriteMessage(websocket.BinaryMessage, []byte("rm -rf /data\r"))
+	if reason, _ := ended(t, c); reason != "record_failed" {
+		t.Errorf("끝난 이유 %q", reason)
+	}
+	r.wantAudits(t, "started| done|record_failed")
+	select {
+	case got := <-r.got:
+		t.Errorf("기록하지 못한 입력이 셸에 갔다: %q", got)
+	default:
+	}
 }
 
 func TestExecRefused(t *testing.T) {
