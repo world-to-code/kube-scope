@@ -526,7 +526,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 
 `{ at, collected, roles, bindings }`. 로그인을 켰으면 최고 관리자만 본다. 아니면 403. `namespace` 를 주면 그 네임스페이스와 클러스터 전체의 바인딩을 준다.
 
-- `collected` 가 false 면 아직 수집하지 않은 것이다 (권한이 없다는 뜻이 아니다).
+- `collected` 가 false 면 아직 수집하지 않은 것이다 (권한이 없다는 뜻이 아니다). 에이전트의 `KUBESCOPE_EXCLUDE_NAMESPACES` 에 있는 네임스페이스의 Role 과 RoleBinding 은 없다.
 - `bindings[]`: `{ uid, kind, namespace, name, roleKind, roleName, role, subjects }`. `role` 은 `roles` 의 uid 이고, 빈 값이면 역할이 없어 아무 권한도 주지 않는다.
 - `roles[]`: 바인딩에서 쓰는 역할만 준다. `{ uid, kind, namespace, name, aggregated, rules, risks }`. Secret 의 이름이 드러나지 않게, 규칙의 `resourceNames` 는 정해 둔 리소스(역할, ServiceAccount, 네임스페이스 등)만 수집한다. 이름으로 좁힌 규칙에는 항상 `nameCount` 가 있다.
 - `risks[]`: `{ code, named }`. 규칙에 든 강한 권한이고 `named` 면 정해 둔 이름에만 쓸 수 있다. `all`(모든 것. 이때는 이것만), `rbac`(역할의 escalate, bind), `impersonate`, `tokens`(ServiceAccount 토큰 만들기), `secrets`(읽기), `exec`(exec, attach), `nodes`(nodes/proxy), `workloads`(Pod 를 실행하는 리소스를 만들거나 바꿈). 정해 둔 것만 찾으므로, 없다고 해서 안전하다는 뜻은 아니다. 정책(ValidatingAdmissionPolicy)이 막는 것은 반영하지 않는다.

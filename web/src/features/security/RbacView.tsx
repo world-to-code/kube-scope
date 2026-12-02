@@ -90,7 +90,7 @@ export function RbacView() {
         <span className="tnum text-sm text-ink-2">{`바인딩 ${rows.length}개 가운데 강한 권한 ${risky.length}개`}</span>
       </div>
       <p className="border-b border-line px-5 py-2.5 text-xs text-ink-3">
-        정해 둔 강한 권한만 찾고, 어드미션 정책이 막는 것은 반영하지 않습니다. Secret처럼 민감한 리소스는 이름을 수집하지 않아 개수만 나옵니다. 사용자와 그룹은 쿠버네티스에 목록이 없어 이름만 보입니다.
+        정해 둔 강한 권한만 찾고, 어드미션 정책이 막는 것은 반영하지 않습니다. Secret처럼 민감한 리소스는 이름을 수집하지 않아 개수만 나옵니다. 사용자와 그룹은 쿠버네티스에 목록이 없어 이름만 보입니다. 에이전트가 수집하지 않는 네임스페이스(kube-public, kube-node-lease 등)의 바인딩은 나오지 않습니다.
       </p>
       <div className={`${GRID} sticky top-0 z-10 h-10 !items-center border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}>
         <span>받는 대상</span>
