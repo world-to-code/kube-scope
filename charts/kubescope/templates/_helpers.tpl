@@ -1,0 +1,33 @@
+{{/* 이미지: <registry>/<부품>:<태그>. postgres 는 따로 정한 이미지 그대로. (list . "부품") */}}
+{{- define "kubescope.image" -}}
+{{- $root := index . 0 -}}
+{{- $name := index . 1 -}}
+{{- if eq $name "postgres" -}}
+{{- $root.Values.image.postgres -}}
+{{- else -}}
+{{- $defaults := $root.Files.Get "zz-image-tags.yaml" | fromYaml -}}
+{{- $tag := index $root.Values.image.tags $name | default (index $defaults $name) -}}
+{{- if not $tag }}{{ fail (printf "%s 의 이미지 태그가 없다" $name) }}{{ end -}}
+{{- printf "%s/%s:%s" $root.Values.image.registry $name $tag -}}
+{{- end -}}
+{{- end -}}
+
+{{/* 부품마다 더하는 환경 변수. (list . "backend") */}}
+{{- define "kubescope.extraEnv" -}}
+{{- $root := index . 0 -}}
+{{- $name := index . 1 -}}
+{{- $env := list -}}
+{{- if and (ne $name "agent") $root.Values.clientIpHeader -}}
+{{- $env = append $env (dict "name" "CLIENT_IP_HEADER" "value" $root.Values.clientIpHeader) -}}
+{{- end -}}
+{{- if and (eq $name "backend") $root.Values.prometheus.url -}}
+{{- $env = append $env (dict "name" "PROMETHEUS_URL" "value" $root.Values.prometheus.url) -}}
+{{- end -}}
+{{- $env = concat $env (index $root.Values.extraEnv $name | default list) -}}
+{{- if $env }}{{ toYaml $env }}{{ end -}}
+{{- end -}}
+
+{{/* 주소의 호스트 이름 */}}
+{{- define "kubescope.host" -}}
+{{- (urlParse .Values.publicUrl).host | splitList ":" | first -}}
+{{- end -}}

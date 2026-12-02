@@ -1,0 +1,58 @@
+# KubeScope Helm 차트의 값. 템플릿의 대부분(templates/zz-*.yaml)은 deploy/ 의 kustomize 묶음에서 만든다.
+# 릴리스 네임스페이스는 kubescope 여야 한다:
+#   helm install kubescope charts/kubescope -n kubescope --create-namespace --set publicUrl=https://kubescope.example.com
+
+# 브라우저가 여는 주소. 경로 없는 https 주소다. 로그인 쿠키에 Secure 를 붙이므로 https 여야 한다 (시험할 때만 http://localhost:8080).
+publicUrl: https://kubescope.example.com
+
+# 클러스터 범위의 것: 네임스페이스 kubescope-users, 부품의 ClusterRole·바인딩, 사용자에게 줄 역할, admission 정책 세 개.
+# 클러스터 관리자가 따로 적용한다면 false (kubectl apply --server-side -k deploy/cluster).
+clusterResources: true
+
+image:
+  # 이미지 이름은 <registry>/<부품>:<태그> 다.
+  registry: ghcr.io/world-to-code/kube-scope
+  # 부품마다의 태그. 비우면 차트에 담긴 태그(zz-image-tags.yaml)를 쓴다. 예: { backend: <커밋> }
+  tags: {}
+  postgres: postgres:17-alpine
+
+postgres:
+  storage: 5Gi
+
+backend:
+  # 이벤트와 변경 이력을 두는 날 수
+  retentionDays: 7
+
+# 감사 기록에 남길 접속 IP 의 헤더 (예: X-Forwarded-For). 믿을 수 있는 프록시가 덮어쓰는 헤더만 쓴다.
+clientIpHeader: ""
+
+# 부품마다 더할 환경 변수. 예: { backend: [{ name: USAGE_RETENTION_HOURS, value: "72" }] }
+extraEnv: {}
+
+# 비밀값 다섯 개 (DB 비밀번호 넷과 agent 가 backend 에 보내는 키)를 만든다. 이미 있으면 그 값을 그대로 둔다.
+# 직접 만들었거나 External Secrets Operator 로 만든다면 false. 지워도(helm uninstall) 남는다.
+secrets:
+  generate: true
+
+# 네트워크 정책: portable(어느 CNI 에서나, 포트로 좁힘) 또는 cilium(예약 신원으로 더 좁게)
+networkPolicy: portable
+
+# 들어오는 길: ingress, gateway, none
+expose: ingress
+ingress:
+  className: ""
+  # 인증서가 든 Secret. cert-manager 를 쓴다면 annotations 에 cluster-issuer 를 넣는다.
+  tlsSecret: kubescope-tls
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+gateway:
+  parentRefs:
+    - { name: my-gateway, namespace: gateway-system }
+
+prometheus:
+  # Prometheus Operator 의 ServiceMonitor 로 agent 와 backend 의 /metrics 를 긁는다.
+  serviceMonitors: false
+  # 있으면 48시간보다 앞의 사용량과 노드 사용 추이를 여기서 읽는다. 예: http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090
+  # backend 에서 Prometheus(네임스페이스 monitoring, 레이블 app.kubernetes.io/name=prometheus)의 9090 으로 나가는 정책도 만든다.
+  url: ""

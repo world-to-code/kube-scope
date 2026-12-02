@@ -1,0 +1,25 @@
+# 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
+{{- if .Values.prometheus.serviceMonitors }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: agent
+  namespace: kubescope
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: agent}
+  endpoints:
+    - {port: metrics, path: /metrics, interval: 30s}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend
+  namespace: kubescope
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: backend}
+  endpoints:
+    - {port: http, path: /metrics, interval: 30s}
+{{- end }}

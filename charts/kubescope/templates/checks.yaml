@@ -1,0 +1,14 @@
+{{- /* 값 확인. 아무것도 만들지 않는다. */ -}}
+{{- if ne .Release.Namespace "kubescope" }}
+{{- fail "KubeScope 는 네임스페이스 kubescope 에 설치한다 (-n kubescope --create-namespace). 권한과 정책이 이 이름을 쓴다." }}
+{{- end }}
+{{- $u := urlParse .Values.publicUrl }}
+{{- if or (not (has $u.scheme (list "http" "https"))) (not $u.host) (and $u.path (ne $u.path "/")) }}
+{{- fail (printf "publicUrl 은 경로 없는 http(s) 주소여야 한다: %q" .Values.publicUrl) }}
+{{- end }}
+{{- if not (has .Values.networkPolicy (list "portable" "cilium")) }}
+{{- fail "networkPolicy 는 portable 이나 cilium 이다" }}
+{{- end }}
+{{- if not (has .Values.expose (list "ingress" "gateway" "none")) }}
+{{- fail "expose 는 ingress, gateway, none 가운데 하나다" }}
+{{- end }}

@@ -1,14 +1,19 @@
 name: deploy
-# 배포 묶음이 kustomize 로 만들어지는지만 본다. 클러스터에는 닿지 않는다.
+# 배포 묶음이 kustomize 로 만들어지는지, Helm 차트가 deploy/ 와 같은지 본다. 운영 클러스터에는 닿지 않는다.
+# helm-install 은 러너 안의 일회용 kind 클러스터에 차트를 설치해 모두 Ready 가 되는지 본다.
 on:
   push:
     branches: [main]
     paths:
       - deploy/**
+      - charts/kubescope/**
+      - hack/genchart/**
       - .github/workflows/deploy.yml
   pull_request:
     paths:
       - deploy/**
+      - charts/kubescope/**
+      - hack/genchart/**
       - .github/workflows/deploy.yml
 
 permissions:
@@ -30,3 +35,60 @@ jobs:
           if kubectl kustomize deploy/install | grep -nE 'ascode|CF-Connecting-IP|cilium\.io|external-secrets\.io|monitoring\.coreos\.com'; then
             echo "deploy/install 에 특정 환경의 값이 있다"; exit 1
           fi
+
+  chart:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: 차트가 deploy/ 에서 만든 것과 같은지
+        run: go run ./hack/genchart -check
+      - run: helm lint charts/kubescope -n kubescope
+      - name: 값 조합마다 만들어 보기
+        run: |
+          set -e
+          t() { helm template ks charts/kubescope -n kubescope "$@" > /dev/null; }
+          t
+          t --set expose=gateway --set networkPolicy=cilium --set prometheus.url=http://p:9090 --set prometheus.serviceMonitors=true
+          t --set expose=none --set secrets.generate=false --set clusterResources=false
+          # 잘못된 값은 거절한다
+          ! helm template ks charts/kubescope -n default > /dev/null 2>&1
+          ! t --set publicUrl=https://x.io/path 2>/dev/null
+          ! t --set networkPolicy=calico 2>/dev/null
+      - name: 차트의 기본값에 특정 환경의 값이 섞이지 않았는지
+        run: |
+          if helm template ks charts/kubescope -n kubescope | grep -nE 'ascode|CF-Connecting-IP|cilium\.io|external-secrets\.io|monitoring\.coreos\.com'; then
+            echo "차트 기본값에 특정 환경의 값이 있다"; exit 1
+          fi
+
+  helm-install:
+    needs: chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+        with:
+          node_image: kindest/node:v1.33.1
+          cluster_name: kubescope
+      - name: 설치
+        run: |
+          helm install kubescope charts/kubescope -n kubescope --create-namespace \
+            --set publicUrl=http://localhost:8080 --set expose=none --wait --timeout 10m
+      - name: 모두 Ready 인지, 처음 로그인 링크가 나오는지
+        run: |
+          kubectl -n kubescope wait --for=condition=complete job --all --timeout=5m
+          kubectl -n kubescope rollout status deploy --timeout=5m
+          kubectl -n kubescope exec deploy/backend -- /app root-link | grep -q 'http://localhost:8080/'
+      - name: 다시 올려도 비밀값이 그대로인지
+        run: |
+          before=$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')
+          helm upgrade kubescope charts/kubescope -n kubescope --reuse-values --wait --timeout 5m
+          [ "$before" = "$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')" ]
+      - name: 실패하면 상태 남기기
+        if: failure()
+        run: |
+          kubectl -n kubescope get pods,jobs -o wide || true
+          kubectl -n kubescope describe pods | tail -80 || true
+          for d in backend agent live binder web; do echo "== $d"; kubectl -n kubescope logs deploy/$d --tail=40 || true; done

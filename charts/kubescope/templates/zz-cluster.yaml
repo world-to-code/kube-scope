@@ -1,0 +1,996 @@
+# 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
+{{- if .Values.clusterResources }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+  name: kubescope-users
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubescope-live-impersonate
+  namespace: kubescope-users
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    verbs:
+      - impersonate
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-access
+rules:
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - rolebindings
+    verbs:
+      - get
+      - list
+      - create
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - list
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resourceNames:
+      - kubescope-user-view
+      - kubescope-user-root
+      - kubescope-user-secret-list
+      - kubescope-user-secret-read
+      - kubescope-user-configmap-read
+      - kubescope-user-pod-logs
+      - kubescope-user-yaml-read
+      - kubescope-user-workload-restart
+      - kubescope-user-workload-scale
+      - kubescope-user-configmap-edit
+      - kubescope-user-pod-delete
+      - kubescope-user-resource-delete
+      - kubescope-user-workload-edit
+      - kubescope-user-resource-edit
+      - kubescope-user-workload-create
+      - kubescope-user-resource-create
+      - kubescope-user-pod-exec
+    resources:
+      - clusterroles
+    verbs:
+      - bind
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-agent
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - services
+      - endpoints
+      - configmaps
+      - persistentvolumeclaims
+      - persistentvolumes
+      - nodes
+      - events
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - discovery.k8s.io
+    resources:
+      - endpointslices
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingresses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - events.k8s.io
+    resources:
+      - events
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - applications
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - cilium.io
+    resources:
+      - ciliumnetworkpolicies
+      - ciliumclusterwidenetworkpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - policies.kyverno.io
+    resources:
+      - validatingpolicies
+      - imagevalidatingpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - wgpolicyk8s.io
+    resources:
+      - policyreports
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - autoscaling
+    resources:
+      - horizontalpodautoscalers
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - gateway.networking.k8s.io
+    resources:
+      - gatewayclasses
+      - gateways
+      - httproutes
+      - grpcroutes
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+      - clusterroles
+      - rolebindings
+      - clusterrolebindings
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+      - serviceaccounts
+      - resourcequotas
+      - limitranges
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingressclasses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - scheduling.k8s.io
+    resources:
+      - priorityclasses
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - storage.k8s.io
+    resources:
+      - storageclasses
+      - volumeattachments
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - postgresql.cnpg.io
+    resources:
+      - clusters
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - serving.kserve.io
+    resources:
+      - inferenceservices
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - certificates
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - workflows
+    verbs:
+      - get
+      - list
+      - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-configmap-edit
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-configmap-read
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-pod-delete
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-pod-exec
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-pod-logs
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - pods/log
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-resource-create
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - create
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - create
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-resource-delete
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - get
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-resource-edit
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - get
+      - patch
+      - kubescope-edit
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - patch
+      - kubescope-edit
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - get
+      - patch
+      - kubescope-edit
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-root
+rules:
+  - apiGroups:
+      - kubescope.io
+    resources:
+      - namespaces
+    verbs:
+      - kubescope-root
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-secret-list
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-secret-read
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-view
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - services
+      - endpoints
+      - configmaps
+      - persistentvolumeclaims
+      - serviceaccounts
+      - resourcequotas
+      - limitranges
+      - events
+    verbs:
+      - list
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs:
+      - list
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - list
+  - apiGroups:
+      - discovery.k8s.io
+    resources:
+      - endpointslices
+    verbs:
+      - list
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - ingresses
+      - networkpolicies
+    verbs:
+      - list
+  - apiGroups:
+      - autoscaling
+    resources:
+      - horizontalpodautoscalers
+    verbs:
+      - list
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - list
+  - apiGroups:
+      - events.k8s.io
+    resources:
+      - events
+    verbs:
+      - list
+  - apiGroups:
+      - metrics.k8s.io
+    resources:
+      - pods
+    verbs:
+      - list
+  - apiGroups:
+      - gateway.networking.k8s.io
+    resources:
+      - gateways
+      - httproutes
+      - grpcroutes
+    verbs:
+      - list
+  - apiGroups:
+      - argoproj.io
+    resources:
+      - applications
+      - workflows
+    verbs:
+      - list
+  - apiGroups:
+      - postgresql.cnpg.io
+    resources:
+      - clusters
+    verbs:
+      - list
+  - apiGroups:
+      - serving.kserve.io
+    resources:
+      - inferenceservices
+    verbs:
+      - list
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - certificates
+    verbs:
+      - list
+  - apiGroups:
+      - cilium.io
+    resources:
+      - ciliumnetworkpolicies
+    verbs:
+      - list
+  - apiGroups:
+      - wgpolicyk8s.io
+    resources:
+      - policyreports
+    verbs:
+      - list
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-workload-create
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - create
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+    verbs:
+      - create
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-workload-edit
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - patch
+      - kubescope-edit
+  - apiGroups:
+      - batch
+    resources:
+      - cronjobs
+    verbs:
+      - get
+      - patch
+      - kubescope-edit
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-workload-restart
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-workload-scale
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+    verbs:
+      - get
+  - apiGroups:
+      - apps
+    resources:
+      - deployments/scale
+      - statefulsets/scale
+    verbs:
+      - get
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubescope-user-yaml-read
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - services
+      - persistentvolumeclaims
+    verbs:
+      - get
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - replicasets
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+  - apiGroups:
+      - policy
+    resources:
+      - poddisruptionbudgets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubescope-live-impersonate
+  namespace: kubescope-users
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubescope-live-impersonate
+subjects:
+  - kind: ServiceAccount
+    name: kubescope-live
+    namespace: kubescope
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubescope-access
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubescope-access
+subjects:
+  - kind: ServiceAccount
+    name: kubescope-access
+    namespace: kubescope
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubescope-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubescope-agent
+subjects:
+  - kind: ServiceAccount
+    name: kubescope-agent
+    namespace: kubescope
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubescope-agent-catalog
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubescope-agent-catalog
+subjects:
+  - kind: ServiceAccount
+    name: kubescope-agent
+    namespace: kubescope
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubescope-access-manager
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - expression: request.userInfo.username == 'system:serviceaccount:kubescope:kubescope-access'
+      name: manager
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - rbac.authorization.k8s.io
+        apiVersions:
+          - '*'
+        operations:
+          - '*'
+        resources:
+          - '*'
+  validations:
+    - expression: request.resource.resource == 'rolebindings' && request.operation in ['CREATE', 'DELETE']
+      message: 'kubescope-access: RoleBinding 을 만들고 지우기만 한다'
+    - expression: request.operation == 'DELETE' || variables.role != 'kubescope-user-root' || request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']
+      message: 'kubescope-access: 표시 역할은 보호하는 네임스페이스에만 연결한다'
+    - expression: has(variables.target.metadata.labels) && variables.target.metadata.labels[?'app.kubernetes.io/managed-by'].orValue('') == 'kubescope-access'
+      message: 'kubescope-access: KubeScope 가 만들었다는 표시가 없다'
+    - expression: variables.target.roleRef.kind == 'ClusterRole' && variables.role in ['kubescope-user-view', 'kubescope-user-root', 'kubescope-user-secret-list', 'kubescope-user-secret-read', 'kubescope-user-configmap-read', 'kubescope-user-pod-logs', 'kubescope-user-yaml-read', 'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit', 'kubescope-user-pod-delete', 'kubescope-user-resource-delete', 'kubescope-user-workload-edit', 'kubescope-user-resource-edit', 'kubescope-user-workload-create', 'kubescope-user-resource-create', 'kubescope-user-pod-exec']
+      message: 'kubescope-access: 정해 둔 역할이 아니다'
+    - expression: variables.subjects.size() == 1 && variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) && s.namespace == 'kubescope-users' && s.name.matches('^u-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      message: 'kubescope-access: 대상은 KubeScope 사용자 한 명이어야 한다'
+    - expression: variables.subjects.all(s, variables.target.metadata.name == variables.role + '.' + s.name)
+      message: 'kubescope-access: 바인딩 이름이 역할과 사용자에 맞지 않는다'
+  variables:
+    - expression: 'request.operation == ''DELETE'' ? oldObject : object'
+      name: target
+    - expression: variables.target.roleRef.name
+      name: role
+    - expression: 'has(variables.target.subjects) ? variables.target.subjects : []'
+      name: subjects
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubescope-users-changes
+spec:
+  failurePolicy: Fail
+  matchConditions:
+    - expression: request.userInfo.?username.orValue('').startsWith('system:serviceaccount:kubescope-users:')
+      name: kubescope-users
+  matchConstraints:
+    excludeResourceRules:
+      - apiGroups:
+          - authorization.k8s.io
+          - authentication.k8s.io
+        apiVersions:
+          - '*'
+        operations:
+          - '*'
+        resources:
+          - '*/*'
+    resourceRules:
+      - apiGroups:
+          - '*'
+        apiVersions:
+          - '*'
+        operations:
+          - '*'
+        resources:
+          - '*/*'
+  validations:
+    - expression: '!(request.?namespace.orValue('''') in [''kube-system'', ''kube-public'', ''kube-node-lease'', ''kubescope'', ''kubescope-users'']) || ( authorizer.group(''kubescope.io'').resource(''namespaces'').namespace(request.namespace).check(''kubescope-root'').allowed() && !authorizer.group(''kubescope.io'').resource(''namespaces'').namespace(request.namespace).check(''kubescope-never'').allowed())'
+      message: 'kubescope-users: 바꿀 수 없는 네임스페이스다'
+    - expression: variables.restart || variables.scale || variables.config || variables.remove || variables.edit || variables.create || variables.exec
+      message: 'kubescope-users: 정해 둔 변경만 할 수 있다'
+    - expression: '!variables.remove || ( request.?options.?preconditions.?uid.orValue('''') == oldObject.metadata.uid && (!request.?options.?gracePeriodSeconds.hasValue() || variables.usualGrace) && !request.?options.?orphanDependents.hasValue() && request.?options.?propagationPolicy.orValue('''') == ''Background'')'
+      message: 'kubescope-users: UID 를 확인하는 보통 삭제만 할 수 있다'
+    - expression: '!variables.remove || request.resource.resource != ''statefulsets'' || oldObject.spec.?persistentVolumeClaimRetentionPolicy.?whenDeleted.orValue(''Retain'') != ''Delete'''
+      message: 'kubescope-users: PVC 까지 지우는 StatefulSet 은 지울 수 없다'
+    - expression: '!variables.config || ( object.?binaryData == oldObject.?binaryData && object.?immutable == oldObject.?immutable && object.metadata.?labels == oldObject.metadata.?labels && object.metadata.?annotations == oldObject.metadata.?annotations && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences && object.metadata.?finalizers == oldObject.metadata.?finalizers)'
+      message: 'kubescope-users: ConfigMap 은 값만 바꿀 수 있다'
+    - expression: variables.oldData.all(k, k in variables.newData) && variables.newData.all(k, k in variables.oldData) && variables.newData.filter(k, k in variables.oldData && variables.oldData[k] != variables.newData[k]).size() <= 1
+      message: 'kubescope-users: 있는 키 하나의 값만 바꿀 수 있다'
+    - expression: '!variables.restart || ( object.spec.template.spec == oldObject.spec.template.spec && object.spec.template.metadata.?labels == oldObject.spec.template.metadata.?labels && object.spec.selector == oldObject.spec.selector && object.spec.?replicas == oldObject.spec.?replicas && object.spec.?strategy == oldObject.spec.?strategy && object.spec.?updateStrategy == oldObject.spec.?updateStrategy && object.spec.?minReadySeconds == oldObject.spec.?minReadySeconds && object.spec.?revisionHistoryLimit == oldObject.spec.?revisionHistoryLimit && object.spec.?progressDeadlineSeconds == oldObject.spec.?progressDeadlineSeconds && object.spec.?paused == oldObject.spec.?paused && object.spec.?serviceName == oldObject.spec.?serviceName && object.spec.?podManagementPolicy == oldObject.spec.?podManagementPolicy && object.spec.?volumeClaimTemplates == oldObject.spec.?volumeClaimTemplates && object.spec.?persistentVolumeClaimRetentionPolicy == oldObject.spec.?persistentVolumeClaimRetentionPolicy && object.spec.?ordinals == oldObject.spec.?ordinals && object.metadata.?labels == oldObject.metadata.?labels && object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences && object.metadata.?finalizers == oldObject.metadata.?finalizers)'
+      message: 'kubescope-users: 재시작 표시 말고는 바꿀 수 없다'
+    - expression: variables.oldAnn.all(k, k in variables.newAnn) && variables.newAnn.all(k, k == 'kubectl.kubernetes.io/restartedAt' || (k in variables.oldAnn && variables.oldAnn[k] == variables.newAnn[k]))
+      message: 'kubescope-users: 재시작 표시 말고는 바꿀 수 없다'
+    - expression: variables.oldMeta.all(k, k in variables.generation || k in variables.newMeta) && variables.newMeta.all(k, k in variables.generation || (k in variables.oldMeta && variables.oldMeta[k] == variables.newMeta[k]))
+      message: 'kubescope-users: 재시작 표시 말고는 바꿀 수 없다'
+    - expression: '!variables.edit || ( object.metadata.?ownerReferences == oldObject.metadata.?ownerReferences && object.metadata.?finalizers == oldObject.metadata.?finalizers)'
+      message: 'kubescope-users: 소유자와 finalizer 는 바꿀 수 없다'
+    - expression: '!variables.editPods || variables.newPod.?serviceAccountName.orValue('''') == variables.oldPod.?serviceAccountName.orValue('''')'
+      message: 'kubescope-users: ServiceAccount 는 바꿀 수 없다'
+    - expression: '!variables.editPods || ( (!variables.newPod.?hostNetwork.orValue(false) || variables.oldPod.?hostNetwork.orValue(false)) && (!variables.newPod.?hostPID.orValue(false) || variables.oldPod.?hostPID.orValue(false)) && (!variables.newPod.?hostIPC.orValue(false) || variables.oldPod.?hostIPC.orValue(false)) && variables.newPod.?volumes.orValue([]).all(v, !has(v.hostPath) || variables.oldPod.?volumes.orValue([]).exists(o, o == v)))'
+      message: 'kubescope-users: 호스트 권한을 더할 수 없다'
+    - expression: '!variables.editPods || variables.newContainers.all(c, (!c.?securityContext.?privileged.orValue(false) && c.?securityContext.?capabilities.?add.orValue([]).size() == 0 && c.?securityContext.?procMount.orValue(''Default'') == ''Default'') || variables.oldContainers.exists(o, o.name == c.name && o.?securityContext == c.?securityContext))'
+      message: 'kubescope-users: 호스트 권한을 더할 수 없다'
+    - expression: '!variables.edit || request.resource.resource != ''statefulsets'' || ( object.spec.?persistentVolumeClaimRetentionPolicy == oldObject.spec.?persistentVolumeClaimRetentionPolicy && (object.spec.?replicas.orValue(1) >= oldObject.spec.?replicas.orValue(1) || oldObject.spec.?persistentVolumeClaimRetentionPolicy.?whenScaled.orValue(''Retain'') != ''Delete'') && (object.spec.?ordinals == oldObject.spec.?ordinals || oldObject.spec.?persistentVolumeClaimRetentionPolicy.?whenScaled.orValue(''Retain'') != ''Delete''))'
+      message: 'kubescope-users: PVC 가 지워질 수 있는 변경은 할 수 없다'
+    - expression: '!variables.edit || !(request.resource.resource in [''deployments'', ''statefulsets'']) || (object.spec.?replicas.orValue(1) >= 0 && object.spec.?replicas.orValue(1) <= 100)'
+      message: 'kubescope-users: 복제본은 0개에서 100개까지다'
+    - expression: '!variables.create || ( object.metadata.?ownerReferences.orValue([]).size() == 0 && object.metadata.?finalizers.orValue([]).size() == 0)'
+      message: 'kubescope-users: 소유자와 finalizer 를 정해서 만들 수 없다'
+    - expression: '!variables.createPods || variables.newPod.?serviceAccountName.orValue('''') in ['''', ''default'']'
+      message: 'kubescope-users: default 가 아닌 ServiceAccount 로 만들 수 없다'
+    - expression: '!variables.createPods || ( !variables.newPod.?hostNetwork.orValue(false) && !variables.newPod.?hostPID.orValue(false) && !variables.newPod.?hostIPC.orValue(false) && variables.newPod.?nodeName.orValue('''') == '''' && variables.newPod.?volumes.orValue([]).all(v, !has(v.hostPath)) && variables.newContainers.all(c, !c.?securityContext.?privileged.orValue(false) && c.?securityContext.?capabilities.?add.orValue([]).size() == 0 && c.?securityContext.?procMount.orValue(''Default'') == ''Default'' && c.?ports.orValue([]).all(p, p.?hostPort.orValue(0) == 0)))'
+      message: 'kubescope-users: 호스트 권한, 호스트 포트, 노드를 정해서 만들 수 없다'
+    - expression: '!variables.createPods || ( object.spec.?replicas.orValue(1) >= 0 && object.spec.?replicas.orValue(1) <= 100 && object.spec.?parallelism.orValue(1) <= 100 && object.spec.?jobTemplate.?spec.?parallelism.orValue(1) <= 100)'
+      message: 'kubescope-users: 복제본이나 동시 실행은 100개까지다'
+    - expression: '!variables.create || request.resource.resource != ''services'' || object.spec.?externalIPs.orValue([]).size() == 0'
+      message: 'kubescope-users: Service 의 externalIPs 를 더할 수 없다'
+    - expression: '!variables.edit || request.resource.resource != ''services'' || object.spec.?externalIPs.orValue([]).all(ip, ip in oldObject.spec.?externalIPs.orValue([]))'
+      message: 'kubescope-users: Service 의 externalIPs 를 더할 수 없다'
+    - expression: '!variables.scale || (object.spec.?replicas.orValue(0) >= 0 && object.spec.?replicas.orValue(0) <= 100)'
+      message: 'kubescope-users: 복제본은 0개에서 100개까지다'
+  variables:
+    - expression: request.operation == 'UPDATE' && request.resource.group == 'apps' && request.resource.resource in ['deployments', 'statefulsets', 'daemonsets']
+      name: workload
+    - expression: request.operation == 'UPDATE' && request.?subResource.orValue('') == '' && (request.resource.group + '/' + request.resource.resource) in ['apps/deployments', 'apps/statefulsets', 'apps/daemonsets', 'batch/cronjobs', '/services', 'networking.k8s.io/networkpolicies', 'policy/poddisruptionbudgets'] && authorizer.requestResource.check('kubescope-edit').allowed()
+      name: edit
+    - expression: variables.edit && request.resource.group in ['apps', 'batch']
+      name: editPods
+    - expression: request.operation == 'CREATE' && request.?subResource.orValue('') == '' && (request.resource.group + '/' + request.resource.resource) in ['/pods', 'apps/deployments', 'apps/statefulsets', 'apps/daemonsets', 'batch/jobs', 'batch/cronjobs', '/services', 'networking.k8s.io/networkpolicies', 'policy/poddisruptionbudgets']
+      name: create
+    - expression: request.operation == 'CONNECT' && request.resource.group == '' && request.resource.resource == 'pods' && request.?subResource.orValue('') == 'exec'
+      name: exec
+    - expression: variables.create && (request.resource.group in ['apps', 'batch'] || request.resource.resource == 'pods')
+      name: createPods
+    - expression: 'request.resource.resource == ''pods'' ? object.spec : request.resource.resource == ''cronjobs'' ? object.spec.jobTemplate.spec.template.spec : object.spec.template.spec'
+      name: newPod
+    - expression: 'request.resource.group == ''batch'' ? oldObject.spec.jobTemplate.spec.template.spec : oldObject.spec.template.spec'
+      name: oldPod
+    - expression: variables.newPod.containers + variables.newPod.?initContainers.orValue([])
+      name: newContainers
+    - expression: variables.oldPod.containers + variables.oldPod.?initContainers.orValue([])
+      name: oldContainers
+    - expression: variables.workload && request.?subResource.orValue('') == '' && !variables.edit
+      name: restart
+    - expression: variables.workload && request.resource.resource != 'daemonsets' && request.?subResource.orValue('') == 'scale'
+      name: scale
+    - expression: request.operation == 'UPDATE' && request.resource.group == '' && request.resource.resource == 'configmaps' && request.?subResource.orValue('') == '' && request.?name.orValue('') != 'kube-root-ca.crt'
+      name: config
+    - expression: request.operation == 'DELETE' && request.?subResource.orValue('') == '' && (request.resource.group + '/' + request.resource.resource) in ['/pods', '/services', 'apps/deployments', 'apps/replicasets', 'apps/statefulsets', 'apps/daemonsets', 'batch/jobs', 'batch/cronjobs', 'networking.k8s.io/networkpolicies', 'policy/poddisruptionbudgets']
+      name: remove
+    - expression: variables.remove && request.resource.resource == 'pods' && ( request.?options.?gracePeriodSeconds.orValue(-1) == oldObject.spec.?terminationGracePeriodSeconds.orValue(30) || (request.?options.?gracePeriodSeconds.orValue(-1) == 0 && (oldObject.spec.?nodeName.orValue('') == '' || oldObject.?status.?phase.orValue('') in ['Succeeded', 'Failed'])))
+      name: usualGrace
+    - expression: 'variables.config ? oldObject.?data.orValue({}) : {}'
+      name: oldData
+    - expression: 'variables.config ? object.?data.orValue({}) : {}'
+      name: newData
+    - expression: 'variables.restart ? oldObject.spec.template.metadata.?annotations.orValue({}) : {}'
+      name: oldAnn
+    - expression: 'variables.restart ? object.spec.template.metadata.?annotations.orValue({}) : {}'
+      name: newAnn
+    - expression: 'request.resource.resource == ''daemonsets'' ? [''deprecated.daemonset.template.generation''] : []'
+      name: generation
+    - expression: 'variables.restart ? oldObject.metadata.?annotations.orValue({}) : {}'
+      name: oldMeta
+    - expression: 'variables.restart ? object.metadata.?annotations.orValue({}) : {}'
+      name: newMeta
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kubescope-users-no-identities
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kubescope-users
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - serviceaccounts
+          - pods
+  validations:
+    - expression: request.resource.resource == 'serviceaccounts' && object.metadata.name == 'default'
+      message: kubescope-users 에는 실제 계정과 Pod 를 만들지 않는다
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubescope-access-manager
+spec:
+  policyName: kubescope-access-manager
+  validationActions:
+    - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubescope-users-changes
+spec:
+  policyName: kubescope-users-changes
+  validationActions:
+    - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kubescope-users-no-identities
+spec:
+  policyName: kubescope-users-no-identities
+  validationActions:
+    - Deny
+{{- end }}

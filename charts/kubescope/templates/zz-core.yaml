@@ -1,0 +1,1045 @@
+# 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
+---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  name: kubescope-access
+  namespace: kubescope
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubescope-agent
+  namespace: kubescope
+---
+apiVersion: v1
+automountServiceAccountToken: false
+kind: ServiceAccount
+metadata:
+  name: kubescope-live
+  namespace: kubescope
+---
+apiVersion: v1
+data:
+  db-role.sql: |
+    -- 백엔드의 DB 권한. 슈퍼유저가 아니고, 이 스키마의 표와 함수만 소유한다. 다른 계정이나 다른 DB 는 건드리지 못한다.
+    -- 슈퍼유저가 만들어 둔 것을 넘겨받는다. 여러 번 실행해도 결과가 같다.
+    do $$
+    declare q text;
+    begin
+      execute format('grant usage, create on schema %I to kubescope_app', current_schema());
+      for q in
+        select format('alter %s %I.%I owner to kubescope_app', case c.relkind when 'S' then 'sequence' when 'v' then 'view' when 'm' then 'materialized view' else 'table' end, n.nspname, c.relname)
+          from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = current_schema() and c.relkind in ('r', 'p', 'v', 'm', 'S') and c.relowner <> 'kubescope_app'::regrole
+           and not exists (select from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype in ('a', 'i'))
+        union all
+        select format('alter function %s owner to kubescope_app', p.oid::regprocedure)
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+         where n.nspname = current_schema() and p.proowner <> 'kubescope_app'::regrole
+      loop
+        execute q;
+      end loop;
+    end $$;
+kind: ConfigMap
+metadata:
+  name: kubescope-app-db-role
+  namespace: kubescope
+---
+apiVersion: v1
+data:
+  db-role.sql: |
+    -- 관리기의 DB 권한. 권한은 읽기만 하고, 확인한 상태만 쓴다. 로그인, 비밀번호, 감사 기록과 수집한 자료는 읽지 못한다.
+    grant select on access_unit, access_user, access_group, access_member, access_grant to kubescope_binder;
+    grant select, insert, delete on cluster_binding to kubescope_binder;
+    grant select, insert, update on binder_status to kubescope_binder;
+kind: ConfigMap
+metadata:
+  name: kubescope-binder-db-role
+  namespace: kubescope
+---
+apiVersion: v1
+data:
+  db-role.sql: |
+    -- live 의 DB 권한. 로그인과 권한은 읽기만, 감사 기록은 쓰기만 한다. 비밀번호 해시는 읽지 못한다.
+    grant select (id_hash, issuer, subject, username, groups, expires_at) on auth_session to kubescope_live;
+    grant select (cluster_id, uid, owner_uid, owner_group, owner_kind, owner_name) on resource_owner to kubescope_live;
+    grant select on access_unit, access_user, access_group, access_member, access_grant, access_identity to kubescope_live;
+    grant select (user_id) on access_password to kubescope_live;
+    grant insert (actor_id, actor, action, target, outcome, detail, names, client, reason) on audit_log to kubescope_live;
+kind: ConfigMap
+metadata:
+  name: kubescope-live-db-role
+  namespace: kubescope
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: agent
+    app.kubernetes.io/part-of: kubescope
+  name: agent
+  namespace: kubescope
+spec:
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+  selector:
+    app.kubernetes.io/name: agent
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: kubescope
+  name: backend
+  namespace: kubescope
+spec:
+  ports:
+    - name: grpc
+      port: 9090
+      targetPort: grpc
+    - name: http
+      port: 8080
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: backend
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: live
+    app.kubernetes.io/part-of: kubescope
+  name: live
+  namespace: kubescope
+spec:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: live
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: kubescope
+  name: postgres
+  namespace: kubescope
+spec:
+  clusterIP: None
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+  selector:
+    app.kubernetes.io/name: postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: web
+    app.kubernetes.io/part-of: kubescope
+  name: web
+  namespace: kubescope
+spec:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: web
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: agent
+    app.kubernetes.io/part-of: kubescope
+  name: agent
+  namespace: kubescope
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      containers:
+        - env:
+            - name: KUBESCOPE_CLUSTER_ID
+              value: default
+            - name: KUBESCOPE_BACKEND_ADDRESS
+              value: backend.kubescope.svc:9090
+            - name: KUBESCOPE_BACKEND_TLS_ENABLED
+              value: "false"
+            - name: KUBESCOPE_BACKEND_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-key
+                  name: kubescope-ingest
+            - name: KUBESCOPE_EXCLUDE_RESOURCES
+              value: secrets
+            - name: KUBESCOPE_EXTRA_RESOURCES
+              value: all
+            - name: KUBESCOPE_NODE_METRICS
+              value: "true"
+            - name: KUBESCOPE_POD_METRICS
+              value: "true"
+            - name: KUBESCOPE_CATALOG
+              value: "true"
+            - name: KUBESCOPE_CATALOG_EXCLUDE
+              value: reports.kyverno.io
+            - name: KUBESCOPE_EXCLUDE_NAMESPACES
+              value: kube-public,kube-node-lease
+            - name: KUBESCOPE_METRICS_PORT
+              value: "9090"
+            - name: GOMAXPROCS
+              value: "2"
+{{- include "kubescope.extraEnv" (list . "agent") | nindent 12 }}
+          image: {{ include "kubescope.image" (list . "agent") }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 20
+          name: agent
+          ports:
+            - containerPort: 9090
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: kubescope-agent
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: backend
+    app.kubernetes.io/part-of: kubescope
+  name: backend
+  namespace: kubescope
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: backend
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-app-db
+            - name: DATABASE_URL
+              value: postgres://kubescope_app:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable
+            - name: INGEST_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-key
+                  name: kubescope-ingest
+            - name: RETENTION_DAYS
+              value: {{ .Values.backend.retentionDays | quote }}
+            - name: AUTH_LOCAL
+              value: "true"
+            - name: PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: LIVE_ENABLED
+              value: "true"
+            - name: GOMAXPROCS
+              value: "2"
+{{- include "kubescope.extraEnv" (list . "backend") | nindent 12 }}
+          image: {{ include "kubescope.image" (list . "backend") }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          name: backend
+          ports:
+            - containerPort: 9090
+              name: grpc
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 20m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: binder
+    app.kubernetes.io/part-of: kubescope
+  name: binder
+  namespace: kubescope
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: binder
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: binder
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - env:
+            - name: BINDER_ENABLED
+              value: "true"
+            - name: KUBE_IDENTITY_NAMESPACE
+              value: kubescope-users
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-binder-db
+            - name: DATABASE_URL
+              value: postgres://kubescope_binder:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable
+            - name: GOMAXPROCS
+              value: "1"
+          image: {{ include "kubescope.image" (list . "binder") }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          name: binder
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: kubescope-access
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: live
+    app.kubernetes.io/part-of: kubescope
+  name: live
+  namespace: kubescope
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: live
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: live
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: true
+      containers:
+        - env:
+            - name: LIVE_ENABLED
+              value: "true"
+            - name: KUBE_IDENTITY_NAMESPACE
+              value: kubescope-users
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-live-db
+            - name: DATABASE_URL
+              value: postgres://kubescope_live:$(PGPASSWORD)@postgres.kubescope.svc:5432/kubescope?sslmode=disable
+            - name: AUTH_LOCAL
+              value: "true"
+            - name: PUBLIC_URL
+              value: {{ .Values.publicUrl | quote }}
+            - name: GOMAXPROCS
+              value: "1"
+{{- include "kubescope.extraEnv" (list . "live") | nindent 12 }}
+          image: {{ include "kubescope.image" (list . "live") }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          name: live
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: kubescope-live
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: web
+    app.kubernetes.io/part-of: kubescope
+  name: web
+  namespace: kubescope
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - image: {{ include "kubescope.image" (list . "web") }}
+          name: web
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 5
+          resources:
+            limits:
+              memory: 64Mi
+            requests:
+              cpu: 5m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /tmp
+              name: tmp
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - emptyDir:
+            sizeLimit: 16Mi
+          name: tmp
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/part-of: kubescope
+  name: postgres
+  namespace: kubescope
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  serviceName: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: POSTGRES_USER
+              value: kubescope
+            - name: POSTGRES_DB
+              value: kubescope
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-postgres
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          image: {{ include "kubescope.image" (list . "postgres") }}
+          livenessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - kubescope
+                - -d
+                - kubescope
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          name: postgres
+          ports:
+            - containerPort: 5432
+              name: postgres
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - kubescope
+                - -d
+                - kubescope
+            periodSeconds: 5
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /var/lib/postgresql/data
+              name: data
+            - mountPath: /var/run/postgresql
+              name: run
+      securityContext:
+        fsGroup: 70
+        runAsGroup: 70
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - emptyDir: {}
+          name: run
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/name: app-db-role
+    app.kubernetes.io/part-of: kubescope
+  name: app-db-role-1
+  namespace: kubescope
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: app-db-role
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              psql -h postgres.kubescope.svc -U kubescope -d kubescope -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+              \getenv app_password APP_PASSWORD
+              select 'create role kubescope_app login' where not exists (select from pg_roles where rolname = 'kubescope_app') \gexec
+              alter role kubescope_app nosuperuser nocreatedb nocreaterole noreplication nobypassrls password :'app_password' connection limit 20;
+              \i /sql/db-role.sql
+              SQL
+          command:
+            - sh
+            - -c
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-postgres
+            - name: APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-app-db
+          image: {{ include "kubescope.image" (list . "postgres") }}
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /sql
+              name: sql
+              readOnly: true
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: kubescope-app-db-role
+          name: sql
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/name: binder-db-role
+    app.kubernetes.io/part-of: kubescope
+  name: binder-db-role-2
+  namespace: kubescope
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: binder-db-role
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              psql -h postgres.kubescope.svc -U kubescope -d kubescope -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+              \getenv binder_password BINDER_PASSWORD
+              select 'create role kubescope_binder login' where not exists (select from pg_roles where rolname = 'kubescope_binder') \gexec
+              alter role kubescope_binder password :'binder_password' connection limit 5;
+              \i /sql/db-role.sql
+              SQL
+          command:
+            - sh
+            - -c
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-postgres
+            - name: BINDER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-binder-db
+          image: {{ include "kubescope.image" (list . "postgres") }}
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /sql
+              name: sql
+              readOnly: true
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: kubescope-binder-db-role
+          name: sql
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  labels:
+    app.kubernetes.io/name: live-db-role
+    app.kubernetes.io/part-of: kubescope
+  name: live-db-role-2
+  namespace: kubescope
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: live-db-role
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - |
+              psql -h postgres.kubescope.svc -U kubescope -d kubescope -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+              \getenv live_password LIVE_PASSWORD
+              select 'create role kubescope_live login' where not exists (select from pg_roles where rolname = 'kubescope_live') \gexec
+              alter role kubescope_live password :'live_password' connection limit 10;
+              \i /sql/db-role.sql
+              SQL
+          command:
+            - sh
+            - -c
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-postgres
+            - name: LIVE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: kubescope-live-db
+          image: {{ include "kubescope.image" (list . "postgres") }}
+          name: psql
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /sql
+              name: sql
+              readOnly: true
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - configMap:
+            name: kubescope-live-db-role
+          name: sql
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent
+  namespace: kubescope
+spec:
+  egress:
+    - ports:
+        - port: 9090
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: backend
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-db-role-postgres
+  namespace: kubescope
+spec:
+  egress:
+    - ports:
+        - port: 5432
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: app-db-role
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend
+  namespace: kubescope
+spec:
+  egress:
+    - ports:
+        - port: 5432
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent
+      ports:
+        - port: 9090
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: backend
+  policyTypes:
+    - Ingress
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: binder-postgres
+  namespace: kubescope
+spec:
+  egress:
+    - ports:
+        - port: 5432
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - binder
+          - binder-db-role
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+  namespace: kubescope
+spec:
+  egress:
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+      to:
+        - namespaceSelector: {}
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: live-postgres
+  namespace: kubescope
+spec:
+  egress:
+    - ports:
+        - port: 5432
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+          - live
+          - live-db-role
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  namespace: kubescope
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: backend
+      ports:
+        - port: 5432
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-app-db-role
+  namespace: kubescope
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: app-db-role
+      ports:
+        - port: 5432
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-binder
+  namespace: kubescope
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - binder
+                  - binder-db-role
+      ports:
+        - port: 5432
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-live
+  namespace: kubescope
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - live
+                  - live-db-role
+      ports:
+        - port: 5432
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes:
+    - Ingress

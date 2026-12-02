@@ -1,0 +1,11 @@
+apiVersion: v2
+name: kubescope
+description: 쿠버네티스 클러스터의 변화를 기록하고 사용자별 권한으로 보여 주는 KubeScope (backend, agent, live, binder, web, PostgreSQL)
+type: application
+version: 0.1.0
+appVersion: "main"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/world-to-code/kube-scope
+sources:
+  - https://github.com/world-to-code/kube-scope
+keywords: [kubernetes, observability, audit, rbac]

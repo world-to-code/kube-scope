@@ -68,6 +68,34 @@ KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났
 - `kubectl` 1.27 이상 (`-k` 와 `--server-side` 를 씁니다)
 - 있으면 좋은 것: metrics-server (사용량), Prometheus Operator, External Secrets Operator, Cilium
 
+### Helm으로 설치하기
+
+kustomize 대신 Helm 차트 `charts/kubescope` 로 한 번에 설치할 수 있습니다. 차트의 내용은 `deploy/` 의 kustomize 묶음에서 만들어지므로(`go run ./hack/genchart`, CI가 같은지 확인합니다) 아래 1~3단계와 결과가 같습니다.
+
+```sh
+git clone https://github.com/world-to-code/kube-scope.git && cd kube-scope
+helm template kubescope charts/kubescope -n kubescope --set publicUrl=https://kubescope.example.com | less   # 먼저 읽어 보기
+helm install kubescope charts/kubescope -n kubescope --create-namespace \
+  --set publicUrl=https://kubescope.example.com \
+  --set ingress.className=nginx --set ingress.tlsSecret=kubescope-tls
+```
+
+| 값 | 기본값 | 뜻 |
+|---|---|---|
+| `publicUrl` | `https://kubescope.example.com` | 브라우저가 여는 주소 (경로 없이) |
+| `expose` | `ingress` | `ingress`, `gateway`(`gateway.parentRefs`), `none` |
+| `networkPolicy` | `portable` | `portable` 또는 `cilium` |
+| `clusterResources` | `true` | 클러스터 범위의 역할·정책도 설치. 클러스터 관리자가 따로 적용한다면 `false` |
+| `secrets.generate` | `true` | 비밀값 다섯 개를 만듭니다. 있으면 그대로 두고, `helm uninstall` 해도 남습니다. 직접 만들었다면 `false` |
+| `prometheus.url` | 없음 | 48시간보다 앞의 사용량과 노드 사용 추이 ([설정](#설정)의 `PROMETHEUS_URL`) |
+| `prometheus.serviceMonitors` | `false` | Prometheus Operator의 ServiceMonitor |
+| `image.tags.<부품>` | 차트에 담긴 태그 | 부품(agent, backend, live, binder, web)마다의 이미지 태그 |
+| `clientIpHeader`, `extraEnv.<부품>` | 없음 | 감사 기록의 접속 IP 헤더, 더할 환경 변수 |
+
+- 릴리스 네임스페이스는 `kubescope` 여야 합니다 (권한과 정책이 이 이름을 씁니다). 다른 이름이면 설치가 거절됩니다.
+- 네임스페이스는 Helm이 만들므로 Pod 보안 레이블은 설치 뒤 붙입니다 (`helm install` 이 끝나면 명령이 나옵니다).
+- 4단계(전체 종류 화면의 읽기 권한)와 5단계(처음 로그인)는 같습니다. 업그레이드는 `helm upgrade`, 삭제는 `helm uninstall` 뒤 아래 [업그레이드와 삭제](#업그레이드와-삭제)의 binder 바인딩과 PVC 안내를 따릅니다.
+
 ### 1. 클러스터 범위의 것 적용하기 (클러스터 관리자)
 
 ```sh

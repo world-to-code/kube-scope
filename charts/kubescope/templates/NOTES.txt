@@ -1,0 +1,16 @@
+KubeScope 를 설치했습니다. 주소: {{ .Values.publicUrl }}
+
+1. 모든 Pod 가 Ready 가 될 때까지 기다립니다. db-role Job 이 몇 번 실패할 수 있습니다 (backend 가 표를 만들 때까지 다시 시도합니다).
+     kubectl -n kubescope get pods -w
+2. 최고 관리자로 처음 로그인하는 링크 (한 시간, 한 번):
+     kubectl -n kubescope exec deploy/backend -- /app root-link
+{{- if not .Values.secrets.generate }}
+
+비밀값 다섯 개(kubescope-postgres, kubescope-app-db, kubescope-live-db, kubescope-binder-db, kubescope-ingest)가 미리 있어야 합니다.
+{{- end }}
+{{- if not .Values.clusterResources }}
+
+클러스터 범위의 것을 따로 적용해야 합니다: kubectl apply --server-side -k deploy/cluster
+{{- end }}
+네임스페이스 kubescope 에 Pod 보안 레이블을 붙이려면 (deploy/cluster 와 같게):
+     kubectl label ns kubescope pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/warn=restricted pod-security.kubernetes.io/audit=restricted
