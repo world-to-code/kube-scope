@@ -1,7 +1,7 @@
 import { useState, type DragEvent } from "react";
 import { api } from "../../api/client";
 import type { AccessDirectory, AccessGroup, AccessUnit, AccessUser } from "../../api/types";
-import { grantsOf, unitRows, type Kind } from "../../lib/access";
+import { grantsOf, presence, unitRows, type Kind } from "../../lib/access";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, Confirm, Failure, FIELD, NameForm, PRIMARY } from "./parts";
 
@@ -95,7 +95,8 @@ function ConfirmDrop({ drop, d, canRemove, onDone }: { drop: Drop; d: AccessDire
 }
 
 /** 영역 → 그룹 → 사람. 그룹에 든 사람은 그룹 안에, 아직 아무 그룹에도 없는 사람은 영역 아래에 나온다. */
-export function Directory({ d, selected, onSelect }: { d: AccessDirectory; selected: string; onSelect: (kind: Kind, id: string) => void }) {
+/** now 는 목록을 받은 때다: 렌더링 중에 시계를 읽지 않는다. */
+export function Directory({ d, now, selected, onSelect }: { d: AccessDirectory; now: number; selected: string; onSelect: (kind: Kind, id: string) => void }) {
   const [find, setFind] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [drag, setDrag] = useState<Dragging | null>(null);
@@ -144,7 +145,10 @@ export function Directory({ d, selected, onSelect }: { d: AccessDirectory; selec
           onClick={() => onSelect("user", u.id)}
           className={`flex min-h-10 w-full items-center justify-between gap-3 py-1.5 pr-4 text-left text-base ${from ? "pl-10" : "pl-4"} ${draggable ? "cursor-grab" : ""} ${drag?.user === u.id ? "opacity-50" : ""} ${current ? "bg-accent-soft font-bold text-accent" : "text-ink hover:bg-raised"}`}
         >
-          <span className="min-w-0 truncate">{u.name}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <PresenceDot user={u} now={now} />
+            <span className="min-w-0 truncate">{u.name}</span>
+          </span>
           <span className="shrink-0 text-xs font-medium text-ink-3">{u.root ? "최고 관리자" : u.disabled ? "사용 중지" : "사용자"}</span>
         </button>
       </li>
@@ -240,5 +244,15 @@ export function Directory({ d, selected, onSelect }: { d: AccessDirectory; selec
         );
       })}
     </div>
+  );
+}
+
+/** 접속 중이면 초록 점, 로그인만 유지 중이면 빈 점. 색만으로 알리지 않게 제목을 단다. */
+export function PresenceDot({ user, now }: { user: AccessUser; now: number }) {
+  const p = presence(user, now);
+  if (p === "offline") return <span aria-hidden className="size-2 shrink-0" />;
+  const label = p === "online" ? "접속 중" : "로그인 유지 중";
+  return (
+    <span role="img" aria-label={label} title={label} className={`size-2 shrink-0 rounded-full ${p === "online" ? "bg-st-healthy" : "border border-ink-3"}`} />
   );
 }

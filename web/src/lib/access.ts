@@ -98,3 +98,36 @@ const ACTIONS: Record<string, string> = {
 export function actionText(action: string, catalog: readonly AccessPermission[]): string {
   return ACTIONS[action] ?? catalog.find((p) => p.id === action)?.label ?? action;
 }
+
+/** 이 시간 안에 요청이 있었으면 '접속 중' 으로 본다. 화면은 몇 초마다 다시 받으므로 열어 둔 사람은 계속 갱신된다. */
+export const ONLINE_MS = 5 * 60_000;
+
+export type Presence = "online" | "idle" | "offline";
+
+/** 사용자의 접속 상태. 세션이 있으나 한동안 요청이 없으면 idle (로그인은 유지됨). */
+export function presence(u: { sessions?: number; seenAt?: string }, now: number): Presence {
+  if (!u.sessions || !u.seenAt) return "offline";
+  return now - Date.parse(u.seenAt) < ONLINE_MS ? "online" : "idle";
+}
+
+/** 두 대상이 똑같은가. 이미 받은 권한을 찾는 데 쓴다 (더 넓은 대상이 덮는 것까지는 보지 않는다). */
+export function sameScope(a: AccessScope, b: AccessScope): boolean {
+  return (
+    (a.unit ?? "") === (b.unit ?? "") &&
+    a.namespace === b.namespace &&
+    a.group === b.group &&
+    a.resource === b.resource &&
+    a.name === b.name &&
+    (a.owner ?? "") === (b.owner ?? "") &&
+    (a.key ?? "") === (b.key ?? "")
+  );
+}
+
+/** 묶음의 대상이 하나일 때, 그 대상에 이미 있는 권한 (동작 → 권한). 대상이 여럿이면 비운다. */
+export function heldAt(existing: readonly AccessGrant[], scopes: readonly AccessScope[]): Map<string, AccessGrant> {
+  const out = new Map<string, AccessGrant>();
+  const only = scopes.length === 1 ? scopes[0] : undefined;
+  if (!only) return out;
+  for (const g of existing) if (g.id && sameScope(g.scope, only)) out.set(g.permission, g);
+  return out;
+}

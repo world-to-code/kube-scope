@@ -35,6 +35,8 @@ type Store interface {
 	UnlinkUser(ctx context.Context, who store.Actor, id string) error
 	AcceptInvite(ctx context.Context, issuer, subject, username, token string) error
 	Linked(ctx context.Context, local bool) (map[string]bool, error)
+	Activity(ctx context.Context, local bool) (map[string]store.Activity, error)
+	RevokeSessions(ctx context.Context, who store.Actor, id string) error
 	CreateGroup(ctx context.Context, who store.Actor, unit, name string) (string, error)
 	RenameGroup(ctx context.Context, who store.Actor, id, name string) error
 	DeleteGroup(ctx context.Context, who store.Actor, id string) error
@@ -88,6 +90,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 
 		"POST /api/v1/access/users/{id}/invite":     s.invite,
 		"DELETE /api/v1/access/users/{id}/identity": s.remove(s.store.UnlinkUser),
+		"DELETE /api/v1/access/users/{id}/sessions": s.remove(s.store.RevokeSessions),
 
 		"DELETE /api/v1/access/units/{id}":  s.remove(s.store.DeleteUnit),
 		"DELETE /api/v1/access/users/{id}":  s.remove(s.store.DeleteUser),
@@ -504,6 +507,10 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	activity, err := s.store.Activity(r.Context(), s.local)
+	if err != nil {
+		return nil, err
+	}
 	d := st.Directory(who.ID)
 	grants, err := s.withStates(r.Context(), st, d.Grants, "")
 	if err != nil {
@@ -512,7 +519,11 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 	return map[string]any{"units": objects(d.Units, func(u access.Unit) any {
 		return map[string]any{"id": u.ID, "parent": u.Parent, "name": u.Name, "can": st.UnitCan(who.ID, u.ID)}
 	}), "users": objects(d.Users, func(u access.User) any {
-		return map[string]any{"id": u.ID, "unit": u.Unit, "name": u.Name, "root": u.Root, "disabled": u.Disabled, "linked": linked[u.ID]}
+		out := map[string]any{"id": u.ID, "unit": u.Unit, "name": u.Name, "root": u.Root, "disabled": u.Disabled, "linked": linked[u.ID], "sessions": 0}
+		if a, ok := activity[u.ID]; ok {
+			out["sessions"], out["seenAt"] = a.Sessions, a.SeenAt.UTC()
+		}
+		return out
 	}), "groups": objects(d.Groups, func(g access.Group) any {
 		return map[string]any{"id": g.ID, "unit": g.Unit, "name": g.Name}
 	}), "members": objects(d.Members, func(m access.Member) any {

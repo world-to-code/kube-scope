@@ -144,6 +144,8 @@ create table if not exists auth_session (
   expires_at timestamptz not null
 );
 create index if not exists auth_session_expires on auth_session (expires_at);
+-- 마지막으로 요청한 때. 백엔드가 1분에 한 번까지만 고친다 (관리 화면의 '접속 중' 표시).
+alter table auth_session add column if not exists seen_at timestamptz;
 
 -- 권한. 판정은 access 패키지가 하고, 변경은 잠금 하나로 순서를 세운다 (access.go).
 -- ID 는 무작위다: 보이지 않는 대상의 수를 짐작할 수 없다. 이름은 겹칠 수 있다: 겹침 오류로 숨은 이름을 알아낼 수 없다.

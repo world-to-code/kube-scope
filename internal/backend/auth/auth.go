@@ -130,6 +130,7 @@ type Auth struct {
 	log      *slog.Logger
 	now      func() time.Time
 	local    *local // 자체 로그인을 쓸 때만 있다
+	touch    func(ctx context.Context, idHash []byte, now time.Time) error
 
 	mu       sync.Mutex
 	provider *oidc.Provider
@@ -138,6 +139,13 @@ type Auth struct {
 // New 는 Auth 를 만든다. IdP 에는 처음 로그인할 때 연결하므로, IdP 가 멈춰 있어도 백엔드는 시작한다.
 func New(cfg Config, sessions Sessions, log *slog.Logger) *Auth {
 	return &Auth{cfg: cfg, sessions: sessions, client: &http.Client{Timeout: 10 * time.Second}, log: log, now: time.Now}
+}
+
+// TrackActivity 는 요청마다 세션의 마지막 요청 때를 적게 한다 (관리 화면의 '접속 중'). 백엔드만 쓴다:
+// live 의 DB 계정은 세션을 읽기만 한다.
+func (a *Auth) TrackActivity(touch func(ctx context.Context, idHash []byte, now time.Time) error) *Auth {
+	a.touch = touch
+	return a
 }
 
 // Routes 는 로그인 엔드포인트를 단다.
@@ -232,6 +240,11 @@ func (a *Auth) session(r *http.Request) (store.Session, error) {
 	}
 	if v.Issuer != a.cfg.Issuer || !a.cfg.Local() && !slices.Contains(v.Groups, a.cfg.AllowedGroup) {
 		return store.Session{}, store.ErrNotFound
+	}
+	if a.touch != nil {
+		if err := a.touch(r.Context(), hash(c.Value), a.now()); err != nil {
+			a.log.Warn("세션 활동을 적지 못함", "error", err) // 표시만 늦어진다
+		}
 	}
 	return v, nil
 }

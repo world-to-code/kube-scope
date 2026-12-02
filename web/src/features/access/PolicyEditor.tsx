@@ -2,10 +2,10 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { metaQuery } from "../../api/queries";
-import type { AccessMe, AccessPermission, AccessPreview, AccessScope, AccessStatement, AccessUnit } from "../../api/types";
+import type { AccessGrant, AccessMe, AccessPermission, AccessPreview, AccessScope, AccessStatement, AccessUnit } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { Toggle } from "../../components/States";
-import { ANY, fitsResource, givable, grantScopeText, unitRows, without } from "../../lib/access";
+import { ANY, fitsResource, givable, grantScopeText, heldAt, unitRows, without } from "../../lib/access";
 import { errorMessage } from "../../lib/errors";
 import { clusterScope, formatPolicy, isCluster, missing, parsePolicy, PROTECTED, policyExamples, toDocument, UNSET, type PolicyFormat } from "../../lib/policy";
 import { useChange } from "../../lib/useChange";
@@ -28,6 +28,18 @@ const target = (): AccessScope => ({ namespace: UNSET, group: "", resource: "", 
 const inUnit = (): AccessScope => ({ ...target(), namespace: "", unit: "" });
 const emptyCluster = (): AccessStatement => ({ actions: [], resources: [clusterScope(UNSET)], delegable: false, cluster: true });
 const isManagement = (s: AccessStatement) => s.resources[0]?.unit !== undefined;
+
+function headline(give: number, take: number): string {
+  if (take === 0) return `이 권한 ${give}개를 줍니다`;
+  if (give === 0) return `이 권한 ${take}개를 거둡니다`;
+  return `${give}개를 주고 ${take}개를 거둡니다`;
+}
+
+function summary(give: number, take: number): string {
+  if (take === 0) return `권한 ${give}개 주기`;
+  if (give === 0) return `권한 ${take}개 거두기`;
+  return `${give}개 주고 ${take}개 거두기`;
+}
 
 /** 서버의 시각을 datetime-local 의 값(내 시간대)으로. */
 function localTime(iso: string | undefined): string {
@@ -57,11 +69,17 @@ function NamespaceField({ scope, label, onChange }: { scope: AccessScope; label:
   );
 }
 
-function StatementFields({ value, index, offered, units, onChange, onRemove }: {
+function StatementFields({ value, index, offered, units, held, dropped, canRevoke, onHeld, onChange, onRemove }: {
   value: AccessStatement;
   index: number;
   offered: readonly AccessPermission[];
   units: readonly AccessUnit[];
+  /** 이 대상에 이미 있는 권한 (동작 → 권한) */
+  held: ReadonlyMap<string, AccessGrant>;
+  /** 거두기로 표시한 권한의 ID */
+  dropped: ReadonlySet<string>;
+  canRevoke: boolean;
+  onHeld: (grant: AccessGrant, keep: boolean) => void;
   onChange: (next: AccessStatement) => void;
   onRemove: (() => void) | null;
 }) {
@@ -132,13 +150,32 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
 
       <fieldset>
         <legend className="mb-1.5 text-sm font-semibold text-ink-2">허용할 동작</legend>
+        {held.size > 0 ? (
+          <p className="mb-2 text-xs text-ink-3">
+            {canRevoke ? "이 대상에 이미 받은 권한은 체크된 채로 나옵니다. 체크를 풀면 저장할 때 거둡니다." : "이 대상에 이미 받은 권한은 체크된 채로 나옵니다. 거둘 권한은 없습니다."}
+          </p>
+        ) : null}
         <div className="grid gap-x-4 sm:grid-cols-2">
-          {shown.map((p) => (
-            <label key={p.id} className="flex min-h-8 items-center gap-2 text-sm text-ink">
-              <input type="checkbox" checked={value.actions.includes(p.id)} onChange={(e) => toggle(p, e.target.checked)} />
-              {p.label}
-            </label>
-          ))}
+          {shown.map((p) => {
+            const g = held.get(p.id);
+            if (g) {
+              const keep = !dropped.has(g.id ?? "");
+              return (
+                <label key={p.id} className="flex min-h-8 items-center gap-2 text-sm text-ink">
+                  <input type="checkbox" checked={keep} disabled={!canRevoke} onChange={(e) => onHeld(g, e.target.checked)} />
+                  <span className={keep ? "" : "text-ink-3 line-through"}>{p.label}</span>
+                  <span className={`rounded-full px-1.5 py-px text-[11px] font-bold ${keep ? "bg-raised text-ink-2" : "bg-st-error-soft text-st-error"}`}>{keep ? "받은 권한" : "거둘 예정"}</span>
+                </label>
+              );
+            }
+            return (
+              <label key={p.id} className="flex min-h-8 items-center gap-2 text-sm text-ink">
+                <input type="checkbox" checked={value.actions.includes(p.id)} onChange={(e) => toggle(p, e.target.checked)} />
+                {p.label}
+                {value.actions.includes(p.id) ? <span className="rounded-full bg-accent-soft px-1.5 py-px text-[11px] font-bold text-accent">새로 줌</span> : null}
+              </label>
+            );
+          })}
         </div>
       </fieldset>
 
@@ -167,7 +204,15 @@ function StatementFields({ value, index, offered, units, onChange, onRemove }: {
  * 권한을 화면이나 글(YAML, JSON)로 정하고, 서버에서 확인한 뒤 한 번에 준다.
  * 화면과 글은 같은 정책(statements)을 보여 준다. 확인한 뒤 고치면 다시 확인해야 줄 수 있다.
  */
-export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; units: readonly AccessUnit[]; target: { user: string } | { group: string }; onDone: () => void }) {
+export function PolicyEditor({ me, units, target: to, existing = [], canRevoke = false, onDone }: {
+  me: AccessMe;
+  units: readonly AccessUnit[];
+  target: { user: string } | { group: string };
+  /** 받는 사람이 이미 가진 권한. 같은 대상을 고르면 체크된 채로 나오고, 풀면 거둔다. */
+  existing?: readonly AccessGrant[];
+  canRevoke?: boolean;
+  onDone: () => void;
+}) {
   const offered = useMemo(() => givable(me), [me]);
   const ids = useMemo(() => new Set(offered.map((p) => p.id)), [offered]);
   const canResource = offered.some((p) => !p.management && !p.cluster);
@@ -180,13 +225,22 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
   const [generated, setGenerated] = useState("");
   const [problem, setProblem] = useState("");
   const [checking, setChecking] = useState(false);
-  const [checked, setChecked] = useState<{ document: string; items: AccessPreview[] } | null>(null);
+  const [checked, setChecked] = useState<{ document: string; items: AccessPreview[]; drops: AccessGrant[] } | null>(null);
+  const [drop, setDrop] = useState<ReadonlySet<string>>(new Set());
   const change = useChange();
 
   if (offered.length === 0) return <p className="px-5 py-4 text-sm text-ink-2">나눠 줄 수 있는 권한이 없습니다.</p>;
 
   const edit = (next: AccessStatement[]) => {
     setStatements(next);
+    setChecked(null);
+    setProblem("");
+  };
+  const markHeld = (g: AccessGrant, keep: boolean) => {
+    const next = new Set(drop);
+    if (keep) next.delete(g.id ?? "");
+    else next.add(g.id ?? "");
+    setDrop(next);
     setChecked(null);
     setProblem("");
   };
@@ -223,15 +277,27 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
     setProblem("");
     const now = await current();
     if (!now) return;
-    const lacking = now.map((s) => missing(s, me.catalog)).find((m) => m !== null);
+    // 이미 받은 동작을 다시 고른 것은 빼고, 동작이 없는 묶음도 뺀다 (받은 권한을 거두기만 할 수 있다).
+    const gives = now
+      .map((st) => {
+        const held = heldAt(existing, st.resources);
+        return { ...st, actions: st.actions.filter((a) => !held.has(a)) };
+      })
+      .filter((st) => st.actions.length > 0);
+    const drops = existing.filter((g) => g.id && drop.has(g.id));
+    if (gives.length === 0 && drops.length === 0) {
+      setProblem(now.some((st) => st.actions.length > 0) ? "고른 동작은 모두 이미 받은 권한입니다." : "줄 동작을 고르거나, 거둘 권한의 체크를 푸세요.");
+      return;
+    }
+    const lacking = gives.map((st) => missing(st, me.catalog)).find((m) => m !== null);
     if (lacking) {
       setProblem(lacking);
       return;
     }
-    const document = toDocument(now);
+    const document = toDocument(gives);
     setChecking(true);
     try {
-      setChecked({ document: JSON.stringify(document), items: await api.accessPreview(to, document) });
+      setChecked({ document: JSON.stringify(document), items: gives.length > 0 ? await api.accessPreview(to, document) : [], drops });
     } catch (e) {
       setProblem(errorMessage(e));
     } finally {
@@ -240,9 +306,16 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
   };
   const give = () => {
     if (!checked) return;
-    // 확인한 바로 그 정책을 보낸다.
-    const body = { ...to, statements: JSON.parse(checked.document) as unknown };
-    change.mutate(() => api.accessChange("POST", "/policies", body), { onSuccess: onDone });
+    // 확인한 바로 그 정책을 보내고, 거두기로 한 것을 거둔다. 주기가 실패하면 거두지 않는다.
+    const statements = JSON.parse(checked.document) as unknown[];
+    const drops = checked.drops;
+    change.mutate(
+      async () => {
+        if (statements.length > 0) await api.accessChange("POST", "/policies", { ...to, statements });
+        for (const g of drops) await api.accessChange("DELETE", `/grants/${encodeURIComponent(g.id ?? "")}`);
+      },
+      { onSuccess: onDone },
+    );
   };
 
   const examples = policyExamples(units[0]?.id ?? "").filter((e) => e.statements.every((s) => s.actions.every((a) => ids.has(a))));
@@ -302,6 +375,10 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
                 index={i}
                 offered={offered}
                 units={units}
+                held={heldAt(existing, s.resources)}
+                dropped={drop}
+                canRevoke={canRevoke}
+                onHeld={markHeld}
                 onChange={(next) => edit(statements.map((v, j) => (j === i ? next : v)))}
                 onRemove={statements.length > 1 ? () => edit(statements.filter((_, j) => j !== i)) : null}
               />
@@ -367,7 +444,7 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
       {checked ? (
         <section aria-label="확인한 내용" className="rounded-lg border border-line bg-surface">
           <h4 className="border-b border-line px-4 py-2.5 text-sm font-bold text-ink">
-            {allowed ? `이 권한 ${checked.items.length}개를 줍니다` : "줄 수 없는 권한이 있어 아무것도 주지 않습니다"}
+            {!allowed ? "줄 수 없는 권한이 있어 아무것도 바꾸지 않습니다" : headline(checked.items.length, checked.drops.length)}
           </h4>
           <ul className="divide-y divide-line">
             {checked.items.map((item, i) => (
@@ -380,6 +457,19 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
               </li>
             ))}
           </ul>
+          {checked.drops.length > 0 ? (
+            <ul aria-label="거둘 권한" className="divide-y divide-line border-t border-line">
+              {checked.drops.map((g) => (
+                <li key={g.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink line-through">{me.catalog.find((p) => p.id === g.permission)?.label ?? g.permission}</p>
+                    <p className="break-all text-ink-2">{grantScopeText(g.permission, g.scope, me.catalog, units)}</p>
+                  </div>
+                  <span className="text-xs font-bold text-st-error">거둠 · 여기서 나눠 준 권한도 함께</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </section>
       ) : null}
 
@@ -391,7 +481,7 @@ export function PolicyEditor({ me, units, target: to, onDone }: { me: AccessMe; 
       <div className="flex flex-wrap items-center gap-2">
         {allowed ? (
           <button type="button" disabled={busy} onClick={give} className={PRIMARY}>
-            {`권한 ${checked.items.length}개 주기`}
+            {summary(checked.items.length, checked.drops.length)}
           </button>
         ) : (
           <button type="submit" disabled={busy} className={PRIMARY}>

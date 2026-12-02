@@ -141,11 +141,19 @@ func TestLocalLogin(t *testing.T) {
 	phone.want(401, "POST", "/auth/local/login", m{"login": "kim", "password": pw1})
 	phone.want(204, "POST", "/auth/local/login", m{"login": "kim", "password": pw2})
 
-	// 사용 중지하면 바로 막히고 로그인도 안 된다.
+	// 사용 중지하면 세션이 바로 끝나고 로그인도 안 된다. 다시 켜면 새로 로그인한다.
 	root.want(204, "PUT", "/access/users/"+dev+"/disabled", map[string]bool{"disabled": true})
-	kim.want(403, "GET", "/access/me", nil)
+	kim.want(401, "GET", "/access/me", nil)
+	phone.want(401, "GET", "/access/me", nil)
 	open().want(401, "POST", "/auth/local/login", m{"login": "kim", "password": pw2})
 	root.want(204, "PUT", "/access/users/"+dev+"/disabled", map[string]bool{"disabled": false})
+	phone.want(204, "POST", "/auth/local/login", m{"login": "kim", "password": pw2})
+	phone.want(200, "GET", "/access/me", nil)
+
+	// 강제 로그아웃: 자체 로그인 세션도 끝난다.
+	root.want(204, "DELETE", "/access/users/"+dev+"/sessions", nil)
+	phone.want(401, "GET", "/access/me", nil)
+	phone.want(204, "POST", "/auth/local/login", m{"login": "kim", "password": pw2})
 
 	// 로그인 수단을 없애면 세션도 끝나고, 새 비밀번호를 정해도 되살아나지 않는다.
 	root.want(204, "DELETE", "/access/users/"+dev+"/identity", nil)

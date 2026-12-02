@@ -244,7 +244,7 @@ func run(log *slog.Logger) error {
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)
-	au := auth.New(cfg.auth, st, log)
+	au := auth.New(cfg.auth, st, log).TrackActivity(st.TouchSession)
 	au.UseLocal(st)
 	au.Routes(mux)
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: manage.RecordClient(cfg.ipHeader, au.Protect(mux)), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}

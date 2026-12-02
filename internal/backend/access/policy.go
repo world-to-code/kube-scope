@@ -610,6 +610,16 @@ func (s *State) DisableUser(actor, user string) error {
 	return s.keepRoot(user)
 }
 
+// RevokeSessions 는 사용자의 세션을 끝낼(강제 로그아웃) 수 있는지 본다. 사용 중지와 같은 권한이다.
+// 자기 자신은 된다: 다른 곳에 남겨 둔 세션을 끝내는 것이다.
+func (s *State) RevokeSessions(actor, user string) error {
+	if actor == user {
+		return nil
+	}
+	_, err := s.User(actor, user, UserDisable)
+	return err
+}
+
 // DeleteUser 는 사용자를 지울 수 있는지 본다. 지우면 그 사람의 권한에서 나온 권한도 함께 사라지므로, 모두 actor 에게서 나온 것이어야 한다.
 func (s *State) DeleteUser(actor, user string) error {
 	if _, err := s.User(actor, user, UserDelete); err != nil {

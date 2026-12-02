@@ -341,12 +341,24 @@ func (s *Store) SetUserDisabled(ctx context.Context, who Actor, id string, disab
 	if disabled {
 		action = "user.disable"
 	}
-	return s.alter(ctx, who, change{action: action, target: id}, func(st *access.State) error {
+	// 사용을 멈추면 세션도 바로 끝낸다. 요청마다 사용 중지를 확인하지만, 세션이 남아 있으면 '접속 중' 으로 보인다.
+	_, err := s.changeAccess(ctx, who, change{action: action, target: id}, func(tx pgx.Tx, st *access.State) (string, error) {
+		check := st.EnableUser
 		if disabled {
-			return st.DisableUser(who.ID, id)
+			check = st.DisableUser
 		}
-		return st.EnableUser(who.ID, id)
-	}, `update access_user set disabled = $2 where id = $1`, disabled)
+		if err := check(who.ID, id); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, `update access_user set disabled = $2 where id = $1`, id, disabled); err != nil {
+			return "", fmt.Errorf("%s: %w", action, err)
+		}
+		if disabled {
+			return id, dropSessions(ctx, tx, id)
+		}
+		return id, nil
+	})
+	return err
 }
 
 // DeleteUnit 은 빈 영역을 지운다.
@@ -709,6 +721,66 @@ func (s *Store) Linked(ctx context.Context, local bool) (map[string]bool, error)
 		out[id] = true
 	}
 	return out, nil
+}
+
+// Activity 는 사용자의 살아 있는 세션 수와 마지막 요청 때다. 지금 로그인 방식의 세션만 센다.
+type Activity struct {
+	Sessions int
+	SeenAt   time.Time
+}
+
+// Activity 는 세션이 있는 사용자마다의 활동이다.
+func (s *Store) Activity(ctx context.Context, local bool) (map[string]Activity, error) {
+	sql := `
+select i.user_id::text, count(*), max(coalesce(s.seen_at, s.created_at))
+  from auth_session s join access_identity i on i.issuer = s.issuer and i.subject = s.subject
+ where s.expires_at > now() and s.issuer <> '` + LocalIssuer + `'
+ group by i.user_id`
+	if local {
+		sql = `
+select u.id::text, count(*), max(coalesce(s.seen_at, s.created_at))
+  from auth_session s join access_user u on u.id::text = s.subject
+ where s.expires_at > now() and s.issuer = '` + LocalIssuer + `'
+ group by u.id`
+	}
+	rows, err := s.pool.Query(ctx, sql)
+	if err != nil {
+		return nil, fmt.Errorf("세션 활동: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]Activity{}
+	for rows.Next() {
+		var id string
+		var a Activity
+		if err := rows.Scan(&id, &a.Sessions, &a.SeenAt); err != nil {
+			return nil, err
+		}
+		out[id] = a
+	}
+	return out, rows.Err()
+}
+
+// RevokeSessions 는 사용자의 세션을 모두 끝낸다 (강제 로그아웃). 로그인 수단은 그대로라 다시 로그인할 수 있다.
+func (s *Store) RevokeSessions(ctx context.Context, who Actor, id string) error {
+	_, err := s.changeAccess(ctx, who, change{action: "user.logout", target: id}, func(tx pgx.Tx, st *access.State) (string, error) {
+		if err := st.RevokeSessions(who.ID, id); err != nil {
+			return "", err
+		}
+		return id, dropSessions(ctx, tx, id)
+	})
+	return err
+}
+
+func dropSessions(ctx context.Context, tx pgx.Tx, user string) error {
+	for _, sql := range []string{
+		`delete from auth_session s using access_identity i where i.user_id = $1 and s.issuer = i.issuer and s.subject = i.subject`,
+		`delete from auth_session where issuer = '` + LocalIssuer + `' and subject = $1::uuid::text`,
+	} {
+		if _, err := tx.Exec(ctx, sql, user); err != nil {
+			return fmt.Errorf("세션 끝내기: %w", err)
+		}
+	}
+	return nil
 }
 
 // AuditYAMLRead 는 리소스의 YAML 을 보려 한 것을 남긴다. 내용은 남기지 않는다. reason 이 있으면 거부한 것이다.

@@ -257,10 +257,11 @@ const rootLinkTTL = time.Hour
 
 // dropIdentity 는 사용자의 모든 로그인 수단(OIDC 연결, 비밀번호), 세션, 초대를 없앤다.
 func dropIdentity(ctx context.Context, tx pgx.Tx, user string) error {
+	if err := dropSessions(ctx, tx, user); err != nil {
+		return err
+	}
 	for _, sql := range []string{
-		`delete from auth_session s using access_identity i where i.user_id = $1 and s.issuer = i.issuer and s.subject = i.subject`,
 		`delete from access_password where user_id = $1`,
-		`delete from auth_session where issuer = '` + LocalIssuer + `' and subject = $1::uuid::text`,
 		`delete from access_identity where user_id = $1`,
 		`delete from access_invite where user_id = $1`,
 	} {

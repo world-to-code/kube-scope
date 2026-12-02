@@ -250,6 +250,9 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - `POST /access/users/{id}/invite` → `{ token, expires }`. 아직 연결되지 않은 사용자만. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 것은 쓸 수 없다. 대상의 모든 권한을 줄 수 있어야 한다. 화면은 값을 주소의 `#` 뒤에 넣어 서버 로그에 남지 않게 한다 (`/invite#<token>`).
 - `POST /access/accept` `{ token }` → 204. (OIDC 만) 로그인했지만 등록되지 않은 계정이 쓴다. 초대를 만든 사람이 **지금도** 그 사용자를 초대할 수 있는지 다시 확인한다. 실패한 이유는 구별하지 않고 404 다.
 - `DELETE /access/users/{id}/identity` → 204. OIDC 연결, 비밀번호, 세션, 남은 초대를 모두 없앤다. 최고 관리자의 연결은 끊을 수 없다.
+- `DELETE /access/users/{id}/sessions` → 204. 강제 로그아웃: 그 사용자의 세션을 모두 끝낸다 (열린 터미널과 이어보기도 다음 확인 때 닫힌다). 로그인 수단은 남는다. `user.disable` 권한이 있어야 하고, 자기 자신은 언제나 된다. 감사 기록 `user.logout`.
+- 사용 중지(`PUT /access/users/{id}/disabled` `{disabled:true}`)도 세션을 바로 끝낸다.
+- `GET /access/directory` 의 사용자에는 `sessions`(살아 있는 세션 수)와, 세션이 있으면 `seenAt`(마지막 요청 때, 1분 단위로 적는다)이 있다. 화면은 5분 안이면 '접속 중' 으로 보인다.
 - `POST|DELETE /access/members` `{ group, user }` → 204
 - `POST /access/members/move` `{ user, from, to }` → 204. 빼기와 넣기를 모두 할 수 있어야 하고, 둘 다 되거나 둘 다 되지 않는다. 관리 영역은 바뀌지 않는다.
 - `POST /access/grants` `{ user | group, permission, scope, delegable?, expires? }` → `{ id }`

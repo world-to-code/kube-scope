@@ -836,7 +836,18 @@ export interface SecretList { items: SecretRow[]; more: boolean; readAt: string 
 export interface SecretKeys { type: string; keys: Array<{ name: string; bytes: number }>; hidden: number; readAt: string }
 
 export interface AccessUnit { id: string; parent: string; name: string; can: string[] }
-export interface AccessUser { id: string; unit: string; name: string; root: boolean; disabled: boolean; linked: boolean }
+export interface AccessUser {
+  id: string;
+  unit: string;
+  name: string;
+  root: boolean;
+  disabled: boolean;
+  linked: boolean;
+  /** 살아 있는 로그인 세션 수 */
+  sessions?: number;
+  /** 마지막으로 요청한 때 (세션이 있을 때만) */
+  seenAt?: string;
+}
 export interface AccessGroup { id: string; unit: string; name: string }
 
 export interface AccessDirectory {

@@ -6,12 +6,13 @@ import { accessDirectoryQuery, accessMeQuery, meQuery } from "../../api/queries"
 import type { AccessDirectory, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
-import { dependents, grantsOf, KIND_TEXT, type Kind } from "../../lib/access";
+import { dependents, grantsOf, KIND_TEXT, presence, type Kind } from "../../lib/access";
+import { formatRelative } from "../../lib/time";
 import { getRefresh, pollInterval } from "../../lib/refresh";
 import { useChange } from "../../lib/useChange";
 import { AuditLog } from "./AuditLog";
 import { BinderStatus } from "./BinderStatus";
-import { Directory } from "./Directory";
+import { Directory, PresenceDot } from "./Directory";
 import { PolicyEditor } from "./PolicyEditor";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
 
@@ -114,7 +115,7 @@ function Members({ d, kind, id, unitOf }: { d: AccessDirectory; kind: Kind; id: 
   );
 }
 
-function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: Kind; id: string }) {
+function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; now: number; kind: Kind; id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [giving, setGiving] = useState(false);
   const toggle = useChange();
@@ -135,6 +136,7 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
             {user?.root ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">최고 관리자</span> : null}
             {user?.disabled ? <span className="rounded-full bg-st-unknown-soft px-2 py-px text-xs font-bold text-st-unknown">사용 중지</span> : null}
           </h2>
+          {user ? <PresenceText user={user} now={now} /> : null}
         </div>
         {renaming ? (
           <NameForm label="새 이름" initial={item.name} submit="저장" onDone={() => setRenaming(false)} run={(name) => api.accessChange("PUT", `${path}/name`, { name })} />
@@ -145,13 +147,21 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
                 이름 바꾸기
               </button>
             ) : null}
+            {user && (user.sessions ?? 0) > 0 && (can("user.disable") || user.id === me.id) ? (
+              <Confirm
+                label="강제 로그아웃"
+                name={item.name}
+                warning={user.id === me.id ? "이 화면을 포함해 내 모든 세션이 끝나고 다시 로그인해야 합니다." : "모든 세션을 바로 끝냅니다. 열려 있는 터미널과 로그 이어보기도 닫힙니다. 로그인 수단은 그대로라 다시 로그인할 수 있습니다. 막으려면 사용 중지를 쓰세요."}
+                run={() => api.accessChange("DELETE", `${path}/sessions`)}
+              />
+            ) : null}
             {user && can("user.disable") ? (
               user.disabled ? (
                 <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate(() => api.accessChange("PUT", `${path}/disabled`, { disabled: false }))} className={BUTTON}>
                   다시 사용
                 </button>
               ) : (
-                <Confirm label="사용 중지" name={item.name} warning="이 사람에게 준 KubeScope 권한을 쓸 수 없게 됩니다. 다른 사람에게 나눠 준 권한은 남습니다." run={() => api.accessChange("PUT", `${path}/disabled`, { disabled: true })} />
+                <Confirm label="사용 중지 (차단)" name={item.name} warning="바로 로그아웃되고, 다시 사용으로 바꿀 때까지 로그인할 수 없습니다. 이 사람이 다른 사람에게 나눠 준 권한은 남습니다." run={() => api.accessChange("PUT", `${path}/disabled`, { disabled: true })} />
               )
             ) : null}
             {can(`${kind}.delete`) ? (
@@ -167,12 +177,14 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
         action={
           can("grant.create") && !giving && !user?.root ? (
             <button type="button" onClick={() => setGiving(true)} className={PRIMARY}>
-              권한 주기
+              권한 주기·고치기
             </button>
           ) : null
         }
       >
-        {giving ? <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} onDone={() => setGiving(false)} /> : null}
+        {giving ? (
+          <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} existing={grants} canRevoke={can("grant.revoke")} onDone={() => setGiving(false)} />
+        ) : null}
         {user?.root ? (
           <p className="px-5 py-4 text-sm text-ink-2">
             최고 관리자는 권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다. 새 네임스페이스에도 자동으로 적용됩니다.
@@ -203,6 +215,20 @@ function Detail({ me, d, kind, id }: { me: AccessMe; d: AccessDirectory; kind: K
       {user && can("user.invite") ? <Identity user={user} /> : null}
       <Members key={`${kind}-${id}`} d={d} kind={kind} id={id} unitOf={unitOf} />
     </div>
+  );
+}
+
+/** 접속 상태: 접속 중, 로그인 유지 중(한동안 요청 없음), 로그아웃. */
+function PresenceText({ user, now }: { user: AccessUser; now: number }) {
+  const p = presence(user, now);
+  const seen = user.seenAt ? formatRelative(Date.parse(user.seenAt), now) : "";
+  const text =
+    p === "online" ? `접속 중 · 세션 ${user.sessions}개 · 마지막 활동 ${seen}` : p === "idle" ? `로그인 유지 중 · 세션 ${user.sessions}개 · 마지막 활동 ${seen}` : "로그인한 세션 없음";
+  return (
+    <p className="mt-1 flex items-center gap-2 text-sm text-ink-2">
+      <PresenceDot user={user} now={now} />
+      {text}
+    </p>
   );
 }
 
@@ -256,14 +282,14 @@ function Identity({ user }: { user: AccessUser }) {
   );
 }
 
-function Manage({ me, d, selected, onSelect }: { me: AccessMe; d: AccessDirectory; selected: string; onSelect: (kind: Kind, id: string) => void }) {
+function Manage({ me, d, now, selected, onSelect }: { me: AccessMe; d: AccessDirectory; now: number; selected: string; onSelect: (kind: Kind, id: string) => void }) {
   if (d.units.length === 0) return <EmptyState title="관리할 수 있는 사용자나 그룹이 없습니다" hint="관리 권한을 받으면 여기에 나옵니다." />;
   const [kind, id] = selected.split(":", 2);
   return (
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)]">
-      <Directory d={d} selected={selected} onSelect={onSelect} />
+      <Directory d={d} now={now} selected={selected} onSelect={onSelect} />
       {id && (kind === "user" || kind === "group") ? (
-        <Detail key={selected} me={me} d={d} kind={kind} id={id} />
+        <Detail key={selected} me={me} d={d} now={now} kind={kind} id={id} />
       ) : (
         <EmptyState title="사용자나 그룹을 고르세요" hint="가진 권한을 보고, 주거나 거둘 수 있습니다. 사람을 끌어서 그룹에 놓으면 그룹에 넣거나 옮깁니다." />
       )}
@@ -324,7 +350,7 @@ export default function AccessPage() {
           ))}
         </div>
         {me.data.root && tab !== "audit" ? <BinderStatus live={me.data.live ?? false} /> : null}
-        {tab === "manage" ? <Manage me={me.data} d={directory.data} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
+        {tab === "manage" ? <Manage me={me.data} d={directory.data} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
         {tab === "audit" ? <AuditLog me={me.data} directory={directory.data} /> : null}
       </div>

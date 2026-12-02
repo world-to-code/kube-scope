@@ -122,7 +122,7 @@ describe("AccessPage", () => {
   it("할 수 있는 일만 버튼으로 보인다", async () => {
     const user = setup(ME);
     await user.click(await screen.findByRole("button", { name: /^dev/ }));
-    expect(screen.getByRole("button", { name: "dev 사용 중지" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "dev 사용 중지 (차단)" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "dev 삭제" })).toBeNull();
     expect(screen.queryByRole("button", { name: "이름 바꾸기" })).toBeNull();
     expect(screen.queryByRole("button", { name: "파트 영역 관리" })).toBeNull();
@@ -149,7 +149,7 @@ describe("AccessPage", () => {
   });
 
   const openForm = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(await screen.findByRole("button", { name: "권한 주기" }));
+    await user.click(await screen.findByRole("button", { name: "권한 주기·고치기" }));
     return within(screen.getByRole("form", { name: "권한 주기" }));
   };
   const choose = async (user: ReturnType<typeof userEvent.setup>, form: ReturnType<typeof within>, label: string, type: string, option: RegExp) => {
@@ -183,6 +183,46 @@ describe("AccessPage", () => {
     expect(sent[1]?.body).toEqual({ user: "dev", statements });
   });
 
+  it("같은 대상을 고르면 받은 권한이 체크돼 있고, 풀면 거둔다", async () => {
+    const user = setup(ROOT, "/access?subject=user:dev");
+    const form = await openForm(user);
+    await user.click(form.getByRole("button", { name: "JSON" }));
+    fireEvent.change(await form.findByLabelText("정책 JSON"), {
+      target: { value: JSON.stringify({ statements: [{ actions: ["resource.view"], resources: [{ namespace: "shop", resource: "pods", name: "*" }] }] }) },
+    });
+    await user.click(form.getByRole("button", { name: "화면에서 고르기" }));
+    const view = await form.findByRole("checkbox", { name: /리소스 보기/ });
+    expect(view).toBeChecked();
+    expect(form.getByText("받은 권한")).toBeInTheDocument();
+    // 이미 받은 것을 다시 골라도 새로 주지 않는다.
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByRole("alert")).toHaveTextContent("모두 이미 받은 권한");
+    await user.click(view);
+    expect(form.getByText("거둘 예정")).toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "확인하기" }));
+    expect(await form.findByText("이 권한 1개를 거둡니다")).toBeInTheDocument();
+    expect(sent).toEqual([]);
+    await user.click(form.getByRole("button", { name: "권한 1개 거두기" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/access/grants/g1", body: undefined }]));
+  });
+
+  it("접속 중인지 보이고, 강제 로그아웃은 한 번 더 눌러야 한다", async () => {
+    dir = { ...DIR, users: [{ ...DIR.users[0]!, sessions: 2, seenAt: new Date().toISOString() }] };
+    const user = setup(ME, "/access?subject=user:dev");
+    expect(await screen.findByText(/접속 중 · 세션 2개/)).toBeInTheDocument();
+    expect(screen.getAllByRole("img", { name: "접속 중" }).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "dev 강제 로그아웃" }));
+    expect(sent).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "강제 로그아웃" }));
+    await waitFor(() => expect(sent).toEqual([{ method: "DELETE", path: "/access/users/dev/sessions", body: undefined }]));
+  });
+
+  it("세션이 없으면 강제 로그아웃 단추가 없다", async () => {
+    setup(ME, "/access?subject=user:dev");
+    expect(await screen.findByText("로그인한 세션 없음")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "dev 강제 로그아웃" })).toBeNull();
+  });
+
   it("확인한 뒤 고치면 다시 확인해야 하고, 하나라도 줄 수 없으면 주기 버튼이 없다", async () => {
     const user = setup(ROOT, "/access?subject=group:devs");
     const form = await openForm(user);
@@ -198,7 +238,7 @@ describe("AccessPage", () => {
     expect(form.queryByRole("button", { name: /개 주기/ })).toBeNull();
     preview = "forbidden";
     await user.click(form.getByRole("button", { name: "확인하기" }));
-    expect(await form.findByText(/아무것도 주지 않습니다/)).toBeInTheDocument();
+    expect(await form.findByText(/아무것도 바꾸지 않습니다/)).toBeInTheDocument();
     expect(form.getAllByText("줄 권한이 없음")).toHaveLength(2);
     expect(form.queryByRole("button", { name: /개 주기/ })).toBeNull();
   });
@@ -436,7 +476,7 @@ describe("AccessPage", () => {
       dir = grant("pending");
       setup(ROOT, "/access?subject=user:dev");
       expect(await screen.findByText(/아직 확인되지 않음/)).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "권한 주기" }));
+      fireEvent.click(screen.getByRole("button", { name: "권한 주기·고치기" }));
 
       const ok = globalThis.fetch;
       let status = 0;

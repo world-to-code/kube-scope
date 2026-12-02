@@ -75,12 +75,18 @@ func setup(t *testing.T) client {
 		t.Fatal(err)
 	}
 	for _, who := range []string{"root", "lead", "stranger"} {
-		h := sha256.Sum256([]byte(who))
-		if err := st.CreateSession(ctx, h[:], store.Session{Issuer: issuer, Subject: who, Username: who, Groups: []string{"ops"}, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
-			t.Fatal(err)
-		}
+		c.login(who)
 	}
 	return c
+}
+
+// login 은 who 의 세션을 (다시) 만든다. 쿠키 값은 who 다.
+func (c client) login(who string) {
+	c.t.Helper()
+	h := sha256.Sum256([]byte(who))
+	if err := c.st.CreateSession(context.Background(), h[:], store.Session{Issuer: issuer, Subject: who, Username: who, Groups: []string{"ops"}, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		c.t.Fatal(err)
+	}
 }
 
 // do 는 who 로 요청하고 상태 코드와 본문을 준다.
@@ -192,8 +198,10 @@ func TestManage(t *testing.T) {
 		t.Errorf("감사 기록이 빠졌다: %s", s)
 	}
 
-	// 중지하면 남은 세션으로도 바로 막힌다.
+	// 중지하면 세션이 끝나고, 세션이 남아 있더라도 막힌다.
 	c.want(204, "root", "PUT", "/users/"+lead+"/disabled", `{"disabled":true}`)
+	c.want(401, "lead", "GET", "/directory", "")
+	c.login("lead")
 	c.want(403, "lead", "GET", "/directory", "")
 }
 
@@ -362,6 +370,17 @@ func TestInvite(t *testing.T) {
 	accept(404, "stranger", token)
 	c.want(204, "root", "PUT", "/users/"+lead+"/disabled", `{"disabled":false}`)
 	accept(204, "stranger", token)
+	c.want(401, "lead", "GET", "/me", "") // 사용을 멈출 때 세션도 끝났다
+	c.login("lead")
+
+	// 강제 로그아웃: 위 관리자는 되고, 아래 관리자는 위로 못 한다. 목록에 세션 수가 나온다.
+	if s := fmt.Sprint(c.want(200, "root", "GET", "/directory", "")["users"]); !strings.Contains(s, "sessions:1") || !strings.Contains(s, "seenAt:") {
+		t.Errorf("세션 활동이 나오지 않는다: %s", s)
+	}
+	c.want(404, "lead", "DELETE", "/users/"+rootID(c)+"/sessions", "") // 볼 수 없는 사람은 없는 것과 같다
+	c.want(204, "root", "DELETE", "/users/"+lead+"/sessions", "")
+	c.want(401, "lead", "GET", "/me", "")
+	c.login("lead")
 
 	if s := fmt.Sprint(c.want(200, "lead", "GET", "/directory", "")["users"]); !strings.Contains(s, "linked:true") {
 		t.Errorf("연결된 것이 나오지 않는다: %s", s)
@@ -523,4 +542,13 @@ func TestPolicyMoveAndAudit(t *testing.T) {
 	for _, q := range []string{"type=x", "outcome=x", "from=x", "before=-1", "q=%00", "q=%ff"} {
 		c.want(400, "root", "GET", "/audit?"+q, "")
 	}
+}
+
+func rootID(c client) string {
+	c.t.Helper()
+	a, err := c.st.ActorFor(context.Background(), issuer, "root")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return a.ID
 }

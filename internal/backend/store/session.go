@@ -71,3 +71,12 @@ func (s *Store) DeleteSession(ctx context.Context, idHash []byte) error {
 	}
 	return nil
 }
+
+// TouchSession 은 세션의 마지막 요청 때를 적는다. 1분 안에 이미 적었으면 쓰지 않는다.
+func (s *Store) TouchSession(ctx context.Context, idHash []byte, now time.Time) error {
+	if _, err := s.pool.Exec(ctx, `
+update auth_session set seen_at = $2::timestamptz where id_hash = $1 and (seen_at is null or seen_at < $2::timestamptz - interval '1 minute')`, idHash, now); err != nil {
+		return fmt.Errorf("세션 활동 기록: %w", err)
+	}
+	return nil
+}
