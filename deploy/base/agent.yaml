@@ -1,5 +1,5 @@
 # 에이전트: 클러스터의 리소스와 Event 를 읽어 백엔드로 보낸다. 읽기 전용이고 한 개만 띄운다.
-# Secret 은 수집하지 않는다 (KUBESCOPE_EXCLUDE_RESOURCES). ClusterRole 에도 secrets 권한이 없다.
+# Secret 은 수집하지 않는다 (KUBESCOPE_EXCLUDE_RESOURCES). ClusterRole(deploy/kubescope-agent)에도 secrets 권한이 없다.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -27,7 +27,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: agent
-          image: ghcr.io/world-to-code/kube-scope/agent:0090a9ab3d3f0a6e3d660f35e7844133e73b2df2
+          image: ghcr.io/world-to-code/kube-scope/agent:7136de8c60290a89d457faf07a86ee60bfa2df9d
           ports:
             - { name: metrics, containerPort: 9090 }
           env:
@@ -37,21 +37,10 @@ spec:
             - name: KUBESCOPE_BACKEND_API_KEY
               valueFrom: { secretKeyRef: { name: kubescope-ingest, key: api-key } }
             - { name: KUBESCOPE_EXCLUDE_RESOURCES, value: secrets }
-            # RBAC 4종은 백엔드가 최고 관리자에게만 보여 준다. 숨기는 백엔드가 먼저 배포돼 있어야 한다.
-            # Argo CD Application: 어떤 커밋이 언제 배포됐나 (재연). 권한은 homelab 의 ClusterRole kubescope-agent.
-            # 쉼표로 구분. 읽기 권한(homelab 의 rbac/kubescope-agent.yaml)이 먼저 있어야 한다.
-            - name: KUBESCOPE_EXTRA_RESOURCES
-              value: "applications.argoproj.io,networkpolicies.networking.k8s.io,ciliumnetworkpolicies.cilium.io,\
-                ciliumclusterwidenetworkpolicies.cilium.io,validatingpolicies.policies.kyverno.io,\
-                imagevalidatingpolicies.policies.kyverno.io,policyreports.wgpolicyk8s.io,\
-                horizontalpodautoscalers.autoscaling,gateways.gateway.networking.k8s.io,\
-                httproutes.gateway.networking.k8s.io,namespaces,serviceaccounts,\
-                poddisruptionbudgets.policy,resourcequotas,limitranges,priorityclasses.scheduling.k8s.io,\
-                storageclasses.storage.k8s.io,volumeattachments.storage.k8s.io,ingressclasses.networking.k8s.io,\
-                gatewayclasses.gateway.networking.k8s.io,grpcroutes.gateway.networking.k8s.io,\
-                clusters.postgresql.cnpg.io,inferenceservices.serving.kserve.io,certificates.cert-manager.io,\
-                workflows.argoproj.io,roles.rbac.authorization.k8s.io,clusterroles.rbac.authorization.k8s.io,\
-                rolebindings.rbac.authorization.k8s.io,clusterrolebindings.rbac.authorization.k8s.io"
+            # 기본 종류(워크로드, Pod, Service, Event 등) 말고 더 볼 종류. 쉼표로 이름을 적거나 all 로 전부 켠다.
+            # 이름은 internal/agent/informer/gvr.go 의 OptionalGVRs 에 있다. 클러스터에 없는 CRD 나 읽을 권한이 없는
+            # 종류는 시작할 때 건너뛰고 로그에 남긴다. RBAC 4종은 백엔드가 최고 관리자에게만 보여 준다.
+            - { name: KUBESCOPE_EXTRA_RESOURCES, value: all }
             # 노드의 현재 CPU·메모리 사용량 (metrics-server)
             - { name: KUBESCOPE_NODE_METRICS, value: "true" }
             # Pod 마다의 사용량 (30초마다, 백엔드가 48시간 보관)
@@ -87,14 +76,3 @@ spec:
   selector: { app.kubernetes.io/name: agent }
   ports:
     - { name: metrics, port: 9090, targetPort: metrics }
----
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: agent
-  namespace: kubescope
-spec:
-  selector:
-    matchLabels: { app.kubernetes.io/name: agent }
-  endpoints:
-    - { port: metrics, path: /metrics, interval: 30s }

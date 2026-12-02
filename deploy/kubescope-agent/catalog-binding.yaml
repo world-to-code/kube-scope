@@ -1,0 +1,14 @@
+# 전체 종류 화면이 읽을 종류의 역할(kubescope-agent-catalog)을 에이전트에 연결한다.
+# 역할 자체는 클러스터마다 달라서 저장소에 없다. 설치한 CRD 를 보고 만든다 (deploy/install/README.md 의 4단계):
+#   docker run --rm -v ~/.kube:/kube:ro -e KUBECONFIG=/kube/config ghcr.io/world-to-code/kube-scope/agent:<태그> rbac > catalog-role.yaml
+# 역할이 없으면 바인딩은 아무 일도 하지 않고, 화면에서 그 종류가 '권한 없음' 으로 나온다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubescope-agent-catalog
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubescope-agent-catalog
+subjects:
+  - { kind: ServiceAccount, name: kubescope-agent, namespace: kubescope }

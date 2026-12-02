@@ -1,0 +1,32 @@
+name: deploy
+# 배포 묶음이 kustomize 로 만들어지는지만 본다. 클러스터에는 닿지 않는다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/**
+      - .github/workflows/deploy.yml
+  pull_request:
+    paths:
+      - deploy/**
+      - .github/workflows/deploy.yml
+
+permissions:
+  contents: read
+
+jobs:
+  kustomize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 묶음마다 만들어 보기
+        run: |
+          for d in deploy/cluster deploy/install deploy/kubescope; do
+            echo "== $d"
+            kubectl kustomize "$d" > /dev/null
+          done
+      - name: 설치 묶음에 이 저장소 주인의 환경이 섞이지 않았는지
+        run: |
+          if kubectl kustomize deploy/install | grep -nE 'ascode|CF-Connecting-IP|cilium\.io|external-secrets\.io|monitoring\.coreos\.com'; then
+            echo "deploy/install 에 특정 환경의 값이 있다"; exit 1
+          fi

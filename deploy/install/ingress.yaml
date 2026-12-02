@@ -1,0 +1,31 @@
+# 인그레스 컨트롤러로 들어오는 길. 호스트 이름은 kustomization.yaml 의 PUBLIC_URL 에서 채운다.
+# 경로가 더 긴 규칙이 먼저 적용된다: /api/v1/live/ 는 live, 나머지 /api/ 는 backend, 그 밖은 web.
+# 터미널은 WebSocket 을 쓴다. ingress-nginx 는 기본으로 넘기지만, 읽기 제한 시간이 짧으면 오래 둔 터미널이 끊긴다.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kubescope
+  namespace: kubescope
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # cert-manager 로 인증서를 받는다면:
+    # cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  # ingressClassName: nginx   # 기본 클래스가 없다면
+  tls:
+    - hosts: [kubescope.example.com]
+      secretName: kubescope-tls
+  rules:
+    - host: kubescope.example.com
+      http:
+        paths:
+          - path: /api/v1/live/
+            pathType: Prefix
+            backend: { service: { name: live, port: { number: 8080 } } }
+          - path: /api/
+            pathType: Prefix
+            backend: { service: { name: backend, port: { number: 8080 } } }
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: web, port: { number: 8080 } } }

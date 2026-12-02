@@ -1,0 +1,47 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: live, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: live }
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "8080", protocol: TCP }
+  egress:
+    - toEntities: [kube-apiserver]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: binder, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: binder }
+  egress:
+    - toEntities: [kube-apiserver]
+---
+# API 서버는 파드가 아니라서 NetworkPolicy 로 고를 수 없다 → Cilium 예약 신원
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: agent-apiserver, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: agent }
+  egress:
+    - toEntities: [kube-apiserver]
+---
+# Cilium Gateway 트래픽은 예약 신원 ingress 로 들어온다 (네임스페이스 셀렉터로는 안 잡힘).
+# 게이트웨이 → web:8080, backend:8080(조회 API). 백엔드의 gRPC(9090)는 열지 않는다.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: gateway, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [web, backend] }
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports:
+            - { port: "8080", protocol: TCP }

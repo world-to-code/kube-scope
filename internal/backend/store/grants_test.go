@@ -669,7 +669,7 @@ func refused(t *testing.T, ctx context.Context, l *Store, queries ...string) {
 
 func TestLiveRole(t *testing.T) {
 	s, ctx := open(t)
-	l := connectAs(t, s, ctx, "kubescope_live", "../../../deploy/kubescope-live/db-role.sql", "../../../deploy/kubescope/live.yaml")
+	l := connectAs(t, s, ctx, "kubescope_live", "../../../deploy/kubescope-live/db-role.sql", "../../../deploy/base/live.yaml")
 
 	if _, err := l.GetSession(ctx, []byte("x"), time.Now()); !errors.Is(err, ErrNotFound) {
 		t.Errorf("세션 조회: %v", err)
@@ -708,7 +708,7 @@ func TestLiveRole(t *testing.T) {
 
 func TestBinderRole(t *testing.T) {
 	s, ctx := open(t)
-	l := connectAs(t, s, ctx, "kubescope_binder", "../../../deploy/kubescope-access/db-role.sql", "../../../deploy/kubescope/binder.yaml")
+	l := connectAs(t, s, ctx, "kubescope_binder", "../../../deploy/kubescope-access/db-role.sql", "../../../deploy/base/binder.yaml")
 	if _, err := l.LoadAccess(ctx); err != nil {
 		t.Errorf("권한 조회: %v", err)
 	}
@@ -821,7 +821,7 @@ func TestAppRole(t *testing.T) {
 	if _, err := s.Write(ctx, []normalizer.RuntimeEvent{event("e1", 1, t0)}, []normalizer.ResourceObservation{obs("p1", "1", normalizer.EventTypeCreated, t0)}); err != nil {
 		t.Fatal(err)
 	}
-	l := connectAs(t, s, ctx, "kubescope_app", "../../../deploy/kubescope-backend/db-role.sql", "../../../deploy/kubescope/backend.yaml")
+	l := connectAs(t, s, ctx, "kubescope_app", "../../../deploy/kubescope-backend/db-role.sql", "../../../deploy/base/backend.yaml")
 	for range 2 {
 		if err := l.Migrate(ctx); err != nil {
 			t.Fatalf("일반 계정으로 스키마 적용: %v", err)
@@ -847,6 +847,6 @@ func TestAppRole(t *testing.T) {
 		t.Errorf("새 표: %v", err)
 	}
 	// 넘겨받은 뒤에도 다른 계정의 권한을 줄 수 있다 (슈퍼유저가 준다).
-	connectAs(t, s, ctx, "kubescope_live", "../../../deploy/kubescope-live/db-role.sql", "../../../deploy/kubescope/live.yaml")
+	connectAs(t, s, ctx, "kubescope_live", "../../../deploy/kubescope-live/db-role.sql", "../../../deploy/base/live.yaml")
 	refused(t, ctx, l, "create role x", "create database x", "select * from pg_authid", "alter role current_user superuser", "create schema x")
 }

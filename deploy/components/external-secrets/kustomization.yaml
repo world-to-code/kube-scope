@@ -1,0 +1,5 @@
+# External Secrets Operator 의 Password 생성기로 비밀값을 클러스터 안에서 만든다. 사람도 저장소도 값을 모른다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - secrets.yaml

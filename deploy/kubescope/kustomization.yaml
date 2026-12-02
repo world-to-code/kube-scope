@@ -1,0 +1,38 @@
+# 이 저장소를 만든 사람의 클러스터에 쓰는 덧씌우기(overlay). Argo CD 가 이 폴더를 적용한다.
+# Cilium, External Secrets Operator, Prometheus Operator 가 있고, Cloudflare 터널 뒤의 Gateway 로 들어온다.
+# 다른 클러스터에 설치할 때는 이 폴더가 아니라 deploy/install 을 본다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - route.yaml
+components:
+  - ../components/external-secrets
+  - ../components/cilium
+  - ../components/prometheus
+patches:
+  # 브라우저가 여는 주소, 그리고 감사 기록에 남길 접속 IP 의 헤더 (cloudflared 를 거쳐 들어온다)
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: backend, namespace: kubescope }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: backend
+                env:
+                  - { name: PUBLIC_URL, value: "https://scope.ascode.click" }
+                  - { name: CLIENT_IP_HEADER, value: "CF-Connecting-IP" }
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: live, namespace: kubescope }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: live
+                env:
+                  - { name: PUBLIC_URL, value: "https://scope.ascode.click" }
+                  - { name: CLIENT_IP_HEADER, value: "CF-Connecting-IP" }

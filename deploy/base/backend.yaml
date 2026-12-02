@@ -1,14 +1,3 @@
-# 백엔드의 DB 계정. 슈퍼유저(kubescope)는 계정을 만드는 Job 만 쓴다. 기존 생성기(random)를 쓴다 (credentials.yaml).
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata: { name: kubescope-app-db, namespace: kubescope }
-spec:
-  refreshInterval: "0"
-  target: { name: kubescope-app-db, creationPolicy: Owner }
-  dataFrom:
-    - sourceRef:
-        generatorRef: { apiVersion: generators.external-secrets.io/v1alpha1, kind: Password, name: random }
----
 # db-role.sql 은 deploy/kubescope-backend/db-role.sql 과 같아야 한다 (internal/backend/store 의 시험이 확인한다).
 apiVersion: v1
 kind: ConfigMap
@@ -146,7 +135,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: backend
-          image: ghcr.io/world-to-code/kube-scope/backend:2d8f660b9305bbacbfc5fc120f0f8d28b90862af
+          image: ghcr.io/world-to-code/kube-scope/backend:7136de8c60290a89d457faf07a86ee60bfa2df9d
           ports:
             - { name: grpc, containerPort: 9090 }
             - { name: http, containerPort: 8080 }
@@ -160,9 +149,7 @@ spec:
             - { name: RETENTION_DAYS, value: "7" }
             # 자체 로그인. OIDC_* 를 모두 넣으면 자체 로그인은 꺼진다. 최고 관리자 링크: /app root-link
             - { name: AUTH_LOCAL, value: "true" }
-            - { name: PUBLIC_URL, value: "https://scope.ascode.click" }
-            # 감사 기록의 접속 IP. cloudflared 를 거치지 않고 클러스터 안에서 바로 부르면 꾸밀 수 있는 값이다.
-            - { name: CLIENT_IP_HEADER, value: "CF-Connecting-IP" }
+            - { name: PUBLIC_URL, value: "https://kubescope.example.com" } # 덧씌우기(overlay)에서 바꾼다
             # 화면에 "지금 값 보기" 를 보인다. 값은 백엔드가 아니라 live 가 읽는다 (live.yaml).
             - { name: LIVE_ENABLED, value: "true" }
             - { name: GOMAXPROCS, value: "2" }
@@ -179,14 +166,3 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
----
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: backend
-  namespace: kubescope
-spec:
-  selector:
-    matchLabels: { app.kubernetes.io/name: backend }
-  endpoints:
-    - { port: http, path: /metrics, interval: 30s }

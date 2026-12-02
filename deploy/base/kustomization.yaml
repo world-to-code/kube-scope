@@ -1,0 +1,15 @@
+# KubeScope 의 네임스페이스 kubescope 안의 부품. 환경에 따라 다른 것(비밀값, 들어오는 길, CNI 정책, 모니터링)은 빠져 있다.
+# 바로 쓰려면 deploy/install 을 적용한다. 클러스터 범위 권한과 정책은 deploy/cluster 를 먼저 적용한다.
+#
+# 미리 있어야 하는 Secret (키 password, kubescope-ingest 는 api-key). deploy/install/README 의 명령으로 만든다:
+#   kubescope-postgres, kubescope-app-db, kubescope-live-db, kubescope-binder-db, kubescope-ingest
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - postgres.yaml
+  - backend.yaml
+  - agent.yaml
+  - live.yaml
+  - binder.yaml
+  - web.yaml
+  - networkpolicy.yaml

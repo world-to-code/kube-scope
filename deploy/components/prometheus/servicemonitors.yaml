@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: agent
+  namespace: kubescope
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: agent }
+  endpoints:
+    - { port: metrics, path: /metrics, interval: 30s }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend
+  namespace: kubescope
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  endpoints:
+    - { port: http, path: /metrics, interval: 30s }

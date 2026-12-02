@@ -1,0 +1,26 @@
+# agent, live, binder → API 서버
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: apiserver, namespace: kubescope }
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [agent, live, binder] }
+  policyTypes: [Egress]
+  egress:
+    - ports:
+        - { port: 443, protocol: TCP }
+        - { port: 6443, protocol: TCP }
+---
+# 인그레스 컨트롤러나 게이트웨이 → web, backend, live 의 8080. backend 의 gRPC(9090)는 열지 않는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: http, namespace: kubescope }
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [web, backend, live] }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: 8080, protocol: TCP }

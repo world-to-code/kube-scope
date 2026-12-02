@@ -1,0 +1,6 @@
+# 권한 관리기(binder)의 RBAC 과, 관리기가 만들 수 있는 바인딩을 좁히는 정책.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - policy.yaml
+  - manager.yaml

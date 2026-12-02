@@ -291,7 +291,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 
 ## POST /api/v1/live/configmaps/value
 
-(배포: `deploy/kubescope/live.yaml`, 쿠버네티스 권한: `deploy/kubescope-live`) 조회용 백엔드가 아니라 따로 실행하는 부품(`cmd/live`)이 받는다. `LIVE_ENABLED=true` 와 로그인 설정이 없으면 시작하지 않는다.
+(배포: `deploy/base/live.yaml`, 쿠버네티스 권한: `deploy/kubescope-live`) 조회용 백엔드가 아니라 따로 실행하는 부품(`cmd/live`)이 받는다. `LIVE_ENABLED=true` 와 로그인 설정이 없으면 시작하지 않는다.
 
 ```ts
 // 요청

@@ -1,0 +1,9 @@
+# 클러스터 관리자가 먼저 적용하는 것: 네임스페이스, 에이전트·live·관리기의 클러스터 권한, 사용자에게 줄 역할, admission 정책.
+# kubectl apply --server-side -k deploy/cluster
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - ../kubescope-agent
+  - ../kubescope-live
+  - ../kubescope-access

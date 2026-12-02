@@ -1,0 +1,22 @@
+# Gateway API 로 들어오는 길. parentRefs 를 클러스터의 Gateway 로 바꾼다. 호스트 이름은 PUBLIC_URL 에서 채운다.
+# backend 의 /metrics 와 /healthz 는 내보내지 않는다 (/api 만 넘긴다).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kubescope
+  namespace: kubescope
+spec:
+  parentRefs:
+    - { name: my-gateway, namespace: gateway-system }
+  hostnames: [kubescope.example.com]
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: /api/v1/live/ }
+      backendRefs:
+        - { name: live, port: 8080 }
+    - matches:
+        - path: { type: PathPrefix, value: /api/ }
+      backendRefs:
+        - { name: backend, port: 8080 }
+    - backendRefs:
+        - { name: web, port: 8080 }

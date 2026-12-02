@@ -1,4 +1,4 @@
-# 웹 UI: 정적 파일만 내는 nginx. API 는 같은 호스트의 /api 로 백엔드에 간다 (route.yaml).
+# 웹 UI: 정적 파일만 내는 nginx. API 는 같은 호스트의 /api 로 백엔드에 간다 (deploy/install 의 ingress.yaml 이나 gateway.yaml).
 apiVersion: v1
 kind: Service
 metadata:

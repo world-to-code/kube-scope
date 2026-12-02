@@ -1,0 +1,6 @@
+# Cilium 을 쓰는 클러스터: API 서버와 게이트웨이를 예약 신원(kube-apiserver, ingress)으로 좁게 연다.
+# portable-network 대신 쓴다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - policies.yaml

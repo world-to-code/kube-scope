@@ -1,0 +1,39 @@
+# 다른 클러스터에 KubeScope 를 설치하는 기본 묶음. 자세한 순서는 README.md 에 있다.
+#   1. kubectl apply --server-side -k deploy/cluster     (클러스터 관리자)
+#   2. 비밀값 다섯 개를 만든다                              (README.md)
+#   3. 아래 PUBLIC_URL 을 고치고 kubectl apply -k deploy/install
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - ingress.yaml     # 인그레스 컨트롤러를 쓴다면
+  # - gateway.yaml   # Gateway API 를 쓴다면 위 줄 대신
+components:
+  - ../components/portable-network
+  # - ../components/prometheus        # Prometheus Operator 가 있다면
+  # - ../components/external-secrets  # External Secrets Operator 로 비밀값을 만든다면 (README 의 2단계를 건너뛴다)
+  # Cilium 이라면 portable-network 대신 ../components/cilium 을 쓰면 API 서버와 게이트웨이만 좁게 열린다.
+
+# 브라우저가 여는 주소. 경로 없는 https 주소다. 시험 삼아 port-forward 로 쓸 때만 http://localhost:8080 처럼 쓴다.
+configMapGenerator:
+  - name: kubescope-install
+    literals:
+      - PUBLIC_URL=https://kubescope.example.com
+    options:
+      disableNameSuffixHash: true
+      annotations: { config.kubernetes.io/local-config: "true" } # 클러스터에는 적용하지 않는다
+
+replacements:
+  - source: { kind: ConfigMap, name: kubescope-install, fieldPath: data.PUBLIC_URL }
+    targets:
+      - select: { kind: Deployment, name: backend }
+        fieldPaths: [ "spec.template.spec.containers.[name=backend].env.[name=PUBLIC_URL].value" ]
+      - select: { kind: Deployment, name: live }
+        fieldPaths: [ "spec.template.spec.containers.[name=live].env.[name=PUBLIC_URL].value" ]
+  # 주소에서 호스트 이름만 떼어 인그레스와 HTTPRoute 에 넣는다
+  - source: { kind: ConfigMap, name: kubescope-install, fieldPath: data.PUBLIC_URL, options: { delimiter: "/", index: 2 } }
+    targets:
+      - select: { kind: Ingress, name: kubescope }
+        fieldPaths: [ "spec.rules.0.host", "spec.tls.0.hosts.0" ]
+      - select: { kind: HTTPRoute, name: kubescope }
+        fieldPaths: [ "spec.hostnames.0" ]
