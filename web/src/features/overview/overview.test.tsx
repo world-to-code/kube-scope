@@ -15,8 +15,9 @@ function pod(name: string): Resource {
   return { uid: `p-${name}`, kind: "Pod", namespace: "shop", name, status: "error", reason: "CrashLoopBackOff", observedAt: iso(1), firstSeenAt: iso(90), owner: rs };
 }
 
-function stub(problems: Resource[], shared: SharedProblem[] = [], changed: ChangedConfig[] = []) {
+function stub(problems: Resource[], shared: SharedProblem[] = [], changed: ChangedConfig[] = [], extra: Record<string, (url: URL) => unknown> = {}) {
   return stubFetch({
+    ...extra,
     "/api/v1/problems/context": () => ({ at: iso(0), since: Object.fromEntries(problems.map((p) => [p.uid, iso(35.5)])), shared, changed }),
     "/api/v1/meta": () => ({ clusterId: "test", oldest: iso(600), newest: iso(0), retentionDays: 14, kinds: [], namespaces: ["shop"] }),
     "/api/v1/resources": () => ({ at: iso(0), items: problems, nextCursor: null, total: problems.length }),
@@ -131,6 +132,46 @@ describe("OverviewPage", () => {
     expect(within(box).queryByText("since-start")).toBeNull();
     expect(within(box).queryByText("unlinked")).toBeNull();
     expect(screen.queryByRole("heading", { name: "함께 쓰는 리소스에도 문제가 있습니다" })).toBeNull();
+  });
+
+  it("앞뒤 보기: 기록된 관계로 이어진 일을 시간 순서로 놓고, 원인이라고 하지 않는다", async () => {
+    const app: ResourceRef = { uid: "app", kind: "Application", namespace: "argocd", name: "shop" };
+    const conf: ResourceRef = { uid: "cm", kind: "ConfigMap", namespace: "shop", name: "cart-config" };
+    const other: ResourceRef = { ...deploy, uid: "d-pay", name: "payments" };
+    const step = (minutesAgo: number, s: object) => ({ at: iso(minutesAgo), source: "", reason: "", ...s });
+    const { calls } = stub([pod("cart-7d9-a")], [], [{ resource: conf, at: iso(38), keys: ["app.yaml"], keysMore: false, keysHidden: false, affected: [
+      { root: deploy, status: "error", pods: 1, since: iso(35.5) },
+      { root: other, status: "degraded", pods: 2, since: iso(30) },
+    ] }], {
+      "/api/v1/resources/d-cart/story": () => ({
+        from: iso(95.5), to: iso(0), truncated: false, workload: { ...deploy, owner: "", createdAt: null, deletedAt: null, phases: [], points: [] }, members: [],
+        steps: [
+          step(45, { type: "deploy", object: app, message: "0123456789abc" }),
+          step(38, { type: "config", object: conf, keys: ["app.yaml"] }),
+          step(34, { type: "event", object: { uid: "p-cart-7d9-a", kind: "Pod", namespace: "shop", name: "cart-7d9-a" }, reason: "BackOff", severity: "WARN", message: "Back-off restarting failed container cart" }),
+        ],
+      }),
+    });
+    const user = (await import("@testing-library/user-event")).default.setup();
+    renderApp(page, "/");
+    await user.click(await screen.findByRole("button", { name: "cart 앞뒤 보기" }));
+    const box = await screen.findByRole("region", { name: "cart 의 앞뒤" });
+    await within(box).findByText("Argo CD 가 배포했습니다");
+    expect(within(box).getByText(/원인이라는 뜻은 아닙니다/)).toBeInTheDocument();
+    const titles = [...box.querySelectorAll("li")].map((e) => e.textContent);
+    expect(titles).toEqual([
+      "Argo CD 가 배포했습니다",
+      "ConfigMap cart-config 의 값이 바뀌었습니다",
+      "이 워크로드의 문제가 시작됐습니다",
+      "첫 경고: BackOff",
+      "payments 도 문제가 시작됐습니다",
+    ].map((t) => expect.stringContaining(t)));
+    expect(within(box).getByText("같은 ConfigMap(cart-config)을 쓰는 워크로드")).toBeInTheDocument();
+    expect(within(box).getByText("커밋 0123456")).toBeInTheDocument();
+    // 문제가 시작되기 1시간 전부터 읽는다
+    const asked = calls.find((c) => c.startsWith("/api/v1/resources/d-cart/story")) ?? "";
+    const from = Date.parse(new URL(asked, "http://x").searchParams.get("from") ?? "");
+    expect(Math.round((Date.now() - from) / 60_000)).toBe(96);
   });
 
   it("문제가 없으면 그렇다고 말한다", async () => {
