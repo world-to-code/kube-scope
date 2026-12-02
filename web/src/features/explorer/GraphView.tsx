@@ -197,6 +197,11 @@ const FrameBox = memo(function FrameBox({ data }: NodeProps<FrameNode>) {
         className="pointer-events-auto flex shrink-0 items-center gap-4 overflow-hidden rounded-t-[14px] px-6 whitespace-nowrap hover:bg-raised"
         style={{ height: FRAME_HEADER - 12 }}
       >
+        {frame.namespace ? (
+          <span className="shrink-0 font-semibold text-ink-3" style={{ fontSize: small }}>
+            네임스페이스
+          </span>
+        ) : null}
         <span className="min-w-0 truncate font-bold text-ink" style={{ fontSize: title, lineHeight: 1.1 }}>
           {namespaceLabel(frame.namespace)}
         </span>

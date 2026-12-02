@@ -222,7 +222,9 @@ function LaneBox({ data }: NodeProps<LaneNode>) {
 function FrameBox({ data }: NodeProps<FrameNode>) {
   return (
     <div className="h-full w-full rounded-2xl border-2 border-line-strong bg-surface/40">
-      <div className="flex items-center px-6 text-2xl font-bold text-ink-2" style={{ height: FRAME_HEADER - 12 }}>
+      <div className="flex items-center gap-2 px-6 text-2xl font-bold text-ink-2" style={{ height: FRAME_HEADER - 12 }}>
+        {/* 박스는 네임스페이스다. 이름이 종류(ingress 등)와 같아도 헷갈리지 않게 적는다 */}
+        {data.frame.namespace ? <span className="text-sm font-semibold text-ink-3">네임스페이스</span> : null}
         {namespaceLabel(data.frame.namespace)}
       </div>
     </div>

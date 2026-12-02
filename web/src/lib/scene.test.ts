@@ -48,6 +48,30 @@ describe("관계 재연", () => {
     expect(scene.nodes.map((n) => n.uid).sort()).toEqual(["n1", "new", "old", "rs", "svc", "web"]);
   });
 
+  it("다른 네임스페이스의 둘레 리소스는 이 구간에 바뀐 것만 그린다", () => {
+    const gw = (uid: string, p: Partial<StoryMember> = {}) => member({ uid, kind: "Gateway", namespace: "edge", ...p });
+    const s = buildScene(
+      {
+        ...story,
+        related: [
+          ...(story.related ?? []),
+          member({ uid: "route", kind: "HTTPRoute" }),
+          gw("same"),
+          gw("broke", { points: [{ at: at(0), status: "healthy", reason: "" }, { at: at(200), status: "degraded", reason: "NotAccepted" }] }),
+          gw("made", { createdAt: at(50) }),
+        ],
+        links: [...(story.links ?? []), link("route", "svc", "routes"), link("same", "route", "routes"), link("broke", "route", "routes"), link("made", "route", "routes")],
+      },
+      win,
+    );
+    const uids = s.nodes.map((n) => n.uid);
+    expect(uids).toContain("route");
+    expect(uids).toContain("broke");
+    expect(uids).toContain("made");
+    expect(uids).not.toContain("same");
+    expect(uids).toContain("n1"); // 클러스터 공통인 Node 는 바뀌지 않아도 그린다
+  });
+
   it("앞의 Pod 가 사라진 뒤 같은 Node 에 생긴 Pod 는 그 자리를 물려받는다", () => {
     expect(scene.slotOf.get("new")).toBe("old");
     const input = sceneLayoutInput(scene);

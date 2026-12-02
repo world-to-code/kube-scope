@@ -82,7 +82,15 @@ const nodeOf = (m: StoryMember, win: Win, member: boolean): SceneNode => ({
 export function buildScene(story: StoryResponse, win: Win, showOld = false): Scene {
   const all = new Map<string, SceneNode>();
   for (const m of [story.workload, ...story.members]) all.set(m.uid, nodeOf(m, win, true));
-  for (const m of story.related ?? []) all.set(m.uid, nodeOf(m, win, false));
+  // 다른 네임스페이스의 둘레 리소스(앞단의 Gateway 등)는 이 구간에 생기거나 사라지거나 상태가 바뀐 것만 그린다.
+  // 바뀌지 않은 것은 이 배포와 상관이 없다. Node 처럼 클러스터 공통인 것은 그대로 그린다.
+  const home = story.workload.namespace;
+  for (const m of story.related ?? []) {
+    const n = nodeOf(m, win, false);
+    const changed = n.born !== null || n.died !== null || new Set(n.points.map((p) => `${p.status}|${p.reason ?? ""}`)).size > 1;
+    if (n.namespace && n.namespace !== home && !changed) continue;
+    all.set(m.uid, n);
+  }
 
   // 문제가 있던 Pod, 구간 안에서 생기거나 사라진 Pod 를 먼저 남긴다.
   const weight = (n: SceneNode) => (n.points.some((p) => isProblem(p.status) && p.status !== "pending") ? 2 : 0) + (n.born !== null || n.died !== null ? 1 : 0);
