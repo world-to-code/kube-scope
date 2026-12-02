@@ -103,33 +103,62 @@ func (s *Server) StreamRecords(stream transport.IngestService_StreamRecordsServe
 	defer s.metrics.Streams.Dec()
 	log := s.log.With("cluster", cluster)
 	log.Info("에이전트 연결")
-	checked := time.Now()
-	for {
-		msg, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			log.Info("에이전트 연결 종료")
-			return nil
-		}
-		if err != nil {
-			if status.Code(err) != codes.Canceled {
-				s.log.Warn("스트림 수신 오류", "error", err)
+	// 받기는 따로 돌린다. 오가는 것이 없는 스트림에서도 거둔 키를 알아채 끊기 위해서다.
+	type received struct {
+		msg *wrapperspb.BytesValue
+		err error
+	}
+	in := make(chan received)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			msg, err := stream.Recv()
+			select {
+			case in <- received{msg, err}:
+			case <-done:
+				return
 			}
-			return err
+			if err != nil {
+				return
+			}
 		}
-		// 다른 클러스터의 키는 거둘 수 있다. 오래 열린 스트림도 다시 확인한다.
-		if cluster != s.Local && time.Since(checked) > s.Recheck {
-			if got, err := s.Keys.ClusterByKey(ctx, key); err != nil || got != cluster {
-				if err != nil && !errors.Is(err, store.ErrNotFound) {
-					log.Warn("키 다시 확인 실패", "error", err)
-					return status.Error(codes.Unavailable, "store unavailable")
-				}
+	}()
+	// 다른 클러스터의 키는 거둘 수 있다. 자기 클러스터(INGEST_API_KEY)는 다시 확인하지 않는다.
+	var recheck <-chan time.Time
+	if cluster != s.Local {
+		t := time.NewTicker(max(s.Recheck, 10*time.Millisecond))
+		defer t.Stop()
+		recheck = t.C
+	}
+	for {
+		var r received
+		select {
+		case <-recheck:
+			got, err := s.Keys.ClusterByKey(ctx, key)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				log.Warn("키 다시 확인 실패", "error", err)
+				continue // 저장소가 잠깐 안 될 때 연결을 끊지 않는다. 다음에 다시 확인한다.
+			}
+			if err != nil || got != cluster {
 				s.metrics.Rejected.Inc()
 				log.Info("거둔 키의 연결을 끊음")
 				return status.Error(codes.Unauthenticated, "api key revoked")
 			}
-			checked = time.Now()
+			continue
+		case r = <-in:
 		}
-		if err := s.handle(ctx, cluster, msg.GetValue()); err != nil {
+		if errors.Is(r.err, io.EOF) {
+			log.Info("에이전트 연결 종료")
+			return nil
+		}
+		if r.err != nil {
+			if status.Code(r.err) != codes.Canceled {
+				s.log.Warn("스트림 수신 오류", "error", r.err)
+			}
+			return r.err
+		}
+		if err := s.handle(ctx, cluster, r.msg.GetValue()); err != nil {
 			return err
 		}
 		if err := stream.Send(wrapperspb.Bytes([]byte("ack"))); err != nil {

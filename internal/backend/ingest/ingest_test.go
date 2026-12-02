@@ -247,7 +247,7 @@ func TestClusterComesFromKey(t *testing.T) {
 	fs := &fakeStore{}
 	s, m := newServer(t, fs, "local-key")
 	keys := &fakeKeys{keys: map[string]string{"remote-key": "east", "liar": "default"}}
-	s.Keys, s.Local, s.Recheck = keys, "default", 0
+	s.Keys, s.Local, s.Recheck = keys, "default", time.Hour
 	var nodes []string
 	var mu sync.Mutex
 	s.OnNodeUsage = func(cluster string, items []flusher.NodeUsage) {
@@ -286,7 +286,8 @@ func TestClusterComesFromKey(t *testing.T) {
 	waitFor(t, "거절", func() bool { return testutil.ToFloat64(m.Rejected) > before })
 	cancel()
 
-	// 거둔 키: 연결된 뒤 거두면 다음 배치에서 끊긴다.
+	// 거둔 키: 연결된 뒤 거두면, 아무것도 보내지 않아도 끊긴다.
+	s.Recheck = 20 * time.Millisecond
 	keys.mu.Lock()
 	keys.keys["later"] = "west"
 	keys.mu.Unlock()
@@ -298,12 +299,13 @@ func TestClusterComesFromKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "west 저장", func() bool { e, _ := fs.counts(); return e == 2 })
+	waitFor(t, "연결됨", c.Connected)
+	before = testutil.ToFloat64(m.Rejected)
 	keys.mu.Lock()
 	delete(keys.keys, "later")
 	keys.mu.Unlock()
-	before = testutil.ToFloat64(m.Rejected)
-	go c.SendBatch(ctx, sampleBatch()) //nolint:errcheck
 	waitFor(t, "거둔 키 끊기", func() bool { return testutil.ToFloat64(m.Rejected) > before })
+	waitFor(t, "연결 끊김", func() bool { return !c.Connected() })
 	if e, _ := fs.counts(); e != 2 {
 		t.Errorf("거둔 키로 저장됐다: %d", e)
 	}
