@@ -1,20 +1,11 @@
 apiVersion: v2
 name: kubescope-agent
-description: |
-  KubeScope in-cluster agent — watches 16 Kubernetes resource types plus both
-  Event APIs, normalises observations into a two-stream data model, and ships
-  batches to the KubeScope backend via gRPC streaming with at-least-once delivery.
+description: 다른 클러스터의 변화를 KubeScope 로 보내는 agent. KubeScope 본체(charts/kubescope)가 있는 클러스터에는 깔지 않는다.
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
-keywords:
-  - kubescope
-  - kubernetes
-  - observability
-  - monitoring
-home: https://github.com/kubescope/kubescope
+version: 0.2.0
+appVersion: "main"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/world-to-code/kube-scope
 sources:
-  - https://github.com/kubescope/kubescope
-maintainers:
-  - name: KubeScope Maintainers
-    email: hello@kubescope.io
+  - https://github.com/world-to-code/kube-scope
+keywords: [kubernetes, observability, audit]

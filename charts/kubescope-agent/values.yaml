@@ -1,154 +1,24 @@
-# KubeScope Agent — Helm Values
-# All configuration knobs with their documented defaults.
+# 다른 클러스터에 까는 KubeScope agent 의 값. 템플릿(templates/zz-*.yaml)은 운영과 같은 deploy/ 에서 만든다.
+# 순서: KubeScope 화면(권한 › 클러스터)에서 클러스터를 등록해 키를 받고, 이 클러스터에 키 Secret 을 만든 뒤 설치한다.
+#   kubectl create namespace kubescope
+#   read -rs KEY && kubectl -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$KEY"
+#   helm install kubescope-agent charts/kubescope-agent -n kubescope --set clusterId=prod-east --set backend.address=ingest.example.com:443
 
-# ── Namespace ──────────────────────────────────────────────────────────────────
-namespace:
-  # create: when true, the chart manages a Namespace resource with PSA labels.
-  # Set to false to install into a pre-existing namespace.
-  create: true
-  # name: target namespace; defaults to "kubescope-agent".
-  name: kubescope-agent
+# 등록한 클러스터 이름. 화면과 기록에 쓰이고, 키와 맞아야 한다 (backend 는 키로 클러스터를 정하고 이 값은 믿지 않는다).
+clusterId: ""
 
-# ── Image ──────────────────────────────────────────────────────────────────────
-image:
-  repository: ghcr.io/kubescope/agent
-  tag: "0.1.0"
-  pullPolicy: IfNotPresent
-
-imagePullSecrets: []
-
-# ── ServiceAccount ────────────────────────────────────────────────────────────
-serviceAccount:
-  # create: when true, the chart creates a ServiceAccount.
-  create: true
-  # name: overrides the auto-generated name when non-empty.
-  name: ""
-  # annotations: extra annotations added to the ServiceAccount (e.g. IAM roles).
-  annotations: {}
-
-# ── Cluster identity ──────────────────────────────────────────────────────────
-# clusterID is injected into every record as the cluster identifier.
-# Override when running multiple agents in different clusters that share a backend.
-clusterID: "default"
-
-# ── Backend gRPC transport ────────────────────────────────────────────────────
 backend:
-  # address: host:port of the KubeScope backend ingest gRPC server.
-  address: "kubescope-backend:9443"
-  # apiKey: static API key sent as gRPC metadata. Store in a Secret in production.
-  # When set here it is rendered into a Kubernetes Secret named kubescope-agent-backend.
-  apiKey: ""
-  # apiKeySecretName: name of an *existing* Secret that provides the API key.
-  # Takes precedence over apiKey when non-empty.
-  # The Secret must have a key named "api-key".
-  apiKeySecretName: ""
-  # tlsEnabled: enable TLS for the gRPC connection to the backend.
-  tlsEnabled: true
+  # backend 의 수집 주소(gRPC). host:port
+  address: ""
+  # TLS 로 연결한다. 끄는 것은 서로 믿는 사설망에서 시험할 때만.
+  tls: true
+  # 키가 든 Secret (키 이름 api-key). 키를 values 에 두지 않는다 (Helm 릴리스 기록에 남는다).
+  apiKeySecret: kubescope-agent-key
 
-# ── Informer settings ─────────────────────────────────────────────────────────
-# resyncPeriodMinutes: how often SharedInformers force a full re-list.
-# Shorter periods increase API server load; longer periods delay detecting
-# deletions that are missed due to watch connection resets.
-resyncPeriodMinutes: 10
+image:
+  registry: ghcr.io/world-to-code/kube-scope
+  # 비우면 차트에 담긴 태그(zz-image-tags.yaml). 본체와 같은 태그를 쓴다.
+  tags: {}
 
-# excludeNamespaces: list of namespaces whose events are silently dropped.
-# Cluster-scoped resources (Node, PV) are never filtered.
-excludeNamespaces:
-  - kube-system
-  - kube-public
-  - kube-node-lease
-
-# excludeResources: resource types (plural, lower-case) the agent must not
-# watch at all. No informer is created for them and the ClusterRole does not
-# grant access to them. Example: ["secrets"] for clusters where even a
-# metadata-only watch on Secrets is not acceptable.
-excludeResources: []
-
-# extraResources: optional resource types to watch in addition to the built-in
-# ones, as "<plural>.<group>". The ClusterRole grants get/list/watch on each.
-# Only enable types whose CRD exists in the cluster — an informer for a missing
-# CRD never syncs. Supported: ["applications.argoproj.io"] (Argo CD: which
-# commit was deployed when; Helm values and parameters are never read).
-extraResources: []
-
-# nodeMetrics: read each node's current CPU/memory use from metrics.k8s.io
-# (requires metrics-server). Grants get/list on nodes.metrics.k8s.io.
-nodeMetrics: false
-
-# podMetrics: read each pod's CPU/memory use from metrics.k8s.io every 30s.
-# Grants list on pods.metrics.k8s.io.
-podMetrics: false
-
-# ── Cluster size profile ──────────────────────────────────────────────────────
-# clusterSize selects a preset bundle of buffer/flush/resource defaults.
-#   small  — up to ~50 nodes,   ≤5 000 pods   (default)
-#   medium — up to ~200 nodes,  ≤20 000 pods
-#   large  — up to ~500 nodes,  ≤50 000 pods
-# Individual buffer/flush/resources knobs override the profile when set
-# to a non-zero / non-empty value.
-clusterSize: small
-
-# ── In-memory ring buffer ─────────────────────────────────────────────────────
-buffer:
-  # maxRecords: maximum number of records held in the ring buffer.
-  # When full, oldest records are dropped (drop-oldest backpressure).
-  # 0 = use clusterSize profile default.
-  maxRecords: 0
-
-# ── Flush thresholds ──────────────────────────────────────────────────────────
-flush:
-  # intervalSeconds: maximum seconds between flushes (time-based trigger).
-  # 0 = use clusterSize profile default.
-  intervalSeconds: 0
-  # maxRecords: flush when the batch reaches this many records.
-  # 0 = use clusterSize profile default.
-  maxRecords: 0
-  # maxBytes: flush when the batch reaches this size in bytes (~2 MB default).
-  # 0 = use clusterSize profile default.
-  maxBytes: 0
-
-# ── Structured logging ────────────────────────────────────────────────────────
-# logLevel: debug | info | warn | error
-logLevel: info
-
-# ── Observability HTTP server ─────────────────────────────────────────────────
-metrics:
-  # port: HTTP port that serves /healthz, /readyz, and /metrics.
-  port: 9090
-
-# ── Pod scheduling ────────────────────────────────────────────────────────────
-# priorityClassName: assign a PriorityClass to the agent pod.
-priorityClassName: ""
-
-nodeSelector: {}
-
-tolerations: []
-
-affinity: {}
-
-# topologySpreadConstraints: optional pod topology spread constraints.
-topologySpreadConstraints: []
-
-# ── Resource requests / limits ────────────────────────────────────────────────
-# 0 or "" means "use clusterSize profile default".
-resources:
-  requests:
-    cpu: ""
-    memory: ""
-  limits:
-    cpu: ""
-    memory: ""
-
-# ── Extra pod labels / annotations ───────────────────────────────────────────
-podLabels: {}
-podAnnotations: {}
-
-# ── Extra environment variables ───────────────────────────────────────────────
-# Useful for injecting cluster-specific variables without touching the chart.
-extraEnv: []
-# - name: MY_VAR
-#   value: "my-value"
-
-# ── Extra volumes / volumeMounts ──────────────────────────────────────────────
-extraVolumes: []
-extraVolumeMounts: []
+# agent 에 더할 환경 변수. 예: { agent: [{ name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public" }] }
+extraEnv: {}

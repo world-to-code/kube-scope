@@ -486,8 +486,8 @@ describe("AccessPage", () => {
     await user.click(screen.getByRole("button", { name: "등록하고 키 받기" }));
     expect(await screen.findByText("k".repeat(64))).toBeInTheDocument();
     expect(sent.at(-1)).toMatchObject({ method: "POST", path: "/access/clusters", body: { id: "west" } });
-    expect(screen.getByText(/--set clusterID=west/)).toBeInTheDocument();
-    expect(screen.getByText(/--set clusterID=west/).textContent).not.toContain("k".repeat(64)); // 키는 명령줄에 넣지 않는다
+    expect(screen.getByText(/--set clusterId=west/)).toBeInTheDocument();
+    expect(screen.getByText(/--set clusterId=west/).textContent).not.toContain("k".repeat(64)); // 키는 명령줄에 넣지 않는다
     await user.click(screen.getByRole("button", { name: "east 지우기" }));
     await user.click(screen.getByRole("button", { name: "지우기" }));
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: "/access/clusters/east" }));

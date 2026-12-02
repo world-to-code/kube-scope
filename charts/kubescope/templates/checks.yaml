@@ -12,3 +12,12 @@
 {{- if not (has .Values.expose (list "ingress" "gateway" "none")) }}
 {{- fail "expose 는 ingress, gateway, none 가운데 하나다" }}
 {{- end }}
+{{- if not (regexMatch "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$" .Values.clusterId) }}
+{{- fail "clusterId 는 소문자, 숫자, - 로 40자까지다" }}
+{{- end }}
+{{- if not (has .Values.ingest.remote.serviceType (list "ClusterIP" "NodePort" "LoadBalancer")) }}
+{{- fail "ingest.remote.serviceType 은 ClusterIP, NodePort, LoadBalancer 가운데 하나다" }}
+{{- end }}
+{{- if and .Values.ingest.remote.hostname (ne .Values.expose "gateway") }}
+{{- fail "ingest.remote.hostname(GRPCRoute)은 expose=gateway 일 때만 쓴다" }}
+{{- end }}

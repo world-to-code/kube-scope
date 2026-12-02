@@ -6,13 +6,13 @@ on:
     branches: [main]
     paths:
       - deploy/**
-      - charts/kubescope/**
+      - charts/**
       - hack/genchart/**
       - .github/workflows/deploy.yml
   pull_request:
     paths:
       - deploy/**
-      - charts/kubescope/**
+      - charts/**
       - hack/genchart/**
       - .github/workflows/deploy.yml
 
@@ -45,6 +45,7 @@ jobs:
       - name: 차트가 deploy/ 에서 만든 것과 같은지
         run: go run ./hack/genchart -check
       - run: helm lint charts/kubescope -n kubescope
+      - run: helm lint charts/kubescope-agent -n kubescope --set clusterId=east --set backend.address=ingest.example.com:443
       - name: 값 조합마다 만들어 보기
         run: |
           set -e
@@ -56,6 +57,16 @@ jobs:
           ! helm template ks charts/kubescope -n default > /dev/null 2>&1
           ! t --set publicUrl=https://x.io/path 2>/dev/null
           ! t --set networkPolicy=calico 2>/dev/null
+          ! t --set clusterId=Prod 2>/dev/null
+          t --set clusterId=prod --set ingest.remote.enabled=true --set ingest.remote.serviceType=NodePort
+          t --set expose=gateway --set ingest.remote.enabled=true --set ingest.remote.hostname=ingest.example.com
+          ! t --set ingest.remote.enabled=true --set ingest.remote.hostname=ingest.example.com 2>/dev/null
+          # 다른 클러스터의 agent 차트
+          a() { helm template a charts/kubescope-agent -n kubescope "$@" > /dev/null; }
+          a --set clusterId=east --set backend.address=ingest.example.com:443
+          ! a --set backend.address=ingest.example.com:443 2>/dev/null
+          ! a --set clusterId=east 2>/dev/null
+          ! a --set clusterId=east --set backend.address=https://ingest.example.com 2>/dev/null
       - name: 차트의 기본값에 특정 환경의 값이 섞이지 않았는지 (클러스터 범위 역할은 다른 종류를 읽으려고 cilium.io 등을 적으므로 뺀다)
         run: |
           if helm template ks charts/kubescope -n kubescope --set clusterResources=false | grep -nE 'ascode|CF-Connecting-IP|cilium\.io|external-secrets\.io|monitoring\.coreos\.com'; then
@@ -86,9 +97,44 @@ jobs:
           before=$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')
           helm upgrade kubescope charts/kubescope -n kubescope --reuse-values --wait --timeout 5m
           [ "$before" = "$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')" ]
+      - name: 다른 클러스터의 agent (두 번째 kind 클러스터, 키마다 클러스터)
+        run: |
+          set -e
+          # 시험용으로 수집 길을 NodePort 로 연다. 두 kind 클러스터는 같은 docker 네트워크에 있다 (TLS 없음).
+          helm upgrade kubescope charts/kubescope -n kubescope --reuse-values --set ingest.remote.enabled=true \
+            --set ingest.remote.serviceType=NodePort --set ingest.remote.nodePort=30090 --wait --timeout 5m
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' kubescope-control-plane)
+          psql() { kubectl --context kind-kubescope -n kubescope exec statefulset/postgres -- psql -U kubescope -d kubescope -tAc "$1"; }
+          # 화면(권한 › 클러스터)으로 등록하는 것과 같다: 키의 SHA-256 만 둔다.
+          key=$(openssl rand -hex 32)
+          psql "insert into cluster (id, key_hash, created_by) values ('east', decode('$(printf %s "$key" | sha256sum | cut -d' ' -f1)', 'hex'), 'ci')"
+          kind create cluster --name remote --image kindest/node:v1.33.1 --wait 2m
+          r() { kubectl --context kind-remote "$@"; }
+          r create namespace kubescope
+          r -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$key"
+          helm --kube-context kind-remote install kubescope-agent charts/kubescope-agent -n kubescope \
+            --set clusterId=east --set backend.address="$ip:30090" --set backend.tls=false
+          # 연결돼 ack 를 받아야 Ready 다
+          r -n kubescope rollout status deploy/agent --timeout=5m
+          for i in $(seq 1 30); do
+            n=$(psql "select count(*) from resource_observation where cluster_id = 'east'")
+            [ "$n" -gt 0 ] && break
+            sleep 5
+          done
+          echo "east 의 관측 $n 개, default 의 관측 $(psql "select count(*) from resource_observation where cluster_id = 'default'") 개"
+          [ "$n" -gt 0 ]
+          # 키를 지우면 연결이 끊기고 다시 붙지 못한다
+          psql "delete from cluster where id = 'east'"
+          for i in $(seq 1 30); do
+            [ "$(r -n kubescope get deploy agent -o jsonpath='{.status.readyReplicas}')" != "1" ] && break
+            sleep 10
+          done
+          [ "$(r -n kubescope get deploy agent -o jsonpath='{.status.readyReplicas}')" != "1" ]
       - name: 실패하면 상태 남기기
         if: failure()
         run: |
+          kubectl --context kind-remote -n kubescope logs deploy/agent --tail=40 || true
+          kubectl config use-context kind-kubescope || true
           kubectl -n kubescope get pods,jobs -o wide || true
           kubectl -n kubescope describe pods | tail -80 || true
           for d in backend agent live binder web; do echo "== $d"; kubectl -n kubescope logs deploy/$d --tail=40 || true; done

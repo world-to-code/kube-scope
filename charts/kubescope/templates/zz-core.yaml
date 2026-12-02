@@ -181,7 +181,7 @@ spec:
       containers:
         - env:
             - name: KUBESCOPE_CLUSTER_ID
-              value: default
+              value: {{ .Values.clusterId | quote }}
             - name: KUBESCOPE_BACKEND_ADDRESS
               value: backend.kubescope.svc:9090
             - name: KUBESCOPE_BACKEND_TLS_ENABLED

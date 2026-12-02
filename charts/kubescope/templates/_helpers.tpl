@@ -20,6 +20,9 @@
 {{- if and (ne $name "agent") $root.Values.clientIpHeader -}}
 {{- $env = append $env (dict "name" "CLIENT_IP_HEADER" "value" $root.Values.clientIpHeader) -}}
 {{- end -}}
+{{- if and (has $name (list "backend" "live")) (ne $root.Values.clusterId "default") -}}
+{{- $env = append $env (dict "name" "CLUSTER_ID" "value" $root.Values.clusterId) -}}
+{{- end -}}
 {{- if and (eq $name "backend") $root.Values.prometheus.url -}}
 {{- $env = append $env (dict "name" "PROMETHEUS_URL" "value" $root.Values.prometheus.url) -}}
 {{- end -}}

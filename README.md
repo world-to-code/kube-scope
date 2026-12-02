@@ -83,6 +83,8 @@ helm install kubescope charts/kubescope -n kubescope --create-namespace \
 | 값 | 기본값 | 뜻 |
 |---|---|---|
 | `publicUrl` | `https://kubescope.example.com` | 브라우저가 여는 주소 (경로 없이) |
+| `clusterId` | `default` | 이 클러스터의 이름. 여러 클러스터를 볼 때 화면에 나옵니다. 바꾸면 그 앞의 기록은 옛 이름으로 남습니다 |
+| `ingest.remote.*` | 끔 | 다른 클러스터의 agent 를 받습니다. 아래 [여러 클러스터 보기](#여러-클러스터-보기) |
 | `expose` | `ingress` | `ingress`, `gateway`(`gateway.parentRefs`), `none` |
 | `networkPolicy` | `portable` | `portable` 또는 `cilium` |
 | `clusterResources` | `true` | 클러스터 범위의 역할·정책도 설치. 클러스터 관리자가 따로 적용한다면 `false` |
@@ -163,6 +165,34 @@ kubectl -n kubescope exec deploy/backend -- /app root-link
 한 시간 동안 한 번 쓸 수 있는 링크가 나옵니다. 열어서 아이디와 비밀번호를 정하면 최고 관리자로 들어갑니다. 비밀번호를 잊었을 때도 같은 명령을 쓰면 됩니다. 이때 예전 비밀번호와 세션은 없어집니다.
 
 최고 관리자는 모든 네임스페이스에서 모든 것을 할 수 있습니다. 따로 권한을 줄 필요가 없고, `binder` 가 최고 관리자의 신원에 역할을 자동으로 연결합니다.
+
+## 여러 클러스터 보기
+
+KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 agent 만 깔고, 기록과 화면은 본체가 있는 클러스터에 모입니다.
+
+1. **받는 길 열기 (본체 클러스터).** agent 는 backend 의 gRPC(9090)로 보냅니다. backend 는 TLS 를 하지 않으므로 TLS 를 끝내는 게이트웨이 뒤에 둡니다.
+   ```sh
+   helm upgrade kubescope charts/kubescope -n kubescope --reuse-values \
+     --set ingest.remote.enabled=true --set expose=gateway --set ingest.remote.hostname=ingest.example.com
+   ```
+   `GRPCRoute` 를 쓰지 않는 인그레스 컨트롤러라면 `backend-ingest` Service(9090, h2c)를 gRPC 로 넘기도록 직접 설정합니다. `ingest.remote.from` 으로 들어올 수 있는 출처(인그레스 컨트롤러의 네임스페이스 등)를 좁힐 수 있습니다.
+2. **등록하기.** 최고 관리자가 **권한 → 클러스터** 에서 이름(예: `prod-east`)을 넣고 **등록하고 키 받기** 를 누릅니다. 키는 이때 한 번만 보입니다. KubeScope 는 키의 SHA-256 만 둡니다.
+3. **agent 깔기 (다른 클러스터).** 화면에 나온 명령과 같습니다. 키는 명령줄이나 values 에 두지 않고 Secret 으로 넣습니다.
+   ```sh
+   kubectl create namespace kubescope
+   read -rs KEY && kubectl -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$KEY"
+   helm install kubescope-agent charts/kubescope-agent -n kubescope \
+     --set clusterId=prod-east --set backend.address=ingest.example.com:443
+   ```
+   agent 는 backend 에 연결돼야 Ready 가 됩니다. 전체 종류 화면의 읽기 권한은 그 클러스터에서도 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)처럼 따로 만듭니다.
+4. **보기.** 클러스터가 둘 이상이면 상단 바에 **클러스터** 고르기가 나옵니다.
+
+알고 쓸 것:
+
+- **클러스터는 키로 정해집니다.** agent 가 보낸 클러스터 이름은 믿지 않습니다. 키를 지우면(권한 → 클러스터 → 지우기) 그 agent 는 1분 안에 끊기고, 받은 기록은 보존 기간 동안 남습니다.
+- **다른 클러스터는 지금 최고 관리자만 봅니다.** 권한(네임스페이스, 종류, 이름)에 아직 클러스터가 없어서, 그대로 넓히면 `shop` 의 권한이 모든 클러스터의 `shop` 을 열게 됩니다.
+- **지금 값, 로그, YAML, 바꾸기, 터미널, Secret 보기는 본체 클러스터에서만 됩니다.** live 는 본체 클러스터의 API 서버에만 닿고, 다른 클러스터의 자격 증명을 backend 에 두지 않습니다.
+- Prometheus(`prometheus.url`)는 본체 클러스터의 것이라, 다른 클러스터에는 48시간보다 앞의 사용량과 노드 사용 추이가 없습니다.
 
 ## 만들어지는 것
 

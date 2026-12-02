@@ -1,0 +1,109 @@
+# 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubescope-agent
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: agent
+    app.kubernetes.io/part-of: kubescope
+  name: agent
+  namespace: {{ .Release.Namespace }}
+spec:
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+  selector:
+    app.kubernetes.io/name: agent
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: agent
+    app.kubernetes.io/part-of: kubescope
+  name: agent
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent
+        app.kubernetes.io/part-of: kubescope
+    spec:
+      containers:
+        - env:
+            - name: KUBESCOPE_CLUSTER_ID
+              value: {{ .Values.clusterId | quote }}
+            - name: KUBESCOPE_BACKEND_ADDRESS
+              value: {{ .Values.backend.address | quote }}
+            - name: KUBESCOPE_BACKEND_TLS_ENABLED
+              value: {{ .Values.backend.tls | quote }}
+            - name: KUBESCOPE_BACKEND_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-key
+                  name: {{ .Values.backend.apiKeySecret }}
+            - name: KUBESCOPE_EXCLUDE_RESOURCES
+              value: secrets
+            - name: KUBESCOPE_EXTRA_RESOURCES
+              value: all
+            - name: KUBESCOPE_NODE_METRICS
+              value: "true"
+            - name: KUBESCOPE_POD_METRICS
+              value: "true"
+            - name: KUBESCOPE_CATALOG
+              value: "true"
+            - name: KUBESCOPE_CATALOG_EXCLUDE
+              value: reports.kyverno.io
+            - name: KUBESCOPE_EXCLUDE_NAMESPACES
+              value: kube-public,kube-node-lease
+            - name: KUBESCOPE_METRICS_PORT
+              value: "9090"
+            - name: GOMAXPROCS
+              value: "2"
+{{- include "kubescope.extraEnv" (list . "agent") | nindent 12 }}
+          image: {{ include "kubescope.image" (list . "agent") }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 20
+          name: agent
+          ports:
+            - containerPort: 9090
+              name: metrics
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: metrics
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: kubescope-agent

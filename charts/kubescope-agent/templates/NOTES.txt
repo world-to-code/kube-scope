@@ -1,0 +1,7 @@
+agent 가 {{ .Values.backend.address }} 로 클러스터 {{ .Values.clusterId }} 의 변화를 보냅니다.
+
+- 키 Secret: {{ .Release.Namespace }}/{{ .Values.backend.apiKeySecret }} (키 이름 api-key). 없으면 Pod 가 뜨지 않습니다.
+- 연결 확인: kubectl -n {{ .Release.Namespace }} rollout status deploy/agent
+  (backend 에 연결돼야 Ready 가 됩니다. 키가 틀리거나 거둔 키면 Ready 가 되지 않습니다.)
+- 전체 종류 화면의 목록 권한은 이 클러스터의 CRD 로 만든 역할(kubescope-agent-catalog)이 따로 있어야 합니다:
+  docker run --rm -v ~/.kube:/kube:ro -e KUBECONFIG=/kube/config {{ include "kubescope.image" (list . "agent") }} rbac | kubectl apply -f -

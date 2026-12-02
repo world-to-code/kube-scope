@@ -1,0 +1,52 @@
+{{- if .Values.ingest.remote.enabled }}
+# 다른 클러스터의 agent 가 들어오는 길. 키마다 클러스터가 정해지고(권한 › 클러스터에서 등록), 모르는 키는 거절한다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-remote-ingest
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: 9090, protocol: TCP }
+      {{- with .Values.ingest.remote.from }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend-ingest
+  namespace: {{ .Release.Namespace }}
+  labels: { app.kubernetes.io/name: backend, app.kubernetes.io/part-of: kubescope }
+spec:
+  type: {{ .Values.ingest.remote.serviceType }}
+  selector: { app.kubernetes.io/name: backend }
+  ports:
+    - name: grpc
+      port: 9090
+      targetPort: 9090
+      appProtocol: kubernetes.io/h2c
+      {{- with .Values.ingest.remote.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}
+{{- if .Values.ingest.remote.hostname }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GRPCRoute
+metadata:
+  name: kubescope-ingest
+  namespace: {{ .Release.Namespace }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.gateway.parentRefs | nindent 4 }}
+  hostnames: [{{ .Values.ingest.remote.hostname | quote }}]
+  rules:
+    - backendRefs:
+        - { name: backend-ingest, port: 9090 }
+{{- end }}
+{{- end }}
