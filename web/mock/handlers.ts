@@ -1,4 +1,5 @@
 // docs/api.md 의 모든 엔드포인트를 목 클러스터 위에서 구현한다.
+import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, CATALOG_KINDS } from "./access.ts";
 import type {
   Change,
   ChangesResponse,
@@ -543,7 +544,12 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     }
     if (path === "/catalog/objects" && q.get("resource") === "customresourcedefinitions")
       return { items: ["ciliumnodes.cilium.io", "certificates.cert-manager.io", "issuers.cert-manager.io"].map((name) => ({ group: "apiextensions.k8s.io", resource: "customresourcedefinitions", namespace: "", name, uid: name, createdAt: null, cells: {} })), nextCursor: null };
-    if (path === "/catalog/kinds" || path === "/catalog/objects") return { items: [], nextCursor: null };
+    if (path === "/catalog/kinds") return { items: CATALOG_KINDS, nextCursor: null };
+    if (path === "/catalog/objects") return { items: [], nextCursor: null };
+    if (path === "/access/me") return ACCESS_ME;
+    if (path === "/access/directory") return ACCESS_DIR;
+    if (path === "/access/binder") return ACCESS_BINDER;
+    if (path === "/access/requests") return { items: [], ttlHours: 24 };
     if (path === "/usage/nodes") return { items: [] };
     if (path === "/usage/pods") return usage(resources(new URLSearchParams([...q, ["kind", "Pod"], ["limit", "500"]])).items, clock(), 15, 60);
     if (path.startsWith("/resources/") && path.endsWith("/usage")) {

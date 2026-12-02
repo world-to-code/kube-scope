@@ -440,43 +440,63 @@ export function QuickGrant({
               );
             })}
           </div>
-          <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
-            {actions.map((p) => {
-              const n = fits(p);
-              return (
-                <label
-                  key={p.id}
-                  className="flex min-h-8 items-center gap-2 text-sm text-ink"
-                >
-                  <input
-                    type="checkbox"
-                    checked={state.actions.includes(p.id)}
-                    onChange={(e) =>
-                      set({
-                        actions: toggleIn(
-                          state.actions,
-                          p.id,
-                          e.target.checked,
-                        ),
-                      })
-                    }
-                  />
-                  <span>{p.label}</span>
-                  {p.change ? (
-                    <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-[11px] font-bold text-st-degraded">
-                      바꿈
-                    </span>
-                  ) : null}
-                  {targets.length > 0 && n < targets.length ? (
-                    <span className="text-xs text-ink-3">
-                      {n === 0
-                        ? "고른 대상에 쓸 수 없음"
-                        : `${n}/${targets.length}개 대상에만`}
-                    </span>
-                  ) : null}
-                </label>
-              );
-            })}
+          <div className="grid gap-4 md:grid-cols-2">
+            {(
+              [
+                [
+                  "보기",
+                  "클러스터를 바꾸지 않습니다",
+                  actions.filter((p) => !p.change),
+                ],
+                [
+                  "바꾸기",
+                  "만료를 꼭 정합니다 (30일까지)",
+                  actions.filter((p) => p.change),
+                ],
+              ] as const
+            ).map(([title, hint, list]) => (
+              <fieldset key={title} className="flex flex-col gap-0.5">
+                <legend className="mb-1 text-xs font-bold text-ink-2">
+                  {title} <span className="font-normal text-ink-3">{hint}</span>
+                </legend>
+                {list.map((p) => {
+                  const n = fits(p);
+                  return (
+                    <label
+                      key={p.id}
+                      className="flex min-h-8 items-center gap-2 text-sm text-ink"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={state.actions.includes(p.id)}
+                        onChange={(e) =>
+                          set({
+                            actions: toggleIn(
+                              state.actions,
+                              p.id,
+                              e.target.checked,
+                            ),
+                          })
+                        }
+                      />
+                      <span>{p.label}</span>
+                      {p.change ? (
+                        <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-[11px] font-bold text-st-degraded">
+                          바꿈
+                        </span>
+                      ) : null}
+                      {targets.length > 0 && n < targets.length ? (
+                        <span className="text-xs text-ink-3">
+                          {n === 0
+                            ? "고른 대상에 쓸 수 없음"
+                            : `${n}/${targets.length}개 대상에만`}
+                        </span>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ))}
           </div>
         </Step>
 
