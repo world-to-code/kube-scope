@@ -37,6 +37,9 @@ type Config struct {
 	PodMetrics bool
 	// Catalog enables listing every API kind (names and a few status columns).
 	Catalog bool
+	// CatalogExclude lists more kinds the catalog must not read: "group" or "group/resource" ("/configmaps" for the core group).
+	// Secrets, RBAC and metrics are never read whatever this says.
+	CatalogExclude []string
 
 	// Informer holds SharedInformer-specific settings.
 	Informer InformerConfig
@@ -142,6 +145,7 @@ func DefaultConfig() Config {
 //	KUBESCOPE_RESYNC_PERIOD_MINUTES  → Informer.ResyncPeriodMinutes (integer > 0)
 //	KUBESCOPE_EXCLUDE_NAMESPACES     → ExcludeNamespaces (comma-separated list)
 //	KUBESCOPE_EXCLUDE_RESOURCES      → ExcludeResources (comma-separated list, e.g. "secrets")
+//	KUBESCOPE_CATALOG_EXCLUDE        → CatalogExclude (comma-separated "group" or "group/resource")
 //	KUBESCOPE_BUFFER_MAX_RECORDS     → Buffer.MaxRecords (integer > 0)
 //	KUBESCOPE_FLUSH_INTERVAL_SECONDS → Flush.IntervalSeconds (integer > 0)
 //	KUBESCOPE_FLUSH_MAX_RECORDS      → Flush.MaxRecords (integer > 0)
@@ -201,6 +205,13 @@ func FromEnv() Config {
 	}
 	if v := os.Getenv("KUBESCOPE_CATALOG"); v != "" {
 		cfg.Catalog = v == "true"
+	}
+	if v := os.Getenv("KUBESCOPE_CATALOG_EXCLUDE"); v != "" {
+		for _, p := range strings.Split(v, ",") {
+			if t := strings.TrimSpace(p); t != "" {
+				cfg.CatalogExclude = append(cfg.CatalogExclude, t)
+			}
+		}
 	}
 	if v := os.Getenv("KUBESCOPE_EXTRA_RESOURCES"); v != "" {
 		for _, p := range strings.Split(v, ",") {

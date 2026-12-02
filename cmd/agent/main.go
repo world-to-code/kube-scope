@@ -149,6 +149,13 @@ func (h *muxHandler) OnDelete(gvr schema.GroupVersionResource, obj *unstructured
 const inventoryInterval = 5 * time.Minute
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "rbac" {
+		if err := rbacCommand(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	// ── 1. Configuration ──────────────────────────────────────────────────────
 	// Load all application-level tunables from environment variables injected by
 	// the Helm chart Deployment template (via values.yaml → ConfigMap → env:).
@@ -372,7 +379,13 @@ func main() {
 					log.Error("catalog: client setup failed", "err", err)
 				} else {
 					col.ClusterID, col.ExcludeNamespaces, col.Send, col.Log = cfg.ClusterID, cfg.ExcludeNamespaces, transportClient.SendBatch, log
-					go col.Run(mainCtx)
+					// 잘못된 값을 무시하면 빼려던 것을 읽게 되므로, 종류 목록을 끈다.
+					if ex, bad := catalog.NewExcluder(cfg.CatalogExclude); len(bad) > 0 {
+						log.Error("catalog: KUBESCOPE_CATALOG_EXCLUDE 에 잘못된 값이 있어 종류 목록을 끈다", "values", bad)
+					} else {
+						col.Exclude = ex
+						go col.Run(mainCtx)
+					}
 				}
 			}
 			// 살아 있는 목록을 보낸다: 에이전트가 보지 못한 사이에 지워진 것(재시작 중의 삭제 등)을 백엔드가 삭제로 기록한다.

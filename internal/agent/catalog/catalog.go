@@ -41,18 +41,47 @@ const (
 	AccessExcluded = "excluded" // 권한이 있어도 읽지 않는다
 )
 
-// excludedGroups 와 excludedResources 는 권한이 있어도 읽지 않는 종류다.
-// 이름만으로도 Secret 이나 권한 구조가 드러나는 것과, 계속 바뀌어 목록으로 볼 의미가 없는 것이다.
-var excludedGroups = map[string]bool{
-	"rbac.authorization.k8s.io": true, "external-secrets.io": true, "generators.external-secrets.io": true,
-	"certificates.k8s.io": true, "metrics.k8s.io": true, "reports.kyverno.io": true, "sts.min.io": true,
-	"events.k8s.io": true, "coordination.k8s.io": true,
+// alwaysExcluded 는 설정과 관계없이 읽지 않는 종류다.
+//   - Secret: 목록을 읽을 권한이 있으면 값도 읽을 수 있다. 에이전트는 Secret 권한을 갖지 않고, 화면이 로그인한 사용자의 신원으로 그때 읽는다.
+//   - RBAC: 최고 관리자만 보도록 따로 수집한다 (normalizer/rbac.go).
+//   - Event, 사용량, lease: 따로 수집하거나 계속 바뀌어 목록으로 볼 의미가 없다.
+var alwaysExcluded = map[schema.GroupResource]bool{
+	{Resource: "secrets"}: true, {Resource: "events"}: true, {Resource: "componentstatuses"}: true,
+	{Group: "events.k8s.io", Resource: "events"}: true, {Group: "coordination.k8s.io", Resource: "leases"}: true,
+}
+var alwaysExcludedGroups = map[string]bool{"rbac.authorization.k8s.io": true, "metrics.k8s.io": true}
+
+// Excluder 는 설정으로 더 빼는 종류다 (KUBESCOPE_CATALOG_EXCLUDE). "그룹" 이면 그룹 전체, "그룹/리소스" 면 그 종류 하나다.
+// 기본 그룹은 "/configmaps" 처럼 앞을 비운다.
+type Excluder struct {
+	groups    map[string]bool
+	resources map[schema.GroupResource]bool
 }
 
-var excludedResources = map[schema.GroupResource]bool{
-	{Resource: "secrets"}: true, {Resource: "events"}: true, {Resource: "componentstatuses"}: true,
-	{Group: "bitnami.com", Resource: "sealedsecrets"}:                        true,
-	{Group: "secrets-store.csi.x-k8s.io", Resource: "secretproviderclasses"}: true,
+// NewExcluder 는 설정 값을 읽는다. 잘못된 값은 돌려준다 (조용히 무시하면 빼려던 것이 수집된다).
+func NewExcluder(items []string) (Excluder, []string) {
+	e := Excluder{groups: map[string]bool{}, resources: map[schema.GroupResource]bool{}}
+	var bad []string
+	for _, v := range items {
+		v = strings.ToLower(strings.TrimSpace(v))
+		g, r, isResource := strings.Cut(v, "/")
+		switch {
+		case v == "":
+		case !isResource && g != "":
+			e.groups[g] = true
+		case isResource && r != "" && !strings.Contains(r, "/"):
+			e.resources[schema.GroupResource{Group: g, Resource: r}] = true
+		default:
+			bad = append(bad, v)
+		}
+	}
+	return e, bad
+}
+
+// Excluded 는 이 종류를 읽지 않는지다.
+func (e Excluder) Excluded(group, resource string) bool {
+	gr := schema.GroupResource{Group: group, Resource: resource}
+	return alwaysExcluded[gr] || alwaysExcludedGroups[group] || e.groups[group] || e.resources[gr]
 }
 
 // keptColumns 는 남기는 표의 열이다 (소문자). CRD 는 열을 마음대로 정할 수 있어 Secret 이름, 주소, 오류 메시지가
@@ -144,7 +173,7 @@ func cellText(v any) string {
 }
 
 // kindsOf 는 discovery 결과에서 목록을 볼 수 있는 종류를 뽑는다. 하위 리소스(pods/log 등)는 뺀다.
-func kindsOf(lists []*metav1.APIResourceList) []flusher.CatalogKind {
+func kindsOf(lists []*metav1.APIResourceList, ex Excluder) []flusher.CatalogKind {
 	out := []flusher.CatalogKind{}
 	for _, l := range lists {
 		gv, err := schema.ParseGroupVersion(l.GroupVersion)
@@ -160,7 +189,7 @@ func kindsOf(lists []*metav1.APIResourceList) []flusher.CatalogKind {
 				continue
 			}
 			k := flusher.CatalogKind{Group: gv.Group, Version: gv.Version, Resource: r.Name, Kind: r.Kind, Namespaced: r.Namespaced}
-			if excludedGroups[gv.Group] || excludedResources[schema.GroupResource{Group: gv.Group, Resource: r.Name}] {
+			if ex.Excluded(gv.Group, r.Name) {
 				k.Access = AccessExcluded
 			}
 			out = append(out, k)
@@ -176,6 +205,7 @@ func kindsOf(lists []*metav1.APIResourceList) []flusher.CatalogKind {
 type Collector struct {
 	ClusterID         string
 	ExcludeNamespaces []string
+	Exclude           Excluder
 	Send              func(context.Context, flusher.Batch) error
 	Log               *slog.Logger
 
@@ -248,7 +278,7 @@ func (c *Collector) Run(ctx context.Context) {
 // Scan 은 전체를 한 번 읽어 보낸다. 한 종류가 실패해도 나머지는 계속 읽는다.
 func (c *Collector) Scan(ctx context.Context, at time.Time) (kinds, objects, failed int, err error) {
 	lists, derr := c.discover()
-	list := kindsOf(lists)
+	list := kindsOf(lists, c.Exclude)
 	if len(list) == 0 {
 		if derr == nil {
 			derr = fmt.Errorf("종류가 없다")

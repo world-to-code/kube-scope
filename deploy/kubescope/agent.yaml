@@ -58,6 +58,8 @@ spec:
             - { name: KUBESCOPE_POD_METRICS, value: "true" }
             # 모든 API 종류의 이름과 상태 열 (10분마다, 커서로 나눠 읽는다)
             - { name: KUBESCOPE_CATALOG, value: "true" }
+            # 종류 목록에서 더 뺄 것. Kyverno 의 임시 보고서는 몇 초마다 생기고 사라진다.
+            - { name: KUBESCOPE_CATALOG_EXCLUDE, value: "reports.kyverno.io" }
             - { name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public,kube-node-lease" }
             - { name: KUBESCOPE_METRICS_PORT, value: "9090" }
             - { name: GOMAXPROCS, value: "2" }

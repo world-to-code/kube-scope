@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,8 +45,13 @@ func res(name, kind string, verbs ...string) metav1.APIResource {
 
 func fake(t *testing.T) (*Collector, *[]flusher.Catalog, *[]string) {
 	sent, fetched := &[]flusher.Catalog{}, &[]string{}
+	ex, bad := NewExcluder([]string{"generators.external-secrets.io"}) // 설정으로 뺀 그룹
+	if bad != nil {
+		t.Fatal(bad)
+	}
 	return &Collector{
 		ExcludeNamespaces: []string{"skip"},
+		Exclude:           ex,
 		Log:               slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Send: func(_ context.Context, b flusher.Batch) error {
 			*sent = append(*sent, *b.Catalog)
@@ -110,6 +116,30 @@ func TestScanPagesAndNeverReadsExcludedKinds(t *testing.T) {
 	}
 }
 
+// Secret, RBAC, 사용량은 설정으로도 다시 넣을 수 없고, 나머지는 설정으로 뺄 수 있다.
+func TestExcluder(t *testing.T) {
+	e, bad := NewExcluder([]string{" Example.IO ", "/configmaps", "apps/deployments", "", "a/b/c", "/"})
+	if strings.Join(bad, ",") != "a/b/c,/" {
+		t.Errorf("잘못된 값: %v", bad)
+	}
+	for _, c := range []struct {
+		group, resource string
+		want            bool
+	}{
+		{"", "secrets", true}, {"rbac.authorization.k8s.io", "roles", true}, {"metrics.k8s.io", "pods", true}, {"", "events", true},
+		{"example.io", "widgets", true}, {"", "configmaps", true}, {"apps", "deployments", true},
+		{"apps", "statefulsets", false}, {"external-secrets.io", "externalsecrets", false}, {"", "pods", false}, {"bitnami.com", "sealedsecrets", false},
+	} {
+		if got := e.Excluded(c.group, c.resource); got != c.want {
+			t.Errorf("%s/%s: %v", c.group, c.resource, got)
+		}
+	}
+	none, _ := NewExcluder(nil)
+	if !none.Excluded("", "secrets") || none.Excluded("external-secrets.io", "externalsecrets") {
+		t.Error("기본값이 틀렸다")
+	}
+}
+
 func TestPartialDiscoveryIsNotComplete(t *testing.T) {
 	c, sent, _ := fake(t)
 	full := c.discover
@@ -123,5 +153,27 @@ func TestPartialDiscoveryIsNotComplete(t *testing.T) {
 	c.discover = func() ([]*metav1.APIResourceList, error) { return nil, errors.New("연결 안 됨") }
 	if _, _, _, err := c.Scan(context.Background(), time.Unix(1, 0)); err == nil {
 		t.Error("아무것도 못 받았으면 실패여야 한다")
+	}
+}
+
+// 만든 역할은 읽는 종류의 list 만 주고, Secret, RBAC, 뺀 종류, 하위 리소스는 주지 않는다.
+func TestRole(t *testing.T) {
+	c, _, _ := fake(t)
+	lists, _ := c.discover()
+	role := Role(lists, c.Exclude, "kubescope-agent-catalog")
+	for _, want := range [][2]string{{"", "pods"}, {"", "namespaces"}, {"x.io", "broken"}, {"x.io", "nope"}} {
+		if !Grants(role, want[0], want[1]) {
+			t.Errorf("%v 가 없다", want)
+		}
+	}
+	for _, not := range [][2]string{{"", "secrets"}, {"rbac.authorization.k8s.io", "roles"}, {"generators.external-secrets.io", "passwords"}, {"", "bindings"}, {"", "pods/log"}} {
+		if Grants(role, not[0], not[1]) {
+			t.Errorf("%v 를 준다", not)
+		}
+	}
+	for _, r := range role.Rules {
+		if !slices.Equal(r.Verbs, []string{"list"}) || slices.Contains(r.Resources, "*") || slices.Contains(r.APIGroups, "*") {
+			t.Errorf("규칙이 넓다: %+v", r)
+		}
 	}
 }
