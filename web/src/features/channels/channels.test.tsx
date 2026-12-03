@@ -212,6 +212,32 @@ describe("채널", () => {
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c3/ask", body: { text: "CPU 는?", thread: "10" } }));
   });
 
+  it("묻기: 챗봇의 자리표시 글 대신 움직이는 기다림 표시, 한 줄짜리 답도 본문이 보인다", async () => {
+    const now = new Date().toISOString();
+    const later = new Date(Date.now() + 5000).toISOString();
+    channels = [{ ...DEMO, id: "c5", name: "운영", canAsk: true, unread: 0, firing: 0 }];
+    const items = [
+      msg(73, { source: "chatops", kind: "answer", thread: "72", title: "확인하고 있습니다.", body: "확인하고 있습니다.", createdAt: now, updatedAt: now }),
+      msg(72, { source: "kubescope", kind: "question", thread: "72", status: "taken", title: "CPU 는?", body: "CPU 는?", authorName: "dev", createdAt: now }),
+      msg(71, { source: "chatops", kind: "answer", thread: "70", title: "모두 정상입니다.", body: "모두 정상입니다.", createdAt: now, updatedAt: later }),
+      msg(70, { source: "kubescope", kind: "question", thread: "70", status: "taken", title: "괜찮아?", body: "괜찮아?", authorName: "dev", createdAt: now }),
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const p = new URL(String(input), "http://x").pathname.replace("/api/v1", "");
+      const body = p === "/channels" ? { items: channels } : p === "/channels/c5/messages" ? { items, next: 0 } : {};
+      return new Response(JSON.stringify(body));
+    }));
+    renderApp(
+      <Routes>
+        <Route path="/channels/:id?" element={<ChannelsPage />} />
+      </Routes>,
+      "/channels/c5",
+    );
+    expect(await screen.findByText("모두 정상입니다.")).toBeTruthy();
+    expect(screen.queryByText("확인하고 있습니다.")).toBeNull();
+    expect(screen.getAllByRole("status").some((e) => /답을 준비하고 있습니다\d+초/.test(e.textContent ?? ""))).toBe(true);
+  });
+
   it("버튼: 확인 창을 거쳐 누르고, 처리 중인 글은 누른 사람과 상태를 보이며 잠근다", async () => {
     channels = [{ ...DEMO, id: "c4", name: "운영", canAct: true, unread: 0, firing: 0 }];
     const user = setup("/channels/c4");

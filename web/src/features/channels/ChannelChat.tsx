@@ -44,6 +44,11 @@ function tone(m: ChannelMessage): { text: string; badge: string; bar: string } {
   return { text: SEVERITY_TEXT[m.severity ?? ""] ?? (m.severity || "발생 중"), badge: "bg-st-unknown-soft text-st-unknown", bar: "border-l-st-unknown" };
 }
 
+// 챗봇(n8n)은 답 전에 "확인하고 있습니다." 같은 자리표시 글을 먼저 올리고, 답이 나오면 같은 글을 고친다.
+// 아직 고쳐지지 않은 자리표시는 글로 보이지 않고, 질문 아래의 기다림 표시로 대신한다.
+const PLACEHOLDER = /^(확인|조사)하고 있습니다/;
+const isPlaceholder = (m: ChannelMessage) => m.kind === "answer" && m.createdAt === m.updatedAt && PLACEHOLDER.test(m.body || m.title);
+
 /** 스레드의 마지막 질문이 답을 기다리는 중이면 그 질문 ID 와 안내 글. */
 function waitingFor(items: ChannelMessage[], now: number): Map<number, string> {
   const last = new Map<string, ChannelMessage>();
@@ -95,7 +100,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
   // 오래된 것이 위, 새 것이 아래 (채팅처럼)
   const timeline = useMemo(() => {
     const seen = new Set<number>();
-    return [...(recent.data?.items ?? []), ...older].filter((m) => !seen.has(m.id) && seen.add(m.id)).sort((a, b) => a.id - b.id);
+    return [...(recent.data?.items ?? []), ...older].filter((m) => !seen.has(m.id) && seen.add(m.id) && !isPlaceholder(m)).sort((a, b) => a.id - b.id);
   }, [recent.data, older]);
   const waits = useMemo(() => waitingFor(timeline, now), [timeline, now]);
   // 스레드의 첫 질문 (답이 무엇에 대한 것인지, 이어서 묻기의 대상)
@@ -194,7 +199,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
                 ) : m.kind === "question" ? (
                   <>
                     <Question m={m} />
-                    {waits.has(m.id) ? <Waiting text={waits.get(m.id) ?? ""} /> : null}
+                    {waits.has(m.id) ? <Waiting text={waits.get(m.id) ?? ""} since={parseTime(m.createdAt)} /> : null}
                   </>
                 ) : (
                   <BotMessage m={m} quote={quote} channel={channel} now={now} jailed={jailed} onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined} />
@@ -359,17 +364,49 @@ function AboutChip({ labels }: { labels: Record<string, string> }) {
   );
 }
 
-function Waiting({ text }: { text: string }) {
+/** 답을 기다리는 동안: 움직이는 점과 지난 초. 빈 칸으로 멈춰 보이지 않게 한다. */
+function Waiting({ text, since }: { text: string; since: number | null }) {
   const busy = text.endsWith("있습니다") || text.endsWith("중입니다");
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!busy) return;
+    const id = window.setInterval(() => setTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [busy]);
+  const secs = since === null ? null : Math.max(0, Math.round((tick - since) / 1000));
   return (
     <div className="flex items-center gap-2.5 pr-10 sm:pr-24" role="status">
       <Avatar top={false} />
-      <p className={`rounded-2xl rounded-tl-sm border border-line px-3.5 py-2 text-sm ${busy ? "text-ink-2" : "text-st-degraded"}`}>
+      <p className={`flex items-center gap-2 rounded-2xl rounded-tl-sm border border-line px-3.5 py-2 text-sm ${busy ? "text-ink-2" : "text-st-degraded"}`}>
+        {busy ? (
+          <span className="inline-flex gap-1" aria-hidden="true">
+            {[0, 150, 300].map((d) => (
+              <span key={d} className="h-1.5 w-1.5 rounded-full bg-accent motion-safe:animate-bounce" style={{ animationDelay: `${d}ms` }} />
+            ))}
+          </span>
+        ) : null}
         {text}
-        {busy ? <span className="ml-1 inline-block animate-pulse">…</span> : null}
+        {busy && secs !== null && secs < 600 ? <span className="tnum text-xs text-ink-3">{`${secs}초`}</span> : null}
       </p>
     </div>
   );
+}
+
+/** 막 도착한 답은 한 번에 뜨지 않고 1초 남짓 동안 앞에서부터 나타난다. 움직임 줄이기 설정이면 바로 다 보인다. */
+function useReveal(text: string, updatedAt: string): string {
+  const [animate] = useState(() => {
+    const fresh = Date.now() - (parseTime(updatedAt) ?? 0) < 20_000;
+    const reduce = typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return fresh && !reduce;
+  });
+  const [n, setN] = useState(animate ? 0 : Infinity);
+  useEffect(() => {
+    if (n >= text.length) return;
+    const step = Math.max(2, Math.ceil(text.length / 70));
+    const id = requestAnimationFrame(() => setN((v) => v + step));
+    return () => cancelAnimationFrame(id);
+  }, [n, text.length]);
+  return n >= text.length ? text : text.slice(0, n);
 }
 
 const Avatar = ({ top = true }: { top?: boolean }) => (
@@ -381,10 +418,12 @@ const Avatar = ({ top = true }: { top?: boolean }) => (
 /** 챗봇의 글: 질문의 답, 또는 알림 조사 결과·조치 같은 챗봇 알림. 긴 글은 접어 둔다. */
 function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: ChannelMessage; quote?: ChannelMessage; channel: Channel; now: number; jailed: Jailed; onReply?: () => void }) {
   const at = parseTime(m.createdAt) ?? 0;
-  const body = m.body || "";
-  const long = body.split("\n").length > 8 || body.length > 600;
-  const [open, setOpen] = useState(false);
   const notice = m.kind !== "answer";
+  // 답은 한 줄짜리라도 본문을 보인다 (알림은 제목을 굵게 따로 보이므로 같은 글을 두 번 보이지 않는다)
+  const full = m.body || (notice ? "" : m.title);
+  const body = useReveal(full, m.updatedAt);
+  const long = full.split("\n").length > 8 || full.length > 600;
+  const [open, setOpen] = useState(false);
   return (
     <div className="flex items-start gap-2.5 pr-10 sm:pr-24">
       <Avatar />
@@ -400,7 +439,7 @@ function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: ChannelMes
         {quote ? <p className="truncate border-l-2 border-line-strong pl-2 text-xs text-ink-3">{`↳ ${quote.authorName || "질문"}: ${quote.title}`}</p> : null}
         <div className="rounded-2xl rounded-tl-sm border border-line bg-surface px-3.5 py-2 text-sm">
           {notice ? <p className="font-bold break-words text-ink">{m.title}</p> : null}
-          {body && body !== m.title ? (
+          {body && (!notice || body !== m.title) ? (
             <p className={`whitespace-pre-wrap break-words text-ink ${long && !open ? "line-clamp-8" : ""} ${notice ? "mt-1" : ""}`}>{body}</p>
           ) : null}
           {long ? (
