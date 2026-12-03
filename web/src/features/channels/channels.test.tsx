@@ -6,6 +6,16 @@ import type { Channel, ChannelMessage } from "../../api/types";
 import { renderApp } from "../../test/utils";
 import ChannelsPage from "./ChannelsPage";
 
+/** 타임라인의 알림 카드 (위의 "발생 중" 요약 줄에도 같은 제목이 있으므로 카드 안의 것을 찾는다) */
+async function card(title: string): Promise<HTMLElement> {
+  const els = await screen.findAllByText(title);
+  for (const el of els) {
+    const a = el.closest<HTMLElement>("article");
+    if (a) return a;
+  }
+  throw new Error(`${title} 카드 없음`);
+}
+
 const box = (el: HTMLElement, sel: string): HTMLElement => {
   const found = el.closest<HTMLElement>(sel);
   if (!found) throw new Error(`${sel} 없음`);
@@ -95,28 +105,30 @@ describe("채널", () => {
     expect(screen.queryByRole("button", { name: "만들기" })).toBeNull();
   });
 
-  it("기록: 발생 중인 알림을 위에 따로 보이고, 펼치면 본문·라벨·링크, 본 것까지 읽음으로 적는다", async () => {
+  it("기록: 시간순 타임라인, 위에 발생 중 요약, 카드를 펼치면 본문·라벨·링크, 본 것까지 읽음으로 적는다", async () => {
     const user = setup("/channels/c1");
-    const active = box(await screen.findByRole("heading", { name: "발생 중인 알림 1개" }), "section");
-    expect(within(active).getByText("DemoWebshell")).toBeTruthy();
-    expect(within(active).getByText("심각")).toBeTruthy();
-    const log = box(screen.getByRole("heading", { name: "지난 기록" }), "section");
-    expect(within(log).getByText("해소됨")).toBeTruthy();
-    // 발생 중인 알림은 위에만, 지난 기록에는 두 번 나오지 않는다
-    expect(within(log).queryByText("DemoWebshell")).toBeNull();
-    await user.click(within(active).getByRole("button", { name: /DemoWebshell/ }));
-    expect(within(active).getByText("웹셸 의심")).toBeTruthy();
-    expect(within(active).getByRole("link", { name: "런북" }).getAttribute("href")).toBe("https://rb/x");
-    expect(within(active).getByRole("link", { name: "demo 워크로드 보기" })).toBeTruthy();
-    expect(within(active).getByText(/아직 해소되지 않음/)).toBeTruthy();
+    const firingCard = await card("DemoWebshell");
+    expect(within(firingCard).getByText("심각")).toBeTruthy();
+    expect(within(await card("DemoHighErrorRate")).getByText("해소됨")).toBeTruthy();
+    // 오래된 것이 위: 해소된 알림(1)이 발생 중인 알림(2)보다 앞
+    expect(screen.getByText("DemoHighErrorRate").compareDocumentPosition(screen.getAllByText("DemoWebshell").at(-1) as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // 위의 요약 줄: 발생 중 수와 제목, 누르면 펼친다
+    const bar = screen.getByRole("region", { name: "발생 중인 알림" });
+    await user.click(within(bar).getByRole("button", { name: /발생 중 1/ }));
+    expect(within(bar).getByRole("article")).toBeTruthy();
+    await user.click(within(firingCard).getByRole("button", { name: /DemoWebshell/ }));
+    expect(within(firingCard).getByText("웹셸 의심")).toBeTruthy();
+    expect(within(firingCard).getByRole("link", { name: "런북" }).getAttribute("href")).toBe("https://rb/x");
+    expect(within(firingCard).getByRole("link", { name: "demo 워크로드 보기" })).toBeTruthy();
+    expect(within(firingCard).getByText(/아직 해소되지 않음/)).toBeTruthy();
     // 일반 채널에는 채널로 보내기가 없다
-    expect(within(active).queryByRole("button", { name: "채널로 보내기" })).toBeNull();
+    expect(within(firingCard).queryByRole("button", { name: "채널로 보내기" })).toBeNull();
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c1/read", body: { lastId: 2 } }));
   });
 
   it("보기만 하는 사람에게는 설정이 없다", async () => {
     setup("/channels/c2?tab=settings");
-    await screen.findByText("아직 들어온 글이 없습니다.");
+    await screen.findByText("아직 들어온 글이 없습니다");
     expect(screen.queryByRole("button", { name: "설정" })).toBeNull();
     expect(screen.queryByRole("heading", { name: /받는 토큰/ })).toBeNull();
   });
@@ -146,11 +158,12 @@ describe("채널", () => {
   it("기타 알림: 심각도를 한글로, 알림 이름을 골라 채널의 연결 조건에 더한다", async () => {
     channels = [DEMO, VIEW, { ...DEMO, id: "unsorted", name: "기타 알림", description: "", routes: null, unread: 1, firing: 1 }];
     const user = setup("/channels/unsorted");
-    await user.click(await screen.findByRole("button", { name: /시험 알림/ }));
-    expect(screen.getAllByText("정보").length).toBeGreaterThan(0);
+    const c = await card("시험 알림");
+    await user.click(within(c).getByRole("button", { name: /시험 알림/ }));
+    expect(within(c).getByText("정보")).toBeTruthy();
     // 보기만 하는 채널(보안)은 고를 수 없다
-    expect(screen.queryByRole("option", { name: "보안" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "채널로 보내기" }));
+    expect(within(c).queryByRole("option", { name: "보안" })).toBeNull();
+    await user.click(within(c).getByRole("button", { name: "채널로 보내기" }));
     await waitFor(() =>
       expect(sent).toContainEqual({
         method: "PUT", path: "/channels/c1",
@@ -161,36 +174,34 @@ describe("채널", () => {
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/unsorted/read", body: { lastId: 9 } }));
   });
 
-  it("묻기: 질문과 답을 스레드로 보이고, 새로 묻거나 이어서 묻는다", async () => {
+  it("묻기: 질문·답이 대화처럼, 아래 입력창에서 Enter 로 묻고 답에서 이어서 묻는다", async () => {
     channels = [{ ...DEMO, id: "c3", name: "운영", canAsk: true, unread: 0, firing: 0 }];
     const user = setup("/channels/c3");
-    const ask = box(await screen.findByRole("heading", { name: "챗봇에게 묻기" }), "section");
-    // 스레드 10: 질문 → 답 → 이어서 묻기, 마지막 질문은 답을 기다리는 중
-    const t10 = box(within(ask).getByText("demo-app 왜 느려?"), "li");
-    expect(within(t10).getByText("원인: 메모리 누수")).toBeTruthy();
-    expect(within(t10).getByText("챗봇이 답을 준비하고 있습니다…")).toBeTruthy();
-    expect(within(t10).getAllByText("dev").length).toBe(2);
-    // 오래 가져가지 않은 질문은 받지 못했다고 알린다
-    expect(within(box(within(ask).getByText("오래된 질문"), "li")).getByText(/받지 못했습니다/)).toBeTruthy();
-    // 질문과 답은 지난 기록에 두 번 나오지 않는다 (챗봇 글은 그대로)
-    const log = box(screen.getByRole("heading", { name: "지난 기록" }), "section");
-    expect(within(log).queryByText("demo-app 왜 느려?")).toBeNull();
-    expect(within(log).getByText("조사 결과 · 주의")).toBeTruthy();
-    // 새 질문
-    await user.type(within(ask).getByLabelText("질문"), "  노드 상태는?  ");
-    await user.click(within(ask).getAllByRole("button", { name: "보내기" })[0] as HTMLElement);
-    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c3/ask", body: { text: "노드 상태는?", thread: "" } }));
-    // 이어서 묻기 (Ctrl+Enter)
-    await user.click(within(t10).getByRole("button", { name: "이어서 묻기" }));
-    await user.type(within(t10).getByLabelText("이어서 묻기"), "CPU 는?{Control>}{Enter}{/Control}");
+    const q = await screen.findByText("demo-app 왜 느려?");
+    expect(screen.getByText("원인: 메모리 누수")).toBeTruthy();
+    // 시간순: 질문 10 → 답 11 → 질문 12 → 기다림
+    expect(q.compareDocumentPosition(screen.getByText("원인: 메모리 누수")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/답을 준비하고 있습니다/)).toBeTruthy();
+    expect(screen.getByText(/받지 못했습니다/)).toBeTruthy();
+    // 챗봇 알림 글도 타임라인에
+    expect(screen.getByText("조사 결과 · 주의")).toBeTruthy();
+    // 새 질문: Enter 로 보낸다 (Shift+Enter 는 줄바꿈)
+    const input = screen.getByLabelText("챗봇에게 물어보기");
+    await user.type(input, "  노드{Shift>}{Enter}{/Shift}상태는?  {Enter}");
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c3/ask", body: { text: "노드\n상태는?", thread: "" } }));
+    // 답에서 이어서 묻기
+    await user.click(screen.getByRole("button", { name: "이어서 묻기" }));
+    expect(screen.getByText(/이어서 묻기: 왜 느려\?/)).toBeTruthy();
+    await user.type(input, "CPU 는?");
+    await user.click(screen.getByRole("button", { name: "보내기" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c3/ask", body: { text: "CPU 는?", thread: "10" } }));
   });
 
-  it("묻기 권한이 없으면 입력창이 없다", async () => {
+  it("묻기 권한이 없으면 입력창 대신 안내가 있다", async () => {
     setup("/channels/c1");
-    await screen.findByRole("heading", { name: "지난 기록" });
-    expect(screen.queryByRole("heading", { name: "챗봇에게 묻기" })).toBeNull();
-    expect(screen.queryByLabelText("질문")).toBeNull();
+    await card("DemoWebshell");
+    expect(screen.queryByLabelText("챗봇에게 물어보기")).toBeNull();
+    expect(screen.getByText(/권한이 있어야 합니다/)).toBeTruthy();
   });
 
   it("없는 채널은 찾을 수 없다고 한다", async () => {

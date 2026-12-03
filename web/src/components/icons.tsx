@@ -265,3 +265,14 @@ export const InboxIcon = (p: P) => (
     <path d="M2 9.2h3.6l.9 1.6h3l.9-1.6H14" />
   </svg>
 );
+export const SendIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" />
+  </svg>
+);
+export const BotIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="2.5" y="5" width="11" height="8" rx="2" />
+    <path d="M8 5V2.5M6 9h.01M10 9h.01M6.5 11h3" />
+  </svg>
+);

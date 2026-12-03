@@ -1,0 +1,503 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { api } from "../../api/client";
+import { channelMessagesQuery, channelsQuery } from "../../api/queries";
+import type { Channel, ChannelMessage, ChannelRoute } from "../../api/types";
+import { BotIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, SendIcon } from "../../components/icons";
+import { ErrorState, SkeletonRows } from "../../components/States";
+import { useNow } from "../../lib/clock";
+import { formatFull, formatRelative, parseTime } from "../../lib/time";
+import { useChange } from "../../lib/useChange";
+import { BUTTON, FIELD, Failure } from "../access/parts";
+
+/** 챗봇이 가져가지 않은 질문을 "받지 못함" 으로 보는 시간. 서버(askPickup)와 같다. */
+const PICKUP_MS = 10 * 60_000;
+/** 가져간 뒤 답이 이보다 늦으면 "늦어짐" 으로 본다 (조사는 몇 분 걸린다). */
+const ANSWER_MS = 15 * 60_000;
+const ASK_MAX = 1000;
+/** 맨 아래에서 이만큼 안이면 "맨 아래를 보는 중" 으로 본다 (새 글이 오면 따라 내려간다). */
+const STICK_PX = 80;
+
+const sized = (w: string) => FIELD.replace("w-full", w);
+const hhmm = (t: number) => new Date(t).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+
+function dayLabel(t: number, now: number): string {
+  const d = new Date(t);
+  const key = (x: Date) => `${x.getFullYear()}-${x.getMonth()}-${x.getDate()}`;
+  if (key(d) === key(new Date(now))) return "오늘";
+  if (key(d) === key(new Date(now - 86_400_000))) return "어제";
+  return d.toLocaleDateString("ko-KR", { year: d.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric", month: "long", day: "numeric", weekday: "short" });
+}
+
+/** 타임라인에서 글의 시각. 알림은 시작 시각, 나머지는 받은 때. */
+const when = (m: ChannelMessage) => parseTime(m.kind === "alert" ? (m.startsAt ?? m.createdAt) : m.createdAt) ?? 0;
+
+const SEVERITY_TEXT: Record<string, string> = { info: "정보", none: "정보", low: "낮음", error: "오류", page: "긴급" };
+
+/** 알림의 상태 표시: 글자, 배지 색, 왼쪽 띠 색 */
+function tone(m: ChannelMessage): { text: string; badge: string; bar: string } {
+  if (m.status === "resolved") return { text: "해소됨", badge: "bg-st-healthy-soft text-st-healthy", bar: "border-l-st-healthy" };
+  if (m.severity === "critical") return { text: "심각", badge: "bg-st-error-soft text-st-error", bar: "border-l-st-error" };
+  if (m.severity === "warning") return { text: "경고", badge: "bg-st-degraded-soft text-st-degraded", bar: "border-l-st-degraded" };
+  return { text: SEVERITY_TEXT[m.severity ?? ""] ?? (m.severity || "발생 중"), badge: "bg-st-unknown-soft text-st-unknown", bar: "border-l-st-unknown" };
+}
+
+/** 스레드의 마지막 질문이 답을 기다리는 중이면 그 질문 ID 와 안내 글. */
+function waitingFor(items: ChannelMessage[], now: number): Map<number, string> {
+  const last = new Map<string, ChannelMessage>();
+  const answered = new Map<string, number>();
+  for (const m of items) {
+    const t = m.thread || String(m.id);
+    if (m.kind === "question" && (last.get(t)?.id ?? 0) < m.id) last.set(t, m);
+    if (m.kind === "answer") answered.set(t, Math.max(answered.get(t) ?? 0, m.id));
+  }
+  const out = new Map<number, string>();
+  for (const [t, q] of last) {
+    if ((answered.get(t) ?? 0) > q.id) continue;
+    const age = now - (parseTime(q.createdAt) ?? now);
+    if (q.status === "asked" && age > PICKUP_MS) out.set(q.id, "챗봇이 이 질문을 받지 못했습니다. 챗봇(kube-chatops) 연결을 관리자에게 확인해 주세요.");
+    else if (age > ANSWER_MS) out.set(q.id, "답이 늦어지고 있습니다. 챗봇 쪽에서 실패했을 수 있습니다.");
+    else out.set(q.id, q.status === "taken" ? "답을 준비하고 있습니다" : "챗봇에게 보내는 중입니다");
+  }
+  return out;
+}
+
+export function ChannelChat({ channel }: { channel: Channel }) {
+  const now = useNow();
+  const client = useQueryClient();
+  const firing = useQuery(channelMessagesQuery(channel.id, true));
+  const recent = useQuery(channelMessagesQuery(channel.id));
+  const [older, setOlder] = useState<ChannelMessage[]>([]);
+  const [next, setNext] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [reply, setReply] = useState<ChannelMessage | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [seen, setSeen] = useState(0); // 맨 아래에서 마지막으로 본 글
+  const scroller = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const keep = useRef<number | null>(null); // 이전 글을 불러올 때 보던 자리
+  const all = useQuery(channelsQuery());
+  const targets = channel.id === "unsorted" ? (all.data?.items ?? []).filter((c) => c.canManage && c.id !== "unsorted" && c.routes !== null) : [];
+  const latest = recent.data?.items[0]?.id ?? 0;
+
+  // 본 것까지 읽음으로 적는다 (앞으로만 간다)
+  useEffect(() => {
+    if (latest > 0 && channel.unread > 0) {
+      void api.channelRead(channel.id, latest).then(() => client.invalidateQueries({ queryKey: ["channels"], exact: true }));
+    }
+  }, [latest, channel.id, channel.unread, client]);
+
+  // 오래된 것이 위, 새 것이 아래 (채팅처럼)
+  const timeline = useMemo(() => {
+    const seen = new Set<number>();
+    return [...(recent.data?.items ?? []), ...older].filter((m) => !seen.has(m.id) && seen.add(m.id)).sort((a, b) => a.id - b.id);
+  }, [recent.data, older]);
+  const waits = useMemo(() => waitingFor(timeline, now), [timeline, now]);
+  // 스레드의 첫 질문 (답이 무엇에 대한 것인지, 이어서 묻기의 대상)
+  const questions = useMemo(() => new Map(timeline.filter((m) => m.kind === "question" && (m.thread || String(m.id)) === String(m.id)).map((m) => [String(m.id), m])), [timeline]);
+  const last = timeline[timeline.length - 1]?.id ?? 0;
+
+  // 처음과, 맨 아래를 보고 있을 때 새 글이 오면 맨 아래로. 이전 글을 불러왔으면 보던 자리를 지킨다.
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (keep.current !== null) {
+      el.scrollTop = el.scrollHeight - keep.current;
+      keep.current = null;
+      return;
+    }
+    if (stick.current) el.scrollTop = el.scrollHeight;
+  }, [last, waits.size]);
+
+  const toBottom = () => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    stick.current = true;
+    setAtBottom(true);
+    setSeen(last);
+  };
+  const below = !atBottom && last > seen; // 맨 아래가 아닐 때 새 글이 왔다
+
+  if (recent.isPending) return <div className="p-6"><SkeletonRows rows={6} /></div>;
+  if (recent.error) return <div className="p-6"><ErrorState error={recent.error} onRetry={() => void recent.refetch()} /></div>;
+  const active = (firing.data?.items ?? []).filter((m) => m.kind === "alert" && m.status === "firing");
+  const cursor = next ?? recent.data.next;
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <FiringBar items={active} now={now} targets={targets} />
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_PX;
+          setAtBottom(stick.current);
+          if (stick.current) setSeen(last);
+        }}
+      >
+        <div className="mx-auto flex max-w-[880px] flex-col gap-2 px-4 py-4 sm:px-6">
+          {cursor > 0 ? (
+            <div className="flex justify-center pb-2">
+              <button
+                type="button"
+                disabled={loading}
+                className={BUTTON}
+                onClick={() => {
+                  setLoading(true);
+                  void api
+                    .channelMessages(channel.id, cursor, false)
+                    .then((page) => {
+                      keep.current = scroller.current ? scroller.current.scrollHeight - scroller.current.scrollTop : null;
+                      setOlder((v) => [...v, ...page.items]);
+                      setNext(page.next);
+                    })
+                    .finally(() => setLoading(false));
+                }}
+              >
+                {loading ? "불러오는 중…" : "이전 기록 더 보기"}
+              </button>
+            </div>
+          ) : null}
+          {timeline.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-16 text-center">
+              <p className="font-bold text-ink">아직 들어온 글이 없습니다</p>
+              <p className="max-w-md text-sm text-ink-3">
+                {channel.canManage && channel.id !== "unsorted" ? "설정에서 연결 조건이나 받는 토큰을 정하면 알림이 여기에 쌓입니다." : "알림과 챗봇의 글이 여기에 시간순으로 쌓입니다."}
+                {channel.canAsk ? " 아래 입력창에서 챗봇에게 물어볼 수도 있습니다." : ""}
+              </p>
+            </div>
+          ) : null}
+          {timeline.map((m, i) => {
+            const prev = i > 0 ? timeline[i - 1] : undefined;
+            const d = dayLabel(when(m), now);
+            const sep = !prev || dayLabel(when(prev), now) !== d;
+            const q = m.kind === "answer" ? questions.get(m.thread ?? "") : undefined;
+            // 답이 바로 앞의 질문(같은 스레드)에 붙어 있지 않으면 무엇에 대한 답인지 보인다
+            const quote = q && !(prev && (prev.thread || String(prev.id)) === m.thread && (prev.kind === "question" || prev.kind === "answer")) ? q : undefined;
+            return (
+              <div key={m.id} id={`msg-${m.id}`} className="flex flex-col gap-2">
+                {sep ? (
+                  <div className="my-2 flex items-center gap-3 text-xs font-semibold text-ink-3" role="separator">
+                    <span className="h-px flex-1 bg-line" />
+                    {d}
+                    <span className="h-px flex-1 bg-line" />
+                  </div>
+                ) : null}
+                {m.kind === "alert" ? (
+                  <AlertCard m={m} now={now} targets={targets} />
+                ) : m.kind === "question" ? (
+                  <>
+                    <Question m={m} />
+                    {waits.has(m.id) ? <Waiting text={waits.get(m.id) ?? ""} /> : null}
+                  </>
+                ) : (
+                  <BotMessage m={m} quote={quote} onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined} />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {below ? (
+        <button type="button" onClick={toBottom} className="absolute bottom-28 left-1/2 z-10 -translate-x-1/2 rounded-full border border-line-strong bg-surface px-3 py-1.5 text-sm font-bold text-ink shadow-md hover:bg-raised">
+          새 글 ↓
+        </button>
+      ) : null}
+      {channel.canAsk ? (
+        <Composer
+          channel={channel}
+          reply={reply}
+          onClearReply={() => setReply(null)}
+          onSent={() => {
+            setReply(null);
+            stick.current = true;
+            toBottom();
+          }}
+        />
+      ) : (
+        <p className="shrink-0 border-t border-line bg-surface px-4 py-3 text-center text-sm text-ink-3">챗봇에게 묻기는 이 채널의 ‘채널에서 챗봇에게 묻기’ 권한이 있어야 합니다.</p>
+      )}
+    </div>
+  );
+}
+
+/** 위에 붙는 발생 중인 알림 요약. 누르면 펼쳐서 자세히 본다. */
+function FiringBar({ items, now, targets }: { items: ChannelMessage[]; now: number; targets: Channel[] }) {
+  const [open, setOpen] = useState(false);
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="발생 중인 알림" className="shrink-0 border-b border-line bg-st-error-soft/40">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="mx-auto flex w-full max-w-[880px] items-center gap-2 px-4 py-2 text-left text-sm sm:px-6">
+        {open ? <ChevronDownIcon width={14} height={14} /> : <ChevronRightIcon width={14} height={14} />}
+        <span className="font-bold text-st-error">{`발생 중 ${items.length}`}</span>
+        <span className="min-w-0 flex-1 truncate text-ink-2">{items.map((m) => m.title).join(" · ")}</span>
+      </button>
+      {open ? (
+        <div className="mx-auto flex max-h-[40vh] max-w-[880px] flex-col gap-2 overflow-y-auto px-4 pb-3 sm:px-6">
+          {items.map((m) => (
+            <AlertCard key={m.id} m={m} now={now} targets={targets} />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function AlertCard({ m, now, targets }: { m: ChannelMessage; now: number; targets: Channel[] }) {
+  const [open, setOpen] = useState(false);
+  const t = tone(m);
+  const at = when(m);
+  const labels = Object.entries(m.labels ?? {}).sort(([a], [b]) => a.localeCompare(b));
+  const ns = m.labels?.namespace;
+  const where = [ns, m.labels?.pod ?? m.labels?.deployment ?? m.labels?.service].filter(Boolean).join("/");
+  return (
+    <article className={`rounded-md border border-l-4 border-line bg-surface ${t.bar}`}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2 text-left hover:bg-raised">
+        <span className={`rounded-full px-2 py-px text-xs font-bold ${t.badge}`}>{t.text}</span>
+        <span className="min-w-0 flex-1 font-semibold break-all text-ink">{m.title}</span>
+        {where ? <span className="font-mono text-xs text-ink-3">{where}</span> : null}
+        <span className="tnum text-xs text-ink-3" title={formatFull(at)}>
+          {hhmm(at)}
+          {m.status === "resolved" && m.endsAt ? ` · 해소 ${formatRelative(parseTime(m.endsAt) ?? now, now)}` : ""}
+        </span>
+      </button>
+      {open ? (
+        <div className="flex flex-col gap-2.5 border-t border-line px-3.5 py-3 text-sm">
+          {m.body ? <p className="whitespace-pre-wrap text-ink">{m.body}</p> : null}
+          <p className="text-ink-2">
+            {`시작 ${formatFull(at)}`}
+            {m.status === "resolved" && m.endsAt ? ` · 해소 ${formatFull(parseTime(m.endsAt) ?? now)}` : m.status === "firing" ? " · 아직 해소되지 않음" : ""}
+          </p>
+          {labels.length > 0 ? (
+            <dl className="flex flex-wrap gap-1.5" aria-label="라벨">
+              {labels.map(([k, v]) => (
+                <div key={k} className="rounded border border-line bg-raised px-2 py-0.5 font-mono text-xs">
+                  <dt className="inline text-ink-3">{k}=</dt>
+                  <dd className="inline break-all text-ink">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            {m.links.map((l) => (
+              <a key={l.url} href={l.url} target="_blank" rel="noreferrer noopener" className={BUTTON}>
+                {l.label || "링크"}
+              </a>
+            ))}
+            {ns ? (
+              <Link to={`/resources/workloads?namespace=${encodeURIComponent(ns)}`} className={BUTTON}>
+                {`${ns} 워크로드 보기`}
+              </Link>
+            ) : null}
+          </div>
+          {m.labels?.alertname && targets.length > 0 ? <RouteTo alertname={m.labels.alertname} targets={targets} /> : null}
+          <p className="text-xs text-ink-3">{`Alertmanager · 받은 때 ${formatFull(parseTime(m.createdAt) ?? now)}${m.updatedAt !== m.createdAt ? ` · 마지막 갱신 ${formatFull(parseTime(m.updatedAt) ?? now)}` : ""}`}</p>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function Question({ m }: { m: ChannelMessage }) {
+  const at = parseTime(m.createdAt) ?? 0;
+  return (
+    <div className="flex flex-col items-end gap-1 pl-10 sm:pl-24">
+      <p className="text-xs text-ink-3">
+        <span className="font-bold text-ink-2">{m.authorName || "알 수 없는 사용자"}</span>
+        <span className="tnum ml-2" title={formatFull(at)}>{hhmm(at)}</span>
+      </p>
+      <p className="max-w-full rounded-2xl rounded-tr-sm bg-accent px-3.5 py-2 text-sm whitespace-pre-wrap break-words text-accent-ink">{m.body || m.title}</p>
+    </div>
+  );
+}
+
+function Waiting({ text }: { text: string }) {
+  const busy = text.endsWith("있습니다") || text.endsWith("중입니다");
+  return (
+    <div className="flex items-center gap-2.5 pr-10 sm:pr-24" role="status">
+      <Avatar top={false} />
+      <p className={`rounded-2xl rounded-tl-sm border border-line px-3.5 py-2 text-sm ${busy ? "text-ink-2" : "text-st-degraded"}`}>
+        {text}
+        {busy ? <span className="ml-1 inline-block animate-pulse">…</span> : null}
+      </p>
+    </div>
+  );
+}
+
+const Avatar = ({ top = true }: { top?: boolean }) => (
+  <span className={`${top ? "mt-5" : ""} inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent`}>
+    <BotIcon width={16} height={16} />
+  </span>
+);
+
+/** 챗봇의 글: 질문의 답, 또는 알림 조사 결과·조치 같은 챗봇 알림. 긴 글은 접어 둔다. */
+function BotMessage({ m, quote, onReply }: { m: ChannelMessage; quote?: ChannelMessage; onReply?: () => void }) {
+  const at = parseTime(m.createdAt) ?? 0;
+  const body = m.body || "";
+  const long = body.split("\n").length > 8 || body.length > 600;
+  const [open, setOpen] = useState(false);
+  const notice = m.kind !== "answer";
+  return (
+    <div className="flex items-start gap-2.5 pr-10 sm:pr-24">
+      <Avatar />
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-xs text-ink-3">
+          <span className="font-bold text-ink-2">챗봇</span>
+          {notice ? <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px font-bold text-accent">알림</span> : null}
+          <span className="tnum ml-2" title={formatFull(at)}>{hhmm(at)}</span>
+        </p>
+        {quote ? <p className="truncate border-l-2 border-line-strong pl-2 text-xs text-ink-3">{`↳ ${quote.authorName || "질문"}: ${quote.title}`}</p> : null}
+        <div className="rounded-2xl rounded-tl-sm border border-line bg-surface px-3.5 py-2 text-sm">
+          {notice ? <p className="font-bold break-words text-ink">{m.title}</p> : null}
+          {body && body !== m.title ? (
+            <p className={`whitespace-pre-wrap break-words text-ink ${long && !open ? "line-clamp-8" : ""} ${notice ? "mt-1" : ""}`}>{body}</p>
+          ) : null}
+          {long ? (
+            <button type="button" onClick={() => setOpen(!open)} className="mt-1 text-xs font-bold text-accent hover:underline">
+              {open ? "접기" : "전체 보기"}
+            </button>
+          ) : null}
+          {m.links.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+              {m.links.map((l) => (
+                <a key={l.url} href={l.url} target="_blank" rel="noreferrer noopener" className="text-sm text-accent underline">
+                  {l.label || "링크"}
+                </a>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        {onReply ? (
+          <div>
+            <button type="button" onClick={onReply} className="text-xs font-bold text-ink-3 hover:text-ink">
+              이어서 묻기
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** 화면 아래에 붙은 입력창. Enter 로 보내고 Shift+Enter 로 줄을 바꾼다 (한글 조합 중에는 보내지 않는다). */
+function Composer({ channel, reply, onClearReply, onSent }: { channel: Channel; reply: ChannelMessage | null; onClearReply: () => void; onSent: () => void }) {
+  const [text, setText] = useState("");
+  const change = useChange();
+  const client = useQueryClient();
+  const box = useRef<HTMLTextAreaElement>(null);
+  // 글이 늘면 입력창도 커진다 (최대 200px, 그 뒤로는 스크롤)
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [text]);
+  useEffect(() => {
+    if (reply) box.current?.focus();
+  }, [reply]);
+  const send = () => {
+    const t = text.trim();
+    if (!t || change.isPending) return;
+    change.mutate(async () => {
+      await api.channelAsk(channel.id, t, reply ? reply.thread || String(reply.id) : "");
+      setText("");
+      await client.invalidateQueries({ queryKey: ["channels", channel.id, "messages"] });
+      onSent();
+    });
+  };
+  return (
+    <div className="shrink-0 border-t border-line bg-bg px-4 pt-3 pb-3 sm:px-6">
+      <form
+        className="mx-auto flex max-w-[880px] flex-col gap-1.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        {reply ? (
+          <div className="flex items-center gap-2 rounded-md bg-raised px-3 py-1.5 text-xs text-ink-2">
+            <span className="min-w-0 flex-1 truncate">{`이어서 묻기: ${reply.title}`}</span>
+            <button type="button" aria-label="이어서 묻기 취소" onClick={onClearReply} className="text-ink-3 hover:text-ink">
+              <CloseIcon width={14} height={14} />
+            </button>
+          </div>
+        ) : null}
+        <div className="flex items-end gap-2 rounded-2xl border border-line-strong bg-surface px-3 py-2 shadow-sm focus-within:border-accent">
+          <textarea
+            ref={box}
+            aria-label="챗봇에게 물어보기"
+            value={text}
+            rows={1}
+            maxLength={ASK_MAX}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            placeholder={reply ? "앞의 답에 이어서 물어보세요" : `${channel.name}에 대해 챗봇에게 물어보세요 (예: demo-app 이 왜 재시작해?)`}
+            className="max-h-[200px] min-h-[24px] flex-1 resize-none bg-transparent py-1 text-sm text-ink outline-none placeholder:text-ink-3"
+          />
+          <button
+            type="submit"
+            aria-label="보내기"
+            disabled={!text.trim() || change.isPending}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-ink hover:opacity-90 disabled:opacity-40"
+          >
+            <SendIcon width={16} height={16} />
+          </button>
+        </div>
+        <p className="text-center text-xs text-ink-3">
+          {`질문만 받습니다 · 조치(재시작·롤백)는 Slack 의 승인 버튼으로 · 질문은 감사 기록에 남습니다 · Enter 보내기, Shift+Enter 줄바꿈${text.length > ASK_MAX * 0.8 ? ` · ${text.length}/${ASK_MAX}` : ""}`}
+        </p>
+        <Failure error={change.error} />
+      </form>
+    </div>
+  );
+}
+
+/** 기타 알림에서: 이 알림 이름(alertname)을 고른 채널의 연결 조건에 더한다. 이미 받은 글은 옮기지 않는다. */
+function RouteTo({ alertname, targets }: { alertname: string; targets: Channel[] }) {
+  const [to, setTo] = useState(targets[0]?.id ?? "");
+  const [done, setDone] = useState("");
+  const change = useChange();
+  const client = useQueryClient();
+  const target = targets.find((c) => c.id === to);
+  const has = (c: Channel) => (c.routes ?? []).some((r) => (r.source === "any" || r.source === "alertmanager") && r.matchers.length === 1 && r.matchers[0]?.label === "alertname" && r.matchers[0].op === "=" && r.matchers[0].value === alertname);
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-raised p-2.5">
+      <span className="text-sm text-ink-2">
+        앞으로 <code className="font-mono text-xs">alertname={alertname}</code> 알림을
+      </span>
+      <select aria-label="보낼 채널" value={to} onChange={(e) => setTo(e.target.value)} className={sized("w-auto")}>
+        {targets.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className={BUTTON}
+        disabled={!target || has(target) || change.isPending}
+        onClick={() => {
+          if (!target) return;
+          setDone("");
+          change.mutate(async () => {
+            const routes: ChannelRoute[] = [...(target.routes ?? []), { source: "any", matchers: [{ label: "alertname", op: "=", value: alertname }] }];
+            await api.updateChannel(target.id, { name: target.name, description: target.description, routes });
+            await client.invalidateQueries({ queryKey: ["channels"] });
+            setDone(target.name);
+          });
+        }}
+      >
+        {target && has(target) ? "이미 이 채널로 갑니다" : "채널로 보내기"}
+      </button>
+      {done ? <span role="status" className="text-sm text-st-healthy">{`${done} 채널의 연결 조건에 더했습니다. 새로 오는 알림부터 그 채널로 갑니다.`}</span> : null}
+      <Failure error={change.error} />
+    </div>
+  );
+}
