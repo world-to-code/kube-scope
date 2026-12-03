@@ -701,7 +701,7 @@ func TestLiveRole(t *testing.T) {
 		t.Errorf("워크로드 조회: %v", err)
 	}
 	refused(t, ctx, l,
-		"delete from resource_owner", "select * from access_password", "select * from audit_log", "delete from audit_log", "update audit_log set actor = ''",
+		"delete from resource_owner", "select * from access_password", "select hash from access_password", "update access_password set login = ''", "select * from audit_log", "delete from audit_log", "update audit_log set actor = ''",
 		"insert into auth_session (id_hash) values ('x')", "delete from auth_session", "update access_user set root = true",
 		"insert into access_grant (permission) values ('x')", "select * from resource_observation", "select * from cluster_binding", "create table x (a int)")
 }

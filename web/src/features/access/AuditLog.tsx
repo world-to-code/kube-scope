@@ -60,6 +60,14 @@ function NameAndId({ v }: { v: Named }) {
   );
 }
 
+/** 감사 기록의 사람: 그때 이름 · 로그인 아이디, 이름이 바뀌었으면 지금 이름도. */
+function actorLabel(e: Pick<AuditEntry, "actor" | "actorId" | "actorLogin" | "actorNow">): string {
+  const name = e.actor || e.actorId;
+  const login = e.actorLogin && e.actorLogin !== name ? ` · ${e.actorLogin}` : "";
+  const now = e.actorNow && e.actorNow !== e.actor ? ` (지금 ${e.actorNow})` : "";
+  return `${name}${login}${now}`;
+}
+
 function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: AccessMe; directory: AccessDirectory; onNarrow: (name: "actor" | "session", value: string) => void }) {
   const at = parseTime(e.at);
   const name = (id: unknown) => (typeof id === "string" && id !== "" ? resolveName(e, directory, id) : null);
@@ -81,9 +89,11 @@ function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: AccessMe; 
       <Table
         title="누가"
         rows={[
-          ["이름", e.actor],
-          ["ID", <span className="font-mono text-xs">{e.actorId}</span>],
-          ["구분", e.actorId === "system" ? "서버 명령" : e.actorId === "invite" ? "초대받은 사람" : e.actorId.startsWith("login:") ? "로그인 계정" : "KubeScope 사용자"],
+          ["그때 이름", e.actor],
+          ["지금 이름", e.actorNow && e.actorNow !== e.actor ? e.actorNow : ""],
+          ["로그인 아이디", e.actorLogin ? <span className="font-mono text-xs">{e.actorLogin}</span> : ""],
+          ["사용자 ID", <span className="font-mono text-xs">{e.actorId}</span>],
+          ["구분", e.actorId === "system" ? "서버 명령" : e.actorId === "invite" ? "초대받은 사람" : e.actorId.startsWith("login:") ? (e.actorNow ? "로그인 계정 (예전 기록, 같은 사용자)" : "로그인 계정") : "KubeScope 사용자"],
         ]}
       />
       <Table
@@ -182,8 +192,8 @@ function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: AccessMe; 
       ) : null}
       <div className="flex flex-wrap gap-2 lg:col-span-2">
         {e.actorId && e.actorId !== "system" && e.actorId !== "invite" ? (
-          <button type="button" onClick={() => onNarrow("actor", e.actorId)} className={BUTTON}>
-            {`${e.actor || "이 사람"}이(가) 한 일만 보기`}
+          <button type="button" onClick={() => onNarrow("actor", e.actorId.replace(/^login:/, ""))} className={BUTTON}>
+            {`${e.actorNow || e.actor || "이 사람"}이(가) 한 일만 보기`}
           </button>
         ) : null}
         {(e.action === "pod.exec" || e.action === "pod.exec.command") && str("session") ? (
@@ -317,7 +327,7 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
                     ›
                   </span>
                   <span className="tnum order-3 col-start-2 text-ink-3 md:order-none md:col-start-auto">{at === null ? e.at : formatFull(at)}</span>
-                  <strong className="order-1 min-w-0 truncate text-ink md:order-none">{e.actor || e.actorId}</strong>
+                  <strong className="order-1 min-w-0 truncate text-ink md:order-none" title={`사용자 ID ${e.actorId}`}>{actorLabel(e)}</strong>
                   <span className="order-4 col-start-2 min-w-0 truncate text-ink md:order-none md:col-start-auto">
                     {actionText(e.action, me.catalog)}
                     {e.action === "pod.exec.command" && typeof e.detail.command === "string" ? <code className="ml-2 font-mono text-xs text-ink-2">{e.detail.command}</code> : null}

@@ -95,7 +95,7 @@ where u.id::text = $1 and p.hash = $2 and not u.disabled for share`, v.Subject, 
 		if failed > 0 {
 			c.detail = map[string]any{"failedBefore": failed}
 		}
-		if err := audit(ctx, tx, Actor{ID: "login:" + v.Subject, Name: v.Username}, c, "allowed"); err != nil {
+		if err := audit(ctx, tx, localActor(ctx, tx, v.Subject, v.Username), c, "allowed"); err != nil {
 			return err
 		}
 		return createSession(ctx, tx, idHash, v)
@@ -129,7 +129,7 @@ func (s *Store) InviteUsable(ctx context.Context, token string) (bool, error) {
 
 // SetupLocal 은 초대받은 사용자의 아이디와 비밀번호를 정한다. 초대를 만든 사람의 권한을 다시 확인한다.
 func (s *Store) SetupLocal(ctx context.Context, token, login, passwordHash string) (LocalAccount, error) {
-	user, err := s.changeAccess(ctx, Actor{ID: "invite", Name: login}, change{action: "user.password.setup"},
+	user, err := s.changeAccess(ctx, Actor{ID: "invite", Name: login, Login: login}, change{action: "user.password.setup"},
 		func(tx pgx.Tx, st *access.State) (string, error) {
 			user, err := useInvite(ctx, tx, st, token)
 			if err != nil {
@@ -185,7 +185,7 @@ func (s *Store) ChangePassword(ctx context.Context, a LocalAccount, newHash stri
 		if err := clearLogin(ctx, tx, a.User, a.Login); err != nil {
 			return err
 		}
-		return audit(ctx, tx, Actor{ID: a.User, Name: a.Login}, change{action: "user.password.change", target: a.User}, "allowed")
+		return audit(ctx, tx, localActor(ctx, tx, a.User, a.Login), change{action: "user.password.change", target: a.User}, "allowed")
 	})
 }
 

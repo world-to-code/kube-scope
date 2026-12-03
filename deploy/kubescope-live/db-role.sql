@@ -1,6 +1,8 @@
--- live 의 DB 권한. 로그인과 권한은 읽기만, 감사 기록은 쓰기만 한다. 비밀번호 해시는 읽지 못한다.
+-- live 의 DB 권한. 로그인과 권한은 읽기만, 감사 기록은 쓰기만 한다. 비밀번호 해시는 읽지 못한다 (아이디와 사용자 ID 만).
 grant select (id_hash, issuer, subject, username, groups, expires_at) on auth_session to kubescope_live;
 grant select (cluster_id, uid, owner_uid, owner_group, owner_kind, owner_name) on resource_owner to kubescope_live;
 grant select on access_unit, access_user, access_group, access_member, access_grant, access_identity to kubescope_live;
-grant select (user_id) on access_password to kubescope_live;
-grant insert (actor_id, actor, action, target, outcome, detail, names, client, reason) on audit_log to kubescope_live;
+grant select (user_id, login) on access_password to kubescope_live;
+-- 새 열은 백엔드가 시작할 때 만든다. 이 Job 이 먼저 돌아도 권한을 줄 수 있게 같은 문장을 둔다 (12-03).
+alter table audit_log add column if not exists actor_login text not null default '';
+grant insert (actor_id, actor, actor_login, action, target, outcome, detail, names, client, reason) on audit_log to kubescope_live;

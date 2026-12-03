@@ -254,6 +254,8 @@ create table if not exists audit_log (
 alter table audit_log add column if not exists names  jsonb not null default '{}';
 alter table audit_log add column if not exists client jsonb not null default '{}';
 alter table audit_log add column if not exists reason text  not null default '';
+-- 로그인 아이디 (12-03). actor 는 그때의 표시 이름이라 사용자가 바꿀 수 있다. actor_id 는 사용자 UUID 로 바뀌지 않는다.
+alter table audit_log add column if not exists actor_login text not null default '';
 create index if not exists audit_log_ts on audit_log (ts desc);
 
 -- 쿠버네티스 권한을 맞춘 상태. 관리기(binder)가 매번 모두 바꾸고, 화면에 보여 주는 데만 쓴다.

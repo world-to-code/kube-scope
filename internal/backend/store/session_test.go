@@ -106,3 +106,65 @@ func TestSessionActivity(t *testing.T) {
 		t.Errorf("강제 로그아웃이 감사 기록에 없다: %+v", got)
 	}
 }
+
+// 감사 기록의 사람: 로그인과 작업이 같은 사용자 ID 로 이어지고, 표시 이름을 바꿔도 로그인 아이디와 지금 이름으로 찾을 수 있다 (12-03).
+func TestAuditActorIdentity(t *testing.T) {
+	s, ctx := open(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const idp = "https://idp"
+	if _, err := s.EnsureRoot(ctx, idp, "boss"); err != nil {
+		t.Fatal(err)
+	}
+	boss, err := s.ActorFor(ctx, idp, "boss")
+	must(err)
+	var unit string
+	must(s.pool.QueryRow(ctx, `select unit_id::text from access_user where id = $1`, boss.ID).Scan(&unit))
+	dev, err := s.CreateUser(ctx, boss, unit, "test")
+	must(err)
+	_, err = s.pool.Exec(ctx, `insert into access_password (user_id, login, hash) values ($1, 'test', 'x')`, dev)
+	must(err)
+	// 이 열이 생기기 전의 자체 로그인 기록 모양
+	_, err = s.pool.Exec(ctx, `insert into audit_log (actor_id, actor, action, target, outcome) values ('login:' || $1, 'test', 'login', '', 'allowed')`, dev)
+	must(err)
+
+	login := Session{Issuer: LocalIssuer, Subject: dev, Username: "test"}
+	must(s.AuditLogin(ctx, login, "login", true))
+	must(s.RenameUser(ctx, boss, dev, "tttt"))
+	who, err := s.ActorFor(ctx, LocalIssuer, dev)
+	must(err)
+	if who != (Actor{ID: dev, Name: "tttt", Login: "test"}) {
+		t.Fatalf("ActorFor: %+v", who)
+	}
+	must(s.AuditConfigRead(ctx, who, "ns", "cm", "k", ""))
+	must(s.AuditLogin(ctx, login, "logout", true))
+
+	got, err := s.Audit(ctx, AuditFilter{Actor: dev, Limit: 10})
+	must(err)
+	type row struct{ action, id, name, login, now string }
+	var rows []row
+	for _, e := range got {
+		rows = append(rows, row{e.Action, e.ActorID, e.Actor, e.ActorLogin, e.ActorNow})
+	}
+	want := []row{
+		{"logout", dev, "tttt", "test", "tttt"},
+		{"configmap.value.view", dev, "tttt", "test", "tttt"},
+		{"login", dev, "test", "test", "tttt"},
+		{"login", "login:" + dev, "test", "", "tttt"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("한 사람의 기록: %+v", rows)
+	}
+	for i := range want {
+		if rows[i] != want[i] {
+			t.Errorf("%d: %+v, want %+v", i, rows[i], want[i])
+		}
+	}
+	if found, err := s.Audit(ctx, AuditFilter{Query: "test", Type: "config", Limit: 10}); err != nil || len(found) != 1 {
+		t.Errorf("로그인 아이디로 찾기: %v %v", found, err)
+	}
+}

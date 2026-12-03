@@ -950,8 +950,14 @@ export interface AccessDirectory {
 export interface AuditEntry {
   seq: number;
   at: string;
+  /** 사용자 UUID (바뀌지 않음). 예전 로그인 기록은 "login:<계정>" */
   actorId: string;
+  /** 그때의 표시 이름. 사용자가 바꿀 수 있다 */
   actor: string;
+  /** 로그인 아이디. 12-03 전 기록에는 없다 */
+  actorLogin?: string;
+  /** 지금의 표시 이름. 사용자가 지워졌으면 "" */
+  actorNow?: string;
   action: string;
   target: string;
   outcome: "allowed" | "denied";

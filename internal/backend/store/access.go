@@ -93,7 +93,21 @@ func collect[T any](ctx context.Context, q querier, sql string, scan func(pgx.Co
 }
 
 // Actor 는 변경을 요청한 사람이다. Name 은 감사 기록에만 쓴다.
-type Actor struct{ ID, Name string }
+// Actor 는 감사 기록의 사람이다. ID 는 사용자 UUID(바뀌지 않음), Name 은 그때의 표시 이름(사용자가 바꿀 수 있음), Login 은 로그인 아이디.
+type Actor struct{ ID, Name, Login string }
+
+// localActor 는 자체 로그인 사용자의 Actor 다. 표시 이름을 찾지 못하면 아이디를 이름으로 쓴다.
+func localActor(ctx context.Context, q querier, userID, login string) Actor {
+	name := login
+	rows, err := q.Query(ctx, `select name from access_user where id::text = $1`, userID)
+	if err == nil {
+		if rows.Next() {
+			_ = rows.Scan(&name)
+		}
+		rows.Close()
+	}
+	return Actor{ID: userID, Name: name, Login: login}
+}
 
 type change struct {
 	action, target string
@@ -222,9 +236,9 @@ func audit(ctx context.Context, q querier, who Actor, c change, outcome string) 
 		}
 	}
 	rows, err := q.Query(ctx, `
-insert into audit_log (actor_id, actor, action, target, outcome, detail, names, client, reason)
-values ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9)`,
-		clean(who.ID), clean(who.Name), c.action, clean(c.target), outcome, docs[0], docs[1], docs[2], c.reason)
+insert into audit_log (actor_id, actor, actor_login, action, target, outcome, detail, names, client, reason)
+values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10)`,
+		clean(who.ID), clean(who.Name), clean(who.Login), c.action, clean(c.target), outcome, docs[0], docs[1], docs[2], c.reason)
 	if err == nil {
 		rows.Close()
 		err = rows.Err()
@@ -477,14 +491,14 @@ func (s *Store) RevokeGrant(ctx context.Context, who Actor, id string) error {
 func (s *Store) ActorFor(ctx context.Context, issuer, subject string) (Actor, error) {
 	var a Actor
 	sql, args := `
-select u.id::text, u.name from access_identity i join access_user u on u.id = i.user_id
+select u.id::text, u.name, '' from access_identity i join access_user u on u.id = i.user_id
 where i.issuer = $1 and i.subject = $2 and not u.disabled`, []any{issuer, subject}
 	if issuer == LocalIssuer { // 자체 로그인의 subject 는 사용자 ID 다
 		sql, args = `
-select u.id::text, u.name from access_password p join access_user u on u.id = p.user_id
+select u.id::text, u.name, p.login from access_password p join access_user u on u.id = p.user_id
 where u.id::text = $1 and not u.disabled`, []any{subject}
 	}
-	err := s.pool.QueryRow(ctx, sql, args...).Scan(&a.ID, &a.Name)
+	err := s.pool.QueryRow(ctx, sql, args...).Scan(&a.ID, &a.Name, &a.Login)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, ErrNotFound
 	}
@@ -527,17 +541,21 @@ func (s *Store) EnsureRoot(ctx context.Context, issuer, subject string) (bool, e
 
 // AuditEntry 는 감사 기록 한 줄이다.
 type AuditEntry struct {
-	Seq     int64           `json:"seq"`
-	At      time.Time       `json:"at"`
-	ActorID string          `json:"actorId"`
-	Actor   string          `json:"actor"`
-	Action  string          `json:"action"`
-	Target  string          `json:"target"`
-	Outcome string          `json:"outcome"`
-	Detail  json.RawMessage `json:"detail"`
-	Names   json.RawMessage `json:"names"`
-	Client  json.RawMessage `json:"client"`
-	Reason  string          `json:"reason"`
+	Seq     int64     `json:"seq"`
+	At      time.Time `json:"at"`
+	ActorID string    `json:"actorId"`
+	Actor   string    `json:"actor"`
+	// 로그인 아이디. 이 열이 생기기 전 기록은 "".
+	ActorLogin string `json:"actorLogin"`
+	// 지금의 표시 이름. 사용자가 지워졌으면 "".
+	ActorNow string          `json:"actorNow"`
+	Action   string          `json:"action"`
+	Target   string          `json:"target"`
+	Outcome  string          `json:"outcome"`
+	Detail   json.RawMessage `json:"detail"`
+	Names    json.RawMessage `json:"names"`
+	Client   json.RawMessage `json:"client"`
+	Reason   string          `json:"reason"`
 }
 
 // AuditFilter 는 감사 기록을 고르는 조건이다. 빈 값은 조건이 아니다.
@@ -570,7 +588,10 @@ var AuditTypes = map[string][]string{
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.
 func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) {
 	var q query
-	q.sql.WriteString(`select seq, ts, actor_id, actor, action, target, outcome, detail, names, client, reason from audit_log where true`)
+	// 예전 로그인 기록은 actor_id 가 "login:<사용자 ID>" 다 (자체 로그인의 subject 가 사용자 ID).
+	q.sql.WriteString(`select seq, ts, actor_id, actor, actor_login,
+  coalesce((select u.name from access_user u where u.id::text = case when a.actor_id like 'login:%' then substr(a.actor_id, 7) else a.actor_id end), ''),
+  action, target, outcome, detail, names, client, reason from audit_log a where true`)
 	if f.Before > 0 {
 		q.and("seq < ", f.Before)
 	}
@@ -581,10 +602,10 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 		q.and("outcome = ", f.Outcome)
 	}
 	if f.Query != "" {
-		q.and("concat_ws(' ', actor, actor_id, target, action, names::text, detail::text, client::text) ilike ", "%"+escapeLike(f.Query)+"%")
+		q.and("concat_ws(' ', actor, actor_login, actor_id, target, action, names::text, detail::text, client::text) ilike ", "%"+escapeLike(f.Query)+"%")
 	}
 	if f.Actor != "" {
-		q.and("actor_id = ", f.Actor)
+		q.and("actor_id in (", f.Actor, ", 'login:' || ", f.Actor, ")")
 	}
 	if f.Session != "" {
 		q.and("action like 'pod.exec%' and detail->>'session' = ", f.Session)
@@ -602,7 +623,7 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 		return nil, fmt.Errorf("감사 기록 조회: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (v AuditEntry, err error) {
-		return v, r.Scan(&v.Seq, &v.At, &v.ActorID, &v.Actor, &v.Action, &v.Target, &v.Outcome, &v.Detail, &v.Names, &v.Client, &v.Reason)
+		return v, r.Scan(&v.Seq, &v.At, &v.ActorID, &v.Actor, &v.ActorLogin, &v.ActorNow, &v.Action, &v.Target, &v.Outcome, &v.Detail, &v.Names, &v.Client, &v.Reason)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("감사 기록 해석: %w", err)
@@ -697,7 +718,7 @@ func useInvite(ctx context.Context, tx pgx.Tx, st *access.State, token string) (
 // AcceptInvite 는 로그인 계정을 초대받은 사용자에 연결한다. 초대는 한 번만 쓸 수 있다.
 // 틀린 값, 끝난 초대, 더는 유효하지 않은 초대, 이미 연결된 계정을 구별하지 않는다.
 func (s *Store) AcceptInvite(ctx context.Context, issuer, subject, username, token string) error {
-	who := Actor{ID: "login:" + subject, Name: username}
+	who := Actor{ID: "login:" + subject, Name: username, Login: username}
 	_, err := s.changeAccess(ctx, who, change{action: "user.link"}, func(tx pgx.Tx, st *access.State) (string, error) {
 		user, err := useInvite(ctx, tx, st, token)
 		if err != nil {
@@ -940,5 +961,12 @@ func (s *Store) AuditLogin(ctx context.Context, v Session, action string, allowe
 	if allowed {
 		outcome = "allowed"
 	}
-	return audit(ctx, s.pool, Actor{ID: "login:" + v.Subject, Name: v.Username}, change{action: action}, outcome)
+	// 연결된 사용자가 있으면 그 사용자로 남긴다: 같은 사람의 로그인과 작업이 같은 ID 로 이어진다.
+	who := Actor{ID: "login:" + v.Subject, Name: v.Username, Login: v.Username}
+	if v.Issuer == LocalIssuer {
+		who = localActor(ctx, s.pool, v.Subject, v.Username)
+	} else if a, err := s.ActorFor(ctx, v.Issuer, v.Subject); err == nil {
+		who = Actor{ID: a.ID, Name: a.Name, Login: v.Username}
+	}
+	return audit(ctx, s.pool, who, change{action: action}, outcome)
 }

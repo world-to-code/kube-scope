@@ -57,6 +57,9 @@ function setup(me: AccessMe, path = "/access") {
         { seq: 2, at: "2026-12-01T00:01:00Z", actorId: "me", actor: "lead", action: "pod.exec.command", target: "shop/web-1", outcome: "allowed",
           detail: { kind: "Pod", namespace: "shop", name: "web-1", container: "app", session: "abc123", command: "ls -al /data", approx: true } },
         { seq: 1, at: "2026-12-01T00:00:00Z", actorId: "me", actor: "lead", action: "user.create", target: "dev", outcome: "denied", detail: {} },
+        // 이름을 test 에서 tttt 로 바꾼 사용자: 예전 로그인 기록(login:u9)과 새 작업 기록이 같은 사람으로 이어진다
+        { seq: -1, at: "2026-11-30T23:00:00Z", actorId: "login:u9", actor: "test", actorNow: "tttt", action: "login", target: "", outcome: "allowed", detail: {} },
+        { seq: 0, at: "2026-11-30T23:30:00Z", actorId: "u9", actor: "tttt", actorLogin: "test", actorNow: "tttt", action: "configmap.value.view", target: "shop/conf", outcome: "allowed", detail: {} },
       ],
       next: 0,
     },
@@ -510,6 +513,19 @@ describe("AccessPage", () => {
     await user.click(screen.getByRole("button", { name: "터미널 조건 지우기" }));
     await user.click(screen.getByRole("button", { name: "사람 조건 지우기" }));
     expect(screen.queryByLabelText("좁힌 조건")).toBeNull();
+  });
+
+  it("감사 기록의 사람은 그때 이름과 로그인 아이디로, 이름이 바뀌었으면 지금 이름도 보이고 한 사람으로 좁혀진다", async () => {
+    const user = setup(ROOT, "/access?view=audit");
+    const old = await screen.findByRole("button", { name: /test \(지금 tttt\).*로그인/ });
+    expect(screen.getByRole("button", { name: /tttt · test/ })).toBeInTheDocument();
+    await user.click(old);
+    const who = screen.getByRole("heading", { name: "누가" }).closest("section") as HTMLElement;
+    expect(within(who).getByText("그때 이름").nextSibling).toHaveTextContent("test");
+    expect(within(who).getByText("지금 이름").nextSibling).toHaveTextContent("tttt");
+    expect(within(who).getByText("로그인 계정 (예전 기록, 같은 사용자)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "tttt이(가) 한 일만 보기" }));
+    await waitFor(() => expect(asked.some((a) => a.includes("/access/audit") && a.includes("actor=u9"))).toBe(true));
   });
 
   it("최고 관리자는 사용자 화면에서 그 사람의 감사 기록으로 간다", async () => {
