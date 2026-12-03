@@ -30,7 +30,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: web
-          image: ghcr.io/world-to-code/kube-scope/web:939213379cf6cabc827b3eb3bc6d704fd9606f4f
+          image: ghcr.io/world-to-code/kube-scope/web:d3970e434105a67474dc5bbf1e5de7da78410181
           ports:
             - { name: http, containerPort: 8080 }
           readinessProbe:
