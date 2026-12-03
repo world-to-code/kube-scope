@@ -6,6 +6,7 @@ import type { AccessDirectory, AccessMe, AuditEntry, QuestionAudit } from "../..
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { actionText } from "../../lib/access";
 import { actorLabel, auditRecipient, browserText, changeText, reasonText, resolveName } from "../../lib/audit";
+import { useNow } from "../../lib/clock";
 import { formatFull, parseTime } from "../../lib/time";
 import { AuditLog, Details } from "../access/AuditLog";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
@@ -39,8 +40,9 @@ function When({ at }: { at: string }) {
   return <span className="tnum whitespace-nowrap text-ink-2">{t === null ? at : formatFull(t)}</span>;
 }
 
-function Badge({ bad, children }: { bad: boolean; children: ReactNode }) {
-  return <span className={`inline-block rounded-full px-2 py-px text-xs font-bold whitespace-nowrap ${bad ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>{children}</span>;
+function Badge({ bad, plain = false, children }: { bad: boolean; plain?: boolean; children: ReactNode }) {
+  const tone = plain ? "bg-st-unknown-soft text-ink-2" : bad ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy";
+  return <span className={`inline-block rounded-full px-2 py-px text-xs font-bold whitespace-nowrap ${tone}`}>{children}</span>;
 }
 
 function Outcome({ e }: { e: AuditEntry }) {
@@ -228,11 +230,17 @@ function KindTable({ type, cols, me, directory, initialQuery = "" }: { type: str
 const usd = (n: number) => (n === 0 ? "$0" : n < 1 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 const secs = (n: number) => (n < 60 ? `${n.toFixed(n < 10 ? 1 : 0)}초` : `${Math.floor(n / 60)}분 ${Math.round(n % 60)}초`);
 
+/** 챗봇이 이 시간 안에 답하지 않으면 "답 없음" 으로 본다 (그 전에는 기다리는 중) */
+const ANSWER_WAIT_MS = 10 * 60_000;
+
 /** 질문의 결과: 묻지 못함, 답 기다림·없음, 답함, 실패 등 */
-function questionResult(q: QuestionAudit): { text: string; bad: boolean } {
+function questionResult(q: QuestionAudit, now: number): { text: string; bad: boolean; plain?: boolean } {
   if (q.outcome === "denied") return { text: `묻지 못함 · ${reasonText(q.reason)}`, bad: true };
   const r = q.run;
-  if (!r) return q.answeredAt ? { text: "답함 (내역 없음)", bad: false } : { text: "답 없음", bad: true };
+  // 질문 번호가 없는 것은 실행 내역을 남기기 전(12-04)의 질문이다. 답과 이을 수 없을 뿐 답이 없었던 것은 아니다.
+  if (!r && q.question === 0) return { text: "예전 기록 (내역 없음)", bad: false, plain: true };
+  if (!r && q.answeredAt) return { text: "답함 (내역 없음)", bad: false };
+  if (!r) return now - Date.parse(q.at) < ANSWER_WAIT_MS ? { text: "답 기다리는 중", bad: false, plain: true } : { text: "답 없음", bad: true };
   if (r.stoppedBy && r.stoppedBy !== "done") return { text: `한도에서 멈춤 (${r.stoppedBy})`, bad: true };
   if (r.result === "error") return { text: "실패", bad: true };
   if (r.result === "budget") return { text: "예산 소진", bad: true };
@@ -313,6 +321,7 @@ function QuestionDetails({ q }: { q: QuestionAudit }) {
 }
 
 function Questions() {
+  const now = useNow();
   const [f, setF] = useState({ q: "", from: "" });
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const audit = useInfiniteQuery(questionAuditQuery(f));
@@ -351,7 +360,7 @@ function Questions() {
                   else next.add(q.seq);
                   setOpen(next);
                 };
-                const res = questionResult(q);
+                const res = questionResult(q, now);
                 const a = q.about ?? {};
                 return (
                   <Fragment key={q.seq}>
@@ -397,7 +406,9 @@ function Questions() {
                       <td className={`${TD} tnum text-right`}>{q.run ? usd(q.run.costUsd) : "—"}</td>
                       <td className={`${TD} tnum text-right`}>{q.run ? secs(q.run.seconds) : "—"}</td>
                       <td className={TD}>
-                        <Badge bad={res.bad}>{res.text}</Badge>
+                        <Badge bad={res.bad} plain={res.plain}>
+                          {res.text}
+                        </Badge>
                       </td>
                     </tr>
                     {shown ? (

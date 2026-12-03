@@ -62,6 +62,18 @@ describe("AuditPage", () => {
     expect(asked.some((u) => u.startsWith("/api/v1/access/audit?") && u.includes("type=mcp") && u.includes("q=chatbot"))).toBe(true);
   });
 
+  it("질문 번호가 없는 예전 질문은 '답 없음' 이 아니라 '예전 기록' 으로 보인다", async () => {
+    const old = { ...Q, seq: 3, question: 0, run: null, answeredAt: null, mcpCalls: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const p = new URL(String(input), "http://x").pathname;
+      const body: Record<string, unknown> = { "/api/v1/access/me": ME, "/api/v1/access/directory": DIR, "/api/v1/access/audit/questions": { items: [old], next: 0 } };
+      return new Response(JSON.stringify(body[p] ?? {}), { status: p in body ? 200 : 404 });
+    }));
+    renderApp(<AuditPage />, "/audit");
+    expect(await screen.findByText("예전 기록 (내역 없음)")).toBeTruthy();
+    expect(screen.queryByText("답 없음")).toBeNull();
+  });
+
   it("최고 관리자가 아니면 보이지 않는다", async () => {
     ME.root = false;
     setup("/audit");
