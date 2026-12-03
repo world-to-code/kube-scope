@@ -408,6 +408,8 @@ type Incoming struct {
 	Origin  json.RawMessage
 	// UpdateOnly 면 새로 넣지 않고, 같은 Fingerprint 의 챗봇 글(모든 채널)의 본문·링크·버튼만 고친다 (Slack 카드가 바뀜).
 	UpdateOnly bool
+	// Run 은 질문에 대한 마지막 답과 함께 오는 챗봇의 실행 내역이다 (ReplyTo 가 있을 때만).
+	Run *Run
 }
 
 // Link 는 글에 붙는 링크다 (http, https 만).
@@ -574,6 +576,11 @@ do update set severity = excluded.severity, title = excluded.title, body = exclu
 	if err != nil {
 		return false, fmt.Errorf("답 저장: %w", err)
 	}
+	if in.Run != nil {
+		if err := auditRun(ctx, tx, in.ReplyTo, ch, in.Run); err != nil {
+			return false, err
+		}
+	}
 	return true, nil
 }
 
@@ -670,6 +677,7 @@ values ($1, 'kubescope', 'question', $2, 'asked', $3, $4, $5, $6::jsonb) returni
 		if err != nil {
 			return "", fmt.Errorf("질문 저장: %w", err)
 		}
+		c.detail["question"] = id // 감사 기록에서 답(chatbot.answer)과 챗봇이 부른 도구(chatbot:question/<id>)를 잇는다
 		if thread == "" {
 			if _, err := tx.Exec(ctx, `update channel_message set thread = id::text where id = $1`, id); err != nil {
 				return "", fmt.Errorf("질문 저장: %w", err)

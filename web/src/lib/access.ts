@@ -97,6 +97,18 @@ const ACTIONS: Record<string, string> = {
   "grant.request.approve": "권한 요청 승인",
   "grant.request.reject": "권한 요청 거절",
   "grant.request.cancel": "권한 요청 거둠",
+  "channel.ask": "챗봇에게 질문",
+  "chatbot.answer": "챗봇의 답",
+  "channel.act": "챗봇 글의 버튼 누름",
+  "channel.create": "채널 만듦",
+  "channel.update": "채널 고침",
+  "channel.delete": "채널 지움",
+  "channel.hook.create": "채널 연결 토큰 만듦",
+  "channel.hook.revoke": "채널 연결 토큰 거둠",
+  "token.create": "API 토큰 만듦",
+  "token.revoke": "API 토큰 거둠",
+  "mcp.tool": "MCP 도구 호출",
+  "user.logout": "로그아웃",
 };
 
 export function actionText(action: string, catalog: readonly AccessPermission[]): string {

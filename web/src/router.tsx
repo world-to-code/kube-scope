@@ -40,6 +40,7 @@ const RolloutsPage = lazy(() => import("./features/rollouts/RolloutsPage"));
 const SecurityPage = lazy(() => import("./features/security/SecurityPage"));
 const AccessPage = lazy(() => import("./features/access/AccessPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
+const AuditPage = lazy(() => import("./features/audit/AuditPage"));
 const InspectPage = lazy(() => import("./features/inspect/InspectPage"));
 const CreatePage = lazy(() => import("./features/inspect/CreatePage"));
 const Workspace = lazy(() => import("./features/inspect/Workspace"));
@@ -71,6 +72,7 @@ export const router = createBrowserRouter([
       { path: "channels/:id?", element: <ChannelsPage /> },
       { path: "access", element: <AccessPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "audit", element: <AuditPage /> },
       { path: "*", element: <NotFound /> },
     ],
   },

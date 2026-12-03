@@ -1131,3 +1131,42 @@ export interface ChannelHook {
   expiresAt: string;
   lastUsedAt?: string;
 }
+
+/** 챗봇이 질문 하나에 답하려고 한 일 (마지막 답과 함께 온다). 도구가 돌려준 내용은 없다. */
+export interface ChatbotRun {
+  result: string;
+  seconds: number;
+  costUsd: number;
+  llmCalls: number;
+  toolCalls: number;
+  model?: string;
+  stoppedBy?: string;
+  tools: { tool: string; args: Record<string, unknown>; status: string; ms: number }[];
+  /** 묻는 사람의 권한 밖이라 부르지 않은 도구 */
+  denied: string[];
+}
+
+/** 챗봇에게 한 질문 하나의 감사 기록 */
+export interface QuestionAudit {
+  seq: number;
+  at: string;
+  /** 질문 번호. 예전 기록은 0 */
+  question: number;
+  actorId: string;
+  actor: string;
+  actorLogin: string;
+  actorNow: string;
+  /** 채널 ID ("" 은 기타 알림) */
+  channel: string;
+  /** 지금 이름. 지워졌으면 "" */
+  channelName: string;
+  room: boolean;
+  text: string;
+  about: Record<string, string> | null;
+  outcome: "allowed" | "denied";
+  reason: string;
+  answeredAt: string | null;
+  run: ChatbotRun | null;
+  /** 이 질문의 토큰으로 KubeScope 에 부른 도구 수 (KubeScope 가 직접 센 것) */
+  mcpCalls: number;
+}

@@ -5,7 +5,7 @@ import { accessAuditQuery } from "../../api/queries";
 import type { AccessDirectory, AccessMe, AccessScope, AuditEntry, AuditFilter } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { actionText, grantScopeText } from "../../lib/access";
-import { auditGrants, auditRecipient, browserText, changeText, reasonText, resolveName, type Named } from "../../lib/audit";
+import { actorLabel, auditGrants, auditRecipient, browserText, changeText, reasonText, resolveName, type Named } from "../../lib/audit";
 import { formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "./parts";
 
@@ -60,15 +60,7 @@ function NameAndId({ v }: { v: Named }) {
   );
 }
 
-/** 감사 기록의 사람: 그때 이름 · 로그인 아이디, 이름이 바뀌었으면 지금 이름도. */
-function actorLabel(e: Pick<AuditEntry, "actor" | "actorId" | "actorLogin" | "actorNow">): string {
-  const name = e.actor || e.actorId;
-  const login = e.actorLogin && e.actorLogin !== name ? ` · ${e.actorLogin}` : "";
-  const now = e.actorNow && e.actorNow !== e.actor ? ` (지금 ${e.actorNow})` : "";
-  return `${name}${login}${now}`;
-}
-
-function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: AccessMe; directory: AccessDirectory; onNarrow: (name: "actor" | "session", value: string) => void }) {
+export function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: AccessMe; directory: AccessDirectory; onNarrow: (name: "actor" | "session", value: string) => void }) {
   const at = parseTime(e.at);
   const name = (id: unknown) => (typeof id === "string" && id !== "" ? resolveName(e, directory, id) : null);
   const str = (key: string) => (typeof e.detail[key] === "string" ? e.detail[key] : "");

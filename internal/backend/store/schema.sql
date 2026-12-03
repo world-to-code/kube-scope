@@ -377,6 +377,9 @@ alter table audit_log add column if not exists reason text  not null default '';
 -- 로그인 아이디 (12-03). actor 는 그때의 표시 이름이라 사용자가 바꿀 수 있다. actor_id 는 사용자 UUID 로 바뀌지 않는다.
 alter table audit_log add column if not exists actor_login text not null default '';
 create index if not exists audit_log_ts on audit_log (ts desc);
+-- 챗봇 질문 감사: 질문의 답(chatbot.answer, target = 질문 ID)과 질문 토큰으로 부른 도구(actor_login = chatbot:question/<ID>)
+create index if not exists audit_log_answer on audit_log (target) where action = 'chatbot.answer';
+create index if not exists audit_log_question_tool on audit_log (actor_login) where action = 'mcp.tool';
 
 -- 쿠버네티스 권한을 맞춘 상태. 관리기(binder)가 매번 모두 바꾸고, 화면에 보여 주는 데만 쓴다.
 create table if not exists cluster_binding (

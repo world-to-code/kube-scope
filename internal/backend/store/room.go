@@ -20,13 +20,13 @@ func (n namespaceFilter) cond(column string, args *[]any) string {
 	return fmt.Sprintf("%s = $%d", column, len(*args))
 }
 
-func (n namespaceFilter) kinds(_ Action, args *[]any) string    { return n.cond("namespace", args) }
-func (n namespaceFilter) catalog(args *[]any) string            { return n.cond("namespace", args) }
-func (n namespaceFilter) events(args *[]any) string             { return n.cond("namespace", args) }
-func (n namespaceFilter) sees(_ Action, _, ns, _ string) bool   { return ns == n.ns }
-func (namespaceFilter) seesAll(Action, string) bool             { return false }
-func (namespaceFilter) partial(string) bool                     { return true }
-func (n namespaceFilter) configKey(ns, _, _ string) bool        { return ns == n.ns }
+func (n namespaceFilter) kinds(_ Action, args *[]any) string  { return n.cond("namespace", args) }
+func (n namespaceFilter) catalog(args *[]any) string          { return n.cond("namespace", args) }
+func (n namespaceFilter) events(args *[]any) string           { return n.cond("namespace", args) }
+func (n namespaceFilter) sees(_ Action, _, ns, _ string) bool { return ns == n.ns }
+func (namespaceFilter) seesAll(Action, string) bool           { return false }
+func (namespaceFilter) partial(string) bool                   { return true }
+func (n namespaceFilter) configKey(ns, _, _ string) bool      { return ns == n.ns }
 
 // NamespaceScope 는 네임스페이스 하나만 보는 범위다. 다른 범위와 Intersect 해서 쓴다.
 func NamespaceScope(namespace string) (*Scope, error) {

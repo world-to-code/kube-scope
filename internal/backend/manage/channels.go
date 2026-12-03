@@ -54,7 +54,7 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 		"POST /api/v1/channels/{id}/read":                   s.markRead(c),
 		"POST /api/v1/channels/{id}/ask":                    s.ask(c),
 		"POST /api/v1/channels/{id}/messages/{message}/act": s.act(c),
-		"GET /api/v1/channel-messages":                     s.aboutPod(c),
+		"GET /api/v1/channel-messages":                      s.aboutPod(c),
 		"GET /api/v1/rooms/access":                          s.roomAccess(c),
 		"POST /api/v1/rooms/ask":                            s.roomAsk(c),
 		"GET /api/v1/channels/{id}/hooks":                   s.hooks(c, true),
@@ -482,6 +482,8 @@ func chatops(raw []byte) ([]store.Incoming, error) {
 		Text       string            `json:"text"`
 		Labels     map[string]string `json:"labels"`
 		Links      []store.Link      `json:"links"`
+		// Run 은 질문에 대한 마지막 답에만: 챗봇이 이 답을 위해 한 일 (비용, 호출, 시간, 도구). 감사 기록에 남긴다.
+		Run json.RawMessage `json:"run"`
 	}
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	d.DisallowUnknownFields()
@@ -498,6 +500,13 @@ func chatops(raw []byte) ([]store.Incoming, error) {
 		Fingerprint: in.Key, Actions: in.Actions, Origin: in.Origin, UpdateOnly: in.UpdateOnly}
 	if in.ReplyTo > 0 {
 		item.Kind, item.ReplyTo, item.Actions, item.Origin, item.UpdateOnly = "answer", in.ReplyTo, nil, nil, false
+		if len(in.Run) > 0 && string(in.Run) != "null" {
+			run, err := store.ParseRun(in.Run)
+			if err != nil {
+				return nil, access.ErrInvalid
+			}
+			item.Run = run
+		}
 	} else if in.Kind != "bot" {
 		item.Fingerprint, item.Actions, item.Origin, item.UpdateOnly = "", nil, nil, false
 	}

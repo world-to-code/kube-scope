@@ -77,6 +77,16 @@ export const accessAuditQuery = (f: AuditFilter) =>
     retry: false,
   });
 
+export const questionAuditQuery = (f: { q: string; from: string }) =>
+  infiniteQueryOptions({
+    queryKey: ["access", "audit", "questions", f] as const,
+    queryFn: ({ signal, pageParam }) => api.questionAudit(f, pageParam, signal),
+    placeholderData: keepPreviousData,
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.next || undefined,
+    retry: false,
+  });
+
 export const metaQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["meta"] as const,

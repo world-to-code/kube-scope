@@ -6,6 +6,8 @@ import { dependents, givable, grantScopeText, scopeText, unitRows } from "../../
 import { clusterScope, missing } from "../../lib/policy";
 import { resetRefreshForTest } from "../../lib/refresh";
 import { renderApp } from "../../test/utils";
+import { Route, Routes } from "react-router";
+import AuditPage from "../audit/AuditPage";
 import AccessPage from "./AccessPage";
 
 const perm = (id: string, label: string, patch: Partial<AccessPermission> = {}): AccessPermission => ({ id, label, management: false, keyed: false, ready: true, resources: [], implies: [], ...patch });
@@ -111,7 +113,14 @@ function setup(me: AccessMe, path = "/access") {
     }
     return new Response(JSON.stringify(routes[p] ?? {}), { status: p in routes ? 200 : 404 });
   }));
-  renderApp(<AccessPage />, path);
+  // 감사 기록은 따로 된 화면(/audit)이다. 예전 주소(/access?view=audit)는 그리로 옮겨 간다.
+  renderApp(
+    <Routes>
+      <Route path="/access" element={<AccessPage />} />
+      <Route path="/audit" element={<AuditPage />} />
+    </Routes>,
+    path,
+  );
   return userEvent.setup();
 }
 
@@ -555,7 +564,7 @@ describe("AccessPage", () => {
 
   it("최고 관리자는 사용자 화면에서 그 사람의 감사 기록으로 간다", async () => {
     setup(ROOT, "/access?subject=user:dev");
-    expect(await screen.findByRole("link", { name: "감사 기록 보기" })).toHaveAttribute("href", "/access?view=audit&actor=dev");
+    expect(await screen.findByRole("link", { name: "감사 기록 보기" })).toHaveAttribute("href", "/audit?kind=all&actor=dev");
   });
 
   it("최고 관리자는 거부된 시도까지 감사 기록을 본다", async () => {
@@ -654,7 +663,7 @@ describe("AccessPage", () => {
     binder = { ...BINDER, triedAt: null, okAt: null };
     setup({ ...ROOT, live: false });
     await waitFor(() => expect(asked.some((u) => u.includes("/access/binder"))).toBe(true));
-    await screen.findByRole("button", { name: "감사 기록" });
+    await screen.findByRole("button", { name: "클러스터" });
     expect(screen.queryByRole("status", { name: "권한 관리기" })).toBeNull();
   });
 

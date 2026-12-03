@@ -95,3 +95,11 @@ export function browserText(agent: string): string {
   const os = ([["Android", "Android"], ["iPhone", "iOS"], ["iPad", "iPadOS"], ["Windows", "Windows"], ["Mac OS X", "macOS"], ["Linux", "Linux"]] as const).find(([k]) => agent.includes(k))?.[1];
   return browser && os ? `${browser}, ${os}` : agent;
 }
+
+/** 감사 기록의 사람: 그때 이름 · 로그인 아이디, 이름이 바뀌었으면 지금 이름도. */
+export function actorLabel(e: Pick<AuditEntry, "actor" | "actorId" | "actorLogin" | "actorNow">): string {
+  const name = e.actor || e.actorId;
+  const login = e.actorLogin && e.actorLogin !== name ? ` · ${e.actorLogin}` : "";
+  const now = e.actorNow && e.actorNow !== e.actor ? ` (지금 ${e.actorNow})` : "";
+  return `${name}${login}${now}`;
+}

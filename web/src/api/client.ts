@@ -12,6 +12,7 @@ import type {
   AccessMe,
   AccessPreview,
   AuditEntry,
+  QuestionAudit,
   AuditFilter,
   BinderStatus,
   RbacResponse,
@@ -198,6 +199,10 @@ export const api = {
       { before: before || undefined, q: f.q || undefined, type: f.type || undefined, outcome: f.outcome || undefined, from: f.from || undefined, actor: f.actor || undefined, session: f.session || undefined },
       signal,
     ),
+
+  /** 챗봇 질문 감사. next 가 0 이면 끝이다. */
+  questionAudit: (f: { q: string; from: string }, before: number, signal?: AbortSignal) =>
+    getJson<{ items: QuestionAudit[]; next: number }>("/access/audit/questions", { before: before || undefined, q: f.q || undefined, from: f.from || undefined }, signal),
 
   /** 권한 관리의 변경. path 의 ID 는 부르는 쪽이 인코딩한다. */
   accessChange: async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {

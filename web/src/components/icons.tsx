@@ -289,3 +289,10 @@ export const UserIcon = (p: P) => (
     <path d="M2.8 14a5.2 5.2 0 0 1 10.4 0" />
   </svg>
 );
+/** 감사 기록: 체크 표시가 있는 문서 */
+export const AuditIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 1.8h5.5L12.5 4.8v9.4H4z" />
+    <path d="M9.5 1.8v3h3M6 9.3l1.5 1.5L10.5 7.8" />
+  </svg>
+);

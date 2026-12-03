@@ -579,7 +579,7 @@ type AuditFilter struct {
 
 // AuditTypes 는 작업의 종류마다 포함하는 action 이다 (LIKE).
 var AuditTypes = map[string][]string{
-	"login":  {"login", "logout", "user.password.%", "user.link", "user.unlink", "user.invite", "root.%"},
+	"login":  {"login", "logout", "user.logout", "user.password.%", "user.link", "user.unlink", "user.invite", "root.%"},
 	"grant":  {"grant.%"},
 	"member": {"group.member.%"},
 	"user":   {"user.create", "user.update", "user.delete", "user.enable", "user.disable"},
@@ -589,6 +589,27 @@ var AuditTypes = map[string][]string{
 	"logs":   {"pod.logs.%"},
 	"yaml":   {"resource.yaml.%"},
 	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec", "pod.exec.%"},
+	// 채널: 질문, 챗봇의 답, 버튼, 채널 관리. 토큰과 MCP 도구 호출.
+	"chatbot": {"channel.ask", "chatbot.answer"},
+	"button":  {"channel.act"},
+	"channel": {"channel.create", "channel.update", "channel.delete", "channel.hook.%"},
+	"token":   {"token.%"},
+	"mcp":     {"mcp.tool"},
+	"cluster": {"cluster.%"},
+}
+
+func init() {
+	// 감사 화면의 종류별 표가 쓰는 묶음
+	join := func(keys ...string) []string {
+		var out []string
+		for _, k := range keys {
+			out = append(out, AuditTypes[k]...)
+		}
+		return out
+	}
+	AuditTypes["access"] = join("grant", "member", "user", "group", "unit", "cluster")
+	AuditTypes["session"] = join("login", "token")
+	AuditTypes["resource"] = join("config", "logs", "yaml", "change")
 }
 
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.

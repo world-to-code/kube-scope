@@ -47,7 +47,15 @@ func TestChatopsPayload(t *testing.T) {
 	if err != nil || got[0].Kind != "answer" || got[0].ReplyTo != 12 || got[0].Fingerprint != "ks-12-1" {
 		t.Fatalf("답: %+v %v", got, err)
 	}
-	for _, bad := range []string{`{"text":"제목 없음"}`, `{"title":"x","kind":"question"}`, `{"title":"x","extra":1}`, `{"title":"x","reply_to":-1}`} {
+	// 마지막 답의 실행 내역 (감사 기록용). 답이 아닌 글에 붙은 것은 버린다.
+	got, err = chatops([]byte(`{"title":"답","text":"원인","reply_to":12,"key":"ks-12-1","run":{"cost_usd":0.01,"llm_calls":2,"tools":[{"tool":"k8s__get_events","args":{"namespace":"demo"},"status":"ok","ms":5}]}}`))
+	if err != nil || got[0].Run == nil || got[0].Run.LLMCalls != 2 || got[0].Run.Tools[0].Tool != "k8s__get_events" {
+		t.Fatalf("실행 내역: %+v %v", got, err)
+	}
+	if got, err = chatops([]byte(`{"title":"x","run":{"llm_calls":1}}`)); err != nil || got[0].Run != nil {
+		t.Fatalf("답이 아닌 글의 실행 내역: %+v %v", got, err)
+	}
+	for _, bad := range []string{`{"text":"제목 없음"}`, `{"title":"x","kind":"question"}`, `{"title":"x","extra":1}`, `{"title":"x","reply_to":-1}`, `{"title":"x","reply_to":3,"run":"문자열"}`} {
 		if _, err := chatops([]byte(bad)); err == nil {
 			t.Errorf("받았다: %s", bad)
 		}

@@ -27,6 +27,7 @@ type Store interface {
 	DeleteCluster(ctx context.Context, who store.Actor, id string) error
 	LoadAccess(ctx context.Context) (*access.State, error)
 	Audit(ctx context.Context, f store.AuditFilter) ([]store.AuditEntry, error)
+	QuestionAudits(ctx context.Context, f store.QuestionFilter) ([]store.QuestionAudit, error)
 	CreateUnit(ctx context.Context, who store.Actor, parent, name string) (string, error)
 	RenameUnit(ctx context.Context, who store.Actor, id, name string) error
 	DeleteUnit(ctx context.Context, who store.Actor, id string) error
@@ -86,10 +87,11 @@ type handler func(r *http.Request, who store.Actor) (any, error)
 // Routes 는 엔드포인트를 단다. 로그인을 켰을 때만 부른다.
 func (s *Server) Routes(mux *http.ServeMux) {
 	for pattern, h := range map[string]handler{
-		"GET /api/v1/access/me":        s.me,
-		"GET /api/v1/access/directory": s.directory,
-		"GET /api/v1/access/audit":     s.audit,
-		"GET /api/v1/access/binder":    s.binder,
+		"GET /api/v1/access/me":              s.me,
+		"GET /api/v1/access/directory":       s.directory,
+		"GET /api/v1/access/audit":           s.audit,
+		"GET /api/v1/access/audit/questions": s.questionAudit,
+		"GET /api/v1/access/binder":          s.binder,
 
 		"GET /api/v1/access/clusters":         s.clusters,
 		"POST /api/v1/access/clusters":        s.createCluster,
@@ -652,6 +654,44 @@ func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 	}
 	if items == nil {
 		items = []store.AuditEntry{}
+	}
+	return map[string]any{"items": items, "next": next}, nil
+}
+
+// questionAudit 는 챗봇에게 한 질문과 챗봇이 그걸로 한 일(비용, 호출, 시간, 도구)이다. 최고 관리자만.
+func (s *Server) questionAudit(r *http.Request, who store.Actor) (any, error) {
+	st, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	if !st.Root(who.ID) {
+		return nil, access.ErrDenied
+	}
+	q := r.URL.Query()
+	f := store.QuestionFilter{Query: q.Get("q"), Limit: auditPage + 1}
+	if v := q.Get("before"); v != "" {
+		if f.Before, err = strconv.ParseInt(v, 10, 64); err != nil || f.Before <= 0 {
+			return nil, access.ErrInvalid
+		}
+	}
+	for name, at := range map[string]*time.Time{"from": &f.From, "to": &f.To} {
+		if v := q.Get(name); v != "" {
+			if *at, err = time.Parse(time.RFC3339, v); err != nil {
+				return nil, access.ErrInvalid
+			}
+		}
+	}
+	if len(f.Query) > 200 || !utf8.ValidString(f.Query) || strings.ContainsRune(f.Query, 0) {
+		return nil, access.ErrInvalid
+	}
+	items, err := s.store.QuestionAudits(r.Context(), f)
+	if err != nil {
+		return nil, err
+	}
+	var next int64
+	if len(items) > auditPage {
+		items = items[:auditPage]
+		next = items[auditPage-1].Seq
 	}
 	return map[string]any{"items": items, "next": next}, nil
 }

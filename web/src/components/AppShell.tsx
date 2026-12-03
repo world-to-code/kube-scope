@@ -2,7 +2,7 @@ import { ClusterPicker } from "./ClusterPicker";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { channelsQuery, kindCountsQuery, meQuery, metaQuery } from "../api/queries";
+import { accessMeQuery, channelsQuery, kindCountsQuery, meQuery, metaQuery } from "../api/queries";
 import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
@@ -12,6 +12,8 @@ import { useStoredFlag } from "../lib/storage";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
 import {
   ChatsIcon,
+  AuditIcon,
+  KeyIcon,
   BotIcon,
   HashIcon,
   InboxIcon,
@@ -51,7 +53,7 @@ const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => 
 };
 
 /** 네임스페이스나 시점과 무관한 화면 */
-const NO_SCOPE: ReadonlySet<string> = new Set(["/settings", "/access"]);
+const NO_SCOPE: ReadonlySet<string> = new Set(["/settings", "/access", "/audit"]);
 
 const EXPLORER_TITLE: Record<ExplorerTab, string> = { graph: "관계 그래프", changes: "변화 기록", events: "이벤트" };
 
@@ -206,6 +208,25 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
   );
 }
 
+/** 관리: 권한, 감사 기록(최고 관리자). 설정은 상단 오른쪽에 있다. */
+function RailAdmin({ compact, iconSize }: { compact: boolean; iconSize: { width: number; height: number } }) {
+  const location = useLocation();
+  const access = useQuery({ ...accessMeQuery(), retry: false });
+  return (
+    <>
+      <RailSection compact={compact}>관리</RailSection>
+      <RailLink to={{ pathname: "/access", search: "" }} active={location.pathname === "/access"} compact={compact} icon={<KeyIcon {...iconSize} />}>
+        권한
+      </RailLink>
+      {access.data?.root ? (
+        <RailLink to={{ pathname: "/audit", search: "" }} active={location.pathname === "/audit"} compact={compact} icon={<AuditIcon {...iconSize} />}>
+          감사 기록
+        </RailLink>
+      ) : null}
+    </>
+  );
+}
+
 function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: () => void; canToggle: boolean }) {
   const [url] = useUrlState();
   const location = useLocation();
@@ -267,6 +288,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
           전체 종류
         </RailLink>
         {me.data?.user ? <RailChannels compact={compact} iconSize={iconSize} /> : null}
+        {me.data?.user ? <RailAdmin compact={compact} iconSize={iconSize} /> : null}
       </div>
 
       {canToggle ? (
@@ -320,6 +342,8 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
               ? "자세히 보기"
             : location.pathname === "/settings"
               ? "설정"
+            : location.pathname === "/audit"
+              ? "감사 기록"
             : (group?.label ?? "KubeScope");
 
   return (

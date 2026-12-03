@@ -1,0 +1,553 @@
+import { Fragment, useState, type ReactNode } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router";
+import { accessAuditQuery, accessDirectoryQuery, accessMeQuery, channelsQuery, questionAuditQuery } from "../../api/queries";
+import type { AccessDirectory, AccessMe, AuditEntry, QuestionAudit } from "../../api/types";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { actionText } from "../../lib/access";
+import { actorLabel, auditRecipient, browserText, changeText, reasonText, resolveName } from "../../lib/audit";
+import { formatFull, parseTime } from "../../lib/time";
+import { AuditLog, Details } from "../access/AuditLog";
+import { BUTTON, FIELD, PRIMARY } from "../access/parts";
+
+type Kind = "questions" | "button" | "mcp" | "access" | "session" | "resource" | "channel" | "all";
+
+const QUESTIONS = { key: "questions" as Kind, label: "챗봇 질문", hint: "누가 무엇을 물었고, 챗봇이 그걸로 어떤 도구를 불렀고, 얼마가 들고 얼마나 걸렸는지입니다. 한 줄을 누르면 도구 호출이 하나씩 보입니다." };
+const KINDS: ReadonlyArray<{ key: Kind; label: string; hint: string }> = [
+  QUESTIONS,
+  { key: "button", label: "조치 버튼", hint: "채널의 챗봇 글에서 누른 승인·조치 버튼입니다. 실제 실행 결과는 챗봇이 그 글을 고쳐 알립니다." },
+  { key: "mcp", label: "MCP 호출", hint: "API 토큰으로 KubeScope 의 MCP 도구를 부른 기록입니다. 챗봇이 질문에 답하며 부른 것은 그 질문 번호로 남습니다." },
+  { key: "access", label: "권한 변경", hint: "권한을 주고 거둔 것, 사용자·그룹·관리 영역·클러스터를 바꾼 것입니다." },
+  { key: "session", label: "로그인·토큰", hint: "로그인, 로그아웃, 비밀번호, API 토큰을 만들고 거둔 기록입니다." },
+  { key: "resource", label: "리소스 접근", hint: "ConfigMap 값, 로그, YAML 을 본 것과 리소스를 바꾸거나 터미널을 연 것입니다." },
+  { key: "channel", label: "채널 관리", hint: "채널을 만들고 고치고 지운 것, 알림 연결 토큰입니다." },
+  { key: "all", label: "전체", hint: "모든 기록을 한 줄씩 봅니다." },
+];
+
+const PERIODS = [
+  ["", "전체 기간"],
+  ["1", "지난 24시간"],
+  ["7", "지난 7일"],
+  ["30", "지난 30일"],
+] as const;
+
+const TH = "px-3 py-2 text-left text-xs font-bold whitespace-nowrap text-ink-2";
+const TD = "px-3 py-2 align-top";
+
+function When({ at }: { at: string }) {
+  const t = parseTime(at);
+  return <span className="tnum whitespace-nowrap text-ink-2">{t === null ? at : formatFull(t)}</span>;
+}
+
+function Badge({ bad, children }: { bad: boolean; children: ReactNode }) {
+  return <span className={`inline-block rounded-full px-2 py-px text-xs font-bold whitespace-nowrap ${bad ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>{children}</span>;
+}
+
+function Outcome({ e }: { e: AuditEntry }) {
+  const phase = changeText(e) === null ? "" : String(e.detail.phase);
+  const text = { started: "시작함", done: "마침", failed: "실패", unknown: "결과 모름" }[phase] ?? (e.outcome === "denied" ? `거부됨 · ${reasonText(e.reason)}` : "성공");
+  return <Badge bad={e.outcome === "denied" || phase === "failed" || phase === "unknown"}>{text}</Badge>;
+}
+
+/** 도구 인자: 이름=값 을 줄로 (긴 값은 자른다). */
+function Args({ args }: { args: Record<string, unknown> }) {
+  const entries = Object.entries(args ?? {});
+  if (entries.length === 0) return <span className="text-ink-3">없음</span>;
+  return (
+    <span className="flex flex-col gap-0.5 font-mono text-xs break-all">
+      {entries.map(([k, v]) => {
+        const s = typeof v === "string" ? v : JSON.stringify(v);
+        return <span key={k}>{`${k}=${s.length > 160 ? `${s.slice(0, 160)}…` : s}`}</span>;
+      })}
+    </span>
+  );
+}
+
+/** 질문 토큰으로 부른 도구면 그 질문 번호. */
+function questionOf(login: string | undefined): number | null {
+  const m = /^chatbot:question\/(\d+)$/.exec(login ?? "");
+  return m ? Number(m[1]) : null;
+}
+
+function Who({ e }: { e: Pick<AuditEntry, "actor" | "actorId" | "actorLogin" | "actorNow"> }) {
+  const q = questionOf(e.actorLogin);
+  if (q !== null) {
+    return (
+      <span>
+        <span className="block font-semibold text-ink">{`챗봇 · 질문 #${q}`}</span>
+        <span className="block text-xs text-ink-3">{`${e.actorNow || e.actor} 의 권한으로`}</span>
+      </span>
+    );
+  }
+  return <span className="font-semibold text-ink">{actorLabel(e)}</span>;
+}
+
+type Col = { head: string; cell: (e: AuditEntry) => ReactNode; className?: string };
+
+function Filters({ onSubmit, outcome = true }: { onSubmit: (f: { q: string; from: string; outcome: string }) => void; outcome?: boolean }) {
+  const [text, setText] = useState("");
+  const [days, setDays] = useState("");
+  const [result, setResult] = useState("");
+  const submit = (next: { text?: string; days?: string; result?: string }) => {
+    const d = next.days ?? days;
+    onSubmit({ q: (next.text ?? text).trim(), from: d ? new Date(Date.now() - Number(d) * 86_400_000).toISOString() : "", outcome: next.result ?? result });
+  };
+  return (
+    <form
+      role="search"
+      className={`grid gap-2 border-b border-line p-4 sm:grid-cols-2 ${outcome ? "lg:grid-cols-[minmax(0,1fr)_130px_140px_auto]" : "lg:grid-cols-[minmax(0,1fr)_140px_auto]"}`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit({});
+      }}
+    >
+      <input type="search" aria-label="감사 기록 검색" placeholder="사람, 내용, 대상 검색" maxLength={60} value={text} onChange={(e) => setText(e.target.value)} className={FIELD} />
+      {outcome ? (
+        <select
+          aria-label="결과"
+          value={result}
+          onChange={(e) => {
+            setResult(e.target.value);
+            submit({ result: e.target.value });
+          }}
+          className={FIELD}
+        >
+          <option value="">모든 결과</option>
+          <option value="allowed">성공</option>
+          <option value="denied">거부됨</option>
+        </select>
+      ) : null}
+      <select
+        aria-label="기간"
+        value={days}
+        onChange={(e) => {
+          setDays(e.target.value);
+          submit({ days: e.target.value });
+        }}
+        className={FIELD}
+      >
+        {PERIODS.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <button type="submit" className={PRIMARY}>
+        검색
+      </button>
+    </form>
+  );
+}
+
+function More({ show, busy, onMore }: { show: boolean; busy: boolean; onMore: () => void }) {
+  if (!show) return null;
+  return (
+    <div className="border-t border-line p-3 text-center">
+      <button type="button" disabled={busy} onClick={onMore} className={BUTTON}>
+        더 보기
+      </button>
+    </div>
+  );
+}
+
+/** 종류 하나의 표: 열 제목(thead)이 있고, 한 줄을 누르면 원래의 자세한 기록이 열린다. */
+function KindTable({ type, cols, me, directory, initialQuery = "" }: { type: string; cols: Col[]; me: AccessMe; directory: AccessDirectory; initialQuery?: string }) {
+  const [f, setF] = useState({ q: initialQuery, from: "", outcome: "" });
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const audit = useInfiniteQuery(accessAuditQuery({ q: f.q, type, outcome: f.outcome, from: f.from }));
+  const items = audit.data?.pages.flatMap((p) => p.items) ?? [];
+  return (
+    <>
+      <Filters onSubmit={setF} />
+      {f.q ? <p className="border-b border-line px-4 py-2 text-sm text-ink-2">{`검색: ${f.q}`}</p> : null}
+      {audit.isPending ? (
+        <SkeletonRows />
+      ) : audit.isError && !audit.data ? (
+        <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyState title="맞는 기록이 없습니다" hint="검색어나 기간을 바꿔 보세요." />
+      ) : (
+        <div className="overflow-x-auto" aria-busy={audit.isPlaceholderData}>
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="border-b border-line bg-raised">
+              <tr>
+                <th scope="col" className={`${TH} w-8`}>
+                  <span className="sr-only">펼치기</span>
+                </th>
+                {cols.map((c) => (
+                  <th key={c.head} scope="col" className={`${TH} ${c.className ?? ""}`}>
+                    {c.head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((e) => {
+                const shown = open.has(e.seq);
+                const toggle = () => {
+                  const next = new Set(open);
+                  if (shown) next.delete(e.seq);
+                  else next.add(e.seq);
+                  setOpen(next);
+                };
+                return (
+                  <Fragment key={e.seq}>
+                    <tr className="cursor-pointer border-t border-line hover:bg-raised" onClick={toggle}>
+                      <td className={TD}>
+                        <button type="button" aria-expanded={shown} aria-label={shown ? "자세히 닫기" : "자세히 보기"} onClick={(ev) => (ev.stopPropagation(), toggle())} className="text-ink-2">
+                          <span aria-hidden className={`inline-block transition-transform ${shown ? "rotate-90" : ""}`}>
+                            ›
+                          </span>
+                        </button>
+                      </td>
+                      {cols.map((c) => (
+                        <td key={c.head} className={`${TD} ${c.className ?? ""}`}>
+                          {c.cell(e)}
+                        </td>
+                      ))}
+                    </tr>
+                    {shown ? (
+                      <tr>
+                        <td colSpan={cols.length + 1} className="p-0">
+                          <Details e={e} me={me} directory={directory} onNarrow={() => {}} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <More show={audit.hasNextPage} busy={audit.isFetchingNextPage} onMore={() => void audit.fetchNextPage()} />
+    </>
+  );
+}
+
+const usd = (n: number) => (n === 0 ? "$0" : n < 1 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
+const secs = (n: number) => (n < 60 ? `${n.toFixed(n < 10 ? 1 : 0)}초` : `${Math.floor(n / 60)}분 ${Math.round(n % 60)}초`);
+
+/** 질문의 결과: 묻지 못함, 답 기다림·없음, 답함, 실패 등 */
+function questionResult(q: QuestionAudit): { text: string; bad: boolean } {
+  if (q.outcome === "denied") return { text: `묻지 못함 · ${reasonText(q.reason)}`, bad: true };
+  const r = q.run;
+  if (!r) return q.answeredAt ? { text: "답함 (내역 없음)", bad: false } : { text: "답 없음", bad: true };
+  if (r.stoppedBy && r.stoppedBy !== "done") return { text: `한도에서 멈춤 (${r.stoppedBy})`, bad: true };
+  if (r.result === "error") return { text: "실패", bad: true };
+  if (r.result === "budget") return { text: "예산 소진", bad: true };
+  return { text: "답함", bad: false };
+}
+
+function QuestionDetails({ q }: { q: QuestionAudit }) {
+  const r = q.run;
+  const answered = q.answeredAt ? parseTime(q.answeredAt) : null;
+  return (
+    <div className="grid gap-4 border-t border-line bg-raised px-4 py-4">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
+        {[
+          ["모델", r?.model || "—"],
+          ["LLM 호출", r ? `${r.llmCalls}회` : "—"],
+          ["도구 호출 (챗봇이 보고)", r ? `${r.toolCalls}회` : "—"],
+          ["KubeScope MCP 호출 (직접 셈)", `${q.mcpCalls}회`],
+          ["권한 밖이라 막은 도구", r ? (r.denied.length ? r.denied.join(", ") : "없음") : "—"],
+          ["멈춘 이유", r?.stoppedBy && r.stoppedBy !== "done" ? r.stoppedBy : "끝까지 답함"],
+          ["답한 시각", answered === null ? "—" : formatFull(answered)],
+          ["질문 번호", q.question ? `#${q.question}` : "—"],
+        ].map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-xs text-ink-3">{k}</dt>
+            <dd className="font-semibold break-all text-ink">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <section className="min-w-0">
+        <h4 className="mb-1.5 text-sm font-bold text-ink">{`챗봇이 부른 도구 ${r?.tools.length ?? 0}개 (부른 순서)`}</h4>
+        {r && r.tools.length > 0 ? (
+          <div className="overflow-x-auto rounded-md border border-line bg-surface">
+            <table className="w-full min-w-[620px] text-sm">
+              <thead className="bg-raised">
+                <tr>
+                  {["순서", "도구", "인자", "결과", "걸린 시간"].map((h) => (
+                    <th key={h} scope="col" className={TH}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {r.tools.map((t, i) => (
+                  <tr key={i} className="border-t border-line">
+                    <td className={`${TD} tnum text-ink-3`}>{i + 1}</td>
+                    <td className={`${TD} font-mono text-xs font-semibold text-ink`}>{t.tool}</td>
+                    <td className={TD}>
+                      <Args args={t.args} />
+                    </td>
+                    <td className={TD}>
+                      <Badge bad={t.status !== "ok"}>{t.status === "ok" ? "성공" : t.status === "denied" ? "권한 밖이라 막음" : "실패"}</Badge>
+                    </td>
+                    <td className={`${TD} tnum text-ink-2`}>{t.status === "denied" ? "—" : `${t.ms}ms`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-ink-3">{r ? "도구를 부르지 않고 답했습니다." : "챗봇이 실행 내역을 보내지 않았습니다 (이 기능 전의 질문이거나 답이 오지 않음)."}</p>
+        )}
+      </section>
+      <div className="flex flex-wrap gap-2">
+        {q.question ? (
+          <Link to={`/audit?kind=mcp&q=${encodeURIComponent(`chatbot:question/${q.question}`)}`} className={BUTTON}>
+            이 질문으로 부른 MCP 호출 보기
+          </Link>
+        ) : null}
+        {q.channelName ? (
+          <Link to={`/channels/${encodeURIComponent(q.channel)}`} className={BUTTON}>
+            질문한 채널 열기
+          </Link>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Questions() {
+  const [f, setF] = useState({ q: "", from: "" });
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const audit = useInfiniteQuery(questionAuditQuery(f));
+  const items = audit.data?.pages.flatMap((p) => p.items) ?? [];
+  const cols = ["시각", "질문한 사람", "질문", "보던 리소스", "채널", "도구 호출", "비용", "걸린 시간", "결과"];
+  return (
+    <>
+      <Filters outcome={false} onSubmit={(v) => setF({ q: v.q, from: v.from })} />
+      {audit.isPending ? (
+        <SkeletonRows />
+      ) : audit.isError && !audit.data ? (
+        <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
+      ) : items.length === 0 ? (
+        <EmptyState title="챗봇에게 한 질문이 없습니다" hint="검색어나 기간을 바꿔 보세요." />
+      ) : (
+        <div className="overflow-x-auto" aria-busy={audit.isPlaceholderData}>
+          <table className="w-full min-w-[1080px] text-sm">
+            <thead className="border-b border-line bg-raised">
+              <tr>
+                <th scope="col" className={`${TH} w-8`}>
+                  <span className="sr-only">펼치기</span>
+                </th>
+                {cols.map((h) => (
+                  <th key={h} scope="col" className={`${TH} ${["도구 호출", "비용", "걸린 시간"].includes(h) ? "text-right" : ""}`}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((q) => {
+                const shown = open.has(q.seq);
+                const toggle = () => {
+                  const next = new Set(open);
+                  if (shown) next.delete(q.seq);
+                  else next.add(q.seq);
+                  setOpen(next);
+                };
+                const res = questionResult(q);
+                const a = q.about ?? {};
+                return (
+                  <Fragment key={q.seq}>
+                    <tr className="cursor-pointer border-t border-line hover:bg-raised" onClick={toggle}>
+                      <td className={TD}>
+                        <button type="button" aria-expanded={shown} aria-label={shown ? "자세히 닫기" : "자세히 보기"} onClick={(ev) => (ev.stopPropagation(), toggle())} className="text-ink-2">
+                          <span aria-hidden className={`inline-block transition-transform ${shown ? "rotate-90" : ""}`}>
+                            ›
+                          </span>
+                        </button>
+                      </td>
+                      <td className={TD}>
+                        <When at={q.at} />
+                      </td>
+                      <td className={TD}>
+                        <Who e={q} />
+                      </td>
+                      <td className={`${TD} max-w-[320px]`}>
+                        <span className="line-clamp-2 text-ink">{q.text}</span>
+                      </td>
+                      <td className={TD}>
+                        {a.about_kind ? (
+                          <span className="text-ink">
+                            <span className="font-semibold">{a.about_kind}</span> <span className="break-all">{`${a.about_namespace ? `${a.about_namespace}/` : ""}${a.about_name}`}</span>
+                          </span>
+                        ) : (
+                          <span className="text-ink-3">—</span>
+                        )}
+                      </td>
+                      <td className={TD}>
+                        {q.channel === "" ? "기타 알림" : q.channelName ? (q.room ? `질문방 · ${q.channelName}` : q.channelName) : <span className="text-ink-3">지워진 채널</span>}
+                      </td>
+                      <td className={`${TD} tnum text-right whitespace-nowrap`}>
+                        {q.run ? (
+                          <>
+                            {`${q.run.toolCalls}회`}
+                            {q.run.denied.length > 0 ? <span className="ml-1.5 rounded-full bg-st-degraded-soft px-1.5 text-xs font-bold text-st-degraded">{`막음 ${q.run.denied.length}`}</span> : null}
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className={`${TD} tnum text-right`}>{q.run ? usd(q.run.costUsd) : "—"}</td>
+                      <td className={`${TD} tnum text-right`}>{q.run ? secs(q.run.seconds) : "—"}</td>
+                      <td className={TD}>
+                        <Badge bad={res.bad}>{res.text}</Badge>
+                      </td>
+                    </tr>
+                    {shown ? (
+                      <tr>
+                        <td colSpan={cols.length + 1} className="p-0">
+                          <QuestionDetails q={q} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <More show={audit.hasNextPage} busy={audit.isFetchingNextPage} onMore={() => void audit.fetchNextPage()} />
+    </>
+  );
+}
+
+const BUTTON_LABEL: Record<string, string> = {
+  act_restart: "재시작 승인",
+  act_rollback: "롤백 승인",
+  act_scale: "증설 승인",
+  act_reject: "거절",
+  sec_delete: "격리 파드 삭제",
+  mlops_retrain: "재학습",
+  mlops_promote: "모델 승격",
+};
+
+function useCols(kind: Kind, me: AccessMe, directory: AccessDirectory): Col[] {
+  const channels = useQuery({ ...channelsQuery(), retry: false });
+  const channelName = (id: string) => (id === "" || id === "unsorted" ? "기타 알림" : (channels.data?.items.find((c) => c.id === id)?.name ?? "지워진 채널"));
+  const str = (e: AuditEntry, k: string) => (typeof e.detail[k] === "string" ? (e.detail[k] as string) : "");
+  const time: Col = { head: "시각", cell: (e) => <When at={e.at} />, className: "w-[170px]" };
+  const who = (head: string): Col => ({ head, cell: (e) => <Who e={e} /> });
+  const act: Col = { head: "한 일", cell: (e) => actionText(e.action, me.catalog) };
+  const result: Col = { head: "결과", cell: (e) => <Outcome e={e} /> };
+  switch (kind) {
+    case "button":
+      return [
+        time,
+        who("누른 사람"),
+        { head: "버튼", cell: (e) => <span className="font-semibold">{BUTTON_LABEL[str(e, "action").split(":")[0] ?? ""] ?? str(e, "action")}</span> },
+        { head: "버튼 값", cell: (e) => <span className="font-mono text-xs break-all text-ink-2">{str(e, "action")}</span> },
+        { head: "채널", cell: (e) => channelName(e.target) },
+        { head: "챗봇 글", cell: (e) => (typeof e.detail.message === "number" ? `#${e.detail.message}` : "—") },
+        result,
+      ];
+    case "mcp":
+      return [time, who("부른 주체"), { head: "도구", cell: (e) => <span className="font-mono text-xs font-semibold">{e.target}</span> }, { head: "인자", cell: (e) => <Args args={e.detail} /> }, result];
+    case "access":
+      return [
+        time,
+        who("바꾼 사람"),
+        act,
+        {
+          head: "대상",
+          cell: (e) => {
+            const id = auditRecipient(e) || e.target;
+            const t = id ? resolveName(e, directory, id) : null;
+            const user = e.action.startsWith("group.member.") && typeof e.detail.user === "string" ? resolveName(e, directory, e.detail.user) : null;
+            const label = t ? t.name || t.id : "—";
+            return <span className="break-all">{user ? `${user.name || user.id} → ${label}` : label}</span>;
+          },
+        },
+        result,
+      ];
+    case "session":
+      return [
+        time,
+        who("사람"),
+        act,
+        { head: "IP 주소", cell: (e) => <span className="tnum">{e.client?.ip ?? "—"}</span> },
+        { head: "브라우저", cell: (e) => (e.client?.agent ? <span title={e.client.agent}>{browserText(e.client.agent)}</span> : "—") },
+        result,
+      ];
+    case "resource":
+      return [
+        time,
+        who("사람"),
+        act,
+        {
+          head: "대상",
+          cell: (e) => (
+            <span className="break-all">
+              {str(e, "kind") ? <span className="font-semibold">{`${str(e, "kind")} `}</span> : null}
+              {e.target}
+              {str(e, "key") ? <span className="font-mono text-xs text-ink-2">{` · 키 ${str(e, "key")}`}</span> : null}
+              {e.action === "pod.exec.command" && str(e, "command") ? <code className="mt-0.5 block font-mono text-xs text-ink-2">{str(e, "command")}</code> : null}
+            </span>
+          ),
+        },
+        result,
+      ];
+    case "channel":
+      return [time, who("사람"), act, { head: "채널", cell: (e) => str(e, "name") || channelName(e.target) }, result];
+    default:
+      return [];
+  }
+}
+
+function KindView({ kind, me, directory, q }: { kind: Exclude<Kind, "questions" | "all">; me: AccessMe; directory: AccessDirectory; q: string }) {
+  const cols = useCols(kind, me, directory);
+  return <KindTable key={`${kind}:${q}`} type={kind} cols={cols} me={me} directory={directory} initialQuery={q} />;
+}
+
+/** 감사 기록: 종류마다 알맞은 열로 나눠 본다 (최고 관리자). */
+export default function AuditPage() {
+  const me = useQuery(accessMeQuery());
+  const directory = useQuery(accessDirectoryQuery());
+  const [params, setParams] = useSearchParams();
+  const info = KINDS.find((k) => k.key === params.get("kind")) ?? QUESTIONS;
+  const kind = info.key;
+  const q = params.get("q") ?? "";
+  if (me.isError) return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
+  if (!me.data || !directory.data) return <SkeletonRows />;
+  if (!me.data.root) return <EmptyState title="감사 기록은 최고 관리자만 봅니다" hint="필요하면 최고 관리자에게 요청하세요." />;
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+        <div role="tablist" aria-label="감사 기록 종류" className="flex flex-wrap gap-1 border-b border-line">
+          {KINDS.map((k) => (
+            <button
+              key={k.key}
+              type="button"
+              role="tab"
+              aria-selected={kind === k.key}
+              onClick={() =>
+                setParams((prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.set("kind", k.key);
+                  next.delete("q");
+                  next.delete("actor");
+                  next.delete("session");
+                  return next;
+                })
+              }
+              className={`-mb-px border-b-2 px-3 py-2 text-sm font-bold ${kind === k.key ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+            >
+              {k.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-ink-2">{info.hint}</p>
+        <section aria-label={info.label} className="overflow-hidden rounded-lg border border-line bg-surface">
+          {kind === "questions" ? <Questions /> : kind === "all" ? <AuditLog me={me.data} directory={directory.data} /> : <KindView kind={kind} me={me.data} directory={directory.data} q={q} />}
+        </section>
+      </div>
+    </div>
+  );
+}
