@@ -37,7 +37,8 @@ const RESOLVED = msg(1, { status: "resolved", severity: "warning", title: "DemoH
 const old = new Date(Date.now() - 30 * 60_000).toISOString();
 const CONVERSATION: ChannelMessage[] = [
   msg(20, { source: "kubescope", kind: "question", thread: "20", status: "asked", title: "오래된 질문", body: "오래된 질문", authorName: "dev", createdAt: old, updatedAt: old }),
-  msg(12, { source: "kubescope", kind: "question", thread: "10", status: "taken", title: "메모리는?", body: "메모리는?", authorName: "dev", createdAt: new Date().toISOString() }),
+  msg(12, { source: "kubescope", kind: "question", thread: "10", status: "taken", title: "메모리는?", body: "메모리는?", authorName: "dev", createdAt: new Date().toISOString(),
+    labels: { about_uid: "u-web", about_kind: "Deployment", about_namespace: "demo", about_name: "demo-app", about_at: "2026-12-03T15:50:00Z" } }),
   msg(11, { source: "chatops", kind: "answer", thread: "10", title: "답", body: "원인: 메모리 누수" }),
   msg(10, { source: "kubescope", kind: "question", thread: "10", status: "taken", title: "왜 느려?", body: "demo-app 왜 느려?", authorName: "dev" }),
   msg(3, { source: "chatops", kind: "bot", title: "조사 결과 · 주의" }),
@@ -197,6 +198,8 @@ describe("채널", () => {
     expect(screen.getByText(/받지 못했습니다/)).toBeTruthy();
     // 챗봇 알림 글도 타임라인에
     expect(screen.getByText("조사 결과 · 주의")).toBeTruthy();
+    // 리소스를 보며 물은 질문에는 그 리소스(와 시점)로 돌아가는 링크
+    expect(screen.getByRole("link", { name: /Deployment.*demo\/demo-app.*시점/ }).getAttribute("href")).toBe("/explore?uid=u-web&namespace=demo&at=2026-12-03T15%3A50%3A00Z");
     // 새 질문: Enter 로 보낸다 (Shift+Enter 는 줄바꿈)
     const input = screen.getByLabelText("챗봇에게 물어보기");
     await user.type(input, "  노드{Shift>}{Enter}{/Shift}상태는?  {Enter}");

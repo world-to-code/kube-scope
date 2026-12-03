@@ -339,7 +339,23 @@ function Question({ m }: { m: ChannelMessage }) {
         <span className="tnum ml-2" title={formatFull(at)}>{hhmm(at)}</span>
       </p>
       <p className="max-w-full rounded-2xl rounded-tr-sm bg-accent px-3.5 py-2 text-sm whitespace-pre-wrap break-words text-accent-ink">{m.body || m.title}</p>
+      {m.labels?.about_uid ? <AboutChip labels={m.labels} /> : null}
     </div>
+  );
+}
+
+/** 질문할 때 보고 있던 리소스로 돌아가는 링크 (볼 권한은 탐색기가 다시 확인한다). */
+function AboutChip({ labels }: { labels: Record<string, string> }) {
+  const at = parseTime(labels.about_at);
+  const sp = new URLSearchParams({ uid: labels.about_uid ?? "" });
+  if (labels.about_namespace) sp.set("namespace", labels.about_namespace);
+  if (labels.about_at) sp.set("at", labels.about_at);
+  return (
+    <Link to={{ pathname: "/explore", search: `?${sp.toString()}` }} title="질문할 때 보고 있던 리소스로 갑니다" className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line px-2.5 py-0.5 text-xs text-ink-2 hover:border-accent hover:text-accent">
+      <span className="font-semibold">{labels.about_kind}</span>
+      <span className="truncate">{`${labels.about_namespace ? `${labels.about_namespace}/` : ""}${labels.about_name ?? ""}`}</span>
+      <span className="shrink-0 text-ink-3">{at === null ? "· 지금" : `· ${formatFull(at)} 시점`}</span>
+    </Link>
   );
 }
 

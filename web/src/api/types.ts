@@ -488,6 +488,15 @@ export interface QuarantineStory {
   };
 }
 
+/** 질문할 때 보고 있던 리소스와 시각. 챗봇에 맥락으로 가고, 질문에 그 리소스로 돌아가는 링크가 붙는다. */
+export interface AskAbout {
+  uid: string;
+  kind: string;
+  namespace: string;
+  name: string;
+  at?: string;
+}
+
 /** 파드 하나를 가리키는 채널 글 (알림, 챗봇 조사·조치) */
 export interface PodMessage extends ChannelMessage {
   channel: string;

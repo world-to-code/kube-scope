@@ -2,7 +2,8 @@ import { Children, Fragment, isValidElement, memo, useCallback, useMemo, useStat
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
-import { resourceDetailQuery } from "../../api/queries";
+import { quarantineQuery, resourceDetailQuery } from "../../api/queries";
+import { AskAbout } from "../channels/AskAbout";
 import type { ChangeType, EdgeType, HistoryEntry, KubeEvent, RelatedResource, Resource, ResourceRef } from "../../api/types";
 import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, ReplayIcon, RewindIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -418,6 +419,24 @@ function PanelHeader({ title, onClose }: { title: ReactNode; onClose: () => void
  * - onNavigate: 소유자·자식·관련 리소스를 눌렀을 때. 없으면 URL 의 uid 만 바꾼다 (탐색기의 동작).
  * - graphLink: "관계 그래프에서 보기" 를 보여 준다 (탐색기 밖에서 쓸 때).
  */
+/** 보안 탐지로 격리된 파드면 알리고 사건 경과로 잇는다. */
+function JailNote({ uid, namespace, reason }: { uid: string; namespace: string; reason: string }) {
+  const [url] = useUrlState();
+  const q = useQuery({ ...quarantineQuery(namespace, url.at), enabled: true });
+  const hit = q.data?.items.find((x) => x.pod.uid === uid);
+  if (!hit && reason !== "Quarantined") return null;
+  const gone = hit && hit.state !== "held";
+  return (
+    <p role="note" className="flex flex-wrap items-center gap-x-2 rounded-md border border-l-4 border-line border-l-st-error bg-surface px-3 py-2 text-sm">
+      <span className="font-bold text-st-error">{gone ? (hit.state === "released" ? "🔒 격리됐다가 풀린 파드입니다" : "🔒 격리된 채 지워진 파드입니다") : "🔒 보안 탐지로 격리된 파드입니다"}</span>
+      {hit?.reason ? <span className="text-ink-2">{hit.reason}</span> : null}
+      <Link to={{ pathname: "/security", search: `?view=quarantine&namespace=${encodeURIComponent(namespace)}` }} className="font-semibold text-accent hover:underline">
+        사건 경과 보기
+      </Link>
+    </p>
+  );
+}
+
 export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r: ResourceRef) => void; graphLink?: boolean } = {}) {
   const [url, update] = useUrlState();
   const live = useLiveValues();
@@ -498,6 +517,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-sm font-medium text-st-terminating">삭제됨, 마지막 상태</span> : null}
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
+          {r.kind === "Pod" ? <JailNote uid={r.uid} namespace={r.namespace} reason={r.reason} /> : null}
           <div className="flex flex-wrap gap-2 empty:hidden">
               <Link
                 to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: carrySearch(url) }}
@@ -539,6 +559,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                   재연 보기
                 </Link>
               ) : null}
+              <AskAbout resource={{ uid: r.uid, kind: r.kind, namespace: r.namespace, name: r.name }} at={url.at} />
           </div>
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-ink-3">이 상태가 된 때</dt>

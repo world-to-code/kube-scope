@@ -198,25 +198,25 @@ func TestChannels(t *testing.T) {
 	}
 
 	// 묻기 (12-04): 보기 권한만으로는 못 묻고, channel.ask 를 받으면 묻는다. 질문 글까지 감사 기록에 남는다.
-	if _, err := s.Ask(ctx, devActor, demo, "", "demo-app 왜 느려?"); !errors.Is(err, access.ErrDenied) {
+	if _, err := s.Ask(ctx, devActor, demo, "", "demo-app 왜 느려?", nil); !errors.Is(err, access.ErrDenied) {
 		t.Errorf("보기 권한으로 물었다: %v", err)
 	}
 	_, err = s.pool.Exec(ctx, `insert into access_grant (permission, unit_id, user_id) values ('channel.ask', $1, $2)`, unit, dev)
 	must(err)
 	for _, bad := range []string{"", "   ", strings.Repeat("가", askMax+1)} {
-		if _, err := s.Ask(ctx, devActor, demo, "", bad); !errors.Is(err, access.ErrInvalid) {
+		if _, err := s.Ask(ctx, devActor, demo, "", bad, nil); !errors.Is(err, access.ErrInvalid) {
 			t.Errorf("잘못된 질문 %d자: %v", len(bad), err)
 		}
 	}
-	if _, err := s.Ask(ctx, devActor, UnsortedChannel, "", "x"); !errors.Is(err, access.ErrNotFound) {
+	if _, err := s.Ask(ctx, devActor, UnsortedChannel, "", "x", nil); !errors.Is(err, access.ErrNotFound) {
 		t.Errorf("기타 알림에 물었다: %v", err)
 	}
-	q1, err := s.Ask(ctx, devActor, demo, "", "  demo-app 왜 느려?  ")
+	q1, err := s.Ask(ctx, devActor, demo, "", "  demo-app 왜 느려?  ", nil)
 	must(err)
-	if _, err := s.Ask(ctx, devActor, demo, "999999", "이어서"); !errors.Is(err, access.ErrInvalid) {
+	if _, err := s.Ask(ctx, devActor, demo, "999999", "이어서", nil); !errors.Is(err, access.ErrInvalid) {
 		t.Errorf("없는 스레드에 이어 물었다: %v", err)
 	}
-	q2, err := s.Ask(ctx, devActor, demo, strconv.FormatInt(q1, 10), "메모리는?")
+	q2, err := s.Ask(ctx, devActor, demo, strconv.FormatInt(q1, 10), "메모리는?", nil)
 	must(err)
 	// 채널에 묶인 토큰은 질문을 가져가지 못한다. 조건 토큰은 한 번만 가져간다
 	if _, err := s.TakeQuestions(ctx, Hook{ID: "x", Channel: demo}, 5); !errors.Is(err, access.ErrDenied) {
@@ -249,10 +249,10 @@ func TestChannels(t *testing.T) {
 	}
 	// 1분에 askPerMinute 번까지
 	for i := 0; i < askPerMinute-2; i++ {
-		_, err := s.Ask(ctx, devActor, demo, "", "또")
+		_, err := s.Ask(ctx, devActor, demo, "", "또", nil)
 		must(err)
 	}
-	if _, err := s.Ask(ctx, devActor, demo, "", "또"); !errors.Is(err, ErrTooMany) {
+	if _, err := s.Ask(ctx, devActor, demo, "", "또", nil); !errors.Is(err, ErrTooMany) {
 		t.Errorf("너무 많이 물었다: %v", err)
 	}
 	got, err = s.Audit(ctx, AuditFilter{Limit: 200})
@@ -365,6 +365,26 @@ func TestChannels(t *testing.T) {
 		t.Errorf("버튼 감사 기록: %v", acted)
 	}
 
+	// 보고 있던 리소스와 시각: 챗봇에는 질문 앞에 붙고, 질문 글의 라벨로 남는다. 모양이 틀리면 거절
+	ab := &About{UID: "0b6f7c1e-1111-4a5b-9c3d-2e4f6a8b0c1d", Kind: "Deployment", Namespace: "demo", Name: "demo-app", At: "2026-12-04T01:55:00+09:00"}
+	for _, bad := range []*About{{UID: "x", Kind: "Pod", Name: "a"}, {UID: ab.UID, Kind: "Pod", Name: "A b"}, {UID: ab.UID, Kind: "Pod", Name: "a", At: "어제"}} {
+		if _, err := s.Ask(ctx, boss, demo, "", "이건?", bad); !errors.Is(err, access.ErrInvalid) {
+			t.Errorf("잘못된 맥락 %+v: %v", bad, err)
+		}
+	}
+	q3, err := s.Ask(ctx, boss, demo, "", "왜 재시작해?", ab) // dev 는 1분 상한에 닿았다
+	must(err)
+	qs, err = s.TakeQuestions(ctx, Hook{ID: "x"}, 20)
+	must(err)
+	var withCtx Question
+	for _, q := range qs {
+		if q.ID == q3 {
+			withCtx = q
+		}
+	}
+	if qs = []Question{withCtx}; withCtx.Text != "[KubeScope 에서 보던 것: Deployment demo/demo-app (uid "+ab.UID+"), 2026-12-03T16:55:00Z 시점]\n왜 재시작해?" {
+		t.Errorf("맥락 붙은 질문: %+v", qs)
+	}
 	// 파드 하나를 가리키는 글: 두 채널에 들어온 같은 알림은 하나, 시각 순, 볼 수 있는 채널만
 	podLabels := map[string]string{"namespace": "demo", "pod": "web-x", "category": "security", "severity": "critical"}
 	_, err = s.Deliver(ctx, []Incoming{

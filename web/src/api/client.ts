@@ -49,6 +49,7 @@ import type {
   RolloutsParams,
   RolloutsResponse,
   SchedulingResponse,
+  AskAbout,
   PodMessage,
   QuarantineResponse,
   QuarantineStory,
@@ -210,8 +211,8 @@ export const api = {
     getJson<{ items: ChannelMessage[]; next: number }>(`/channels/${encodeURIComponent(id)}/messages`, { before: before || undefined, firing: firing ? "true" : undefined }, signal),
 
   /** 채널에서 챗봇에게 묻는다. thread 가 있으면 그 질문에 이어서. 질문 ID 를 돌려준다. */
-  channelAsk: async (id: string, text: string, thread: string) => {
-    const res = await send("POST", `/channels/${encodeURIComponent(id)}/ask`, { text, thread });
+  channelAsk: async (id: string, text: string, thread: string, about?: AskAbout) => {
+    const res = await send("POST", `/channels/${encodeURIComponent(id)}/ask`, about ? { text, thread, about } : { text, thread });
     return (await res.json()) as { id: number };
   },
   /** 챗봇 글의 버튼을 누른다 (channel.act). 챗봇이 가져가 처리한다. */

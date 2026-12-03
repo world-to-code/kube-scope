@@ -569,9 +569,49 @@ do update set severity = excluded.severity, title = excluded.title, body = exclu
 
 // Ask 는 채널에서 챗봇에게 묻는다 (channel.ask, "기타 알림" 은 최고 관리자). 질문 글까지 감사 기록에 남는다.
 // thread 가 있으면 그 질문에 이어서 묻는다 (같은 채널의 첫 질문 ID). 질문 ID 를 돌려준다.
-func (s *Store) Ask(ctx context.Context, who Actor, channel, thread, text string) (int64, error) {
+// About 은 질문할 때 보고 있던 리소스와 시각이다. 챗봇에 맥락으로 넘기고, 화면은 질문에서 그 리소스로 돌아가는 링크를 단다.
+// 이름은 질문 글에 직접 적을 수 있는 것과 같아 새 권한이 아니다. 링크를 열 때 탐색기가 볼 권한을 다시 확인한다.
+type About struct {
+	UID       string `json:"uid"`
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	At        string `json:"at,omitempty"` // 과거 시점을 보고 있었으면 그 시각 (RFC3339)
+}
+
+var (
+	aboutUID  = regexp.MustCompile(`^[0-9a-f-]{36}$`)
+	aboutKind = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,62}$`)
+	aboutName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.:-]{0,251}[a-z0-9])?$`)
+)
+
+// labels 는 질문 글의 labels 열에 넣는 모양이다 (about_ 로 시작한다).
+func (a *About) labels() (map[string]string, error) {
+	if a == nil {
+		return map[string]string{}, nil
+	}
+	if !aboutUID.MatchString(a.UID) || !aboutKind.MatchString(a.Kind) || !aboutName.MatchString(a.Name) || (a.Namespace != "" && !aboutName.MatchString(a.Namespace)) {
+		return nil, access.ErrInvalid
+	}
+	out := map[string]string{"about_uid": a.UID, "about_kind": a.Kind, "about_namespace": a.Namespace, "about_name": a.Name}
+	if a.At != "" {
+		t, err := time.Parse(time.RFC3339, a.At)
+		if err != nil {
+			return nil, access.ErrInvalid
+		}
+		out["about_at"] = t.UTC().Format(time.RFC3339)
+	}
+	return out, nil
+}
+
+func (s *Store) Ask(ctx context.Context, who Actor, channel, thread, text string, about *About) (int64, error) {
 	text = strings.TrimSpace(text)
-	c := change{action: "channel.ask", target: channel, detail: map[string]any{"thread": thread, "text": clip(text, askMax*4)}}
+	labels, err := about.labels()
+	if err != nil {
+		return 0, err
+	}
+	labelsJSON, _ := json.Marshal(labels)
+	c := change{action: "channel.ask", target: channel, detail: map[string]any{"thread": thread, "text": clip(text, askMax*4), "about": labels}}
 	id, err := s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
 		if !access.Catalog[access.ChannelAsk].Ready {
 			return "", access.ErrDenied
@@ -612,9 +652,9 @@ select exists (select 1 from channel_message where id::text = $1 and thread = $1
 		}
 		var id int64
 		err := tx.QueryRow(ctx, `
-insert into channel_message (channel_id, source, kind, thread, status, title, body, author)
-values ($1, 'kubescope', 'question', $2, 'asked', $3, $4, $5) returning id`,
-			ch, thread, clip(strings.Join(strings.Fields(text), " "), 120), text, who.ID).Scan(&id)
+insert into channel_message (channel_id, source, kind, thread, status, title, body, author, labels)
+values ($1, 'kubescope', 'question', $2, 'asked', $3, $4, $5, $6::jsonb) returning id`,
+			ch, thread, clip(strings.Join(strings.Fields(text), " "), 120), text, who.ID, string(labelsJSON)).Scan(&id)
 		if err != nil {
 			return "", fmt.Errorf("질문 저장: %w", err)
 		}
@@ -651,14 +691,19 @@ with taken as (
   update channel_message set status = 'taken', updated_at = now() where id in (
     select id from channel_message where kind = 'question' and status = 'asked' and created_at > $1
     order by id limit $2 for update skip locked)
-  returning id, coalesce(channel_id::text, '') as channel, thread, body, author)
+  returning id, coalesce(channel_id::text, '') as channel, thread, body, author, labels)
 select * from taken order by id`, time.Now().Add(-askPickup), limit)
 	if err != nil {
 		return nil, fmt.Errorf("질문 가져가기: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Question, error) {
 		var q Question
-		return q, r.Scan(&q.ID, &q.Channel, &q.Thread, &q.Text, &q.User)
+		var labels map[string]string
+		if err := r.Scan(&q.ID, &q.Channel, &q.Thread, &q.Text, &q.User, &labels); err != nil {
+			return q, err
+		}
+		q.Text = withAbout(q.Text, labels)
+		return q, nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("질문 가져가기: %w", err)
@@ -892,4 +937,20 @@ delete from channel_message m where (m.updated_at < $1 and not (m.kind = 'alert'
 		return 0, fmt.Errorf("채널 기록 정리: %w", err)
 	}
 	return tag.RowsAffected(), nil
+}
+
+// withAbout 은 챗봇에 넘기는 질문 앞에 보고 있던 리소스와 시각을 붙인다. 값은 Ask 에서 모양을 확인한 것뿐이다.
+func withAbout(text string, l map[string]string) string {
+	if l["about_uid"] == "" {
+		return text
+	}
+	what := l["about_kind"] + " " + l["about_name"]
+	if l["about_namespace"] != "" {
+		what = l["about_kind"] + " " + l["about_namespace"] + "/" + l["about_name"]
+	}
+	when := "지금"
+	if l["about_at"] != "" {
+		when = l["about_at"] + " 시점"
+	}
+	return "[KubeScope 에서 보던 것: " + what + " (uid " + l["about_uid"] + "), " + when + "]\n" + text
 }

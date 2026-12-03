@@ -31,7 +31,7 @@ type Channels interface {
 	RevokeHook(ctx context.Context, who store.Actor, id string) error
 	HookFor(ctx context.Context, token string, now time.Time) (store.Hook, error)
 	Deliver(ctx context.Context, items []store.Incoming) (int, error)
-	Ask(ctx context.Context, who store.Actor, channel, thread, text string) (int64, error)
+	Ask(ctx context.Context, who store.Actor, channel, thread, text string, about *store.About) (int64, error)
 	TakeQuestions(ctx context.Context, h store.Hook, limit int) ([]store.Question, error)
 	Act(ctx context.Context, who store.Actor, channel string, message int64, action string) error
 	TakeActions(ctx context.Context, h store.Hook, limit int) ([]store.ActionRequest, error)
@@ -157,11 +157,14 @@ func (s *Server) markRead(c Channels) handler {
 
 func (s *Server) ask(c Channels) handler {
 	return func(r *http.Request, who store.Actor) (any, error) {
-		var in struct{ Thread, Text string }
+		var in struct {
+			Thread, Text string
+			About        *store.About
+		}
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		id, err := c.Ask(r.Context(), who, r.PathValue("id"), in.Thread, in.Text)
+		id, err := c.Ask(r.Context(), who, r.PathValue("id"), in.Thread, in.Text, in.About)
 		if err != nil {
 			return nil, err
 		}
