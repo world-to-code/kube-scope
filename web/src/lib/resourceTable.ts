@@ -143,8 +143,8 @@ export function usageCell(used: number | undefined, capacity: number | null, fmt
   };
 }
 
-const coresText = (n: number) => (n >= 10 ? n.toFixed(1) : n.toFixed(2));
-function bytesText(bytes: number): string {
+export const coresText = (n: number) => (n >= 10 ? n.toFixed(1) : n.toFixed(2));
+export function bytesText(bytes: number): string {
   for (const unit of ["Ti", "Gi", "Mi", "Ki"] as const) {
     const size = BINARY[unit] as number;
     if (bytes >= size) return `${(bytes / size).toFixed(1)}${unit}`;

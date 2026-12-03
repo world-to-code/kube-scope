@@ -254,7 +254,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
 
   function meta(): Meta {
     const namespaces = [...new Set(w.list.map((r) => r.ref.namespace).filter((ns) => ns !== ""))].sort();
-    return { clusterId: w.clusterId, oldest: iso(w.oldest), newest: iso(clock()), retentionDays: 14, kinds: KINDS, namespaces };
+    return { clusterId: w.clusterId, oldest: iso(w.oldest), newest: iso(clock()), retentionDays: 14, kinds: KINDS, namespaces, usageMaxMinutes: 10080, nodeHistory: true };
   }
 
   function namespaces(q: URLSearchParams): NamespacesResponse {
@@ -575,10 +575,10 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/cluster/info") {
       const app = (name: string, chart: string, version: string) => ({ uid: `app-${name}`, kind: "Application", namespace: "argocd", name, chart, version, sync: "Synced", health: "Healthy", syncedAt: new Date(clock() - 26 * 3600_000).toISOString() });
       const chart = (name: string, version: string, appVersion: string, namespace: string, by: ReturnType<typeof app> | null) => ({ chart: name, version, appVersion, namespace, release: name, workloads: version ? 1 : 0, oldest: version ? new Date(clock() - 40 * 86_400_000).toISOString() : null, app: by });
-      const node = (name: string, kubelet: string, runtime: string) => ({ node: { uid: `node-${name}`, kind: "Node", namespace: "", name }, kubelet, runtime, os: "Rocky Linux 10.1 (Red Quartz)", kernel: "6.12.0-124.56.1.el10_1.x86_64", arch: "amd64" });
+      const node = (name: string, kubelet: string, runtime: string) => ({ node: { uid: w.list.find((r) => r.ref.kind === "Node" && r.ref.name === name)?.ref.uid ?? `node-${name}`, kind: "Node", namespace: "", name }, kubelet, runtime, os: "Rocky Linux 10.1 (Red Quartz)", kernel: "6.12.0-124.56.1.el10_1.x86_64", arch: "amd64" });
       return {
         at: new Date(clock()).toISOString(),
-        nodes: [node("node-1", "v1.35.5", "containerd://2.2.2"), node("node-2", "v1.35.2", "containerd://2.2.4")],
+        nodes: [node("worker-1", "v1.35.5", "containerd://2.2.2"), node("worker-2", "v1.35.2", "containerd://2.2.4")],
         components: [
           { role: "control", name: "API 서버", versions: ["v1.35.2"], pods: 1 },
           { role: "control", name: "etcd", versions: ["3.6.6-0"], pods: 1 },
@@ -604,7 +604,26 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/access/binder") return ACCESS_BINDER;
     if (path === "/access/clusters") return { items: [{ id: "default", local: true }, { id: "prod-east", local: false, createdAt: new Date(Date.now() - 86_400_000).toISOString(), createdBy: "root", lastSeen: new Date(Date.now() - 20_000).toISOString() }, { id: "staging", local: false, createdAt: new Date().toISOString(), createdBy: "root" }] };
     if (path === "/access/requests") return { items: [], ttlHours: 24 };
-    if (path === "/usage/nodes") return { items: [] };
+    // 노드 사용량: worker-1 은 메모리를 많이 쓰는 노드 (원형 그래프의 '높음' 을 보려고)
+    if (path === "/usage/nodes") {
+      const at = new Date(clock()).toISOString();
+      return { items: [{ node: "worker-1", cpuMilli: 4300, memoryBytes: 56 * 2 ** 30, at }, { node: "worker-2", cpuMilli: 1800, memoryBytes: 21 * 2 ** 30, at }] };
+    }
+    if (path === "/usage/nodes/history") {
+      const minutes = Number(q.get("minutes") ?? 360);
+      const step = Math.max(60, Math.round((minutes * 60) / 180 / 60) * 60);
+      const to = Math.floor(clock() / 1000);
+      const from = to - minutes * 60;
+      const series = (cpu: number, mem: number, phase: number) => {
+        const points: Array<[number, number, number]> = [];
+        for (let t = from; t <= to; t += step) {
+          const wave = Math.sin(t / 1800 + phase);
+          points.push([t, Math.round((cpu + wave * cpu * 0.3) * 1e6), Math.round((mem + wave * 2) * 2 ** 30)]);
+        }
+        return points;
+      };
+      return { from: new Date(from * 1000).toISOString(), to: new Date(to * 1000).toISOString(), stepSeconds: step, items: [{ node: "worker-1", points: series(4.3, 54, 0) }, { node: "worker-2", points: series(1.8, 21, 1.3) }] };
+    }
     if (path === "/usage/pods") return usage(resources(new URLSearchParams([...q, ["kind", "Pod"], ["limit", "500"]])).items, clock(), 15, 60);
     if (path.startsWith("/resources/") && path.endsWith("/usage")) {
       const uid = decodeURIComponent(path.slice("/resources/".length, -"/usage".length));

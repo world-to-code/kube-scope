@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { createBrowserRouter, Link, useRouteError } from "react-router";
+import { createBrowserRouter, Link, Navigate, useLocation, useRouteError } from "react-router";
 import { AppShell } from "./components/AppShell";
 import { LeaveGuard } from "./components/LeaveGuard";
 import { ErrorState } from "./components/States";
@@ -11,6 +11,12 @@ function RouteError() {
       <ErrorState title="화면을 그리다가 문제가 생겼습니다" error={error} onRetry={() => window.location.reload()} />
     </div>
   );
+}
+
+/** 예전 "클러스터 정보" 주소. 클러스터 탭의 개요로 옮겼다 (12-03). */
+function ClusterRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: "/resources/cluster", search }} replace />;
 }
 
 function NotFound() {
@@ -36,7 +42,6 @@ const AccessPage = lazy(() => import("./features/access/AccessPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
 const InspectPage = lazy(() => import("./features/inspect/InspectPage"));
 const CreatePage = lazy(() => import("./features/inspect/CreatePage"));
-const ClusterPage = lazy(() => import("./features/cluster/ClusterPage"));
 const Workspace = lazy(() => import("./features/inspect/Workspace"));
 const LogsRedirect = lazy(() => import("./features/inspect/Workspace").then((m) => ({ default: m.LogsRedirect })));
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
@@ -58,7 +63,7 @@ export const router = createBrowserRouter([
       { path: "rollouts", element: <RolloutsPage /> },
       { path: "replay/:uid", element: <ReplayPage /> },
       { path: "inspect", element: <Workspace />, children: [{ path: ":uid", element: <InspectPage /> }] },
-      { path: "cluster", element: <ClusterPage /> },
+      { path: "cluster", element: <ClusterRedirect /> },
       { path: "create", element: <CreatePage /> },
       { path: "logs", element: <LogsRedirect /> },
       { path: "security", element: <SecurityPage /> },

@@ -1,16 +1,22 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { catalogKindsQuery, clusterInfoQuery, crdsQuery, metaQuery } from "../../api/queries";
-import type { CatalogKind, ClusterChart, ClusterComponent, ResourceRef } from "../../api/types";
+import { catalogKindsQuery, clusterInfoQuery, crdsQuery, kindResourcesQuery, metaQuery, nodeHistoryQuery, nodeUsageQuery } from "../../api/queries";
+import type { CatalogKind, ClusterChart, ClusterComponent, ClusterInfo, ResourceRef } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { StatusIcon } from "../../components/StatusIcon";
+import { UsageChart } from "../../components/UsageChart";
 import { kindKey } from "../../lib/browse";
+import { errorMessage } from "../../lib/errors";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
-import { formatAge } from "../../lib/resourceTable";
-import { parseTime } from "../../lib/time";
+import { formatAge, parseQuantity } from "../../lib/resourceTable";
+import { STATUS_LABEL } from "../../lib/status";
+import { useStoredFlag } from "../../lib/storage";
+import { formatSpan, parseTime } from "../../lib/time";
+import { pointsOf, USAGE_RANGES } from "../../lib/usage";
 import { useRefTime } from "../../lib/useRefTime";
-import { NodeTrends } from "./NodeTrends";
+import { UsageDonut } from "./UsageDonut";
 
 const ROLES: Array<[ClusterComponent["role"], string]> = [
   ["control", "쿠버네티스"],
@@ -160,99 +166,230 @@ function Crds() {
   );
 }
 
-/** 클러스터가 무엇으로 이루어져 있는지: 버전, 구성 요소, Helm 차트, CRD. */
-export default function ClusterPage() {
+function useClusterInfo() {
   const [url] = useUrlState();
-  const now = useRefTime();
-  const query = useQuery(clusterInfoQuery(url.at));
-  const meta = useQuery(metaQuery(null));
-  const data = query.data;
-  if (!data) return query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : <SkeletonRows rows={10} />;
+  return useQuery(clusterInfoQuery(url.at));
+}
 
-  const distinct = (values: readonly string[]) => [...new Set(values.filter(Boolean))].sort();
+function Loading({ query }: { query: ReturnType<typeof useClusterInfo> }) {
+  return query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : <SkeletonRows rows={10} />;
+}
+
+const distinct = (values: readonly string[]) => [...new Set(values.filter(Boolean))].sort();
+
+/** 보기 방식: 지금 사용률(원형) 또는 사용 추이(선). 사람마다 기억한다. */
+const TREND_VIEW = "kubescope.cluster.trend";
+
+function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: ReadonlyArray<{ value: T; label: string }>; onChange: (v: T) => void }) {
   return (
-    <div className="flex h-full min-h-0 flex-col gap-7 overflow-y-auto bg-surface px-4 py-5 sm:px-6">
+    <div role="group" aria-label={label} className="inline-flex self-start rounded-md border border-line-strong p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`h-8 rounded px-3 text-sm font-semibold ${value === o.value ? "bg-ink text-surface" : "text-ink-2 hover:bg-raised"}`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 클러스터 탭의 첫 화면: 노드마다 상태, 버전, 사용률. */
+export function ClusterOverview() {
+  const [url] = useUrlState();
+  const query = useClusterInfo();
+  const meta = useQuery(metaQuery(null));
+  const nodesQuery = useQuery(kindResourcesQuery("Node", null, url.at));
+  const usage = useQuery(nodeUsageQuery(url.at, true));
+  const canTrend = meta.data?.nodeHistory === true;
+  const [trendPref, setTrendPref] = useStoredFlag(TREND_VIEW, false);
+  const trend = canTrend && trendPref;
+  const longest = meta.data?.usageMaxMinutes ?? 2880;
+  const ranges = USAGE_RANGES.filter((r) => r.minutes >= 60 && r.minutes <= longest);
+  const [minutes, setMinutes] = useState(360);
+  const history = useQuery(nodeHistoryQuery(minutes, trend));
+
+  const data = query.data;
+  if (!data) return <Loading query={query} />;
+  const byName = new Map((nodesQuery.data?.items ?? []).map((n) => [n.name, n] as const));
+  const used = new Map((usage.data?.items ?? []).map((u) => [u.node, u] as const));
+  const points = new Map((history.data?.items ?? []).map((h) => [h.node, h.points] as const));
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto bg-surface px-4 py-5 sm:px-6">
       <Section title="노드" note="OCI 런타임(runc 등)의 버전은 쿠버네티스 API에 없어 보여 줄 수 없습니다. 노드에서 직접 확인해야 합니다.">
         {data.nodes.length === 0 ? (
           <p className="text-sm text-ink-2">볼 수 있는 노드가 없습니다.</p>
         ) : (
           <>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt className="text-ink-3">kubelet</dt>
-              <dd>
-                <Versions values={distinct(data.nodes.map((n) => n.kubelet))} />
-              </dd>
-              <dt className="text-ink-3">컨테이너 런타임 (CRI)</dt>
-              <dd>
-                <Versions values={distinct(data.nodes.map((n) => n.runtime))} />
-              </dd>
-            </dl>
-            <Table head={["노드", "kubelet", "컨테이너 런타임", "OS", "커널", "아키텍처"]}>
-              {data.nodes.map((n) => (
-                <tr key={n.node.uid}>
-                  <td className={TD}>
-                    <ResourceLink target={n.node} />
-                  </td>
-                  {[n.kubelet, n.runtime, n.os, n.kernel, n.arch].map((v, i) => (
-                    <td key={i} className={`${TD} ${i === 2 ? "" : "font-mono"}`}>
-                      {v || "-"}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </Table>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt className="text-ink-3">kubelet</dt>
+                <dd>
+                  <Versions values={distinct(data.nodes.map((n) => n.kubelet))} />
+                </dd>
+                <dt className="text-ink-3">컨테이너 런타임 (CRI)</dt>
+                <dd>
+                  <Versions values={distinct(data.nodes.map((n) => n.runtime))} />
+                </dd>
+              </dl>
+              <div className="flex flex-wrap items-center gap-2">
+                {trend ? (
+                  <div role="group" aria-label="노드 사용 추이 기간" className="flex flex-wrap gap-1">
+                    {ranges.map((r) => (
+                      <button
+                        key={r.minutes}
+                        type="button"
+                        aria-pressed={minutes === r.minutes}
+                        onClick={() => setMinutes(r.minutes)}
+                        className={`tnum h-8 rounded-md border px-2.5 text-xs font-semibold ${minutes === r.minutes ? "border-accent bg-accent-soft text-accent" : "border-line text-ink-2 hover:bg-raised"}`}
+                      >
+                        {r.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {canTrend ? (
+                  <Segmented
+                    label="사용률 보기"
+                    value={trend ? "line" : "pie"}
+                    options={[
+                      { value: "pie", label: "지금" },
+                      { value: "line", label: "추이" },
+                    ]}
+                    onChange={(v) => setTrendPref(v === "line")}
+                  />
+                ) : null}
+              </div>
+            </div>
+            <div className={`grid gap-4 ${trend ? "" : "md:grid-cols-2 2xl:grid-cols-3"}`}>
+              {data.nodes.map((n) => {
+                const res = byName.get(n.node.name);
+                const u = used.get(n.node.name);
+                const p = points.get(n.node.name);
+                return (
+                  <section key={n.node.uid} aria-label={`노드 ${n.node.name}`} className="flex flex-col gap-3 rounded-md border border-line px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {res ? <StatusIcon status={res.status} size={16} /> : null}
+                      <ResourceLink target={n.node} />
+                      {res ? <span className="text-sm text-ink-2">{res.reason || STATUS_LABEL[res.status]}</span> : null}
+                    </div>
+                    <p className="text-xs text-ink-3">
+                      <span className="font-mono">{n.kubelet || "-"}</span> · <span className="font-mono">{n.runtime || "-"}</span> · {[n.os, n.kernel, n.arch].filter(Boolean).join(" · ") || "-"}
+                    </p>
+                    {trend ? (
+                      !history.data ? (
+                        <p className="text-sm text-ink-3">{history.isError ? errorMessage(history.error) : "불러오는 중입니다."}</p>
+                      ) : !p ? (
+                        <p className="text-sm text-ink-2">이 노드의 측정값이 없습니다.</p>
+                      ) : (
+                        <div aria-label={`${n.node.name} 사용 추이`} role="region" className={`grid gap-4 lg:grid-cols-2 transition-opacity ${history.isPlaceholderData ? "opacity-60" : ""}`}>
+                          {(["cpu", "memory"] as const).map((m) => (
+                            <UsageChart key={m} metric={m} points={pointsOf({ uid: n.node.uid, namespace: "", name: n.node.name, deleted: false, points: p }, m)} from={Date.parse(history.data.from)} to={Date.parse(history.data.to)} step={history.data.stepSeconds} request={null} live />
+                          ))}
+                        </div>
+                      )
+                    ) : url.at !== null ? (
+                      <p className="text-sm text-ink-3">과거 시점에서는 지금 사용률을 보여 주지 않습니다.</p>
+                    ) : (
+                      <div className="flex justify-around gap-4">
+                        <UsageDonut metric="cpu" used={u ? u.cpuMilli / 1000 : undefined} capacity={parseQuantity(res?.summary?.cpu)} />
+                        <UsageDonut metric="memory" used={u?.memoryBytes} capacity={parseQuantity(res?.summary?.memory)} />
+                      </div>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+            <p className="text-xs text-ink-3">
+              {trend && history.data
+                ? `Prometheus(node-exporter)에서 읽었습니다. 점 하나는 ${formatSpan(history.data.stepSeconds)} 간격이고, CPU 는 그 동안의 평균(idle·iowait·steal 제외), 메모리는 전체에서 쓸 수 있는 양을 뺀 가장 큰 값입니다. 추이는 과거 시점을 골라도 지금까지를 보여 줍니다.`
+                : "지금 사용량(metrics-server)을 노드의 할당 가능 양과 비교합니다. 85% 이상이면 '높음' 으로 표시합니다."}
+            </p>
           </>
         )}
       </Section>
+    </div>
+  );
+}
 
-      {meta.data?.nodeHistory && data.nodes.length > 0 ? (
-        <Section title="노드 사용 추이" note="지금 시각까지의 추이입니다. 과거 시점을 골라도 지금을 기준으로 보여 줍니다.">
-          <NodeTrends longest={meta.data.usageMaxMinutes ?? 2880} />
-        </Section>
-      ) : null}
+type InstalledPart = "components" | "charts" | "crds";
 
-      <Section title="구성 요소" note="실행 중인 Pod의 이미지 태그입니다. 알려진 구성 요소만 찾습니다.">
-        {data.components.length === 0 ? <p className="text-sm text-ink-2">찾은 구성 요소가 없습니다.</p> : null}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          {ROLES.map(([role, label]) => {
-            const items = data.components.filter((c) => c.role === role);
-            return items.length === 0 ? null : (
-              <div key={role} className="rounded-md border border-line px-3 py-2">
-                <h3 className="text-sm font-bold text-ink-2">{label}</h3>
-                <dl>
-                  {items.map((c) => (
-                    <div key={c.name} className="border-t border-line py-1.5 first:border-t-0">
-                      <dt className="text-sm font-semibold text-ink">
-                        {c.name} <span className="tnum font-normal text-ink-3">Pod {c.pods}개</span>
-                      </dt>
-                      <dd>
-                        <Versions values={c.versions} />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            );
-          })}
-        </div>
-      </Section>
+function Components({ data }: { data: ClusterInfo }) {
+  return (
+    <Section title="구성 요소" note="실행 중인 Pod의 이미지 태그입니다. 알려진 구성 요소만 찾습니다.">
+      {data.components.length === 0 ? <p className="text-sm text-ink-2">찾은 구성 요소가 없습니다.</p> : null}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {ROLES.map(([role, label]) => {
+          const items = data.components.filter((c) => c.role === role);
+          return items.length === 0 ? null : (
+            <div key={role} className="rounded-md border border-line px-3 py-2">
+              <h3 className="text-sm font-bold text-ink-2">{label}</h3>
+              <dl>
+                {items.map((c) => (
+                  <div key={c.name} className="border-t border-line py-1.5 first:border-t-0">
+                    <dt className="text-sm font-semibold text-ink">
+                      {c.name} <span className="tnum font-normal text-ink-3">Pod {c.pods}개</span>
+                    </dt>
+                    <dd>
+                      <Versions values={c.versions} />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
 
-      <Section
-        title="Helm 차트"
-        note="워크로드의 라벨과 Argo CD 설정으로 찾습니다. Helm의 설치 기록은 Secret에 있어 읽지 않습니다. 그래서 일부 차트와 업그레이드 기록은 나오지 않을 수 있습니다."
-      >
-        {data.charts.length === 0 ? (
-          <EmptyState title="찾은 차트가 없습니다" />
-        ) : (
-          <Table head={["차트", "차트 버전", "앱 버전", "네임스페이스", "Argo CD 앱", "가장 오래된 워크로드", "마지막 동기화"]}>
-            {data.charts.map((c) => (
-              <ChartRow key={[c.chart, c.version, c.namespace, c.release, c.app?.uid].join("|")} chart={c} now={now} />
-            ))}
-          </Table>
-        )}
-      </Section>
+function Charts({ data }: { data: ClusterInfo }) {
+  const now = useRefTime();
+  return (
+    <Section
+      title="Helm 차트"
+      note="워크로드의 라벨과 Argo CD 설정으로 찾습니다. Helm의 설치 기록은 Secret에 있어 읽지 않습니다. 그래서 일부 차트와 업그레이드 기록은 나오지 않을 수 있습니다."
+    >
+      {data.charts.length === 0 ? (
+        <EmptyState title="찾은 차트가 없습니다" />
+      ) : (
+        <Table head={["차트", "차트 버전", "앱 버전", "네임스페이스", "Argo CD 앱", "가장 오래된 워크로드", "마지막 동기화"]}>
+          {data.charts.map((c) => (
+            <ChartRow key={[c.chart, c.version, c.namespace, c.release, c.app?.uid].join("|")} chart={c} now={now} />
+          ))}
+        </Table>
+      )}
+    </Section>
+  );
+}
 
-      <Crds />
+/** 클러스터에 무엇이 설치돼 있는지: 구성 요소, Helm 차트, CRD. 한 번에 하나씩 고른다. */
+export function ClusterInstalled() {
+  const query = useClusterInfo();
+  const crds = useQuery(crdsQuery());
+  const [part, setPart] = useState<InstalledPart>("components");
+  const data = query.data;
+  if (!data) return <Loading query={query} />;
+  const count = (n: number | undefined) => (n === undefined ? "" : ` ${n}`);
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto bg-surface px-4 py-5 sm:px-6">
+      <Segmented
+        label="설치된 것"
+        value={part}
+        options={[
+          { value: "components", label: `구성 요소${count(data.components.length)}` },
+          { value: "charts", label: `Helm 차트${count(data.charts.length)}` },
+          { value: "crds", label: `CRD${count(crds.data?.length)}` },
+        ]}
+        onChange={setPart}
+      />
+      {part === "components" ? <Components data={data} /> : part === "charts" ? <Charts data={data} /> : <Crds />}
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Link, Navigate, useNavigate, useParams } from "react-router";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery } from "../../api/queries";
 import type { Kind, ResourceRef, Status } from "../../api/types";
@@ -24,34 +24,106 @@ import { ROW_HEIGHT, ResourceTable } from "./ResourceTable";
 
 const RIGHT = { min: 340, max: 720, initial: 400 };
 
+const ClusterOverview = lazy(() => import("../cluster/ClusterPage").then((m) => ({ default: m.ClusterOverview })));
+const ClusterInstalled = lazy(() => import("../cluster/ClusterPage").then((m) => ({ default: m.ClusterInstalled })));
+
+/** 종류 표가 아닌 화면 탭. 지금은 클러스터 그룹의 개요와 설치된 것. */
+type Page = { key: string; label: string };
+const GROUP_PAGES: Readonly<Record<string, readonly Page[]>> = {
+  cluster: [
+    { key: "overview", label: "개요" },
+    { key: "installed", label: "설치된 것" },
+  ],
+};
+
+/** 그룹의 종류 탭: 개수와, 비어 있으면 숨기는 종류. */
+function useGroupKinds(group: ResourceGroup, kind: Kind | null) {
+  const [url] = useUrlState();
+  const scopes = useMemo(() => {
+    const namespaced = group.kinds.filter((k) => !isClusterScoped(k));
+    const cluster = group.kinds.filter((k) => isClusterScoped(k));
+    return [
+      { kinds: namespaced, namespace: url.namespace },
+      { kinds: cluster, namespace: null },
+    ].filter((s) => s.kinds.length > 0);
+  }, [group, url.namespace]);
+  const countsQuery = useQuery(kindCountsQuery(scopes, url.at));
+  const counts = useMemo(() => new Map(countsQuery.data ?? []), [countsQuery.data]);
+  const kinds = useMemo(() => group.kinds.filter((k) => k === kind || !HIDE_WHEN_EMPTY.has(k) || (counts.get(k)?.total ?? 0) > 0), [group, kind, counts]);
+  return { kinds, counts };
+}
+
+/** 화면 탭으로 가는 주소. 종류와 고른 리소스는 놓고, 네임스페이스·시점은 가져간다. */
+function pageSearch(url: Parameters<typeof carrySearch>[0], page: string): string {
+  const sp = new URLSearchParams(carrySearch(url));
+  if (page !== "overview") sp.set("view", page);
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
 function KindTabs({
   group,
   kinds,
   active,
   counts,
   onChange,
+  activePage = null,
 }: {
   group: ResourceGroup;
   kinds: readonly Kind[];
-  active: Kind;
+  /** 종류 표가 아니라 화면 탭을 보고 있으면 null */
+  active: Kind | null;
   counts: ReadonlyMap<Kind, { total: number; problems: number }>;
   onChange: (k: Kind) => void;
+  activePage?: string | null;
 }) {
-  const refs = useRef(new Map<Kind, HTMLButtonElement>());
+  const [url] = useUrlState();
+  const navigate = useNavigate();
+  const pages = GROUP_PAGES[group.key] ?? [];
+  const keys: string[] = [...pages.map((p) => `page:${p.key}`), ...kinds];
+  const current: string = active ?? `page:${activePage ?? ""}`;
+  const refs = useRef(new Map<string, HTMLButtonElement>());
+  const go = (key: string) => {
+    if (key.startsWith("page:")) void navigate({ pathname: `/resources/${group.key}`, search: pageSearch(url, key.slice(5)) });
+    else onChange(key as Kind);
+  };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = kinds.indexOf(active);
+    const i = keys.indexOf(current);
     let next: number;
-    if (e.key === "ArrowRight") next = (i + 1) % kinds.length;
-    else if (e.key === "ArrowLeft") next = (i - 1 + kinds.length) % kinds.length;
+    if (e.key === "ArrowRight") next = (i + 1) % keys.length;
+    else if (e.key === "ArrowLeft") next = (i - 1 + keys.length) % keys.length;
     else return;
     e.preventDefault();
-    const k = kinds[next];
+    const k = keys[next];
     if (!k) return;
-    onChange(k);
+    go(k);
     refs.current.get(k)?.focus();
   };
   return (
     <div role="tablist" aria-label={`${group.label} 종류`} onKeyDown={onKeyDown} className="-mx-5 flex items-center gap-1.5 overflow-x-auto px-5 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
+      {pages.map((p) => {
+        const key = `page:${p.key}`;
+        const selected = current === key;
+        return (
+          <button
+            key={key}
+            ref={(el) => {
+              if (el) refs.current.set(key, el);
+              else refs.current.delete(key);
+            }}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls="resource-table-panel"
+            tabIndex={selected ? 0 : -1}
+            onClick={() => go(key)}
+            className={`inline-flex h-9 items-center rounded-md border px-3 text-sm whitespace-nowrap ${selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"}`}
+          >
+            {p.label}
+          </button>
+        );
+      })}
+      {pages.length > 0 ? <span className="mx-1 h-6 w-px bg-line-strong" aria-hidden /> : null}
       {kinds.map((k) => {
         const selected = k === active;
         const c = counts.get(k);
@@ -67,7 +139,7 @@ function KindTabs({
             aria-selected={selected}
             aria-controls="resource-table-panel"
             tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(k)}
+            onClick={() => go(k)}
             className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm whitespace-nowrap ${
               selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"
             }`}
@@ -100,17 +172,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const namespace = isClusterScoped(kind) ? null : url.namespace;
   const query = useQuery(kindResourcesQuery(kind, namespace, url.at));
 
-  const scopes = useMemo(() => {
-    const namespaced = group.kinds.filter((k) => !isClusterScoped(k));
-    const cluster = group.kinds.filter((k) => isClusterScoped(k));
-    return [
-      { kinds: namespaced, namespace: url.namespace },
-      { kinds: cluster, namespace: null },
-    ].filter((s) => s.kinds.length > 0);
-  }, [group, url.namespace]);
-  const countsQuery = useQuery(kindCountsQuery(scopes, url.at));
-  const counts = useMemo(() => new Map(countsQuery.data ?? []), [countsQuery.data]);
-  const kinds = useMemo(() => group.kinds.filter((k) => k === kind || !HIDE_WHEN_EMPTY.has(k) || (counts.get(k)?.total ?? 0) > 0), [group, kind, counts]);
+  const { kinds, counts } = useGroupKinds(group, kind);
 
   const columns = useMemo(() => columnsFor(kind), [kind]);
   const hasStatus = columns.some((c) => c.id === "status");
@@ -300,12 +362,36 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   );
 }
 
+/** 종류 표 대신 보여 주는 화면 (클러스터 그룹의 개요, 설치된 것). 탭 줄은 종류 표와 같다. */
+function PageView({ group, page }: { group: ResourceGroup; page: string }) {
+  const [, update] = useUrlState();
+  const { kinds, counts } = useGroupKinds(group, null);
+  const changeKind = (k: Kind) => update({ kinds: [k], uid: null, sort: "", dir: "asc", statuses: [] }, { replace: false });
+  return (
+    <section className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
+      <div className="shrink-0 border-b border-line px-5 py-3">
+        <KindTabs group={group} kinds={kinds} active={null} activePage={page} counts={counts} onChange={changeKind} />
+      </div>
+      <div id="resource-table-panel" role="tabpanel" aria-label={GROUP_PAGES[group.key]?.find((p) => p.key === page)?.label} className="min-h-0 flex-1">
+        <Suspense fallback={<SkeletonRows rows={10} />}>{page === "installed" ? <ClusterInstalled /> : <ClusterOverview />}</Suspense>
+      </div>
+    </section>
+  );
+}
+
 export default function ResourcesPage() {
   const { group: groupKey } = useParams();
   const [url] = useUrlState();
+  const [sp] = useSearchParams();
   const group = findGroup(groupKey);
   if (!group) return <Navigate to={{ pathname: "/resources/workloads", search: carrySearch(url) }} replace />;
   const wanted = url.kinds[0];
+  const pages = GROUP_PAGES[group.key] ?? [];
+  if (pages.length > 0 && !(wanted && group.kinds.includes(wanted))) {
+    const view = sp.get("view");
+    const page = pages.find((p) => p.key === view)?.key ?? (pages[0] as Page).key;
+    return <PageView key={`${group.key}/page:${page}`} group={group} page={page} />;
+  }
   const kind = wanted && group.kinds.includes(wanted) ? wanted : (group.kinds[0] as Kind);
   // 종류가 바뀌면 검색 입력 같은 표 안의 상태를 새로 시작한다.
   return <Table key={`${group.key}/${kind}`} group={group} kind={kind} />;
