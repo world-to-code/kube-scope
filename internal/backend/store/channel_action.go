@@ -93,7 +93,7 @@ func originJSON(o json.RawMessage) string {
 	return string(o)
 }
 
-// updateBot 은 같은 key 의 챗봇 글을 모든 채널에서 고친다. 제목과 라벨은 그대로 둔다.
+// updateBot 은 같은 key 의 챗봇 글을 모든 채널에서 고친다. 제목·라벨과 원래 글의 스레드는 그대로 둔다 (고치는 쪽은 스레드를 모른다).
 func updateBot(ctx context.Context, tx pgx.Tx, in Incoming) (int, error) {
 	links, _ := json.Marshal(in.Links)
 	if in.Links == nil {
@@ -101,7 +101,7 @@ func updateBot(ctx context.Context, tx pgx.Tx, in Incoming) (int, error) {
 	}
 	tag, err := tx.Exec(ctx, `
 update channel_message set body = $2, links = $3::jsonb, actions = $4::jsonb,
-  origin = case when $5::jsonb = '{}'::jsonb then origin else $5::jsonb end, updated_at = now()
+  origin = case when $5::jsonb = '{}'::jsonb then origin else origin || ($5::jsonb - 'thread') end, updated_at = now()
 where kind = 'bot' and fingerprint = $1`,
 		in.Fingerprint, in.Body, string(links), actionsJSON(in.Actions), originJSON(in.Origin))
 	if err != nil {

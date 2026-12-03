@@ -339,7 +339,7 @@ func TestChannels(t *testing.T) {
 	}
 	// 챗봇이 카드를 고치면 (버튼 하나 빠짐) 모든 채널의 그 글이 바뀌고, 누른 표시는 사라진다
 	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Fingerprint: "171.2", UpdateOnly: true, Title: "-", Body: "원인: 누수\n✅ 재시작 · dev 승인",
-		Actions: report.Actions[2:], Origin: origin}}); err != nil || n != 1 {
+		Actions: report.Actions[2:], Origin: json.RawMessage(`{"channel":"C1","ts":"171.2","thread":"","blocks":[1]}`)}}); err != nil || n != 1 {
 		t.Fatalf("카드 고치기: %d %v", n, err)
 	}
 	conv, _ = s.Messages(ctx, boss, demo, 0, 50, false)
@@ -347,6 +347,11 @@ func TestChannels(t *testing.T) {
 		if m.ID == card.ID && (len(m.Actions) != 1 || m.Title != "조사 결과 · 주의" || m.Acting != nil) {
 			t.Errorf("고친 카드: %+v", m)
 		}
+	}
+	var kept string
+	must(s.pool.QueryRow(ctx, `select origin->>'thread' from channel_message where id = $1`, card.ID).Scan(&kept))
+	if kept != "171.1" {
+		t.Errorf("고친 뒤 스레드: %q", kept)
 	}
 	got, err = s.Audit(ctx, AuditFilter{Limit: 300})
 	must(err)
