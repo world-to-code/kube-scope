@@ -13,6 +13,7 @@ import { useTheme, type ThemePref } from "../lib/theme";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
 import {
   BellIcon,
+  BotIcon,
   HashIcon,
   InboxIcon,
   ChangesIcon,
@@ -144,7 +145,9 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
   const location = useLocation();
   const channels = useQuery(channelsQuery());
   const [open, setOpen] = useStoredFlag("kubescope.rail.channels.open", true);
-  const items = channels.data?.items ?? [];
+  // 채널 다음에 내 질문방 (리소스에서 물을 때 저절로 생긴 것)
+  const all = channels.data?.items ?? [];
+  const items = [...all.filter((c) => !c.room), ...all.filter((c) => c.room)];
   if (items.length === 0) return null;
   const small = compact ? iconSize : { width: 16, height: 16 };
   // 접으면 채널 항목을 숨기고, 새 글 수 합계를 "채널 목록" 에 붙인다. 지금 보고 있는 채널이 있으면 접혀 있어도 그 채널은 보인다.
@@ -183,7 +186,7 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
       <div id="rail-channels" role="group" aria-label="채널" hidden={shown.length === 0} className={compact ? "flex flex-col" : "ml-[22px] flex flex-col gap-0.5 border-l border-rail-line py-0.5 pl-2"}>
         {shown.map((c) => {
           const to = `/channels/${encodeURIComponent(c.id)}`;
-          const Icon = c.id === "unsorted" ? InboxIcon : HashIcon;
+          const Icon = c.room ? BotIcon : c.id === "unsorted" ? InboxIcon : HashIcon;
           return (
             <RailLink
               key={c.id}
@@ -201,7 +204,7 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
               badgeLabel={c.firing > 0 ? `새 글 ${c.unread}개, 발생 중 ${c.firing}개` : `새 글 ${c.unread}개`}
               badgeAlert={c.firing > 0}
             >
-              {c.name}
+              {compact && c.room ? c.room.name : c.name}
             </RailLink>
           );
         })}

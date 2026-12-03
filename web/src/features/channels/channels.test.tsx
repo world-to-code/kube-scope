@@ -110,6 +110,22 @@ describe("채널", () => {
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels", body: { unit: "team", name: "운영", description: "" } }));
   });
 
+  it("질문방: 목록에서 따로 보이고, 방에는 챗봇이 보는 범위와 리소스 링크, 지우기가 있다 (설정 없음)", async () => {
+    const room = { ...VIEW, id: "r1", name: "Deployment web", description: "", canAsk: true, room: { uid: "d-1", kind: "Deployment", namespace: "demo", name: "web" } };
+    channels = [DEMO, room];
+    setup("/channels");
+    const section = await screen.findByRole("region", { name: "내 질문방" });
+    expect(within(section).getByRole("link", { name: /Deployment web/ }).getAttribute("href")).toBe("/channels/r1");
+    channels = [DEMO, room];
+    vi.unstubAllGlobals();
+    vi.stubGlobal("scrollTo", vi.fn());
+    setup("/channels/r1");
+    expect(await screen.findByText(/챗봇은 내 권한으로 demo 네임스페이스 안에서만 조회합니다/)).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "Deployment demo/web 보기" })[0]?.getAttribute("href")).toBe("/explore?namespace=demo&uid=d-1");
+    expect(screen.getAllByRole("button", { name: "질문방 지우기" }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "설정" })).toBeNull();
+  });
+
   it("관리 영역이 없으면 만들기가 없다", async () => {
     setup("/channels", []);
     await screen.findByText("demo 알림");

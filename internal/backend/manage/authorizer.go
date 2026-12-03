@@ -25,6 +25,7 @@ type Authorizer struct {
 }
 
 // Scope 는 요청한 사용자의 범위다. 등록되지 않았거나 사용 중지된 계정은 store.ErrNotFound.
+// 챗봇 질문 토큰이면 그 주인의 범위이고, 질문방의 것이면 그 네임스페이스로 더 줄인다.
 func (a *Authorizer) Scope(ctx context.Context) (*store.Scope, error) {
 	who, ok := auth.TokenActorFrom(ctx) // API 토큰: 주인의 권한 그대로
 	if !ok {
@@ -37,17 +38,35 @@ func (a *Authorizer) Scope(ctx context.Context) (*store.Scope, error) {
 			return nil, err
 		}
 	}
+	return a.ScopeFor(ctx, who.ID, who.Namespace)
+}
+
+// ScopeFor 는 user 의 범위다. namespace 가 있으면 그 안으로 줄인다. 챗봇이 묻는 사람 대신 읽을 범위를 정할 때도 쓴다.
+func (a *Authorizer) ScopeFor(ctx context.Context, user, namespace string) (*store.Scope, error) {
 	st, err := a.Accounts.LoadAccess(ctx)
 	if err != nil {
 		return nil, err
 	}
-	mine, err := store.NewAccessScope(st, who.ID)
-	if err != nil || a.Kubernetes == nil {
-		return mine, err
-	}
-	limit, err := a.Kubernetes.Scope(ctx, who.ID)
+	sc, err := store.NewAccessScope(st, user)
 	if err != nil {
 		return nil, err
 	}
-	return store.Intersect(mine, limit), nil
+	if a.Kubernetes != nil {
+		limit, err := a.Kubernetes.Scope(ctx, user)
+		if err != nil {
+			return nil, err
+		}
+		sc = store.Intersect(sc, limit)
+	}
+	if namespace != "" {
+		only, err := store.NamespaceScope(namespace)
+		if err != nil {
+			return nil, err
+		}
+		sc = store.Intersect(sc, only)
+	}
+	if sc == nil {
+		return nil, errors.New("범위를 정하지 못했다")
+	}
+	return sc, nil
 }

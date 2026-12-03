@@ -232,6 +232,12 @@ export const api = {
     await send("PUT", `/channels/${encodeURIComponent(id)}`, body);
   },
 
+  roomAccess: (signal?: AbortSignal) => getJson<{ canAsk: boolean }>("/rooms/access", {}, signal),
+  /** 보던 리소스로 묻는다. 그 그래프의 질문방(없으면 만든다)에 질문이 들어간다. */
+  roomAsk: async (text: string, about: AskAbout) => {
+    const res = await send("POST", "/rooms/ask", { text, about });
+    return (await res.json()) as { channel: string; id: number };
+  },
   deleteChannel: async (id: string) => {
     await send("DELETE", `/channels/${encodeURIComponent(id)}`);
   },

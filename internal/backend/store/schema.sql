@@ -227,6 +227,10 @@ create table if not exists api_token (
   last_used_at timestamptz
 );
 create index if not exists api_token_user on api_token (user_id);
+-- 챗봇 질문 토큰 (12-04): 질문 하나를 위해 묻는 사람의 권한으로 잠깐 만든다. namespace 가 있으면 그 안만 본다.
+-- 사용자의 토큰 목록에는 보이지 않고, 만료되면 지운다.
+alter table api_token add column if not exists namespace text;
+alter table api_token add column if not exists question  bigint;
 
 -- 채널 (12-03): 알림(Alertmanager, 챗봇)과 대화가 모이는 곳. 관리 영역 하나에 속하고, 권한 channel.* 로 본다.
 create table if not exists channel (
@@ -237,6 +241,16 @@ create table if not exists channel (
   created_at  timestamptz not null default now(),
   created_by  text        not null
 );
+-- 질문방 (12-04): 리소스를 보다가 물을 때 저절로 생기는, 묻는 사람만 보는 채널. 관리 영역 대신 주인이 있다.
+-- room_key 는 네임스페이스와 그래프의 맨 위 리소스, room 은 화면에 보일 그 리소스 ({kind, namespace, name, uid}).
+alter table channel add column if not exists owner_id uuid references access_user (id) on delete cascade;
+alter table channel add column if not exists room_key text;
+alter table channel add column if not exists room     jsonb;
+alter table channel alter column unit_id drop not null;
+create unique index if not exists channel_room on channel (owner_id, room_key) where owner_id is not null;
+do $$ begin
+  alter table channel add constraint channel_unit_or_owner check ((unit_id is null) = (owner_id is not null));
+exception when duplicate_object then null; end $$;
 -- 연결 조건: 이 출처의 알림 가운데 라벨이 모두 맞는 것을 이 채널로 보낸다. 조건이 하나도 없는 줄은 없다.
 create table if not exists channel_route (
   id         uuid        primary key default gen_random_uuid(),

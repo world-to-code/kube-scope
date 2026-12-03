@@ -285,6 +285,7 @@ func run(log *slog.Logger) error {
 		ms := manage.New(st, cfg.auth.Local(), log)
 		ms.Live = cfg.live
 		ms.Cluster = cfg.clusterID
+		ms.Scopes = az
 		ms.Routes(mux)
 		ms.ChannelRoutes(mux, st)
 	}

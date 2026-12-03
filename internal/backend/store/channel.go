@@ -53,6 +53,8 @@ type Channel struct {
 	CanManage   bool           `json:"canManage"`
 	CanAsk      bool           `json:"canAsk"`
 	CanAct      bool           `json:"canAct"`
+	// Room 이 있으면 질문방이다: 이 사람만 보고, 이 리소스의 그래프와 네임스페이스 안에서만 챗봇이 답한다.
+	Room *RoomTarget `json:"room,omitempty"`
 }
 
 // ChannelRoute 는 연결 조건 하나다. Matchers 가 모두 맞아야 한다.
@@ -172,19 +174,20 @@ func (s *Store) CreateChannel(ctx context.Context, who Actor, unit, name, descri
 }
 
 // channelUnit 은 채널이 속한 영역이다. 없거나 볼 수 없으면 access.ErrNotFound, 보지만 p 를 못 하면 access.ErrDenied.
+// 질문방은 영역이 없고 주인만 본다: 주인은 보기와 묻기만 할 수 있고(묻기는 챗봇을 쓸 수 있는 사람만), 빈 영역을 돌려준다.
 func channelUnit(ctx context.Context, q querier, st *access.State, who, id string, p access.Permission) (string, error) {
-	var unit string
-	rows, err := q.Query(ctx, `select unit_id::text from channel where id::text = $1`, id)
+	unit, owner, _, found, err := roomOf(ctx, q, id)
 	if err != nil {
-		return "", fmt.Errorf("채널 조회: %w", err)
+		return "", err
 	}
-	found := rows.Next()
-	if found {
-		err = rows.Scan(&unit)
-	}
-	rows.Close()
-	if err != nil {
-		return "", fmt.Errorf("채널 조회: %w", err)
+	if found && owner != "" {
+		if owner != who {
+			return "", access.ErrNotFound
+		}
+		if p == access.ChannelView || p == access.ChannelAsk && mayAsk(st, who) {
+			return "", nil
+		}
+		return "", access.ErrDenied
 	}
 	if !found || !st.Can(who, access.ChannelView, access.Scope{Unit: unit}) {
 		return "", access.ErrNotFound
@@ -227,11 +230,20 @@ func (s *Store) UpdateChannel(ctx context.Context, who Actor, id, name, descript
 	return err
 }
 
-// DeleteChannel 은 채널과 그 기록, 연결 조건, 받는 토큰을 지운다 (channel.manage).
+// DeleteChannel 은 채널과 그 기록, 연결 조건, 받는 토큰을 지운다 (channel.manage). 질문방은 주인이 지운다.
 func (s *Store) DeleteChannel(ctx context.Context, who Actor, id string) error {
 	_, err := s.changeAccess(ctx, who, change{action: "channel.delete", target: id}, func(tx pgx.Tx, st *access.State) (string, error) {
-		if _, err := channelUnit(ctx, tx, st, who.ID, id, access.ChannelManage); err != nil {
+		_, owner, _, _, err := roomOf(ctx, tx, id)
+		if err != nil {
 			return "", err
+		}
+		if owner != "" && owner != who.ID {
+			return "", access.ErrNotFound
+		}
+		if owner == "" {
+			if _, err := channelUnit(ctx, tx, st, who.ID, id, access.ChannelManage); err != nil {
+				return "", err
+			}
 		}
 		if _, err := tx.Exec(ctx, `delete from channel where id::text = $1`, id); err != nil {
 			return "", fmt.Errorf("채널 지우기: %w", err)
@@ -678,6 +690,12 @@ type Question struct {
 	Thread  string `json:"thread"`
 	Text    string `json:"text"`
 	User    string `json:"user"`
+	// Namespace 가 있으면 질문방의 질문이다: 챗봇은 이 네임스페이스 안만 본다.
+	Namespace string `json:"namespace,omitempty"`
+	// Token 은 챗봇이 이 질문에 답하는 동안 KubeScope 를 읽는 토큰 (묻는 사람의 권한, 15분), Scope 는 다른 도구에서 지킬 범위.
+	// 만들지 못하면 Token 은 비고 Scope 는 빈 범위다 (챗봇은 아무것도 조회하지 않는다).
+	Token string      `json:"token,omitempty"`
+	Scope *AgentScope `json:"scope,omitempty"`
 }
 
 // TakeQuestions 는 아직 가져가지 않은 질문을 가져간다고 표시하고 돌려준다. 채널에 묶이지 않은 받는 토큰만 (최고 관리자가 만든 것).
@@ -691,15 +709,16 @@ with taken as (
   update channel_message set status = 'taken', updated_at = now() where id in (
     select id from channel_message where kind = 'question' and status = 'asked' and created_at > $1
     order by id limit $2 for update skip locked)
-  returning id, coalesce(channel_id::text, '') as channel, thread, body, author, labels)
-select * from taken order by id`, time.Now().Add(-askPickup), limit)
+  returning id, channel_id, thread, body, author, labels)
+select t.id, coalesce(t.channel_id::text, ''), t.thread, t.body, t.author, t.labels, coalesce(c.room->>'namespace', '')
+from taken t left join channel c on c.id = t.channel_id order by t.id`, time.Now().Add(-askPickup), limit)
 	if err != nil {
 		return nil, fmt.Errorf("질문 가져가기: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Question, error) {
 		var q Question
 		var labels map[string]string
-		if err := r.Scan(&q.ID, &q.Channel, &q.Thread, &q.Text, &q.User, &labels); err != nil {
+		if err := r.Scan(&q.ID, &q.Channel, &q.Thread, &q.Text, &q.User, &labels, &q.Namespace); err != nil {
 			return q, err
 		}
 		q.Text = withAbout(q.Text, labels)
@@ -752,8 +771,10 @@ func (s *Store) Channels(ctx context.Context, who Actor) ([]Channel, error) {
 	if err != nil {
 		return nil, err
 	}
+	owners := map[string]string{}
+	var owner string
 	rows, err := s.pool.Query(ctx, `
-select c.id::text, c.unit_id::text, c.name, c.description,
+select c.id::text, coalesce(c.unit_id::text, ''), coalesce(c.owner_id::text, ''), c.room, c.name, c.description,
   coalesce((select jsonb_agg(jsonb_build_object('source', r.source, 'matchers', r.matchers) order by r.id) from channel_route r where r.channel_id = c.id), '[]'),
   (select count(*) from channel_message m where m.channel_id = c.id and m.id > coalesce((select last_id from channel_read x where x.channel_id = c.id and x.user_id::text = $1), 0)),
   (select count(*) from channel_message m where m.channel_id = c.id and m.kind = 'alert' and m.status = 'firing')
@@ -763,11 +784,16 @@ from channel c order by c.name`, who.ID)
 	}
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Channel, error) {
 		var c Channel
-		var routes []byte
-		if err := r.Scan(&c.ID, &c.Unit, &c.Name, &c.Description, &routes, &c.Unread, &c.Firing); err != nil {
+		var routes, room []byte
+		if err := r.Scan(&c.ID, &c.Unit, &owner, &room, &c.Name, &c.Description, &routes, &c.Unread, &c.Firing); err != nil {
 			return c, err
 		}
 		_ = json.Unmarshal(routes, &c.Routes)
+		if owner != "" {
+			c.Room = &RoomTarget{}
+			_ = json.Unmarshal(room, c.Room)
+			owners[c.ID] = owner
+		}
 		return c, nil
 	})
 	if err != nil {
@@ -775,6 +801,13 @@ from channel c order by c.name`, who.ID)
 	}
 	out := []Channel{}
 	for _, c := range all {
+		if c.Room != nil { // 질문방은 주인에게만
+			if owners[c.ID] == who.ID {
+				c.CanAsk, c.Routes = mayAsk(st, who.ID), nil
+				out = append(out, c)
+			}
+			continue
+		}
 		scope := access.Scope{Unit: c.Unit}
 		if !st.Can(who.ID, access.ChannelView, scope) {
 			continue
@@ -935,6 +968,9 @@ delete from channel_message m where (m.updated_at < $1 and not (m.kind = 'alert'
 		now.Add(-ChannelKeep), channelMessageMax)
 	if err != nil {
 		return 0, fmt.Errorf("채널 기록 정리: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, `delete from api_token where question is not null and expires_at < $1`, now); err != nil {
+		return 0, fmt.Errorf("질문 토큰 정리: %w", err)
 	}
 	return tag.RowsAffected(), nil
 }

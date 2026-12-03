@@ -37,6 +37,9 @@ export const accessMeQuery = () =>
 export const channelsQuery = () =>
   queryOptions({ queryKey: ["channels"] as const, queryFn: ({ signal }) => api.channels(signal), staleTime: 10_000, refetchInterval: 30_000, retry: false });
 
+export const roomAccessQuery = () =>
+  queryOptions({ queryKey: ["channels", "room-access"] as const, queryFn: ({ signal }) => api.roomAccess(signal), staleTime: 60_000, retry: false });
+
 export const channelMessagesQuery = (id: string, firing = false) =>
   queryOptions({
     queryKey: ["channels", id, "messages", firing] as const,

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { accessDirectoryQuery, channelsQuery } from "../../api/queries";
 import type { Channel } from "../../api/types";
+import { BotIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, FIELD, Failure, PRIMARY } from "../access/parts";
@@ -31,9 +32,11 @@ export default function ChannelsPage() {
   );
 }
 
-function ChannelList({ channels }: { channels: Channel[] }) {
+function ChannelList({ channels: all }: { channels: Channel[] }) {
   const directory = useQuery({ ...accessDirectoryQuery(), retry: false });
   const units = (directory.data?.units ?? []).filter((u) => u.can.includes("channel.manage"));
+  const channels = all.filter((c) => !c.room);
+  const rooms = all.filter((c) => c.room);
   return (
     <>
       <div>
@@ -60,8 +63,79 @@ function ChannelList({ channels }: { channels: Channel[] }) {
           ))}
         </ul>
       )}
+      {rooms.length > 0 ? (
+        <section aria-labelledby="rooms-title" className="flex flex-col gap-2">
+          <div>
+            <h2 id="rooms-title" className="text-base font-bold text-ink">
+              내 질문방
+            </h2>
+            <p className="text-sm text-ink-2">리소스를 보다가 챗봇에게 물으면 그 리소스의 그래프마다 저절로 생깁니다. 나만 보고, 챗봇은 내 권한으로 그 네임스페이스 안에서만 조회합니다.</p>
+          </div>
+          <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface">
+            {rooms.map((c) => (
+              <li key={c.id}>
+                <Link to={`/channels/${encodeURIComponent(c.id)}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-raised">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <BotIcon width={16} height={16} className="shrink-0 text-accent" />
+                    <span className="font-bold break-all text-ink">{c.name}</span>
+                    <span className="text-sm text-ink-3">{c.room?.namespace}</span>
+                  </span>
+                  {c.unread > 0 ? <span className="rounded-full bg-accent-soft px-2 py-px text-sm font-bold text-accent">{`새 글 ${c.unread}`}</span> : null}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {units.length > 0 ? <CreateChannel units={units} /> : null}
     </>
+  );
+}
+
+/** 질문방의 머리: 무엇에 대한 방인지, 챗봇이 어디까지 보는지, 지우기. */
+function RoomHeader({ channel }: { channel: Channel }) {
+  const room = channel.room;
+  const change = useChange();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  if (!room) return null;
+  return (
+    <div className="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+      <div className="min-w-0">
+        <p className="text-xs text-ink-3">
+          <Link to="/channels" className="hover:underline">
+            채널
+          </Link>
+          {" · 나만 보는 질문방"}
+        </p>
+        <h1 className="flex items-center gap-2 text-lg leading-tight font-bold break-all text-ink">
+          <BotIcon width={18} height={18} className="shrink-0 text-accent" />
+          {channel.name}
+        </h1>
+        <p className="text-sm text-ink-2">
+          {`챗봇은 내 권한으로 ${room.namespace} 네임스페이스 안에서만 조회합니다. `}
+          <Link to={`/explore?namespace=${encodeURIComponent(room.namespace)}&uid=${encodeURIComponent(room.uid)}`} className="font-bold text-accent hover:underline">
+            {`${room.kind} ${room.namespace}/${room.name} 보기`}
+          </Link>
+        </p>
+      </div>
+      <button
+        type="button"
+        disabled={change.isPending}
+        onClick={() => {
+          if (!window.confirm(`질문방 '${channel.name}' 의 질문과 답을 모두 지웁니다. 감사 기록은 남습니다.`)) return;
+          change.mutate(async () => {
+            await api.deleteChannel(channel.id);
+            await client.invalidateQueries({ queryKey: ["channels"] });
+            void navigate("/channels");
+          });
+        }}
+        className="h-8 rounded-md border border-line-strong px-3 text-sm text-ink-2 hover:border-st-error hover:text-st-error"
+      >
+        질문방 지우기
+      </button>
+      <Failure error={change.error} />
+    </div>
   );
 }
 
@@ -121,6 +195,7 @@ function ChannelView({ channel }: { channel: Channel }) {
   return (
     <div className="flex h-full flex-col">
       <header className="shrink-0 border-b border-line bg-surface">
+        {channel.room ? <RoomHeader channel={channel} /> : (
         <div className="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="min-w-0">
             <p className="text-xs text-ink-3">
@@ -152,6 +227,7 @@ function ChannelView({ channel }: { channel: Channel }) {
             </div>
           ) : null}
         </div>
+        )}
       </header>
       {tab === "settings" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">

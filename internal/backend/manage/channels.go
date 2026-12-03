@@ -36,6 +36,11 @@ type Channels interface {
 	Act(ctx context.Context, who store.Actor, channel string, message int64, action string) error
 	TakeActions(ctx context.Context, h store.Hook, limit int) ([]store.ActionRequest, error)
 	AboutPod(ctx context.Context, who store.Actor, namespace, pod string, from, to time.Time, limit int) ([]store.PodMessage, error)
+	MayAsk(ctx context.Context, who store.Actor) (bool, error)
+	RoomFor(ctx context.Context, cluster, uid string) (store.RoomTarget, error)
+	Room(ctx context.Context, who store.Actor, t store.RoomTarget) (string, error)
+	QuestionToken(ctx context.Context, user, namespace string, question int64, now time.Time) (string, error)
+	NamespaceNames(ctx context.Context, cluster string) ([]string, error)
 }
 
 // ChannelRoutes 는 채널 엔드포인트를 단다. 화면용은 로그인 세션, /hooks/ 는 받는 토큰으로 들어온다.
@@ -50,6 +55,8 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 		"POST /api/v1/channels/{id}/ask":                    s.ask(c),
 		"POST /api/v1/channels/{id}/messages/{message}/act": s.act(c),
 		"GET /api/v1/channel-messages":                     s.aboutPod(c),
+		"GET /api/v1/rooms/access":                          s.roomAccess(c),
+		"POST /api/v1/rooms/ask":                            s.roomAsk(c),
 		"GET /api/v1/channels/{id}/hooks":                   s.hooks(c, true),
 		"POST /api/v1/channels/{id}/hooks":                  s.createHook(c, true),
 		"GET /api/v1/channel-hooks":                         s.hooks(c, false),
@@ -170,6 +177,77 @@ func (s *Server) ask(c Channels) handler {
 		}
 		return map[string]int64{"id": id}, nil
 	}
+}
+
+func (s *Server) roomAccess(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		ok, err := c.MayAsk(r.Context(), who)
+		return map[string]bool{"canAsk": ok && s.Scopes != nil}, err
+	}
+}
+
+// roomAsk 는 보고 있던 리소스에 대해 묻는다. 그 리소스의 그래프(맨 위 소유자)마다 묻는 사람만 보는 질문방이 저절로 생기고,
+// 같은 그래프면 그 방을 다시 쓴다. 리소스는 묻는 사람이 볼 수 있어야 한다.
+func (s *Server) roomAsk(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct {
+			Text  string
+			About *store.About
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.About == nil || s.Scopes == nil {
+			return nil, access.ErrInvalid
+		}
+		sc, err := s.Scopes.ScopeFor(r.Context(), who.ID, "")
+		if err != nil {
+			return nil, err
+		}
+		target, err := c.RoomFor(store.WithScope(r.Context(), sc), s.Cluster, in.About.UID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, access.ErrNotFound
+		}
+		if err != nil {
+			return nil, err
+		}
+		room, err := c.Room(r.Context(), who, target)
+		if err != nil {
+			return nil, err
+		}
+		id, err := c.Ask(r.Context(), who, room, "", in.Text, in.About)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"channel": room, "id": id}, nil
+	}
+}
+
+// delegate 는 챗봇이 이 질문에 답하는 동안 쓸 권한을 붙인다: 묻는 사람 이름의 짧은 토큰과, 다른 도구에서 지킬 범위.
+// 무엇이든 실패하면 빈 범위만 붙인다 (챗봇은 묻는 사람의 권한을 넘어서 읽지 않는다).
+func (s *Server) delegate(ctx context.Context, c Channels, q *store.Question) {
+	empty := store.AgentScope{Namespaces: []string{}, Logs: []string{}, Metrics: []string{}, Limit: q.Namespace}
+	q.Scope = &empty
+	if s.Scopes == nil || q.User == "" {
+		return
+	}
+	sc, err := s.Scopes.ScopeFor(ctx, q.User, q.Namespace)
+	if err != nil {
+		s.log.Warn("질문한 사람의 범위를 정하지 못했다", "question", q.ID, "error", err)
+		return
+	}
+	names, err := c.NamespaceNames(ctx, s.Cluster)
+	if err != nil {
+		s.log.Warn("네임스페이스를 읽지 못했다", "question", q.ID, "error", err)
+		return
+	}
+	token, err := c.QuestionToken(ctx, q.User, q.Namespace, q.ID, time.Now())
+	if err != nil {
+		s.log.Warn("질문 토큰을 만들지 못했다", "question", q.ID, "error", err)
+		return
+	}
+	scope := store.NewAgentScope(sc, names, q.Namespace)
+	q.Scope, q.Token = &scope, token
 }
 
 func (s *Server) act(c Channels) handler {
@@ -321,6 +399,9 @@ func (s *Server) questions(c Channels) http.Handler {
 				return
 			}
 			if len(items) > 0 || len(acts) > 0 || !time.Now().Before(deadline) {
+				for i := range items {
+					s.delegate(ctx, c, &items[i])
+				}
 				if items == nil {
 					items = []store.Question{}
 				}

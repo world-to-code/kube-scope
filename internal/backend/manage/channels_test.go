@@ -59,8 +59,10 @@ type channelsAPI = Channels
 
 type fakeChannels struct {
 	channelsAPI
-	got  []store.Incoming
-	took int
+	got    []store.Incoming
+	took   int
+	roomNS string
+	tokens []string
 }
 
 func (f *fakeChannels) HookFor(_ context.Context, token string, _ time.Time) (store.Hook, error) {
@@ -81,7 +83,33 @@ func (f *fakeChannels) TakeQuestions(_ context.Context, h store.Hook, _ int) ([]
 	if f.took == 1 {
 		return nil, nil // 처음에는 없다가 다음 번에 생긴다
 	}
-	return []store.Question{{ID: 7, Thread: "7", Text: "왜 느려?", User: "u1"}}, nil
+	return []store.Question{{ID: 7, Thread: "7", Text: "왜 느려?", User: "u1", Namespace: f.roomNS}}, nil
+}
+
+func (f *fakeChannels) NamespaceNames(context.Context, string) ([]string, error) {
+	return []string{"demo", "shop"}, nil
+}
+
+func (f *fakeChannels) QuestionToken(_ context.Context, user, namespace string, q int64, _ time.Time) (string, error) {
+	f.tokens = append(f.tokens, user+"/"+namespace)
+	return "kst_q", nil
+}
+
+// fakeScopes 는 demo 의 워크로드와 이벤트만 보는 사람이다 (로그 권한 없음).
+type fakeScopes struct{}
+
+func (fakeScopes) ScopeFor(_ context.Context, _, namespace string) (*store.Scope, error) {
+	var grants []store.Grant
+	for _, k := range []string{"Pod", "Deployment", "ReplicaSet", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service", "ConfigMap"} {
+		grants = append(grants, store.Grant{Kind: k, Resource: strings.ToLower(k) + "s", Namespaces: []string{"demo"}})
+	}
+	grants = append(grants, store.Grant{Resource: "events", Namespaces: []string{"demo"}})
+	sc, err := store.NewScope(grants)
+	if err != nil || namespace == "" {
+		return sc, err
+	}
+	only, err := store.NamespaceScope(namespace)
+	return store.Intersect(sc, only), err
 }
 
 func (f *fakeChannels) AboutPod(_ context.Context, _ store.Actor, ns, pod string, _, _ time.Time, _ int) ([]store.PodMessage, error) {
@@ -154,9 +182,34 @@ func TestHookEndpoint(t *testing.T) {
 		mux.ServeHTTP(w, r)
 		return w.Code, w.Body.String()
 	}
-	if c, b := get("ksh_free", "?wait=3"); c != http.StatusOK || !strings.Contains(b, `"text":"왜 느려?"`) || f.took != 2 {
+	// 범위를 정할 수 없으면 토큰 없이 빈 범위만: 챗봇은 아무것도 조회하지 않는다
+	if c, b := get("ksh_free", "?wait=3"); c != http.StatusOK || !strings.Contains(b, `"text":"왜 느려?"`) || f.took != 2 ||
+		strings.Contains(b, `"token"`) || !strings.Contains(b, `"scope":{"namespaces":[],"logs":[],"metrics":[],"cluster":false}`) {
 		t.Errorf("질문: %d %s (%d번)", c, b, f.took)
 	}
+	// 묻는 사람의 범위로: 볼 수 있는 네임스페이스만, 로그 권한이 없으면 로그는 비고, 질문방이면 그 네임스페이스만
+	scoped := http.NewServeMux()
+	srv := New(nil, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	srv.Scopes = fakeScopes{}
+	srv.ChannelRoutes(scoped, f)
+	ask := func() string {
+		r := httptest.NewRequest(http.MethodGet, "/hooks/questions", nil)
+		r.Header.Set("Authorization", "Bearer ksh_free")
+		w := httptest.NewRecorder()
+		scoped.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	if b := ask(); !strings.Contains(b, `"token":"kst_q"`) || !strings.Contains(b, `"scope":{"namespaces":["demo"],"logs":[],"metrics":[],"cluster":false}`) {
+		t.Errorf("묻는 사람의 범위: %s", b)
+	}
+	f.roomNS = "shop"
+	if b := ask(); !strings.Contains(b, `"namespace":"shop"`) || !strings.Contains(b, `"scope":{"namespaces":[],"logs":[],"metrics":[],"cluster":false,"limit":"shop"}`) {
+		t.Errorf("질문방 밖: %s", b)
+	}
+	if len(f.tokens) != 2 || f.tokens[1] != "u1/shop" {
+		t.Errorf("질문 토큰: %v", f.tokens)
+	}
+	f.roomNS = ""
 	if c, _ := get("ksh_bound", ""); c != http.StatusForbidden {
 		t.Errorf("채널 토큰이 질문: %d", c)
 	}

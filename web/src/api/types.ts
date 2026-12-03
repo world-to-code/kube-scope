@@ -1076,6 +1076,16 @@ export interface Channel {
   canAsk: boolean;
   /** 챗봇 글의 버튼(조치 승인)을 누를 수 있다 */
   canAct?: boolean;
+  /** 있으면 질문방: 나만 보고, 챗봇은 내 권한으로 이 그래프의 네임스페이스 안에서만 답한다 */
+  room?: RoomTarget;
+}
+
+/** 질문방이 가리키는 그래프의 맨 위 리소스 */
+export interface RoomTarget {
+  uid: string;
+  kind: string;
+  namespace: string;
+  name: string;
 }
 
 /** 챗봇 글의 버튼. 누르면 챗봇이 Slack 에서 누른 것처럼 처리한다. */

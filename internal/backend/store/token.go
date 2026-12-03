@@ -96,7 +96,7 @@ func (s *Store) Tokens(ctx context.Context, who Actor, user string) ([]APIToken,
 	}
 	rows, err := s.pool.Query(ctx, `
 select id::text, user_id::text, name, created_at, created_by, expires_at, last_used_at
-from api_token where user_id::text = $1 order by created_at desc`, user)
+from api_token where user_id::text = $1 and question is null order by created_at desc`, user)
 	if err != nil {
 		return nil, fmt.Errorf("토큰 조회: %w", err)
 	}
@@ -138,11 +138,12 @@ func (s *Store) TokenActor(ctx context.Context, token string, now time.Time) (Ac
 		return a, ErrNotFound
 	}
 	var id string
+	var question *int64
 	err := s.pool.QueryRow(ctx, `
-select t.id::text, u.id::text, u.name, coalesce(p.login, '')
+select t.id::text, u.id::text, u.name, coalesce(p.login, ''), coalesce(t.namespace, ''), t.question
 from api_token t join access_user u on u.id = t.user_id
 left join access_password p on p.user_id = u.id
-where t.hash = $1 and t.expires_at > $2 and not u.disabled`, HashToken(token), now).Scan(&id, &a.ID, &a.Name, &a.Login)
+where t.hash = $1 and t.expires_at > $2 and not u.disabled`, HashToken(token), now).Scan(&id, &a.ID, &a.Name, &a.Login, &a.Namespace, &question)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, ErrNotFound
 	}
@@ -154,10 +155,40 @@ update api_token set last_used_at = $2
 where id::text = $1 and (last_used_at is null or last_used_at < $2::timestamptz - interval '1 minute')`, id, now); err != nil {
 		return Actor{}, fmt.Errorf("토큰 사용 시각: %w", err)
 	}
+	if question != nil { // 감사 기록에서 사람이 직접 부른 것과 구분한다
+		a.Login = fmt.Sprintf("chatbot:question/%d", *question)
+	}
 	if a.Login == "" {
 		a.Login = "token:" + id
 	}
 	return a, nil
+}
+
+// QuestionTokenTTL 은 챗봇 질문 토큰의 유효 기간이다. 답 하나를 만드는 데 충분하고, 새어 나가도 곧 쓸 수 없다.
+const QuestionTokenTTL = 15 * time.Minute
+
+// QuestionToken 은 질문 하나에 답하는 동안 챗봇이 쓸 토큰을 묻는 사람 이름으로 만든다. 권한은 묻는 사람의 것 그대로이고,
+// namespace 가 있으면 그 안으로 더 줄인다 (질문방). 사람에게 보이거나 사람이 쓰는 토큰이 아니므로 토큰 목록에 없다.
+func (s *Store) QuestionToken(ctx context.Context, user, namespace string, question int64, now time.Time) (string, error) {
+	token, err := newToken()
+	if err != nil {
+		return "", err
+	}
+	var ns *string
+	if namespace != "" {
+		ns = &namespace
+	}
+	tag, err := s.pool.Exec(ctx, `
+insert into api_token (user_id, name, hash, created_by, expires_at, namespace, question)
+select u.id, $2, $3, 'kubescope', $4, $5, $6 from access_user u where u.id::text = $1 and not u.disabled`,
+		user, fmt.Sprintf("챗봇 질문 #%d", question), HashToken(token), now.Add(QuestionTokenTTL), ns, question)
+	if err != nil {
+		return "", fmt.Errorf("질문 토큰 저장: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return "", ErrNotFound
+	}
+	return token, nil
 }
 
 // AuditTool 은 토큰으로 부른 MCP 도구를 남긴다. 인자의 이름과 값(리소스 이름, 네임스페이스 등)만이고, 돌려준 내용은 남기지 않는다.

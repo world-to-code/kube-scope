@@ -94,7 +94,11 @@ func collect[T any](ctx context.Context, q querier, sql string, scan func(pgx.Co
 
 // Actor 는 변경을 요청한 사람이다. Name 은 감사 기록에만 쓴다.
 // Actor 는 감사 기록의 사람이다. ID 는 사용자 UUID(바뀌지 않음), Name 은 그때의 표시 이름(사용자가 바꿀 수 있음), Login 은 로그인 아이디.
-type Actor struct{ ID, Name, Login string }
+type Actor struct {
+	ID, Name, Login string
+	// Namespace 가 있으면 이 네임스페이스 안만 본다 (질문방의 챗봇 질문 토큰).
+	Namespace string
+}
 
 // localActor 는 자체 로그인 사용자의 Actor 다. 표시 이름을 찾지 못하면 아이디를 이름으로 쓴다.
 func localActor(ctx context.Context, q querier, userID, login string) Actor {
