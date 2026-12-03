@@ -2,6 +2,8 @@ package store
 
 import (
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,5 +194,75 @@ func TestChannels(t *testing.T) {
 	left, _ := s.Messages(ctx, boss, demo, 0, 50, false)
 	if len(left) != 1 || left[0].Status != "firing" {
 		t.Errorf("보관 뒤 demo: %+v", left)
+	}
+
+	// 묻기 (12-04): 보기 권한만으로는 못 묻고, channel.ask 를 받으면 묻는다. 질문 글까지 감사 기록에 남는다.
+	if _, err := s.Ask(ctx, devActor, demo, "", "demo-app 왜 느려?"); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("보기 권한으로 물었다: %v", err)
+	}
+	_, err = s.pool.Exec(ctx, `insert into access_grant (permission, unit_id, user_id) values ('channel.ask', $1, $2)`, unit, dev)
+	must(err)
+	for _, bad := range []string{"", "   ", strings.Repeat("가", askMax+1)} {
+		if _, err := s.Ask(ctx, devActor, demo, "", bad); !errors.Is(err, access.ErrInvalid) {
+			t.Errorf("잘못된 질문 %d자: %v", len(bad), err)
+		}
+	}
+	if _, err := s.Ask(ctx, devActor, UnsortedChannel, "", "x"); !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("기타 알림에 물었다: %v", err)
+	}
+	q1, err := s.Ask(ctx, devActor, demo, "", "  demo-app 왜 느려?  ")
+	must(err)
+	if _, err := s.Ask(ctx, devActor, demo, "999999", "이어서"); !errors.Is(err, access.ErrInvalid) {
+		t.Errorf("없는 스레드에 이어 물었다: %v", err)
+	}
+	q2, err := s.Ask(ctx, devActor, demo, strconv.FormatInt(q1, 10), "메모리는?")
+	must(err)
+	// 채널에 묶인 토큰은 질문을 가져가지 못한다. 조건 토큰은 한 번만 가져간다
+	if _, err := s.TakeQuestions(ctx, Hook{ID: "x", Channel: demo}, 5); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("채널 토큰이 질문을 가져갔다: %v", err)
+	}
+	qs, err := s.TakeQuestions(ctx, Hook{ID: "x"}, 5)
+	must(err)
+	if len(qs) != 2 || qs[0].ID != q1 || qs[0].Text != "demo-app 왜 느려?" || qs[0].Channel != demo || qs[0].User != dev ||
+		qs[1].Thread != strconv.FormatInt(q1, 10) {
+		t.Fatalf("가져간 질문: %+v", qs)
+	}
+	if again, _ := s.TakeQuestions(ctx, Hook{ID: "x"}, 5); len(again) != 0 {
+		t.Errorf("다시 가져갔다: %+v", again)
+	}
+	// 답: 질문의 채널·스레드로, 같은 key 면 한 줄을 고친다. 없는 질문에는 넣지 않는다
+	for _, text := range []string{"조사 중", "원인: 메모리 누수"} {
+		if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "answer", ReplyTo: q2, Fingerprint: "k1", Title: "답", Body: text,
+			Channel: sec, Labels: map[string]string{"namespace": "x"}}}); err != nil || n != 1 {
+			t.Fatalf("답: %d %v", n, err)
+		}
+	}
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "answer", ReplyTo: 999999, Title: "답"}}); err != nil || n != 0 {
+		t.Errorf("없는 질문에 답: %d %v", n, err)
+	}
+	conv, err := s.Messages(ctx, devActor, demo, 0, 50, false)
+	must(err)
+	if len(conv) != 4 || conv[0].Kind != "answer" || conv[0].Body != "원인: 메모리 누수" || conv[0].Thread != strconv.FormatInt(q1, 10) ||
+		conv[1].Kind != "question" || conv[1].AuthorName != "dev" || conv[1].Status != "taken" {
+		t.Fatalf("대화: %+v", conv)
+	}
+	// 1분에 askPerMinute 번까지
+	for i := 0; i < askPerMinute-2; i++ {
+		_, err := s.Ask(ctx, devActor, demo, "", "또")
+		must(err)
+	}
+	if _, err := s.Ask(ctx, devActor, demo, "", "또"); !errors.Is(err, ErrTooMany) {
+		t.Errorf("너무 많이 물었다: %v", err)
+	}
+	got, err = s.Audit(ctx, AuditFilter{Limit: 200})
+	must(err)
+	asked := map[string]int{}
+	for _, e := range got {
+		if e.Action == "channel.ask" {
+			asked[e.Outcome]++
+		}
+	}
+	if asked["allowed"] != askPerMinute || asked["denied"] < 5 {
+		t.Errorf("묻기 감사 기록: %v", asked)
 	}
 }

@@ -206,6 +206,11 @@ export const api = {
   channelMessages: (id: string, before: number, firing: boolean, signal?: AbortSignal) =>
     getJson<{ items: ChannelMessage[]; next: number }>(`/channels/${encodeURIComponent(id)}/messages`, { before: before || undefined, firing: firing ? "true" : undefined }, signal),
 
+  /** 채널에서 챗봇에게 묻는다. thread 가 있으면 그 질문에 이어서. 질문 ID 를 돌려준다. */
+  channelAsk: async (id: string, text: string, thread: string) => {
+    const res = await send("POST", `/channels/${encodeURIComponent(id)}/ask`, { text, thread });
+    return (await res.json()) as { id: number };
+  },
   channelRead: async (id: string, lastId: number) => {
     await send("POST", `/channels/${encodeURIComponent(id)}/read`, { lastId });
   },

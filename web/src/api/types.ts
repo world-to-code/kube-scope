@@ -1028,7 +1028,9 @@ export interface ChannelMessage {
   body?: string;
   labels: Record<string, string> | null;
   links: { label: string; url: string }[];
+  /** 질문한 사람 (질문만) */
   author?: string;
+  authorName?: string;
   startsAt?: string;
   endsAt?: string;
   createdAt: string;

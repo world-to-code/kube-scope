@@ -179,6 +179,8 @@ func (s *Store) changeAccess(ctx context.Context, who Actor, c change, do func(t
 		c.reason = "forbidden"
 	case errors.Is(err, access.ErrInvalid):
 		c.reason = "invalid"
+	case errors.Is(err, ErrTooMany):
+		c.reason = "too_many"
 	}
 	if c.reason != "" {
 		if aerr := audit(ctx, s.pool, who, c, "denied"); aerr != nil {

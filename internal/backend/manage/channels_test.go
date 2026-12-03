@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -42,7 +43,11 @@ func TestChatopsPayload(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Kind != "bot" || got[0].Source != "chatops" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	for _, bad := range []string{`{"text":"제목 없음"}`, `{"title":"x","kind":"question"}`, `{"title":"x","extra":1}`} {
+	got, err = chatops([]byte(`{"title":"답","text":"원인","reply_to":12,"key":"ks-12-1"}`))
+	if err != nil || got[0].Kind != "answer" || got[0].ReplyTo != 12 || got[0].Fingerprint != "ks-12-1" {
+		t.Fatalf("답: %+v %v", got, err)
+	}
+	for _, bad := range []string{`{"text":"제목 없음"}`, `{"title":"x","kind":"question"}`, `{"title":"x","extra":1}`, `{"title":"x","reply_to":-1}`} {
 		if _, err := chatops([]byte(bad)); err == nil {
 			t.Errorf("받았다: %s", bad)
 		}
@@ -54,7 +59,8 @@ type channelsAPI = Channels
 
 type fakeChannels struct {
 	channelsAPI
-	got []store.Incoming
+	got  []store.Incoming
+	took int
 }
 
 func (f *fakeChannels) HookFor(_ context.Context, token string, _ time.Time) (store.Hook, error) {
@@ -65,6 +71,17 @@ func (f *fakeChannels) HookFor(_ context.Context, token string, _ time.Time) (st
 		return store.Hook{ID: "h2", Channel: "c1"}, nil
 	}
 	return store.Hook{}, store.ErrNotFound
+}
+
+func (f *fakeChannels) TakeQuestions(_ context.Context, h store.Hook, _ int) ([]store.Question, error) {
+	if h.Channel != "" {
+		return nil, access.ErrDenied
+	}
+	f.took++
+	if f.took == 1 {
+		return nil, nil // 처음에는 없다가 다음 번에 생긴다
+	}
+	return []store.Question{{ID: 7, Thread: "7", Text: "왜 느려?", User: "u1"}}, nil
 }
 
 func (f *fakeChannels) Deliver(_ context.Context, items []store.Incoming) (int, error) {
@@ -103,5 +120,33 @@ func TestHookEndpoint(t *testing.T) {
 	}
 	if c := call("/hooks/alertmanager", "ksh_free", strings.Repeat("x", hookBodyMax+10)); c != http.StatusRequestEntityTooLarge {
 		t.Errorf("큰 본문: %d", c)
+	}
+	// 채널에 묶인 토큰은 답(reply_to)을 넣지 못하고 그 채널의 글이 된다
+	if c := call("/hooks/messages", "ksh_bound", `{"title":"답","reply_to":7}`); c != http.StatusOK || f.got[2].ReplyTo != 0 || f.got[2].Channel != "c1" {
+		t.Errorf("채널 토큰의 답: %d %+v", c, f.got[2])
+	}
+	if c := call("/hooks/messages", "ksh_free", `{"title":"답","reply_to":7,"key":"k"}`); c != http.StatusOK || f.got[3].ReplyTo != 7 {
+		t.Errorf("답: %d %+v", c, f.got[3])
+	}
+
+	// 질문 가져가기: 기다리다가 생기면 준다. 채널 토큰은 못 가져간다
+	get := func(token, query string) (int, string) {
+		r := httptest.NewRequest(http.MethodGet, "/hooks/questions"+query, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	if c, b := get("ksh_free", "?wait=3"); c != http.StatusOK || !strings.Contains(b, `"text":"왜 느려?"`) || f.took != 2 {
+		t.Errorf("질문: %d %s (%d번)", c, b, f.took)
+	}
+	if c, _ := get("ksh_bound", ""); c != http.StatusForbidden {
+		t.Errorf("채널 토큰이 질문: %d", c)
+	}
+	if c, _ := get("ksh_free", "?wait=x"); c != http.StatusBadRequest {
+		t.Errorf("잘못된 wait: %d", c)
+	}
+	if c, _ := get("nope", ""); c != http.StatusUnauthorized {
+		t.Errorf("토큰 없이 질문: %d", c)
 	}
 }

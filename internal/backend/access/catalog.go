@@ -141,7 +141,7 @@ var Catalog = map[Permission]Info{
 	AuditView: {Label: "감사 기록 보기", Management: true},
 
 	ChannelView:   {Label: "채널 보기", Management: true, Ready: true},
-	ChannelAsk:    {Label: "채널에서 챗봇에게 묻기", Management: true, Implies: []Permission{ChannelView}}, // 묻기를 배포하면 Ready
+	ChannelAsk:    {Label: "채널에서 챗봇에게 묻기", Management: true, Implies: []Permission{ChannelView}, Ready: true}, // 질문만 (조치 승인은 Slack)
 	ChannelManage: {Label: "채널 만들기·연결·설정", Management: true, Implies: []Permission{ChannelView}, Ready: true},
 }
 

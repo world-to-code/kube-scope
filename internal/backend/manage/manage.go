@@ -171,6 +171,8 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, out any, err err
 		reply(w, http.StatusConflict, problem("exists", "같은 이름의 클러스터가 이미 있습니다"))
 	case errors.Is(err, access.ErrInvalid):
 		reply(w, http.StatusBadRequest, problem("bad_request", "입력값이 올바르지 않습니다"))
+	case errors.Is(err, store.ErrTooMany):
+		reply(w, http.StatusTooManyRequests, problem("too_many", "잠시 후 다시 시도하세요"))
 	default:
 		s.log.Error("권한 관리 API 오류", "path", r.URL.Path, "error", err)
 		reply(w, http.StatusInternalServerError, problem("internal", "서버 오류"))

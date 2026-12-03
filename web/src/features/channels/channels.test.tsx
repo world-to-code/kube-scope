@@ -23,6 +23,16 @@ const msg = (id: number, patch: Partial<ChannelMessage>): ChannelMessage => ({
 const FIRING = msg(2, { status: "firing", severity: "critical", title: "DemoWebshell", labels: { namespace: "demo", alertname: "DemoWebshell" }, body: "웹셸 의심", links: [{ label: "런북", url: "https://rb/x" }] });
 const RESOLVED = msg(1, { status: "resolved", severity: "warning", title: "DemoHighErrorRate", endsAt: "2026-12-03T00:10:00Z" });
 
+// 대화: 질문 10 → 답 11, 이어서 묻기 12 (아직 답 없음, 챗봇이 가져감). 질문 20 은 챗봇이 오래 가져가지 않음.
+const old = new Date(Date.now() - 30 * 60_000).toISOString();
+const CONVERSATION: ChannelMessage[] = [
+  msg(20, { source: "kubescope", kind: "question", thread: "20", status: "asked", title: "오래된 질문", body: "오래된 질문", authorName: "dev", createdAt: old, updatedAt: old }),
+  msg(12, { source: "kubescope", kind: "question", thread: "10", status: "taken", title: "메모리는?", body: "메모리는?", authorName: "dev", createdAt: new Date().toISOString() }),
+  msg(11, { source: "chatops", kind: "answer", thread: "10", title: "답", body: "원인: 메모리 누수" }),
+  msg(10, { source: "kubescope", kind: "question", thread: "10", status: "taken", title: "왜 느려?", body: "demo-app 왜 느려?", authorName: "dev" }),
+  msg(3, { source: "chatops", kind: "bot", title: "조사 결과 · 주의" }),
+];
+
 interface Sent { method: string; path: string; body: unknown }
 let sent: Sent[] = [];
 let channels: Channel[] = [];
@@ -34,6 +44,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
     "/channels/c1/messages": { items: [FIRING, RESOLVED], next: 0 },
     "/channels/c1/hooks": { items: [{ id: "h1", channel: "c1", name: "n8n", createdAt: "2026-12-01T00:00:00Z", createdBy: "boss", expiresAt: "2027-12-01T00:00:00Z" }] },
     "/channels/c2/messages": { items: [], next: 0 },
+    "/channels/c3/messages": { items: CONVERSATION, next: 0 },
     "/channels/unsorted/messages": { items: [msg(9, { status: "firing", severity: "info", title: "시험 알림", labels: { alertname: "KubeTest", severity: "info" } })], next: 0 },
     "/access/directory": { units, users: [], groups: [], members: [], grants: [] },
   };
@@ -43,6 +54,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
     if (init?.method) {
       sent.push({ method: init.method, path: p, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (p === "/channels" && init.method === "POST") return new Response(JSON.stringify({ id: "c9" }));
+      if (p.endsWith("/ask")) return new Response(JSON.stringify({ id: 50 }));
       if (p.endsWith("/hooks") && init.method === "POST") return new Response(JSON.stringify({ token: "ksh_secret", info: { id: "h2", channel: "c1", name: "am", createdAt: "", createdBy: "boss", expiresAt: "2027-06-01T00:00:00Z" } }));
       return new Response(null, { status: 204 });
     }
@@ -147,6 +159,38 @@ describe("채널", () => {
     );
     expect(await screen.findByText(/연결 조건에 더했습니다/)).toBeTruthy();
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/unsorted/read", body: { lastId: 9 } }));
+  });
+
+  it("묻기: 질문과 답을 스레드로 보이고, 새로 묻거나 이어서 묻는다", async () => {
+    channels = [{ ...DEMO, id: "c3", name: "운영", canAsk: true, unread: 0, firing: 0 }];
+    const user = setup("/channels/c3");
+    const ask = box(await screen.findByRole("heading", { name: "챗봇에게 묻기" }), "section");
+    // 스레드 10: 질문 → 답 → 이어서 묻기, 마지막 질문은 답을 기다리는 중
+    const t10 = box(within(ask).getByText("demo-app 왜 느려?"), "li");
+    expect(within(t10).getByText("원인: 메모리 누수")).toBeTruthy();
+    expect(within(t10).getByText("챗봇이 답을 준비하고 있습니다…")).toBeTruthy();
+    expect(within(t10).getAllByText("dev").length).toBe(2);
+    // 오래 가져가지 않은 질문은 받지 못했다고 알린다
+    expect(within(box(within(ask).getByText("오래된 질문"), "li")).getByText(/받지 못했습니다/)).toBeTruthy();
+    // 질문과 답은 지난 기록에 두 번 나오지 않는다 (챗봇 글은 그대로)
+    const log = box(screen.getByRole("heading", { name: "지난 기록" }), "section");
+    expect(within(log).queryByText("demo-app 왜 느려?")).toBeNull();
+    expect(within(log).getByText("조사 결과 · 주의")).toBeTruthy();
+    // 새 질문
+    await user.type(within(ask).getByLabelText("질문"), "  노드 상태는?  ");
+    await user.click(within(ask).getAllByRole("button", { name: "보내기" })[0] as HTMLElement);
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c3/ask", body: { text: "노드 상태는?", thread: "" } }));
+    // 이어서 묻기 (Ctrl+Enter)
+    await user.click(within(t10).getByRole("button", { name: "이어서 묻기" }));
+    await user.type(within(t10).getByLabelText("이어서 묻기"), "CPU 는?{Control>}{Enter}{/Control}");
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c3/ask", body: { text: "CPU 는?", thread: "10" } }));
+  });
+
+  it("묻기 권한이 없으면 입력창이 없다", async () => {
+    setup("/channels/c1");
+    await screen.findByRole("heading", { name: "지난 기록" });
+    expect(screen.queryByRole("heading", { name: "챗봇에게 묻기" })).toBeNull();
+    expect(screen.queryByLabelText("질문")).toBeNull();
   });
 
   it("없는 채널은 찾을 수 없다고 한다", async () => {

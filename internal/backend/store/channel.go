@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,7 +27,13 @@ const (
 	channelLabelsMax   = 40
 	channelRoutesMax   = 20
 	channelMatchersMax = 10
+	askMax             = 1000             // 질문 글자 수
+	askPerMinute       = 5                // 사람마다 1분에
+	askPickup          = 10 * time.Minute // 이보다 오래 가져가지 않은 질문은 챗봇에 넘기지 않는다
 )
+
+// ErrTooMany 는 짧은 시간에 너무 많이 물었다는 뜻이다.
+var ErrTooMany = errors.New("too many")
 
 // Sources 는 채널에 글을 넣는 출처다.
 var Sources = []string{"alertmanager", "chatops"}
@@ -380,6 +387,9 @@ type Incoming struct {
 	StartsAt    *time.Time
 	EndsAt      *time.Time
 	Channel     string // 있으면 연결 조건 대신 이 채널
+	// ReplyTo 가 있으면 그 질문의 채널·스레드에 답으로 넣는다 (연결 조건, Channel 을 쓰지 않는다).
+	// Fingerprint 가 같으면 한 줄을 고친다 ("조사 중" → 결과).
+	ReplyTo int64
 }
 
 // Link 는 글에 붙는 링크다 (http, https 만).
@@ -441,6 +451,16 @@ func (s *Store) Deliver(ctx context.Context, items []Incoming) (int, error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		for _, in := range items {
 			in.clean()
+			if in.ReplyTo != 0 {
+				ok, err := reply(ctx, tx, in)
+				if err != nil {
+					return err
+				}
+				if ok {
+					n++
+				}
+				continue
+			}
 			var targets []*string
 			if in.Channel != "" {
 				c := in.Channel
@@ -488,6 +508,136 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13)`,
 		return nil
 	})
 	return n, err
+}
+
+// reply 는 답을 질문의 채널·스레드에 넣는다. 그 질문이 없으면(지워짐, 보관 기간 지남) 넣지 않는다.
+func reply(ctx context.Context, tx pgx.Tx, in Incoming) (bool, error) {
+	var ch *string
+	var thread string
+	err := tx.QueryRow(ctx, `select channel_id::text, thread from channel_message where id = $1 and kind = 'question'`, in.ReplyTo).Scan(&ch, &thread)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("질문 조회: %w", err)
+	}
+	labels, _ := json.Marshal(in.Labels)
+	links, _ := json.Marshal(in.Links)
+	if in.Links == nil {
+		links = []byte("[]")
+	}
+	_, err = tx.Exec(ctx, `
+insert into channel_message (channel_id, source, kind, thread, fingerprint, severity, title, body, labels, links)
+values ($1,$2,'answer',$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb)
+on conflict (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'answer' and fingerprint <> ''
+do update set severity = excluded.severity, title = excluded.title, body = excluded.body, labels = excluded.labels,
+  links = excluded.links, updated_at = now()`,
+		ch, in.Source, thread, in.Fingerprint, in.Severity, in.Title, in.Body, string(labels), string(links))
+	if err != nil {
+		return false, fmt.Errorf("답 저장: %w", err)
+	}
+	return true, nil
+}
+
+// ── 묻기 ─────────────────────────────────────────────────────────────────────
+
+// Ask 는 채널에서 챗봇에게 묻는다 (channel.ask, "기타 알림" 은 최고 관리자). 질문 글까지 감사 기록에 남는다.
+// thread 가 있으면 그 질문에 이어서 묻는다 (같은 채널의 첫 질문 ID). 질문 ID 를 돌려준다.
+func (s *Store) Ask(ctx context.Context, who Actor, channel, thread, text string) (int64, error) {
+	text = strings.TrimSpace(text)
+	c := change{action: "channel.ask", target: channel, detail: map[string]any{"thread": thread, "text": clip(text, askMax*4)}}
+	id, err := s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		if !access.Catalog[access.ChannelAsk].Ready {
+			return "", access.ErrDenied
+		}
+		if n := utf8.RuneCountInString(text); n == 0 || n > askMax || len(thread) > 20 {
+			return "", access.ErrInvalid
+		}
+		var ch *string
+		if channel == UnsortedChannel {
+			if !st.Root(who.ID) {
+				return "", access.ErrNotFound
+			}
+		} else {
+			if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelAsk); err != nil {
+				return "", err
+			}
+			ch = &channel
+		}
+		if thread != "" {
+			var ok bool
+			err := tx.QueryRow(ctx, `
+select exists (select 1 from channel_message where id::text = $1 and thread = $1 and kind = 'question' and channel_id is not distinct from $2::uuid)`,
+				thread, ch).Scan(&ok)
+			if err != nil {
+				return "", fmt.Errorf("스레드 조회: %w", err)
+			}
+			if !ok {
+				return "", access.ErrInvalid
+			}
+		}
+		var recent int
+		if err := tx.QueryRow(ctx, `select count(*) from channel_message where kind = 'question' and author = $1 and created_at > now() - interval '1 minute'`,
+			who.ID).Scan(&recent); err != nil {
+			return "", fmt.Errorf("질문 수 조회: %w", err)
+		}
+		if recent >= askPerMinute {
+			return "", ErrTooMany
+		}
+		var id int64
+		err := tx.QueryRow(ctx, `
+insert into channel_message (channel_id, source, kind, thread, status, title, body, author)
+values ($1, 'kubescope', 'question', $2, 'asked', $3, $4, $5) returning id`,
+			ch, thread, clip(strings.Join(strings.Fields(text), " "), 120), text, who.ID).Scan(&id)
+		if err != nil {
+			return "", fmt.Errorf("질문 저장: %w", err)
+		}
+		if thread == "" {
+			if _, err := tx.Exec(ctx, `update channel_message set thread = id::text where id = $1`, id); err != nil {
+				return "", fmt.Errorf("질문 저장: %w", err)
+			}
+		}
+		return strconv.FormatInt(id, 10), nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(id, 10, 64)
+}
+
+// Question 은 챗봇이 가져가는 질문이다.
+type Question struct {
+	ID      int64  `json:"id"`
+	Channel string `json:"channel"` // 비면 "기타 알림"
+	Thread  string `json:"thread"`
+	Text    string `json:"text"`
+	User    string `json:"user"`
+}
+
+// TakeQuestions 는 아직 가져가지 않은 질문을 가져간다고 표시하고 돌려준다. 채널에 묶이지 않은 받는 토큰만 (최고 관리자가 만든 것).
+// 한 번 가져간 질문은 다시 주지 않는다. askPickup 보다 오래된 질문은 넘기지 않는다 (화면에 "받지 못함" 으로 보인다).
+func (s *Store) TakeQuestions(ctx context.Context, h Hook, limit int) ([]Question, error) {
+	if h.Channel != "" {
+		return nil, access.ErrDenied
+	}
+	rows, err := s.pool.Query(ctx, `
+with taken as (
+  update channel_message set status = 'taken', updated_at = now() where id in (
+    select id from channel_message where kind = 'question' and status = 'asked' and created_at > $1
+    order by id limit $2 for update skip locked)
+  returning id, coalesce(channel_id::text, '') as channel, thread, body, author)
+select * from taken order by id`, time.Now().Add(-askPickup), limit)
+	if err != nil {
+		return nil, fmt.Errorf("질문 가져가기: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Question, error) {
+		var q Question
+		return q, r.Scan(&q.ID, &q.Channel, &q.Thread, &q.Text, &q.User)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("질문 가져가기: %w", err)
+	}
+	return out, nil
 }
 
 type route struct {
@@ -568,6 +718,7 @@ from channel c order by c.name`, who.ID)
 	if st.Root(who.ID) {
 		var c Channel
 		c.ID, c.Name, c.CanManage = UnsortedChannel, "기타 알림", true
+		c.CanAsk = access.Catalog[access.ChannelAsk].Ready
 		c.Description = "어느 채널의 연결 조건에도 맞지 않은 알림입니다. 최고 관리자만 봅니다."
 		if err := s.pool.QueryRow(ctx, `
 select count(*) filter (where id > coalesce((select last_id from channel_unsorted_read where user_id::text = $1), 0)),
@@ -594,6 +745,7 @@ type Message struct {
 	Labels      map[string]string `json:"labels"`
 	Links       []Link            `json:"links"`
 	Author      string            `json:"author,omitempty"`
+	AuthorName  string            `json:"authorName,omitempty"`
 	StartsAt    *time.Time        `json:"startsAt,omitempty"`
 	EndsAt      *time.Time        `json:"endsAt,omitempty"`
 	CreatedAt   time.Time         `json:"createdAt"`
@@ -628,7 +780,8 @@ func (s *Store) Messages(ctx context.Context, who Actor, channel string, before 
 	}
 	args = append(args, limit)
 	rows, err := s.pool.Query(ctx, `
-select id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, author, starts_at, ends_at, created_at, updated_at
+select id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, author,
+  coalesce((select u.name from access_user u where u.id::text = channel_message.author), ''), starts_at, ends_at, created_at, updated_at
 from channel_message where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len(args)), args...)
 	if err != nil {
 		return nil, fmt.Errorf("채널 기록 조회: %w", err)
@@ -636,7 +789,7 @@ from channel_message where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
 		var m Message
 		var labels, links []byte
-		err := r.Scan(&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links, &m.Author, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt)
+		err := r.Scan(&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links, &m.Author, &m.AuthorName, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt)
 		_ = json.Unmarshal(labels, &m.Labels)
 		_ = json.Unmarshal(links, &m.Links)
 		if m.Links == nil {

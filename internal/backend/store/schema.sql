@@ -278,6 +278,11 @@ create index if not exists channel_message_updated on channel_message (updated_a
 -- 같은 채널의 같은 알림은 한 줄을 고친다 (발생 → 해소)
 create unique index if not exists channel_message_alert on channel_message
   (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'alert';
+-- 챗봇의 답: 같은 채널의 같은 key(fingerprint) 면 한 줄을 고친다 ("조사 중" → 결과)
+create unique index if not exists channel_message_reply on channel_message
+  (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'answer' and fingerprint <> '';
+-- 챗봇이 아직 가져가지 않은 질문 (status: asked → taken)
+create index if not exists channel_message_asked on channel_message (id) where kind = 'question' and status = 'asked';
 create table if not exists channel_read (
   user_id    uuid   not null references access_user (id) on delete cascade,
   channel_id uuid   not null references channel (id) on delete cascade,

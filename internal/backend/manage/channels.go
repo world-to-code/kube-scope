@@ -28,6 +28,8 @@ type Channels interface {
 	RevokeHook(ctx context.Context, who store.Actor, id string) error
 	HookFor(ctx context.Context, token string, now time.Time) (store.Hook, error)
 	Deliver(ctx context.Context, items []store.Incoming) (int, error)
+	Ask(ctx context.Context, who store.Actor, channel, thread, text string) (int64, error)
+	TakeQuestions(ctx context.Context, h store.Hook, limit int) ([]store.Question, error)
 }
 
 // ChannelRoutes 는 채널 엔드포인트를 단다. 화면용은 로그인 세션, /hooks/ 는 받는 토큰으로 들어온다.
@@ -39,6 +41,7 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 		"DELETE /api/v1/channels/{id}":       s.remove(c.DeleteChannel),
 		"GET /api/v1/channels/{id}/messages": s.messages(c),
 		"POST /api/v1/channels/{id}/read":    s.markRead(c),
+		"POST /api/v1/channels/{id}/ask":     s.ask(c),
 		"GET /api/v1/channels/{id}/hooks":    s.hooks(c, true),
 		"POST /api/v1/channels/{id}/hooks":   s.createHook(c, true),
 		"GET /api/v1/channel-hooks":          s.hooks(c, false),
@@ -49,6 +52,7 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 	}
 	mux.Handle("POST "+auth.HookPath+"alertmanager", s.hook(c, alertmanager))
 	mux.Handle("POST "+auth.HookPath+"messages", s.hook(c, chatops))
+	mux.Handle("GET "+auth.HookPath+"questions", s.questions(c))
 }
 
 func list[T any](items []T, err error) (any, error) {
@@ -126,6 +130,20 @@ func (s *Server) markRead(c Channels) handler {
 	}
 }
 
+func (s *Server) ask(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Thread, Text string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		id, err := c.Ask(r.Context(), who, r.PathValue("id"), in.Thread, in.Text)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]int64{"id": id}, nil
+	}
+}
+
 func (s *Server) hooks(c Channels, scoped bool) handler {
 	return func(r *http.Request, who store.Actor) (any, error) {
 		channel := ""
@@ -163,24 +181,34 @@ const hookBodyMax = 1 << 20
 
 type parser func(raw []byte) ([]store.Incoming, error)
 
+// hookFor 는 받는 토큰을 확인한다. 실패하면 답을 쓰고 false.
+func (s *Server) hookFor(ctx context.Context, w http.ResponseWriter, r *http.Request, c Channels) (store.Hook, bool) {
+	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok {
+		reply(w, http.StatusUnauthorized, problem("unauthenticated", "받는 토큰이 필요합니다"))
+		return store.Hook{}, false
+	}
+	h, err := c.HookFor(ctx, strings.TrimSpace(token), time.Now())
+	if errors.Is(err, store.ErrNotFound) {
+		reply(w, http.StatusUnauthorized, problem("unauthenticated", "토큰이 없거나 만료됐습니다"))
+		return store.Hook{}, false
+	}
+	if err != nil {
+		s.log.Error("받는 토큰 확인 실패", "error", err)
+		reply(w, http.StatusServiceUnavailable, problem("unavailable", "토큰을 확인하지 못했습니다"))
+		return store.Hook{}, false
+	}
+	return h, true
+}
+
 // hook 은 받는 토큰으로 글을 받는다. 채널에 묶인 토큰이면 연결 조건 대신 그 채널에만 넣는다.
+// 질문에 대한 답(reply_to)은 채널에 묶이지 않은 토큰만 넣는다 (질문을 가져가는 쪽과 같은 토큰).
 func (s *Server) hook(c Channels, parse parser) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		h, ok := s.hookFor(ctx, w, r, c)
 		if !ok {
-			reply(w, http.StatusUnauthorized, problem("unauthenticated", "받는 토큰이 필요합니다"))
-			return
-		}
-		h, err := c.HookFor(ctx, strings.TrimSpace(token), time.Now())
-		if errors.Is(err, store.ErrNotFound) {
-			reply(w, http.StatusUnauthorized, problem("unauthenticated", "토큰이 없거나 만료됐습니다"))
-			return
-		}
-		if err != nil {
-			s.log.Error("받는 토큰 확인 실패", "error", err)
-			reply(w, http.StatusServiceUnavailable, problem("unavailable", "토큰을 확인하지 못했습니다"))
 			return
 		}
 		raw, err := io.ReadAll(io.LimitReader(r.Body, hookBodyMax+1))
@@ -196,6 +224,7 @@ func (s *Server) hook(c Channels, parse parser) http.Handler {
 		for i := range items {
 			if h.Channel != "" {
 				items[i].Channel = h.Channel
+				items[i].ReplyTo = 0
 			}
 		}
 		n, err := c.Deliver(ctx, items)
@@ -205,6 +234,56 @@ func (s *Server) hook(c Channels, parse parser) http.Handler {
 			return
 		}
 		reply(w, http.StatusOK, map[string]int{"delivered": n})
+	})
+}
+
+// questionsWaitMax 는 질문을 기다리는 가장 긴 시간이다 (서버의 응답 쓰기 제한 30초보다 짧게).
+const questionsWaitMax = 20 * time.Second
+
+// questions 는 챗봇(chat-gateway)이 채널의 질문을 가져간다. 질문이 없으면 wait 초(최대 20)까지 기다렸다가 빈 목록을 준다.
+func (s *Server) questions(c Channels) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		wait := time.Duration(0)
+		if v := r.URL.Query().Get("wait"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 {
+				reply(w, http.StatusBadRequest, problem("bad_request", "wait 는 초"))
+				return
+			}
+			wait = min(time.Duration(n)*time.Second, questionsWaitMax)
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), wait+10*time.Second)
+		defer cancel()
+		h, ok := s.hookFor(ctx, w, r, c)
+		if !ok {
+			return
+		}
+		deadline := time.Now().Add(wait)
+		for {
+			items, err := c.TakeQuestions(ctx, h, 5)
+			if errors.Is(err, access.ErrDenied) {
+				reply(w, http.StatusForbidden, problem("forbidden", "채널에 묶인 토큰으로는 질문을 가져갈 수 없습니다"))
+				return
+			}
+			if err != nil {
+				s.log.Error("질문 가져가기 실패", "hook", h.ID, "error", err)
+				reply(w, http.StatusServiceUnavailable, problem("unavailable", "질문을 읽지 못했습니다"))
+				return
+			}
+			if len(items) > 0 || !time.Now().Before(deadline) {
+				if items == nil {
+					items = []store.Question{}
+				}
+				reply(w, http.StatusOK, map[string]any{"items": items})
+				return
+			}
+			select {
+			case <-ctx.Done():
+				reply(w, http.StatusOK, map[string]any{"items": []store.Question{}})
+				return
+			case <-time.After(time.Second):
+			}
+		}
 	})
 }
 
@@ -253,10 +332,12 @@ func alertmanager(raw []byte) ([]store.Incoming, error) {
 	return out, nil
 }
 
-// chatops 는 챗봇(kube-chatops)이 보내는 글이다: 조사 결과, 선조치 알림, 답.
+// chatops 는 챗봇(kube-chatops)이 보내는 글이다: 조사 결과, 선조치 알림, 질문에 대한 답(reply_to, key).
 func chatops(raw []byte) ([]store.Incoming, error) {
 	var in struct {
 		Kind     string            `json:"kind"` // bot | answer
+		ReplyTo  int64             `json:"reply_to"`
+		Key      string            `json:"key"` // 같은 질문에 같은 key 면 한 줄을 고친다
 		Thread   string            `json:"thread"`
 		Severity string            `json:"severity"`
 		Title    string            `json:"title"`
@@ -272,8 +353,12 @@ func chatops(raw []byte) ([]store.Incoming, error) {
 	if in.Kind == "" {
 		in.Kind = "bot"
 	}
-	if in.Kind != "bot" && in.Kind != "answer" {
+	if in.Kind != "bot" && in.Kind != "answer" || in.ReplyTo < 0 || len(in.Key) > 100 {
 		return nil, access.ErrInvalid
 	}
-	return []store.Incoming{{Source: "chatops", Kind: in.Kind, Thread: in.Thread, Severity: in.Severity, Title: in.Title, Body: in.Text, Labels: in.Labels, Links: in.Links}}, nil
+	item := store.Incoming{Source: "chatops", Kind: in.Kind, Thread: in.Thread, Severity: in.Severity, Title: in.Title, Body: in.Text, Labels: in.Labels, Links: in.Links}
+	if in.ReplyTo > 0 {
+		item.Kind, item.ReplyTo, item.Fingerprint = "answer", in.ReplyTo, in.Key
+	}
+	return []store.Incoming{item}, nil
 }

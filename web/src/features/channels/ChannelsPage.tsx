@@ -13,6 +13,7 @@ import { BUTTON, FIELD, Failure, PRIMARY } from "../access/parts";
 /** 공용 입력 칸에서 w-full 을 뺀 것. 둘 다 두면 w-full 이 이긴다. */
 const sized = (w: string) => FIELD.replace("w-full", w);
 import { ChannelSettings } from "./ChannelSettings";
+import { Conversations } from "./Conversations";
 
 /** 채널 화면. /channels 는 목록과 만들기, /channels/:id 는 기록과 설정. */
 export default function ChannelsPage() {
@@ -178,16 +179,17 @@ function ChannelLog({ channel }: { channel: Channel }) {
     }
   }, [latest, channel.id, channel.unread, client]);
 
-  const items = useMemo(() => {
+  const loaded = useMemo(() => {
     const seen = new Set<number>();
-    // 발생 중인 알림은 위에 따로 보이므로 기록에서는 뺀다
-    return [...(recent.data?.items ?? []), ...older].filter((m) => !(m.kind === "alert" && m.status === "firing") && !seen.has(m.id) && seen.add(m.id));
+    return [...(recent.data?.items ?? []), ...older].filter((m) => !seen.has(m.id) && seen.add(m.id));
   }, [recent.data, older]);
+  // 발생 중인 알림은 위에, 질문과 답은 "챗봇에게 묻기" 에 따로 보이므로 기록에서는 뺀다
+  const items = loaded.filter((m) => !(m.kind === "alert" && m.status === "firing") && m.kind !== "question" && m.kind !== "answer");
   const cursor = next ?? recent.data?.next ?? 0;
 
   if (recent.isPending) return <SkeletonRows rows={6} />;
   if (recent.error) return <ErrorState error={recent.error} onRetry={() => void recent.refetch()} />;
-  const active = firing.data?.items ?? [];
+  const active = (firing.data?.items ?? []).filter((m) => m.kind === "alert" && m.status === "firing");
   return (
     <>
       <section className="rounded-lg border border-line bg-surface" aria-labelledby="firing-title">
@@ -202,6 +204,7 @@ function ChannelLog({ channel }: { channel: Channel }) {
           </ul>
         )}
       </section>
+      <Conversations channel={channel} items={loaded} now={now} />
       <section className="rounded-lg border border-line bg-surface" aria-labelledby="log-title">
         <h2 id="log-title" className="border-b border-line px-5 py-3 text-base font-bold text-ink">
           지난 기록
