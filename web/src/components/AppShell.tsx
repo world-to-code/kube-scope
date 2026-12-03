@@ -9,17 +9,15 @@ import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
 import { carrySearch, patchSearchParams, useUrlState, type ExplorerTab } from "../lib/params";
 import { RESOURCE_GROUPS, findGroup, groupCountScopes, type GroupKey } from "../lib/resourceTable";
 import { useStoredFlag } from "../lib/storage";
-import { useTheme, type ThemePref } from "../lib/theme";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
 import {
-  BellIcon,
+  ChatsIcon,
   BotIcon,
   HashIcon,
   InboxIcon,
   ChangesIcon,
   ChevronLeftIcon,
   ClusterIcon,
-  ConfigIcon,
   NetworkIcon,
   StorageIcon,
   ChevronDownIcon,
@@ -29,24 +27,19 @@ import {
   GearsIcon,
   GraphIcon,
   MenuIcon,
-  MonitorIcon,
-  MoonIcon,
   OverviewIcon,
   RewindIcon,
   RolloutIcon,
   SearchIcon,
   ShieldIcon,
-  KeyIcon,
-  SunIcon,
   WorkloadIcon,
 } from "./icons";
 import { Drawer } from "./Drawer";
 import { RefreshControl } from "./RefreshControl";
+import { TopActions } from "./TopActions";
 import { SkeletonRows } from "./States";
 import { TimeBar } from "./TimeBar";
 
-const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
-const THEME_LABEL: Record<ThemePref, string> = { system: "시스템 설정", light: "밝은 테마", dark: "어두운 테마" };
 
 const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => ReactNode> = {
   workloads: (p) => <WorkloadIcon {...p} />,
@@ -162,7 +155,7 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
           to={{ pathname: "/channels", search: "" }}
           active={location.pathname === "/channels"}
           compact={compact}
-          icon={<BellIcon {...iconSize} />}
+          icon={<ChatsIcon {...iconSize} />}
           badge={open || compact ? 0 : unread}
           badgeLabel={`모든 채널의 새 글 ${unread}개`}
           badgeAlert={firing}
@@ -216,12 +209,10 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
 function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: () => void; canToggle: boolean }) {
   const [url] = useUrlState();
   const location = useLocation();
-  const { pref, setPref } = useTheme();
   const me = useQuery(meQuery());
   const queryClient = useQueryClient();
   const onExplore = location.pathname.startsWith("/explore");
   const carry = carrySearch(url);
-  const ThemeIcon = pref === "system" ? MonitorIcon : pref === "light" ? SunIcon : MoonIcon;
 
   // 탐색기 안에서 보기만 바꿀 때는 고른 리소스와 필터를 그대로 둔다.
   const exploreTo = (tab: ExplorerTab) => {
@@ -278,28 +269,8 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         {me.data?.user ? <RailChannels compact={compact} iconSize={iconSize} /> : null}
       </div>
 
-      <div className="flex shrink-0 flex-col border-t border-rail-line px-2 pt-2 pb-2">
-        {me.data?.user ? (
-          <RailLink to={{ pathname: "/access", search: carry }} active={location.pathname === "/access"} compact={compact} icon={<KeyIcon {...iconSize} />}>
-            권한
-          </RailLink>
-        ) : null}
-        <RailLink to={{ pathname: "/settings", search: carry }} active={location.pathname === "/settings"} compact={compact} icon={<ConfigIcon {...iconSize} />}>
-          설정
-        </RailLink>
-      </div>
-      <div className={`flex shrink-0 gap-1 border-t border-rail-line p-2 ${compact ? "flex-col items-center" : "items-center"}`}>
-        <button
-          type="button"
-          onClick={() => setPref(THEME_NEXT[pref])}
-          aria-label={`테마: ${THEME_LABEL[pref]}. 눌러서 ${THEME_LABEL[THEME_NEXT[pref]]}(으)로 바꾸기`}
-          title={`테마: ${THEME_LABEL[pref]}`}
-          className={`inline-flex h-10 items-center gap-2.5 rounded-md text-sm font-medium text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink focus-visible:outline-rail-accent ${compact ? "w-10 justify-center" : "min-w-0 flex-1 px-3"}`}
-        >
-          <ThemeIcon width={18} height={18} className="shrink-0" />
-          {compact ? null : <span className="truncate">{THEME_LABEL[pref]}</span>}
-        </button>
-        {canToggle ? (
+      {canToggle ? (
+        <div className={`flex shrink-0 border-t border-rail-line p-2 ${compact ? "justify-center" : "justify-end"}`}>
           <button
             type="button"
             onClick={onToggle}
@@ -310,8 +281,8 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
           >
             {compact ? <ChevronRightIcon width={18} height={18} /> : <ChevronLeftIcon width={18} height={18} />}
           </button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </nav>
   );
 }
@@ -405,6 +376,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
           <span className="font-semibold text-st-error">백엔드 연결 안 됨</span>
         ) : null}
         <RefreshControl />
+        <TopActions />
       </div>
     </header>
   );

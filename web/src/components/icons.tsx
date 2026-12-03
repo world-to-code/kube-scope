@@ -276,3 +276,16 @@ export const BotIcon = (p: P) => (
     <path d="M8 5V2.5M6 9h.01M10 9h.01M6.5 11h3" />
   </svg>
 );
+/** 채널: 겹친 말풍선 두 개 (알림이 아니라 대화가 모이는 곳). */
+export const ChatsIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2 3.5A1.5 1.5 0 0 1 3.5 2h6A1.5 1.5 0 0 1 11 3.5v3.5A1.5 1.5 0 0 1 9.5 8.5H6L3.5 10.5V8.5A1.5 1.5 0 0 1 2 7z" />
+    <path d="M11 5.5h1.5A1.5 1.5 0 0 1 14 7v3.5a1.5 1.5 0 0 1-1.5 1.5v2L10 12H7.5A1.5 1.5 0 0 1 6 10.5V10" />
+  </svg>
+);
+export const UserIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="8" cy="5.5" r="2.7" />
+    <path d="M2.8 14a5.2 5.2 0 0 1 10.4 0" />
+  </svg>
+);
