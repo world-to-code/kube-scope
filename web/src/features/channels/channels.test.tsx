@@ -254,6 +254,33 @@ describe("채널", () => {
     expect(screen.getAllByRole("status").some((e) => /답을 준비하고 있습니다\d+초/.test(e.textContent ?? ""))).toBe(true);
   });
 
+  it("새 답은 앞에서부터 드러나고, 창이 가려져 requestAnimationFrame 이 멈춰도 곧 전체가 보인다", async () => {
+    const now = new Date().toISOString();
+    const text = "최근 3시간 동안 이벤트가 없습니다.\nkube-system 로그는 볼 권한이 없어 조회하지 않았습니다.";
+    channels = [{ ...DEMO, id: "c6", name: "운영", canAsk: true, unread: 0, firing: 0 }];
+    const items = [
+      msg(81, { source: "chatops", kind: "answer", thread: "80", title: "최근 3시간 동안", body: text, createdAt: now, updatedAt: now }),
+      msg(80, { source: "kubescope", kind: "question", thread: "80", status: "taken", title: "이벤트?", body: "이벤트?", authorName: "dev", createdAt: now }),
+    ];
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} }));
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const p = new URL(String(input), "http://x").pathname.replace("/api/v1", "");
+      const body = p === "/channels" ? { items: channels } : p === "/channels/c6/messages" ? { items, next: 0 } : {};
+      return new Response(JSON.stringify(body));
+    }));
+    renderApp(
+      <Routes>
+        <Route path="/channels/:id?" element={<ChannelsPage />} />
+      </Routes>,
+      "/channels/c6",
+    );
+    await screen.findByText("이벤트?");
+    // 처음에는 일부만
+    expect(screen.queryByText(/조회하지 않았습니다\.$/)).toBeNull();
+    expect(await screen.findByText(/볼 권한이 없어 조회하지 않았습니다\.$/, {}, { timeout: 3000 })).toBeTruthy();
+  });
+
   it("버튼: 확인 창을 거쳐 누르고, 처리 중인 글은 누른 사람과 상태를 보이며 잠근다", async () => {
     channels = [{ ...DEMO, id: "c4", name: "운영", canAct: true, unread: 0, firing: 0 }];
     const user = setup("/channels/c4");

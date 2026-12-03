@@ -394,20 +394,27 @@ function Waiting({ text, since }: { text: string; since: number | null }) {
 
 /** 막 도착한 답은 한 번에 뜨지 않고 1초 남짓 동안 앞에서부터 나타난다. 움직임 줄이기 설정이면 바로 다 보인다. */
 function useReveal(text: string, updatedAt: string): string {
-  const [animate] = useState(() => {
+  // 시작 시각을 기준으로 시간에 비례해 드러낸다. requestAnimationFrame 은 창이 가려지면 멈춰 답이 빈 채로 남았다 (12-04 운영에서 확인).
+  // 타이머는 가려진 창에서도 (느리게라도) 돌고, REVEAL_MS 가 지나면 한 번에 전체를 보인다.
+  const [start] = useState(() => {
     const fresh = Date.now() - (parseTime(updatedAt) ?? 0) < 20_000;
     const reduce = typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    return fresh && !reduce;
+    return fresh && !reduce ? Date.now() : null;
   });
-  const [n, setN] = useState(animate ? 0 : Infinity);
+  const [n, setN] = useState(start === null ? Infinity : 0);
   useEffect(() => {
-    if (n >= text.length) return;
-    const step = Math.max(2, Math.ceil(text.length / 70));
-    const id = requestAnimationFrame(() => setN((v) => v + step));
-    return () => cancelAnimationFrame(id);
-  }, [n, text.length]);
+    if (start === null || n >= text.length) return;
+    const id = window.setTimeout(() => {
+      const p = (Date.now() - start) / REVEAL_MS;
+      setN(p >= 1 ? Infinity : Math.max(n + 1, Math.floor(text.length * p)));
+    }, 30);
+    return () => window.clearTimeout(id);
+  }, [n, start, text.length]);
   return n >= text.length ? text : text.slice(0, n);
 }
+
+/** 새 답을 드러내는 데 걸리는 시간 */
+const REVEAL_MS = 1200;
 
 const Avatar = ({ top = true }: { top?: boolean }) => (
   <span className={`${top ? "mt-5" : ""} inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent`}>
