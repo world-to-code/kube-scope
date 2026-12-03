@@ -188,6 +188,8 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
 
   // ---- 그릴 것 ----
   const headline = useMemo(() => buildHeadline(story, win, refTime), [story, win, refTime]);
+  // 격리 이벤트(Quarantined)가 있으면 보안 화면의 사건 경과로 잇는다
+  const jailed = useMemo(() => [...new Set(story.steps.filter((x) => x.type === "event" && x.reason === "Quarantined").map((x) => x.object.name))], [story.steps]);
   const state = useMemo(() => stateAt(story, win, cursor), [story, win, cursor]);
   const warnCount = useMemo(() => warnSteps(story.steps).length, [story.steps]);
 
@@ -276,6 +278,15 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
           <p className={full ? "display max-w-[70ch] text-2xl text-balance text-ink" : "display line-clamp-2 text-lg text-ink"} title={full ? undefined : headline.text} data-testid="headline">
             {headline.text}
           </p>
+          {jailed.length > 0 ? (
+            <p role="note" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-l-4 border-line border-l-st-error bg-surface px-3 py-2 text-sm">
+              <span className="font-bold text-st-error">{`🔒 이 구간에 보안 탐지로 격리된 파드가 있습니다: ${jailed.join(", ")}`}</span>
+              <span className="text-ink-2">재연은 파드 교체만 보입니다. 실행한 명령과 Tetragon 차단, 알림·조사는 사건 경과에 있습니다.</span>
+              <Link to={{ pathname: "/security", search: `?view=quarantine&namespace=${encodeURIComponent(w.namespace)}` }} className="font-semibold text-accent hover:underline">
+                사건 경과 보기
+              </Link>
+            </p>
+          ) : null}
           {full ? (
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-2">
               {windowText}

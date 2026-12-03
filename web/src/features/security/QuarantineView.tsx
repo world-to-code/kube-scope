@@ -7,7 +7,6 @@ import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
-import { aroundWindow, canReplay, replaySearch } from "../../lib/replay";
 import { useNow } from "../../lib/clock";
 import { QuarantineStoryPanel } from "./QuarantineStory";
 import { formatFull, formatRelative, parseTime, toIso } from "../../lib/time";
@@ -57,7 +56,6 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
   const until = parseTime(q.stateAt);
   // 그때의 파드: 격리 시각 바로 뒤 (지워졌으면 지금은 없다)
   const podAt = q.state === "held" && !url.at ? null : at === null ? url.at : toIso(Math.min(now, at + 60_000));
-  const replay = q.workload && canReplay(q.workload.kind) && at !== null ? aroundWindow(at, live, 15 * 60_000) : null;
   const about = (
     <dl className={`grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm ${open ? "" : "px-4 py-2"}`}>
       <dt className="text-ink-3">근거</dt>
@@ -110,14 +108,9 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-semibold text-ink hover:underline">
           {open ? "경과 접기" : "사건 경과 보기"}
         </button>
-        {replay && q.workload ? (
-          <Link
-            to={{ pathname: `/replay/${encodeURIComponent(q.workload.uid)}`, search: replaySearch({ namespace: url.namespace, from: replay.from, to: replay.to, t: at !== null ? toIso(at) : null }) }}
-            className="font-semibold text-accent hover:underline"
-          >
-            워크로드 재연 (격리 앞뒤 15분)
-          </Link>
-        ) : null}
+        <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.pod.namespace), uid: q.pod.uid, at: podAt, tab: "events" }) }} className="font-semibold text-accent hover:underline">
+          이 파드의 이벤트
+        </Link>
         <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.pod.namespace), uid: q.pod.uid, at: podAt }) }} className="font-semibold text-accent hover:underline">
           {podAt ? "격리 직후의 파드" : "파드 자세히"}
         </Link>

@@ -153,7 +153,7 @@ describe("SecurityPage", () => {
     expect(screen.getByText(/위반이 없다는 뜻은 아닙니다/)).toBeInTheDocument();
   });
 
-  it("격리된 파드: 근거·시각·지금 상태, 워크로드 재연으로 잇고 보안 화면 권한 없이도 연다", async () => {
+  it("격리된 파드: 근거·시각·지금 상태, 사건 경과와 파드 이벤트로 잇고 보안 화면 권한 없이도 연다", async () => {
     const at = new Date(Date.now() - 20 * 60_000).toISOString();
     const Q: QuarantineResponse = {
       from: at,
@@ -192,7 +192,9 @@ describe("SecurityPage", () => {
     expect(held).toHaveTextContent("격리 중");
     expect(held).toHaveTextContent("웹셸 의심 요청 (DemoWebshell)");
     expect(held).toHaveTextContent("Running · 노드 n1");
-    expect(within(held).getByRole("link", { name: "워크로드 재연 (격리 앞뒤 15분)" }).getAttribute("href")).toMatch(/^\/replay\/uid-demo-app\?.*t=/);
+    // 재연(파드 교체만 보임)이 아니라 이 파드의 이벤트로 잇는다
+    expect(within(held).queryByRole("link", { name: /재연/ })).toBeNull();
+    expect(within(held).getByRole("link", { name: "이 파드의 이벤트" }).getAttribute("href")).toMatch(/^\/explore\?.*tab=events/);
     // 격리 중인 것은 경과를 펼쳐 둔다: 막은 명령(같은 것은 한 줄로), 알림, 격리, 새 파드, 챗봇 조사가 시각 순
     const story = await within(held).findByRole("region", { name: "사건 경과" });
     expect(await within(story).findByText(/알림 · DemoCompromiseBlocked/)).toBeInTheDocument();
