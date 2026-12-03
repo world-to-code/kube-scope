@@ -21,6 +21,7 @@ import {
   ConfigIcon,
   NetworkIcon,
   StorageIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
   EventsIcon,
   FileIcon,
@@ -142,17 +143,45 @@ function RailSection({ compact, children }: { compact: boolean; children: string
 function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { width: number; height: number } }) {
   const location = useLocation();
   const channels = useQuery(channelsQuery());
+  const [open, setOpen] = useStoredFlag("kubescope.rail.channels.open", true);
   const items = channels.data?.items ?? [];
   if (items.length === 0) return null;
   const small = compact ? iconSize : { width: 16, height: 16 };
+  // 접으면 채널 항목을 숨기고, 새 글 수 합계를 "채널 목록" 에 붙인다. 지금 보고 있는 채널이 있으면 접혀 있어도 그 채널은 보인다.
+  const shown = open || compact ? items : items.filter((c) => location.pathname === `/channels/${encodeURIComponent(c.id)}`);
+  const unread = items.reduce((n, c) => n + c.unread, 0);
+  const firing = items.some((c) => c.firing > 0);
   return (
     <>
       <RailSection compact={compact}>채널</RailSection>
-      <RailLink to={{ pathname: "/channels", search: "" }} active={location.pathname === "/channels"} compact={compact} icon={<BellIcon {...iconSize} />}>
-        채널 목록
-      </RailLink>
-      <div role="group" aria-label="채널" className={compact ? "flex flex-col" : "ml-[22px] flex flex-col gap-0.5 border-l border-rail-line py-0.5 pl-2"}>
-        {items.map((c) => {
+      <div className="relative flex shrink-0 flex-col">
+        <RailLink
+          to={{ pathname: "/channels", search: "" }}
+          active={location.pathname === "/channels"}
+          compact={compact}
+          icon={<BellIcon {...iconSize} />}
+          badge={open || compact ? 0 : unread}
+          badgeLabel={`모든 채널의 새 글 ${unread}개`}
+          badgeAlert={firing}
+        >
+          채널 목록
+        </RailLink>
+        {compact ? null : (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="rail-channels"
+            aria-label={open ? "채널 접기" : "채널 펼치기"}
+            title={open ? "채널 접기" : "채널 펼치기"}
+            onClick={() => setOpen(!open)}
+            className={`absolute top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-rail-ink-2 hover:bg-rail-line hover:text-rail-ink focus-visible:outline-rail-accent ${open || unread === 0 ? "right-1.5" : "right-10"}`}
+          >
+            {open ? <ChevronDownIcon width={16} height={16} /> : <ChevronRightIcon width={16} height={16} />}
+          </button>
+        )}
+      </div>
+      <div id="rail-channels" role="group" aria-label="채널" hidden={shown.length === 0} className={compact ? "flex flex-col" : "ml-[22px] flex flex-col gap-0.5 border-l border-rail-line py-0.5 pl-2"}>
+        {shown.map((c) => {
           const to = `/channels/${encodeURIComponent(c.id)}`;
           const Icon = c.id === "unsorted" ? InboxIcon : HashIcon;
           return (
