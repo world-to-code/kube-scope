@@ -127,6 +127,12 @@ const quarantineEventsEnd = `
 order by o.cluster_id, o.uid, o.observed_at, o.seq
 on conflict (cluster_id, id) do nothing`
 
+// quarantineStatusFix 는 격리 라벨이 true 인 파드 관측을 오류(Quarantined)로 맞춘다. 에이전트의 podDerivedStatus 와 같은 규칙.
+const quarantineStatusFix = `
+update resource_observation set derived_status = 'error', status_reason = 'Quarantined'
+where kind = 'Pod' and status_json->'meta'->'labels'->>'` + QuarantineLabel + `' = 'true'
+  and derived_status not in ('error', 'terminating')`
+
 // quarantinedIn 은 이 배치에서 격리 라벨이 붙은 파드의 uid 다.
 func quarantinedIn(obs []normalizer.ResourceObservation) []string {
 	var out []string

@@ -58,6 +58,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, quarantineEvents+quarantineEventsEnd); err != nil {
 		return fmt.Errorf("격리 이벤트 채우기: %w", err)
 	}
+	// 에이전트가 격리 라벨을 오류로 보기 전에 적은 관측도 같은 규칙으로 고친다 (지워지는 중은 그대로)
+	if _, err := s.pool.Exec(ctx, quarantineStatusFix); err != nil {
+		return fmt.Errorf("격리 파드 상태 고치기: %w", err)
+	}
 	return nil
 }
 

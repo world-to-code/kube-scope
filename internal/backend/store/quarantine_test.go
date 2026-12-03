@@ -2,10 +2,12 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
 )
 
@@ -111,5 +113,26 @@ func TestQuarantineEvents(t *testing.T) {
 		if e.UID == "b" && !e.TS.Equal(t0) {
 			t.Errorf("이상한 시각은 관측 시각으로: %v", e.TS)
 		}
+	}
+	// 예전 에이전트가 정상으로 적은 격리 관측은 오류(Quarantined)로, 격리 전 관측과 지워지는 중은 그대로
+	if _, err := s.pool.Exec(ctx, `update resource_observation set derived_status = 'healthy', status_reason = '' where uid = 'a'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `update resource_observation set derived_status = 'terminating', status_reason = '' where uid = 'b'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.pool.Query(ctx, `select uid || '/' || resource_version || '=' || derived_status || ':' || status_reason from resource_observation order by uid, resource_version`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a/1=healthy:", "a/2=error:Quarantined", "a/3=error:Quarantined", "b/1=terminating:"}; !slices.Equal(got, want) {
+		t.Errorf("상태 고치기: %v", got)
 	}
 }

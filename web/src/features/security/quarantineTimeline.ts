@@ -174,7 +174,7 @@ export function facts(story: QuarantineStory, messages: readonly PodMessage[], s
   if (steps.length > 0) out.push({ label: "대응 시간", value: `첫 실행부터 ${steps.join(", ")}` });
 
   const gone = story.life.find((l) => l.kind === "deleted" || l.kind === "released");
-  if (gone && jail) out.push({ label: "결과", value: `${gone.kind === "deleted" ? "격리된 파드 삭제" : "격리 풀림"} (격리 ${span((parseTime(gone.at) ?? 0) - (parseTime(jail.at) ?? 0))} 뒤)`, tone: "ok" });
+  if (gone && jail) out.push({ label: "결과", value: `${gone.kind === "deleted" ? "격리된 파드 삭제" : "격리 풀림"} (격리 ${span((parseTime(gone.at) ?? 0) - (parseTime(jail.at) ?? 0))})`, tone: "ok" });
   else if (jail) out.push({ label: "결과", value: "격리된 채 남아 있음 (조사 중)", tone: "bad" });
   return out;
 }
