@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { accessMeQuery, meQuery, securityQuery } from "../../api/queries";
+import { accessMeQuery, meQuery, quarantineQuery, securityQuery } from "../../api/queries";
 import type { AnyRef, NetworkPolicyInfo, ResourceRef, SecurityResponse, Violation } from "../../api/types";
 import { ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -10,6 +10,7 @@ import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { coverageGroups, describePolicy, findingGroups, highCount, policyNames, type PodGroup } from "../../lib/security";
 import { CoverageTag, FindingList } from "./parts";
+import { QuarantineView } from "./QuarantineView";
 import { RbacView } from "./RbacView";
 
 const VIEWS = [
@@ -17,6 +18,7 @@ const VIEWS = [
   { key: "policies", label: "네트워크 정책" },
   { key: "pods", label: "Pod 권한" },
   { key: "kyverno", label: "Kyverno 검사" },
+  { key: "quarantine", label: "격리된 파드" },
   { key: "rbac", label: "RBAC" },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]["key"];
@@ -276,7 +278,9 @@ export default function SecurityPage() {
   const views = VIEWS.filter((v) => v.key !== "rbac" || root || auth?.enabled === false);
   const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "coverage";
   const all = sp.get("all") === "1";
-  const query = useQuery(securityQuery(url.namespace, url.at));
+  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "quarantine" && view !== "rbac" });
+  // 격리 중인 파드 수를 탭에 보인다. 보안 화면 권한(정책 전체)이 없어도 볼 수 있는 파드만큼은 보인다.
+  const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held").length;
   const data = query.data;
 
   const setParam = (key: string, value: string | null) =>
@@ -303,6 +307,7 @@ export default function SecurityPage() {
               className={`h-8 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${v.key === view ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
             >
               {v.label}
+              {v.key === "quarantine" && held > 0 ? <span className="ml-1.5 rounded-full bg-st-error px-1.5 text-xs text-white">{held}</span> : null}
             </button>
           ))}
         </div>
@@ -316,6 +321,10 @@ export default function SecurityPage() {
       {view === "rbac" ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <RbacView />
+        </div>
+      ) : view === "quarantine" ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <QuarantineView />
         </div>
       ) : query.isPending ? (
         <SkeletonRows rows={8} height={48} />

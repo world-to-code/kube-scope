@@ -449,6 +449,25 @@ export interface Violation {
   owner: ResourceRef | null;
 }
 
+/** 챗봇이 보안 탐지로 격리한 파드 (읽기만). held: 격리 중, gone: 지워짐, released: 격리가 풀림. */
+export interface Quarantine {
+  pod: ResourceRef;
+  workload: ResourceRef | null;
+  app: string;
+  reason: string;
+  quarantinedAt: string | null;
+  state: "held" | "gone" | "released";
+  stateAt: string;
+  phase: string;
+  node: string;
+}
+
+export interface QuarantineResponse {
+  items: Quarantine[];
+  from: string;
+  to: string;
+}
+
 export interface SecurityResponse {
   at: string;
   /** false 는 "없다" 가 아니라 "모른다" */

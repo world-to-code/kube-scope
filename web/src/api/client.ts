@@ -49,6 +49,7 @@ import type {
   RolloutsParams,
   RolloutsResponse,
   SchedulingResponse,
+  QuarantineResponse,
   SecurityResponse,
   StoryResponse,
   TimelineParams,
@@ -390,6 +391,9 @@ export const api = {
 
   security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),
+
+  quarantine: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
+    getJson<QuarantineResponse>("/quarantine", { namespace: p.namespace, at: p.at }, signal),
 
   rbac: (p: { namespace?: string; at?: string }, signal?: AbortSignal) => getJson<RbacResponse>("/security/rbac", { namespace: p.namespace, at: p.at }, signal),
 

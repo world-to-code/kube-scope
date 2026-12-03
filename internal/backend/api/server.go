@@ -39,6 +39,7 @@ type Reader interface {
 	UsagePods(ctx context.Context, cluster string, f store.UsageFilter) ([]store.PodUsage, bool, error)
 	CatalogKinds(ctx context.Context, cluster string) ([]store.CatalogKind, error)
 	CatalogObjects(ctx context.Context, cluster string, f store.CatalogFilter) ([]store.CatalogObject, error)
+	Quarantines(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]store.QuarantineRow, error)
 }
 
 // Server 는 /api/v1 핸들러다.
@@ -163,6 +164,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/changes", h(s.changes))
 	mux.Handle("GET /api/v1/timeline", h(s.timeline))
 	mux.Handle("GET /api/v1/security", h(s.security))
+	mux.Handle("GET /api/v1/quarantine", h(s.quarantines))
 	mux.Handle("GET /api/v1/security/rbac", h(s.rbac))
 	mux.Handle("GET /api/v1/cluster/info", h(s.clusterInfo))
 	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))

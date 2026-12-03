@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api } from "../../api/client";
-import { channelMessagesQuery, channelsQuery } from "../../api/queries";
-import type { Channel, ChannelMessage, ChannelRoute } from "../../api/types";
+import { channelMessagesQuery, channelsQuery, quarantineQuery } from "../../api/queries";
+import type { Channel, ChannelMessage, ChannelRoute, Quarantine } from "../../api/types";
 import { BotIcon, ChevronDownIcon, ChevronRightIcon, CloseIcon, SendIcon } from "../../components/icons";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { useNow } from "../../lib/clock";
@@ -79,6 +79,9 @@ export function ChannelChat({ channel }: { channel: Channel }) {
   const stick = useRef(true);
   const keep = useRef<number | null>(null); // 이전 글을 불러올 때 보던 자리
   const all = useQuery(channelsQuery());
+  // 격리된 파드: 알림의 namespace·pod 라벨이 가리키는 파드가 격리됐으면 카드에 표시하고 보안 화면으로 잇는다 (볼 수 있는 파드만)
+  const quarantine = useQuery(quarantineQuery(null, null));
+  const jailed = useMemo(() => new Map((quarantine.data?.items ?? []).map((q) => [`${q.pod.namespace}/${q.pod.name}`, q] as const)), [quarantine.data]);
   const targets = channel.id === "unsorted" ? (all.data?.items ?? []).filter((c) => c.canManage && c.id !== "unsorted" && c.routes !== null) : [];
   const latest = recent.data?.items[0]?.id ?? 0;
 
@@ -127,7 +130,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <FiringBar items={active} now={now} targets={targets} />
+      <FiringBar items={active} now={now} targets={targets} jailed={jailed} />
       <div
         ref={scroller}
         className="min-h-0 flex-1 overflow-y-auto"
@@ -187,14 +190,14 @@ export function ChannelChat({ channel }: { channel: Channel }) {
                   </div>
                 ) : null}
                 {m.kind === "alert" ? (
-                  <AlertCard m={m} now={now} targets={targets} />
+                  <AlertCard m={m} now={now} targets={targets} jailed={jailed} />
                 ) : m.kind === "question" ? (
                   <>
                     <Question m={m} />
                     {waits.has(m.id) ? <Waiting text={waits.get(m.id) ?? ""} /> : null}
                   </>
                 ) : (
-                  <BotMessage m={m} quote={quote} channel={channel} now={now} onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined} />
+                  <BotMessage m={m} quote={quote} channel={channel} now={now} jailed={jailed} onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined} />
                 )}
               </div>
             );
@@ -225,7 +228,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
 }
 
 /** 위에 붙는 발생 중인 알림 요약. 누르면 펼쳐서 자세히 본다. */
-function FiringBar({ items, now, targets }: { items: ChannelMessage[]; now: number; targets: Channel[] }) {
+function FiringBar({ items, now, targets, jailed }: { items: ChannelMessage[]; now: number; targets: Channel[]; jailed: Jailed }) {
   const [open, setOpen] = useState(false);
   if (items.length === 0) return null;
   return (
@@ -238,7 +241,7 @@ function FiringBar({ items, now, targets }: { items: ChannelMessage[]; now: numb
       {open ? (
         <div className="mx-auto flex max-h-[40vh] max-w-[880px] flex-col gap-2 overflow-y-auto px-4 pb-3 sm:px-6">
           {items.map((m) => (
-            <AlertCard key={m.id} m={m} now={now} targets={targets} />
+            <AlertCard key={m.id} m={m} now={now} targets={targets} jailed={jailed} />
           ))}
         </div>
       ) : null}
@@ -246,7 +249,28 @@ function FiringBar({ items, now, targets }: { items: ChannelMessage[]; now: numb
   );
 }
 
-function AlertCard({ m, now, targets }: { m: ChannelMessage; now: number; targets: Channel[] }) {
+type Jailed = ReadonlyMap<string, Quarantine>;
+
+/** 알림이 가리키는 파드가 격리됐으면 보이는 표시. 보안 화면의 격리 보기로 간다. */
+function Jail({ m, jailed }: { m: ChannelMessage; jailed: Jailed }) {
+  const ns = m.labels?.namespace;
+  const pod = m.labels?.pod;
+  const q = ns && pod ? jailed.get(`${ns}/${pod}`) : undefined;
+  if (!q) return null;
+  const label = q.state === "held" ? "격리 중" : q.state === "gone" ? "격리 후 지워짐" : "격리 풀림";
+  return (
+    <Link
+      to={`/security?view=quarantine&namespace=${encodeURIComponent(q.pod.namespace)}`}
+      onClick={(e) => e.stopPropagation()}
+      title={`${q.pod.name}: 격리 근거·시각·지금 상태 보기`}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-px text-xs font-bold hover:underline ${q.state === "held" ? "bg-st-error-soft text-st-error" : "bg-raised text-ink-2"}`}
+    >
+      {`🔒 ${label}`}
+    </Link>
+  );
+}
+
+function AlertCard({ m, now, targets, jailed }: { m: ChannelMessage; now: number; targets: Channel[]; jailed: Jailed }) {
   const [open, setOpen] = useState(false);
   const t = tone(m);
   const at = when(m);
@@ -255,15 +279,20 @@ function AlertCard({ m, now, targets }: { m: ChannelMessage; now: number; target
   const where = [ns, m.labels?.pod ?? m.labels?.deployment ?? m.labels?.service].filter(Boolean).join("/");
   return (
     <article className={`rounded-md border border-l-4 border-line bg-surface ${t.bar}`}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2 text-left hover:bg-raised">
-        <span className={`rounded-full px-2 py-px text-xs font-bold ${t.badge}`}>{t.text}</span>
-        <span className="min-w-0 flex-1 font-semibold break-all text-ink">{m.title}</span>
-        {where ? <span className="font-mono text-xs text-ink-3">{where}</span> : null}
-        <span className="tnum text-xs text-ink-3" title={formatFull(at)}>
-          {hhmm(at)}
-          {m.status === "resolved" && m.endsAt ? ` · 해소 ${formatRelative(parseTime(m.endsAt) ?? now, now)}` : ""}
+      <div className="flex items-center hover:bg-raised">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 py-2 pl-3.5 text-left">
+          <span className={`rounded-full px-2 py-px text-xs font-bold ${t.badge}`}>{t.text}</span>
+          <span className="min-w-0 flex-1 font-semibold break-all text-ink">{m.title}</span>
+          {where ? <span className="font-mono text-xs text-ink-3">{where}</span> : null}
+          <span className="tnum text-xs text-ink-3" title={formatFull(at)}>
+            {hhmm(at)}
+            {m.status === "resolved" && m.endsAt ? ` · 해소 ${formatRelative(parseTime(m.endsAt) ?? now, now)}` : ""}
+          </span>
+        </button>
+        <span className="shrink-0 px-3.5">
+          <Jail m={m} jailed={jailed} />
         </span>
-      </button>
+      </div>
       {open ? (
         <div className="flex flex-col gap-2.5 border-t border-line px-3.5 py-3 text-sm">
           {m.body ? <p className="whitespace-pre-wrap text-ink">{m.body}</p> : null}
@@ -334,7 +363,7 @@ const Avatar = ({ top = true }: { top?: boolean }) => (
 );
 
 /** 챗봇의 글: 질문의 답, 또는 알림 조사 결과·조치 같은 챗봇 알림. 긴 글은 접어 둔다. */
-function BotMessage({ m, quote, channel, now, onReply }: { m: ChannelMessage; quote?: ChannelMessage; channel: Channel; now: number; onReply?: () => void }) {
+function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: ChannelMessage; quote?: ChannelMessage; channel: Channel; now: number; jailed: Jailed; onReply?: () => void }) {
   const at = parseTime(m.createdAt) ?? 0;
   const body = m.body || "";
   const long = body.split("\n").length > 8 || body.length > 600;
@@ -348,6 +377,9 @@ function BotMessage({ m, quote, channel, now, onReply }: { m: ChannelMessage; qu
           <span className="font-bold text-ink-2">챗봇</span>
           {notice ? <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px font-bold text-accent">알림</span> : null}
           <span className="tnum ml-2" title={formatFull(at)}>{hhmm(at)}</span>
+          <span className="ml-2">
+            <Jail m={m} jailed={jailed} />
+          </span>
         </p>
         {quote ? <p className="truncate border-l-2 border-line-strong pl-2 text-xs text-ink-3">{`↳ ${quote.authorName || "질문"}: ${quote.title}`}</p> : null}
         <div className="rounded-2xl rounded-tl-sm border border-line bg-surface px-3.5 py-2 text-sm">

@@ -64,6 +64,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"Quarantines": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.Quarantines(ctx, c, nil, from, to, 100)
+			for _, r := range rows {
+				out = append(out, r.Pod.UID)
+			}
+			return out, err
+		},
 		"Observations": func(ctx context.Context) (out []string, err error) {
 			rows, err := s.Observations(ctx, c, nil, from, to, 100)
 			for _, r := range rows {
@@ -146,6 +153,9 @@ func TestScope(t *testing.T) {
 	res := func(uid, kind, ns string) normalizer.ResourceObservation {
 		o := obs(uid, "1", normalizer.EventTypeCreated, t0)
 		o.Kind, o.Namespace, o.DerivedStatus = kind, ns, normalizer.DerivedStatusError
+		if kind == "Pod" { // 파드는 격리된 것으로 (Quarantines 도 범위를 따르는지)
+			o.StatusJSON = json.RawMessage(`{"meta":{"labels":{"security.kube-chatops/quarantine":"true"}},"status":{"phase":"Running"}}`)
+		}
 		return o
 	}
 	ev := func(uid, kind, ns string) normalizer.RuntimeEvent {
@@ -190,6 +200,12 @@ func TestScope(t *testing.T) {
 		out := map[string][]string{}
 		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "ProblemSince"} {
 			out[name] = uids
+		}
+		out["Quarantines"] = nil
+		for _, u := range uids {
+			if strings.HasPrefix(u, "pod-") {
+				out["Quarantines"] = append(out["Quarantines"], u)
+			}
 		}
 		out["ConfigChanges"] = nil
 		if slices.Contains(uids, "cm-a") {

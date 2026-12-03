@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { PodSecurity, ResourceRef, SecurityResponse } from "../../api/types";
+import type { PodSecurity, QuarantineResponse, ResourceRef, SecurityResponse } from "../../api/types";
 import { coverageGroups, describePolicy, policyNames } from "../../lib/security";
 import { renderApp, stubFetch } from "../../test/utils";
 import SecurityPage from "./SecurityPage";
@@ -151,5 +151,33 @@ describe("SecurityPage", () => {
     expect(screen.queryByText("정책 없음")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Kyverno 검사" }));
     expect(screen.getByText(/위반이 없다는 뜻은 아닙니다/)).toBeInTheDocument();
+  });
+
+  it("격리된 파드: 근거·시각·지금 상태, 워크로드 재연으로 잇고 보안 화면 권한 없이도 연다", async () => {
+    const at = new Date(Date.now() - 20 * 60_000).toISOString();
+    const Q: QuarantineResponse = {
+      from: at,
+      to: new Date().toISOString(),
+      items: [
+        { pod: ref("Pod", "demo-app-7c9-x2"), workload: ref("Deployment", "demo-app"), app: "demo-app", reason: "웹셸 의심 요청 (DemoWebshell)", quarantinedAt: at, state: "held", stateAt: new Date().toISOString(), phase: "Running", node: "n1" },
+        { pod: ref("Pod", "demo-app-7c9-a1"), workload: null, app: "demo-app", reason: "", quarantinedAt: at, state: "gone", stateAt: at, phase: "Running", node: "" },
+      ],
+    };
+    const { calls } = stubFetch({ "/api/v1/quarantine": () => Q }); // /security 는 없음 (권한 없음과 같다)
+    renderApp(<SecurityPage />, "/security?view=quarantine&namespace=demo");
+    const list = await screen.findByRole("list", { name: "격리된 파드" });
+    const rows = within(list).getAllByRole("listitem");
+    const held = rows[0] as HTMLElement;
+    const gone = rows[1] as HTMLElement;
+    expect(held).toHaveTextContent("격리 중");
+    expect(held).toHaveTextContent("웹셸 의심 요청 (DemoWebshell)");
+    expect(held).toHaveTextContent("Running · 노드 n1");
+    expect(within(held).getByRole("link", { name: "격리 앞뒤 재연 (앞뒤 15분)" }).getAttribute("href")).toMatch(/^\/replay\/uid-demo-app\?.*t=/);
+    expect(gone).toHaveTextContent("지워짐");
+    expect(gone).toHaveTextContent("기록 없음");
+    expect(within(gone).queryByRole("link", { name: /재연/ })).toBeNull();
+    expect(within(gone).getByRole("link", { name: "격리 직후의 파드" }).getAttribute("href")).toContain("at=");
+    expect(screen.getByRole("button", { name: /격리된 파드\s*1/ })).toBeInTheDocument();
+    expect(calls.some((c) => c.startsWith("/api/v1/security?"))).toBe(false);
   });
 });

@@ -30,7 +30,7 @@ const VIEW: Channel = { ...DEMO, id: "c2", name: "보안", description: "", rout
 const msg = (id: number, patch: Partial<ChannelMessage>): ChannelMessage => ({
   id, source: "alertmanager", kind: "alert", title: "", labels: {}, links: [], createdAt: "2026-12-03T00:00:00Z", updatedAt: "2026-12-03T00:00:00Z", ...patch,
 });
-const FIRING = msg(2, { status: "firing", severity: "critical", title: "DemoWebshell", labels: { namespace: "demo", alertname: "DemoWebshell" }, body: "웹셸 의심", links: [{ label: "런북", url: "https://rb/x" }] });
+const FIRING = msg(2, { status: "firing", severity: "critical", title: "DemoWebshell", labels: { namespace: "demo", alertname: "DemoWebshell", pod: "demo-app-x2" }, body: "웹셸 의심", links: [{ label: "런북", url: "https://rb/x" }] });
 const RESOLVED = msg(1, { status: "resolved", severity: "warning", title: "DemoHighErrorRate", endsAt: "2026-12-03T00:10:00Z" });
 
 // 대화: 질문 10 → 답 11, 이어서 묻기 12 (아직 답 없음, 챗봇이 가져감). 질문 20 은 챗봇이 오래 가져가지 않음.
@@ -66,6 +66,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
     "/channels/c4/messages": { items: CARDS, next: 0 },
     "/channels/unsorted/messages": { items: [msg(9, { status: "firing", severity: "info", title: "시험 알림", labels: { alertname: "KubeTest", severity: "info" } })], next: 0 },
     "/access/directory": { units, users: [], groups: [], members: [], grants: [] },
+    "/quarantine": { from: "", to: "", items: [{ pod: { uid: "p", kind: "Pod", namespace: "demo", name: "demo-app-x2" }, workload: null, app: "demo-app", reason: "웹셸", quarantinedAt: null, state: "held", stateAt: "2026-12-03T00:00:00Z", phase: "Running", node: "" }] },
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const u = new URL(String(input), "http://x");
@@ -118,6 +119,8 @@ describe("채널", () => {
     const user = setup("/channels/c1");
     const firingCard = await card("DemoWebshell");
     expect(within(firingCard).getByText("심각")).toBeTruthy();
+    // 가리키는 파드가 격리됐으면 카드에 표시하고 격리 보기로 잇는다
+    expect((await within(firingCard).findByRole("link", { name: "🔒 격리 중" })).getAttribute("href")).toBe("/security?view=quarantine&namespace=demo");
     expect(within(await card("DemoHighErrorRate")).getByText("해소됨")).toBeTruthy();
     // 오래된 것이 위: 해소된 알림(1)이 발생 중인 알림(2)보다 앞
     expect(screen.getByText("DemoHighErrorRate").compareDocumentPosition(screen.getAllByText("DemoWebshell").at(-1) as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

@@ -191,6 +191,15 @@ export const rbacQuery = (namespace: string | null, at: string | null) =>
     retry: false,
   });
 
+export const quarantineQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["security", "quarantine", namespace, at] as const,
+    queryFn: ({ signal }) => api.quarantine({ namespace: opt(namespace), at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    retry: false,
+  });
+
 export const securityQuery = (namespace: string | null, at: string | null) =>
   queryOptions({
     queryKey: ["security", namespace, at] as const,
