@@ -81,3 +81,15 @@ select p.uid, p.namespace, p.name, p.derived_status, p.status_reason, p.observed
 	}
 	return out, nil
 }
+
+// Allowed 는 리소스 하나에 그 동작(예: Logs)이 허용되는지 알려 준다. 워크로드로 준 권한까지 DB 에서 판정한다.
+func (s *Store) Allowed(ctx context.Context, cluster, uid string, a Action) (bool, error) {
+	args := []any{cluster, uid}
+	scope := scopeKinds(ctx, a, &args)
+	var ok bool
+	err := s.pool.QueryRow(ctx, `select exists (select 1 from resource_observation where cluster_id = $1 and uid = $2`+scope+`)`, args...).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("권한 확인: %w", err)
+	}
+	return ok, nil
+}

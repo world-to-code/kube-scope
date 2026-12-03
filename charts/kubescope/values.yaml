@@ -60,6 +60,14 @@ prometheus:
   # backend 에서 Prometheus(네임스페이스 monitoring, 레이블 app.kubernetes.io/name=prometheus)의 9090 으로 나가는 정책도 만든다.
   url: ""
 
+loki:
+  # 있으면 격리된 파드의 경과에 Tetragon 이 잡은 실행 시도(명령줄, 막은 정책)를 넣는다. 예: http://loki.monitoring.svc:3100
+  # backend 에서 Loki(네임스페이스 monitoring, 레이블 app.kubernetes.io/name=loki)의 3100 으로 나가는 정책도 만든다.
+  # 명령줄은 로그처럼 다룬다: 그 파드의 로그 보기 권한이 있는 사람에게만 보인다.
+  url: ""
+  # Tetragon 이벤트(JSON) 줄이 있는 Loki 스트림
+  tetragonSelector: '{namespace="kube-system", container="export-stdout"}'
+
 # MCP (AI 에이전트가 API 토큰으로 읽는 /mcp). 화면의 "API 토큰" 에서 토큰을 만든다.
 # clients: true 면 어느 네임스페이스든 라벨 kubescope.io/mcp-client: "true" 인 Pod 가 backend:8080 에 닿는 NetworkPolicy 를 만든다.
 # /mcp 는 공개 주소(web)로는 나가지 않는다.

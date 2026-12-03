@@ -29,6 +29,7 @@ type fakeReader struct {
 	obs        []store.ObservationRow
 	owners     map[string]store.OwnerRow
 	quarantine []store.QuarantineRow
+	noLogs     bool
 	err        error
 }
 
@@ -84,6 +85,9 @@ func (f *fakeReader) ProblemSince(context.Context, string, []string, time.Time) 
 }
 func (f *fakeReader) ConfigChanges(context.Context, string, []string, time.Time, time.Time) ([]store.ConfigChange, error) {
 	return nil, nil
+}
+func (f *fakeReader) Allowed(context.Context, string, string, store.Action) (bool, error) {
+	return !f.noLogs, f.err
 }
 func (f *fakeReader) Quarantines(context.Context, string, *string, time.Time, time.Time, int) ([]store.QuarantineRow, error) {
 	return f.quarantine, f.err

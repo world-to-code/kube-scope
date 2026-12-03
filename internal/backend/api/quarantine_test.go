@@ -1,10 +1,14 @@
 package api
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
+	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 )
 
 func TestOriginalApp(t *testing.T) {
@@ -53,5 +57,53 @@ func TestQuarantines(t *testing.T) {
 	}
 	if !got.To.After(got.From) || got.To.Sub(got.From) != quarantineWindow {
 		t.Errorf("구간: %v ~ %v", got.From, got.To)
+	}
+}
+
+func TestQuarantineStory(t *testing.T) {
+	q := time.Date(2026, 12, 4, 0, 10, 0, 0, time.UTC)
+	held := `{"meta":{"labels":{"security.kube-chatops/quarantine":"true"},"annotations":{"security.kube-chatops/quarantined-at":"2026-12-04T00:10:00Z"}}}`
+	pod := store.ResourceRow{UID: "a", Kind: "Pod", Namespace: "demo", Name: "web-a", ObservedAt: q, StatusJSON: []byte(held)}
+	f := &fakeReader{quarantine: []store.QuarantineRow{{Pod: pod, Last: pod, Owner: &store.OwnerRef{UID: "rs", Kind: "ReplicaSet", Name: "web-7c9"}}},
+		obs: []store.ObservationRow{
+			{ResourceRow: store.ResourceRow{UID: "b", Kind: "Pod", Namespace: "demo", Name: "web-b", ObservedAt: q.Add(3 * time.Second), OwnerRefs: []store.OwnerRef{{UID: "rs", Controller: true}}}, Change: "Created"},
+			{ResourceRow: store.ResourceRow{UID: "c", Kind: "Pod", Namespace: "demo", Name: "other", ObservedAt: q.Add(time.Second)}, Change: "Created"},
+		}}
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		line := `{"process_kprobe":{"process":{"exec_id":"e","binary":"/usr/bin/su","arguments":"root","pod":{"namespace":"demo","name":"web-a"}},"policy_name":"privesc-block","action":"KPROBE_ACTION_SIGKILL"},"time":"2026-12-04T00:09:00Z"}`
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"result": []any{map[string]any{"values": [][2]string{{"1", line}}}}}})
+		_, _ = w.Write(b)
+	}))
+	defer loki.Close()
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return q.Add(time.Hour) }
+	var got quarantineStory
+	if code := get(t, h, "/api/v1/quarantine/a", &got); code != 200 || got.Security.State != "not_configured" {
+		t.Fatalf("Loki 없음: %d %+v", code, got.Security)
+	}
+	kinds := []string{}
+	for _, l := range got.Life {
+		kinds = append(kinds, l.Kind)
+	}
+	if len(kinds) != 2 || kinds[0] != "quarantined" || kinds[1] != "replaced" || got.Life[1].Ref.UID != "b" {
+		t.Errorf("경과: %+v", got.Life)
+	}
+	c, err := tetragon.New(loki.URL, `{job="tetragon"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.WithTetragon(c)
+	got = quarantineStory{}
+	if get(t, h, "/api/v1/quarantine/a", &got); got.Security.State != "ok" || len(got.Security.Events) != 1 || got.Security.Events[0].Process != "/usr/bin/su root" ||
+		!got.Security.To.Equal(q.Add(securityAfter)) {
+		t.Errorf("실행 시도: %+v", got.Security)
+	}
+	f.noLogs = true
+	got = quarantineStory{}
+	if get(t, h, "/api/v1/quarantine/a", &got); got.Security.State != "forbidden" || len(got.Security.Events) != 0 {
+		t.Errorf("로그 권한 없음: %+v", got.Security)
+	}
+	if code := get(t, h, "/api/v1/quarantine/zzz", nil); code != 404 {
+		t.Errorf("없는 것: %d", code)
 	}
 }

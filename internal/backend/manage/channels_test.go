@@ -84,6 +84,10 @@ func (f *fakeChannels) TakeQuestions(_ context.Context, h store.Hook, _ int) ([]
 	return []store.Question{{ID: 7, Thread: "7", Text: "왜 느려?", User: "u1"}}, nil
 }
 
+func (f *fakeChannels) AboutPod(_ context.Context, _ store.Actor, ns, pod string, _, _ time.Time, _ int) ([]store.PodMessage, error) {
+	return []store.PodMessage{{Message: store.Message{ID: 1, Kind: "alert", Title: ns + "/" + pod}, Channel: "c1", ChannelName: "보안"}}, nil
+}
+
 func (f *fakeChannels) TakeActions(_ context.Context, _ store.Hook, _ int) ([]store.ActionRequest, error) {
 	return nil, nil
 }

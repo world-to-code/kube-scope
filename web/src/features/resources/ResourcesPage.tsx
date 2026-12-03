@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery } from "../../api/queries";
+import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery, quarantineQuery } from "../../api/queries";
 import type { Kind, ResourceRef, Status } from "../../api/types";
 import { CloseIcon, SearchIcon, WarnIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
@@ -190,7 +190,9 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const nodeUsage = useMemo(() => (kind === "Node" && usage.data ? new Map(usage.data.items.map((u) => [u.node, u] as const)) : undefined), [kind, usage.data]);
   const trends = useQuery(podUsageQuery(url.namespace, url.at, kind === "Pod"));
   const podUsage = useMemo(() => (kind === "Pod" && url.at === null ? indexUsage(trends.data) : undefined), [kind, url.at, trends.data]);
-  const ctx = useMemo(() => ({ refTime, nodeUsage, podUsage }), [refTime, nodeUsage, podUsage]);
+  const quarantine = useQuery({ ...quarantineQuery(url.namespace, url.at), enabled: kind === "Pod" });
+  const jailed = useMemo(() => new Set((quarantine.data?.items ?? []).filter((q) => q.state === "held").map((q) => q.pod.uid)), [quarantine.data]);
+  const ctx = useMemo(() => ({ refTime, nodeUsage, podUsage, jailed }), [refTime, nodeUsage, podUsage, jailed]);
   const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
   const loaded = query.data?.items;
   const { items: all, hidden: oldHidden } = useMemo(() => withoutOld(loaded ?? [], showOld, url.uid), [loaded, showOld, url.uid]);

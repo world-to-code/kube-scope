@@ -49,7 +49,9 @@ import type {
   RolloutsParams,
   RolloutsResponse,
   SchedulingResponse,
+  PodMessage,
   QuarantineResponse,
+  QuarantineStory,
   SecurityResponse,
   StoryResponse,
   TimelineParams,
@@ -394,6 +396,11 @@ export const api = {
 
   quarantine: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<QuarantineResponse>("/quarantine", { namespace: p.namespace, at: p.at }, signal),
+
+  quarantineStory: (uid: string, signal?: AbortSignal) => getJson<QuarantineStory>(`/quarantine/${encodeURIComponent(uid)}`, {}, signal),
+
+  podMessages: (p: { namespace: string; pod: string; from: string; to: string }, signal?: AbortSignal) =>
+    getJson<{ items: PodMessage[] }>("/channel-messages", p, signal),
 
   rbac: (p: { namespace?: string; at?: string }, signal?: AbortSignal) => getJson<RbacResponse>("/security/rbac", { namespace: p.namespace, at: p.at }, signal),
 

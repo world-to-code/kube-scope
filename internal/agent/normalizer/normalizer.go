@@ -405,6 +405,10 @@ func extractManagers(obj *unstructured.Unstructured) []interface{} {
 	return out
 }
 
+// QuarantineLabels 는 보안 도구가 격리한 파드에 붙이는 라벨이다 (값이 "true" 면 격리). 격리된 파드는 컨테이너가 멀쩡해도
+// 침해가 의심되어 서비스에서 뺀 것이므로 오류(Quarantined)로 본다. KUBESCOPE_QUARANTINE_LABELS 로 바꾼다.
+var QuarantineLabels = []string{"security.kube-chatops/quarantine"}
+
 // podDerivedStatus implements the Pod status mapping from BACKEND.md §4.2.
 func podDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	raw := obj.Object
@@ -413,6 +417,11 @@ func podDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	// 그것은 정상 종료의 일부다 (롤아웃, 스케일 인, 수동 삭제).
 	if obj.GetDeletionTimestamp() != nil {
 		return DerivedStatusTerminating, "Terminating"
+	}
+	for _, k := range QuarantineLabels {
+		if obj.GetLabels()[k] == "true" {
+			return DerivedStatusError, "Quarantined"
+		}
 	}
 
 	phase, _, _ := unstructured.NestedString(raw, "status", "phase")

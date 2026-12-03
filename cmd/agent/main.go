@@ -161,6 +161,9 @@ func main() {
 	// the Helm chart Deployment template (via values.yaml → ConfigMap → env:).
 	// Falls back to DefaultConfig() (small clusterSize profile) for any unset var.
 	cfg := config.FromEnv()
+	if cfg.QuarantineLabels != nil {
+		normalizer.QuarantineLabels = cfg.QuarantineLabels
+	}
 
 	// Initialise the structured JSON logger.
 	log := logger.NewDefault(cfg.LogLevel)

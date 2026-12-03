@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { changesQuery, eventsQuery, kindCountsQuery, metaQuery, namespacesQuery, problemContextQuery, problemsQuery } from "../../api/queries";
+import { changesQuery, eventsQuery, kindCountsQuery, metaQuery, namespacesQuery, problemContextQuery, problemsQuery, quarantineQuery } from "../../api/queries";
 import type { Kind, KubeEvent, NamespaceSummary, Status } from "../../api/types";
 import { ChevronRightIcon, CloseIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -694,10 +694,29 @@ function RecentTrouble() {
   );
 }
 
+/** 격리된 채 남아 있는 파드: 컨테이너는 멀쩡해 보여도 침해가 의심되어 뺀 것이므로 맨 위에 알린다. */
+function Quarantined() {
+  const [url] = useUrlState();
+  const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held");
+  if (held.length === 0) return null;
+  const sp = new URLSearchParams(carrySearch(url));
+  sp.set("view", "quarantine");
+  return (
+    <section aria-label="격리된 파드" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-l-4 border-line border-l-st-error bg-surface px-4 py-3 text-sm">
+      <span className="font-bold text-st-error">{`🔒 보안 탐지로 격리된 파드 ${held.length}개`}</span>
+      <span className="min-w-0 flex-1 truncate text-ink-2">{held.map((q) => `${q.pod.namespace}/${q.pod.name}${q.reason ? ` (${q.reason})` : ""}`).join(" · ")}</span>
+      <Link to={{ pathname: "/security", search: `?${sp.toString()}` }} className="font-semibold text-accent hover:underline">
+        사건 경과 보기
+      </Link>
+    </section>
+  );
+}
+
 export default function OverviewPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1560px] flex-col gap-6 px-6 pt-6 pb-8">
+        <Quarantined />
         <Problems />
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
           <NamespaceTable />

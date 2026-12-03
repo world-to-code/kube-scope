@@ -11,6 +11,7 @@ components:
   - ../components/external-secrets
   - ../components/cilium
   - ../components/prometheus
+  - ../components/loki # 격리된 파드의 실행 시도 (Tetragon → Loki)
   - ../components/mcp-clients # kube-chatops 에이전트가 /mcp 로 읽는다
 patches:
   # 브라우저가 여는 주소, 그리고 감사 기록에 남길 접속 IP 의 헤더 (cloudflared 를 거쳐 들어온다)
@@ -28,6 +29,9 @@ patches:
                   - { name: CLIENT_IP_HEADER, value: "CF-Connecting-IP" }
                   # 48시간보다 앞의 사용량과 노드 추이 (components/prometheus 의 NetworkPolicy 와 함께)
                   - { name: PROMETHEUS_URL, value: "http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090" }
+                  # 격리된 파드의 경과에 Tetragon 이 잡은 실행 시도를 넣는다 (components/loki 의 NetworkPolicy 와 함께)
+                  - { name: LOKI_URL, value: "http://loki.monitoring.svc:3100" }
+                  - { name: TETRAGON_LOKI_SELECTOR, value: '{namespace="kube-system", container="export-stdout"}' }
   # 권한 요청 알림: 이 클러스터의 Prometheus 가 읽는 레이블, Slack 알림의 "대응 문서" 링크를 요청 화면으로
   - patch: |
       apiVersion: monitoring.coreos.com/v1

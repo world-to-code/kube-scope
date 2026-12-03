@@ -364,4 +364,23 @@ func TestChannels(t *testing.T) {
 	if acted["allowed"] != 1 || acted["denied"] < 3 {
 		t.Errorf("버튼 감사 기록: %v", acted)
 	}
+
+	// 파드 하나를 가리키는 글: 두 채널에 들어온 같은 알림은 하나, 시각 순, 볼 수 있는 채널만
+	podLabels := map[string]string{"namespace": "demo", "pod": "web-x", "category": "security", "severity": "critical"}
+	_, err = s.Deliver(ctx, []Incoming{
+		{Source: "alertmanager", Kind: "alert", Fingerprint: "fx", Status: "firing", Severity: "critical", Title: "차단", Labels: podLabels},
+		{Source: "chatops", Kind: "bot", Title: "조사 결과 · x", Labels: podLabels},
+		{Source: "alertmanager", Kind: "alert", Fingerprint: "fy", Status: "firing", Title: "다른 파드", Labels: map[string]string{"namespace": "demo", "pod": "web-y"}},
+	})
+	must(err)
+	about, err := s.AboutPod(ctx, boss, "demo", "web-x", time.Now().Add(-time.Hour), time.Now().Add(time.Minute), 10)
+	must(err)
+	if len(about) != 2 || about[0].Title != "차단" || about[1].Kind != "bot" || about[0].ChannelName == "" {
+		t.Errorf("파드의 글: %+v", about)
+	}
+	nobody, err := s.CreateUser(ctx, boss, unit, "nobody")
+	must(err)
+	if about, err := s.AboutPod(ctx, Actor{ID: nobody, Name: "nobody"}, "demo", "web-x", time.Now().Add(-time.Hour), time.Now().Add(time.Minute), 10); err != nil || len(about) != 0 {
+		t.Errorf("채널 권한 없음: %+v %v", about, err)
+	}
 }

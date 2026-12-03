@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
 
 // Channels 는 채널 API 가 쓰는 저장소다.
 type Channels interface {
@@ -32,6 +35,7 @@ type Channels interface {
 	TakeQuestions(ctx context.Context, h store.Hook, limit int) ([]store.Question, error)
 	Act(ctx context.Context, who store.Actor, channel string, message int64, action string) error
 	TakeActions(ctx context.Context, h store.Hook, limit int) ([]store.ActionRequest, error)
+	AboutPod(ctx context.Context, who store.Actor, namespace, pod string, from, to time.Time, limit int) ([]store.PodMessage, error)
 }
 
 // ChannelRoutes 는 채널 엔드포인트를 단다. 화면용은 로그인 세션, /hooks/ 는 받는 토큰으로 들어온다.
@@ -45,6 +49,7 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 		"POST /api/v1/channels/{id}/read":                   s.markRead(c),
 		"POST /api/v1/channels/{id}/ask":                    s.ask(c),
 		"POST /api/v1/channels/{id}/messages/{message}/act": s.act(c),
+		"GET /api/v1/channel-messages":                     s.aboutPod(c),
 		"GET /api/v1/channels/{id}/hooks":                   s.hooks(c, true),
 		"POST /api/v1/channels/{id}/hooks":                  s.createHook(c, true),
 		"GET /api/v1/channel-hooks":                         s.hooks(c, false),
@@ -120,6 +125,23 @@ func (s *Server) messages(c Channels) handler {
 			items = []store.Message{}
 		}
 		return map[string]any{"items": items, "next": next}, nil
+	}
+}
+
+// aboutPod 는 파드 하나를 가리키는 알림·챗봇 글이다 (볼 수 있는 채널에서). 격리된 파드의 경과를 그릴 때 쓴다.
+func (s *Server) aboutPod(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		q := r.URL.Query()
+		ns, pod := q.Get("namespace"), q.Get("pod")
+		if !dnsLabel.MatchString(ns) || !dnsLabel.MatchString(pod) {
+			return nil, access.ErrInvalid
+		}
+		from, err1 := time.Parse(time.RFC3339, q.Get("from"))
+		to, err2 := time.Parse(time.RFC3339, q.Get("to"))
+		if err1 != nil || err2 != nil || !from.Before(to) || to.Sub(from) > 8*24*time.Hour {
+			return nil, access.ErrInvalid
+		}
+		return list(c.AboutPod(r.Context(), who, ns, pod, from, to, 50))
 	}
 }
 

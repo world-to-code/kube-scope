@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { quarantineQuery } from "../../api/queries";
@@ -8,6 +9,7 @@ import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
 import { aroundWindow, canReplay, replaySearch } from "../../lib/replay";
 import { useNow } from "../../lib/clock";
+import { QuarantineStoryPanel } from "./QuarantineStory";
 import { formatFull, formatRelative, parseTime, toIso } from "../../lib/time";
 
 const STATE: Record<Quarantine["state"], { label: string; tone: string; hint: string }> = {
@@ -37,8 +39,8 @@ export function QuarantineView() {
         <EmptyState title="격리된 파드가 없습니다" hint="최근 7일 동안 볼 수 있는 네임스페이스에서 격리된 파드가 없습니다." />
       ) : (
         <ul aria-label="격리된 파드" className="flex flex-col gap-3 p-4 sm:px-5">
-          {items.map((q) => (
-            <QuarantineCard key={q.pod.uid} q={q} url={url} />
+          {items.map((q, i) => (
+            <QuarantineCard key={q.pod.uid} q={q} url={url} first={i === 0} />
           ))}
         </ul>
       )}
@@ -46,8 +48,9 @@ export function QuarantineView() {
   );
 }
 
-function QuarantineCard({ q, url }: { q: Quarantine; url: UrlState }) {
+function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first: boolean }) {
   const live = useNow();
+  const [open, setOpen] = useState(first || q.state === "held");
   const now = url.atMs ?? live;
   const at = parseTime(q.quarantinedAt) ?? parseTime(q.stateAt);
   const st = STATE[q.state];
@@ -100,21 +103,23 @@ function QuarantineCard({ q, url }: { q: Quarantine; url: UrlState }) {
             : `${st.hint}${until !== null ? ` (${formatFull(until)})` : ""}`}
         </dd>
       </dl>
+      {open ? <QuarantineStoryPanel q={q} /> : null}
       <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-sm">
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-semibold text-ink hover:underline">
+          {open ? "경과 접기" : "사건 경과 보기"}
+        </button>
         {replay && q.workload ? (
           <Link
             to={{ pathname: `/replay/${encodeURIComponent(q.workload.uid)}`, search: replaySearch({ namespace: url.namespace, from: replay.from, to: replay.to, t: at !== null ? toIso(at) : null }) }}
             className="font-semibold text-accent hover:underline"
           >
-            격리 앞뒤 재연 (앞뒤 15분)
+            워크로드 재연 (파드 교체, 앞뒤 15분)
           </Link>
         ) : null}
         <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.pod.namespace), uid: q.pod.uid, at: podAt }) }} className="font-semibold text-accent hover:underline">
           {podAt ? "격리 직후의 파드" : "파드 자세히"}
         </Link>
-        <Link to={{ pathname: "/channels" }} className="text-ink-2 hover:underline">
-          챗봇 알림·버튼은 채널에서
-        </Link>
+
       </div>
     </li>
   );

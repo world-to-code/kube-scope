@@ -17,6 +17,7 @@ type grantFilter struct {
 
 var actionPermission = map[Action]access.Permission{
 	View: access.ResourceView, History: access.ResourceHistory, Events: access.ResourceEvents, Metrics: access.PodMetrics,
+	Logs: access.PodLogs,
 }
 
 // everything 은 최고 관리자의 범위다. 따로 예외를 두지 않고 모든 것을 허용하는 권한으로 같은 길을 지나게 한다.

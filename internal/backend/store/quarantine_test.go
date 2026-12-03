@@ -63,6 +63,12 @@ func TestQuarantines(t *testing.T) {
 	if got, err := s.Quarantines(WithScope(ctx, sc), "default", nil, at(-60), at(10), 10); err != nil || len(got) != 2 {
 		t.Errorf("demo 만 볼 때: %+v %v", got, err)
 	}
+	if ok, err := s.Allowed(WithScope(ctx, sc), "default", "q1", Logs); err != nil || ok {
+		t.Errorf("쿠버네티스 권한에는 로그가 없다: %v %v", ok, err)
+	}
+	if ok, err := s.Allowed(ctx, "default", "q1", Logs); err != nil || !ok {
+		t.Errorf("제한 없음: %v %v", ok, err)
+	}
 	none, _ := NewScope(nil)
 	if got, err := s.Quarantines(WithScope(ctx, none), "default", nil, at(-60), at(10), 10); err != nil || len(got) != 0 {
 		t.Errorf("권한 없음: %+v %v", got, err)

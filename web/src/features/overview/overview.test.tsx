@@ -180,4 +180,18 @@ describe("OverviewPage", () => {
     expect(await screen.findByRole("heading", { name: "모든 리소스가 정상입니다" })).toBeInTheDocument();
     expect(await screen.findByText("최근 1시간: 경고 이벤트가 없었습니다")).toBeInTheDocument();
   });
+
+  it("격리된 채 남은 파드가 있으면 맨 위에 알리고 경과로 잇는다", async () => {
+    stub([], [], [], {
+      "/api/v1/quarantine": () => ({ from: iso(600), to: iso(0), items: [
+        { pod: { uid: "q", kind: "Pod", namespace: "shop", name: "cart-x" }, workload: null, app: "cart", reason: "DemoCompromiseBlocked", quarantinedAt: iso(3), state: "held", stateAt: iso(0), phase: "Running", node: "" },
+        { pod: { uid: "g", kind: "Pod", namespace: "shop", name: "cart-old" }, workload: null, app: "cart", reason: "", quarantinedAt: iso(300), state: "gone", stateAt: iso(200), phase: "", node: "" },
+      ] }),
+    });
+    renderApp(page, "/");
+    const banner = await screen.findByRole("region", { name: "격리된 파드" });
+    expect(banner).toHaveTextContent("보안 탐지로 격리된 파드 1개");
+    expect(banner).toHaveTextContent("shop/cart-x (DemoCompromiseBlocked)");
+    expect(within(banner).getByRole("link", { name: "사건 경과 보기" }).getAttribute("href")).toContain("view=quarantine");
+  });
 });

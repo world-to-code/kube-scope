@@ -26,6 +26,7 @@ const (
 	History               // 과거 상태와 변화
 	Events
 	Metrics // Pod 의 사용량
+	Logs    // Pod 의 로그와 그 파드에서 잡힌 보안 이벤트 (실행한 명령줄)
 )
 
 // StateAction 은 at 시각의 상태를 보는 데 필요한 동작이다. 과거의 상태를 하나씩 보면 이력을 보는 것과 같다.
@@ -254,6 +255,9 @@ func (r reach) sql(name string, args *[]any) string {
 const podMetrics = "metrics.k8s.io/pods"
 
 func (k kubeFilter) kinds(a Action, args *[]any) string {
+	if a == Logs {
+		return "false"
+	}
 	cond := k.byKind.sql("kind", args)
 	if a == Metrics {
 		return "kind = 'Pod' and (" + cond + ") and (" + k.byName.sql("'"+podMetrics+"'::text", args) + ")"
@@ -274,6 +278,9 @@ func (k kubeFilter) events(args *[]any) string {
 }
 
 func (k kubeFilter) sees(a Action, kind, namespace, _ string) bool {
+	if a == Logs { // 쿠버네티스 권한으로 볼 때는 로그 권한을 모른다: 막는다
+		return false
+	}
 	if a == Metrics && (kind != "Pod" || !k.byName.has(podMetrics, namespace)) {
 		return false
 	}
@@ -281,6 +288,9 @@ func (k kubeFilter) sees(a Action, kind, namespace, _ string) bool {
 }
 
 func (k kubeFilter) seesAll(a Action, kind string) bool {
+	if a == Logs {
+		return false
+	}
 	if a == Metrics && (kind != "Pod" || !slices.Contains(k.byName.all, podMetrics)) {
 		return false
 	}

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { PodSecurity, QuarantineResponse, ResourceRef, SecurityResponse } from "../../api/types";
+import type { PodSecurity, Quarantine, QuarantineResponse, QuarantineStory, ResourceRef, SecurityResponse } from "../../api/types";
 import { coverageGroups, describePolicy, policyNames } from "../../lib/security";
 import { renderApp, stubFetch } from "../../test/utils";
 import SecurityPage from "./SecurityPage";
@@ -163,7 +163,27 @@ describe("SecurityPage", () => {
         { pod: ref("Pod", "demo-app-7c9-a1"), workload: null, app: "demo-app", reason: "", quarantinedAt: at, state: "gone", stateAt: at, phase: "Running", node: "" },
       ],
     };
-    const { calls } = stubFetch({ "/api/v1/quarantine": () => Q }); // /security 는 없음 (권한 없음과 같다)
+    const t = (min: number) => new Date(Date.parse(at) + min * 60_000).toISOString();
+    const ev = (min: number) => ({ at: t(min), policies: ["privesc-block"], action: "SIGKILL", hook: "security_bprm_check", process: "/usr/bin/bash", parent: "/usr/bin/bash", target: "/usr/bin/su", container: "php", uid: 33 });
+    const STORY: QuarantineStory = {
+      quarantine: Q.items[0] as Quarantine,
+      life: [{ at, kind: "quarantined" }, { at: t(0.1), kind: "replaced", ref: ref("Pod", "demo-app-7c9-new") }],
+      security: {
+        state: "ok",
+        events: [{ ...ev(-11), action: "EXEC", policies: null, process: "/usr/bin/bash", parent: "/usr/bin/containerd-shim-runc-v2 -id x", target: "" }, ev(-10), ev(-9), ev(-8)],
+        truncated: false,
+        from: t(-120),
+        to: t(30),
+      },
+    };
+    const ALERT = { id: 5, source: "alertmanager", kind: "alert", title: "차단", body: "bash 를 막고 격리합니다", labels: { alertname: "DemoCompromiseBlocked" }, links: [], status: "firing", startsAt: t(-1), createdAt: t(-1), updatedAt: t(-1), channel: "c9", channelName: "보안" };
+    const BOT = { id: 6, source: "chatops", kind: "bot", title: "조사 결과 · 주의", body: "웹 진입 흔적 없음", labels: {}, links: [], createdAt: t(1), updatedAt: t(1), channel: "c9", channelName: "보안" };
+    const { calls } = stubFetch({
+      "/api/v1/quarantine": () => Q, // /security 는 없음 (권한 없음과 같다)
+      "/api/v1/quarantine/uid-demo-app-7c9-x2": () => STORY,
+      "/api/v1/quarantine/uid-demo-app-7c9-a1": () => ({ ...STORY, quarantine: Q.items[1], security: { ...STORY.security, state: "forbidden", events: [] } }),
+      "/api/v1/channel-messages": () => ({ items: [ALERT, BOT] }),
+    });
     renderApp(<SecurityPage />, "/security?view=quarantine&namespace=demo");
     const list = await screen.findByRole("list", { name: "격리된 파드" });
     const rows = within(list).getAllByRole("listitem");
@@ -172,9 +192,27 @@ describe("SecurityPage", () => {
     expect(held).toHaveTextContent("격리 중");
     expect(held).toHaveTextContent("웹셸 의심 요청 (DemoWebshell)");
     expect(held).toHaveTextContent("Running · 노드 n1");
-    expect(within(held).getByRole("link", { name: "격리 앞뒤 재연 (앞뒤 15분)" }).getAttribute("href")).toMatch(/^\/replay\/uid-demo-app\?.*t=/);
+    expect(within(held).getByRole("link", { name: "워크로드 재연 (파드 교체, 앞뒤 15분)" }).getAttribute("href")).toMatch(/^\/replay\/uid-demo-app\?.*t=/);
+    // 격리 중인 것은 경과를 펼쳐 둔다: 막은 명령(같은 것은 한 줄로), 알림, 격리, 새 파드, 챗봇 조사가 시각 순
+    const story = await within(held).findByRole("region", { name: "사건 경과" });
+    expect(await within(story).findByText(/알림 발생 · DemoCompromiseBlocked/)).toBeInTheDocument();
+    const steps = within(story).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(steps).toHaveLength(6);
+    expect(steps[0]).toContain("명령이 실행됐습니다");
+    expect(steps[0]).toContain("컨테이너 밖에서 들어온 실행 (kubectl exec 등)");
+    expect(steps[1]).toContain("Tetragon 이 실행을 막았습니다 (프로세스 종료) · su 실행 시도 · 3번");
+    expect(steps[1]).toContain("/usr/bin/bash → /usr/bin/su");
+    expect(steps[1]).toContain("privesc-block (권한 상승 도구(su·sudo 등) 실행이나 setuid 설정)");
+    expect(steps[2]).toContain("알림 발생");
+    expect(steps[3]).toContain("파드를 격리했습니다");
+    expect(steps[4]).toContain("demo-app-7c9-new");
+    expect(steps[5]).toContain("챗봇 · 조사 결과 · 주의");
+    expect(within(story).getByText(/su 실행 3번을 Tetragon 이 막았고/)).toBeInTheDocument();
+    expect(calls.find((c) => c.startsWith("/api/v1/channel-messages?"))).toContain("pod=demo-app-7c9-x2");
     expect(gone).toHaveTextContent("지워짐");
     expect(gone).toHaveTextContent("기록 없음");
+    await userEvent.click(within(gone).getByRole("button", { name: "사건 경과 보기" }));
+    expect(await within(gone).findByText(/‘로그 보기’ 권한이 있어야 보입니다/)).toBeInTheDocument();
     expect(within(gone).queryByRole("link", { name: /재연/ })).toBeNull();
     expect(within(gone).getByRole("link", { name: "격리 직후의 파드" }).getAttribute("href")).toContain("at=");
     expect(screen.getByRole("button", { name: /격리된 파드\s*1/ })).toBeInTheDocument();

@@ -462,6 +462,38 @@ export interface Quarantine {
   node: string;
 }
 
+/** Tetragon 이 그 파드에서 잡은 실행 시도 하나 (같은 시도에 걸린 정책은 합친다). */
+export interface SecurityEvent {
+  at: string;
+  policies: string[] | null;
+  /** SIGKILL: 프로세스를 죽였다, OVERRIDE: 그 호출만 실패, POST: 기록만 */
+  action: string;
+  hook: string;
+  process: string;
+  parent: string;
+  target: string;
+  container: string;
+  uid: number | null;
+}
+
+export interface QuarantineStory {
+  quarantine: Quarantine;
+  life: { at: string; kind: "created" | "quarantined" | "replaced" | "deleted" | "released"; ref?: ResourceRef }[];
+  security: {
+    state: "ok" | "not_configured" | "forbidden" | "unavailable";
+    events: SecurityEvent[];
+    truncated: boolean;
+    from: string;
+    to: string;
+  };
+}
+
+/** 파드 하나를 가리키는 채널 글 (알림, 챗봇 조사·조치) */
+export interface PodMessage extends ChannelMessage {
+  channel: string;
+  channelName: string;
+}
+
 export interface QuarantineResponse {
   items: Quarantine[];
   from: string;

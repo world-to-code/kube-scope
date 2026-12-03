@@ -57,6 +57,7 @@ func main() {
 		{"zz-network-cilium.yaml", `eq .Values.networkPolicy "cilium"`, func() ([]byte, error) { return files(main, "deploy/components/cilium/policies.yaml") }},
 		{"zz-servicemonitors.yaml", ".Values.prometheus.serviceMonitors", func() ([]byte, error) { return files(main, "deploy/components/prometheus/servicemonitors.yaml") }},
 		{"zz-prometheus-read.yaml", ".Values.prometheus.url", func() ([]byte, error) { return files(main, "deploy/components/prometheus/prometheus-read.yaml") }},
+		{"zz-loki-read.yaml", ".Values.loki.url", func() ([]byte, error) { return files(main, "deploy/components/loki/loki-read.yaml") }},
 		{"zz-mcp-clients.yaml", ".Values.mcp.clients", func() ([]byte, error) { return files(main, "deploy/components/mcp-clients/policies.yaml") }},
 	})
 	// 다른 클러스터의 agent: 운영과 같은 권한(deploy/kubescope-agent)과 같은 Deployment(deploy/base 의 agent 부분).

@@ -134,6 +134,8 @@ export interface TableContext {
   /** 노드 이름 → 현재 사용량. 없으면(과거 시점, 수집 안 함) 사용률 열은 비어 있다 */
   podUsage?: UsageIndex;
   nodeUsage?: ReadonlyMap<string, { cpuMilli: number; memoryBytes: number }>;
+  /** 격리된 채 남아 있는 파드의 uid (보안 탐지로 격리) */
+  jailed?: ReadonlySet<string>;
 }
 
 /** 사용률이 이 이상이면 강조한다. */

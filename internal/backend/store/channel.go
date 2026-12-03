@@ -783,6 +783,34 @@ type Message struct {
 	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
+const messageCols = `id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, author,
+  coalesce((select u.name from access_user u where u.id::text = channel_message.author), ''), actions,
+  (select jsonb_build_object('action', a.action_id, 'by', coalesce(u.name, ''), 'status', a.status, 'at', a.created_at)
+   from channel_action a left join access_user u on u.id = a.user_id
+   where a.message_id = channel_message.id and a.created_at > channel_message.updated_at order by a.id desc limit 1),
+  starts_at, ends_at, created_at, updated_at`
+
+func scanMessage(r pgx.Row, more ...any) (Message, error) {
+	var m Message
+	var labels, links, actions, acting []byte
+	err := r.Scan(append([]any{&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links,
+		&m.Author, &m.AuthorName, &actions, &acting, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt}, more...)...)
+	_ = json.Unmarshal(labels, &m.Labels)
+	_ = json.Unmarshal(links, &m.Links)
+	if m.Links == nil {
+		m.Links = []Link{}
+	}
+	_ = json.Unmarshal(actions, &m.Actions)
+	if m.Actions == nil {
+		m.Actions = []BotAction{}
+	}
+	if len(acting) > 0 {
+		m.Acting = &Acting{}
+		_ = json.Unmarshal(acting, m.Acting)
+	}
+	return m, err
+}
+
 // Messages 는 채널 기록을 최근 것부터 준다. before 가 0 이 아니면 그 ID 보다 앞의 것. firing 이면 발생 중인 알림만.
 func (s *Store) Messages(ctx context.Context, who Actor, channel string, before int64, limit int, firing bool) ([]Message, error) {
 	st, err := s.LoadAccess(ctx)
@@ -811,35 +839,12 @@ func (s *Store) Messages(ctx context.Context, who Actor, channel string, before 
 	}
 	args = append(args, limit)
 	rows, err := s.pool.Query(ctx, `
-select id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, author,
-  coalesce((select u.name from access_user u where u.id::text = channel_message.author), ''), actions,
-  (select jsonb_build_object('action', a.action_id, 'by', coalesce(u.name, ''), 'status', a.status, 'at', a.created_at)
-   from channel_action a left join access_user u on u.id = a.user_id
-   where a.message_id = channel_message.id and a.created_at > channel_message.updated_at order by a.id desc limit 1),
-  starts_at, ends_at, created_at, updated_at
+select `+messageCols+`
 from channel_message where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len(args)), args...)
 	if err != nil {
 		return nil, fmt.Errorf("채널 기록 조회: %w", err)
 	}
-	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
-		var m Message
-		var labels, links, actions, acting []byte
-		err := r.Scan(&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links, &m.Author, &m.AuthorName, &actions, &acting, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt)
-		_ = json.Unmarshal(labels, &m.Labels)
-		_ = json.Unmarshal(links, &m.Links)
-		if m.Links == nil {
-			m.Links = []Link{}
-		}
-		_ = json.Unmarshal(actions, &m.Actions)
-		if m.Actions == nil {
-			m.Actions = []BotAction{}
-		}
-		if len(acting) > 0 {
-			m.Acting = &Acting{}
-			_ = json.Unmarshal(acting, m.Acting)
-		}
-		return m, err
-	})
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) { return scanMessage(r) })
 	if err != nil {
 		return nil, fmt.Errorf("채널 기록 조회: %w", err)
 	}

@@ -17,6 +17,8 @@ type Config struct {
 	// Cluster-scoped resources (Node, PV) are never filtered by this list.
 	// Defaults to [kube-system, kube-public, kube-node-lease].
 	ExcludeNamespaces []string
+	// QuarantineLabels 가 nil 이 아니면 normalizer 의 격리 라벨을 바꾼다.
+	QuarantineLabels []string
 
 	// ExcludeResources lists resource types (plural, lower-case, e.g. "secrets")
 	// that must not be watched at all. No informer is created for them, so the
@@ -188,6 +190,15 @@ func FromEnv() Config {
 		}
 		if len(filtered) > 0 {
 			cfg.ExcludeNamespaces = filtered
+		}
+	}
+	// 격리 라벨: 쉼표로 나눈 라벨 키. "-" 면 격리를 따로 보지 않는다.
+	if v, ok := os.LookupEnv("KUBESCOPE_QUARANTINE_LABELS"); ok {
+		cfg.QuarantineLabels = []string{}
+		for _, p := range strings.Split(v, ",") {
+			if t := strings.TrimSpace(p); t != "" && t != "-" {
+				cfg.QuarantineLabels = append(cfg.QuarantineLabels, t)
+			}
 		}
 	}
 	if v := os.Getenv("KUBESCOPE_EXCLUDE_RESOURCES"); v != "" {

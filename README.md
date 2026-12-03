@@ -103,6 +103,7 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 | `secrets.generate` | `true` | 비밀값 다섯 개를 만듭니다. 있으면 그대로 두고, `helm uninstall` 해도 남습니다. 직접 만들었다면 `false` |
 | `prometheus.url` | 없음 | 48시간보다 앞의 사용량과 노드 사용 추이 ([설정](#설정)의 `PROMETHEUS_URL`) |
 | `prometheus.serviceMonitors` | `false` | Prometheus Operator의 ServiceMonitor |
+| `loki.url`, `loki.tetragonSelector` | 없음 | 격리된 파드의 경과에 Tetragon 이 잡은 실행 시도를 넣습니다 ([설정](#설정)의 `LOKI_URL`) |
 | `image.tags.<부품>` | 차트에 담긴 태그 | 부품(agent, backend, live, binder, web)마다의 이미지 태그 |
 | `clientIpHeader`, `extraEnv.<부품>` | 없음 | 감사 기록의 접속 IP 헤더, 더할 환경 변수 |
 
@@ -294,6 +295,9 @@ KubeScope 는 조치를 실행하지 않습니다. 누른 것을 적어 두면(�
 kube-chatops 처럼 보안 탐지로 파드를 격리하는 도구가 `security.kube-chatops/quarantine` 라벨을 붙이면, 보안 화면의 **격리된 파드** 탭에 최근 7일의 격리가 나옵니다.
 격리 근거(`security.kube-chatops/reason`), 시각(`…/quarantined-at`), 원래 앱(`…/original-labels`), 지금 상태(격리 중, 지워짐, 풀림)를 보이고, 격리 전 워크로드의 격리 앞뒤 재연과 격리 직후의 파드로 잇습니다.
 라벨과 어노테이션은 이미 모으는 메타데이터라 따로 수집하지 않으며, 볼 수 있는 파드만 나옵니다 (`GET /api/v1/quarantine`). 채널의 알림·챗봇 글이 가리키는 파드(`namespace`·`pod` 라벨)가 격리됐으면 카드에 🔒 표시가 붙습니다.
+카드의 **사건 경과**는 한 격리의 흐름을 시각 순으로 잇습니다: 셸에서 실행한 명령(컨테이너 밖에서 들어온 `kubectl exec` 인지까지), Tetragon 이 막은 실행(대상, 정책, 프로세스 종료·호출 거부·기록만), 같은 파드를 가리키는 알림과 챗봇 조사·조치 글, 격리, ReplicaSet 이 띄운 새 파드, 삭제 (`GET /api/v1/quarantine/{uid}`, `GET /api/v1/channel-messages`).
+실행한 명령줄은 로그와 같이 다뤄 그 파드의 **로그 보기** 권한이 있어야 보이고, 알림·챗봇 글은 볼 수 있는 채널의 것만 나옵니다. Tetragon 이벤트는 `LOKI_URL` 을 설정해야 보입니다.
+격리된 파드는 수집기가 오류(`Quarantined`)로 기록하므로 개요·워크로드 목록·변경 이력에도 드러나고, 파드 목록 이름 옆에 🔒 격리 표시가, 개요 맨 위에 격리 중인 파드 안내가 붙습니다.
 KubeScope 는 격리하거나 풀거나 지우지 않습니다. 지우기는 챗봇 글의 ‘격리 파드 삭제’ 버튼(`channel.act`)으로 합니다.
 
 ## 만들어지는 것
@@ -404,9 +408,11 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 | backend | `RETENTION_DAYS` | `7` | 이벤트와 변경 이력을 두는 날 수. `0` 이면 지우지 않습니다 |
 | backend | `USAGE_RETENTION_HOURS` | `48` | Pod 사용량을 두는 시간 |
 | backend | `PROMETHEUS_URL` | 없음 | 있으면 48시간보다 앞의 사용량(보존 기간까지)과 노드 사용 추이를 Prometheus 에서 읽습니다 (예: `http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090`). backend 가 Prometheus 의 9090 에 닿아야 하고(`deploy/components/prometheus` 의 NetworkPolicy), Prometheus 쪽에 들어오는 정책이 있으면 kubescope 의 backend 를 허용해야 합니다. cAdvisor(kubelet)와 node-exporter 를 긁고 있어야 합니다 |
+| backend | `LOKI_URL`, `TETRAGON_LOKI_SELECTOR` | 없음 | 있으면 격리된 파드의 경과에 Tetragon 이벤트(셸에서 실행한 명령, 정책이 막은 실행과 그 조치)를 Loki 에서 읽어 넣습니다. 셀렉터는 Tetragon 의 JSON 이벤트 줄이 있는 스트림입니다 (예: `{namespace="kube-system", container="export-stdout"}`). 파드 하나, 격리 전 2시간~격리 뒤 30분, 2000줄까지만 읽습니다. backend 가 Loki 의 3100 에 닿아야 합니다(`deploy/components/loki` 의 NetworkPolicy) |
 | backend, live | `CLIENT_IP_HEADER` | 없음 | 감사 기록에 남길 접속 IP의 헤더 (예: `X-Forwarded-For`). **믿을 수 있는 프록시가 덮어쓰는 헤더만** 쓰세요 |
 | agent | `KUBESCOPE_EXTRA_RESOURCES` | `all` | 기본 종류 말고 더 볼 종류. 쉼표로 이름을 적거나 `all`. 없는 CRD나 권한 없는 종류는 건너뜁니다 |
 | agent | `KUBESCOPE_EXCLUDE_NAMESPACES` | `kube-public,kube-node-lease` | 지켜보지 않을 네임스페이스 |
+| agent | `KUBESCOPE_QUARANTINE_LABELS` | `security.kube-chatops/quarantine` | 값이 `true` 면 격리로 보는 라벨 키 (쉼표로 여럿). 격리된 파드는 컨테이너가 멀쩡해도 오류(`Quarantined`)로 기록됩니다. `-` 면 끕니다 |
 | agent | `KUBESCOPE_EXCLUDE_RESOURCES` | `secrets` | 지켜보지 않을 종류. `secrets` 는 빼지 마세요 |
 | agent | `KUBESCOPE_CATALOG_EXCLUDE` | `reports.kyverno.io` | 전체 종류 화면에서 뺄 것 (`그룹` 이나 `그룹/리소스`) |
 | agent | `KUBESCOPE_NODE_METRICS`, `KUBESCOPE_POD_METRICS` | `true` | 사용량 수집 (metrics-server 필요) |

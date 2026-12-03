@@ -55,8 +55,13 @@ const Row = memo(function Row({
         }
         if (c.special === "name") {
           return (
-            <span key={c.id} role="gridcell" title={resource.name} className={`truncate ${bad ? "font-bold" : "font-semibold"} text-ink`}>
-              {resource.name}
+            <span key={c.id} role="gridcell" title={resource.name} className={`flex min-w-0 items-center gap-2 ${bad ? "font-bold" : "font-semibold"} text-ink`}>
+              <span className="truncate">{resource.name}</span>
+              {ctx.jailed?.has(resource.uid) ? (
+                <span title="보안 탐지로 격리된 파드입니다 (서비스에서 빠지고 통신이 막힘). 보안 › 격리된 파드에서 경과를 봅니다." className="shrink-0 rounded-full bg-st-error-soft px-1.5 py-px text-xs font-bold text-st-error">
+                  🔒 격리
+                </span>
+              ) : null}
             </span>
           );
         }

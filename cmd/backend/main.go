@@ -45,6 +45,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/manage"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
+	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -56,6 +57,7 @@ type config struct {
 	retentionDays int
 	usageKeep     time.Duration
 	prom          *prom.Client
+	tetragon      *tetragon.Client
 	clusterID     string
 	auth          auth.Config
 	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
@@ -109,6 +111,12 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.authzKube {
 		if c.identities, err = kubeid.Namespace(getenv(kubeid.Env)); err != nil {
+			return c, err
+		}
+	}
+	// 격리된 파드의 경과에 실행 시도(명령줄)를 보인다: Tetragon 이벤트가 쌓이는 Loki 와 그 스트림
+	if v := getenv("LOKI_URL"); v != "" {
+		if c.tetragon, err = tetragon.New(v, getenv("TETRAGON_LOKI_SELECTOR")); err != nil {
 			return c, err
 		}
 	}
@@ -237,6 +245,9 @@ func run(log *slog.Logger) error {
 		}
 		return names, err
 	})
+	if cfg.tetragon != nil {
+		apiSrv.WithTetragon(cfg.tetragon)
+	}
 	if cfg.prom != nil {
 		apiSrv.WithPrometheus(cfg.prom, cfg.usageKeep)
 		go func() {

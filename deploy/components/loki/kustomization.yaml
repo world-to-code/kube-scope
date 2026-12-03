@@ -1,0 +1,5 @@
+# backend 가 Loki 에서 Tetragon 이벤트(격리된 파드의 실행 시도)를 읽는 길. backend 의 LOKI_URL, TETRAGON_LOKI_SELECTOR 와 함께 쓴다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - loki-read.yaml

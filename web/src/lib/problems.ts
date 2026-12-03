@@ -142,6 +142,7 @@ const REASON_TEXT: Record<string, string> = {
   ReplicasNotReady: "준비되지 않은 Pod 이 있습니다",
   Released: "묶였던 PVC 가 지워진 채 볼륨만 남아 있습니다",
   Evicted: "노드에서 쫓겨났습니다",
+  Quarantined: "보안 탐지로 격리됐습니다 (서비스에서 빠지고 통신이 막힘)",
 };
 
 export function explainReason(reason: string): string | null {
