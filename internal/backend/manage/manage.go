@@ -40,6 +40,9 @@ type Store interface {
 	Linked(ctx context.Context, local bool) (map[string]bool, error)
 	Activity(ctx context.Context, local bool) (map[string]store.Activity, error)
 	RevokeSessions(ctx context.Context, who store.Actor, id string) error
+	CreateToken(ctx context.Context, who store.Actor, user, name string, ttl time.Duration) (string, store.APIToken, error)
+	Tokens(ctx context.Context, who store.Actor, user string) ([]store.APIToken, error)
+	RevokeToken(ctx context.Context, who store.Actor, id string) error
 	CreateRequest(ctx context.Context, who store.Actor, in store.RequestInput) (string, error)
 	Requests(ctx context.Context, who store.Actor) ([]store.Request, error)
 	DecideRequest(ctx context.Context, who store.Actor, id string, approve bool, note string) error
@@ -105,6 +108,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"POST /api/v1/access/users/{id}/invite":     s.invite,
 		"DELETE /api/v1/access/users/{id}/identity": s.remove(s.store.UnlinkUser),
 		"DELETE /api/v1/access/users/{id}/sessions": s.remove(s.store.RevokeSessions),
+		"GET /api/v1/access/users/{id}/tokens":      s.tokens,
+		"POST /api/v1/access/users/{id}/tokens":     s.createToken,
+		"DELETE /api/v1/access/tokens/{id}":         s.remove(s.store.RevokeToken),
 
 		"GET /api/v1/access/requests":               s.requests,
 		"POST /api/v1/access/requests":              s.request,
@@ -247,6 +253,33 @@ func (s *Server) rename(f func(ctx context.Context, who store.Actor, id, name st
 		}
 		return nil, f(r.Context(), who, r.PathValue("id"), in.Name)
 	}
+}
+
+func (s *Server) tokens(r *http.Request, who store.Actor) (any, error) {
+	items, err := s.store.Tokens(r.Context(), who, r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []store.APIToken{}
+	}
+	return map[string]any{"items": items}, nil
+}
+
+// createToken 은 토큰을 만든다. 토큰은 이 응답에서 한 번만 보인다.
+func (s *Server) createToken(r *http.Request, who store.Actor) (any, error) {
+	var in struct {
+		Name string
+		Days int
+	}
+	if err := decode(r, &in); err != nil {
+		return nil, err
+	}
+	token, t, err := s.store.CreateToken(r.Context(), who, r.PathValue("id"), in.Name, time.Duration(in.Days)*24*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"token": token, "info": t}, nil
 }
 
 func (s *Server) remove(f func(ctx context.Context, who store.Actor, id string) error) handler {

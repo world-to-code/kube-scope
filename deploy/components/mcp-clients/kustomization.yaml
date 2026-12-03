@@ -1,0 +1,6 @@
+# MCP 를 부르는 프로그램(AI 에이전트 등)이 클러스터 안에서 backend 의 /mcp 에 닿는 길.
+# 공개 주소(web 의 nginx)는 /api/ 만 넘기므로 /mcp 는 밖에서 닿지 않는다. 이 구성 요소가 여는 것은 클러스터 안의 길뿐이다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - policies.yaml

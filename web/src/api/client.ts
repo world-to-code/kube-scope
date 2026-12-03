@@ -1,5 +1,6 @@
 import { getCluster } from "../lib/cluster";
 import type {
+  ApiToken,
   ClusterEntry,
   AccessCheck,
   AccessRequest,
@@ -193,6 +194,14 @@ export const api = {
   /** 권한 관리의 변경. path 의 ID 는 부르는 쪽이 인코딩한다. */
   accessChange: async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {
     await send(method, `/access${path}`, body);
+  },
+
+  apiTokens: (user: string, signal?: AbortSignal) => getJson<{ items: ApiToken[] }>(`/access/users/${encodeURIComponent(user)}/tokens`, {}, signal),
+
+  /** 토큰은 이 응답에서 한 번만 받는다. */
+  createApiToken: async (user: string, name: string, days: number) => {
+    const res = await send("POST", `/access/users/${encodeURIComponent(user)}/tokens`, { name, days });
+    return (await res.json()) as { token: string; info: ApiToken };
   },
 
   /** 정책을 주기 전에 하나씩 줄 수 있는지 확인한다. 아무것도 바꾸지 않는다. */

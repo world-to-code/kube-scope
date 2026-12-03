@@ -1,0 +1,18 @@
+# 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
+{{- if .Values.mcp.clients }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: backend-mcp-clients, namespace: kubescope}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: backend}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: {kubescope.io/mcp-client: "true"}
+      ports:
+        - {port: 8080, protocol: TCP}
+{{- end }}

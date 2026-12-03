@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
+	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -50,6 +51,10 @@ type Server struct {
 
 	// Authz 는 요청한 사용자가 볼 수 있는 범위를 정한다. nil 이면 제한하지 않는다 (로그인을 쓰지 않을 때).
 	Authz Authorizer
+	// Tools 는 MCP 도구 호출을 감사 기록에 남긴다. 있을 때만 /mcp 를 연다.
+	Tools ToolAuditor
+	// PublicURL 은 MCP 결과에 붙이는 화면 링크의 앞부분이다.
+	PublicURL string
 
 	mu    sync.Mutex
 	cache map[stateKey]*cached
@@ -164,6 +169,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/usage/nodes/history", h(s.nodeHistory))
 	mux.Handle("GET /api/v1/catalog/kinds", h(s.catalogKinds))
 	mux.Handle("GET /api/v1/catalog/objects", h(s.catalogObjects))
+	if s.Tools != nil {
+		mux.HandleFunc(auth.MCPPath, s.mcp)
+	}
 	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "없는 경로다")
 	}))
@@ -191,52 +199,65 @@ func (s *Server) wrap(f func(*http.Request) (any, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		if s.Authz != nil {
-			scope, err := s.Authz.Scope(ctx)
-			if errors.Is(err, store.ErrNotFound) {
-				writeError(w, http.StatusForbidden, "not_registered", "KubeScope 사용자로 등록되지 않은 계정입니다")
-				return
-			}
-			if err != nil || scope == nil {
-				s.log.Error("권한 확인 실패", "path", r.URL.Path, "error", err)
-				writeError(w, http.StatusServiceUnavailable, "authz_unavailable", "볼 수 있는 범위를 확인하지 못했습니다")
-				return
-			}
-			ctx = store.WithScope(ctx, scope)
-		}
-		cluster, err := s.pickCluster(ctx, r.URL.Query().Get("cluster"))
-		if err != nil {
-			var ae *apiError
-			if errors.As(err, &ae) {
-				writeError(w, ae.status, ae.code, ae.message)
-			} else {
-				s.log.Error("클러스터 확인 실패", "error", err)
-				writeError(w, http.StatusServiceUnavailable, "unavailable", "클러스터를 확인하지 못했습니다")
-			}
+		ctx, ae := s.prepare(ctx, r)
+		if ae != nil {
+			writeError(w, ae.status, ae.code, ae.message)
 			return
 		}
-		ctx = context.WithValue(ctx, clusterKey{}, cluster)
 		out, err := f(r.WithContext(ctx))
-		var ae *apiError
-		switch {
-		case err == nil:
+		if err == nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-store")
 			if err := json.NewEncoder(w).Encode(out); err != nil {
 				s.log.Warn("응답 쓰기 실패", "path", r.URL.Path, "error", err)
 			}
-		case errors.As(err, &ae):
-			writeError(w, ae.status, ae.code, ae.message)
-		case errors.Is(err, store.ErrNotFound):
-			writeError(w, http.StatusNotFound, "not_found", "없는 리소스다")
-		case errors.Is(err, context.Canceled):
-			// 클라이언트가 끊었다. 쓸 곳이 없다.
-		default:
-			// 내부 오류의 내용(SQL, 주소)은 밖으로 내보내지 않는다
-			s.log.Error("API 오류", "path", r.URL.Path, "query", r.URL.RawQuery, "error", err)
-			writeError(w, http.StatusInternalServerError, "internal", "서버 오류")
+			return
 		}
+		if errors.Is(err, context.Canceled) {
+			return // 클라이언트가 끊었다. 쓸 곳이 없다.
+		}
+		ae = s.publicError(r, err)
+		writeError(w, ae.status, ae.code, ae.message)
 	})
+}
+
+// prepare 는 요청한 사람이 볼 수 있는 범위와 클러스터를 ctx 에 넣는다. 못 하면 응답할 오류를 준다.
+func (s *Server) prepare(ctx context.Context, r *http.Request) (context.Context, *apiError) {
+	if s.Authz != nil {
+		scope, err := s.Authz.Scope(ctx)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, &apiError{http.StatusForbidden, "not_registered", "KubeScope 사용자로 등록되지 않은 계정입니다"}
+		}
+		if err != nil || scope == nil {
+			s.log.Error("권한 확인 실패", "path", r.URL.Path, "error", err)
+			return nil, &apiError{http.StatusServiceUnavailable, "authz_unavailable", "볼 수 있는 범위를 확인하지 못했습니다"}
+		}
+		ctx = store.WithScope(ctx, scope)
+	}
+	cluster, err := s.pickCluster(ctx, r.URL.Query().Get("cluster"))
+	if err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) {
+			return nil, ae
+		}
+		s.log.Error("클러스터 확인 실패", "error", err)
+		return nil, &apiError{http.StatusServiceUnavailable, "unavailable", "클러스터를 확인하지 못했습니다"}
+	}
+	return context.WithValue(ctx, clusterKey{}, cluster), nil
+}
+
+// publicError 는 밖으로 내보낼 오류다. 내부 오류의 내용(SQL, 주소)은 내보내지 않고 로그에만 남긴다.
+func (s *Server) publicError(r *http.Request, err error) *apiError {
+	var ae *apiError
+	switch {
+	case errors.As(err, &ae):
+		return ae
+	case errors.Is(err, store.ErrNotFound):
+		return &apiError{http.StatusNotFound, "not_found", "없는 리소스다"}
+	default:
+		s.log.Error("API 오류", "path", r.URL.Path, "query", r.URL.RawQuery, "error", err)
+		return &apiError{http.StatusInternalServerError, "internal", "서버 오류"}
+	}
 }
 
 // ── 인자 해석 ─────────────────────────────────────────────────────────────────

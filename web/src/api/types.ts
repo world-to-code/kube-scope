@@ -977,3 +977,14 @@ export interface SchedulingResponse {
   partial: boolean;
   notChecked: string[];
 }
+
+/** API 토큰 (MCP 등 프로그램이 그 사용자의 권한으로 읽는다). 토큰 값은 만들 때만 받는다. */
+export interface ApiToken {
+  id: string;
+  user: string;
+  name: string;
+  createdAt: string;
+  createdBy: string;
+  expiresAt: string;
+  lastUsedAt?: string;
+}

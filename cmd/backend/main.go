@@ -269,6 +269,8 @@ func run(log *slog.Logger) error {
 				log.Info("첫 최고 관리자를 만들었다")
 			}
 		}
+		// MCP: AI 에이전트가 API 토큰으로 읽는다 (/mcp, 읽기 전용, 호출마다 감사 기록).
+		apiSrv.Tools, apiSrv.PublicURL = st, cfg.auth.PublicURL
 		ms := manage.New(st, cfg.auth.Local(), log)
 		ms.Live = cfg.live
 		ms.Cluster = cfg.clusterID
@@ -278,6 +280,7 @@ func run(log *slog.Logger) error {
 	apiSrv.Routes(mux)
 	au := auth.New(cfg.auth, st, log).TrackActivity(st.TouchSession)
 	au.UseLocal(st)
+	au.UseTokens(st)
 	au.Routes(mux)
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: manage.RecordClient(cfg.ipHeader, au.Protect(mux)), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 

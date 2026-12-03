@@ -130,6 +130,7 @@ type Auth struct {
 	log      *slog.Logger
 	now      func() time.Time
 	local    *local // 자체 로그인을 쓸 때만 있다
+	tokens   Tokens // API 토큰을 받을 때만 있다 (MCPPath 에서만)
 	touch    func(ctx context.Context, idHash []byte, now time.Time) error
 
 	mu       sync.Mutex
@@ -146,6 +147,58 @@ func New(cfg Config, sessions Sessions, log *slog.Logger) *Auth {
 func (a *Auth) TrackActivity(touch func(ctx context.Context, idHash []byte, now time.Time) error) *Auth {
 	a.touch = touch
 	return a
+}
+
+// MCPPath 는 API 토큰으로만 쓰는 경로다. 토큰은 이 경로에서만 받고, 이 경로는 세션 쿠키를 받지 않는다.
+const MCPPath = "/mcp"
+
+// Tokens 는 API 토큰의 주인을 찾는다. 없거나 만료됐거나 주인이 사용 중지됐으면 store.ErrNotFound.
+type Tokens interface {
+	TokenActor(ctx context.Context, token string, now time.Time) (store.Actor, error)
+}
+
+// UseTokens 는 MCPPath 에서 API 토큰을 받게 한다.
+func (a *Auth) UseTokens(t Tokens) *Auth {
+	a.tokens = t
+	return a
+}
+
+type tokenKey struct{}
+
+// TokenActorFrom 은 API 토큰으로 들어온 요청의 주인을 준다.
+func TokenActorFrom(ctx context.Context) (store.Actor, bool) {
+	v, ok := ctx.Value(tokenKey{}).(store.Actor)
+	return v, ok
+}
+
+// WithTokenActor 는 시험과 내부 호출에서 토큰 주인을 넣는다.
+func WithTokenActor(ctx context.Context, who store.Actor) context.Context {
+	return context.WithValue(ctx, tokenKey{}, who)
+}
+
+func (a *Auth) token(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	// 브라우저가 보낸 요청이면 이 사이트에서 온 것만 받는다 (DNS rebinding 막기). 프로그램은 Origin 을 보내지 않는다.
+	if o := r.Header.Get("Origin"); o != "" && o != a.cfg.PublicURL {
+		writeJSON(w, http.StatusForbidden, errorBody("bad_origin", "다른 사이트에서 온 요청입니다"))
+		return
+	}
+	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if a.tokens == nil || !ok || raw == "" {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="kubescope"`)
+		writeJSON(w, http.StatusUnauthorized, errorBody("unauthenticated", "API 토큰이 필요합니다"))
+		return
+	}
+	who, err := a.tokens.TokenActor(r.Context(), strings.TrimSpace(raw), a.now())
+	switch {
+	case err == nil:
+		next.ServeHTTP(w, r.WithContext(WithTokenActor(r.Context(), who)))
+	case errors.Is(err, store.ErrNotFound):
+		w.Header().Set("WWW-Authenticate", `Bearer realm="kubescope", error="invalid_token"`)
+		writeJSON(w, http.StatusUnauthorized, errorBody("unauthenticated", "토큰이 없거나 만료됐습니다"))
+	default:
+		a.log.Error("토큰 확인 실패", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, errorBody("auth_unavailable", "토큰을 확인하지 못했습니다"))
+	}
 }
 
 // Routes 는 로그인 엔드포인트를 단다.
@@ -200,6 +253,10 @@ func (a *Auth) Protect(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if open[r.URL.Path] {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == MCPPath {
+			a.token(w, r, next)
 			return
 		}
 		// 쿠키는 같은 상위 도메인의 다른 서비스가 보낸 요청에도 실린다. 바꾸는 요청은 이 사이트에서 온 것만 받는다.

@@ -211,6 +211,20 @@ create table if not exists access_password (
   updated_at timestamptz not null default now()
 );
 
+-- API 토큰 (12-03). 사람이 아닌 프로그램(MCP 로 묻는 에이전트 등)이 그 사용자의 권한으로 읽는다.
+-- 토큰은 발급할 때 한 번만 보여 주고 SHA-256 만 둔다. 만료가 꼭 있다. 사용자를 지우면 함께 지워진다.
+create table if not exists api_token (
+  id           uuid        primary key default gen_random_uuid(),
+  user_id      uuid        not null references access_user (id) on delete cascade,
+  name         text        not null,
+  hash         bytea       not null unique,
+  created_at   timestamptz not null default now(),
+  created_by   text        not null,
+  expires_at   timestamptz not null,
+  last_used_at timestamptz
+);
+create index if not exists api_token_user on api_token (user_id);
+
 -- 로그인 시도 횟수. 없는 아이디도 세므로 아이디 대신 해시를 둔다.
 create table if not exists auth_attempt (
   key           bytea       primary key,

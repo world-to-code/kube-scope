@@ -33,6 +33,9 @@ export const meQuery = () =>
 export const accessMeQuery = () =>
   queryOptions({ queryKey: ["access", "me"] as const, queryFn: ({ signal }) => api.accessMe(signal), staleTime: 30_000, retry: false });
 
+export const apiTokensQuery = (user: string) =>
+  queryOptions({ queryKey: ["access", "tokens", user] as const, queryFn: ({ signal }) => api.apiTokens(user, signal), staleTime: 10_000, retry: false });
+
 export const accessDirectoryQuery = () =>
   queryOptions({ queryKey: ["access", "directory"] as const, queryFn: ({ signal }) => api.accessDirectory(signal), staleTime: 10_000, retry: false });
 

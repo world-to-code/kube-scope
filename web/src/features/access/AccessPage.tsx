@@ -8,6 +8,7 @@ import type { AccessDirectory, AccessGrant, AccessMe, AccessUnit, AccessUser } f
 import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { dependents, grantsOf, KIND_TEXT, presence, type Kind } from "../../lib/access";
+import { useNow } from "../../lib/clock";
 import { formatRelative } from "../../lib/time";
 import { getRefresh, pollInterval } from "../../lib/refresh";
 import { useChange } from "../../lib/useChange";
@@ -15,6 +16,7 @@ import { AuditLog } from "./AuditLog";
 import { BinderStatus } from "./BinderStatus";
 import { CheckPanel } from "./CheckPanel";
 import { EditorSheet } from "./EditorSheet";
+import { Tokens } from "./Tokens";
 import { GrantGroups } from "./GrantGroups";
 import { Requests } from "./Requests";
 import { Directory, PresenceDot } from "./Directory";
@@ -37,7 +39,16 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 }
 
 function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
-  if (me.root) return <EmptyState title="최고 관리자입니다" hint="권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다." />;
+  const now = useNow();
+  const tokens = <Tokens user={me.id} name="내" canCreate canRevoke now={now} />;
+  if (me.root) {
+    return (
+      <div className="flex flex-col gap-3">
+        <EmptyState title="최고 관리자입니다" hint="권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다." />
+        {tokens}
+      </div>
+    );
+  }
   const ask = (
     <Link to="/access?view=requests" className={BUTTON}>
       필요한 권한 요청하기
@@ -48,6 +59,7 @@ function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
       <div className="flex flex-col items-center gap-3">
         <EmptyState title="받은 권한이 없습니다" hint="필요한 권한을 정해 요청하면 그 권한을 줄 수 있는 관리자가 승인합니다." />
         {ask}
+        {tokens}
       </div>
     );
   }
@@ -57,6 +69,7 @@ function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
         <GrantGroups grants={me.grants.map((g, i) => ({ ...g, id: g.id ?? `mine-${i}` }))} catalog={me.catalog} units={units} />
       </Section>
       <div>{ask}</div>
+      {tokens}
     </div>
   );
 }
@@ -197,6 +210,10 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
           </div>
         )}
       </div>
+
+      {user && (me.root || can("user.disable")) ? (
+        <Tokens user={user.id} name={item.name} canCreate={me.root} canRevoke now={now} />
+      ) : null}
 
       <Section
         title={user?.root ? "모든 권한" : `권한 ${grants.length}개`}

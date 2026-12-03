@@ -50,6 +50,8 @@ function setup(me: AccessMe, path = "/access") {
   const routes: Record<string, unknown> = {
     "/access/me": me,
     "/access/directory": dir,
+    "/access/users/me/tokens": { items: [{ id: "t1", user: "me", name: "old-bot", createdAt: "2026-11-01T00:00:00Z", createdBy: "me", expiresAt: "2026-11-02T00:00:00Z" }] },
+    "/access/users/dev/tokens": { items: [] },
     ...(binder ? { "/access/binder": binder } : {}),
     "/access/clusters": { items: [{ id: "default", local: true }, { id: "east", local: false, createdAt: "2026-12-01T00:00:00Z", createdBy: "root", lastSeen: "2026-12-02T00:00:00Z" }] },
     "/access/audit": {
@@ -97,6 +99,7 @@ function setup(me: AccessMe, path = "/access") {
         return new Response(JSON.stringify({ items }));
       }
       if (p === "/access/clusters" && init.method === "POST") return new Response(JSON.stringify({ id: "west", key: "k".repeat(64) }));
+      if (p.endsWith("/tokens") && init.method === "POST") return new Response(JSON.stringify({ token: "kst_secret", info: { id: "t2", user: "me", name: "agent", createdAt: "", createdBy: "me", expiresAt: "2027-03-01T00:00:00Z" } }));
       if (p.endsWith("/invite")) return new Response(JSON.stringify({ token: "tok", expires: "2026-12-02T00:00:00Z" }));
       if (p === "/access/check") {
         return new Response(JSON.stringify({ root: false, items: [
@@ -494,6 +497,28 @@ describe("AccessPage", () => {
     await user.click(screen.getByRole("button", { name: "east 지우기" }));
     await user.click(screen.getByRole("button", { name: "지우기" }));
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: "/access/clusters/east" }));
+  });
+
+  it("내 권한에서 API 토큰을 만들면 한 번만 보이고, 지울 수 있다", async () => {
+    const user = setup(ME, "/access?view=mine");
+    expect(await screen.findByRole("heading", { name: "API 토큰 1개" })).toBeInTheDocument();
+    expect(screen.getByText("만료됨")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("쓰는 곳"), "agent");
+    await user.selectOptions(screen.getByLabelText("유효 기간"), "30");
+    await user.click(screen.getByRole("button", { name: "토큰 만들기" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/access/users/me/tokens", body: { name: "agent", days: 30 } }));
+    expect(await screen.findByText("kst_secret")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "토큰을 옮겨 두었습니다" }));
+    expect(screen.queryByText("kst_secret")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "토큰 old-bot 지우기" }));
+    await user.click(screen.getByRole("button", { name: "지우기" }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/access/tokens/t1", body: undefined }));
+  });
+
+  it("관리자는 다른 사람의 토큰을 지울 수 있지만 만들지는 못한다 (그 사람의 권한을 얻게 된다)", async () => {
+    setup(ME, "/access?subject=user:dev");
+    expect(await screen.findByRole("heading", { name: "API 토큰 0개" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "토큰 만들기" })).toBeNull();
   });
 
   it("최고 관리자가 아니면 클러스터 탭이 없다", async () => {

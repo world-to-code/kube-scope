@@ -56,6 +56,12 @@ func (s *State) Derived(id string) int {
 // Root 는 사용 중인 최고 관리자인지 알려 준다.
 func (s *State) Root(user string) bool { return s.root(user) }
 
+// HasUser 는 그런 사용자가 있는지다.
+func (s *State) HasUser(user string) bool {
+	_, ok := s.users[user]
+	return ok
+}
+
 // Directory 는 actor 에게 보이는 것만 모은다. 하나하나 다른 판정과 같은 함수로 확인한다.
 func (s *State) Directory(actor string) Directory {
 	d := Directory{Units: []Unit{}, Users: []User{}, Groups: []Group{}, Members: []Member{}, Grants: []Grant{}}

@@ -18,6 +18,7 @@ import (
 
 type fakeReader struct {
 	rows       []store.ResourceRow
+	scoped     bool // DB 처럼 요청의 범위로 거른다
 	stateCalls int
 	lastEvents store.EventFilter
 	lastUsage  store.UsageFilter
@@ -30,16 +31,25 @@ type fakeReader struct {
 	err        error
 }
 
-func (f *fakeReader) StateAt(context.Context, string, time.Time) ([]store.ResourceRow, error) {
+func (f *fakeReader) StateAt(ctx context.Context, _ string, _ time.Time) ([]store.ResourceRow, error) {
 	f.stateCalls++
-	return f.rows, f.err
+	if !f.scoped {
+		return f.rows, f.err
+	}
+	var out []store.ResourceRow // DB 처럼 범위로 거른다
+	for _, r := range f.rows {
+		if store.ScopeFrom(ctx).Sees(store.View, r.Kind, r.Namespace, r.Name) {
+			out = append(out, r)
+		}
+	}
+	return out, f.err
 }
-func (f *fakeReader) ResourceAt(_ context.Context, _, uid string, _ time.Time) (store.ResourceRow, error) {
+func (f *fakeReader) ResourceAt(ctx context.Context, _, uid string, _ time.Time) (store.ResourceRow, error) {
 	if uid == "deleted" {
 		return store.ResourceRow{UID: uid, Kind: "Pod", Namespace: "demo", Name: "old", Status: "error", Deleted: true, ObservedAt: t0, FirstSeenAt: t0}, nil
 	}
 	for _, r := range f.rows {
-		if r.UID == uid {
+		if r.UID == uid && (!f.scoped || store.ScopeFrom(ctx).Sees(store.View, r.Kind, r.Namespace, r.Name)) {
 			return r, nil
 		}
 	}

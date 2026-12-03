@@ -349,3 +349,72 @@ func TestSafeNext(t *testing.T) {
 		}
 	}
 }
+
+type tokenTable map[string]store.Actor
+
+func (t tokenTable) TokenActor(_ context.Context, token string, _ time.Time) (store.Actor, error) {
+	if a, ok := t[token]; ok {
+		return a, nil
+	}
+	return store.Actor{}, store.ErrNotFound
+}
+
+// API 토큰은 MCPPath 에서만 받고, MCPPath 는 토큰으로만 받는다 (12-03).
+func TestAPITokenOnlyOnMCP(t *testing.T) {
+	p := newIDP(t)
+	mem := &memory{m: map[string]store.Session{}}
+	a := New(Config{Issuer: p.URL, ClientID: "kubescope", ClientSecret: "x", PublicURL: site, AllowedGroup: "ops"}, mem, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a.UseTokens(tokenTable{"kst_good": {ID: "bot", Name: "bot"}})
+	mux := http.NewServeMux()
+	a.Routes(mux)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		who, _ := TokenActorFrom(r.Context())
+		u, _ := UserFrom(r.Context())
+		_, _ = io.WriteString(w, "token="+who.ID+" user="+u.Username)
+	})
+	h := a.Protect(mux)
+	call := func(method, path, bearer, origin string, cookie bool) (int, string) {
+		r := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		if cookie {
+			r.AddCookie(&http.Cookie{Name: sessionCookie, Value: "tok"})
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	mem.m[string(hash("tok"))] = store.Session{Issuer: p.URL, Username: "kim", Groups: []string{"ops"}, ExpiresAt: time.Now().Add(time.Hour)}
+
+	if code, body := call("POST", MCPPath, "kst_good", "", false); code != 200 || body != "token=bot user=" {
+		t.Errorf("좋은 토큰: %d %s", code, body)
+	}
+	for name, c := range map[string]struct {
+		bearer, origin string
+		cookie         bool
+	}{
+		"토큰 없음":         {},
+		"모르는 토큰":        {bearer: "kst_bad"},
+		"세션 쿠키만":        {cookie: true},
+		"다른 사이트 Origin": {bearer: "kst_good", origin: "https://evil.example.com"},
+	} {
+		want := 401
+		if c.origin != "" {
+			want = 403
+		}
+		if code, _ := call("POST", MCPPath, c.bearer, c.origin, c.cookie); code != want {
+			t.Errorf("%s: %d, 기대 %d", name, code, want)
+		}
+	}
+	if code, _ := call("POST", MCPPath, "kst_good", site, false); code != 200 {
+		t.Errorf("이 사이트 Origin: %d", code)
+	}
+	// 다른 경로에서는 토큰을 받지 않는다
+	if code, _ := call("GET", "/api/v1/resources", "kst_good", "", false); code != 401 {
+		t.Errorf("토큰으로 다른 API: %d", code)
+	}
+}
