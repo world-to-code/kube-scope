@@ -91,6 +91,23 @@ func TestChannels(t *testing.T) {
 	if _, err := s.Messages(ctx, devActor, demo, 0, 10, false); !errors.Is(err, access.ErrNotFound) {
 		t.Errorf("권한 없이 읽었다: %v", err)
 	}
+	// 기타 알림도 읽음을 기억한다 (최고 관리자만)
+	unread := func() int {
+		list, err := s.Channels(ctx, boss)
+		must(err)
+		return list[len(list)-1].Unread
+	}
+	if unread() != 1 {
+		t.Errorf("기타 알림 새 글: %d", unread())
+	}
+	u, _ := s.Messages(ctx, boss, UnsortedChannel, 0, 10, false)
+	must(s.MarkRead(ctx, boss, UnsortedChannel, u[0].ID))
+	if unread() != 0 {
+		t.Errorf("읽은 뒤 기타 알림 새 글: %d", unread())
+	}
+	if err := s.MarkRead(ctx, devActor, UnsortedChannel, 1); !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("최고 관리자가 아닌데 기타 알림 읽음: %v", err)
+	}
 	if _, err := s.Messages(ctx, devActor, UnsortedChannel, 0, 10, false); !errors.Is(err, access.ErrNotFound) {
 		t.Errorf("기타 알림을 읽었다: %v", err)
 	}

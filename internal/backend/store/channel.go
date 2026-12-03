@@ -566,7 +566,10 @@ from channel c order by c.name`, who.ID)
 		var c Channel
 		c.ID, c.Name, c.CanManage = UnsortedChannel, "기타 알림", true
 		c.Description = "어느 채널의 연결 조건에도 맞지 않은 알림입니다. 최고 관리자만 봅니다."
-		if err := s.pool.QueryRow(ctx, `select count(*), count(*) filter (where kind = 'alert' and status = 'firing') from channel_message where channel_id is null and created_at > now() - interval '1 day'`).Scan(&c.Unread, &c.Firing); err != nil {
+		if err := s.pool.QueryRow(ctx, `
+select count(*) filter (where id > coalesce((select last_id from channel_unsorted_read where user_id::text = $1), 0)),
+  count(*) filter (where kind = 'alert' and status = 'firing')
+from channel_message where channel_id is null`, who.ID).Scan(&c.Unread, &c.Firing); err != nil {
 			return nil, fmt.Errorf("채널 조회: %w", err)
 		}
 		out = append(out, c)
@@ -646,12 +649,21 @@ from channel_message where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len
 
 // MarkRead 는 채널을 lastID 까지 읽었다고 적는다. 앞으로만 간다.
 func (s *Store) MarkRead(ctx context.Context, who Actor, channel string, lastID int64) error {
-	if channel == UnsortedChannel {
-		return nil
-	}
 	st, err := s.LoadAccess(ctx)
 	if err != nil {
 		return err
+	}
+	if channel == UnsortedChannel {
+		if !st.Root(who.ID) {
+			return access.ErrNotFound
+		}
+		_, err = s.pool.Exec(ctx, `
+insert into channel_unsorted_read (user_id, last_id) values ($1, $2)
+on conflict (user_id) do update set last_id = greatest(channel_unsorted_read.last_id, excluded.last_id)`, who.ID, lastID)
+		if err != nil {
+			return fmt.Errorf("읽음 저장: %w", err)
+		}
+		return nil
 	}
 	if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelView); err != nil {
 		return err

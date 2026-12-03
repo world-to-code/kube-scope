@@ -285,6 +285,12 @@ create table if not exists channel_read (
   primary key (user_id, channel_id)
 );
 
+-- "기타 알림"(채널 없음)을 어디까지 읽었나. 최고 관리자만 본다.
+create table if not exists channel_unsorted_read (
+  user_id uuid   primary key references access_user (id) on delete cascade,
+  last_id bigint not null
+);
+
 -- 로그인 시도 횟수. 없는 아이디도 세므로 아이디 대신 해시를 둔다.
 create table if not exists auth_attempt (
   key           bytea       primary key,

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { accessDirectoryQuery, channelMessagesQuery, channelsQuery } from "../../api/queries";
-import type { Channel, ChannelMessage } from "../../api/types";
+import type { Channel, ChannelMessage, ChannelRoute } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useNow } from "../../lib/clock";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
@@ -164,6 +164,9 @@ function ChannelLog({ channel }: { channel: Channel }) {
   const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const latest = recent.data?.items[0]?.id ?? 0;
+  // 기타 알림에서는 알림을 채널로 보낼 수 있다: 관리하는 채널 목록
+  const all = useQuery(channelsQuery());
+  const targets = channel.id === "unsorted" ? (all.data?.items ?? []).filter((c) => c.canManage && c.id !== "unsorted" && c.routes !== null) : [];
 
   // 본 것까지 읽음으로 적는다 (앞으로만 간다)
   useEffect(() => {
@@ -174,7 +177,8 @@ function ChannelLog({ channel }: { channel: Channel }) {
 
   const items = useMemo(() => {
     const seen = new Set<number>();
-    return [...(recent.data?.items ?? []), ...older].filter((m) => !seen.has(m.id) && seen.add(m.id));
+    // 발생 중인 알림은 위에 따로 보이므로 기록에서는 뺀다
+    return [...(recent.data?.items ?? []), ...older].filter((m) => !(m.kind === "alert" && m.status === "firing") && !seen.has(m.id) && seen.add(m.id));
   }, [recent.data, older]);
   const cursor = next ?? recent.data?.next ?? 0;
 
@@ -190,21 +194,23 @@ function ChannelLog({ channel }: { channel: Channel }) {
         ) : (
           <ul className="flex flex-col divide-y divide-line">
             {active.map((m) => (
-              <MessageRow key={m.id} m={m} now={now} />
+              <MessageRow key={m.id} m={m} now={now} targets={targets} />
             ))}
           </ul>
         )}
       </section>
       <section className="rounded-lg border border-line bg-surface" aria-labelledby="log-title">
         <h2 id="log-title" className="border-b border-line px-5 py-3 text-base font-bold text-ink">
-          기록
+          지난 기록
         </h2>
         {items.length === 0 ? (
-          <p className="px-5 py-4 text-sm text-ink-3">아직 들어온 글이 없습니다.{channel.canManage ? " 설정에서 연결 조건이나 받는 토큰을 정하세요." : ""}</p>
+          <p className="px-5 py-4 text-sm text-ink-3">
+            {active.length > 0 ? "해소된 알림이나 챗봇 글이 아직 없습니다." : `아직 들어온 글이 없습니다.${channel.canManage && channel.id !== "unsorted" ? " 설정에서 연결 조건이나 받는 토큰을 정하세요." : ""}`}
+          </p>
         ) : (
           <ul className="flex flex-col divide-y divide-line">
             {items.map((m) => (
-              <MessageRow key={m.id} m={m} now={now} />
+              <MessageRow key={m.id} m={m} now={now} targets={targets} />
             ))}
           </ul>
         )}
@@ -235,16 +241,17 @@ function ChannelLog({ channel }: { channel: Channel }) {
 }
 
 const KIND_TEXT: Record<string, string> = { alert: "알림", bot: "챗봇", question: "질문", answer: "답" };
+const SEVERITY_TEXT: Record<string, string> = { info: "정보", none: "정보", low: "낮음", error: "오류", page: "긴급" };
 
 function badge(m: ChannelMessage): { text: string; cls: string } {
   if (m.kind !== "alert") return { text: KIND_TEXT[m.kind] ?? m.kind, cls: "bg-accent-soft text-accent" };
   if (m.status === "resolved") return { text: "해소됨", cls: "bg-st-healthy-soft text-st-healthy" };
   if (m.severity === "critical") return { text: "심각", cls: "bg-st-error-soft text-st-error" };
   if (m.severity === "warning") return { text: "경고", cls: "bg-st-degraded-soft text-st-degraded" };
-  return { text: m.severity || "발생 중", cls: "bg-st-unknown-soft text-st-unknown" };
+  return { text: SEVERITY_TEXT[m.severity ?? ""] ?? (m.severity || "발생 중"), cls: "bg-st-unknown-soft text-st-unknown" };
 }
 
-function MessageRow({ m, now }: { m: ChannelMessage; now: number }) {
+function MessageRow({ m, now, targets }: { m: ChannelMessage; now: number; targets: Channel[] }) {
   const [open, setOpen] = useState(false);
   const b = badge(m);
   const at = parseTime(m.kind === "alert" ? (m.startsAt ?? m.createdAt) : m.createdAt);
@@ -285,9 +292,61 @@ function MessageRow({ m, now }: { m: ChannelMessage; now: number }) {
               </Link>
             ) : null}
           </div>
+          {m.kind === "alert" ? (
+            <p className="text-sm text-ink-2">
+              {m.startsAt ? `시작 ${formatFull(parseTime(m.startsAt) ?? now)}` : ""}
+              {m.status === "resolved" && m.endsAt ? ` · 해소 ${formatFull(parseTime(m.endsAt) ?? now)}` : m.status === "firing" ? " · 아직 해소되지 않음" : ""}
+            </p>
+          ) : null}
+          {m.kind === "alert" && m.labels?.alertname && targets.length > 0 ? <RouteTo alertname={m.labels.alertname} targets={targets} /> : null}
           <p className="text-xs text-ink-3">{`${m.source === "alertmanager" ? "Alertmanager" : m.source === "chatops" ? "챗봇" : m.source} · 받은 때 ${formatFull(parseTime(m.createdAt) ?? now)}${m.updatedAt !== m.createdAt ? ` · 마지막 갱신 ${formatFull(parseTime(m.updatedAt) ?? now)}` : ""}`}</p>
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** 기타 알림에서: 이 알림 이름(alertname)을 고른 채널의 연결 조건에 더한다. 이미 받은 글은 옮기지 않는다. */
+function RouteTo({ alertname, targets }: { alertname: string; targets: Channel[] }) {
+  const [to, setTo] = useState(targets[0]?.id ?? "");
+  const [done, setDone] = useState("");
+  const change = useChange();
+  const client = useQueryClient();
+  const target = targets.find((c) => c.id === to);
+  const has = (c: Channel) => (c.routes ?? []).some((r) => r.source === "alertmanager" && r.matchers.length === 1 && r.matchers[0]?.label === "alertname" && r.matchers[0].op === "=" && r.matchers[0].value === alertname);
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface p-2.5">
+      <span className="text-sm text-ink-2">
+        앞으로 <code className="font-mono text-xs">alertname={alertname}</code> 알림을
+      </span>
+      <select aria-label="보낼 채널" value={to} onChange={(e) => setTo(e.target.value)} className={`${FIELD} w-auto`}>
+        {targets.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        className={BUTTON}
+        disabled={!target || has(target) || change.isPending}
+        onClick={() => {
+          if (!target) return;
+          setDone("");
+          change.mutate(async () => {
+            const routes: ChannelRoute[] = [...(target.routes ?? []), { source: "alertmanager", matchers: [{ label: "alertname", op: "=", value: alertname }] }];
+            await api.updateChannel(target.id, { name: target.name, description: target.description, routes });
+            await client.invalidateQueries({ queryKey: ["channels"] });
+            setDone(target.name);
+          });
+        }}
+      >
+        {target && has(target) ? "이미 이 채널로 갑니다" : "채널로 보내기"}
+      </button>
+      {done ? (
+        <span role="status" className="text-sm text-st-healthy">{`${done} 채널의 연결 조건에 더했습니다. 새로 오는 알림부터 그 채널로 갑니다.`}</span>
+      ) : null}
+      <Failure error={change.error} />
+    </div>
   );
 }

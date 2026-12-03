@@ -34,6 +34,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
     "/channels/c1/messages": { items: [FIRING, RESOLVED], next: 0 },
     "/channels/c1/hooks": { items: [{ id: "h1", channel: "c1", name: "n8n", createdAt: "2026-12-01T00:00:00Z", createdBy: "boss", expiresAt: "2027-12-01T00:00:00Z" }] },
     "/channels/c2/messages": { items: [], next: 0 },
+    "/channels/unsorted/messages": { items: [msg(9, { status: "firing", severity: "info", title: "시험 알림", labels: { alertname: "KubeTest", severity: "info" } })], next: 0 },
     "/access/directory": { units, users: [], groups: [], members: [], grants: [] },
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -87,12 +88,17 @@ describe("채널", () => {
     const active = box(await screen.findByRole("heading", { name: "발생 중인 알림 1개" }), "section");
     expect(within(active).getByText("DemoWebshell")).toBeTruthy();
     expect(within(active).getByText("심각")).toBeTruthy();
-    const log = box(screen.getByRole("heading", { name: "기록" }), "section");
+    const log = box(screen.getByRole("heading", { name: "지난 기록" }), "section");
     expect(within(log).getByText("해소됨")).toBeTruthy();
+    // 발생 중인 알림은 위에만, 지난 기록에는 두 번 나오지 않는다
+    expect(within(log).queryByText("DemoWebshell")).toBeNull();
     await user.click(within(active).getByRole("button", { name: /DemoWebshell/ }));
     expect(within(active).getByText("웹셸 의심")).toBeTruthy();
     expect(within(active).getByRole("link", { name: "런북" }).getAttribute("href")).toBe("https://rb/x");
     expect(within(active).getByRole("link", { name: "demo 워크로드 보기" })).toBeTruthy();
+    expect(within(active).getByText(/아직 해소되지 않음/)).toBeTruthy();
+    // 일반 채널에는 채널로 보내기가 없다
+    expect(within(active).queryByRole("button", { name: "채널로 보내기" })).toBeNull();
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c1/read", body: { lastId: 2 } }));
   });
 
@@ -123,6 +129,24 @@ describe("채널", () => {
     await user.click(screen.getByRole("button", { name: "토큰 만들기" }));
     expect(await screen.findByText("ksh_secret")).toBeTruthy();
     expect(sent).toContainEqual({ method: "POST", path: "/channels/c1/hooks", body: { name: "am", days: 180 } });
+  });
+
+  it("기타 알림: 심각도를 한글로, 알림 이름을 골라 채널의 연결 조건에 더한다", async () => {
+    channels = [DEMO, VIEW, { ...DEMO, id: "unsorted", name: "기타 알림", description: "", routes: null, unread: 1, firing: 1 }];
+    const user = setup("/channels/unsorted");
+    await user.click(await screen.findByRole("button", { name: /시험 알림/ }));
+    expect(screen.getAllByText("정보").length).toBeGreaterThan(0);
+    // 보기만 하는 채널(보안)은 고를 수 없다
+    expect(screen.queryByRole("option", { name: "보안" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "채널로 보내기" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "PUT", path: "/channels/c1",
+        body: { name: "demo 알림", description: "demo 네임스페이스", routes: [...(DEMO.routes ?? []), { source: "alertmanager", matchers: [{ label: "alertname", op: "=", value: "KubeTest" }] }] },
+      }),
+    );
+    expect(await screen.findByText(/연결 조건에 더했습니다/)).toBeTruthy();
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/unsorted/read", body: { lastId: 9 } }));
   });
 
   it("없는 채널은 찾을 수 없다고 한다", async () => {
