@@ -30,23 +30,26 @@ type Channels interface {
 	Deliver(ctx context.Context, items []store.Incoming) (int, error)
 	Ask(ctx context.Context, who store.Actor, channel, thread, text string) (int64, error)
 	TakeQuestions(ctx context.Context, h store.Hook, limit int) ([]store.Question, error)
+	Act(ctx context.Context, who store.Actor, channel string, message int64, action string) error
+	TakeActions(ctx context.Context, h store.Hook, limit int) ([]store.ActionRequest, error)
 }
 
 // ChannelRoutes 는 채널 엔드포인트를 단다. 화면용은 로그인 세션, /hooks/ 는 받는 토큰으로 들어온다.
 func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 	for pattern, h := range map[string]handler{
-		"GET /api/v1/channels":               func(r *http.Request, who store.Actor) (any, error) { return list(c.Channels(r.Context(), who)) },
-		"POST /api/v1/channels":              s.createChannel(c),
-		"PUT /api/v1/channels/{id}":          s.updateChannel(c),
-		"DELETE /api/v1/channels/{id}":       s.remove(c.DeleteChannel),
-		"GET /api/v1/channels/{id}/messages": s.messages(c),
-		"POST /api/v1/channels/{id}/read":    s.markRead(c),
-		"POST /api/v1/channels/{id}/ask":     s.ask(c),
-		"GET /api/v1/channels/{id}/hooks":    s.hooks(c, true),
-		"POST /api/v1/channels/{id}/hooks":   s.createHook(c, true),
-		"GET /api/v1/channel-hooks":          s.hooks(c, false),
-		"POST /api/v1/channel-hooks":         s.createHook(c, false),
-		"DELETE /api/v1/channel-hooks/{id}":  s.remove(c.RevokeHook),
+		"GET /api/v1/channels":                              func(r *http.Request, who store.Actor) (any, error) { return list(c.Channels(r.Context(), who)) },
+		"POST /api/v1/channels":                             s.createChannel(c),
+		"PUT /api/v1/channels/{id}":                         s.updateChannel(c),
+		"DELETE /api/v1/channels/{id}":                      s.remove(c.DeleteChannel),
+		"GET /api/v1/channels/{id}/messages":                s.messages(c),
+		"POST /api/v1/channels/{id}/read":                   s.markRead(c),
+		"POST /api/v1/channels/{id}/ask":                    s.ask(c),
+		"POST /api/v1/channels/{id}/messages/{message}/act": s.act(c),
+		"GET /api/v1/channels/{id}/hooks":                   s.hooks(c, true),
+		"POST /api/v1/channels/{id}/hooks":                  s.createHook(c, true),
+		"GET /api/v1/channel-hooks":                         s.hooks(c, false),
+		"POST /api/v1/channel-hooks":                        s.createHook(c, false),
+		"DELETE /api/v1/channel-hooks/{id}":                 s.remove(c.RevokeHook),
 	} {
 		mux.Handle(pattern, s.wrap(h))
 	}
@@ -144,6 +147,20 @@ func (s *Server) ask(c Channels) handler {
 	}
 }
 
+func (s *Server) act(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Action string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		message, err := strconv.ParseInt(r.PathValue("message"), 10, 64)
+		if err != nil || message <= 0 || in.Action == "" {
+			return nil, access.ErrInvalid
+		}
+		return nil, c.Act(r.Context(), who, r.PathValue("id"), message, in.Action)
+	}
+}
+
 func (s *Server) hooks(c Channels, scoped bool) handler {
 	return func(r *http.Request, who store.Actor) (any, error) {
 		channel := ""
@@ -222,9 +239,13 @@ func (s *Server) hook(c Channels, parse parser) http.Handler {
 			return
 		}
 		for i := range items {
-			if h.Channel != "" {
+			if h.Channel != "" { // 버튼·답·고치기는 챗봇(조건 토큰)만
 				items[i].Channel = h.Channel
 				items[i].ReplyTo = 0
+				items[i].Actions, items[i].Origin, items[i].UpdateOnly = nil, nil, false
+				if items[i].Kind == "bot" {
+					items[i].Fingerprint = ""
+				}
 			}
 		}
 		n, err := c.Deliver(ctx, items)
@@ -240,7 +261,7 @@ func (s *Server) hook(c Channels, parse parser) http.Handler {
 // questionsWaitMax 는 질문을 기다리는 가장 긴 시간이다 (서버의 응답 쓰기 제한 30초보다 짧게).
 const questionsWaitMax = 20 * time.Second
 
-// questions 는 챗봇(chat-gateway)이 채널의 질문을 가져간다. 질문이 없으면 wait 초(최대 20)까지 기다렸다가 빈 목록을 준다.
+// questions 는 챗봇(chat-gateway)이 채널의 질문과 눌린 버튼을 가져간다. 둘 다 없으면 wait 초(최대 20)까지 기다렸다가 빈 목록을 준다.
 func (s *Server) questions(c Channels) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		wait := time.Duration(0)
@@ -261,6 +282,10 @@ func (s *Server) questions(c Channels) http.Handler {
 		deadline := time.Now().Add(wait)
 		for {
 			items, err := c.TakeQuestions(ctx, h, 5)
+			var acts []store.ActionRequest
+			if err == nil {
+				acts, err = c.TakeActions(ctx, h, 5)
+			}
 			if errors.Is(err, access.ErrDenied) {
 				reply(w, http.StatusForbidden, problem("forbidden", "채널에 묶인 토큰으로는 질문을 가져갈 수 없습니다"))
 				return
@@ -270,16 +295,19 @@ func (s *Server) questions(c Channels) http.Handler {
 				reply(w, http.StatusServiceUnavailable, problem("unavailable", "질문을 읽지 못했습니다"))
 				return
 			}
-			if len(items) > 0 || !time.Now().Before(deadline) {
+			if len(items) > 0 || len(acts) > 0 || !time.Now().Before(deadline) {
 				if items == nil {
 					items = []store.Question{}
 				}
-				reply(w, http.StatusOK, map[string]any{"items": items})
+				if acts == nil {
+					acts = []store.ActionRequest{}
+				}
+				reply(w, http.StatusOK, map[string]any{"items": items, "actions": acts})
 				return
 			}
 			select {
 			case <-ctx.Done():
-				reply(w, http.StatusOK, map[string]any{"items": []store.Question{}})
+				reply(w, http.StatusOK, map[string]any{"items": []store.Question{}, "actions": []store.ActionRequest{}})
 				return
 			case <-time.After(time.Second):
 			}
@@ -335,15 +363,19 @@ func alertmanager(raw []byte) ([]store.Incoming, error) {
 // chatops 는 챗봇(kube-chatops)이 보내는 글이다: 조사 결과, 선조치 알림, 질문에 대한 답(reply_to, key).
 func chatops(raw []byte) ([]store.Incoming, error) {
 	var in struct {
-		Kind     string            `json:"kind"` // bot | answer
-		ReplyTo  int64             `json:"reply_to"`
-		Key      string            `json:"key"` // 같은 질문에 같은 key 면 한 줄을 고친다
-		Thread   string            `json:"thread"`
-		Severity string            `json:"severity"`
-		Title    string            `json:"title"`
-		Text     string            `json:"text"`
-		Labels   map[string]string `json:"labels"`
-		Links    []store.Link      `json:"links"`
+		Kind    string `json:"kind"` // bot | answer
+		ReplyTo int64  `json:"reply_to"`
+		Key     string `json:"key"` // 같은 key 면 한 줄을 고친다 (답: 같은 질문 안, 챗봇 글: Slack 글 하나)
+		// 챗봇 글의 버튼과 원래 Slack 글, 고치기만 (조건 토큰만 쓴다)
+		Actions    []store.BotAction `json:"actions"`
+		Origin     json.RawMessage   `json:"origin"`
+		UpdateOnly bool              `json:"update_only"`
+		Thread     string            `json:"thread"`
+		Severity   string            `json:"severity"`
+		Title      string            `json:"title"`
+		Text       string            `json:"text"`
+		Labels     map[string]string `json:"labels"`
+		Links      []store.Link      `json:"links"`
 	}
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	d.DisallowUnknownFields()
@@ -356,9 +388,12 @@ func chatops(raw []byte) ([]store.Incoming, error) {
 	if in.Kind != "bot" && in.Kind != "answer" || in.ReplyTo < 0 || len(in.Key) > 100 {
 		return nil, access.ErrInvalid
 	}
-	item := store.Incoming{Source: "chatops", Kind: in.Kind, Thread: in.Thread, Severity: in.Severity, Title: in.Title, Body: in.Text, Labels: in.Labels, Links: in.Links}
+	item := store.Incoming{Source: "chatops", Kind: in.Kind, Thread: in.Thread, Severity: in.Severity, Title: in.Title, Body: in.Text, Labels: in.Labels, Links: in.Links,
+		Fingerprint: in.Key, Actions: in.Actions, Origin: in.Origin, UpdateOnly: in.UpdateOnly}
 	if in.ReplyTo > 0 {
-		item.Kind, item.ReplyTo, item.Fingerprint = "answer", in.ReplyTo, in.Key
+		item.Kind, item.ReplyTo, item.Actions, item.Origin, item.UpdateOnly = "answer", in.ReplyTo, nil, nil, false
+	} else if in.Kind != "bot" {
+		item.Fingerprint, item.Actions, item.Origin, item.UpdateOnly = "", nil, nil, false
 	}
 	return []store.Incoming{item}, nil
 }

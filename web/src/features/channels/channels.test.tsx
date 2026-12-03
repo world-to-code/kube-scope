@@ -43,6 +43,14 @@ const CONVERSATION: ChannelMessage[] = [
   msg(3, { source: "chatops", kind: "bot", title: "조사 결과 · 주의" }),
 ];
 
+// 버튼이 있는 챗봇 글: 31 은 아직 아무도 안 누름, 32 는 누른 뒤 챗봇이 처리하는 중
+const CARDS: ChannelMessage[] = [
+  msg(32, { source: "chatops", kind: "bot", title: "격리 알림", body: "demo-app-x 를 격리했습니다", acting: { action: "sec_delete_pod", by: "boss", status: "taken", at: new Date().toISOString() },
+    actions: [{ id: "sec_delete_pod", value: "demo/x", label: "격리 파드 삭제 (조사 끝)", style: "danger", confirm: { title: "격리 파드 삭제", text: "`x` 를 지웁니다.", ok: "삭제" } }] }),
+  msg(31, { source: "chatops", kind: "bot", title: "조사 결과 · 주의", body: "원인: OOM",
+    actions: [{ id: "act_restart", value: "p-1", label: "재시작 승인", confirm: { title: "restart demo/demo-app", text: "`demo/demo-app` 파드를 하나씩 다시 시작합니다.", ok: "실행" } }] }),
+];
+
 interface Sent { method: string; path: string; body: unknown }
 let sent: Sent[] = [];
 let channels: Channel[] = [];
@@ -55,6 +63,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
     "/channels/c1/hooks": { items: [{ id: "h1", channel: "c1", name: "n8n", createdAt: "2026-12-01T00:00:00Z", createdBy: "boss", expiresAt: "2027-12-01T00:00:00Z" }] },
     "/channels/c2/messages": { items: [], next: 0 },
     "/channels/c3/messages": { items: CONVERSATION, next: 0 },
+    "/channels/c4/messages": { items: CARDS, next: 0 },
     "/channels/unsorted/messages": { items: [msg(9, { status: "firing", severity: "info", title: "시험 알림", labels: { alertname: "KubeTest", severity: "info" } })], next: 0 },
     "/access/directory": { units, users: [], groups: [], members: [], grants: [] },
   };
@@ -195,6 +204,30 @@ describe("채널", () => {
     await user.type(input, "CPU 는?");
     await user.click(screen.getByRole("button", { name: "보내기" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c3/ask", body: { text: "CPU 는?", thread: "10" } }));
+  });
+
+  it("버튼: 확인 창을 거쳐 누르고, 처리 중인 글은 누른 사람과 상태를 보이며 잠근다", async () => {
+    channels = [{ ...DEMO, id: "c4", name: "운영", canAct: true, unread: 0, firing: 0 }];
+    const user = setup("/channels/c4");
+    await user.click(await screen.findByRole("button", { name: "재시작 승인" }));
+    const dialog = screen.getByRole("dialog", { name: "restart demo/demo-app" });
+    expect(within(dialog).getByText("demo/demo-app 파드를 하나씩 다시 시작합니다.")).toBeTruthy();
+    // 취소하면 보내지 않는다
+    await user.click(within(dialog).getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "재시작 승인" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c4/messages/31/act", body: { action: "act_restart" } }));
+    // 처리 중인 글
+    expect((screen.getByRole("button", { name: "격리 파드 삭제 (조사 끝)" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/boss 님이 ‘격리 파드 삭제 \(조사 끝\)’ 을 승인했습니다 · 챗봇이 처리하고 있습니다/)).toBeTruthy();
+  });
+
+  it("버튼: 조치 승인 권한이 없으면 잠그고 안내한다", async () => {
+    channels = [{ ...DEMO, id: "c4", name: "운영", canAct: false, unread: 0, firing: 0 }];
+    setup("/channels/c4");
+    expect((await screen.findByRole("button", { name: "재시작 승인" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다\. Slack/)).toBeTruthy();
   });
 
   it("묻기 권한이 없으면 입력창 대신 안내가 있다", async () => {

@@ -1014,6 +1014,17 @@ export interface Channel {
   firing: number;
   canManage: boolean;
   canAsk: boolean;
+  /** 챗봇 글의 버튼(조치 승인)을 누를 수 있다 */
+  canAct?: boolean;
+}
+
+/** 챗봇 글의 버튼. 누르면 챗봇이 Slack 에서 누른 것처럼 처리한다. */
+export interface ChannelAction {
+  id: string;
+  value: string;
+  label: string;
+  style?: "primary" | "danger" | string;
+  confirm?: { title: string; text: string; ok: string };
 }
 
 export interface ChannelMessage {
@@ -1031,6 +1042,9 @@ export interface ChannelMessage {
   /** 질문한 사람 (질문만) */
   author?: string;
   authorName?: string;
+  actions?: ChannelAction[];
+  /** 버튼을 누른 뒤 챗봇이 카드를 고치기 전까지 */
+  acting?: { action: string; by: string; status: "asked" | "taken" | string; at: string };
   startsAt?: string;
   endsAt?: string;
   createdAt: string;

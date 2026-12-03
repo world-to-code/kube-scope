@@ -54,6 +54,7 @@ const (
 	// 채널 (알림함과 챗봇). 채널은 관리 영역 하나에 속한다.
 	ChannelView   Permission = "channel.view"
 	ChannelAsk    Permission = "channel.ask"
+	ChannelAct    Permission = "channel.act"
 	ChannelManage Permission = "channel.manage"
 )
 
@@ -143,6 +144,8 @@ var Catalog = map[Permission]Info{
 	ChannelView:   {Label: "채널 보기", Management: true, Ready: true},
 	ChannelAsk:    {Label: "채널에서 챗봇에게 묻기", Management: true, Implies: []Permission{ChannelView}, Ready: true}, // 질문만 (조치 승인은 Slack)
 	ChannelManage: {Label: "채널 만들기·연결·설정", Management: true, Implies: []Permission{ChannelView}, Ready: true},
+	// 챗봇 글의 버튼(재시작·롤백·증설 승인, 격리 파드 삭제, 재학습·승격)을 채널에서 누른다. 챗봇이 클러스터를 바꾸므로 만료를 꼭 정한다.
+	ChannelAct: {Label: "채널에서 챗봇 조치 승인 (버튼)", Management: true, Implies: []Permission{ChannelView}, Change: true, Ready: true},
 }
 
 // Implies 는 have 가 want 를 포함하는지 본다 (이어지는 포함까지).

@@ -84,6 +84,10 @@ func (f *fakeChannels) TakeQuestions(_ context.Context, h store.Hook, _ int) ([]
 	return []store.Question{{ID: 7, Thread: "7", Text: "왜 느려?", User: "u1"}}, nil
 }
 
+func (f *fakeChannels) TakeActions(_ context.Context, _ store.Hook, _ int) ([]store.ActionRequest, error) {
+	return nil, nil
+}
+
 func (f *fakeChannels) Deliver(_ context.Context, items []store.Incoming) (int, error) {
 	f.got = append(f.got, items...)
 	return len(items), nil
@@ -127,6 +131,15 @@ func TestHookEndpoint(t *testing.T) {
 	}
 	if c := call("/hooks/messages", "ksh_free", `{"title":"답","reply_to":7,"key":"k"}`); c != http.StatusOK || f.got[3].ReplyTo != 7 {
 		t.Errorf("답: %d %+v", c, f.got[3])
+	}
+
+	// 버튼·원래 글·고치기는 조건 토큰만. 채널 토큰이 보내면 버린다
+	card := `{"title":"보고서","key":"171.2","update_only":true,"actions":[{"id":"act_restart","value":"p","label":"재시작"}],"origin":{"channel":"C1","ts":"171.2"}}`
+	if c := call("/hooks/messages", "ksh_bound", card); c != http.StatusOK || f.got[4].Actions != nil || f.got[4].Origin != nil || f.got[4].UpdateOnly || f.got[4].Fingerprint != "" {
+		t.Errorf("채널 토큰의 버튼: %d %+v", c, f.got[4])
+	}
+	if c := call("/hooks/messages", "ksh_free", card); c != http.StatusOK || len(f.got[5].Actions) != 1 || !f.got[5].UpdateOnly || f.got[5].Fingerprint != "171.2" {
+		t.Errorf("버튼: %d %+v", c, f.got[5])
 	}
 
 	// 질문 가져가기: 기다리다가 생기면 준다. 채널 토큰은 못 가져간다

@@ -10,6 +10,7 @@ import { useNow } from "../../lib/clock";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, FIELD, Failure } from "../access/parts";
+import { ActionBar } from "./ChannelActions";
 
 /** 챗봇이 가져가지 않은 질문을 "받지 못함" 으로 보는 시간. 서버(askPickup)와 같다. */
 const PICKUP_MS = 10 * 60_000;
@@ -193,7 +194,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
                     {waits.has(m.id) ? <Waiting text={waits.get(m.id) ?? ""} /> : null}
                   </>
                 ) : (
-                  <BotMessage m={m} quote={quote} onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined} />
+                  <BotMessage m={m} quote={quote} channel={channel} now={now} onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined} />
                 )}
               </div>
             );
@@ -333,7 +334,7 @@ const Avatar = ({ top = true }: { top?: boolean }) => (
 );
 
 /** 챗봇의 글: 질문의 답, 또는 알림 조사 결과·조치 같은 챗봇 알림. 긴 글은 접어 둔다. */
-function BotMessage({ m, quote, onReply }: { m: ChannelMessage; quote?: ChannelMessage; onReply?: () => void }) {
+function BotMessage({ m, quote, channel, now, onReply }: { m: ChannelMessage; quote?: ChannelMessage; channel: Channel; now: number; onReply?: () => void }) {
   const at = parseTime(m.createdAt) ?? 0;
   const body = m.body || "";
   const long = body.split("\n").length > 8 || body.length > 600;
@@ -358,6 +359,11 @@ function BotMessage({ m, quote, onReply }: { m: ChannelMessage; quote?: ChannelM
             <button type="button" onClick={() => setOpen(!open)} className="mt-1 text-xs font-bold text-accent hover:underline">
               {open ? "접기" : "전체 보기"}
             </button>
+          ) : null}
+          {m.actions?.length ? (
+            <div className="mt-2">
+              <ActionBar channel={channel} m={m} now={now} />
+            </div>
           ) : null}
           {m.links.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
@@ -451,7 +457,7 @@ function Composer({ channel, reply, onClearReply, onSent }: { channel: Channel; 
           </button>
         </div>
         <p className="text-center text-xs text-ink-3">
-          {`질문만 받습니다 · 조치(재시작·롤백)는 Slack 의 승인 버튼으로 · 질문은 감사 기록에 남습니다 · Enter 보내기, Shift+Enter 줄바꿈${text.length > ASK_MAX * 0.8 ? ` · ${text.length}/${ASK_MAX}` : ""}`}
+          {`질문에는 답만 합니다 (조치는 챗봇 글의 승인 버튼으로) · 질문은 감사 기록에 남습니다 · Enter 보내기, Shift+Enter 줄바꿈${text.length > ASK_MAX * 0.8 ? ` · ${text.length}/${ASK_MAX}` : ""}`}
         </p>
         <Failure error={change.error} />
       </form>

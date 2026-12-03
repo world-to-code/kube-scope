@@ -52,6 +52,7 @@ type Channel struct {
 	Firing      int            `json:"firing"`
 	CanManage   bool           `json:"canManage"`
 	CanAsk      bool           `json:"canAsk"`
+	CanAct      bool           `json:"canAct"`
 }
 
 // ChannelRoute 는 연결 조건 하나다. Matchers 가 모두 맞아야 한다.
@@ -390,6 +391,11 @@ type Incoming struct {
 	// ReplyTo 가 있으면 그 질문의 채널·스레드에 답으로 넣는다 (연결 조건, Channel 을 쓰지 않는다).
 	// Fingerprint 가 같으면 한 줄을 고친다 ("조사 중" → 결과).
 	ReplyTo int64
+	// 챗봇 글의 버튼과 원래 글(Slack). 버튼은 Origin 이 있어야 쓸 수 있다.
+	Actions []BotAction
+	Origin  json.RawMessage
+	// UpdateOnly 면 새로 넣지 않고, 같은 Fingerprint 의 챗봇 글(모든 채널)의 본문·링크·버튼만 고친다 (Slack 카드가 바뀜).
+	UpdateOnly bool
 }
 
 // Link 는 글에 붙는 링크다 (http, https 만).
@@ -435,6 +441,7 @@ func (in *Incoming) clean() {
 		}
 	}
 	in.Links = links
+	in.cleanActions()
 	in.Fingerprint = clip(in.Fingerprint, 100)
 	in.Thread = clip(in.Thread, 100)
 	in.Severity = clip(in.Severity, 30)
@@ -451,6 +458,17 @@ func (s *Store) Deliver(ctx context.Context, items []Incoming) (int, error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		for _, in := range items {
 			in.clean()
+			if in.UpdateOnly {
+				if in.Kind != "bot" || in.Fingerprint == "" {
+					continue
+				}
+				m, err := updateBot(ctx, tx, in)
+				if err != nil {
+					return err
+				}
+				n += m
+				continue
+			}
 			if in.ReplyTo != 0 {
 				ok, err := reply(ctx, tx, in)
 				if err != nil {
@@ -484,7 +502,15 @@ func (s *Store) Deliver(ctx context.Context, items []Incoming) (int, error) {
 				links = []byte("[]")
 			}
 			for _, ch := range targets {
-				if in.Kind == "alert" && in.Fingerprint != "" {
+				if in.Kind == "bot" && in.Fingerprint != "" {
+					_, err = tx.Exec(ctx, `
+insert into channel_message (channel_id, source, kind, thread, fingerprint, severity, title, body, labels, links, actions, origin)
+values ($1,$2,'bot',$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb,$10::jsonb,$11::jsonb)
+on conflict (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'bot' and fingerprint <> ''
+do update set severity = excluded.severity, title = excluded.title, body = excluded.body, labels = excluded.labels,
+  links = excluded.links, actions = excluded.actions, origin = excluded.origin, updated_at = now()`,
+						ch, in.Source, in.Thread, in.Fingerprint, in.Severity, in.Title, in.Body, string(labels), string(links), actionsJSON(in.Actions), originJSON(in.Origin))
+				} else if in.Kind == "alert" && in.Fingerprint != "" {
 					_, err = tx.Exec(ctx, `
 insert into channel_message (channel_id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, starts_at, ends_at)
 values ($1,$2,'alert',$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12)
@@ -710,6 +736,7 @@ from channel c order by c.name`, who.ID)
 		}
 		c.CanManage = st.Can(who.ID, access.ChannelManage, scope)
 		c.CanAsk = st.Can(who.ID, access.ChannelAsk, scope) && access.Catalog[access.ChannelAsk].Ready
+		c.CanAct = st.Can(who.ID, access.ChannelAct, scope) && access.Catalog[access.ChannelAct].Ready
 		if !c.CanManage {
 			c.Routes = nil // 연결 조건은 관리하는 사람만
 		}
@@ -719,6 +746,7 @@ from channel c order by c.name`, who.ID)
 		var c Channel
 		c.ID, c.Name, c.CanManage = UnsortedChannel, "기타 알림", true
 		c.CanAsk = access.Catalog[access.ChannelAsk].Ready
+		c.CanAct = access.Catalog[access.ChannelAct].Ready
 		c.Description = "어느 채널의 연결 조건에도 맞지 않은 알림입니다. 최고 관리자만 봅니다."
 		if err := s.pool.QueryRow(ctx, `
 select count(*) filter (where id > coalesce((select last_id from channel_unsorted_read where user_id::text = $1), 0)),
@@ -746,10 +774,13 @@ type Message struct {
 	Links       []Link            `json:"links"`
 	Author      string            `json:"author,omitempty"`
 	AuthorName  string            `json:"authorName,omitempty"`
-	StartsAt    *time.Time        `json:"startsAt,omitempty"`
-	EndsAt      *time.Time        `json:"endsAt,omitempty"`
-	CreatedAt   time.Time         `json:"createdAt"`
-	UpdatedAt   time.Time         `json:"updatedAt"`
+	Actions     []BotAction       `json:"actions"`
+	// Acting 은 이 글의 버튼을 누른 뒤 아직 카드가 바뀌지 않은 것 (가장 최근 하나)
+	Acting    *Acting    `json:"acting,omitempty"`
+	StartsAt  *time.Time `json:"startsAt,omitempty"`
+	EndsAt    *time.Time `json:"endsAt,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
 // Messages 는 채널 기록을 최근 것부터 준다. before 가 0 이 아니면 그 ID 보다 앞의 것. firing 이면 발생 중인 알림만.
@@ -781,19 +812,31 @@ func (s *Store) Messages(ctx context.Context, who Actor, channel string, before 
 	args = append(args, limit)
 	rows, err := s.pool.Query(ctx, `
 select id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, author,
-  coalesce((select u.name from access_user u where u.id::text = channel_message.author), ''), starts_at, ends_at, created_at, updated_at
+  coalesce((select u.name from access_user u where u.id::text = channel_message.author), ''), actions,
+  (select jsonb_build_object('action', a.action_id, 'by', coalesce(u.name, ''), 'status', a.status, 'at', a.created_at)
+   from channel_action a left join access_user u on u.id = a.user_id
+   where a.message_id = channel_message.id and a.created_at > channel_message.updated_at order by a.id desc limit 1),
+  starts_at, ends_at, created_at, updated_at
 from channel_message where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len(args)), args...)
 	if err != nil {
 		return nil, fmt.Errorf("채널 기록 조회: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
 		var m Message
-		var labels, links []byte
-		err := r.Scan(&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links, &m.Author, &m.AuthorName, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt)
+		var labels, links, actions, acting []byte
+		err := r.Scan(&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links, &m.Author, &m.AuthorName, &actions, &acting, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt)
 		_ = json.Unmarshal(labels, &m.Labels)
 		_ = json.Unmarshal(links, &m.Links)
 		if m.Links == nil {
 			m.Links = []Link{}
+		}
+		_ = json.Unmarshal(actions, &m.Actions)
+		if m.Actions == nil {
+			m.Actions = []BotAction{}
+		}
+		if len(acting) > 0 {
+			m.Acting = &Acting{}
+			_ = json.Unmarshal(acting, m.Acting)
 		}
 		return m, err
 	})

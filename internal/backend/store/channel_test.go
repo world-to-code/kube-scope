@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -264,5 +265,98 @@ func TestChannels(t *testing.T) {
 	}
 	if asked["allowed"] != askPerMinute || asked["denied"] < 5 {
 		t.Errorf("묻기 감사 기록: %v", asked)
+	}
+
+	// 버튼 (12-04): 챗봇 글은 Slack 글(key)마다 한 줄, 버튼과 원래 글을 함께. 원래 글이 없거나 이상한 버튼은 버린다.
+	origin := json.RawMessage(`{"channel":"C1","ts":"171.2","thread":"171.1","text":"보고서","blocks":[]}`)
+	report := Incoming{Source: "chatops", Kind: "bot", Fingerprint: "171.2", Title: "조사 결과 · 주의", Body: "원인: 누수", Labels: map[string]string{"namespace": "demo"},
+		Origin: origin, Actions: []BotAction{
+			{ID: "act_restart", Value: "p-1", Label: "재시작 승인", Confirm: &Confirm{Title: "restart demo/demo-app", Text: "파드를 하나씩", OK: "실행"}},
+			{ID: "evil", Value: "x", Label: "나쁜"},
+			{ID: "sec_delete_pod", Value: "demo/p", Label: "격리 파드 삭제", Style: "danger"},
+		}}
+	for i := 0; i < 2; i++ { // 같은 key 로 두 번 와도 한 줄
+		if n, err := s.Deliver(ctx, []Incoming{report}); err != nil || n != 1 {
+			t.Fatalf("버튼 글: %d %v", n, err)
+		}
+	}
+	if n, _ := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Fingerprint: "171.3", Title: "x", Actions: report.Actions, Labels: map[string]string{"namespace": "demo"}}}); n != 1 {
+		t.Fatal("원래 글 없는 글")
+	}
+	conv, err = s.Messages(ctx, boss, demo, 0, 50, false)
+	must(err)
+	var card, bare Message
+	for _, m := range conv {
+		switch m.Fingerprint {
+		case "171.2":
+			card = m
+		case "171.3":
+			bare = m
+		}
+	}
+	if len(card.Actions) != 2 || card.Actions[0].Confirm == nil || card.Actions[1].Style != "danger" || len(bare.Actions) != 0 {
+		t.Fatalf("버튼: %+v / %+v", card.Actions, bare.Actions)
+	}
+	// 누르기: 묻기 권한으로는 못 누른다. channel.act 는 만료가 있어야 준다
+	if err := s.Act(ctx, devActor, demo, card.ID, "act_restart"); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("묻기 권한으로 눌렀다: %v", err)
+	}
+	_, err = s.pool.Exec(ctx, `insert into access_grant (permission, unit_id, user_id, expires_at) values ('channel.act', $1, $2, now() + interval '1 day')`, unit, dev)
+	must(err)
+	if err := s.Act(ctx, devActor, demo, card.ID, "act_rollback"); !errors.Is(err, access.ErrInvalid) {
+		t.Errorf("없는 버튼: %v", err)
+	}
+	if err := s.Act(ctx, devActor, demo, msgs[0].ID, "act_restart"); !errors.Is(err, access.ErrInvalid) && !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("버튼 없는 글: %v", err)
+	}
+	must(s.Act(ctx, devActor, demo, card.ID, "act_restart"))
+	if err := s.Act(ctx, boss, demo, card.ID, "act_restart"); !errors.Is(err, ErrTooMany) {
+		t.Errorf("방금 누른 버튼을 또: %v", err)
+	}
+	conv, _ = s.Messages(ctx, boss, demo, 0, 50, false)
+	for _, m := range conv {
+		if m.ID == card.ID && (m.Acting == nil || m.Acting.By != "dev" || m.Acting.Status != "asked") {
+			t.Errorf("누른 표시: %+v", m.Acting)
+		}
+	}
+	// 가져가기: 채널 토큰은 못 가져가고, 한 번만, 원래 글과 함께
+	if _, err := s.TakeActions(ctx, Hook{Channel: demo}, 5); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("채널 토큰이 버튼을 가져갔다: %v", err)
+	}
+	acts, err := s.TakeActions(ctx, Hook{ID: "x"}, 5)
+	must(err)
+	if len(acts) != 1 || acts[0].Action != "act_restart" || acts[0].Value != "p-1" || acts[0].UserName != "dev" || !strings.Contains(string(acts[0].Origin), `"ts": "171.2"`) {
+		t.Fatalf("가져간 버튼: %+v %s", acts, acts[0].Origin)
+	}
+	if again, _ := s.TakeActions(ctx, Hook{ID: "x"}, 5); len(again) != 0 {
+		t.Errorf("다시 가져갔다: %+v", again)
+	}
+	// 2분 넘게 가져가지 않은 것은 넘기지 않는다
+	_, err = s.pool.Exec(ctx, `insert into channel_action (message_id, action_id, value, user_id, created_at) values ($1, 'sec_delete_pod', 'demo/p', $2, now() - interval '3 minutes')`, card.ID, dev)
+	must(err)
+	if late, _ := s.TakeActions(ctx, Hook{ID: "x"}, 5); len(late) != 0 {
+		t.Errorf("늦은 버튼을 넘겼다: %+v", late)
+	}
+	// 챗봇이 카드를 고치면 (버튼 하나 빠짐) 모든 채널의 그 글이 바뀌고, 누른 표시는 사라진다
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Fingerprint: "171.2", UpdateOnly: true, Title: "-", Body: "원인: 누수\n✅ 재시작 · dev 승인",
+		Actions: report.Actions[2:], Origin: origin}}); err != nil || n != 1 {
+		t.Fatalf("카드 고치기: %d %v", n, err)
+	}
+	conv, _ = s.Messages(ctx, boss, demo, 0, 50, false)
+	for _, m := range conv {
+		if m.ID == card.ID && (len(m.Actions) != 1 || m.Title != "조사 결과 · 주의" || m.Acting != nil) {
+			t.Errorf("고친 카드: %+v", m)
+		}
+	}
+	got, err = s.Audit(ctx, AuditFilter{Limit: 300})
+	must(err)
+	acted := map[string]int{}
+	for _, e := range got {
+		if e.Action == "channel.act" {
+			acted[e.Outcome]++
+		}
+	}
+	if acted["allowed"] != 1 || acted["denied"] < 3 {
+		t.Errorf("버튼 감사 기록: %v", acted)
 	}
 }

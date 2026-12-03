@@ -281,6 +281,24 @@ create unique index if not exists channel_message_alert on channel_message
 -- 챗봇의 답: 같은 채널의 같은 key(fingerprint) 면 한 줄을 고친다 ("조사 중" → 결과)
 create unique index if not exists channel_message_reply on channel_message
   (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'answer' and fingerprint <> '';
+-- 챗봇 글의 버튼과, 그 글이 Slack 의 어느 글인지 (버튼을 누르면 챗봇에게 그대로 넘긴다. 화면에는 버튼만 준다)
+alter table channel_message add column if not exists actions jsonb not null default '[]';
+alter table channel_message add column if not exists origin  jsonb not null default '{}';
+-- 챗봇 글: 같은 채널의 같은 key(Slack 글) 면 한 줄을 고친다 (버튼을 누른 뒤 카드가 바뀜)
+create unique index if not exists channel_message_bot on channel_message
+  (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'bot' and fingerprint <> '';
+-- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
+create table if not exists channel_action (
+  id         bigserial   primary key,
+  message_id bigint      not null references channel_message (id) on delete cascade,
+  action_id  text        not null,
+  value      text        not null,
+  user_id    uuid        not null references access_user (id) on delete cascade,
+  status     text        not null default 'asked',
+  created_at timestamptz not null default now()
+);
+create index if not exists channel_action_asked on channel_action (id) where status = 'asked';
+create index if not exists channel_action_message on channel_action (message_id, created_at desc);
 -- 챗봇이 아직 가져가지 않은 질문 (status: asked → taken)
 create index if not exists channel_message_asked on channel_message (id) where kind = 'question' and status = 'asked';
 create table if not exists channel_read (
