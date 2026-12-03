@@ -142,7 +142,7 @@ describe("채널", () => {
     await waitFor(() =>
       expect(sent).toContainEqual({
         method: "PUT", path: "/channels/c1",
-        body: { name: "demo 알림", description: "demo 네임스페이스", routes: [...(DEMO.routes ?? []), { source: "alertmanager", matchers: [{ label: "alertname", op: "=", value: "KubeTest" }] }] },
+        body: { name: "demo 알림", description: "demo 네임스페이스", routes: [...(DEMO.routes ?? []), { source: "any", matchers: [{ label: "alertname", op: "=", value: "KubeTest" }] }] },
       }),
     );
     expect(await screen.findByText(/연결 조건에 더했습니다/)).toBeTruthy();

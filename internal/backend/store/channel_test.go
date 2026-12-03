@@ -38,7 +38,7 @@ func TestChannels(t *testing.T) {
 	sec, err := s.CreateChannel(ctx, boss, unit, "보안", "")
 	must(err)
 	must(s.UpdateChannel(ctx, boss, demo, "demo 알림", "demo 네임스페이스", []ChannelRoute{
-		{Source: "alertmanager", Matchers: []Matcher{{Label: "namespace", Op: "=", Value: "demo"}}},
+		{Source: AnySource, Matchers: []Matcher{{Label: "namespace", Op: "=", Value: "demo"}}},
 	}))
 	must(s.UpdateChannel(ctx, boss, sec, "보안", "", []ChannelRoute{
 		{Source: "alertmanager", Matchers: []Matcher{{Label: "category", Op: "=", Value: "security"}, {Label: "severity", Op: "=~", Value: "critical|warning"}}},
@@ -68,13 +68,17 @@ func TestChannels(t *testing.T) {
 	if n != 4 { // f1→demo, f2→demo·보안, f3→기타 알림
 		t.Fatalf("넣은 수: %d", n)
 	}
+	// 출처를 가리지 않는 조건은 챗봇 글도 받는다. 보안 채널(Alertmanager 만)은 받지 않는다
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Title: "조사 결과", Labels: map[string]string{"namespace": "demo", "category": "security", "severity": "critical"}}}); err != nil || n != 1 {
+		t.Fatalf("챗봇 글: %d %v", n, err)
+	}
 	// 같은 알림이 해소되면 한 줄을 고친다
 	firing[0].Status = "resolved"
 	_, err = s.Deliver(ctx, firing[:1])
 	must(err)
 	msgs, err := s.Messages(ctx, boss, demo, 0, 50, false)
 	must(err)
-	if len(msgs) != 2 || msgs[1].Fingerprint != "f1" || msgs[1].Status != "resolved" || len(msgs[1].Links) != 1 {
+	if len(msgs) != 3 || msgs[0].Source != "chatops" || msgs[2].Fingerprint != "f1" || msgs[2].Status != "resolved" || len(msgs[2].Links) != 1 {
 		t.Fatalf("demo 기록: %+v", msgs)
 	}
 	if f, _ := s.Messages(ctx, boss, demo, 0, 50, true); len(f) != 1 || f[0].Fingerprint != "f2" {
@@ -182,7 +186,7 @@ func TestChannels(t *testing.T) {
 	must(err)
 	gone, err := s.PurgeChannels(ctx, time.Now())
 	must(err)
-	if gone != 1 { // 해소된 f1 만. 발생 중인 알림(f2, f3)은 오래돼도 남는다
+	if gone != 2 { // 해소된 f1 과 챗봇 글. 발생 중인 알림(f2, f3)은 오래돼도 남는다
 		t.Errorf("지운 수: %d", gone)
 	}
 	left, _ := s.Messages(ctx, boss, demo, 0, 50, false)

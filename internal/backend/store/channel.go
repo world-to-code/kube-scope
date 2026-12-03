@@ -31,6 +31,9 @@ const (
 // Sources 는 채널에 글을 넣는 출처다.
 var Sources = []string{"alertmanager", "chatops"}
 
+// AnySource 는 연결 조건이 출처를 가리지 않는다는 뜻이다 (Alertmanager 알림과 챗봇 글 모두).
+const AnySource = "any"
+
 // Channel 은 채널 하나다. Unread 는 요청한 사람이 읽지 않은 수다.
 type Channel struct {
 	ID          string         `json:"id"`
@@ -108,7 +111,7 @@ func checkRoutes(routes []ChannelRoute) error {
 	}
 	for i := range routes {
 		r := &routes[i]
-		if !containsStr(Sources, r.Source) || len(r.Matchers) == 0 || len(r.Matchers) > channelMatchersMax {
+		if (r.Source != AnySource && !containsStr(Sources, r.Source)) || len(r.Matchers) == 0 || len(r.Matchers) > channelMatchersMax {
 			return access.ErrInvalid
 		}
 		for j := range r.Matchers {
@@ -445,7 +448,7 @@ func (s *Store) Deliver(ctx context.Context, items []Incoming) (int, error) {
 			} else {
 				seen := map[string]bool{}
 				for _, r := range routes {
-					if r.source == in.Source && !seen[r.channel] && r.Matches(in.Labels) {
+					if (r.source == in.Source || r.source == AnySource) && !seen[r.channel] && r.Matches(in.Labels) {
 						seen[r.channel] = true
 						c := r.channel
 						targets = append(targets, &c)

@@ -997,7 +997,8 @@ export interface ChannelMatcher {
 }
 
 export interface ChannelRoute {
-  source: "alertmanager" | "chatops";
+  /** any: Alertmanager 알림과 챗봇 글 모두 */
+  source: "any" | "alertmanager" | "chatops";
   matchers: ChannelMatcher[];
 }
 

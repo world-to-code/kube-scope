@@ -9,6 +9,9 @@ import { useNow } from "../../lib/clock";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, FIELD, Failure, PRIMARY } from "../access/parts";
+
+/** 공용 입력 칸에서 w-full 을 뺀 것. 둘 다 두면 w-full 이 이긴다. */
+const sized = (w: string) => FIELD.replace("w-full", w);
 import { ChannelSettings } from "./ChannelSettings";
 
 /** 채널 화면. /channels 는 목록과 만들기, /channels/:id 는 기록과 설정. */
@@ -313,13 +316,13 @@ function RouteTo({ alertname, targets }: { alertname: string; targets: Channel[]
   const change = useChange();
   const client = useQueryClient();
   const target = targets.find((c) => c.id === to);
-  const has = (c: Channel) => (c.routes ?? []).some((r) => r.source === "alertmanager" && r.matchers.length === 1 && r.matchers[0]?.label === "alertname" && r.matchers[0].op === "=" && r.matchers[0].value === alertname);
+  const has = (c: Channel) => (c.routes ?? []).some((r) => (r.source === "any" || r.source === "alertmanager") && r.matchers.length === 1 && r.matchers[0]?.label === "alertname" && r.matchers[0].op === "=" && r.matchers[0].value === alertname);
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface p-2.5">
       <span className="text-sm text-ink-2">
         앞으로 <code className="font-mono text-xs">alertname={alertname}</code> 알림을
       </span>
-      <select aria-label="보낼 채널" value={to} onChange={(e) => setTo(e.target.value)} className={`${FIELD} w-auto`}>
+      <select aria-label="보낼 채널" value={to} onChange={(e) => setTo(e.target.value)} className={`${sized("w-auto")}`}>
         {targets.map((c) => (
           <option key={c.id} value={c.id}>
             {c.name}
@@ -334,7 +337,7 @@ function RouteTo({ alertname, targets }: { alertname: string; targets: Channel[]
           if (!target) return;
           setDone("");
           change.mutate(async () => {
-            const routes: ChannelRoute[] = [...(target.routes ?? []), { source: "alertmanager", matchers: [{ label: "alertname", op: "=", value: alertname }] }];
+            const routes: ChannelRoute[] = [...(target.routes ?? []), { source: "any", matchers: [{ label: "alertname", op: "=", value: alertname }] }];
             await api.updateChannel(target.id, { name: target.name, description: target.description, routes });
             await client.invalidateQueries({ queryKey: ["channels"] });
             setDone(target.name);
