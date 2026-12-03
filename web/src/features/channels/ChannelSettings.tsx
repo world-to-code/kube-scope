@@ -15,7 +15,7 @@ const DAYS = [30, 90, 180, 365] as const;
 const OPS: ChannelMatcher["op"][] = ["=", "!=", "=~", "!~"];
 const SOURCE_TEXT: Record<ChannelRoute["source"], string> = { alertmanager: "Alertmanager 알림", chatops: "챗봇 알림" };
 
-/** 채널 설정 (channel.manage). "분류되지 않음" 에서는 연결 조건으로 나누는 받는 토큰만 다룬다. */
+/** 채널 설정 (channel.manage). "기타 알림" 에서는 연결 조건으로 나누는 받는 토큰만 다룬다. */
 export function ChannelSettings({ channel }: { channel: Channel }) {
   if (channel.id === UNSORTED) {
     return (

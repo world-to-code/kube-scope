@@ -65,7 +65,7 @@ func TestChannels(t *testing.T) {
 	}
 	n, err := s.Deliver(ctx, firing)
 	must(err)
-	if n != 4 { // f1→demo, f2→demo·보안, f3→분류되지 않음
+	if n != 4 { // f1→demo, f2→demo·보안, f3→기타 알림
 		t.Fatalf("넣은 수: %d", n)
 	}
 	// 같은 알림이 해소되면 한 줄을 고친다
@@ -81,7 +81,7 @@ func TestChannels(t *testing.T) {
 		t.Errorf("발생 중만: %+v", f)
 	}
 	if u, err := s.Messages(ctx, boss, UnsortedChannel, 0, 50, false); err != nil || len(u) != 1 || u[0].Title != "NodeDown" {
-		t.Errorf("분류되지 않음: %+v %v", u, err)
+		t.Errorf("기타 알림: %+v %v", u, err)
 	}
 
 	// 보는 권한: dev 는 아무것도 못 보다가, 영역의 channel.view 를 받으면 본다 (연결 조건은 못 본다)
@@ -92,7 +92,7 @@ func TestChannels(t *testing.T) {
 		t.Errorf("권한 없이 읽었다: %v", err)
 	}
 	if _, err := s.Messages(ctx, devActor, UnsortedChannel, 0, 10, false); !errors.Is(err, access.ErrNotFound) {
-		t.Errorf("분류되지 않음을 읽었다: %v", err)
+		t.Errorf("기타 알림을 읽었다: %v", err)
 	}
 	_, err = s.pool.Exec(ctx, `insert into access_grant (permission, unit_id, user_id) values ('channel.view', $1, $2)`, unit, dev)
 	must(err)

@@ -13,6 +13,8 @@ import { useTheme, type ThemePref } from "../lib/theme";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
 import {
   BellIcon,
+  HashIcon,
+  InboxIcon,
   ChangesIcon,
   ChevronLeftIcon,
   ClusterIcon,
@@ -79,6 +81,8 @@ function RailLink({
   onIntent,
   badge,
   badgeLabel,
+  badgeAlert = false,
+  nested = false,
 }: {
   to: { pathname: string; search: string };
   active: boolean;
@@ -90,6 +94,10 @@ function RailLink({
   /** 읽지 않은 수 같은 작은 숫자. 0 이면 붙이지 않는다 */
   badge?: number;
   badgeLabel?: string;
+  /** 배지를 경고색으로 (발생 중인 알림이 있을 때) */
+  badgeAlert?: boolean;
+  /** 한 단계 아래 항목: 조금 작게 */
+  nested?: boolean;
 }) {
   const ref = useRef<HTMLAnchorElement>(null);
   // 화면이 낮으면 메뉴가 스크롤된다. 지금 있는 메뉴는 보이게 한다.
@@ -104,7 +112,7 @@ function RailLink({
       onFocus={onIntent}
       aria-current={active ? "page" : undefined}
       className={`relative flex shrink-0 rounded-md font-semibold outline-offset-[-2px] focus-visible:outline-rail-accent ${
-        compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0 text-xs tracking-tighter" : "h-10 items-center gap-3 px-3 text-base"
+        compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0 text-xs tracking-tighter" : nested ? "h-9 items-center gap-2.5 px-2.5 text-sm" : "h-10 items-center gap-3 px-3 text-base"
       } ${active ? "bg-rail-raised text-rail-ink" : "text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink"}`}
     >
       {active ? <span className="absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent" aria-hidden /> : null}
@@ -113,7 +121,7 @@ function RailLink({
       {badge ? (
         <span
           aria-label={badgeLabel}
-          className={`rounded-full bg-rail-accent px-1.5 text-xs leading-5 font-bold text-rail ${compact ? "absolute top-1 right-1" : "shrink-0"}`}
+          className={`rounded-full px-1.5 text-xs leading-5 font-bold ${badgeAlert ? "bg-st-error text-white" : "bg-rail-accent text-rail"} ${compact ? "absolute top-1 right-1" : "shrink-0"}`}
         >
           {badge > 99 ? "99+" : badge}
         </span>
@@ -127,34 +135,48 @@ function RailSection({ compact, children }: { compact: boolean; children: string
   return <p className="shrink-0 px-3 pt-5 pb-1.5 text-xs font-medium text-rail-ink-2">{children}</p>;
 }
 
-/** 왼쪽 메뉴의 채널: 볼 수 있는 채널마다 항목 하나와 읽지 않은 수. 볼 채널도, 만들 권한도 없으면 구역째 숨긴다. */
+/**
+ * 왼쪽 메뉴의 채널: "채널 목록" 아래에 볼 수 있는 채널을 한 단계 들여 놓는다 (세로선으로 묶음을 보인다).
+ * 채널은 #, 조건에 맞지 않은 알림을 모은 "기타 알림" 은 받은편지함 아이콘. 발생 중인 알림이 있으면 아이콘 모서리에 빨간 점.
+ */
 function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { width: number; height: number } }) {
   const location = useLocation();
   const channels = useQuery(channelsQuery());
   const items = channels.data?.items ?? [];
   if (items.length === 0) return null;
+  const small = compact ? iconSize : { width: 16, height: 16 };
   return (
     <>
       <RailSection compact={compact}>채널</RailSection>
       <RailLink to={{ pathname: "/channels", search: "" }} active={location.pathname === "/channels"} compact={compact} icon={<BellIcon {...iconSize} />}>
-        모든 채널
+        채널 목록
       </RailLink>
-      {items.map((c) => {
-        const to = `/channels/${encodeURIComponent(c.id)}`;
-        return (
-          <RailLink
-            key={c.id}
-            to={{ pathname: to, search: "" }}
-            active={location.pathname === to}
-            compact={compact}
-            icon={<span className={`block h-2 w-2 rounded-full ${c.firing > 0 ? "bg-st-error" : "bg-rail-ink-2"}`} style={{ margin: (iconSize.width - 8) / 2 }} aria-hidden />}
-            badge={c.unread}
-            badgeLabel={`새 글 ${c.unread}개`}
-          >
-            {c.name}
-          </RailLink>
-        );
-      })}
+      <div role="group" aria-label="채널" className={compact ? "flex flex-col" : "ml-[22px] flex flex-col gap-0.5 border-l border-rail-line py-0.5 pl-2"}>
+        {items.map((c) => {
+          const to = `/channels/${encodeURIComponent(c.id)}`;
+          const Icon = c.id === "unsorted" ? InboxIcon : HashIcon;
+          return (
+            <RailLink
+              key={c.id}
+              to={{ pathname: to, search: "" }}
+              active={location.pathname === to}
+              compact={compact}
+              nested={!compact}
+              icon={
+                <span className="relative block">
+                  <Icon {...small} />
+                  {c.firing > 0 && c.unread === 0 ? <span className="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-st-error ring-2 ring-rail" aria-label={`발생 중 ${c.firing}`} /> : null}
+                </span>
+              }
+              badge={c.unread}
+              badgeLabel={c.firing > 0 ? `새 글 ${c.unread}개, 발생 중 ${c.firing}개` : `새 글 ${c.unread}개`}
+              badgeAlert={c.firing > 0}
+            >
+              {c.name}
+            </RailLink>
+          );
+        })}
+      </div>
     </>
   );
 }

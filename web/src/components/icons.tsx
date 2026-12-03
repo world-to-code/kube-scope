@@ -254,3 +254,14 @@ export const PlusIcon = (p: P) => (
     <path d="M8 3v10M3 8h10" />
   </svg>
 );
+export const HashIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M6.2 2.5 5 13.5M11 2.5l-1.2 11M2.8 5.8h10.6M2.6 10.2h10.6" />
+  </svg>
+);
+export const InboxIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2 9.2 3.8 3h8.4L14 9.2V13H2z" />
+    <path d="M2 9.2h3.6l.9 1.6h3l.9-1.6H14" />
+  </svg>
+);

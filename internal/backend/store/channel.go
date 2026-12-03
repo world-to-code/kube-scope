@@ -428,7 +428,7 @@ func (in *Incoming) clean() {
 }
 
 // Deliver 는 글을 채널에 넣는다. 채널을 정하지 않았으면 그 출처의 연결 조건이 맞는 모든 채널에,
-// 하나도 맞지 않으면 "분류되지 않음"(채널 없음)에 넣는다. 넣은 채널 수를 돌려준다.
+// 하나도 맞지 않으면 "기타 알림"(채널 없음)에 넣는다. 넣은 채널 수를 돌려준다.
 func (s *Store) Deliver(ctx context.Context, items []Incoming) (int, error) {
 	routes, err := s.routes(ctx)
 	if err != nil {
@@ -522,7 +522,7 @@ func (s *Store) routes(ctx context.Context) ([]route, error) {
 // UnsortedChannel 은 어느 연결 조건에도 맞지 않은 글을 모은 자리의 ID 다 (최고 관리자만).
 const UnsortedChannel = "unsorted"
 
-// Channels 는 who 가 볼 수 있는 채널이다. 최고 관리자에게는 맨 끝에 "분류되지 않음" 이 붙는다.
+// Channels 는 who 가 볼 수 있는 채널이다. 최고 관리자에게는 맨 끝에 "기타 알림" 이 붙는다.
 func (s *Store) Channels(ctx context.Context, who Actor) ([]Channel, error) {
 	st, err := s.LoadAccess(ctx)
 	if err != nil {
@@ -564,8 +564,8 @@ from channel c order by c.name`, who.ID)
 	}
 	if st.Root(who.ID) {
 		var c Channel
-		c.ID, c.Name, c.CanManage = UnsortedChannel, "분류되지 않음", true
-		c.Description = "어느 채널의 연결 조건에도 맞지 않은 알림"
+		c.ID, c.Name, c.CanManage = UnsortedChannel, "기타 알림", true
+		c.Description = "어느 채널의 연결 조건에도 맞지 않은 알림입니다. 최고 관리자만 봅니다."
 		if err := s.pool.QueryRow(ctx, `select count(*), count(*) filter (where kind = 'alert' and status = 'firing') from channel_message where channel_id is null and created_at > now() - interval '1 day'`).Scan(&c.Unread, &c.Firing); err != nil {
 			return nil, fmt.Errorf("채널 조회: %w", err)
 		}
