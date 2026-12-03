@@ -186,3 +186,35 @@ func TestStoryActors(t *testing.T) {
 		t.Fatalf("순서: %s, %s", out.Steps[0].Type, out.Steps[1].Type)
 	}
 }
+
+// 격리된 파드는 ReplicaSet 이 놓아 주어 소유자가 없어진다. 그 뒤의 상태 변화와 격리 이벤트도 워크로드의 재연에 남는다.
+func TestStoryKeepsOrphanedPod(t *testing.T) {
+	f := rolloutFixture()
+	jailed := p0Orphan()
+	f.obs = append(f.obs, obsRow(jailed, 4, "Updated"))
+	f.events = append([]store.EventRow{{ID: "kubescope-quarantine-p0", UID: "p0", Kind: "Pod", Namespace: "demo", Name: "web-0-a", Reason: "Quarantined",
+		TS: t0.Add(4 * time.Minute), Count: 1, Severity: "WARN"}}, f.events...)
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	var out struct{ Steps []storyStep }
+	get(t, h, "/api/v1/resources/d1/story?from=2026-11-30T10:00:00Z", &out)
+	var change, event bool
+	for _, st := range out.Steps {
+		if st.Object.UID == "p0" && st.Type == "change" && st.Reason == "Quarantined" {
+			change = true
+		}
+		if st.Object.UID == "p0" && st.Reason == "Quarantined" && st.Type != "change" {
+			event = true
+		}
+	}
+	if !change || !event {
+		t.Errorf("격리 단계 없음: %+v", out.Steps)
+	}
+}
+
+func p0Orphan() store.ResourceRow {
+	r := row("p0", "Pod", "demo", "web-0-a", "error")
+	r.Reason = "Quarantined"
+	r.OwnerRefs = nil
+	return r
+}

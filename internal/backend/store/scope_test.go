@@ -222,8 +222,9 @@ func TestScope(t *testing.T) {
 		want   map[string][]string
 	}{
 		{"제한 없음 (대조)", nil, same(both("cm-a", "node", "pod-a", "pod-b"), map[string][]string{
-			"Events": {"cm-a", "node", "other-a", "pod-a", "pod-b"}, "WarningsByNamespace": {"=1", "a=3", "b=1"},
-			"Timeline":       {"events=5 warnings=5 changes=4"},
+			// pod-a·pod-b 는 격리 라벨이 있어 격리 이벤트(Quarantined)가 하나씩 더 있다
+			"Events": {"cm-a", "node", "other-a", "pod-a", "pod-a", "pod-b", "pod-b"}, "WarningsByNamespace": {"=1", "a=4", "b=2"},
+			"Timeline":       {"events=7 warnings=7 changes=4"},
 			"PodUsage":       {"pod-a", "pod-b"}, "UsagePods": {"pod-a", "pod-b"},
 			"CatalogKinds":   {"configmaps:allowed=1", "nodes:allowed=1", "pods:allowed=2"},
 			"CatalogObjects": {"configmaps/cm-a", "nodes/node", "pods/pod-a", "pods/pod-b"},
@@ -232,7 +233,7 @@ func TestScope(t *testing.T) {
 		// 네임스페이스 권한에 빈 이름이 섞여도 클러스터 범위가 열리지 않는다.
 		{"a 의 Pod 만", []Grant{grant("pods", "Pod", false, "a"), grant("events", "", false, "a", ""), grant("configmaps", "ConfigMap", false), grant("nodes", "Node", false, ""), {Group: "metrics.k8s.io", Resource: "pods", Namespaces: []string{"a"}}},
 			same(both("pod-a"), map[string][]string{
-				"Events": {"other-a", "pod-a"}, "WarningsByNamespace": {"a=2"}, "Timeline": {"events=2 warnings=2 changes=1"},
+				"Events": {"other-a", "pod-a", "pod-a"}, "WarningsByNamespace": {"a=3"}, "Timeline": {"events=3 warnings=3 changes=1"},
 				"PodUsage":       {"pod-a"}, "UsagePods": {"pod-a"},
 				"CatalogKinds":   {"configmaps:forbidden=-1", "nodes:allowed=0", "pods:allowed=1"},
 				"CatalogObjects": {"pods/pod-a"},

@@ -1,16 +1,25 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
 )
 
 // QuarantineLabel 은 kube-chatops 가 격리한 파드에 붙이는 라벨이다. 이 라벨만 남기고 원래 라벨을 모두 떼므로
 // 서비스·컨트롤러에서 빠지고, 네트워크 정책이 모든 통신을 막는다. 근거는 어노테이션에 남는다.
 const QuarantineLabel = "security.kube-chatops/quarantine"
+
+// 격리 도구가 남기는 근거·시각 어노테이션
+const (
+	quarantineReason = "security.kube-chatops/reason"
+	quarantineAt     = "security.kube-chatops/quarantined-at"
+)
 
 const hasQuarantine = "(status_json->'meta'->'labels') ? '" + QuarantineLabel + "'"
 
@@ -92,4 +101,39 @@ func (s *Store) Allowed(ctx context.Context, cluster, uid string, a Action) (boo
 		return false, fmt.Errorf("권한 확인: %w", err)
 	}
 	return ok, nil
+}
+
+// 격리는 쿠버네티스 Event 를 남기지 않는다 (격리 도구가 라벨만 바꾼다). 그래서 이벤트 화면·재연·개요에 드러나도록
+// 격리 라벨이 처음 보인 관측에서 파드마다 하나의 경고 이벤트(Quarantined)를 만든다. id 가 정해져 있어 다시 만들지 않는다.
+// 시각은 격리 시각 어노테이션(모양이 맞을 때만, 관측 시각보다 하루 넘게 앞서거나 뒤면 관측 시각).
+const quarantineEvents = `
+insert into runtime_event (id, cluster_id, ts, observed_at, first_ts, last_ts, type, severity,
+  object_kind, object_name, namespace, uid, reason, message, count, reporting_component, snapshot)
+select distinct on (o.cluster_id, o.uid) 'kubescope-quarantine-' || o.uid, o.cluster_id, t.at, o.observed_at, t.at, t.at, 'Warning', 'WARN',
+  'Pod', o.name, o.namespace, o.uid, 'Quarantined',
+  '보안 탐지로 격리됨' || coalesce(' (' || left(nullif(o.status_json->'meta'->'annotations'->>'` + quarantineReason + `', ''), 200) || ')', '') ||
+  '. 원래 라벨을 떼어 서비스·ReplicaSet 에서 빠지고, 네트워크 정책이 모든 통신을 막습니다. 파드는 증거로 남습니다.',
+  1, 'kubescope (격리 라벨)', false
+from resource_observation o
+cross join lateral (select case
+    when a ~ '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$' then (case  -- 모양을 먼저 본다 (AND 는 순서를 보장하지 않는다)
+      when a::timestamptz between o.observed_at - interval '1 day' and o.observed_at + interval '1 day' then a::timestamptz
+      else o.observed_at end)
+    else o.observed_at end as at
+  from (select o.status_json->'meta'->'annotations'->>'` + quarantineAt + `' as a) x) t
+where o.kind = 'Pod' and (o.status_json->'meta'->'labels') ? '` + QuarantineLabel + `'`
+
+const quarantineEventsEnd = `
+order by o.cluster_id, o.uid, o.observed_at, o.seq
+on conflict (cluster_id, id) do nothing`
+
+// quarantinedIn 은 이 배치에서 격리 라벨이 붙은 파드의 uid 다.
+func quarantinedIn(obs []normalizer.ResourceObservation) []string {
+	var out []string
+	for i := range obs {
+		if obs[i].Kind == "Pod" && bytes.Contains(obs[i].StatusJSON, []byte(`"`+QuarantineLabel+`"`)) {
+			out = append(out, obs[i].UID)
+		}
+	}
+	return out
 }

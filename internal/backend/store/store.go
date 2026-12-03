@@ -54,6 +54,10 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("스키마 적용: %w", err)
 	}
+	// 이 기능 전에 격리된 파드의 이벤트도 채운다 (있으면 그대로 둔다)
+	if _, err := s.pool.Exec(ctx, quarantineEvents+quarantineEventsEnd); err != nil {
+		return fmt.Errorf("격리 이벤트 채우기: %w", err)
+	}
 	return nil
 }
 
@@ -147,6 +151,13 @@ func (s *Store) Write(ctx context.Context, events []normalizer.RuntimeEvent, obs
 	}
 	if err := res.Close(); err != nil {
 		return Counts{}, fmt.Errorf("배치 종료: %w", err)
+	}
+	if jailed := quarantinedIn(obs); len(jailed) > 0 {
+		tag, err := tx.Exec(ctx, quarantineEvents+` and o.uid = any($1)`+quarantineEventsEnd, jailed)
+		if err != nil {
+			return Counts{}, fmt.Errorf("격리 이벤트 저장: %w", err)
+		}
+		n.Events += tag.RowsAffected()
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Counts{}, fmt.Errorf("커밋: %w", err)

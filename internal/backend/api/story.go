@@ -192,8 +192,11 @@ func (s *Server) story(r *http.Request) (any, error) {
 			owner[row.UID] = controllerOf(row.OwnerRefs)
 		}
 	}
+	// 구간 안에서 소유자를 잃은 것(격리로 ReplicaSet 이 놓아 준 파드 등)은 앞의 소유자에 남긴다: 그 뒤의 일도 이 워크로드의 이야기다
 	for _, o := range obs {
-		owner[o.UID] = controllerOf(o.OwnerRefs)
+		if c := controllerOf(o.OwnerRefs); c != "" || owner[o.UID] == "" {
+			owner[o.UID] = c
+		}
 	}
 	in := map[string]bool{uid: true}
 	for grew := true; grew; {

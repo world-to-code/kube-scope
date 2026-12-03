@@ -1,3 +1,4 @@
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
@@ -6,7 +7,7 @@ import { ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
-import { buildTimeline, summarize, type Tone } from "./quarantineTimeline";
+import { after, buildTimeline, facts, offset, type Entry, type Fact, type Phase, type Tone } from "./quarantineTimeline";
 
 const DOT: Record<Tone, string> = {
   attempt: "bg-st-degraded",
@@ -18,25 +19,29 @@ const DOT: Record<Tone, string> = {
   done: "bg-st-healthy",
 };
 
-const LABEL: Record<Tone, string> = {
-  attempt: "실행",
-  blocked: "차단",
-  alert: "알림",
-  jail: "격리",
-  pod: "파드",
-  bot: "챗봇",
-  done: "마무리",
+const PHASE: Record<Exclude<Phase, "before">, string> = {
+  attack: "공격 · 실행과 차단",
+  response: "대응 · 알림, 격리, 조사",
+  end: "마무리",
+};
+
+const FACT_TONE: Record<NonNullable<Fact["tone"]>, string> = {
+  bad: "text-st-error",
+  warn: "text-st-degraded",
+  ok: "text-st-healthy",
 };
 
 const SECURITY_NOTE: Record<string, string> = {
-  not_configured: "실행 시도(명령줄)는 Tetragon 이벤트가 쌓이는 Loki 를 설정해야 보입니다 (LOKI_URL, TETRAGON_LOKI_SELECTOR).",
-  forbidden: "실행한 명령줄은 로그와 같이 다룹니다. 이 파드의 ‘로그 보기’ 권한이 있어야 보입니다.",
+  not_configured: "실행한 명령은 Tetragon 이벤트가 쌓이는 Loki 를 설정해야 보입니다 (LOKI_URL, TETRAGON_LOKI_SELECTOR).",
+  forbidden: "실행한 명령은 로그와 같이 다룹니다. 이 파드의 ‘로그 보기’ 권한이 있어야 보입니다.",
   unavailable: "Loki 에서 Tetragon 이벤트를 읽지 못했습니다. 잠시 후 다시 열어 보세요.",
 };
 
-/** 격리 하나의 경과: 무엇을 실행하려 했고, Tetragon 이 어떻게 막았고, 알림·격리·교체·챗봇 조사가 언제 있었는지. */
-export function QuarantineStoryPanel({ q }: { q: Quarantine }) {
-  const [url] = useUrlState();
+/**
+ * 격리 하나의 경과. 왼쪽은 한눈에 보기(들어온 길, 막은 것, 안 막힌 명령, 대응 시간, 결과),
+ * 오른쪽은 공격·대응·마무리 단계로 나눈 시각 순 기록. about 은 카드의 근거·원래 앱·지금.
+ */
+export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: ReactNode }) {
   const story = useQuery({ queryKey: ["security", "quarantine", "story", q.pod.uid], queryFn: ({ signal }) => api.quarantineStory(q.pod.uid, signal), retry: false });
   const at = parseTime(q.quarantinedAt) ?? parseTime(q.stateAt) ?? 0;
   const end = Math.max(parseTime(q.stateAt) ?? at, at) + 30 * 60_000;
@@ -46,49 +51,119 @@ export function QuarantineStoryPanel({ q }: { q: Quarantine }) {
     queryFn: ({ signal }) => api.podMessages({ namespace: q.pod.namespace, pod: q.pod.name, ...range }, signal),
     retry: false,
   });
-  if (story.isPending) return <SkeletonRows rows={4} height={40} />;
-  if (!story.data) return <ErrorState error={story.error} onRetry={() => void story.refetch()} />;
+  const aside = (children: ReactNode) => (
+    <div className="grid gap-5 border-t border-line p-4 lg:grid-cols-[minmax(260px,360px)_minmax(0,1fr)] lg:gap-8">
+      <aside className="flex min-w-0 flex-col gap-4">{about}{children}</aside>
+      {story.isPending ? <SkeletonRows rows={5} height={40} /> : story.data ? null : <ErrorState error={story.error} onRetry={() => void story.refetch()} />}
+    </div>
+  );
+  if (!story.data) return aside(null);
   const msgs = messages.data?.items ?? [];
   const entries = buildTimeline(story.data, msgs);
-  const clock = (ms: number) => formatClock(ms, at);
-  const sum = summarize(story.data, msgs, clock);
   const sec = story.data.security;
+  const start = entries.find((e) => e.phase === "attack")?.at ?? at;
+  const born = entries.find((e) => e.phase === "before");
   return (
-    <section aria-label="사건 경과" className="flex flex-col gap-3 border-t border-line px-4 py-3">
-      {sum ? <p className="text-sm font-semibold text-ink">{sum}</p> : null}
-      {sec.state !== "ok" ? <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{SECURITY_NOTE[sec.state]}</p> : null}
-      {sec.state === "ok" && sec.events.length === 0 ? (
-        <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{`격리 전 2시간~격리 뒤 30분에 이 파드의 Tetragon 이벤트가 없습니다. Loki 의 보존 기간이 지났거나, Tetragon 이 아닌 다른 탐지로 격리했을 수 있습니다.`}</p>
-      ) : null}
-      {sec.truncated ? <p className="text-xs text-st-degraded">이벤트가 많아 앞부분만 읽었습니다.</p> : null}
-      {messages.isError ? <p className="text-xs text-ink-3">알림·챗봇 글을 불러오지 못했습니다 (채널 권한이 없을 수 있습니다).</p> : null}
-      <ol className="relative flex flex-col gap-3 border-l-2 border-line pl-5">
-        {entries.map((e) => (
-          <li key={e.key} className="relative">
-            <span className={`absolute top-1.5 -left-[27px] h-3 w-3 rounded-full ${DOT[e.tone]}`} aria-hidden />
-            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="tnum text-xs text-ink-3" title={formatFull(e.at)}>
-                {clock(e.at)}
-                {e.until ? ` ~ ${clock(e.until)}` : ""}
-              </span>
-              <span className="rounded bg-raised px-1.5 text-xs font-bold text-ink-2">{LABEL[e.tone]}</span>
-              <span className="font-semibold text-ink">{e.title}</span>
-            </p>
-            {e.code ? <pre className="mt-1 overflow-x-auto rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs whitespace-pre-wrap break-all text-ink">{e.code}</pre> : null}
-            {e.detail ? <p className="mt-1 text-xs whitespace-pre-wrap break-words text-ink-2">{e.detail}</p> : null}
+    <div className="grid gap-5 border-t border-line p-4 lg:grid-cols-[minmax(260px,360px)_minmax(0,1fr)] lg:gap-8">
+      <aside className="flex min-w-0 flex-col gap-4">
+        {about}
+        <section aria-label="한눈에 보기" className="rounded-lg bg-raised p-3">
+          <h3 className="mb-2 text-xs font-bold text-ink-3">한눈에 보기</h3>
+          <dl className="flex flex-col gap-2.5 text-sm">
+            {facts(story.data, msgs, after).map((f) => (
+              <div key={f.label}>
+                <dt className="text-xs text-ink-3">{f.label}</dt>
+                <dd className={`font-semibold ${f.tone ? FACT_TONE[f.tone] : "text-ink"}`}>{f.value}</dd>
+                {f.code?.map((c) => (
+                  <dd key={c} className="mt-1 w-fit max-w-full rounded bg-sunken px-2 py-0.5 font-mono text-xs break-all text-ink">
+                    {c}
+                  </dd>
+                ))}
+              </div>
+            ))}
+          </dl>
+        </section>
+        {sec.state !== "ok" ? <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{SECURITY_NOTE[sec.state]}</p> : null}
+        {sec.truncated ? <p className="text-xs text-st-degraded">이벤트가 많아 앞부분만 읽었습니다.</p> : null}
+        {messages.isError ? <p className="text-xs text-ink-3">알림·챗봇 글을 불러오지 못했습니다 (채널 권한이 없을 수 있습니다).</p> : null}
+      </aside>
+      <section aria-label="사건 경과" className="flex min-w-0 flex-col gap-5">
+        {born ? (
+          <p className="text-xs text-ink-3">
+            {`파드 생성 ${formatFull(born.at)} · 격리 ${after(at - born.at).replace(" 뒤", "")} 전`}
+          </p>
+        ) : null}
+        {(["attack", "response", "end"] as const).map((p) => {
+          const list = entries.filter((e) => e.phase === p);
+          if (list.length === 0) return null;
+          return (
+            <div key={p}>
+              <h3 className="mb-2 text-xs font-bold text-ink-3">{PHASE[p]}</h3>
+              <ol className="flex flex-col">
+                {list.map((e, i) => (
+                  <Step key={e.key} e={e} start={start} ref0={at} last={i === list.length - 1} />
+                ))}
+              </ol>
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
+
+function Step({ e, start, ref0, last }: { e: Entry; start: number; ref0: number; last: boolean }) {
+  const [url] = useUrlState();
+  const clock = (ms: number) => formatClock(ms, ref0);
+  return (
+    <li className="grid grid-cols-[76px_20px_minmax(0,1fr)] gap-x-2">
+      <span className="pt-px text-right text-xs leading-5 text-ink-2" title={formatFull(e.at)}>
+        <span className="tnum block">{clock(e.at)}</span>
+        {e.at > start ? <span className="tnum block text-ink-3">{offset(e.at - start)}</span> : null}
+      </span>
+      <span className="relative flex justify-center" aria-hidden>
+        {last ? null : <span className="absolute top-4 bottom-0 w-px bg-line-strong" />}
+        <span className={`relative mt-1.5 h-2.5 w-2.5 rounded-full ${DOT[e.tone]}`} />
+      </span>
+      <div className={`min-w-0 ${last ? "" : "pb-4"}`}>
+        <p className="text-sm leading-5 font-semibold text-ink">
+          {e.title}
+          {e.until ? <span className="tnum ml-2 text-xs font-normal text-ink-3">{`~ ${clock(e.until)}`}</span> : null}
+        </p>
+        {e.code ? <code className="mt-1 block w-fit max-w-full rounded bg-sunken px-2 py-1 font-mono text-xs break-all whitespace-pre-wrap text-ink">{e.code}</code> : null}
+        {e.meta ? <p className="mt-1 text-xs text-ink-3">{e.meta}</p> : null}
+        {e.body ? <Body text={e.body} /> : null}
+        {e.link || e.ref ? (
+          <p className="mt-1 flex gap-3 text-xs font-semibold">
             {e.link ? (
-              <Link to={e.link.to} className="mt-1 inline-block text-xs font-semibold text-accent hover:underline">
+              <Link to={e.link.to} className="text-accent hover:underline">
                 {e.link.label}
               </Link>
             ) : null}
             {e.ref ? (
-              <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(e.ref.namespace), uid: e.ref.uid }) }} className="mt-1 inline-block text-xs font-semibold text-accent hover:underline">
+              <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(e.ref.namespace), uid: e.ref.uid }) }} className="text-accent hover:underline">
                 새 파드 보기
               </Link>
             ) : null}
-          </li>
-        ))}
-      </ol>
-    </section>
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+/** 긴 본문은 두 줄만 보이고 펼친다. */
+function Body({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.split("\n").length > 2 || text.length > 160;
+  return (
+    <div className="mt-1 max-w-[760px]">
+      <p className={`text-xs leading-5 whitespace-pre-wrap break-words text-ink-2 ${long && !open ? "line-clamp-2" : ""}`}>{text}</p>
+      {long ? (
+        <button type="button" onClick={() => setOpen(!open)} className="text-xs font-semibold text-ink-3 hover:text-ink hover:underline">
+          {open ? "접기" : "더 보기"}
+        </button>
+      ) : null}
+    </div>
   );
 }

@@ -192,22 +192,29 @@ describe("SecurityPage", () => {
     expect(held).toHaveTextContent("격리 중");
     expect(held).toHaveTextContent("웹셸 의심 요청 (DemoWebshell)");
     expect(held).toHaveTextContent("Running · 노드 n1");
-    expect(within(held).getByRole("link", { name: "워크로드 재연 (파드 교체, 앞뒤 15분)" }).getAttribute("href")).toMatch(/^\/replay\/uid-demo-app\?.*t=/);
+    expect(within(held).getByRole("link", { name: "워크로드 재연 (격리 앞뒤 15분)" }).getAttribute("href")).toMatch(/^\/replay\/uid-demo-app\?.*t=/);
     // 격리 중인 것은 경과를 펼쳐 둔다: 막은 명령(같은 것은 한 줄로), 알림, 격리, 새 파드, 챗봇 조사가 시각 순
     const story = await within(held).findByRole("region", { name: "사건 경과" });
-    expect(await within(story).findByText(/알림 발생 · DemoCompromiseBlocked/)).toBeInTheDocument();
+    expect(await within(story).findByText(/알림 · DemoCompromiseBlocked/)).toBeInTheDocument();
+    // 공격·대응 단계로 나눠 시각 순: 셸 접속, 같은 차단은 한 줄로 · 알림, 격리, 새 파드, 챗봇
     const steps = within(story).getAllByRole("listitem").map((li) => li.textContent ?? "");
     expect(steps).toHaveLength(6);
-    expect(steps[0]).toContain("명령이 실행됐습니다");
-    expect(steps[0]).toContain("컨테이너 밖에서 들어온 실행 (kubectl exec 등)");
-    expect(steps[1]).toContain("Tetragon 이 실행을 막았습니다 (프로세스 종료) · su 실행 시도 · 3번");
+    expect(steps[0]).toContain("명령 실행");
+    expect(steps[0]).toContain("컨테이너 밖에서 들어옴 (kubectl exec 등)");
+    expect(steps[1]).toContain("차단 (프로세스 종료) · su 실행 3번");
     expect(steps[1]).toContain("/usr/bin/bash → /usr/bin/su");
-    expect(steps[1]).toContain("privesc-block (권한 상승 도구(su·sudo 등) 실행이나 setuid 설정)");
-    expect(steps[2]).toContain("알림 발생");
-    expect(steps[3]).toContain("파드를 격리했습니다");
+    expect(steps[1]).toContain("권한 상승 도구(su·sudo 등) 실행이나 setuid 설정");
+    expect(steps[1]).toContain("+1분");
+    expect(steps[2]).toContain("알림 · DemoCompromiseBlocked");
+    expect(steps[3]).toContain("파드 격리");
     expect(steps[4]).toContain("demo-app-7c9-new");
     expect(steps[5]).toContain("챗봇 · 조사 결과 · 주의");
-    expect(within(story).getByText(/su 실행 3번을 Tetragon 이 막았고/)).toBeInTheDocument();
+    // 한눈에 보기: 들어온 길, 막은 것, 대응 시간, 결과
+    const glance = within(held).getByRole("region", { name: "한눈에 보기" });
+    expect(glance).toHaveTextContent("컨테이너 밖에서 셸 접속 (kubectl exec 등)");
+    expect(glance).toHaveTextContent("su 3번");
+    expect(glance).toHaveTextContent("첫 실행부터 알림 10분 뒤, 격리 11분 뒤");
+    expect(glance).toHaveTextContent("격리된 채 남아 있음");
     expect(calls.find((c) => c.startsWith("/api/v1/channel-messages?"))).toContain("pod=demo-app-7c9-x2");
     expect(gone).toHaveTextContent("지워짐");
     expect(gone).toHaveTextContent("기록 없음");

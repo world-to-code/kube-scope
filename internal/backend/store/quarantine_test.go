@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,5 +73,43 @@ func TestQuarantines(t *testing.T) {
 	none, _ := NewScope(nil)
 	if got, err := s.Quarantines(WithScope(ctx, none), "default", nil, at(-60), at(10), 10); err != nil || len(got) != 0 {
 		t.Errorf("권한 없음: %+v %v", got, err)
+	}
+}
+
+// 격리 라벨이 처음 보인 관측에서 파드마다 경고 이벤트 하나. 다시 받아도, 다시 시작해도 하나. 어노테이션이 이상해도 수집은 멈추지 않는다.
+func TestQuarantineEvents(t *testing.T) {
+	s, ctx := open(t)
+	jail := func(uid, rv, at string, ts time.Time) normalizer.ResourceObservation {
+		o := obs(uid, rv, normalizer.EventTypeUpdated, ts)
+		o.OwnerReferences = nil
+		o.StatusJSON = json.RawMessage(`{"meta":{"labels":{"` + QuarantineLabel + `":"true"},"annotations":{"` + quarantineAt + `":"` + at + `","` + quarantineReason + `":"DemoCompromiseBlocked"}}}`)
+		return o
+	}
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{obs("a", "1", normalizer.EventTypeCreated, t0), jail("a", "2", "2026-11-30T09:00:30.123Z", t0.Add(time.Minute))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{jail("a", "3", "2026-11-30T09:00:30.123Z", t0.Add(2*time.Minute)), jail("b", "1", "not-a-time", t0)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := s.Events(ctx, "default", EventFilter{From: t0.Add(-time.Hour), To: t0.Add(time.Hour), Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 2 {
+		t.Fatalf("격리 이벤트: %+v", evs)
+	}
+	for _, e := range evs {
+		if e.Reason != "Quarantined" || e.Severity != "WARN" || !strings.Contains(e.Message, "DemoCompromiseBlocked") {
+			t.Errorf("%+v", e)
+		}
+		if e.UID == "a" && !e.TS.Equal(time.Date(2026, 11, 30, 9, 0, 30, 123e6, time.UTC)) {
+			t.Errorf("격리 시각: %v", e.TS)
+		}
+		if e.UID == "b" && !e.TS.Equal(t0) {
+			t.Errorf("이상한 시각은 관측 시각으로: %v", e.TS)
+		}
 	}
 }

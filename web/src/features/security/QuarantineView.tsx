@@ -38,7 +38,7 @@ export function QuarantineView() {
       {items.length === 0 ? (
         <EmptyState title="격리된 파드가 없습니다" hint="최근 7일 동안 볼 수 있는 네임스페이스에서 격리된 파드가 없습니다." />
       ) : (
-        <ul aria-label="격리된 파드" className="flex flex-col gap-3 p-4 sm:px-5">
+        <ul aria-label="격리된 파드" className="flex max-w-[1500px] flex-col gap-3 p-4 sm:px-5">
           {items.map((q, i) => (
             <QuarantineCard key={q.pod.uid} q={q} url={url} first={i === 0} />
           ))}
@@ -58,9 +58,35 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
   // 그때의 파드: 격리 시각 바로 뒤 (지워졌으면 지금은 없다)
   const podAt = q.state === "held" && !url.at ? null : at === null ? url.at : toIso(Math.min(now, at + 60_000));
   const replay = q.workload && canReplay(q.workload.kind) && at !== null ? aroundWindow(at, live, 15 * 60_000) : null;
+  const about = (
+    <dl className={`grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm ${open ? "" : "px-4 py-2"}`}>
+      <dt className="text-ink-3">근거</dt>
+      <dd className="break-words whitespace-pre-wrap text-ink">{q.reason || "기록 없음"}</dd>
+      <dt className="text-ink-3">원래 앱</dt>
+      <dd className="text-ink">
+        {q.workload ? (
+          <Link
+            to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.workload.namespace), uid: q.workload.uid }) }}
+            className="font-semibold hover:text-accent hover:underline"
+          >
+            {`${q.workload.kind} ${q.workload.name}`}
+          </Link>
+        ) : (
+          q.app || "알 수 없음"
+        )}
+        {q.workload && q.app && q.app !== q.workload.name ? <span className="text-ink-3">{` (${q.app})`}</span> : null}
+      </dd>
+      <dt className="text-ink-3">지금</dt>
+      <dd className="text-ink-2">
+        {q.state === "held"
+          ? `${q.phase || "상태 모름"}${q.node ? ` · 노드 ${q.node}` : ""} · 마지막 관측 ${until !== null ? formatRelative(until, now) : "-"}`
+          : `${st.hint}${until !== null ? ` (${formatFull(until)})` : ""}`}
+      </dd>
+    </dl>
+  );
   return (
     <li className={`rounded-lg border border-l-4 border-line bg-surface ${q.state === "held" ? "border-l-st-error" : "border-l-line-strong"}`}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
         <span className={`rounded px-1.5 py-px text-xs font-bold ${st.tone}`} title={st.hint}>
           {st.label}
         </span>
@@ -79,31 +105,7 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
           </span>
         ) : null}
       </div>
-      <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1 px-4 py-2 text-sm">
-        <dt className="text-ink-3">근거</dt>
-        <dd className="break-words whitespace-pre-wrap text-ink">{q.reason || "기록 없음"}</dd>
-        <dt className="text-ink-3">원래 앱</dt>
-        <dd className="text-ink">
-          {q.workload ? (
-            <Link
-              to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.workload.namespace), uid: q.workload.uid }) }}
-              className="font-semibold hover:text-accent hover:underline"
-            >
-              {`${q.workload.kind} ${q.workload.name}`}
-            </Link>
-          ) : (
-            q.app || "알 수 없음"
-          )}
-          {q.workload && q.app && q.app !== q.workload.name ? <span className="text-ink-3">{` (${q.app})`}</span> : null}
-        </dd>
-        <dt className="text-ink-3">지금</dt>
-        <dd className="text-ink-2">
-          {q.state === "held"
-            ? `${q.phase || "상태 모름"}${q.node ? ` · 노드 ${q.node}` : ""} · 마지막 관측 ${until !== null ? formatRelative(until, now) : "-"}`
-            : `${st.hint}${until !== null ? ` (${formatFull(until)})` : ""}`}
-        </dd>
-      </dl>
-      {open ? <QuarantineStoryPanel q={q} /> : null}
+      {open ? <QuarantineStoryPanel q={q} about={about} /> : <div className="border-t border-line">{about}</div>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-sm">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-semibold text-ink hover:underline">
           {open ? "경과 접기" : "사건 경과 보기"}
@@ -113,13 +115,12 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
             to={{ pathname: `/replay/${encodeURIComponent(q.workload.uid)}`, search: replaySearch({ namespace: url.namespace, from: replay.from, to: replay.to, t: at !== null ? toIso(at) : null }) }}
             className="font-semibold text-accent hover:underline"
           >
-            워크로드 재연 (파드 교체, 앞뒤 15분)
+            워크로드 재연 (격리 앞뒤 15분)
           </Link>
         ) : null}
         <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.pod.namespace), uid: q.pod.uid, at: podAt }) }} className="font-semibold text-accent hover:underline">
           {podAt ? "격리 직후의 파드" : "파드 자세히"}
         </Link>
-
       </div>
     </li>
   );
