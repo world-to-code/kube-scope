@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery } from "../../api/queries";
@@ -7,14 +7,14 @@ import { CloseIcon, SearchIcon, WarnIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { OLD_REPLICA_SETS, withoutOld } from "../../lib/oldReplicaSets";
-import { useStoredFlag } from "../../lib/storage";
+import { recallList, rememberList, useStoredFlag } from "../../lib/storage";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { CREATE_KINDS } from "../../lib/changeKinds";
 import { useDebouncedCallback, useMediaQuery, usePanelWidth } from "../../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, kindLabel, namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState, withKind } from "../../lib/params";
-import { HIDE_WHEN_EMPTY, columnsFor, filterRows, findGroup, groupOfKind, isClusterScoped, nextSort, sortResources, type ResourceGroup } from "../../lib/resourceTable";
+import { HIDE_WHEN_EMPTY, columnsFor, filterRows, findGroup, groupCountScopes, groupOfKind, isClusterScoped, nextSort, sortResources, type ResourceGroup } from "../../lib/resourceTable";
 import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
 import { indexUsage } from "../../lib/usage";
 import { useLiveValues } from "../../lib/useLiveValues";
@@ -39,18 +39,24 @@ const GROUP_PAGES: Readonly<Record<string, readonly Page[]>> = {
 /** 그룹의 종류 탭: 개수와, 비어 있으면 숨기는 종류. */
 function useGroupKinds(group: ResourceGroup, kind: Kind | null) {
   const [url] = useUrlState();
-  const scopes = useMemo(() => {
-    const namespaced = group.kinds.filter((k) => !isClusterScoped(k));
-    const cluster = group.kinds.filter((k) => isClusterScoped(k));
-    return [
-      { kinds: namespaced, namespace: url.namespace },
-      { kinds: cluster, namespace: null },
-    ].filter((s) => s.kinds.length > 0);
-  }, [group, url.namespace]);
+  const scopes = useMemo(() => groupCountScopes(group, url.namespace), [group, url.namespace]);
   const countsQuery = useQuery(kindCountsQuery(scopes, url.at));
-  const counts = useMemo(() => new Map(countsQuery.data ?? []), [countsQuery.data]);
-  const kinds = useMemo(() => group.kinds.filter((k) => k === kind || !HIDE_WHEN_EMPTY.has(k) || (counts.get(k)?.total ?? 0) > 0), [group, kind, counts]);
-  return { kinds, counts };
+  // 다른 그룹의 개수가 자리 표시로 남아 있을 수 있다. 이 그룹의 답이 온 뒤에만 빈 종류를 가린다.
+  const known = countsQuery.data !== undefined && !countsQuery.isPlaceholderData;
+  const counts = useMemo(() => new Map(known ? (countsQuery.data ?? []) : []), [known, countsQuery.data]);
+  const memoryKey = `kubescope.kinds.${group.key}`;
+  const kinds = useMemo(() => {
+    if (known) return group.kinds.filter((k) => k === kind || !HIDE_WHEN_EMPTY.has(k) || (counts.get(k)?.total ?? 0) > 0);
+    // 개수를 기다리는 동안은 지난번에 보인 종류로 그려 탭이 나중에 늘어나지 않게 한다.
+    const seen = new Set(recallList(memoryKey) ?? []);
+    return group.kinds.filter((k) => k === kind || !HIDE_WHEN_EMPTY.has(k) || seen.has(k));
+  }, [group, kind, counts, known, memoryKey]);
+  useEffect(() => {
+    if (known) rememberList(memoryKey, kinds);
+  }, [known, memoryKey, kinds]);
+  // 기억한 것이 없는 처음 방문: 빈 종류를 아직 가리고 있다는 자리 표시를 둔다.
+  const pending = !known && recallList(memoryKey) === null && group.kinds.some((k) => HIDE_WHEN_EMPTY.has(k));
+  return { kinds, counts, pending };
 }
 
 /** 화면 탭으로 가는 주소. 종류와 고른 리소스는 놓고, 네임스페이스·시점은 가져간다. */
@@ -68,6 +74,7 @@ function KindTabs({
   counts,
   onChange,
   activePage = null,
+  pending = false,
 }: {
   group: ResourceGroup;
   kinds: readonly Kind[];
@@ -76,6 +83,8 @@ function KindTabs({
   counts: ReadonlyMap<Kind, { total: number; problems: number }>;
   onChange: (k: Kind) => void;
   activePage?: string | null;
+  /** 비어 있으면 가리는 종류의 개수를 아직 모른다 */
+  pending?: boolean;
 }) {
   const [url] = useUrlState();
   const navigate = useNavigate();
@@ -156,6 +165,7 @@ function KindTabs({
           </button>
         );
       })}
+      {pending ? <span aria-hidden data-testid="kind-tabs-pending" className="h-9 w-20 animate-pulse rounded-md bg-raised" /> : null}
     </div>
   );
 }
@@ -172,7 +182,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const namespace = isClusterScoped(kind) ? null : url.namespace;
   const query = useQuery(kindResourcesQuery(kind, namespace, url.at));
 
-  const { kinds, counts } = useGroupKinds(group, kind);
+  const { kinds, counts, pending } = useGroupKinds(group, kind);
 
   const columns = useMemo(() => columnsFor(kind), [kind]);
   const hasStatus = columns.some((c) => c.id === "status");
@@ -236,7 +246,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
           {group.label}, {kindLabel(kind)}
         </h2>
         <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-5 py-3">
-          <KindTabs group={group} kinds={kinds} active={kind} counts={counts} onChange={changeKind} />
+          <KindTabs group={group} kinds={kinds} active={kind} counts={counts} pending={pending} onChange={changeKind} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <div className="relative w-[260px] max-w-full">
               <SearchIcon width={15} height={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
@@ -365,12 +375,12 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
 /** 종류 표 대신 보여 주는 화면 (클러스터 그룹의 개요, 설치된 것). 탭 줄은 종류 표와 같다. */
 function PageView({ group, page }: { group: ResourceGroup; page: string }) {
   const [, update] = useUrlState();
-  const { kinds, counts } = useGroupKinds(group, null);
+  const { kinds, counts, pending } = useGroupKinds(group, null);
   const changeKind = (k: Kind) => update({ kinds: [k], uid: null, sort: "", dir: "asc", statuses: [] }, { replace: false });
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
       <div className="shrink-0 border-b border-line px-5 py-3">
-        <KindTabs group={group} kinds={kinds} active={null} activePage={page} counts={counts} onChange={changeKind} />
+        <KindTabs group={group} kinds={kinds} active={null} activePage={page} counts={counts} pending={pending} onChange={changeKind} />
       </div>
       <div id="resource-table-panel" role="tabpanel" aria-label={GROUP_PAGES[group.key]?.find((p) => p.key === page)?.label} className="min-h-0 flex-1">
         <Suspense fallback={<SkeletonRows rows={10} />}>{page === "installed" ? <ClusterInstalled /> : <ClusterOverview />}</Suspense>

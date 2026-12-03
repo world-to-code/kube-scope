@@ -88,3 +88,21 @@ export function clearStored(prefixes: readonly string[]): number {
   listeners.forEach((l) => l());
   return keys.length;
 }
+
+/** localStorage 에 기억한 문자열 목록. 없거나 읽을 수 없으면 null. */
+export function recallList(key: string): string[] | null {
+  try {
+    const v: unknown = JSON.parse(read(key) ?? "null");
+    return Array.isArray(v) && v.every((x) => typeof x === "string") ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rememberList(key: string, list: readonly string[]): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    // 무시
+  }
+}

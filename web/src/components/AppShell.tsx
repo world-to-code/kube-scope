@@ -1,13 +1,13 @@
 import { ClusterPicker } from "./ClusterPicker";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
-import { useQuery } from "@tanstack/react-query";
-import { meQuery, metaQuery } from "../api/queries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { kindCountsQuery, meQuery, metaQuery } from "../api/queries";
 import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
 import { carrySearch, patchSearchParams, useUrlState, type ExplorerTab } from "../lib/params";
-import { RESOURCE_GROUPS, findGroup, type GroupKey } from "../lib/resourceTable";
+import { RESOURCE_GROUPS, findGroup, groupCountScopes, type GroupKey } from "../lib/resourceTable";
 import { useStoredFlag } from "../lib/storage";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
@@ -75,12 +75,15 @@ function RailLink({
   compact,
   icon,
   children,
+  onIntent,
 }: {
   to: { pathname: string; search: string };
   active: boolean;
   compact: boolean;
   icon: ReactNode;
   children: string;
+  /** 마우스를 올리거나 포커스했을 때: 갈 화면의 자료를 미리 불러온다 */
+  onIntent?: () => void;
 }) {
   const ref = useRef<HTMLAnchorElement>(null);
   // 화면이 낮으면 메뉴가 스크롤된다. 지금 있는 메뉴는 보이게 한다.
@@ -91,6 +94,8 @@ function RailLink({
     <Link
       ref={ref}
       to={to}
+      onMouseEnter={onIntent}
+      onFocus={onIntent}
       aria-current={active ? "page" : undefined}
       className={`relative flex shrink-0 rounded-md font-semibold outline-offset-[-2px] focus-visible:outline-rail-accent ${
         compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0 text-xs tracking-tighter" : "h-10 items-center gap-3 px-3 text-base"
@@ -113,6 +118,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
   const location = useLocation();
   const { pref, setPref } = useTheme();
   const me = useQuery(meQuery());
+  const queryClient = useQueryClient();
   const onExplore = location.pathname.startsWith("/explore");
   const carry = carrySearch(url);
   const ThemeIcon = pref === "system" ? MonitorIcon : pref === "light" ? SunIcon : MoonIcon;
@@ -155,7 +161,14 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
 
         <RailSection compact={compact}>리소스</RailSection>
         {RESOURCE_GROUPS.map((g) => (
-          <RailLink key={g.key} to={{ pathname: `/resources/${g.key}`, search: carry }} active={location.pathname === `/resources/${g.key}`} compact={compact} icon={GROUP_ICON[g.key](iconSize)}>
+          <RailLink
+            key={g.key}
+            to={{ pathname: `/resources/${g.key}`, search: carry }}
+            active={location.pathname === `/resources/${g.key}`}
+            compact={compact}
+            icon={GROUP_ICON[g.key](iconSize)}
+            onIntent={() => void queryClient.prefetchQuery(kindCountsQuery(groupCountScopes(g, url.namespace), url.at))}
+          >
             {g.label}
           </RailLink>
         ))}

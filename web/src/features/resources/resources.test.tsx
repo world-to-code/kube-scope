@@ -136,6 +136,28 @@ describe("ResourcesPage", () => {
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/resources/workloads?namespace=shop&uid=rs-cart&kind=ReplicaSet"));
   });
 
+  it("빈 종류를 가리는 탭은 개수를 기다리는 동안 지난번 목록으로 그려, 불러온 뒤에 늘어나지 않는다", async () => {
+    localStorage.clear();
+    stub();
+    const first = renderApp(page, "/resources/storage");
+    // 처음: 기억한 것이 없어 자리 표시를 두고, 개수가 오면 지운다 (StorageClass 는 0개라 가린다)
+    expect(await screen.findByRole("tab", { name: /PersistentVolumeClaim|PVC/ })).toBeInTheDocument();
+    expect(screen.getByTestId("kind-tabs-pending")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("kind-tabs-pending")).toBeNull());
+    expect(screen.queryByRole("tab", { name: /StorageClass/ })).toBeNull();
+    first.unmount();
+
+    // 다음 방문: 기억한 목록이 있으면 첫 화면부터 그 목록이다
+    localStorage.setItem("kubescope.kinds.storage", JSON.stringify(["PersistentVolumeClaim", "PersistentVolume", "StorageClass"]));
+    stub();
+    renderApp(page, "/resources/storage");
+    expect(await screen.findByRole("tab", { name: /StorageClass/ })).toBeInTheDocument();
+    expect(screen.queryByTestId("kind-tabs-pending")).toBeNull();
+    // 개수가 오면 실제에 맞추고, 다음을 위해 기억을 고친다
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /StorageClass/ })).toBeNull());
+    expect(JSON.parse(localStorage.getItem("kubescope.kinds.storage") ?? "[]")).not.toContain("StorageClass");
+  });
+
   it("모르는 묶음은 워크로드로 보낸다", async () => {
     stub();
     renderApp(page, "/resources/nope?namespace=shop");

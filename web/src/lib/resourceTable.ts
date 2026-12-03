@@ -29,6 +29,16 @@ export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>([
   "PriorityClass", "StorageClass", "VolumeAttachment", "IngressClass", "GatewayClass", "GRPCRoute", "Cluster", "InferenceService", "Certificate", "Workflow",
 ]);
 
+/** 그룹 종류 탭의 개수 조회 범위. 탭과 메뉴의 미리 불러오기가 같은 키를 쓰도록 한곳에서 만든다. */
+export function groupCountScopes(group: ResourceGroup, namespace: string | null): Array<{ kinds: Kind[]; namespace: string | null }> {
+  const namespaced = group.kinds.filter((k) => !isClusterScoped(k));
+  const cluster = group.kinds.filter((k) => isClusterScoped(k));
+  return [
+    { kinds: namespaced, namespace },
+    { kinds: cluster, namespace: null },
+  ].filter((v) => v.kinds.length > 0);
+}
+
 export function findGroup(key: string | undefined): ResourceGroup | null {
   return RESOURCE_GROUPS.find((g) => g.key === key) ?? null;
 }
