@@ -2,6 +2,7 @@ package manage
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -74,7 +75,7 @@ func (f *fakeChannels) Deliver(_ context.Context, items []store.Incoming) (int, 
 func TestHookEndpoint(t *testing.T) {
 	f := &fakeChannels{}
 	mux := http.NewServeMux()
-	New(nil, true, slog.New(slog.DiscardHandler)).ChannelRoutes(mux, f)
+	New(nil, true, slog.New(slog.NewTextHandler(io.Discard, nil))).ChannelRoutes(mux, f)
 	body := `{"alerts":[{"status":"firing","labels":{"alertname":"A"},"fingerprint":"x"}]}`
 	call := func(path, token, body string) int {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
