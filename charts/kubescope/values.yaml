@@ -66,6 +66,13 @@ prometheus:
 mcp:
   clients: false
 
+# 채널(알림함): Alertmanager 나 챗봇이 받는 토큰으로 backend 의 /hooks/ 에 글을 넣는다. 화면의 채널 설정에서 토큰을 만든다.
+# from 에 들어올 수 있는 출처를 적으면 backend:8080 으로 오는 NetworkPolicy 를 만든다. 예:
+#   - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+#     podSelector: { matchLabels: { app.kubernetes.io/name: alertmanager } }
+hooks:
+  from: []
+
 # 다른 클러스터의 agent 를 받는다 (charts/kubescope-agent). 받는 곳은 backend 의 gRPC 9090 이다.
 # backend 는 TLS 를 하지 않으므로, 바깥에는 TLS 를 끝내는 게이트웨이(GRPCRoute)나 인그레스로만 연다.
 ingest:

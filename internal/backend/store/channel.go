@@ -1,0 +1,679 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+)
+
+// 채널: 알림(Alertmanager, 챗봇)과 대화가 모이는 곳. 관리 영역 하나에 속하고 channel.* 권한으로 본다.
+
+const (
+	HookPrefix         = "ksh_"
+	ChannelKeep        = 30 * 24 * time.Hour
+	channelMessageMax  = 10000 // 채널마다
+	channelBodyMax     = 4 << 10
+	channelTitleMax    = 300
+	channelLabelsMax   = 40
+	channelRoutesMax   = 20
+	channelMatchersMax = 10
+)
+
+// Sources 는 채널에 글을 넣는 출처다.
+var Sources = []string{"alertmanager", "chatops"}
+
+// Channel 은 채널 하나다. Unread 는 요청한 사람이 읽지 않은 수다.
+type Channel struct {
+	ID          string         `json:"id"`
+	Unit        string         `json:"unit"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Routes      []ChannelRoute `json:"routes"`
+	Unread      int            `json:"unread"`
+	Firing      int            `json:"firing"`
+	CanManage   bool           `json:"canManage"`
+	CanAsk      bool           `json:"canAsk"`
+}
+
+// ChannelRoute 는 연결 조건 하나다. Matchers 가 모두 맞아야 한다.
+type ChannelRoute struct {
+	Source   string    `json:"source"`
+	Matchers []Matcher `json:"matchers"`
+}
+
+// Matcher 는 라벨 조건 하나다 (Alertmanager 와 같은 뜻: =~ 는 값 전체가 맞아야 한다).
+type Matcher struct {
+	Label string `json:"label"`
+	Op    string `json:"op"`
+	Value string `json:"value"`
+	re    *regexp.Regexp
+}
+
+var labelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+func (m *Matcher) compile() error {
+	if !labelName.MatchString(m.Label) || len(m.Value) > 500 {
+		return access.ErrInvalid
+	}
+	switch m.Op {
+	case "=", "!=":
+	case "=~", "!~":
+		re, err := regexp.Compile("^(?:" + m.Value + ")$")
+		if err != nil {
+			return access.ErrInvalid
+		}
+		m.re = re
+	default:
+		return access.ErrInvalid
+	}
+	return nil
+}
+
+func (m *Matcher) matches(labels map[string]string) bool {
+	v := labels[m.Label]
+	switch m.Op {
+	case "=":
+		return v == m.Value
+	case "!=":
+		return v != m.Value
+	case "=~":
+		return m.re.MatchString(v)
+	default:
+		return !m.re.MatchString(v)
+	}
+}
+
+// Matches 는 라벨이 이 조건에 모두 맞는지 본다.
+func (r *ChannelRoute) Matches(labels map[string]string) bool {
+	for i := range r.Matchers {
+		if !r.Matchers[i].matches(labels) {
+			return false
+		}
+	}
+	return len(r.Matchers) > 0
+}
+
+func checkRoutes(routes []ChannelRoute) error {
+	if len(routes) > channelRoutesMax {
+		return access.ErrInvalid
+	}
+	for i := range routes {
+		r := &routes[i]
+		if !containsStr(Sources, r.Source) || len(r.Matchers) == 0 || len(r.Matchers) > channelMatchersMax {
+			return access.ErrInvalid
+		}
+		for j := range r.Matchers {
+			if err := r.Matchers[j].compile(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func containsStr(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanName(name string, max int) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > max {
+		return "", access.ErrInvalid
+	}
+	return name, nil
+}
+
+// ── 관리 ─────────────────────────────────────────────────────────────────────
+
+// CreateChannel 은 unit 안에 채널을 만든다 (channel.manage).
+func (s *Store) CreateChannel(ctx context.Context, who Actor, unit, name, description string) (string, error) {
+	c := change{action: "channel.create", detail: map[string]any{"unit": unit, "name": name}}
+	return s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		n, err := cleanName(name, 60)
+		if err != nil || utf8.RuneCountInString(description) > 300 {
+			return "", access.ErrInvalid
+		}
+		if err := st.CreateIn(who.ID, access.ChannelManage, unit); err != nil {
+			return "", err
+		}
+		var id string
+		err = tx.QueryRow(ctx, `insert into channel (unit_id, name, description, created_by) values ($1, $2, $3, $4) returning id::text`,
+			unit, n, strings.TrimSpace(description), who.ID).Scan(&id)
+		if err != nil {
+			return "", fmt.Errorf("채널 저장: %w", err)
+		}
+		return id, nil
+	})
+}
+
+// channelUnit 은 채널이 속한 영역이다. 없거나 볼 수 없으면 access.ErrNotFound, 보지만 p 를 못 하면 access.ErrDenied.
+func channelUnit(ctx context.Context, q querier, st *access.State, who, id string, p access.Permission) (string, error) {
+	var unit string
+	rows, err := q.Query(ctx, `select unit_id::text from channel where id::text = $1`, id)
+	if err != nil {
+		return "", fmt.Errorf("채널 조회: %w", err)
+	}
+	found := rows.Next()
+	if found {
+		err = rows.Scan(&unit)
+	}
+	rows.Close()
+	if err != nil {
+		return "", fmt.Errorf("채널 조회: %w", err)
+	}
+	if !found || !st.Can(who, access.ChannelView, access.Scope{Unit: unit}) {
+		return "", access.ErrNotFound
+	}
+	if !st.Can(who, p, access.Scope{Unit: unit}) {
+		return "", access.ErrDenied
+	}
+	return unit, nil
+}
+
+// UpdateChannel 은 이름·설명·연결 조건을 바꾼다 (channel.manage). 연결 조건은 통째로 바꾼다.
+func (s *Store) UpdateChannel(ctx context.Context, who Actor, id, name, description string, routes []ChannelRoute) error {
+	raw, _ := json.Marshal(routes)
+	c := change{action: "channel.update", target: id, detail: map[string]any{"name": name, "description": description, "routes": json.RawMessage(raw)}}
+	_, err := s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		n, err := cleanName(name, 60)
+		if err != nil || utf8.RuneCountInString(description) > 300 {
+			return "", access.ErrInvalid
+		}
+		if err := checkRoutes(routes); err != nil {
+			return "", err
+		}
+		if _, err := channelUnit(ctx, tx, st, who.ID, id, access.ChannelManage); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, `update channel set name = $2, description = $3 where id::text = $1`, id, n, strings.TrimSpace(description)); err != nil {
+			return "", fmt.Errorf("채널 저장: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `delete from channel_route where channel_id::text = $1`, id); err != nil {
+			return "", fmt.Errorf("연결 조건 지우기: %w", err)
+		}
+		for _, r := range routes {
+			m, _ := json.Marshal(r.Matchers)
+			if _, err := tx.Exec(ctx, `insert into channel_route (channel_id, source, matchers) values ($1, $2, $3::jsonb)`, id, r.Source, string(m)); err != nil {
+				return "", fmt.Errorf("연결 조건 저장: %w", err)
+			}
+		}
+		return id, nil
+	})
+	return err
+}
+
+// DeleteChannel 은 채널과 그 기록, 연결 조건, 받는 토큰을 지운다 (channel.manage).
+func (s *Store) DeleteChannel(ctx context.Context, who Actor, id string) error {
+	_, err := s.changeAccess(ctx, who, change{action: "channel.delete", target: id}, func(tx pgx.Tx, st *access.State) (string, error) {
+		if _, err := channelUnit(ctx, tx, st, who.ID, id, access.ChannelManage); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, `delete from channel where id::text = $1`, id); err != nil {
+			return "", fmt.Errorf("채널 지우기: %w", err)
+		}
+		return id, nil
+	})
+	return err
+}
+
+// ── 받는 토큰 ────────────────────────────────────────────────────────────────
+
+// ChannelHook 은 받는 토큰의 정보다. 토큰은 만들 때만 돌려준다.
+type ChannelHook struct {
+	ID         string     `json:"id"`
+	Channel    string     `json:"channel"` // 비면 연결 조건으로 나눈다
+	Name       string     `json:"name"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	CreatedBy  string     `json:"createdBy"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+}
+
+// CreateHook 은 받는 토큰을 만든다. channel 이 있으면 그 채널의 channel.manage, 없으면(조건으로 나눔) 최고 관리자.
+func (s *Store) CreateHook(ctx context.Context, who Actor, channel, name string, ttl time.Duration) (string, ChannelHook, error) {
+	var out ChannelHook
+	token, err := newToken()
+	if err != nil {
+		return "", out, err
+	}
+	token = HookPrefix + strings.TrimPrefix(token, TokenPrefix)
+	c := change{action: "channel.hook.create", target: channel, detail: map[string]any{"name": name, "days": int(ttl.Hours() / 24)}}
+	_, err = s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		n, err := cleanName(name, 64)
+		if err != nil || ttl <= 0 || ttl > TokenMaxTTL {
+			return "", access.ErrInvalid
+		}
+		if channel == "" {
+			if !st.Root(who.ID) {
+				return "", access.ErrDenied
+			}
+		} else if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelManage); err != nil {
+			return "", err
+		}
+		var ch *string
+		if channel != "" {
+			ch = &channel
+		}
+		err = tx.QueryRow(ctx, `
+insert into channel_hook (channel_id, name, hash, created_by, expires_at)
+values ($1, $2, $3, $4, now() + $5::interval)
+returning id::text, coalesce(channel_id::text, ''), name, created_at, created_by, expires_at`,
+			ch, n, HashToken(token), who.ID, fmt.Sprintf("%d seconds", int64(ttl.Seconds()))).
+			Scan(&out.ID, &out.Channel, &out.Name, &out.CreatedAt, &out.CreatedBy, &out.ExpiresAt)
+		if err != nil {
+			return "", fmt.Errorf("받는 토큰 저장: %w", err)
+		}
+		return out.ID, nil
+	})
+	if err != nil {
+		return "", ChannelHook{}, err
+	}
+	return token, out, nil
+}
+
+// Hooks 는 받는 토큰 목록이다. channel 이 비면 조건으로 나누는 토큰(최고 관리자만).
+func (s *Store) Hooks(ctx context.Context, who Actor, channel string) ([]ChannelHook, error) {
+	st, err := s.LoadAccess(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if channel == "" {
+		if !st.Root(who.ID) {
+			return nil, access.ErrDenied
+		}
+	} else if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelManage); err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+select id::text, coalesce(channel_id::text, ''), name, created_at, created_by, expires_at, last_used_at from channel_hook
+where coalesce(channel_id::text, '') = $1 order by created_at desc`, channel)
+	if err != nil {
+		return nil, fmt.Errorf("받는 토큰 조회: %w", err)
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (ChannelHook, error) {
+		var h ChannelHook
+		return h, r.Scan(&h.ID, &h.Channel, &h.Name, &h.CreatedAt, &h.CreatedBy, &h.ExpiresAt, &h.LastUsedAt)
+	})
+}
+
+// RevokeHook 은 받는 토큰을 지운다.
+func (s *Store) RevokeHook(ctx context.Context, who Actor, id string) error {
+	_, err := s.changeAccess(ctx, who, change{action: "channel.hook.revoke", target: id}, func(tx pgx.Tx, st *access.State) (string, error) {
+		var channel string
+		err := tx.QueryRow(ctx, `select coalesce(channel_id::text, '') from channel_hook where id::text = $1`, id).Scan(&channel)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", access.ErrNotFound
+		}
+		if err != nil {
+			return "", fmt.Errorf("받는 토큰 조회: %w", err)
+		}
+		if channel == "" {
+			if !st.Root(who.ID) {
+				return "", access.ErrNotFound
+			}
+		} else if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelManage); err != nil {
+			return "", err
+		}
+		if _, err := tx.Exec(ctx, `delete from channel_hook where id::text = $1`, id); err != nil {
+			return "", fmt.Errorf("받는 토큰 지우기: %w", err)
+		}
+		return id, nil
+	})
+	return err
+}
+
+// Hook 은 받는 토큰으로 찾은 것이다.
+type Hook struct {
+	ID      string
+	Channel string // 비면 연결 조건으로 나눈다
+}
+
+// HookFor 는 받는 토큰을 확인한다. 없거나 만료면 ErrNotFound.
+func (s *Store) HookFor(ctx context.Context, token string, now time.Time) (Hook, error) {
+	var h Hook
+	if !strings.HasPrefix(token, HookPrefix) {
+		return h, ErrNotFound
+	}
+	err := s.pool.QueryRow(ctx, `
+update channel_hook set last_used_at = $2 where hash = $1 and expires_at > $2
+returning id::text, coalesce(channel_id::text, '')`, HashToken(token), now).Scan(&h.ID, &h.Channel)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Hook{}, ErrNotFound
+	}
+	if err != nil {
+		return Hook{}, fmt.Errorf("받는 토큰 확인: %w", err)
+	}
+	return h, nil
+}
+
+// ── 넣기 ─────────────────────────────────────────────────────────────────────
+
+// Incoming 은 채널에 넣을 글 하나다.
+type Incoming struct {
+	Source      string
+	Kind        string // alert | bot | answer
+	Thread      string
+	Fingerprint string // 알림: 같은 채널의 같은 값이면 한 줄을 고친다
+	Status      string
+	Severity    string
+	Title       string
+	Body        string
+	Labels      map[string]string
+	Links       []Link
+	StartsAt    *time.Time
+	EndsAt      *time.Time
+	Channel     string // 있으면 연결 조건 대신 이 채널
+}
+
+// Link 는 글에 붙는 링크다 (http, https 만).
+type Link struct {
+	Label string `json:"label"`
+	URL   string `json:"url"`
+}
+
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+func (in *Incoming) clean() {
+	in.Title = clip(strings.TrimSpace(in.Title), channelTitleMax)
+	if in.Title == "" {
+		in.Title = "(제목 없음)"
+	}
+	in.Body = clip(in.Body, channelBodyMax)
+	if len(in.Labels) > channelLabelsMax {
+		keep := map[string]string{}
+		for k, v := range in.Labels {
+			if len(keep) == channelLabelsMax {
+				break
+			}
+			keep[k] = v
+		}
+		in.Labels = keep
+	}
+	for k, v := range in.Labels {
+		in.Labels[k] = clip(v, 300)
+	}
+	var links []Link
+	for _, l := range in.Links {
+		if (strings.HasPrefix(l.URL, "https://") || strings.HasPrefix(l.URL, "http://")) && len(l.URL) < 2000 && len(links) < 10 {
+			links = append(links, Link{Label: clip(l.Label, 100), URL: l.URL})
+		}
+	}
+	in.Links = links
+	in.Fingerprint = clip(in.Fingerprint, 100)
+	in.Thread = clip(in.Thread, 100)
+	in.Severity = clip(in.Severity, 30)
+}
+
+// Deliver 는 글을 채널에 넣는다. 채널을 정하지 않았으면 그 출처의 연결 조건이 맞는 모든 채널에,
+// 하나도 맞지 않으면 "분류되지 않음"(채널 없음)에 넣는다. 넣은 채널 수를 돌려준다.
+func (s *Store) Deliver(ctx context.Context, items []Incoming) (int, error) {
+	routes, err := s.routes(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		for _, in := range items {
+			in.clean()
+			var targets []*string
+			if in.Channel != "" {
+				c := in.Channel
+				targets = []*string{&c}
+			} else {
+				seen := map[string]bool{}
+				for _, r := range routes {
+					if r.source == in.Source && !seen[r.channel] && r.Matches(in.Labels) {
+						seen[r.channel] = true
+						c := r.channel
+						targets = append(targets, &c)
+					}
+				}
+				if len(targets) == 0 {
+					targets = []*string{nil}
+				}
+			}
+			labels, _ := json.Marshal(in.Labels)
+			links, _ := json.Marshal(in.Links)
+			if in.Links == nil {
+				links = []byte("[]")
+			}
+			for _, ch := range targets {
+				if in.Kind == "alert" && in.Fingerprint != "" {
+					_, err = tx.Exec(ctx, `
+insert into channel_message (channel_id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, starts_at, ends_at)
+values ($1,$2,'alert',$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12)
+on conflict (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'alert'
+do update set status = excluded.status, severity = excluded.severity, title = excluded.title, body = excluded.body,
+  labels = excluded.labels, links = excluded.links, ends_at = excluded.ends_at, updated_at = now(),
+  starts_at = case when channel_message.status = 'resolved' and excluded.status = 'firing' then excluded.starts_at else channel_message.starts_at end`,
+						ch, in.Source, in.Thread, in.Fingerprint, in.Status, in.Severity, in.Title, in.Body, string(labels), string(links), in.StartsAt, in.EndsAt)
+				} else {
+					_, err = tx.Exec(ctx, `
+insert into channel_message (channel_id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, starts_at, ends_at)
+values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13)`,
+						ch, in.Source, in.Kind, in.Thread, in.Fingerprint, in.Status, in.Severity, in.Title, in.Body, string(labels), string(links), in.StartsAt, in.EndsAt)
+				}
+				if err != nil { // 그사이 채널이 지워졌어도 실패로 돌려준다. 보낸 쪽이 다시 보내면 새 조건으로 나뉜다.
+					return fmt.Errorf("채널 기록 저장: %w", err)
+				}
+				n++
+			}
+		}
+		return nil
+	})
+	return n, err
+}
+
+type route struct {
+	ChannelRoute
+	channel, source string
+}
+
+func (s *Store) routes(ctx context.Context) ([]route, error) {
+	rows, err := s.pool.Query(ctx, `select channel_id::text, source, matchers from channel_route`)
+	if err != nil {
+		return nil, fmt.Errorf("연결 조건 조회: %w", err)
+	}
+	defer rows.Close()
+	var out []route
+	for rows.Next() {
+		var r route
+		var raw []byte
+		if err := rows.Scan(&r.channel, &r.source, &raw); err != nil {
+			return nil, fmt.Errorf("연결 조건 조회: %w", err)
+		}
+		if json.Unmarshal(raw, &r.Matchers) != nil {
+			continue
+		}
+		r.Source = r.source
+		if checkRoutes([]ChannelRoute{r.ChannelRoute}) != nil {
+			continue // 저장된 조건이 지금 규칙에 맞지 않으면 쓰지 않는다
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ── 보기 ─────────────────────────────────────────────────────────────────────
+
+// UnsortedChannel 은 어느 연결 조건에도 맞지 않은 글을 모은 자리의 ID 다 (최고 관리자만).
+const UnsortedChannel = "unsorted"
+
+// Channels 는 who 가 볼 수 있는 채널이다. 최고 관리자에게는 맨 끝에 "분류되지 않음" 이 붙는다.
+func (s *Store) Channels(ctx context.Context, who Actor) ([]Channel, error) {
+	st, err := s.LoadAccess(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, `
+select c.id::text, c.unit_id::text, c.name, c.description,
+  coalesce((select jsonb_agg(jsonb_build_object('source', r.source, 'matchers', r.matchers) order by r.id) from channel_route r where r.channel_id = c.id), '[]'),
+  (select count(*) from channel_message m where m.channel_id = c.id and m.id > coalesce((select last_id from channel_read x where x.channel_id = c.id and x.user_id::text = $1), 0)),
+  (select count(*) from channel_message m where m.channel_id = c.id and m.kind = 'alert' and m.status = 'firing')
+from channel c order by c.name`, who.ID)
+	if err != nil {
+		return nil, fmt.Errorf("채널 조회: %w", err)
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Channel, error) {
+		var c Channel
+		var routes []byte
+		if err := r.Scan(&c.ID, &c.Unit, &c.Name, &c.Description, &routes, &c.Unread, &c.Firing); err != nil {
+			return c, err
+		}
+		_ = json.Unmarshal(routes, &c.Routes)
+		return c, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("채널 조회: %w", err)
+	}
+	out := []Channel{}
+	for _, c := range all {
+		scope := access.Scope{Unit: c.Unit}
+		if !st.Can(who.ID, access.ChannelView, scope) {
+			continue
+		}
+		c.CanManage = st.Can(who.ID, access.ChannelManage, scope)
+		c.CanAsk = st.Can(who.ID, access.ChannelAsk, scope) && access.Catalog[access.ChannelAsk].Ready
+		if !c.CanManage {
+			c.Routes = nil // 연결 조건은 관리하는 사람만
+		}
+		out = append(out, c)
+	}
+	if st.Root(who.ID) {
+		var c Channel
+		c.ID, c.Name, c.CanManage = UnsortedChannel, "분류되지 않음", true
+		c.Description = "어느 채널의 연결 조건에도 맞지 않은 알림"
+		if err := s.pool.QueryRow(ctx, `select count(*), count(*) filter (where kind = 'alert' and status = 'firing') from channel_message where channel_id is null and created_at > now() - interval '1 day'`).Scan(&c.Unread, &c.Firing); err != nil {
+			return nil, fmt.Errorf("채널 조회: %w", err)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// Message 는 채널 기록 하나다.
+type Message struct {
+	ID          int64             `json:"id"`
+	Source      string            `json:"source"`
+	Kind        string            `json:"kind"`
+	Thread      string            `json:"thread,omitempty"`
+	Fingerprint string            `json:"fingerprint,omitempty"`
+	Status      string            `json:"status,omitempty"`
+	Severity    string            `json:"severity,omitempty"`
+	Title       string            `json:"title"`
+	Body        string            `json:"body,omitempty"`
+	Labels      map[string]string `json:"labels"`
+	Links       []Link            `json:"links"`
+	Author      string            `json:"author,omitempty"`
+	StartsAt    *time.Time        `json:"startsAt,omitempty"`
+	EndsAt      *time.Time        `json:"endsAt,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+}
+
+// Messages 는 채널 기록을 최근 것부터 준다. before 가 0 이 아니면 그 ID 보다 앞의 것. firing 이면 발생 중인 알림만.
+func (s *Store) Messages(ctx context.Context, who Actor, channel string, before int64, limit int, firing bool) ([]Message, error) {
+	st, err := s.LoadAccess(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cond := `channel_id is null`
+	args := []any{}
+	if channel == UnsortedChannel {
+		if !st.Root(who.ID) {
+			return nil, access.ErrNotFound
+		}
+	} else {
+		if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelView); err != nil {
+			return nil, err
+		}
+		cond = `channel_id::text = $1`
+		args = append(args, channel)
+	}
+	if before > 0 {
+		args = append(args, before)
+		cond += fmt.Sprintf(` and id < $%d`, len(args))
+	}
+	if firing {
+		cond += ` and kind = 'alert' and status = 'firing'`
+	}
+	args = append(args, limit)
+	rows, err := s.pool.Query(ctx, `
+select id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, author, starts_at, ends_at, created_at, updated_at
+from channel_message where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len(args)), args...)
+	if err != nil {
+		return nil, fmt.Errorf("채널 기록 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) {
+		var m Message
+		var labels, links []byte
+		err := r.Scan(&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links, &m.Author, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt)
+		_ = json.Unmarshal(labels, &m.Labels)
+		_ = json.Unmarshal(links, &m.Links)
+		if m.Links == nil {
+			m.Links = []Link{}
+		}
+		return m, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("채널 기록 조회: %w", err)
+	}
+	return out, nil
+}
+
+// MarkRead 는 채널을 lastID 까지 읽었다고 적는다. 앞으로만 간다.
+func (s *Store) MarkRead(ctx context.Context, who Actor, channel string, lastID int64) error {
+	if channel == UnsortedChannel {
+		return nil
+	}
+	st, err := s.LoadAccess(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelView); err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `
+insert into channel_read (user_id, channel_id, last_id) values ($1, $2, $3)
+on conflict (user_id, channel_id) do update set last_id = greatest(channel_read.last_id, excluded.last_id)`, who.ID, channel, lastID)
+	if err != nil {
+		return fmt.Errorf("읽음 저장: %w", err)
+	}
+	return nil
+}
+
+// PurgeChannels 는 보관 기간이 지난 기록과, 채널마다 최대 수를 넘는 오래된 기록을 지운다.
+// 발생 중인 알림은 오래돼도 남긴다.
+func (s *Store) PurgeChannels(ctx context.Context, now time.Time) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+delete from channel_message m where (m.updated_at < $1 and not (m.kind = 'alert' and m.status = 'firing'))
+  or m.id in (select id from (select id, row_number() over (partition by channel_id order by id desc) n from channel_message) x where x.n > $2)`,
+		now.Add(-ChannelKeep), channelMessageMax)
+	if err != nil {
+		return 0, fmt.Errorf("채널 기록 정리: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}

@@ -988,3 +988,59 @@ export interface ApiToken {
   expiresAt: string;
   lastUsedAt?: string;
 }
+
+/** 채널의 라벨 조건. Alertmanager 와 같은 뜻 (=~ 는 값 전체가 맞아야 한다). */
+export interface ChannelMatcher {
+  label: string;
+  op: "=" | "!=" | "=~" | "!~";
+  value: string;
+}
+
+export interface ChannelRoute {
+  source: "alertmanager" | "chatops";
+  matchers: ChannelMatcher[];
+}
+
+/** 채널 (알림함). unsorted 는 어느 조건에도 맞지 않은 알림을 모은 자리 (최고 관리자만). */
+export interface Channel {
+  id: string;
+  unit: string;
+  name: string;
+  description: string;
+  /** 관리할 수 있을 때만 온다 */
+  routes: ChannelRoute[] | null;
+  unread: number;
+  firing: number;
+  canManage: boolean;
+  canAsk: boolean;
+}
+
+export interface ChannelMessage {
+  id: number;
+  source: "alertmanager" | "chatops" | string;
+  kind: "alert" | "bot" | "question" | "answer" | string;
+  thread?: string;
+  fingerprint?: string;
+  status?: "firing" | "resolved" | string;
+  severity?: string;
+  title: string;
+  body?: string;
+  labels: Record<string, string> | null;
+  links: { label: string; url: string }[];
+  author?: string;
+  startsAt?: string;
+  endsAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 채널에 글을 넣는 받는 토큰. 토큰 값은 만들 때만 받는다. channel 이 비면 연결 조건으로 나눈다. */
+export interface ChannelHook {
+  id: string;
+  channel: string;
+  name: string;
+  createdAt: string;
+  createdBy: string;
+  expiresAt: string;
+  lastUsedAt?: string;
+}

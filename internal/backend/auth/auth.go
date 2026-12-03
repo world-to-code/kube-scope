@@ -152,6 +152,10 @@ func (a *Auth) TrackActivity(touch func(ctx context.Context, idHash []byte, now 
 // MCPPath 는 API 토큰으로만 쓰는 경로다. 토큰은 이 경로에서만 받고, 이 경로는 세션 쿠키를 받지 않는다.
 const MCPPath = "/mcp"
 
+// HookPath 아래는 Alertmanager 나 챗봇이 채널에 글을 넣는 곳이다. 세션 대신 받는 토큰을 처리기가 확인한다.
+// /api 밖에 두어 공개 주소(/api 만 backend 로)로는 닿지 않는다. 클러스터 안에서만 부른다.
+const HookPath = "/hooks/"
+
 // Tokens 는 API 토큰의 주인을 찾는다. 없거나 만료됐거나 주인이 사용 중지됐으면 store.ErrNotFound.
 type Tokens interface {
 	TokenActor(ctx context.Context, token string, now time.Time) (store.Actor, error)
@@ -257,6 +261,10 @@ func (a *Auth) Protect(next http.Handler) http.Handler {
 		}
 		if r.URL.Path == MCPPath {
 			a.token(w, r, next)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, HookPath) {
+			next.ServeHTTP(w, r) // 받는 토큰은 처리기가 확인한다. 사람의 세션은 쓰지 않는다
 			return
 		}
 		// 쿠키는 같은 상위 도메인의 다른 서비스가 보낸 요청에도 실린다. 바꾸는 요청은 이 사이트에서 온 것만 받는다.

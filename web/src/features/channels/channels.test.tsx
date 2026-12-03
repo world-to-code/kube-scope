@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
+import type { Channel, ChannelMessage } from "../../api/types";
+import { renderApp } from "../../test/utils";
+import ChannelsPage from "./ChannelsPage";
+
+const box = (el: HTMLElement, sel: string): HTMLElement => {
+  const found = el.closest<HTMLElement>(sel);
+  if (!found) throw new Error(`${sel} 없음`);
+  return found;
+};
+
+const DEMO: Channel = {
+  id: "c1", unit: "team", name: "demo 알림", description: "demo 네임스페이스", unread: 2, firing: 1, canManage: true, canAsk: false,
+  routes: [{ source: "alertmanager", matchers: [{ label: "namespace", op: "=", value: "demo" }] }],
+};
+const VIEW: Channel = { ...DEMO, id: "c2", name: "보안", description: "", routes: null, canManage: false, unread: 0, firing: 0 };
+const msg = (id: number, patch: Partial<ChannelMessage>): ChannelMessage => ({
+  id, source: "alertmanager", kind: "alert", title: "", labels: {}, links: [], createdAt: "2026-12-03T00:00:00Z", updatedAt: "2026-12-03T00:00:00Z", ...patch,
+});
+const FIRING = msg(2, { status: "firing", severity: "critical", title: "DemoWebshell", labels: { namespace: "demo", alertname: "DemoWebshell" }, body: "웹셸 의심", links: [{ label: "런북", url: "https://rb/x" }] });
+const RESOLVED = msg(1, { status: "resolved", severity: "warning", title: "DemoHighErrorRate", endsAt: "2026-12-03T00:10:00Z" });
+
+interface Sent { method: string; path: string; body: unknown }
+let sent: Sent[] = [];
+let channels: Channel[] = [];
+
+function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can: ["channel.manage"] }]) {
+  sent = [];
+  const routes: Record<string, unknown> = {
+    "/channels": { items: channels },
+    "/channels/c1/messages": { items: [FIRING, RESOLVED], next: 0 },
+    "/channels/c1/hooks": { items: [{ id: "h1", channel: "c1", name: "n8n", createdAt: "2026-12-01T00:00:00Z", createdBy: "boss", expiresAt: "2027-12-01T00:00:00Z" }] },
+    "/channels/c2/messages": { items: [], next: 0 },
+    "/access/directory": { units, users: [], groups: [], members: [], grants: [] },
+  };
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const u = new URL(String(input), "http://x");
+    const p = u.pathname.replace("/api/v1", "");
+    if (init?.method) {
+      sent.push({ method: init.method, path: p, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      if (p === "/channels" && init.method === "POST") return new Response(JSON.stringify({ id: "c9" }));
+      if (p.endsWith("/hooks") && init.method === "POST") return new Response(JSON.stringify({ token: "ksh_secret", info: { id: "h2", channel: "c1", name: "am", createdAt: "", createdBy: "boss", expiresAt: "2027-06-01T00:00:00Z" } }));
+      return new Response(null, { status: 204 });
+    }
+    // 발생 중만 달라고 하면 발생 중인 것만
+    if (p === "/channels/c1/messages" && u.searchParams.get("firing") === "true") return new Response(JSON.stringify({ items: [FIRING], next: 0 }));
+    return new Response(JSON.stringify(routes[p] ?? {}), { status: p in routes ? 200 : 404 });
+  }));
+  renderApp(
+    <Routes>
+      <Route path="/channels/:id?" element={<ChannelsPage />} />
+    </Routes>,
+    path,
+  );
+  return userEvent.setup();
+}
+
+beforeEach(() => {
+  channels = [DEMO, VIEW];
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("채널", () => {
+  it("목록에 발생 중인 수와 새 글 수를 보이고, 관리 영역이 있으면 만들 수 있다", async () => {
+    const user = setup("/channels");
+    const row = box(await screen.findByText("demo 알림"), "a");
+    expect(within(row).getByText("발생 중 1")).toBeTruthy();
+    expect(within(row).getByText("새 글 2")).toBeTruthy();
+    expect(within(box(screen.getByText("보안"), "a")).getByText("새 글 없음")).toBeTruthy();
+    await user.type(await screen.findByLabelText("이름"), "운영");
+    await user.click(screen.getByRole("button", { name: "만들기" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels", body: { unit: "team", name: "운영", description: "" } }));
+  });
+
+  it("관리 영역이 없으면 만들기가 없다", async () => {
+    setup("/channels", []);
+    await screen.findByText("demo 알림");
+    expect(screen.queryByRole("button", { name: "만들기" })).toBeNull();
+  });
+
+  it("기록: 발생 중인 알림을 위에 따로 보이고, 펼치면 본문·라벨·링크, 본 것까지 읽음으로 적는다", async () => {
+    const user = setup("/channels/c1");
+    const active = box(await screen.findByRole("heading", { name: "발생 중인 알림 1개" }), "section");
+    expect(within(active).getByText("DemoWebshell")).toBeTruthy();
+    expect(within(active).getByText("심각")).toBeTruthy();
+    const log = box(screen.getByRole("heading", { name: "기록" }), "section");
+    expect(within(log).getByText("해소됨")).toBeTruthy();
+    await user.click(within(active).getByRole("button", { name: /DemoWebshell/ }));
+    expect(within(active).getByText("웹셸 의심")).toBeTruthy();
+    expect(within(active).getByRole("link", { name: "런북" }).getAttribute("href")).toBe("https://rb/x");
+    expect(within(active).getByRole("link", { name: "demo 워크로드 보기" })).toBeTruthy();
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c1/read", body: { lastId: 2 } }));
+  });
+
+  it("보기만 하는 사람에게는 설정이 없다", async () => {
+    setup("/channels/c2?tab=settings");
+    await screen.findByText("아직 들어온 글이 없습니다.");
+    expect(screen.queryByRole("button", { name: "설정" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /받는 토큰/ })).toBeNull();
+  });
+
+  it("설정: 연결 조건을 고쳐 저장하고, 받는 토큰은 한 번만 보인다", async () => {
+    const user = setup("/channels/c1?tab=settings");
+    const value = await screen.findByLabelText("조건 1 라벨 1 값");
+    await user.clear(value);
+    await user.type(value, "demo|shop");
+    await user.selectOptions(screen.getByLabelText("조건 1 라벨 1 비교"), "=~");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({
+        method: "PUT", path: "/channels/c1",
+        body: { name: "demo 알림", description: "demo 네임스페이스", routes: [{ source: "alertmanager", matchers: [{ label: "namespace", op: "=~", value: "demo|shop" }] }] },
+      }),
+    );
+    expect(await screen.findByText(/저장했습니다/)).toBeTruthy();
+
+    expect(await screen.findByText("n8n")).toBeTruthy();
+    await user.type(screen.getByLabelText("이름 (어디서 쓰는지)"), "am");
+    await user.click(screen.getByRole("button", { name: "토큰 만들기" }));
+    expect(await screen.findByText("ksh_secret")).toBeTruthy();
+    expect(sent).toContainEqual({ method: "POST", path: "/channels/c1/hooks", body: { name: "am", days: 180 } });
+  });
+
+  it("없는 채널은 찾을 수 없다고 한다", async () => {
+    setup("/channels/zz");
+    expect(await screen.findByText("찾을 수 없는 채널입니다")).toBeTruthy();
+  });
+});

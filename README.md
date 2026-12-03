@@ -236,6 +236,38 @@ backend 의 `/mcp` 는 [MCP](https://modelcontextprotocol.io) 서버입니다 (S
 - 토큰은 `/mcp` 에서만 받습니다. 토큰으로 다른 API 를 부르거나 무언가를 바꿀 수는 없습니다. 반대로 `/mcp` 는 로그인 세션을 받지 않습니다.
 - 사용자를 사용 중지하거나 지우면 그 토큰도 바로 쓸 수 없습니다. 답은 60KiB 에서 자르므로, 넓게 묻기보다 네임스페이스나 종류를 좁혀 묻는 것이 좋습니다.
 
+## 채널 (알림함)
+
+Alertmanager 알림과 챗봇의 알림을 KubeScope 안에서 받아 봅니다. 왼쪽 메뉴의 "채널" 아래에 볼 수 있는 채널마다 항목이 생기고, 읽지 않은 수가 붙습니다.
+
+- **권한** (관리 영역마다): `channel.view`(보기), `channel.manage`(만들기·연결 조건·받는 토큰·지우기). 채널은 관리 영역 하나에 속하고, 하위 영역까지 권한이 내려갑니다.
+  만들기·바꾸기·지우기와 받는 토큰 만들기·지우기는 감사 기록에 남습니다.
+- **연결 조건**: 채널마다 라벨 조건을 정합니다 (`namespace = demo`, `severity =~ critical|warning`). 조건 안의 라벨이 모두 맞으면 그 채널로 가고, 알림 하나가 여러 채널에 갈 수 있습니다.
+  어느 조건에도 맞지 않으면 "분류되지 않음"(최고 관리자만)에 모입니다.
+- **같은 알림은 한 줄**: 발생과 해소가 같은 fingerprint 로 묶입니다. annotations 는 `summary`, `description`, `runbook_url` 만 씁니다.
+- **보관**: 30일, 채널마다 최대 1만 건. 발생 중인 알림은 오래돼도 남깁니다.
+
+### Alertmanager 잇기
+
+1. 최고 관리자로 채널 › 분류되지 않음 › 설정에서 받는 토큰을 만듭니다 (특정 채널에만 넣으려면 그 채널의 설정에서 만듭니다).
+2. 차트 값 `hooks.from` 에 Alertmanager Pod 를 적어 backend 로 오는 길을 엽니다. 받는 주소(`/hooks/`)는 `/api` 밖이라 공개 주소로는 닿지 않습니다.
+3. Alertmanager 에 receiver 를 더합니다 (기존 receiver 는 그대로 두고 `continue: true` 로 함께 보냅니다):
+
+```yaml
+receivers:
+  - name: kubescope
+    webhook_configs:
+      - url: http://backend.kubescope.svc:8080/hooks/alertmanager
+        send_resolved: true
+        http_config:
+          authorization: { type: Bearer, credentials_file: /etc/alertmanager/secrets/kubescope-hook/token }
+route:
+  routes:
+    - { receiver: kubescope, matchers: [], continue: true }
+```
+
+챗봇 같은 다른 프로그램은 `POST /hooks/messages` 에 `{"title": "...", "text": "...", "labels": {...}, "links": [{"label": "...", "url": "https://..."}]}` 를 보냅니다.
+
 ## 만들어지는 것
 
 **`deploy/cluster` (클러스터 관리자가 적용)**

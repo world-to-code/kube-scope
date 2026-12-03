@@ -275,6 +275,7 @@ func run(log *slog.Logger) error {
 		ms.Live = cfg.live
 		ms.Cluster = cfg.clusterID
 		ms.Routes(mux)
+		ms.ChannelRoutes(mux, st)
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)
@@ -295,6 +296,9 @@ func run(log *slog.Logger) error {
 		go purgeLoop(ctx, st, time.Duration(cfg.retentionDays)*24*time.Hour, purged, purgeErrors, log)
 	}
 	go purgeUsageLoop(ctx, st, cfg.usageKeep, purged, purgeErrors, log)
+	if cfg.auth.Enabled() {
+		go purgeChannelsLoop(ctx, st, purged, purgeErrors, log)
+	}
 	if cfg.auth.Enabled() {
 		// 기다리는 권한 요청 수. 알림은 Prometheus 규칙(components/prometheus)이 이 값으로 보낸다.
 		pending := prometheus.NewGauge(prometheus.GaugeOpts{Name: "kubescope_access_requests_pending", Help: "결정을 기다리는 권한 요청 수 (만료 전)"})
@@ -383,6 +387,28 @@ func purgeUsageLoop(ctx context.Context, st *store.Store, keep time.Duration, pu
 			log.Error("사용량 정리 실패", "error", err)
 		}
 		purged.WithLabelValues("pod_usage").Add(float64(n))
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// purgeChannelsLoop 은 채널 기록을 30일, 채널마다 최대 수까지만 남긴다.
+func purgeChannelsLoop(ctx context.Context, st *store.Store, purged *prometheus.CounterVec, errs prometheus.Counter, log *slog.Logger) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		pctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		n, err := st.PurgeChannels(pctx, time.Now())
+		cancel()
+		if err != nil {
+			errs.Inc()
+			log.Error("채널 기록 정리 실패", "error", err)
+		} else {
+			purged.WithLabelValues("channel_message").Add(float64(n))
+		}
 		select {
 		case <-ctx.Done():
 			return

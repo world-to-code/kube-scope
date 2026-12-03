@@ -243,3 +243,14 @@ export const KeyIcon = (p: P) => (
     <path d="M7.3 8.7 13.5 2.5M10.6 5.4l2 2" />
   </svg>
 );
+export const BellIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.2 1.3H2.8z" />
+    <path d="M6.5 14.2a1.6 1.6 0 0 0 3 0" />
+  </svg>
+);
+export const PlusIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M8 3v10M3 8h10" />
+  </svg>
+);

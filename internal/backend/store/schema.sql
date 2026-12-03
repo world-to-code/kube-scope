@@ -225,6 +225,66 @@ create table if not exists api_token (
 );
 create index if not exists api_token_user on api_token (user_id);
 
+-- 채널 (12-03): 알림(Alertmanager, 챗봇)과 대화가 모이는 곳. 관리 영역 하나에 속하고, 권한 channel.* 로 본다.
+create table if not exists channel (
+  id          uuid        primary key default gen_random_uuid(),
+  unit_id     uuid        not null references access_unit (id),
+  name        text        not null,
+  description text        not null default '',
+  created_at  timestamptz not null default now(),
+  created_by  text        not null
+);
+-- 연결 조건: 이 출처의 알림 가운데 라벨이 모두 맞는 것을 이 채널로 보낸다. 조건이 하나도 없는 줄은 없다.
+create table if not exists channel_route (
+  id         uuid        primary key default gen_random_uuid(),
+  channel_id uuid        not null references channel (id) on delete cascade,
+  source     text        not null, -- alertmanager | chatops
+  matchers   jsonb       not null  -- [{"label","op","value"}], op: = != =~ !~
+);
+create index if not exists channel_route_channel on channel_route (channel_id);
+-- 받는 토큰: Alertmanager 나 챗봇이 글을 넣는다. 사람의 권한은 없다. channel_id 가 있으면 그 채널에만 넣는다.
+create table if not exists channel_hook (
+  id         uuid        primary key default gen_random_uuid(),
+  channel_id uuid        references channel (id) on delete cascade,
+  name       text        not null,
+  hash       bytea       not null unique,
+  created_at timestamptz not null default now(),
+  created_by text        not null,
+  expires_at timestamptz not null,
+  last_used_at timestamptz
+);
+-- 채널 기록. channel_id 가 비면 어느 채널에도 맞지 않은 것 (최고 관리자만 본다). 보관 30일.
+create table if not exists channel_message (
+  id          bigserial   primary key,
+  channel_id  uuid        references channel (id) on delete cascade,
+  source      text        not null,
+  kind        text        not null, -- alert | bot | question | answer
+  thread      text        not null default '',
+  fingerprint text        not null default '',
+  status      text        not null default '', -- firing | resolved (알림)
+  severity    text        not null default '',
+  title       text        not null,
+  body        text        not null default '',
+  labels      jsonb       not null default '{}',
+  links       jsonb       not null default '[]',
+  author      text        not null default '', -- 질문한 사용자 ID
+  starts_at   timestamptz,
+  ends_at     timestamptz,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists channel_message_list on channel_message (channel_id, id desc);
+create index if not exists channel_message_updated on channel_message (updated_at);
+-- 같은 채널의 같은 알림은 한 줄을 고친다 (발생 → 해소)
+create unique index if not exists channel_message_alert on channel_message
+  (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'alert';
+create table if not exists channel_read (
+  user_id    uuid   not null references access_user (id) on delete cascade,
+  channel_id uuid   not null references channel (id) on delete cascade,
+  last_id    bigint not null,
+  primary key (user_id, channel_id)
+);
+
 -- 로그인 시도 횟수. 없는 아이디도 세므로 아이디 대신 해시를 둔다.
 create table if not exists auth_attempt (
   key           bytea       primary key,

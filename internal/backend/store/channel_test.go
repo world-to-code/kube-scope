@@ -1,0 +1,175 @@
+package store
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+)
+
+// 채널: 영역 권한으로 보고, 연결 조건으로 나누고, 같은 알림은 한 줄을 고치고, 받는 토큰은 만료가 있다 (12-03).
+func TestChannels(t *testing.T) {
+	s, ctx := open(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const idp = "https://idp"
+	if _, err := s.EnsureRoot(ctx, idp, "boss"); err != nil {
+		t.Fatal(err)
+	}
+	boss, err := s.ActorFor(ctx, idp, "boss")
+	must(err)
+	var unit string
+	must(s.pool.QueryRow(ctx, `select unit_id::text from access_user where id = $1`, boss.ID).Scan(&unit))
+	dev, err := s.CreateUser(ctx, boss, unit, "dev")
+	must(err)
+	devActor := Actor{ID: dev, Name: "dev"}
+
+	// 권한 없는 사람은 만들지 못한다
+	if _, err := s.CreateChannel(ctx, devActor, unit, "demo", ""); err == nil {
+		t.Fatal("권한 없이 채널을 만들었다")
+	}
+	demo, err := s.CreateChannel(ctx, boss, unit, "demo 알림", "demo 네임스페이스")
+	must(err)
+	sec, err := s.CreateChannel(ctx, boss, unit, "보안", "")
+	must(err)
+	must(s.UpdateChannel(ctx, boss, demo, "demo 알림", "demo 네임스페이스", []ChannelRoute{
+		{Source: "alertmanager", Matchers: []Matcher{{Label: "namespace", Op: "=", Value: "demo"}}},
+	}))
+	must(s.UpdateChannel(ctx, boss, sec, "보안", "", []ChannelRoute{
+		{Source: "alertmanager", Matchers: []Matcher{{Label: "category", Op: "=", Value: "security"}, {Label: "severity", Op: "=~", Value: "critical|warning"}}},
+	}))
+	for _, bad := range [][]ChannelRoute{
+		{{Source: "x", Matchers: []Matcher{{Label: "a", Op: "=", Value: "b"}}}},
+		{{Source: "alertmanager"}},
+		{{Source: "alertmanager", Matchers: []Matcher{{Label: "a", Op: "=~", Value: "("}}}},
+		{{Source: "alertmanager", Matchers: []Matcher{{Label: "a-b", Op: "=", Value: "b"}}}},
+	} {
+		if err := s.UpdateChannel(ctx, boss, demo, "demo 알림", "", bad); !errors.Is(err, access.ErrInvalid) {
+			t.Errorf("잘못된 조건 %+v: %v", bad, err)
+		}
+	}
+
+	start := time.Now().Add(-time.Minute)
+	firing := []Incoming{
+		{Source: "alertmanager", Kind: "alert", Fingerprint: "f1", Status: "firing", Severity: "warning", Title: "DemoHighErrorRate",
+			Labels: map[string]string{"namespace": "demo", "alertname": "DemoHighErrorRate"}, StartsAt: &start,
+			Links: []Link{{Label: "런북", URL: "https://runbook.example/x"}, {Label: "나쁜", URL: "javascript:alert(1)"}}},
+		{Source: "alertmanager", Kind: "alert", Fingerprint: "f2", Status: "firing", Severity: "critical", Title: "DemoWebshell",
+			Labels: map[string]string{"namespace": "demo", "category": "security", "severity": "critical"}},
+		{Source: "alertmanager", Kind: "alert", Fingerprint: "f3", Status: "firing", Title: "NodeDown", Labels: map[string]string{"node": "n1"}},
+	}
+	n, err := s.Deliver(ctx, firing)
+	must(err)
+	if n != 4 { // f1→demo, f2→demo·보안, f3→분류되지 않음
+		t.Fatalf("넣은 수: %d", n)
+	}
+	// 같은 알림이 해소되면 한 줄을 고친다
+	firing[0].Status = "resolved"
+	_, err = s.Deliver(ctx, firing[:1])
+	must(err)
+	msgs, err := s.Messages(ctx, boss, demo, 0, 50, false)
+	must(err)
+	if len(msgs) != 2 || msgs[1].Fingerprint != "f1" || msgs[1].Status != "resolved" || len(msgs[1].Links) != 1 {
+		t.Fatalf("demo 기록: %+v", msgs)
+	}
+	if f, _ := s.Messages(ctx, boss, demo, 0, 50, true); len(f) != 1 || f[0].Fingerprint != "f2" {
+		t.Errorf("발생 중만: %+v", f)
+	}
+	if u, err := s.Messages(ctx, boss, UnsortedChannel, 0, 50, false); err != nil || len(u) != 1 || u[0].Title != "NodeDown" {
+		t.Errorf("분류되지 않음: %+v %v", u, err)
+	}
+
+	// 보는 권한: dev 는 아무것도 못 보다가, 영역의 channel.view 를 받으면 본다 (연결 조건은 못 본다)
+	if list, err := s.Channels(ctx, devActor); err != nil || len(list) != 0 {
+		t.Fatalf("권한 없는 목록: %+v %v", list, err)
+	}
+	if _, err := s.Messages(ctx, devActor, demo, 0, 10, false); !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("권한 없이 읽었다: %v", err)
+	}
+	if _, err := s.Messages(ctx, devActor, UnsortedChannel, 0, 10, false); !errors.Is(err, access.ErrNotFound) {
+		t.Errorf("분류되지 않음을 읽었다: %v", err)
+	}
+	_, err = s.pool.Exec(ctx, `insert into access_grant (permission, unit_id, user_id) values ('channel.view', $1, $2)`, unit, dev)
+	must(err)
+	list, err := s.Channels(ctx, devActor)
+	must(err)
+	if len(list) != 2 || list[0].Routes != nil || list[0].CanManage || list[0].Unread == 0 {
+		t.Fatalf("dev 의 목록: %+v", list)
+	}
+	must(s.MarkRead(ctx, devActor, demo, msgs[0].ID))
+	list, _ = s.Channels(ctx, devActor)
+	for _, c := range list {
+		if c.ID == demo && (c.Unread != 0 || c.Firing != 1) {
+			t.Errorf("읽음 뒤: %+v", c)
+		}
+	}
+	if err := s.UpdateChannel(ctx, devActor, demo, "x", "", nil); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("보기 권한으로 고쳤다: %v", err)
+	}
+
+	// 받는 토큰
+	if _, _, err := s.CreateHook(ctx, devActor, demo, "am", time.Hour*24); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("보기 권한으로 토큰: %v", err)
+	}
+	if _, _, err := s.CreateHook(ctx, devActor, "", "am", time.Hour*24); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("조건 토큰을 최고 관리자가 아닌데: %v", err)
+	}
+	tok, info, err := s.CreateHook(ctx, boss, "", "alertmanager", 30*24*time.Hour)
+	must(err)
+	h, err := s.HookFor(ctx, tok, time.Now())
+	must(err)
+	if h.Channel != "" || h.ID != info.ID {
+		t.Errorf("조건 토큰: %+v", h)
+	}
+	bound, _, err := s.CreateHook(ctx, boss, sec, "n8n", 24*time.Hour)
+	must(err)
+	if h, err := s.HookFor(ctx, bound, time.Now()); err != nil || h.Channel != sec {
+		t.Errorf("채널 토큰: %+v %v", h, err)
+	}
+	for _, bad := range []string{tok + "x", TokenPrefix + tok[4:], ""} {
+		if _, err := s.HookFor(ctx, bad, time.Now()); !errors.Is(err, ErrNotFound) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	if _, err := s.HookFor(ctx, bound, time.Now().Add(48*time.Hour)); !errors.Is(err, ErrNotFound) {
+		t.Error("만료된 토큰을 받았다")
+	}
+	must(s.RevokeHook(ctx, boss, info.ID))
+	if _, err := s.HookFor(ctx, tok, time.Now()); !errors.Is(err, ErrNotFound) {
+		t.Error("지운 토큰을 받았다")
+	}
+
+	// 채널을 지우면 기록과 토큰도
+	must(s.DeleteChannel(ctx, boss, sec))
+	if _, err := s.HookFor(ctx, bound, time.Now()); !errors.Is(err, ErrNotFound) {
+		t.Error("지운 채널의 토큰이 남았다")
+	}
+	got, err := s.Audit(ctx, AuditFilter{Limit: 100})
+	must(err)
+	seen := map[string]int{}
+	for _, e := range got {
+		seen[e.Action+" "+e.Outcome]++
+	}
+	for _, k := range []string{"channel.create allowed", "channel.create denied", "channel.update allowed", "channel.update denied", "channel.hook.create allowed", "channel.hook.create denied", "channel.hook.revoke allowed", "channel.delete allowed"} {
+		if seen[k] == 0 {
+			t.Errorf("감사 기록에 %s 가 없다: %v", k, seen)
+		}
+	}
+	// 보관
+	_, err = s.pool.Exec(ctx, `update channel_message set updated_at = now() - interval '40 days'`)
+	must(err)
+	gone, err := s.PurgeChannels(ctx, time.Now())
+	must(err)
+	if gone != 1 { // 해소된 f1 만. 발생 중인 알림(f2, f3)은 오래돼도 남는다
+		t.Errorf("지운 수: %d", gone)
+	}
+	left, _ := s.Messages(ctx, boss, demo, 0, 50, false)
+	if len(left) != 1 || left[0].Status != "firing" {
+		t.Errorf("보관 뒤 demo: %+v", left)
+	}
+}

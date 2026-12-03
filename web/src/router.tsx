@@ -45,6 +45,7 @@ const CreatePage = lazy(() => import("./features/inspect/CreatePage"));
 const Workspace = lazy(() => import("./features/inspect/Workspace"));
 const LogsRedirect = lazy(() => import("./features/inspect/Workspace").then((m) => ({ default: m.LogsRedirect })));
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
+const ChannelsPage = lazy(() => import("./features/channels/ChannelsPage"));
 
 export const router = createBrowserRouter([
   {
@@ -67,6 +68,7 @@ export const router = createBrowserRouter([
       { path: "create", element: <CreatePage /> },
       { path: "logs", element: <LogsRedirect /> },
       { path: "security", element: <SecurityPage /> },
+      { path: "channels/:id?", element: <ChannelsPage /> },
       { path: "access", element: <AccessPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "*", element: <NotFound /> },

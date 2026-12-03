@@ -6,6 +6,7 @@ kind: Kustomization
 resources:
   - ../base
   - route.yaml
+  - hooks-from.yaml
 components:
   - ../components/external-secrets
   - ../components/cilium

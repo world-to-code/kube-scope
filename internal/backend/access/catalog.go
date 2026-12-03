@@ -51,6 +51,10 @@ const (
 	GrantCreate  Permission = "grant.create"
 	GrantRevoke  Permission = "grant.revoke"
 	AuditView    Permission = "audit.view"
+	// 채널 (알림함과 챗봇). 채널은 관리 영역 하나에 속한다.
+	ChannelView   Permission = "channel.view"
+	ChannelAsk    Permission = "channel.ask"
+	ChannelManage Permission = "channel.manage"
 )
 
 // Info 는 권한 하나의 설명이다.
@@ -135,6 +139,10 @@ var Catalog = map[Permission]Info{
 	GrantRevoke:  {Label: "권한 거두기", Management: true, Implies: []Permission{GrantView}, Ready: true},
 	// 지금은 root 만 본다. 상위였다가 내려온 사람의 옛 기록에 상위 권한이 들어 있을 수 있어, 나눠 주려면 기록마다 보일 범위를 정해야 한다.
 	AuditView: {Label: "감사 기록 보기", Management: true},
+
+	ChannelView:   {Label: "채널 보기", Management: true, Ready: true},
+	ChannelAsk:    {Label: "채널에서 챗봇에게 묻기", Management: true, Implies: []Permission{ChannelView}}, // 묻기를 배포하면 Ready
+	ChannelManage: {Label: "채널 만들기·연결·설정", Management: true, Implies: []Permission{ChannelView}, Ready: true},
 }
 
 // Implies 는 have 가 want 를 포함하는지 본다 (이어지는 포함까지).

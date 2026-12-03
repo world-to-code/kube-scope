@@ -1,6 +1,10 @@
 import { getCluster } from "../lib/cluster";
 import type {
   ApiToken,
+  Channel,
+  ChannelHook,
+  ChannelMessage,
+  ChannelRoute,
   ClusterEntry,
   AccessCheck,
   AccessRequest,
@@ -194,6 +198,42 @@ export const api = {
   /** 권한 관리의 변경. path 의 ID 는 부르는 쪽이 인코딩한다. */
   accessChange: async (method: "POST" | "PUT" | "DELETE", path: string, body?: unknown) => {
     await send(method, `/access${path}`, body);
+  },
+
+  channels: (signal?: AbortSignal) => getJson<{ items: Channel[] }>("/channels", {}, signal),
+
+  /** next 가 0 이면 끝이다. */
+  channelMessages: (id: string, before: number, firing: boolean, signal?: AbortSignal) =>
+    getJson<{ items: ChannelMessage[]; next: number }>(`/channels/${encodeURIComponent(id)}/messages`, { before: before || undefined, firing: firing ? "true" : undefined }, signal),
+
+  channelRead: async (id: string, lastId: number) => {
+    await send("POST", `/channels/${encodeURIComponent(id)}/read`, { lastId });
+  },
+
+  createChannel: async (body: { unit: string; name: string; description: string }) => {
+    const res = await send("POST", "/channels", body);
+    return (await res.json()) as { id: string };
+  },
+
+  updateChannel: async (id: string, body: { name: string; description: string; routes: ChannelRoute[] }) => {
+    await send("PUT", `/channels/${encodeURIComponent(id)}`, body);
+  },
+
+  deleteChannel: async (id: string) => {
+    await send("DELETE", `/channels/${encodeURIComponent(id)}`);
+  },
+
+  /** channel 이 비면 연결 조건으로 나누는 토큰 (최고 관리자). */
+  channelHooks: (channel: string, signal?: AbortSignal) =>
+    getJson<{ items: ChannelHook[] }>(channel ? `/channels/${encodeURIComponent(channel)}/hooks` : "/channel-hooks", {}, signal),
+
+  createChannelHook: async (channel: string, name: string, days: number) => {
+    const res = await send("POST", channel ? `/channels/${encodeURIComponent(channel)}/hooks` : "/channel-hooks", { name, days });
+    return (await res.json()) as { token: string; info: ChannelHook };
+  },
+
+  revokeChannelHook: async (id: string) => {
+    await send("DELETE", `/channel-hooks/${encodeURIComponent(id)}`);
   },
 
   apiTokens: (user: string, signal?: AbortSignal) => getJson<{ items: ApiToken[] }>(`/access/users/${encodeURIComponent(user)}/tokens`, {}, signal),

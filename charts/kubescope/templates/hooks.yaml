@@ -1,0 +1,18 @@
+{{- with .Values.hooks.from }}
+# 채널에 글을 넣는 곳(/hooks/, 받는 토큰)으로 들어오는 길. 예: Alertmanager, 챗봇.
+# 길이 열려도 받는 토큰이 있어야 하고, 공개 주소(/api 만 backend 로)로는 닿지 않는다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-hooks
+  namespace: {{ $.Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: 8080, protocol: TCP }
+      from:
+        {{- toYaml . | nindent 8 }}
+{{- end }}

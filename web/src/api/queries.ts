@@ -33,6 +33,22 @@ export const meQuery = () =>
 export const accessMeQuery = () =>
   queryOptions({ queryKey: ["access", "me"] as const, queryFn: ({ signal }) => api.accessMe(signal), staleTime: 30_000, retry: false });
 
+/** 채널 목록과 읽지 않은 수. 메뉴에 늘 떠 있으므로 천천히 다시 받는다. 로그인을 쓰지 않으면 없다. */
+export const channelsQuery = () =>
+  queryOptions({ queryKey: ["channels"] as const, queryFn: ({ signal }) => api.channels(signal), staleTime: 10_000, refetchInterval: 30_000, retry: false });
+
+export const channelMessagesQuery = (id: string, firing = false) =>
+  queryOptions({
+    queryKey: ["channels", id, "messages", firing] as const,
+    queryFn: ({ signal }) => api.channelMessages(id, 0, firing, signal),
+    staleTime: 2_000,
+    refetchInterval: 5_000,
+    retry: false,
+  });
+
+export const channelHooksQuery = (channel: string) =>
+  queryOptions({ queryKey: ["channels", "hooks", channel] as const, queryFn: ({ signal }) => api.channelHooks(channel, signal), staleTime: 10_000, retry: false });
+
 export const apiTokensQuery = (user: string) =>
   queryOptions({ queryKey: ["access", "tokens", user] as const, queryFn: ({ signal }) => api.apiTokens(user, signal), staleTime: 10_000, retry: false });
 

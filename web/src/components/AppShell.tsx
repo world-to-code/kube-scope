@@ -2,7 +2,7 @@ import { ClusterPicker } from "./ClusterPicker";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { kindCountsQuery, meQuery, metaQuery } from "../api/queries";
+import { channelsQuery, kindCountsQuery, meQuery, metaQuery } from "../api/queries";
 import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
@@ -12,6 +12,7 @@ import { useStoredFlag } from "../lib/storage";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
 import {
+  BellIcon,
   ChangesIcon,
   ChevronLeftIcon,
   ClusterIcon,
@@ -76,6 +77,8 @@ function RailLink({
   icon,
   children,
   onIntent,
+  badge,
+  badgeLabel,
 }: {
   to: { pathname: string; search: string };
   active: boolean;
@@ -84,6 +87,9 @@ function RailLink({
   children: string;
   /** 마우스를 올리거나 포커스했을 때: 갈 화면의 자료를 미리 불러온다 */
   onIntent?: () => void;
+  /** 읽지 않은 수 같은 작은 숫자. 0 이면 붙이지 않는다 */
+  badge?: number;
+  badgeLabel?: string;
 }) {
   const ref = useRef<HTMLAnchorElement>(null);
   // 화면이 낮으면 메뉴가 스크롤된다. 지금 있는 메뉴는 보이게 한다.
@@ -103,7 +109,15 @@ function RailLink({
     >
       {active ? <span className="absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent" aria-hidden /> : null}
       <span className={`shrink-0 ${active ? "text-rail-accent" : ""}`}>{icon}</span>
-      <span className={compact ? "max-w-full truncate" : "truncate"}>{children}</span>
+      <span className={compact ? "max-w-full truncate" : "min-w-0 flex-1 truncate"}>{children}</span>
+      {badge ? (
+        <span
+          aria-label={badgeLabel}
+          className={`rounded-full bg-rail-accent px-1.5 text-xs leading-5 font-bold text-rail ${compact ? "absolute top-1 right-1" : "shrink-0"}`}
+        >
+          {badge > 99 ? "99+" : badge}
+        </span>
+      ) : null}
     </Link>
   );
 }
@@ -111,6 +125,38 @@ function RailLink({
 function RailSection({ compact, children }: { compact: boolean; children: string }) {
   if (compact) return <div className="mx-2 my-2 h-px shrink-0 bg-rail-line" aria-hidden />;
   return <p className="shrink-0 px-3 pt-5 pb-1.5 text-xs font-medium text-rail-ink-2">{children}</p>;
+}
+
+/** 왼쪽 메뉴의 채널: 볼 수 있는 채널마다 항목 하나와 읽지 않은 수. 볼 채널도, 만들 권한도 없으면 구역째 숨긴다. */
+function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { width: number; height: number } }) {
+  const location = useLocation();
+  const channels = useQuery(channelsQuery());
+  const items = channels.data?.items ?? [];
+  if (items.length === 0) return null;
+  return (
+    <>
+      <RailSection compact={compact}>채널</RailSection>
+      <RailLink to={{ pathname: "/channels", search: "" }} active={location.pathname === "/channels"} compact={compact} icon={<BellIcon {...iconSize} />}>
+        모든 채널
+      </RailLink>
+      {items.map((c) => {
+        const to = `/channels/${encodeURIComponent(c.id)}`;
+        return (
+          <RailLink
+            key={c.id}
+            to={{ pathname: to, search: "" }}
+            active={location.pathname === to}
+            compact={compact}
+            icon={<span className={`block h-2 w-2 rounded-full ${c.firing > 0 ? "bg-st-error" : "bg-rail-ink-2"}`} style={{ margin: (iconSize.width - 8) / 2 }} aria-hidden />}
+            badge={c.unread}
+            badgeLabel={`새 글 ${c.unread}개`}
+          >
+            {c.name}
+          </RailLink>
+        );
+      })}
+    </>
+  );
 }
 
 function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: () => void; canToggle: boolean }) {
@@ -175,6 +221,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/browse", search: carry }} active={location.pathname === "/browse"} compact={compact} icon={<SearchIcon {...iconSize} />}>
           전체 종류
         </RailLink>
+        {me.data?.user ? <RailChannels compact={compact} iconSize={iconSize} /> : null}
       </div>
 
       <div className="flex shrink-0 flex-col border-t border-rail-line px-2 pt-2 pb-2">
