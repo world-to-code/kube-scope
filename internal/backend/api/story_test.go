@@ -1,6 +1,11 @@
 package api
 
 import (
+	"encoding/json"
+	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
@@ -217,4 +222,58 @@ func p0Orphan() store.ResourceRow {
 	r.Reason = "Quarantined"
 	r.OwnerRefs = nil
 	return r
+}
+
+// 격리된 파드의 Tetragon 실행·차단이 단계로 들어가고(같은 시도는 묶음), 격리 단계에는 실제로 격리한 도구가 적힌다.
+func TestStorySecuritySteps(t *testing.T) {
+	f := rolloutFixture()
+	jailed := p0Orphan()
+	jailed.ObservedAt = t0.Add(4 * time.Minute)
+	jailed.StatusJSON = jsonOf(map[string]any{"managers": []any{map[string]any{"manager": "n8n", "operation": "Update", "time": t0.Add(4 * time.Minute)}}})
+	f.obs = append(f.obs, obsRow(jailed, 4, "Updated"))
+	f.events = append([]store.EventRow{{ID: "kubescope-quarantine-p0", UID: "p0", Kind: "Pod", Namespace: "demo", Name: "web-0-a", Reason: "Quarantined",
+		TS: t0.Add(4 * time.Minute), Count: 1, Severity: "WARN", Component: "kubescope (격리 라벨)"}}, f.events...)
+	line := func(sec int, bin, args, action string) []string {
+		at := t0.Add(3*time.Minute + time.Duration(sec)*time.Second)
+		var l string
+		if action == "" {
+			l = `{"process_exec":{"process":{"exec_id":"e` + bin + `","binary":"` + bin + `","arguments":"` + args + `","pod":{"namespace":"demo","name":"web-0-a"}}},"time":"` + at.Format(time.RFC3339) + `"}`
+		} else {
+			l = `{"process_kprobe":{"process":{"exec_id":"x` + strconv.Itoa(sec) + `","binary":"/usr/bin/bash","pod":{"namespace":"demo","name":"web-0-a"}},"function_name":"security_bprm_creds_for_exec","args":[{"linux_binprm_arg":{"path":"` + bin + `"}}],"policy_name":"privesc-block","action":"KPROBE_ACTION_SIGKILL"},"time":"` + at.Format(time.RFC3339) + `"}`
+		}
+		return []string{strconv.FormatInt(at.UnixNano(), 10), l}
+	}
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		vals := [][]string{line(30, "/usr/bin/su", "", "kill"), line(20, "/usr/bin/su", "", "kill"), line(10, "/usr/bin/su", "", "kill"), line(5, "/usr/bin/rm", "-rf /", "")}
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"result": []any{map[string]any{"values": vals}}}})
+		_, _ = w.Write(b)
+	}))
+	defer loki.Close()
+	s, h := newTestServer(f)
+	c, err := tetragon.New(loki.URL, `{job="tetragon"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.WithTetragon(c)
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	var out struct {
+		Steps    []storyStep
+		Security storySecurity
+	}
+	get(t, h, "/api/v1/resources/d1/story?from=2026-11-30T10:00:00Z", &out)
+	var sec []storyStep
+	for _, st := range out.Steps {
+		if st.Type == "security" {
+			sec = append(sec, st)
+		}
+		if st.Type == "event" && st.Reason == "Quarantined" && st.Source != "n8n (격리 라벨)" {
+			t.Errorf("격리한 도구: %q", st.Source)
+		}
+	}
+	if out.Security.State != "ok" || len(sec) != 2 {
+		t.Fatalf("rm 실행 하나, su 차단 묶음 하나: %+v %+v", out.Security, sec)
+	}
+	if sec[0].Message != "/usr/bin/rm -rf /" || sec[0].Reason != "EXEC" || sec[1].Reason != "SIGKILL" || sec[1].Count != 3 || sec[1].Until == nil || sec[1].Severity != "WARN" {
+		t.Errorf("단계: %+v", sec)
+	}
 }

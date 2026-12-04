@@ -422,7 +422,7 @@ export function sliderMarks(steps: readonly StoryStep[], domain: Win, bins = 160
     if (at === null || at < domain.from || at > domain.to) continue;
     const tone: MarkTone =
       s.type === "change" && s.change === "Deleted" ? "died"
-      : s.type === "change" && s.status === "error" ? "error"
+      : (s.type === "change" && s.status === "error") || (s.type === "security" && (s.reason === "SIGKILL" || s.reason === "OVERRIDE")) ? "error"
       : s.type === "change" && s.change === "Created" ? "born"
       : s.severity === "WARN" || (s.type === "change" && s.status === "degraded") ? "warn"
       : "info";

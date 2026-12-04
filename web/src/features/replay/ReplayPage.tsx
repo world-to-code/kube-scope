@@ -27,6 +27,8 @@ import {
   warnSteps,
   type Speed,
   type Win,
+  readVia,
+  VIA_LABEL,
 } from "../../lib/replay";
 import { buildScene, momentTimes, playClock, sliderMarks, type MarkTone } from "../../lib/scene";
 import { useStoredFlag } from "../../lib/storage";
@@ -191,6 +193,13 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const headline = useMemo(() => buildHeadline(story, win, refTime), [story, win, refTime]);
   // 격리 이벤트(Quarantined)가 있으면 보안 화면의 사건 경과로 잇는다
   const [jailOpen, setJailOpen] = useState(false);
+  const via = readVia(sp.get("via"));
+  const viaLink = (() => {
+    const q = new URLSearchParams(VIA_LABEL[via].search ?? "");
+    if (sp.get("namespace")) q.set("namespace", sp.get("namespace") ?? "");
+    const qs = q.toString();
+    return { pathname: VIA_LABEL[via].pathname, search: qs ? `?${qs}` : "" };
+  })();
   const jailed = useMemo(() => [...new Set(story.steps.filter((x) => x.type === "event" && x.reason === "Quarantined").map((x) => x.object.name))], [story.steps]);
   const state = useMemo(() => stateAt(story, win, cursor), [story, win, cursor]);
   const warnCount = useMemo(() => warnSteps(story.steps).length, [story.steps]);
@@ -258,8 +267,8 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
         {/* ---- 한 줄 요약 ---- */}
         <header className={`shrink-0 bg-surface px-5 ${full ? "pt-4 pb-5" : "pt-2.5 pb-3"}`}>
           <div className={`flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-ink-2 ${full ? "mb-2" : "mb-1.5"}`}>
-            <Link to={{ pathname: "/rollouts", search: sp.get("namespace") ? `?namespace=${encodeURIComponent(sp.get("namespace") ?? "")}` : "" }} className="font-semibold text-accent underline-offset-2 hover:underline">
-              배포 기록
+            <Link to={viaLink} className="font-semibold text-accent underline-offset-2 hover:underline">
+              {VIA_LABEL[via].label}
             </Link>
             <span aria-hidden>›</span>
             <KindBadge kind={w.kind} />
@@ -283,7 +292,13 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
           {jailed.length > 0 ? (
             <p role="note" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-l-4 border-line border-l-st-error bg-surface px-3 py-2 text-sm">
               <span className="font-bold text-st-error">{`🔒 이 구간에 보안 탐지로 격리된 파드가 있습니다: ${jailed.join(", ")}`}</span>
-              <span className="text-ink-2">관계 재연에는 파드 교체만 보입니다. 실행한 명령과 Tetragon 차단, 알림, 누가 격리했는지, 조사와 격리 뒤의 일은 사건 경과에 있습니다.</span>
+              <span className="text-ink-2">
+                {story.steps.some((x) => x.type === "security")
+                  ? "파드 안에서 실행한 명령과 Tetragon 차단, 누가 격리했는지는 단계 기록에 시각 순으로 있습니다. 알림·조사·격리 뒤에 생긴 일까지 한 번에 보려면 사건 경과를 펼치세요."
+                  : story.security?.state === "forbidden"
+                    ? "Tetragon 기록을 볼 권한(로그 보기)이 없어 파드 안에서 한 일은 보이지 않습니다. 격리와 파드 교체만 보입니다."
+                    : "이 구간에서 Tetragon 기록을 읽지 못해 격리와 파드 교체만 보입니다. 사건 경과에서 다시 찾아 볼 수 있습니다."}
+              </span>
               <button type="button" className="font-semibold text-accent hover:underline" aria-expanded={jailOpen} onClick={() => setJailOpen(!jailOpen)}>
                 {jailOpen ? "사건 경과 접기" : "사건 경과 펼치기"}
               </button>

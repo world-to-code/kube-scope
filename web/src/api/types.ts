@@ -576,7 +576,7 @@ export interface StoryStep {
   /** 재생에 쓰는 시각. at 이 초 단위이면 그 초 안에서 일어난 순서대로 놓은 값이다 */
   playAt?: string;
   /** config = 이어진 ConfigMap 의 값이 바뀜, edit = 워크로드의 내용을 바꾼 도구(source), deploy = Argo CD 동기화(object = Application, message = 커밋) */
-  type: "event" | "change" | "edit" | "deploy" | "config";
+  type: "event" | "change" | "edit" | "deploy" | "config" | "security";
   object: ResourceRef;
   reason: string;
   /** deployment-controller, replicaset-controller, default-scheduler, kubelet … ("" 일 수 있다) */
@@ -591,6 +591,14 @@ export interface StoryStep {
   keys?: string[];
   keysMore?: boolean;
   keysHidden?: boolean;
+  /** security: Tetragon 이 잡은 실행·차단. reason 은 조치(SIGKILL·OVERRIDE·POST·EXEC), message 는 명령줄 */
+  target?: string;
+  parent?: string;
+  hook?: string;
+  policies?: string[];
+  /** 같은 시도를 잇달아 했으면 마지막 시각 */
+  until?: string;
+  userId?: number | null;
 }
 
 /** 관계와 그것이 이어져 있던 시간 */
@@ -616,6 +624,8 @@ export interface StoryResponse {
   /** 관계의 시간이 어림값이다 */
   linksApprox?: boolean;
   relatedTruncated?: boolean;
+  /** 격리된 파드의 Tetragon 기록을 읽었는지. 격리된 파드가 없으면 state 가 없다 */
+  security?: { state?: "ok" | "not_configured" | "forbidden" | "unavailable"; truncated?: boolean };
 }
 
 export interface StoryDeploy {

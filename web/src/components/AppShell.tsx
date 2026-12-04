@@ -1,3 +1,4 @@
+import { readVia } from "../lib/replay";
 import { ClusterPicker } from "./ClusterPicker";
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
@@ -234,6 +235,8 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
   const me = useQuery(meQuery());
   const queryClient = useQueryClient();
   const onExplore = location.pathname.startsWith("/explore");
+  const onReplay = location.pathname.startsWith("/replay/");
+  const via = readVia(new URLSearchParams(location.search).get("via"));
   const carry = carrySearch(url);
 
   // 탐색기 안에서 보기만 바꿀 때는 고른 리소스와 필터를 그대로 둔다.
@@ -248,30 +251,30 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
     <nav aria-label="주 메뉴" className={`flex h-full shrink-0 flex-col bg-rail ${compact ? "w-[84px]" : "w-[216px]"}`}>
       <Logo compact={compact} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">
-        <RailLink to={{ pathname: "/", search: carry }} active={location.pathname === "/"} compact={compact} icon={<OverviewIcon {...iconSize} />}>
+        <RailLink to={{ pathname: "/", search: carry }} active={location.pathname === "/" || (onReplay && via === "overview")} compact={compact} icon={<OverviewIcon {...iconSize} />}>
           개요
         </RailLink>
 
         <RailSection compact={compact}>탐색기</RailSection>
-        <RailLink to={exploreTo("graph")} active={onExplore && url.tab === "graph"} compact={compact} icon={<GraphIcon {...iconSize} />}>
+        <RailLink to={exploreTo("graph")} active={(onExplore && url.tab === "graph") || (onReplay && via === "graph")} compact={compact} icon={<GraphIcon {...iconSize} />}>
           관계 그래프
         </RailLink>
-        <RailLink to={exploreTo("changes")} active={onExplore && url.tab === "changes"} compact={compact} icon={<ChangesIcon {...iconSize} />}>
+        <RailLink to={exploreTo("changes")} active={(onExplore && url.tab === "changes") || (onReplay && via === "changes")} compact={compact} icon={<ChangesIcon {...iconSize} />}>
           변화 기록
         </RailLink>
-        <RailLink to={exploreTo("events")} active={onExplore && url.tab === "events"} compact={compact} icon={<EventsIcon {...iconSize} />}>
+        <RailLink to={exploreTo("events")} active={(onExplore && url.tab === "events") || (onReplay && via === "events")} compact={compact} icon={<EventsIcon {...iconSize} />}>
           이벤트
         </RailLink>
         <RailLink to={{ pathname: "/inspect", search: carry }} active={/^\/inspect(\/|$)/.test(location.pathname)} compact={compact} icon={<FileIcon {...iconSize} />}>
           자세히 보기
         </RailLink>
-        <RailLink to={{ pathname: "/incidents", search: carry }} active={location.pathname === "/incidents"} compact={compact} icon={<IncidentIcon {...iconSize} />}>
+        <RailLink to={{ pathname: "/incidents", search: carry }} active={location.pathname === "/incidents" || (onReplay && via === "incidents")} compact={compact} icon={<IncidentIcon {...iconSize} />}>
           장애
         </RailLink>
-        <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || location.pathname.startsWith("/replay/")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
+        <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || (onReplay && via === "rollouts")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
         </RailLink>
-        <RailLink to={{ pathname: "/security", search: carry }} active={location.pathname === "/security"} compact={compact} icon={<ShieldIcon {...iconSize} />}>
+        <RailLink to={{ pathname: "/security", search: carry }} active={location.pathname === "/security" || (onReplay && via === "security")} compact={compact} icon={<ShieldIcon {...iconSize} />}>
           보안
         </RailLink>
 

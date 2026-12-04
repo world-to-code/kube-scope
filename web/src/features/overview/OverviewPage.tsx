@@ -50,7 +50,7 @@ const ProblemRow = memo(function ProblemRow({ group, event, search, refTime, old
     const recent = group.since !== null && refTime - group.since < 6 * 3_600_000;
     const atMs = parseTime(at);
     const from = recent && group.since !== null ? toIso(group.since - 5 * 60_000) : atMs !== null ? toIso(atMs - 3_600_000) : null;
-    return { pathname: `/replay/${encodeURIComponent(group.root.uid)}`, search: replaySearch({ namespace, from, to: at }) };
+    return { pathname: `/replay/${encodeURIComponent(group.root.uid)}`, search: replaySearch({ namespace, from, to: at, via: "overview" }) };
     // refTime 은 10초마다 움직인다. "6시간 안인가" 만 쓰므로 링크는 그대로다.
   }, [group.root.kind, group.root.uid, group.since, refTime, namespace, at]);
   const [chain, setChain] = useState(false);

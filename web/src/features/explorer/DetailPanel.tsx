@@ -16,7 +16,7 @@ import { OLD_REPLICA_SETS, isOldReplicaSet, withoutOld } from "../../lib/oldRepl
 import { UNLINKED_KINDS } from "../../lib/graph";
 import { kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, withView } from "../../lib/params";
-import { canReplay, replaySearch } from "../../lib/replay";
+import { canReplay, readVia, replaySearch } from "../../lib/replay";
 import { summaryFacts } from "../../lib/resourceTable";
 import { useStoredFlag, useStoredSet } from "../../lib/storage";
 import { parseTime, toIso } from "../../lib/time";
@@ -513,8 +513,15 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         <div className="flex flex-col gap-3 px-5 py-4">
           <p className="display text-xl leading-snug break-all text-ink">{r.name}</p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <StatusPill key={r.uid} status={r.status} reason={r.reason} className="max-w-full" />
-            {r.deleted ? <span className="rounded-full border border-st-terminating px-2 py-0.5 text-sm font-medium text-st-terminating">삭제됨, 마지막 상태</span> : null}
+            {r.deleted ? (
+              <>
+                {/* 지워진 것은 "종료 중" 같은 진행형 상태를 앞세우지 않는다: 계속 지워지는 중인 것처럼 보인다 */}
+                <span className="rounded-full border border-line-strong bg-raised px-2 py-0.5 text-sm font-semibold text-ink-2">삭제됨</span>
+                <span className="text-sm text-ink-3">{`지워지기 직전 상태: ${STATUS_LABEL[r.status] ?? r.status}${r.reason ? ` (${r.reason})` : ""}`}</span>
+              </>
+            ) : (
+              <StatusPill key={r.uid} status={r.status} reason={r.reason} className="max-w-full" />
+            )}
           </div>
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
           {r.kind === "Pod" ? <JailNote uid={r.uid} namespace={r.namespace} reason={r.reason} /> : null}
@@ -551,7 +558,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
               {canReplay(r.kind) ? (
                 <Link
                   // LIVE 면 최근 1시간(지금까지), 과거 시점을 보는 중이면 그 시점까지의 1시간.
-                  to={{ pathname: `/replay/${encodeURIComponent(r.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at }) }}
+                  to={{ pathname: `/replay/${encodeURIComponent(r.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at, via: readVia(url.tab) }) }}
                   title={url.at ? "이 시점까지 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다" : "최근 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다"}
                   className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
                 >

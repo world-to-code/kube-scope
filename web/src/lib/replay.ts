@@ -329,8 +329,34 @@ export function outageMs(m: Pick<StoryMember, "points">, win: Win): number {
 
 const podUnit = (n: number) => `Pod ${n}개`;
 
+/** 보안 사건이 있는 구간의 요약: 들어온 길 → 막은 것 → 못 막은 것 → 누가 격리 → 새 Pod. 없으면 null. */
+export function securityHeadline(story: Pick<StoryResponse, "workload" | "members" | "steps">): string | null {
+  const jail = story.steps.find((s) => s.type === "event" && s.reason === "Quarantined");
+  if (!jail) return null;
+  const pod = jail.object.name;
+  const sec = story.steps.filter((s) => s.type === "security" && s.object.uid === jail.object.uid);
+  const bits: string[] = [];
+  if (sec.some((s) => s.reason === "EXEC" && fromOutside(s.parent))) bits.push("컨테이너 밖에서 셸 접속");
+  const blocked = new Map<string, number>();
+  for (const s of sec) if (s.reason === "SIGKILL" || s.reason === "OVERRIDE") blocked.set(fileBase(s.target ?? s.message ?? ""), (blocked.get(fileBase(s.target ?? s.message ?? "")) ?? 0) + (s.count ?? 1));
+  if (blocked.size > 0) bits.push(`Tetragon 이 ${[...blocked].map(([b, n]) => `${b} ${n}번`).join(", ")} 차단`);
+  const ran = [...new Set(sec.filter((s) => s.reason === "EXEC" && !fromOutside(s.parent) && !/^\S*\/(ba|da|z)?sh$/.test(s.message ?? "")).map((s) => fileBase(s.message ?? "")))].filter(Boolean);
+  if (ran.length > 0) bits.push(`${ran.slice(0, 3).join("·")} 실행은 막지 못함`);
+  const jailAt = parseTime(jail.at) ?? 0;
+  const first = sec.length > 0 ? Math.min(...sec.map((s) => parseTime(s.at) ?? jailAt)) : null;
+  const who = jail.source.replace(" (격리 라벨)", "");
+  const when = first !== null && jailAt > first ? `${formatElapsed(jailAt - first)} 뒤` : "";
+  const by = who && who !== "kubescope" ? who : "";
+  bits.push(`격리${by || when ? ` (${[by, when].filter(Boolean).join(", ")})` : ""}`);
+  const next = story.members.find((m) => m.kind === "Pod" && m.uid !== jail.object.uid && m.createdAt !== null && Math.abs((parseTime(m.createdAt) ?? 0) - jailAt) < 2 * 60_000);
+  if (next) bits.push(`새 Pod ${next.name} 로 교체`);
+  return `${story.workload.name}: 보안 위협 — ${pod} 에서 ${bits.join(" → ")}.`;
+}
+
 export function buildHeadline(story: StoryResponse, win: Win, ref: number = Date.now()): Headline {
   const name = story.workload.name;
+  const threat = securityHeadline(story);
+  if (threat) return { text: threat, quiet: false };
   const pods = story.members.filter((m) => m.kind === "Pod");
   const created = pods.filter((p) => p.createdAt !== null);
   const deleted = pods.filter((p) => p.deletedAt !== null);
@@ -434,6 +460,8 @@ const ACTOR: Record<string, string> = {
   kubectl: "kubectl apply (서버 측)",
   helm: "Helm",
   "kube-controller-manager": "컨트롤러 매니저",
+  tetragon: "Tetragon (커널)",
+  "n8n (격리 라벨)": "n8n 자동 대응 (격리 라벨)",
 };
 
 /** "누가": 일을 한 쿠버네티스 구성요소. 모르는 이름은 그대로 보여 준다. */
@@ -497,9 +525,42 @@ function describeEvent(s: StoryStep): StepText {
   }
 }
 
+const fileBase = (p: string) => (p.split(" ")[0] ?? "").split("/").pop() ?? "";
+/** 부모가 컨테이너 런타임이면 컨테이너 밖(kubectl exec 등)에서 들어온 실행이다. */
+export const fromOutside = (parent: string | undefined) => /containerd-shim|runc|conmon|crio/.test(fileBase(parent ?? ""));
+
+/** 커널 함수로 무엇을 하려 했는지: 실행, 열기, 지우기, 권한 바꾸기, 쓰기. */
+export function hookVerb(hook: string | undefined): string {
+  const h = hook ?? "";
+  if (/exec|bprm/.test(h)) return "실행";
+  if (/unlink|rmdir/.test(h)) return "지우기";
+  if (/chmod|setattr|setuid/.test(h)) return "권한 바꾸기";
+  if (/write|permission/.test(h)) return "쓰기";
+  if (/open/.test(h)) return "열기";
+  return "실행";
+}
+
+/** Tetragon 단계: 막았는지, 무엇을 하려 했는지. */
+function describeSecurity(s: StoryStep): StepText {
+  const what = s.target ? `${fileBase(s.target)} ${hookVerb(s.hook)}` : "";
+  switch (s.reason) {
+    case "SIGKILL":
+      return { text: `Tetragon 이 막았습니다 (프로세스 종료)${what ? ` — ${what}` : ""}`, translated: true };
+    case "OVERRIDE":
+      return { text: `Tetragon 이 호출을 거부했습니다${what ? ` — ${what}` : ""}`, translated: true };
+    case "POST":
+      return { text: `막지 않고 기록만 했습니다${what ? ` — ${what}` : ""}`, translated: true };
+    case "EXEC":
+      if (fromOutside(s.parent) && /\/\S*sh\b/.test(s.message ?? "")) return { text: "컨테이너 밖에서 셸에 접속했습니다 (kubectl exec 등)", translated: true };
+      return { text: `컨테이너 안에서 ${fileBase(s.message ?? "") || "명령"} 을(를) 실행했습니다`, translated: true };
+  }
+  return { text: `Tetragon: ${s.reason || "기록"}`, translated: false };
+}
+
 /** "무슨 일": 자주 보는 reason 은 한국어 문장으로, 나머지는 원문 reason 그대로. */
 export function describeStep(s: StoryStep): StepText {
   if (s.type === "event") return describeEvent(s);
+  if (s.type === "security") return describeSecurity(s);
   if (s.type === "edit") return { text: `${s.object.kind} 의 내용(spec)을 바꿨습니다`, translated: true };
   if (s.type === "deploy") return { text: `커밋 ${shortRevision(s.message)} 의 동기화를 마쳤습니다 (앱 ${s.object.name})`, translated: true };
   if (s.type === "config") return { text: `설정 값이 바뀌었습니다 — 바뀐 키: ${changedKeysText(s)}`, translated: true };
@@ -693,12 +754,30 @@ export function canReplay(kind: string): boolean {
 }
 
 /** 재연 화면의 질의 문자열. from 이 없으면 최근 1시간, to 가 없으면 "지금까지". */
-export function replaySearch(p: { namespace?: string | null; from?: string | null; to?: string | null; t?: string | null }): string {
+/** 재연으로 들어온 곳. 경로 표시와 왼쪽 메뉴가 이것을 따른다 (없으면 배포 기록). */
+export type ReplayVia = "rollouts" | "incidents" | "graph" | "events" | "changes" | "security" | "overview";
+
+export const VIA_LABEL: Record<ReplayVia, { label: string; pathname: string; search?: string }> = {
+  rollouts: { label: "배포 기록", pathname: "/rollouts" },
+  incidents: { label: "장애", pathname: "/incidents" },
+  graph: { label: "관계 그래프", pathname: "/explore", search: "tab=graph" },
+  events: { label: "이벤트", pathname: "/explore", search: "tab=events" },
+  changes: { label: "변화 기록", pathname: "/explore", search: "tab=changes" },
+  security: { label: "보안", pathname: "/security" },
+  overview: { label: "개요", pathname: "/" },
+};
+
+export function readVia(v: string | null): ReplayVia {
+  return v !== null && v in VIA_LABEL ? (v as ReplayVia) : "rollouts";
+}
+
+export function replaySearch(p: { namespace?: string | null; from?: string | null; to?: string | null; t?: string | null; via?: ReplayVia | null }): string {
   const sp = new URLSearchParams();
   if (p.namespace) sp.set("namespace", p.namespace);
   if (p.from) sp.set("from", p.from);
   if (p.to) sp.set("to", p.to);
   if (p.t) sp.set("t", p.t);
+  if (p.via && p.via !== "rollouts") sp.set("via", p.via);
   const s = sp.toString();
   return s ? `?${s}` : "";
 }
@@ -710,10 +789,10 @@ export function aroundWindow(t: number, now: number, padMs: number = 10 * MIN): 
 }
 
 /** 묶음의 처음부터 끝까지를 앞뒤 2분과 함께 재연하는 주소. 재연할 수 있는 종류가 아니면 null. 24시간을 넘으면 최근 쪽만 본다. */
-export function groupReplay(root: { uid: string; kind: string }, first: number, latest: number, now: number, namespace: string | null): { pathname: string; search: string } | null {
+export function groupReplay(root: { uid: string; kind: string }, first: number, latest: number, now: number, namespace: string | null, via: ReplayVia | null = null): { pathname: string; search: string } | null {
   if (!canReplay(root.kind) || !root.uid) return null;
   const pad = 2 * MIN;
   const win = aroundWindow(latest, now, pad);
   const from = aroundWindow(Math.max(first, latest - 23 * 60 * MIN), now, pad).from;
-  return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace, from, to: win.to, t: from }) };
+  return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace, from, to: win.to, t: from, via }) };
 }

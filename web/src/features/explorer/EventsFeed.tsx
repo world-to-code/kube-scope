@@ -1,8 +1,9 @@
 import { memo, useCallback, useMemo } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { eventsQuery } from "../../api/queries";
 import type { KubeEvent } from "../../api/types";
-import { InfoIcon, WarnIcon } from "../../components/icons";
+import { InfoIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { ResourceName } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { TimeText } from "../../components/TimeText";
@@ -41,11 +42,19 @@ export function SeverityReason({ event }: { event: KubeEvent }) {
   );
 }
 
+/** 보안 위협으로 판단된 이벤트: 격리(보안 탐지로 원래 라벨을 떼고 통신을 막음). 일반 경고와 섞이지 않게 따로 보인다. */
+const isThreat = (e: Pick<KubeEvent, "reason">) => e.reason === "Quarantined";
+
+function ThreatChip() {
+  return <span className="inline-flex shrink-0 items-center gap-1 rounded border border-st-error bg-st-error-soft px-1.5 text-xs font-bold text-st-error">🔒 보안 위협</span>;
+}
+
 const EventRow = memo(function EventRow({
   event,
   selected,
   showNamespace,
   narrow,
+  replayTo,
   onSelect,
   onJump,
 }: {
@@ -53,11 +62,13 @@ const EventRow = memo(function EventRow({
   selected: boolean;
   showNamespace: boolean;
   narrow: boolean;
+  replayTo: { pathname: string; search: string } | null;
   onSelect: (uid: string) => void;
   onJump: (iso: string) => void;
 }) {
+  const threat = isThreat(event);
   return (
-    <div className={`flex h-full items-stretch border-b border-line ${selected ? "bg-accent-soft" : "hover:bg-raised"}`}>
+    <div className={`flex h-full items-stretch border-b border-line ${threat ? "border-l-4 border-l-st-error" : ""} ${selected ? "bg-accent-soft" : threat ? "bg-st-error-soft/40 hover:bg-raised" : "hover:bg-raised"}`}>
       <button
         type="button"
         onClick={() => onSelect(event.object.uid)}
@@ -67,6 +78,7 @@ const EventRow = memo(function EventRow({
         <TimeText iso={event.ts} stacked={!narrow} />
         <span className="flex w-full min-w-0 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-3">
+            {threat ? <ThreatChip /> : null}
             <SeverityReason event={event} />
             <ResourceName resource={event.object} showNamespace={showNamespace} className="ml-auto max-w-[55%] shrink-0" />
           </span>
@@ -75,6 +87,17 @@ const EventRow = memo(function EventRow({
           </span>
         </span>
       </button>
+      {replayTo ? (
+        <Link
+          to={replayTo}
+          aria-label={`${event.root?.name ?? event.object.name} 에서 이때 일어난 일을 재연으로 보기`}
+          title={threat ? "공격 시도, Tetragon 차단, 격리, 새 파드까지 순서대로 봅니다" : "이 리소스가 속한 워크로드에 이때 앞뒤로 일어난 일을 순서대로 봅니다"}
+          className="mr-1 inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-accent"
+        >
+          <ReplayIcon width={14} height={14} />
+          <span className="hidden 2xl:inline">재연</span>
+        </Link>
+      ) : null}
       <JumpButton iso={event.ts} onJump={onJump} />
     </div>
   );
@@ -132,11 +155,20 @@ export function EventsFeed() {
             if (r.type === "item")
               return (
                 <InnerRow inner={r.inner}>
-                  <EventRow event={r.item} selected={r.item.object.uid === url.uid} showNamespace={showNamespace} narrow={narrow} onSelect={onSelect} onJump={onJump} />
+                  <EventRow
+                    event={r.item}
+                    selected={r.item.object.uid === url.uid}
+                    showNamespace={showNamespace}
+                    narrow={narrow}
+                    replayTo={r.inner ? null : groupReplay(readEvent(r.item).root, readEvent(r.item).ts, readEvent(r.item).ts, now, url.namespace, "events")}
+                    onSelect={onSelect}
+                    onJump={onJump}
+                  />
                 </InnerRow>
               );
             const { root, items: inside, latest, first } = r.group;
             const warn = inside.filter((e) => e.severity === "WARN").length;
+            const threats = inside.filter(isThreat).length;
             return (
               <FeedGroupRow
                 root={root}
@@ -148,12 +180,13 @@ export function EventsFeed() {
                 narrow={narrow}
                 summary={
                   <span className="tnum flex gap-2">
+                    {threats > 0 ? <ThreatChip /> : null}
                     {warn > 0 ? <span className="font-bold text-st-degraded">경고 {warn}</span> : null}
                     {inside.length > warn ? <span>정보 {inside.length - warn}</span> : null}
                   </span>
                 }
                 detail={[...new Set(inside.map((e) => e.reason))].join(", ")}
-                replayTo={groupReplay(root, readEvent(first).ts, readEvent(latest).ts, now, url.namespace)}
+                replayTo={groupReplay(root, readEvent(first).ts, readEvent(latest).ts, now, url.namespace, "events")}
                 onToggle={() => toggle(inside, !r.open)}
               />
             );

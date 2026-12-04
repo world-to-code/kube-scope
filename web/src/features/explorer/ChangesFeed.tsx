@@ -167,7 +167,7 @@ export function ChangesFeed() {
       const t = parseTime(c.observedAt);
       if (!root || t === null) return null;
       const win = aroundWindow(t, now);
-      return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, t: c.observedAt }) };
+      return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, t: c.observedAt, via: "changes" }) };
     },
     [now, url.namespace],
   );
@@ -216,7 +216,7 @@ export function ChangesFeed() {
                 narrow={narrow}
                 summary={<ChangeSummary changes={r.group.items} />}
                 detail={[...new Set(r.group.items.map((c) => c.reason).filter(Boolean))].join(", ")}
-                replayTo={groupReplay(r.group.root, readChange(r.group.first).ts, readChange(r.group.latest).ts, now, url.namespace)}
+                replayTo={groupReplay(r.group.root, readChange(r.group.first).ts, readChange(r.group.latest).ts, now, url.namespace, "changes")}
                 onToggle={() => toggle(r.group.items, !r.open)}
               />
             ) : (

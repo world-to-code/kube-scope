@@ -95,7 +95,7 @@ export function incidentReplay(it: Pick<Incident, "root" | "start" | "end">, now
   const endMs = it.end === null ? null : (parseTime(it.end) ?? start) + 5 * MIN;
   const to = endMs === null || endMs >= now ? null : endMs;
   const from = Math.max(start - 10 * MIN, (to ?? now) - 24 * 60 * MIN + MIN);
-  return { pathname: `/replay/${encodeURIComponent(it.root.uid)}`, search: replaySearch({ namespace, from: iso(from), to: to === null ? null : iso(to), t: it.start }) };
+  return { pathname: `/replay/${encodeURIComponent(it.root.uid)}`, search: replaySearch({ namespace, from: iso(from), to: to === null ? null : iso(to), t: it.start, via: "incidents" }) };
 }
 
 /** "Pod 2개" 처럼, 이유가 나온 리소스 수를 사람 말로. */

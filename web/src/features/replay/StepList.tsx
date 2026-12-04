@@ -17,11 +17,13 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
   const ms = parseTime(step.at);
   const playMs = stepTime(step);
   const what = describeStep(step);
-  const warn = step.severity === "WARN";
-  const detail = step.type === "event" ? step.message : undefined;
+  const sec = step.type === "security";
+  const warn = step.severity === "WARN" || sec;
+  const detail = step.type === "event" ? step.message : sec ? `${step.message ?? ""}${step.target && step.target !== (step.message ?? "").split(" ")[0] ? ` → ${step.target}` : ""}` : undefined;
   const tone = `border-b border-l-4 border-line text-left focus-visible:outline-offset-[-2px] ${
-    current ? "border-l-accent bg-accent-soft" : warn ? "border-l-st-degraded hover:bg-raised" : "border-l-transparent hover:bg-raised"
+    current ? "border-l-accent bg-accent-soft" : sec ? "border-l-st-error bg-st-error-soft/40 hover:bg-raised" : warn ? "border-l-st-degraded hover:bg-raised" : "border-l-transparent hover:bg-raised"
   } ${past || current ? "" : "opacity-60"}`;
+  const warnText = sec ? "font-bold text-st-error" : "font-bold text-st-degraded";
   if (compact) {
     // 좁은 패널: 시각 · 누가 / 무슨 일 / 대상 · 원문. 읽는 순서는 넓은 표와 같다.
     return (
@@ -35,7 +37,7 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
           </span>
           {step.count !== undefined && step.count > 1 ? <span className="tnum ml-auto shrink-0 text-xs font-semibold text-ink-3">{step.count}번</span> : null}
         </span>
-        <span className={`flex w-full min-w-0 items-center gap-1.5 text-sm ${warn ? "font-bold text-st-degraded" : "font-medium text-ink"}`}>
+        <span className={`flex w-full min-w-0 items-center gap-1.5 text-sm ${warn ? warnText : "font-medium text-ink"}`}>
           {warn ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
           {warn ? <span className="sr-only">경고: </span> : null}
           <span className="truncate" title={what.text}>
@@ -48,7 +50,7 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
             {step.object.name}
           </span>
           <span className="truncate" title={detail ? `${step.reason}: ${detail}` : step.reason}>
-            {what.translated && step.type === "event" ? <span className="mr-1.5 font-mono">{step.reason}</span> : null}
+            {what.translated && (step.type === "event" || sec) ? <span className="mr-1.5 font-mono">{step.reason}</span> : null}
             {detail}
           </span>
         </span>
@@ -76,7 +78,7 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
         </span>
       </span>
       <span className="flex min-w-0 flex-col justify-center">
-        <span className={`flex min-w-0 items-center gap-1.5 text-sm ${warn ? "font-bold text-st-degraded" : "font-medium text-ink"}`}>
+        <span className={`flex min-w-0 items-center gap-1.5 text-sm ${warn ? warnText : "font-medium text-ink"}`}>
           {warn ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
           {warn ? <span className="sr-only">경고: </span> : null}
           <span className="truncate" title={what.text}>
@@ -85,7 +87,7 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
           {step.count !== undefined && step.count > 1 ? <span className="tnum shrink-0 text-xs font-semibold text-ink-3">{step.count}번</span> : null}
         </span>
         <span className="truncate text-xs text-ink-3" title={detail ? `${step.reason}: ${detail}` : step.reason}>
-          {what.translated && step.type === "event" ? <span className="mr-1.5 font-mono">{step.reason}</span> : null}
+          {what.translated && (step.type === "event" || sec) ? <span className="mr-1.5 font-mono">{step.reason}</span> : null}
           {detail}
         </span>
       </span>

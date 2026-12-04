@@ -68,7 +68,7 @@ type storyStep struct {
 	At         time.Time   `json:"at"`
 	hint       time.Time   // 같은 초에 에이전트가 받은 시각. 모르면 0
 	PlayAt     time.Time   `json:"playAt"` // 재생에 쓰는 시각. At 이 초 단위이면 그 초 안에서 순서에 맞게 놓은 어림값이다
-	Type       string      `json:"type"`   // event | change | edit | deploy | config
+	Type       string      `json:"type"`   // event | change | edit | deploy | config | security
 	Source     string      `json:"source"` // event: 보고한 구성요소 (deployment-controller, default-scheduler, kubelet ...)
 	Object     ResourceRef `json:"object"`
 	Reason     string      `json:"reason"`
@@ -82,6 +82,13 @@ type storyStep struct {
 	Keys       []string `json:"keys,omitempty"`
 	KeysMore   bool     `json:"keysMore,omitempty"`
 	KeysHidden bool     `json:"keysHidden,omitempty"`
+	// security: Tetragon 이 잡은 실행·차단. Reason 은 조치(SIGKILL·OVERRIDE·POST·EXEC), Message 는 명령줄
+	Target   string     `json:"target,omitempty"`
+	Parent   string     `json:"parent,omitempty"`
+	Hook     string     `json:"hook,omitempty"`
+	Policies []string   `json:"policies,omitempty"`
+	Until    *time.Time `json:"until,omitempty"` // 같은 시도가 잇달아 여러 번이면 마지막 시각
+	UserID   *int64     `json:"userId,omitempty"`
 }
 
 func sourceOrder(source string) int {
@@ -323,6 +330,8 @@ func (s *Server) story(r *http.Request) (any, error) {
 		}
 		steps = append(steps, storyStep{At: at.UTC(), hint: hint, Type: "event", Source: e.Component, Object: ref, Reason: e.Reason, Message: e.Message, Severity: sev, Count: e.Count})
 	}
+	secState, secSteps := s.securitySteps(r, base, obs, members, steps, from, to)
+	steps = append(steps, secSteps...)
 	// 누가 시켰나: 워크로드의 내용을 바꾼 도구(managedFields)와 Argo CD 의 배포 이력
 	rootRows := []store.ResourceRow{root}
 	if r, ok := base.Get(uid); ok {
@@ -401,7 +410,7 @@ func (s *Server) story(r *http.Request) (any, error) {
 		workload = &storyMember{ResourceRef: refOf(root), Phases: []storyPhase{}, Points: []storyPoint{}}
 	}
 	return map[string]any{"from": from, "to": to, "workload": workload, "members": out, "steps": steps, "deploys": deploys, "truncated": truncated, "recordedFrom": recordedFrom,
-		"related": sc.related, "links": sc.links, "linksApprox": sc.approx, "relatedTruncated": sc.truncated}, nil
+		"related": sc.related, "links": sc.links, "linksApprox": sc.approx, "relatedTruncated": sc.truncated, "security": secState}, nil
 }
 
 type rolloutItem struct {

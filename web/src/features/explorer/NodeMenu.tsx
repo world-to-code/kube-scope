@@ -5,7 +5,7 @@ import type { ResourceRef } from "../../api/types";
 import { KindGlyph } from "../../components/KindGlyph";
 import { kindLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
-import { canReplay, replaySearch } from "../../lib/replay";
+import { canReplay, readVia, replaySearch } from "../../lib/replay";
 import { groupOfKind, isClusterScoped } from "../../lib/resourceTable";
 import { toIso } from "../../lib/time";
 
@@ -105,7 +105,7 @@ export function NodeMenu({
           </button>
         )}
         {canReplay(node.kind) ? (
-          <Link {...item} onClick={onClose} to={{ pathname: `/replay/${encodeURIComponent(node.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at }) }}>
+          <Link {...item} onClick={onClose} to={{ pathname: `/replay/${encodeURIComponent(node.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at, via: readVia(url.tab) }) }}>
             재연 보기
           </Link>
         ) : null}
