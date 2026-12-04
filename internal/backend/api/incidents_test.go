@@ -1,0 +1,98 @@
+package api
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/incident"
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+func mins(m float64) time.Time { return t0.Add(time.Duration(m * float64(time.Minute))) }
+
+func podObs(uid string, m float64, status, reason string, ready bool, restarts int64, last ...string) incident.Obs {
+	return incident.Obs{UID: uid, Kind: "Pod", Namespace: "demo", Name: uid, At: mins(m), Status: status, Reason: reason, Ready: ready, Restarts: restarts, LastReasons: last}
+}
+
+// 시나리오 (지금 = t0): web 은 배포 중 새 Pod 가 30초 준비 전(잠깐), api 는 OOM 으로 두 번 재시작하고 아직 크래시 루프.
+func incidentFixture() *fakeReader {
+	return &fakeReader{
+		problems: []incident.Obs{
+			podObs("api-1", -60, "healthy", "", true, 0),
+			podObs("api-1", -20, "degraded", "OOMKilled", false, 1, "OOMKilled"),
+			podObs("api-1", -18, "error", "CrashLoopBackOff", false, 2, "OOMKilled"),
+			podObs("web-2", -40, "degraded", "ContainersNotReady", false, 0),
+			podObs("web-2", -39.5, "healthy", "", true, 0),
+		},
+		owners: map[string]store.OwnerRow{
+			"api-1": {UID: "api-1", Kind: "Pod", Namespace: "demo", Name: "api-1", OwnerRefs: []store.OwnerRef{{Kind: "Deployment", Name: "api", UID: "api", Controller: true}}},
+			"api":   {UID: "api", Kind: "Deployment", Namespace: "demo", Name: "api"},
+		},
+		warnings: []store.WarningSum{
+			{UID: "api-1", Reason: "BackOff", Message: "Back-off restarting failed container", Count: 9, Last: mins(-1)},
+			{UID: "api-1", Reason: "Unhealthy", Message: "old", Count: 1, Last: mins(-300)}, // 장애 전 → 빠짐
+		},
+	}
+}
+
+func TestIncidents(t *testing.T) {
+	f := incidentFixture()
+	_, h := newTestServer(f)
+	var out struct {
+		Items []incidentItem
+		More  bool
+	}
+	if code := get(t, h, "/api/v1/incidents?namespace=demo", &out); code != http.StatusOK {
+		t.Fatalf("상태 %d", code)
+	}
+	if !f.lastProb.From.Equal(t0.Add(-24*time.Hour)) || !f.lastProb.To.Equal(t0) || *f.lastProb.Namespace != "demo" {
+		t.Errorf("기본 범위는 지난 24시간: %+v", f.lastProb)
+	}
+	if len(out.Items) != 1 {
+		t.Fatalf("배포 중 잠깐(web)은 빠지고 api 하나: %+v", out.Items)
+	}
+	it := out.Items[0]
+	if it.Root.Name != "api" || it.End != nil || !it.Severe || it.Restarts != 2 || it.OOMKills != 2 || !it.Start.Equal(mins(-20)) {
+		t.Errorf("진행 중인 OOM 장애: %+v", it)
+	}
+	if it.Reasons[0].Reason != "OOMKilled" || it.MemberCount != 1 || it.Members[0].End != nil {
+		t.Errorf("대표 이유와 리소스: %+v", it)
+	}
+	if len(it.Warnings) != 1 || it.Warnings[0].Reason != "BackOff" || it.Warnings[0].Resource.Name != "api-1" {
+		t.Errorf("장애 동안의 경고만: %+v", it.Warnings)
+	}
+	if code := get(t, h, "/api/v1/incidents?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z", nil); code != http.StatusBadRequest {
+		t.Errorf("7일 넘는 범위: %d", code)
+	}
+}
+
+func TestChangesMarkTransient(t *testing.T) {
+	f := incidentFixture()
+	healthy, bad := "healthy", "degraded"
+	f.changes = []store.ChangeRow{
+		{Seq: 3, ObservedAt: mins(-39.5), Change: "Updated", UID: "web-2", Kind: "Pod", Status: "healthy", PrevStatus: &bad},
+		{Seq: 2, ObservedAt: mins(-40), Change: "Updated", UID: "web-2", Kind: "Pod", Status: "degraded", Reason: "ContainersNotReady", PrevStatus: &healthy},
+		{Seq: 1, ObservedAt: mins(-20), Change: "Updated", UID: "api-1", Kind: "Pod", Status: "degraded", Reason: "OOMKilled", PrevStatus: &healthy},
+	}
+	_, h := newTestServer(f)
+	var page struct{ Items []changeItem }
+	get(t, h, "/api/v1/changes?onlyStatus=true", &page)
+	if !page.Items[0].Transient || !page.Items[1].Transient || page.Items[2].Transient {
+		t.Fatalf("web 의 잠깐 전환만 표시: %+v", page.Items)
+	}
+}
+
+func TestTimelineBadCountsIncidentsOnly(t *testing.T) {
+	f := incidentFixture()
+	f.buckets = []store.Bucket{{Index: 20, Bad: 9, Changes: 9}} // 관측 수로 센 예전 값은 무시한다
+	_, h := newTestServer(f)
+	var out struct{ Buckets []bucketItem }
+	get(t, h, "/api/v1/timeline?from=2026-11-30T09:00:00Z&to=2026-11-30T10:00:00Z&buckets=60", &out)
+	if out.Buckets[20].Bad != 0 || out.Buckets[20].Changes != 9 {
+		t.Errorf("web 의 잠깐(20분)은 나빠짐이 아니다: %+v", out.Buckets[20])
+	}
+	if out.Buckets[40].Bad != 1 || out.Buckets[59].Bad != 1 || out.Buckets[39].Bad != 0 {
+		t.Errorf("api 는 40분부터 끝까지: %+v %+v", out.Buckets[39], out.Buckets[40])
+	}
+}

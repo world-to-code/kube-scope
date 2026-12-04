@@ -37,6 +37,7 @@ const ExplorerPage = lazy(() => import("./features/explorer/ExplorerPage"));
 const ResourcesPage = lazy(() => import("./features/resources/ResourcesPage"));
 const BrowsePage = lazy(() => import("./features/browse/BrowsePage"));
 const RolloutsPage = lazy(() => import("./features/rollouts/RolloutsPage"));
+const IncidentsPage = lazy(() => import("./features/incidents/IncidentsPage"));
 const SecurityPage = lazy(() => import("./features/security/SecurityPage"));
 const AccessPage = lazy(() => import("./features/access/AccessPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
       { path: "explore", element: <ExplorerPage /> },
       { path: "resources/:group?", element: <ResourcesPage /> },
       { path: "browse", element: <BrowsePage /> },
+      { path: "incidents", element: <IncidentsPage /> },
       { path: "rollouts", element: <RolloutsPage /> },
       { path: "replay/:uid", element: <ReplayPage /> },
       { path: "inspect", element: <Workspace />, children: [{ path: ":uid", element: <InspectPage /> }] },

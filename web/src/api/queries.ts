@@ -499,6 +499,21 @@ export const rolloutsQuery = (p: { namespace: string | null; spanMs: number; at:
     placeholderData: keepPreviousData,
   });
 
+/** 장애 목록. 보는 시점(at)까지 spanMs 동안. 지금을 보면 전역 갱신 설정을 따른다. */
+export const incidentsQuery = (p: { namespace: string | null; spanMs: number; at: string | null }) =>
+  queryOptions({
+    queryKey: ["incidents", p.namespace, p.spanMs, p.at] as const,
+    queryFn: ({ signal }) => {
+      const to = p.at === null ? Date.now() : Date.parse(p.at);
+      // 서버는 7일을 넘는 구간을 거절한다. "지금까지" 는 서버 시계로 끝나므로 1분 여유를 둔다.
+      const span = p.at === null ? Math.min(p.spanMs, 7 * 24 * 3_600_000 - 60_000) : p.spanMs;
+      return api.incidents({ namespace: opt(p.namespace), from: new Date(to - span).toISOString(), to: p.at === null ? undefined : p.at }, signal);
+    },
+    refetchInterval: slow(p.at),
+    staleTime: stale(p.at),
+    placeholderData: keepPreviousData,
+  });
+
 /** 재연. `live` 가 아니면(끝이 고정된 구간) 다시 받지 않는다. */
 export const storyQuery = (p: { uid: string; from: string; to: string | null }) =>
   queryOptions({

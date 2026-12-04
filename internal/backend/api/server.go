@@ -17,6 +17,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/incident"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
 	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -42,6 +43,8 @@ type Reader interface {
 	CatalogObjects(ctx context.Context, cluster string, f store.CatalogFilter) ([]store.CatalogObject, error)
 	Quarantines(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]store.QuarantineRow, error)
 	Allowed(ctx context.Context, cluster, uid string, a store.Action) (bool, error)
+	ProblemObservations(ctx context.Context, cluster string, f store.ProblemFilter) ([]incident.Obs, error)
+	Warnings(ctx context.Context, cluster string, uids []string, from, to time.Time) ([]store.WarningSum, error)
 }
 
 // Server 는 /api/v1 핸들러다.
@@ -165,6 +168,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/problems/context", h(s.problemContext))
 	mux.Handle("GET /api/v1/events", h(s.events))
 	mux.Handle("GET /api/v1/changes", h(s.changes))
+	mux.Handle("GET /api/v1/incidents", h(s.incidents))
 	mux.Handle("GET /api/v1/timeline", h(s.timeline))
 	mux.Handle("GET /api/v1/security", h(s.security))
 	mux.Handle("GET /api/v1/quarantine", h(s.quarantines))
@@ -676,6 +680,8 @@ type changeItem struct {
 	Reason     string       `json:"reason"`
 	PrevStatus *string      `json:"prevStatus"`
 	Root       *ResourceRef `json:"root,omitempty"`
+	// Transient 는 배포 중 잠깐 생겼다 곧 회복한 상태 전환이다 (장애가 아니다).
+	Transient bool `json:"transient,omitempty"`
 }
 
 func (s *Server) changes(r *http.Request) (any, error) {
@@ -722,6 +728,10 @@ func (s *Server) changes(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	transient, err := s.transientChanges(r.Context(), rows)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]changeItem, len(rows))
 	for i, c := range rows {
 		var prev *string
@@ -731,7 +741,7 @@ func (s *Server) changes(r *http.Request) (any, error) {
 		}
 		items[i] = changeItem{ID: strconv.FormatInt(c.Seq, 10), ObservedAt: c.ObservedAt.UTC(), Change: c.Change,
 			Resource: ResourceRef{UID: c.UID, Kind: c.Kind, Namespace: c.Namespace, Name: c.Name},
-			Status:   normStatus(c.Status), Reason: c.Reason, PrevStatus: prev, Root: rootRef(roots, c.UID)}
+			Status:   normStatus(c.Status), Reason: c.Reason, PrevStatus: prev, Root: rootRef(roots, c.UID), Transient: transient[c.Seq]}
 	}
 	return map[string]any{"items": items, "nextCursor": next}, nil
 }
@@ -792,6 +802,12 @@ func (s *Server) timeline(r *http.Request) (any, error) {
 		buckets[b.Index].Warnings, buckets[b.Index].Events = b.Warnings, b.Events
 		buckets[b.Index].Changes, buckets[b.Index].Bad = b.Changes, b.Bad
 	}
+	// 나빠진 칸은 장애인 구간으로 센다: 배포 중 잠깐의 전환과, 문제가 이어지는 동안의 관측 수는 세지 않는다.
+	ss, _, err := s.stretches(r.Context(), store.ProblemFilter{Namespace: parseNamespace(r), From: from, To: end})
+	if err != nil {
+		return nil, err
+	}
+	markBad(buckets, width, ss)
 	return map[string]any{"from": from, "to": to, "bucketSeconds": int(width.Seconds()), "buckets": buckets}, nil
 }
 

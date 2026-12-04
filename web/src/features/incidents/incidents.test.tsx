@@ -1,0 +1,93 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
+import type { Incident, IncidentsResponse, ResourceRef } from "../../api/types";
+import { renderApp } from "../../test/utils";
+import IncidentsPage from "./IncidentsPage";
+
+const api: ResourceRef = { uid: "d", kind: "Deployment", namespace: "demo", name: "api" };
+const pod: ResourceRef = { uid: "p", kind: "Pod", namespace: "demo", name: "api-7d9-x" };
+const OOM: Incident = {
+  id: "d@1",
+  root: api,
+  start: new Date(Date.now() - 47 * 60_000).toISOString(),
+  end: null,
+  severe: true,
+  reasons: [
+    { reason: "OOMKilled", resources: 1 },
+    { reason: "CrashLoopBackOff", resources: 1 },
+  ],
+  restarts: 3,
+  oomKills: 3,
+  members: [{ resource: pod, start: new Date(Date.now() - 47 * 60_000).toISOString(), end: null, reasons: ["OOMKilled", "CrashLoopBackOff"], restarts: 3, oomKills: 3 }],
+  memberCount: 1,
+  warnings: [{ resource: pod, reason: "BackOff", message: "Back-off restarting failed container", count: 9, last: new Date().toISOString() }],
+};
+const VOLUME: Incident = {
+  ...OOM,
+  id: "s@1",
+  root: { uid: "s", kind: "StatefulSet", namespace: "db", name: "pg" },
+  start: "2026-12-04T03:05:00Z",
+  end: "2026-12-04T03:31:00Z",
+  severe: false,
+  reasons: [{ reason: "ContainersNotReady", resources: 1 }],
+  restarts: 0,
+  oomKills: 0,
+  warnings: [{ resource: pod, reason: "FailedAttachVolume", message: "Multi-Attach error for volume", count: 4, last: "2026-12-04T03:10:00Z" }],
+};
+
+let asked: URL[] = [];
+function setup(body: IncidentsResponse, path = "/incidents") {
+  asked = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const u = new URL(String(input), "http://x");
+      if (u.pathname.endsWith("/incidents")) {
+        asked.push(u);
+        return new Response(JSON.stringify(body));
+      }
+      return new Response(JSON.stringify({ namespaces: [], kinds: [] }));
+    }),
+  );
+  renderApp(
+    <Routes>
+      <Route path="/incidents" element={<IncidentsPage />} />
+    </Routes>,
+    path,
+  );
+  return userEvent.setup();
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("장애", () => {
+  it("진행 중인 OOM: 결론, 걸린 시간, 재시작, 재연 링크", async () => {
+    const user = setup({ from: "", to: "", items: [OOM, VOLUME], more: false });
+    const list = await screen.findByRole("list", { name: "장애" });
+    const rows = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list);
+    expect(rows).toHaveLength(2);
+    const [oom, volume] = rows as [HTMLElement, HTMLElement];
+    expect(within(oom).getByText("메모리 한도를 넘어 강제 종료됨 (OOMKilled 3회)")).toBeTruthy();
+    expect(within(oom).getByText(/진행 중 · 4[67]분/)).toBeTruthy();
+    expect(within(oom).getByText("재시작 3회 (그중 OOM 3회)")).toBeTruthy();
+    const replay = within(oom).getByRole("link", { name: /재연/ });
+    expect(replay.getAttribute("href")).toMatch(/^\/replay\/d\?/);
+    // 증상(준비 안 됨)뿐인 장애는 경고의 원인을 앞세운다
+    expect(within(volume).getByText("볼륨을 노드에 붙이지 못함 (FailedAttachVolume)")).toBeTruthy();
+    expect(within(volume).getByText(/끝남 · 26분 동안/)).toBeTruthy();
+    await user.click(within(oom).getByRole("button", { name: /관련 리소스 1개/ }));
+    expect(within(oom).getByRole("table")).toBeTruthy();
+    expect(screen.getByText("(진행 중 1건)")).toBeTruthy();
+  });
+
+  it("기본은 지난 24시간, 구간을 바꾸면 다시 묻는다", async () => {
+    const user = setup({ from: "", to: "", items: [], more: false });
+    expect(await screen.findByText(/24시간 동안 장애가 없습니다/)).toBeTruthy();
+    const first = asked[0];
+    expect(Date.parse(first?.searchParams.get("from") ?? "")).toBeGreaterThan(Date.now() - 24 * 3_600_000 - 60_000);
+    await user.click(screen.getByRole("button", { name: "7일" }));
+    expect(await screen.findByText(/7일 동안 장애가 없습니다/)).toBeTruthy();
+  });
+});

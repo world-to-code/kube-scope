@@ -31,6 +31,7 @@ import {
   MenuIcon,
   OverviewIcon,
   RewindIcon,
+  IncidentIcon,
   RolloutIcon,
   SearchIcon,
   ShieldIcon,
@@ -264,6 +265,9 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/inspect", search: carry }} active={/^\/inspect(\/|$)/.test(location.pathname)} compact={compact} icon={<FileIcon {...iconSize} />}>
           자세히 보기
         </RailLink>
+        <RailLink to={{ pathname: "/incidents", search: carry }} active={location.pathname === "/incidents"} compact={compact} icon={<IncidentIcon {...iconSize} />}>
+          장애
+        </RailLink>
         <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || location.pathname.startsWith("/replay/")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
         </RailLink>
@@ -326,6 +330,8 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
       ? "개요"
       : location.pathname.startsWith("/explore")
         ? EXPLORER_TITLE[url.tab]
+        : location.pathname === "/incidents"
+          ? "장애"
         : location.pathname === "/rollouts"
           ? "배포 기록"
           : location.pathname.startsWith("/replay/")

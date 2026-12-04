@@ -87,7 +87,16 @@ export const ChangeRow = memo(function ChangeRow({
           </>
         )}
         <ResourceName resource={change.resource} showNamespace={showNamespace} />
-        <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
+        {change.transient ? (
+          <span className="flex min-w-0 items-center gap-2 opacity-60">
+            <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
+            <span className="shrink-0 rounded border border-line px-1.5 text-[11px] font-semibold text-ink-3" title="배포나 재시작 중에 잠깐 생겼다가 곧 회복한 상태입니다. 장애로 세지 않습니다.">
+              잠깐
+            </span>
+          </span>
+        ) : (
+          <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
+        )}
       </button>
       <div className={narrow ? "flex shrink-0 flex-col items-end justify-center gap-1.5" : "contents"}>
         {replayTo ? (
@@ -117,15 +126,21 @@ const readChange = (c: Change) => ({ key: c.id, ts: parseTime(c.observedAt) ?? 0
 
 /** 묶음 안의 변화를 세어 나쁜 것부터 적는다. */
 function ChangeSummary({ changes }: { changes: readonly Change[] }) {
-  const n = { bad: 0, recovered: 0, other: 0 };
+  const n = { bad: 0, recovered: 0, other: 0, transient: 0 };
   for (const c of changes) {
     const type = changeType(c);
-    if (type !== "warn") n[type] += 1;
+    if (c.transient) n.transient += 1;
+    else if (type !== "warn") n[type] += 1;
   }
   return (
     <span className="tnum flex gap-2">
       {n.bad > 0 ? <span className="font-bold text-st-error">나빠짐 {n.bad}</span> : null}
       {n.recovered > 0 ? <span className="font-bold text-st-healthy">회복 {n.recovered}</span> : null}
+      {n.transient > 0 ? (
+        <span className="text-ink-3" title="배포나 재시작 중에 잠깐 생겼다가 곧 회복한 상태 전환">
+          배포 중 잠깐 {n.transient}
+        </span>
+      ) : null}
       {n.other > 0 ? <span>그 밖의 변화 {n.other}</span> : null}
     </span>
   );

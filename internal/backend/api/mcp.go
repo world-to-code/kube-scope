@@ -145,6 +145,17 @@ var mcpTools = []mcpTool{
 		}),
 		run: (*Server).toolProblems,
 	},
+	{
+		Name: "incidents", Title: "장애 목록",
+		Description: "지난 기간의 장애를 워크로드별로 준다: 시작·끝(진행 중이면 끝 없음), 이유(OOMKilled, CrashLoopBackOff 등), 재시작·OOM 횟수, 그동안의 경고 이벤트. " +
+			"배포 중 잠깐 생겼다 곧 회복한 상태(새 Pod 의 준비 전 등)는 장애로 세지 않는다. \"언제부터 얼마나 문제였나\" 를 물을 때 쓴다.",
+		InputSchema: schema(map[string]any{
+			"namespace": prop("string", "네임스페이스. 비우면 볼 수 있는 모든 곳."),
+			"from":      prop("string", "RFC 3339. 비우면 to 의 24시간 전. 범위는 7일까지."),
+			"to":        prop("string", "RFC 3339. 비우면 지금."),
+		}),
+		run: (*Server).toolIncidents,
+	},
 }
 
 func init() {
@@ -437,6 +448,18 @@ func (s *Server) toolStory(ctx context.Context, a mcpArgs) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"link": s.link("/inspect/"+uid, a.str("to")), "story": out}, nil
+}
+
+func (s *Server) toolIncidents(ctx context.Context, a mcpArgs) (any, error) {
+	q := url.Values{}
+	setIf(q, "namespace", a.str("namespace"))
+	setIf(q, "from", a.str("from"))
+	setIf(q, "to", a.str("to"))
+	out, err := s.get(ctx, s.incidents, q, "")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"link": s.link("/incidents", ""), "incidents": out}, nil
 }
 
 func (s *Server) toolProblems(ctx context.Context, a mcpArgs) (any, error) {

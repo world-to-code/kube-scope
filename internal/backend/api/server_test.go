@@ -8,11 +8,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
+	"github.com/world-to-code/kube-scope/internal/backend/incident"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -29,6 +31,9 @@ type fakeReader struct {
 	obs        []store.ObservationRow
 	owners     map[string]store.OwnerRow
 	quarantine []store.QuarantineRow
+	problems   []incident.Obs
+	lastProb   store.ProblemFilter
+	warnings   []store.WarningSum
 	noLogs     bool
 	err        error
 }
@@ -85,6 +90,19 @@ func (f *fakeReader) ProblemSince(context.Context, string, []string, time.Time) 
 }
 func (f *fakeReader) ConfigChanges(context.Context, string, []string, time.Time, time.Time) ([]store.ConfigChange, error) {
 	return nil, nil
+}
+func (f *fakeReader) ProblemObservations(_ context.Context, _ string, flt store.ProblemFilter) ([]incident.Obs, error) {
+	f.lastProb = flt
+	var out []incident.Obs
+	for _, o := range f.problems {
+		if len(flt.UIDs) == 0 || slices.Contains(flt.UIDs, o.UID) {
+			out = append(out, o)
+		}
+	}
+	return out, f.err
+}
+func (f *fakeReader) Warnings(context.Context, string, []string, time.Time, time.Time) ([]store.WarningSum, error) {
+	return f.warnings, f.err
 }
 func (f *fakeReader) Allowed(context.Context, string, string, store.Action) (bool, error) {
 	return !f.noLogs, f.err

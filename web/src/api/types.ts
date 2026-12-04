@@ -264,6 +264,8 @@ export interface Change {
   prevStatus: Status | null;
   /** 소유 사슬의 맨 위 (이미 지워진 리소스도). 자신이 맨 위거나 모르면 없다 */
   root?: ResourceRef;
+  /** 배포 중 잠깐 생겼다 곧 회복한 상태 전환 (장애가 아니다) */
+  transient?: boolean;
 }
 
 export interface ChangesResponse {
@@ -1204,4 +1206,47 @@ export interface QuestionAudit {
   run: ChatbotRun | null;
   /** 이 질문의 토큰으로 KubeScope 에 부른 도구 수 (KubeScope 가 직접 센 것) */
   mcpCalls: number;
+}
+
+/** 장애 하나: 워크로드 하나에서 가까이 붙어 일어난 문제 구간들. */
+export interface IncidentMember {
+  resource: ResourceRef;
+  start: string;
+  /** 아직 이어지면 null */
+  end: string | null;
+  reasons: string[];
+  restarts: number;
+  oomKills: number;
+}
+
+export interface IncidentWarning {
+  resource: ResourceRef;
+  reason: string;
+  message: string;
+  count: number;
+  last: string;
+}
+
+export interface Incident {
+  id: string;
+  root: ResourceRef;
+  start: string;
+  /** 아직 이어지면 null */
+  end: string | null;
+  /** 짧아도 장애인 이유(크래시, OOM, 이미지 등)나 재시작이 있었다. 아니면 오래 이어진 저하 */
+  severe: boolean;
+  /** 이유마다 나온 리소스 수. 원인에 가까운 것이 먼저 */
+  reasons: { reason: string; resources: number }[];
+  restarts: number;
+  oomKills: number;
+  members: IncidentMember[];
+  memberCount: number;
+  warnings: IncidentWarning[] | null;
+}
+
+export interface IncidentsResponse {
+  from: string;
+  to: string;
+  items: Incident[];
+  more: boolean;
 }

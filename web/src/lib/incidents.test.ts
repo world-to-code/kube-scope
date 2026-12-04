@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import type { Incident } from "../api/types";
+import { durationText, headline, incidentReplay } from "./incidents";
+
+const base: Incident = {
+  id: "d@t",
+  root: { uid: "d", kind: "Deployment", namespace: "demo", name: "api" },
+  start: "2026-12-04T10:00:00Z",
+  end: null,
+  severe: true,
+  reasons: [{ reason: "OOMKilled", resources: 1 }],
+  restarts: 3,
+  oomKills: 3,
+  members: [],
+  memberCount: 1,
+  warnings: null,
+};
+const now = Date.parse("2026-12-04T10:47:00Z");
+
+describe("장애 한 줄 결론", () => {
+  it("OOM 은 횟수와 함께", () => {
+    expect(headline(base)).toBe("메모리 한도를 넘어 강제 종료됨 (OOMKilled 3회)");
+  });
+  it("증상뿐이면 경고의 원인을 앞세운다 (볼륨)", () => {
+    const it2 = {
+      ...base,
+      reasons: [{ reason: "ContainersNotReady", resources: 1 }],
+      warnings: [
+        { resource: base.root, reason: "Unhealthy", message: "probe", count: 9, last: base.start },
+        { resource: base.root, reason: "FailedAttachVolume", message: "already attached", count: 2, last: base.start },
+      ],
+    };
+    expect(headline(it2)).toBe("볼륨을 노드에 붙이지 못함 (FailedAttachVolume)");
+  });
+  it("원인이 이미 분명하면 경고로 덮지 않는다", () => {
+    expect(headline({ ...base, warnings: [{ resource: base.root, reason: "FailedMount", message: "", count: 1, last: base.start }] })).toMatch(/OOMKilled/);
+  });
+});
+
+describe("걸린 시간과 재연", () => {
+  it("진행 중이면 째, 끝났으면 동안, 재시작 순간이면 순간", () => {
+    expect(durationText(base, now)).toBe("47분째");
+    expect(durationText({ ...base, end: "2026-12-04T10:26:00Z" }, now)).toBe("26분 동안");
+    expect(durationText({ ...base, end: base.start }, now)).toBe("순간");
+  });
+  it("시작 10분 전부터, 진행 중이면 지금까지, 시작 시각에 커서", () => {
+    const r = incidentReplay(base, now, "demo");
+    expect(r?.pathname).toBe("/replay/d");
+    const sp = new URLSearchParams(r?.search);
+    expect(sp.get("from")).toBe("2026-12-04T09:50:00Z");
+    expect(sp.get("to")).toBeNull();
+    expect(sp.get("t")).toBe(base.start);
+    const done = new URLSearchParams(incidentReplay({ ...base, end: "2026-12-04T10:20:00Z" }, now, null)?.search);
+    expect(done.get("to")).toBe("2026-12-04T10:25:00Z");
+    expect(incidentReplay({ ...base, root: { ...base.root, kind: "Node" } }, now, null)).toBeNull();
+  });
+});

@@ -84,7 +84,7 @@ func TestMCPHandshakeAndTools(t *testing.T) {
 			t.Errorf("%s: 읽기 전용 표시가 없다", tool["name"])
 		}
 	}
-	if strings.Join(names, ",") != "find_resources,resource_state,recent_changes,cause_chain,current_problems" {
+	if strings.Join(names, ",") != "find_resources,resource_state,recent_changes,cause_chain,current_problems,incidents" {
 		t.Errorf("도구: %v", names)
 	}
 	if _, out := rpc(t, h, `{"jsonrpc":"2.0","id":2,"method":"resources/list"}`); out["error"].(map[string]any)["code"] != float64(-32601) {

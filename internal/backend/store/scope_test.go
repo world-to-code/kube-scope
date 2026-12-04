@@ -99,6 +99,20 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"ProblemObservations": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.ProblemObservations(ctx, c, ProblemFilter{From: from, To: to})
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
+		"Warnings": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.Warnings(ctx, c, append(slices.Clone(uids), "other-a"), from, to)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
 		"ConfigChanges": func(ctx context.Context) (out []string, err error) {
 			rows, err := s.ConfigChanges(ctx, c, uids, from, to)
 			for _, r := range rows {
@@ -198,7 +212,7 @@ func TestScope(t *testing.T) {
 	both := func(v ...string) []string { return v }
 	same := func(uids []string, more map[string][]string) map[string][]string {
 		out := map[string][]string{}
-		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "ProblemSince"} {
+		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "ProblemSince", "ProblemObservations"} {
 			out[name] = uids
 		}
 		out["Quarantines"] = nil
@@ -224,8 +238,8 @@ func TestScope(t *testing.T) {
 		{"제한 없음 (대조)", nil, same(both("cm-a", "node", "pod-a", "pod-b"), map[string][]string{
 			// pod-a·pod-b 는 격리 라벨이 있어 격리 이벤트(Quarantined)가 하나씩 더 있다
 			"Events": {"cm-a", "node", "other-a", "pod-a", "pod-a", "pod-b", "pod-b"}, "WarningsByNamespace": {"=1", "a=4", "b=2"},
-			"Timeline":       {"events=7 warnings=7 changes=4"},
-			"PodUsage":       {"pod-a", "pod-b"}, "UsagePods": {"pod-a", "pod-b"},
+			"Timeline": {"events=7 warnings=7 changes=4"},
+			"PodUsage": {"pod-a", "pod-b"}, "UsagePods": {"pod-a", "pod-b"},
 			"CatalogKinds":   {"configmaps:allowed=1", "nodes:allowed=1", "pods:allowed=2"},
 			"CatalogObjects": {"configmaps/cm-a", "nodes/node", "pods/pod-a", "pods/pod-b"},
 		})},
@@ -234,7 +248,7 @@ func TestScope(t *testing.T) {
 		{"a 의 Pod 만", []Grant{grant("pods", "Pod", false, "a"), grant("events", "", false, "a", ""), grant("configmaps", "ConfigMap", false), grant("nodes", "Node", false, ""), {Group: "metrics.k8s.io", Resource: "pods", Namespaces: []string{"a"}}},
 			same(both("pod-a"), map[string][]string{
 				"Events": {"other-a", "pod-a", "pod-a"}, "WarningsByNamespace": {"a=3"}, "Timeline": {"events=3 warnings=3 changes=1"},
-				"PodUsage":       {"pod-a"}, "UsagePods": {"pod-a"},
+				"PodUsage": {"pod-a"}, "UsagePods": {"pod-a"},
 				"CatalogKinds":   {"configmaps:forbidden=-1", "nodes:allowed=0", "pods:allowed=1"},
 				"CatalogObjects": {"pods/pod-a"},
 			})},
@@ -250,6 +264,7 @@ func TestScope(t *testing.T) {
 		})},
 	}
 	for _, c := range cases {
+		c.want["Warnings"] = c.want["Events"] // 이유별로 합쳐도 이 자료에서는 Event 하나가 한 줄이다
 		cctx := ctx
 		if c.grants != nil {
 			sc, err := NewScope(c.grants)
@@ -284,6 +299,10 @@ func TestScope(t *testing.T) {
 	chs, err := s.Changes(sctx, "default", ChangeFilter{Namespace: &ns, Kinds: []string{"Pod", "ConfigMap"}, OnlyStatus: true, Limit: 5})
 	if err != nil || len(chs) != 1 || chs[0].UID != "pod-a" {
 		t.Errorf("조건을 건 변화: %v %v", chs, err)
+	}
+	probs, err := s.ProblemObservations(sctx, "default", ProblemFilter{Namespace: &ns, UIDs: []string{"pod-a", "pod-b", "cm-a"}, From: t0.Add(-time.Hour), To: t0.Add(time.Hour)})
+	if err != nil || len(probs) != 1 || probs[0].UID != "pod-a" {
+		t.Errorf("조건을 건 장애 관측: %v %v", probs, err)
 	}
 	objs, err := s.CatalogObjects(sctx, "default", CatalogFilter{Resource: "pods", Query: "pod", After: &CatalogKey{Resource: "pods"}, Limit: 5})
 	if err != nil || len(objs) != 1 {
