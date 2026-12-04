@@ -87,6 +87,13 @@ rules:
   - apiGroups: [argoproj.io]
     resources: [workflows]
     verbs: [get, list, watch]
+  # 사용량 (metrics-server). 없으면 클러스터 화면의 사용률과 Pod 사용량 그래프가 비어 보인다.
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes]
+    verbs: [get, list]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

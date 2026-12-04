@@ -240,7 +240,7 @@ kubectl -n kubescope exec deploy/backend -- /app root-link
 
 **전체 종류 화면.** 위에 없는 종류(설치한 CRD 전부)는 이름, 네임스페이스, 만든 시각과 상태 열만 10분마다 읽어 옵니다. 이력은 남기지 않습니다. `KUBESCOPE_CATALOG=false` 로 끄고, `KUBESCOPE_CATALOG_EXCLUDE` 로 `그룹` 이나 `그룹/리소스` 단위로 뺍니다. Secret, RBAC, Event, Lease 는 설정과 상관없이 이 목록에 넣지 않습니다. agent 가 읽을 수 있는 종류는 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)에서 만든 ClusterRole 이 정하므로, 그 파일에서 줄을 지우는 것으로도 범위를 좁힐 수 있습니다.
 
-**사용량.** `KUBESCOPE_NODE_METRICS`, `KUBESCOPE_POD_METRICS` 가 metrics-server 에서 노드와 Pod 의 CPU·메모리를 읽습니다. metrics-server 가 없으면 끕니다. 이 저장소의 기본 ClusterRole `kubescope-agent` 에는 `metrics.k8s.io` 규칙이 들어 있지 않습니다. 사용량이 비어 있고 agent 로그에 "metrics.k8s.io 를 읽지 못했다" 는 경고가 있으면 agent 의 ServiceAccount 에 `metrics.k8s.io` 의 `nodes`, `pods` 를 get, list 할 권한을 더하세요.
+**사용량.** `KUBESCOPE_NODE_METRICS`, `KUBESCOPE_POD_METRICS` 가 metrics-server 에서 노드와 Pod 의 CPU·메모리를 읽습니다. metrics-server 가 없으면 끕니다. 기본 ClusterRole `kubescope-agent` 에 `metrics.k8s.io` 읽기 규칙이 들어 있습니다.
 
 어떤 설정으로도 수집하지 않는 것이 있습니다. **Secret** 은 agent 의 ClusterRole 에 없고 기본 설정(`KUBESCOPE_EXCLUDE_RESOURCES=secrets`)에서도 빠져 있습니다. ConfigMap 의 값, 컨테이너의 env 값·command·args, 어노테이션의 last-applied 사본, ServiceAccount 에 적힌 Secret 이름, StorageClass 의 parameters 는 agent 가 보내기 전에 버립니다. 값이 필요할 때는 `live` 가 그 사람의 권한으로 그때 읽습니다.
 
