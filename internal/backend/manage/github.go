@@ -23,7 +23,10 @@ import (
 //	4. 화면이 앱 설치 주소를 보여 주고, GET 이 설치된 계정과 저장소를 GitHub 에서 읽어 보여 준다.
 
 // githubPurpose 는 개인 키가 놓이는 자리다. 다른 자리의 잠근 값은 여기서 풀리지 않는다.
-const githubPurpose = "github_app.private_key"
+const githubPurpose = GitHubKeyPurpose
+
+// GitHubKeyPurpose 는 개인 키를 잠글 때 묶는 용도다. 키를 푸는 다른 곳(커밋 조회)도 같은 값을 쓴다.
+const GitHubKeyPurpose = "github_app.private_key"
 
 // GitHubPage 는 연결 화면의 경로다. callback 이 결과를 달고 여기로 돌려보낸다.
 const GitHubPage = "/access"

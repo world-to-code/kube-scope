@@ -656,6 +656,21 @@ export interface StoryDeploy {
   /** 자동 동기화였나. 모르면 null */
   automated: boolean | null;
   username?: string;
+  /** 그 커밋의 제목·작성자와 넣은 PR. 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있을 때만 온다 */
+  commit?: GitCommit;
+}
+
+/** GitHub 에서 읽은 커밋 하나 */
+export interface GitCommit {
+  /** owner/name */
+  repo: string;
+  sha: string;
+  /** 커밋 메시지의 첫 줄 */
+  title: string;
+  author: string;
+  at: string;
+  url: string;
+  pulls: Array<{ number: number; title: string; url: string; author: string; mergedAt?: string }>;
 }
 
 /** API 서버가 제공하는 종류 하나 (GET /catalog/kinds) */

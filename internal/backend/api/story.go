@@ -1,11 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sort"
 	"time"
 
+	"github.com/world-to-code/kube-scope/internal/backend/github"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -351,6 +353,7 @@ func (s *Server) story(r *http.Request) (any, error) {
 		return nil, err
 	}
 	deploys := deploysOf(end, root, from, to)
+	s.describeDeploys(ctx, deploys)
 	for _, d := range deploys {
 		steps = append(steps, storyStep{At: d.DeployedAt, Type: "deploy", Source: "argocd", Object: d.Application, Reason: "Sync", Message: d.Revision})
 	}
@@ -513,6 +516,28 @@ type deploy struct {
 	Path        string      `json:"path,omitempty"`
 	Automated   *bool       `json:"automated"`          // 자동 동기화였나. 그 배포의 작업 기록이 남아 있을 때만 안다
 	Username    string      `json:"username,omitempty"` // 수동이면 시작한 사용자
+	// Commit 은 그 커밋의 제목·작성자와 그것을 넣은 PR 이다. 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있을 때만 있다.
+	Commit *github.Commit `json:"commit,omitempty"`
+}
+
+// CommitSource 는 배포 기록의 커밋을 설명해 준다 (저장소 연결). 읽을 수 없으면 nil 을 준다.
+type CommitSource interface {
+	Commit(ctx context.Context, repoURL, sha string) *github.Commit
+}
+
+// describeDeploys 는 배포마다 커밋 설명을 붙인다. GitHub 가 느려도 화면을 붙잡지 않게 전체에 3초만 쓴다.
+func (s *Server) describeDeploys(ctx context.Context, deploys []deploy) {
+	if s.Commits == nil || len(deploys) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	for i := range deploys {
+		if ctx.Err() != nil {
+			return
+		}
+		deploys[i].Commit = s.Commits.Commit(ctx, deploys[i].RepoURL, deploys[i].Revision)
+	}
 }
 
 // deploysOf 는 워크로드를 관리하는 Argo CD Application 의 배포 이력 중 구간에 드는 것을 돌려준다.

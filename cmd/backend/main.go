@@ -30,6 +30,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -302,6 +303,10 @@ func run(log *slog.Logger) error {
 		ms.Cluster = cfg.clusterID
 		ms.Scopes = az
 		ms.GitHub = &manage.GitHubLink{Store: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
+		if cfg.box != nil {
+			// 배포 기록의 커밋을 연결한 GitHub App 으로 읽어 설명한다. 키는 쓸 때만 풀고 30초만 들고 있는다.
+			apiSrv.Commits = github.NewLinker(cfg.github, appCredentials(st, cfg.box, log))
+		}
 		ms.Routes(mux)
 		ms.ChannelRoutes(mux, st)
 	}
@@ -467,5 +472,38 @@ func purgeLoop(ctx context.Context, st *store.Store, keep time.Duration, purged 
 			return
 		case <-t.C:
 		}
+	}
+}
+
+// appCredentials 는 연결한 GitHub App 의 ID 와 개인 키를 준다. 연결하지 않았거나 키를 풀 수 없으면 false.
+func appCredentials(st *store.Store, box *secretbox.Box, log *slog.Logger) github.Credentials {
+	var (
+		mu    sync.Mutex
+		at    time.Time
+		id    int64
+		key   string
+		found bool
+	)
+	return func(ctx context.Context) (int64, string, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if time.Since(at) < 30*time.Second {
+			return id, key, found
+		}
+		at, id, key, found = time.Now(), 0, "", false
+		app, err := st.GitHubApp(ctx)
+		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				log.Warn("GitHub App 읽기", "error", err)
+			}
+			return 0, "", false
+		}
+		plain, err := box.Open(app.PrivateKey, manage.GitHubKeyPurpose)
+		if err != nil {
+			log.Warn("GitHub App 의 개인 키를 풀 수 없다 (SECRET_KEY 가 바뀌었나)")
+			return 0, "", false
+		}
+		id, key, found = app.AppID, string(plain), true
+		return id, key, found
 	}
 }

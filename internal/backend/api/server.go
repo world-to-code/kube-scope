@@ -60,6 +60,8 @@ type Server struct {
 	Authz Authorizer
 	// Tools 는 MCP 도구 호출을 감사 기록에 남긴다. 있을 때만 /mcp 를 연다.
 	Tools ToolAuditor
+	// Commits 는 배포 기록의 커밋을 GitHub 에서 읽어 설명한다 (저장소 연결). nil 이면 커밋 번호만 보인다.
+	Commits CommitSource
 	// PublicURL 은 MCP 결과에 붙이는 화면 링크의 앞부분이다.
 	PublicURL string
 

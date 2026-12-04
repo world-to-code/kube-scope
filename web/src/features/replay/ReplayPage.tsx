@@ -349,6 +349,17 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
                       {d.automated === true ? "자동 동기화" : d.automated === false ? `수동 동기화${d.username ? ` — ${d.username}` : ""}` : "시작한 주체는 기록에 남아 있지 않습니다"}
                       {d.path ? ` · 경로 ${d.path}` : ""}
                     </span>
+                    {d.commit ? (
+                      <span className="basis-full pl-1 text-ink-2" data-testid="deploy-commit">
+                        ↳ <span className="font-semibold text-ink">{d.commit.title}</span>
+                        <span className="text-ink-3">{` — ${d.commit.author}`}</span>
+                        {d.commit.pulls.map((p) => (
+                          <a key={p.number} href={p.url} target="_blank" rel="noreferrer" title={p.title} className="ml-2 font-semibold text-accent underline-offset-2 hover:underline">
+                            {`PR #${p.number}`}
+                          </a>
+                        ))}
+                      </span>
+                    ) : null}
                   </li>
                 );
               })}

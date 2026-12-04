@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/world-to-code/kube-scope/internal/backend/github"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -171,6 +173,22 @@ func TestStoryActors(t *testing.T) {
 		out.Deploys[0].Automated == nil || !*out.Deploys[0].Automated || out.Deploys[0].RepoURL != "https://git/x.git" {
 		t.Fatalf("배포 이력: %+v", out.Deploys)
 	}
+	// 저장소 연결이 그 커밋을 읽을 수 있으면 제목과 PR 이 붙는다. 없을 때(위)는 커밋 번호만 간다.
+	if out.Deploys[0].Commit != nil {
+		t.Fatalf("연결이 없는데 커밋 설명이 있다: %+v", out.Deploys[0].Commit)
+	}
+	s.Commits = commitsFunc(func(repo, sha string) *github.Commit {
+		if repo != "https://git/x.git" || sha != "abc123" {
+			return nil
+		}
+		return &github.Commit{Repo: "x/x", SHA: sha, Title: "결제 재시도 고침", Author: "dev", Pulls: []github.Pull{{Number: 12, Title: "결제 재시도"}}}
+	})
+	var described struct{ Deploys []deploy }
+	get(t, h, "/api/v1/resources/d1/story?from=2026-11-30T10:00:00Z", &described)
+	if c := described.Deploys[0].Commit; c == nil || c.Title != "결제 재시도 고침" || len(c.Pulls) != 1 || c.Pulls[0].Number != 12 {
+		t.Fatalf("커밋 설명: %+v", described.Deploys[0])
+	}
+	s.Commits = nil
 	edits, deploys := 0, 0
 	for _, st := range out.Steps {
 		switch st.Type {
@@ -294,3 +312,7 @@ func TestGroupSecurityFolds(t *testing.T) {
 		t.Errorf("묶음: %+v", got)
 	}
 }
+
+type commitsFunc func(repo, sha string) *github.Commit
+
+func (f commitsFunc) Commit(_ context.Context, repo, sha string) *github.Commit { return f(repo, sha) }

@@ -101,6 +101,31 @@ describe("ReplayPage", () => {
     expect(within(note).getByRole("button", { name: "사건 경과 펼치기" }).getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("Argo CD 배포에 저장소 연결이 읽은 커밋 제목과 PR 을 붙인다. 못 읽은 배포는 커밋 번호만", async () => {
+    const app = { uid: "app1", kind: "Application", namespace: "cicd", name: "shop" };
+    const deploy = (at: number, revision: string, extra: object = {}) => ({ application: app, revision, deployedAt: new Date(Date.parse(FROM) + at * 1000).toISOString(), repoURL: "https://github.com/me/deploy", automated: true, ...extra });
+    stub({
+      ...STORY,
+      deploys: [
+        deploy(60, "0123456789abcdef0123456789abcdef01234567"),
+        deploy(110, "abc1234def5678900000000000000000000000ab", {
+          commit: { repo: "me/deploy", sha: "abc1234def5678900000000000000000000000ab", title: "결제 재시도 고침", author: "dev", at: FROM, url: "https://github.com/me/deploy/commit/abc1234",
+            pulls: [{ number: 12, title: "결제 재시도", url: "https://github.com/me/deploy/pull/12", author: "dev" }] },
+        }),
+      ],
+    } as StoryResponse);
+    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    await screen.findByTestId("headline");
+    const more = screen.queryByRole("button", { name: "요약 펼치기" });
+    if (more) await userEvent.setup().click(more);
+    const rows = within(await screen.findByTestId("deploys")).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0] as HTMLElement).queryByTestId("deploy-commit")).toBeNull();
+    const described = within(rows[1] as HTMLElement).getByTestId("deploy-commit");
+    expect(described).toHaveTextContent("결제 재시도 고침 — dev");
+    expect(within(described).getByRole("link", { name: "PR #12" })).toHaveAttribute("href", "https://github.com/me/deploy/pull/12");
+  });
+
   it("받은 기록으로 한 줄 요약, Pod 줄, 단계 기록을 그린다", async () => {
     const { calls } = stub();
     renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);

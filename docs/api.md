@@ -809,4 +809,4 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 - `DELETE /api/v1/access/github` → 204. 저장한 개인 키를 지운다. GitHub 의 앱은 남는다.
 
 감사 기록: `github.connect.start`, `github.connect`, `github.disconnect`.
-
+재연(`GET /api/v1/resources/{uid}/story`)의 `deploys[]` 에는 연결한 앱이 그 저장소를 읽을 수 있으면 `commit` 이 붙는다: `{repo, sha, title, author, at, url, pulls: [{number, title, url, author, mergedAt?}]}`. 못 읽으면 필드가 없다. GitHub 조회에는 요청마다 3초까지만 쓴다.

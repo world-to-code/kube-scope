@@ -1,0 +1,242 @@
+package github
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Commit 은 배포된 커밋 하나와 그것을 넣은 PR 이다.
+type Commit struct {
+	Repo    string    `json:"repo"` // owner/name
+	SHA     string    `json:"sha"`
+	Title   string    `json:"title"` // 커밋 메시지의 첫 줄
+	Author  string    `json:"author"`
+	At      time.Time `json:"at"`
+	URL     string    `json:"url"`
+	Pulls   []Pull    `json:"pulls"`
+	fetched time.Time
+}
+
+// Pull 은 커밋이 들어온 PR 이다.
+type Pull struct {
+	Number   int        `json:"number"`
+	Title    string     `json:"title"`
+	URL      string     `json:"url"`
+	Author   string     `json:"author"`
+	MergedAt *time.Time `json:"mergedAt,omitempty"`
+}
+
+// Credentials 는 연결한 앱의 ID 와 개인 키(원문)를 준다. 연결하지 않았으면 false.
+type Credentials func(ctx context.Context) (appID int64, pemKey string, ok bool)
+
+var (
+	shaShape  = regexp.MustCompile(`^[a-f0-9]{7,40}$`)
+	repoShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
+)
+
+const (
+	commitKeep  = 24 * time.Hour  // PR 까지 찾은 커밋. 커밋은 바뀌지 않는다
+	pendingKeep = 5 * time.Minute // PR 이 아직 없는 커밋과 "읽을 수 없음". 곧 달라질 수 있다
+	cacheMax    = 4000
+)
+
+// Linker 는 배포 기록의 (저장소, 커밋)을 GitHub 의 커밋·PR 로 잇는다. 설치된 저장소만 읽고, 결과를 기억한다.
+// GitHub 에 못 닿거나 설치되지 않은 저장소면 nil 을 준다: 배포 기록은 그대로 보이고 커밋 설명만 빠진다.
+type Linker struct {
+	client *Client
+	creds  Credentials
+
+	mu       sync.Mutex
+	commits  map[string]*Commit   // repo@sha → 커밋 (nil 이면 읽을 수 없었다)
+	checked  map[string]time.Time // repo@sha → 확인한 때
+	installs map[string]install   // repo → 설치
+	tokens   map[int64]token
+	app      int64 // 캐시를 만든 앱. 앱이 바뀌면 다 버린다
+}
+
+type install struct {
+	id int64 // 0 이면 설치되지 않았다
+	at time.Time
+}
+
+type token struct {
+	value string
+	until time.Time
+}
+
+// NewLinker 는 Linker 를 만든다.
+func NewLinker(c *Client, creds Credentials) *Linker {
+	return &Linker{client: c, creds: creds, commits: map[string]*Commit{}, checked: map[string]time.Time{}, installs: map[string]install{}, tokens: map[int64]token{}}
+}
+
+// RepoOf 는 git 주소에서 owner/name 을 뽑는다. 이 GitHub 의 주소가 아니면 빈 문자열.
+// https://github.com/o/r(.git), git@github.com:o/r.git, ssh://git@github.com/o/r 을 안다.
+func (c *Client) RepoOf(repoURL string) string {
+	web, err := url.Parse(c.Web)
+	if err != nil {
+		return ""
+	}
+	raw := strings.TrimSpace(repoURL)
+	var host, path string
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		host, path = u.Hostname(), u.Path
+	} else if at := strings.Index(raw, "@"); at >= 0 && strings.Contains(raw[at:], ":") { // scp 모양
+		rest := raw[at+1:]
+		i := strings.Index(rest, ":")
+		host, path = rest[:i], rest[i+1:]
+	}
+	if !strings.EqualFold(host, web.Hostname()) {
+		return ""
+	}
+	repo := strings.TrimSuffix(strings.Trim(path, "/"), ".git")
+	if !repoShape.MatchString(repo) {
+		return ""
+	}
+	return repo
+}
+
+// Commit 은 그 저장소의 그 커밋이다. 읽을 수 없으면 nil.
+func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
+	if l == nil || l.creds == nil {
+		return nil
+	}
+	repo := l.client.RepoOf(repoURL)
+	if repo == "" || !shaShape.MatchString(sha) {
+		return nil
+	}
+	appID, pemKey, ok := l.creds(ctx)
+	if !ok {
+		return nil
+	}
+	key, now := repo+"@"+sha, l.client.Now()
+	l.mu.Lock()
+	if l.app != appID { // 다른 앱으로 다시 연결했다: 예전 앱의 설치와 토큰은 쓸 수 없다
+		l.app, l.commits, l.checked, l.installs, l.tokens = appID, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
+	}
+	if at, seen := l.checked[key]; seen {
+		c := l.commits[key]
+		keep := pendingKeep
+		if c != nil && len(c.Pulls) > 0 {
+			keep = commitKeep
+		}
+		if now.Sub(at) < keep {
+			l.mu.Unlock()
+			return c
+		}
+	}
+	l.mu.Unlock()
+
+	c, err := l.fetch(ctx, appID, pemKey, repo, sha)
+	if err != nil && !errors.Is(err, ErrRefused) {
+		return nil // GitHub 에 닿지 못했다: 기억하지 않고 다음에 다시 묻는다
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.checked) >= cacheMax {
+		l.commits, l.checked = map[string]*Commit{}, map[string]time.Time{}
+	}
+	l.commits[key], l.checked[key] = c, now
+	return c
+}
+
+func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha string) (*Commit, error) {
+	tok, err := l.tokenFor(ctx, appID, pemKey, repo)
+	if err != nil || tok == "" {
+		return nil, err
+	}
+	var raw struct {
+		SHA     string `json:"sha"`
+		HTMLURL string `json:"html_url"`
+		Commit  struct {
+			Message string `json:"message"`
+			Author  struct {
+				Name string    `json:"name"`
+				Date time.Time `json:"date"`
+			} `json:"author"`
+		} `json:"commit"`
+		Author *struct {
+			Login string `json:"login"`
+		} `json:"author"`
+	}
+	if err := l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/commits/"+sha, tok, nil, &raw); err != nil {
+		return nil, err
+	}
+	title, _, _ := strings.Cut(raw.Commit.Message, "\n")
+	c := &Commit{Repo: repo, SHA: raw.SHA, Title: clip(title, 200), Author: raw.Commit.Author.Name, At: raw.Commit.Author.Date.UTC(), URL: raw.HTMLURL, Pulls: []Pull{}}
+	if raw.Author != nil && raw.Author.Login != "" {
+		c.Author = raw.Author.Login
+	}
+	var pulls []struct {
+		Number   int        `json:"number"`
+		Title    string     `json:"title"`
+		HTMLURL  string     `json:"html_url"`
+		MergedAt *time.Time `json:"merged_at"`
+		User     struct {
+			Login string `json:"login"`
+		} `json:"user"`
+	}
+	// PR 을 못 읽어도 커밋은 보여 준다 (권한에 Pull requests 가 빠진 앱)
+	if err := l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/commits/"+sha+"/pulls?per_page=5", tok, nil, &pulls); err == nil {
+		for _, p := range pulls {
+			c.Pulls = append(c.Pulls, Pull{Number: p.Number, Title: clip(p.Title, 200), URL: p.HTMLURL, Author: p.User.Login, MergedAt: p.MergedAt})
+		}
+	}
+	return c, nil
+}
+
+// tokenFor 는 저장소가 속한 설치의 토큰이다. 설치되지 않았으면 빈 문자열.
+func (l *Linker) tokenFor(ctx context.Context, appID int64, pemKey, repo string) (string, error) {
+	now := l.client.Now()
+	l.mu.Lock()
+	in, known := l.installs[repo]
+	l.mu.Unlock()
+	if !known || now.Sub(in.at) > 10*time.Minute {
+		jwt, err := l.client.appJWT(appID, pemKey)
+		if err != nil {
+			return "", fmt.Errorf("%w: %v", ErrRefused, err)
+		}
+		var raw struct {
+			ID int64 `json:"id"`
+		}
+		err = l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/installation", jwt, nil, &raw)
+		if err != nil && !errors.Is(err, ErrRefused) {
+			return "", err
+		}
+		in = install{id: raw.ID, at: now} // 거절(404)이면 id 0: 설치되지 않았다
+		l.mu.Lock()
+		l.installs[repo] = in
+		l.mu.Unlock()
+	}
+	if in.id == 0 {
+		return "", nil
+	}
+	l.mu.Lock()
+	t, ok := l.tokens[in.id]
+	l.mu.Unlock()
+	if ok && t.until.After(now) {
+		return t.value, nil
+	}
+	value, err := l.client.InstallationToken(ctx, appID, pemKey, in.id)
+	if err != nil {
+		return "", err
+	}
+	l.mu.Lock()
+	l.tokens[in.id] = token{value: value, until: now.Add(50 * time.Minute)}
+	l.mu.Unlock()
+	return value, nil
+}
+
+func clip(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}

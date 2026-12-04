@@ -1,0 +1,168 @@
+package github
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestRepoOf(t *testing.T) {
+	c := New("", "")
+	for in, want := range map[string]string{
+		"https://github.com/me/app":           "me/app",
+		"https://github.com/me/app.git":       "me/app",
+		"https://GitHub.com/me/app/":          "me/app",
+		"git@github.com:me/app.git":           "me/app",
+		"ssh://git@github.com/me/app.git":     "me/app",
+		"https://gitlab.com/me/app":           "",
+		"https://github.com.evil.io/me/app":   "",
+		"https://github.com/me":               "",
+		"https://github.com/me/app/tree/main": "",
+		"https://git/x.git":                   "",
+		"":                                    "",
+	} {
+		if got := c.RepoOf(in); got != want {
+			t.Errorf("%q → %q, 기대 %q", in, got, want)
+		}
+	}
+	if got := New("https://ghe.example", "").RepoOf("https://ghe.example/o/r.git"); got != "o/r" {
+		t.Error(got)
+	}
+}
+
+type fakeHub struct {
+	mu    sync.Mutex
+	calls []string
+	pulls string
+	down  bool
+}
+
+func (f *fakeHub) count(prefix string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeHub) serve(t *testing.T) *httptest.Server {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.calls = append(f.calls, r.Method+" "+r.URL.Path)
+		pulls, down := f.pulls, f.down
+		f.mu.Unlock()
+		if down {
+			http.Error(w, "boom", http.StatusBadGateway)
+			return
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/me/deploy/installation":
+			w.Write([]byte(`{"id":5}`))
+		case "POST /app/installations/5/access_tokens":
+			w.Write([]byte(`{"token":"ghs_x"}`))
+		case "GET /repos/me/deploy/commits/abc1234":
+			if r.Header.Get("Authorization") != "Bearer ghs_x" {
+				t.Errorf("설치 토큰이 아니다")
+			}
+			w.Write([]byte(`{"sha":"abc1234def","html_url":"https://github.com/me/deploy/commit/abc1234def","author":{"login":"dev"},
+			  "commit":{"message":"이미지 갱신 a2b1ea0\n\n본문은 보여 주지 않는다","author":{"name":"Dev Name","date":"2026-12-04T10:00:00Z"}}}`))
+		case "GET /repos/me/deploy/commits/abc1234/pulls":
+			w.Write([]byte(pulls))
+		default:
+			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestLinkerCommit(t *testing.T) {
+	_, pemKey := testKey(t)
+	hub := &fakeHub{pulls: `[]`}
+	c := New("", hub.serve(t).URL)
+	now := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
+	c.Now = func() time.Time { return now }
+	connected := true
+	l := NewLinker(c, func(context.Context) (int64, string, bool) { return 7, pemKey, connected })
+	ctx := context.Background()
+
+	got := l.Commit(ctx, "https://github.com/me/deploy.git", "abc1234")
+	if got == nil || got.Title != "이미지 갱신 a2b1ea0" || got.Author != "dev" || got.Repo != "me/deploy" || len(got.Pulls) != 0 || got.At.IsZero() {
+		t.Fatalf("%+v", got)
+	}
+	// 기억한다: 다시 물어도 GitHub 에 가지 않는다
+	l.Commit(ctx, "git@github.com:me/deploy.git", "abc1234")
+	if n := hub.count("GET /repos/me/deploy/commits/abc1234"); n != 2 { // 커밋 1 + pulls 1
+		t.Errorf("호출 %d번", n)
+	}
+	// PR 이 없던 커밋은 5분 뒤 다시 본다 (머지 직후에는 PR 연결이 늦게 붙는다). 토큰과 설치는 다시 받지 않는다
+	hub.mu.Lock()
+	hub.pulls = `[{"number":12,"title":"런북 추가","html_url":"https://github.com/me/deploy/pull/12","merged_at":"2026-12-04T09:59:00Z","user":{"login":"dev"}}]`
+	hub.mu.Unlock()
+	now = now.Add(6 * time.Minute)
+	got = l.Commit(ctx, "https://github.com/me/deploy", "abc1234")
+	if got == nil || len(got.Pulls) != 1 || got.Pulls[0].Number != 12 || got.Pulls[0].MergedAt == nil {
+		t.Fatalf("%+v", got)
+	}
+	if hub.count("POST /app/installations") != 1 || hub.count("GET /repos/me/deploy/installation") != 1 {
+		t.Errorf("토큰·설치를 다시 받았다: %v", hub.calls)
+	}
+	// PR 까지 찾은 커밋은 오래 기억한다
+	now = now.Add(time.Hour)
+	before := len(hub.calls)
+	l.Commit(ctx, "https://github.com/me/deploy", "abc1234")
+	if len(hub.calls) != before {
+		t.Errorf("다시 물었다: %v", hub.calls[before:])
+	}
+
+	// 설치되지 않은 저장소, 이 GitHub 가 아닌 주소, 커밋이 아닌 값: nil. 뒤의 둘은 GitHub 에 묻지도 않는다
+	before = len(hub.calls)
+	if l.Commit(ctx, "https://gitlab.com/me/deploy", "abc1234") != nil || l.Commit(ctx, "https://github.com/me/deploy", "main") != nil || l.Commit(ctx, "https://github.com/me/deploy", "../x") != nil {
+		t.Error("읽으면 안 되는 것을 읽었다")
+	}
+	if len(hub.calls) != before {
+		t.Errorf("묻지 않아야 한다: %v", hub.calls[before:])
+	}
+	if l.Commit(ctx, "https://github.com/other/repo", "abc1234") != nil {
+		t.Error("설치되지 않은 저장소")
+	}
+	l.Commit(ctx, "https://github.com/other/repo", "abc1234")
+	if n := hub.count("GET /repos/other/repo/installation"); n != 1 {
+		t.Errorf("설치 없음도 기억해야 한다: %d번", n)
+	}
+	// 연결을 끊으면 기억한 것도 주지 않는다
+	connected = false
+	if l.Commit(ctx, "https://github.com/me/deploy", "abc1234") != nil {
+		t.Error("끊었는데 준다")
+	}
+	var none *Linker
+	if none.Commit(ctx, "https://github.com/me/deploy", "abc1234") != nil {
+		t.Error("nil Linker")
+	}
+}
+
+func TestLinkerDoesNotRememberOutages(t *testing.T) {
+	_, pemKey := testKey(t)
+	hub := &fakeHub{pulls: `[]`, down: true}
+	c := New("", hub.serve(t).URL)
+	c.HTTP = &http.Client{Timeout: time.Second}
+	l := NewLinker(c, func(context.Context) (int64, string, bool) { return 7, pemKey, true })
+	// GitHub 장애(5xx)는 "설치 없음" 으로 기억하지 않는다: 돌아오면 바로 다시 읽는다.
+	if l.Commit(context.Background(), "https://github.com/me/deploy", "abc1234") != nil {
+		t.Fatal("장애인데 값을 줬다")
+	}
+	hub.mu.Lock()
+	hub.down = false
+	hub.mu.Unlock()
+	if got := l.Commit(context.Background(), "https://github.com/me/deploy", "abc1234"); got == nil {
+		t.Error("장애가 끝난 뒤에도 못 읽는다")
+	}
+}

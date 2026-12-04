@@ -307,6 +307,8 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
 - 나가는 길: backend 가 `api.github.com:443` 에 닿아야 합니다. `deploy/components/github` (어느 CNI 나) 또는 `github-cilium` (이름으로 좁힘) 을 켭니다.
 - `PUBLIC_URL`: GitHub 가 브라우저를 돌려보낼 주소입니다. 브라우저가 여는 주소면 되고, GitHub 가 이 주소에 직접 접속하지는 않으므로 사설망 안의 주소여도 됩니다.
 
+연결하면 **재연** 화면의 Argo CD 배포 줄에 커밋 제목, 작성자, 그 커밋을 넣은 PR 이 붙습니다. Argo CD Application 의 저장소 주소가 앱을 설치한 저장소일 때만 붙고, 아니면 전처럼 커밋 번호만 보입니다. 읽은 내용은 backend 가 잠깐 기억합니다 (PR 까지 찾은 커밋 24시간, 그 밖은 5분).
+
 열쇠를 바꾸면 저장한 키를 풀 수 없습니다. 화면이 그렇게 알려 주면 연결을 끊고 다시 연결합니다. 연결을 끊어도 GitHub 의 앱은 남으니 GitHub 의 앱 설정에서 지웁니다. GitHub Enterprise 는 `GITHUB_URL`, `GITHUB_API_URL` 로 주소를 바꿉니다.
 
 ## AI 에이전트 잇기 (MCP)

@@ -214,6 +214,9 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, into
 	if err != nil {
 		return fmt.Errorf("GitHub 응답 읽기: %w", err)
 	}
+	if res.StatusCode >= 500 { // GitHub 쪽 장애: 거절이 아니다 (기억하지 않고 다시 묻는다)
+		return fmt.Errorf("GitHub 장애: %s %s → HTTP %d", method, strings.SplitN(path, "?", 2)[0], res.StatusCode)
+	}
 	if res.StatusCode/100 != 2 {
 		return fmt.Errorf("%w: %s %s → HTTP %d", ErrRefused, method, strings.SplitN(path, "?", 2)[0], res.StatusCode)
 	}
