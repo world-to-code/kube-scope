@@ -38,7 +38,18 @@ const POLICY: Record<string, string> = {
   "dropper-block": "임시 경로·웹 루트에 내려받은 파일 실행",
   "privesc-block": "권한 상승 도구(su·sudo 등) 실행이나 setuid 설정",
   "privesc-audit": "권한 상승 도구 실행 기록",
+  "memory-tamper-audit": "메모리 장치(/dev/mem 등) 열기 기록",
 };
+
+/** 커널 함수로 무엇을 하려 했는지: 실행, 열기, 지우기, 권한 바꾸기, 쓰기. */
+export function hookVerb(hook: string): string {
+  if (/exec|bprm/.test(hook)) return "실행";
+  if (/unlink|rmdir/.test(hook)) return "지우기";
+  if (/chmod|setattr|setuid/.test(hook)) return "권한 바꾸기";
+  if (/write|permission/.test(hook)) return "쓰기";
+  if (/open/.test(hook)) return "열기";
+  return "실행";
+}
 
 export function policyText(policies: readonly string[] | null): string {
   return (policies ?? []).map((p) => (POLICY[p] ? `${p} (${POLICY[p]})` : p)).join(", ");
@@ -106,7 +117,7 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
       until: g.count > 1 ? g.to : undefined,
       tone: a.tone,
       phase: "attack",
-      title: blocked ? `${a.text} · ${base(e.target)} 실행${g.count > 1 ? ` ${g.count}번` : ""}` : `${isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
+      title: blocked ? `${a.text} · ${base(e.target)} ${hookVerb(e.hook)}${g.count > 1 ? ` ${g.count}번` : ""}` : `${isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
       code: blocked && e.target !== e.process.split(" ")[0] ? `${e.process} → ${e.target}` : e.process || e.target,
       meta: [e.action !== "EXEC" ? policyMeaning(e.policies) : "", parentText(e.parent), e.container ? `컨테이너 ${e.container}` : "", e.uid !== null ? `uid ${e.uid}` : ""].filter(Boolean).join(" · "),
     });

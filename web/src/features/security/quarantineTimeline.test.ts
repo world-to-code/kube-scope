@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QuarantineStory } from "../../api/types";
-import { after, buildTimeline, facts } from "./quarantineTimeline";
+import { after, buildTimeline, facts, hookVerb } from "./quarantineTimeline";
 
 const pod = { uid: "a", kind: "Pod" as const, namespace: "demo", name: "demo-app-958dm" };
 const story: QuarantineStory = {
@@ -33,4 +33,10 @@ describe("격리 경과", () => {
     expect(f.find((x) => x.label === "격리한 쪽")?.value).toMatch(/n8n/);
     expect(f.find((x) => x.label === "격리 뒤")?.value).toMatch(/재시작 23번/);
   });
+});
+
+it("커널 함수로 동작 이름", () => {
+  expect(hookVerb("__x64_sys_execve")).toBe("실행");
+  expect(hookVerb("security_file_open")).toBe("열기");
+  expect(hookVerb("security_path_unlink")).toBe("지우기");
 });
