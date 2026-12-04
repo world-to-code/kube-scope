@@ -152,6 +152,11 @@ spec:
             - { name: PUBLIC_URL, value: "https://kubescope.example.com" } # 덧씌우기(overlay)에서 바꾼다
             # 화면에 "지금 값 보기" 를 보인다. 값은 백엔드가 아니라 live 가 읽는다 (live.yaml).
             - { name: LIVE_ENABLED, value: "true" }
+            # 다시 꺼내 써야 하는 비밀(GitHub App 의 개인 키)을 DB 에 잠가 두는 열쇠. 없으면 그 기능(저장소 연결)만 꺼진다.
+            # 만들기: kubectl -n kubescope create secret generic kubescope-secret-key --from-literal=key="$(openssl rand -base64 32)"
+            # 바꾸면 잠가 둔 값을 풀 수 없다 (저장소 연결을 끊고 다시 연결해야 한다).
+            - name: SECRET_KEY
+              valueFrom: { secretKeyRef: { name: kubescope-secret-key, key: key, optional: true } }
             - { name: GOMAXPROCS, value: "2" }
           readinessProbe:
             httpGet: { path: /readyz, port: http }

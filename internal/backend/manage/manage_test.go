@@ -35,7 +35,10 @@ type client struct {
 }
 
 // setup 은 로그인 보호까지 포함한 실제 처리 경로를 실제 PostgreSQL 에 연결한다.
-func setup(t *testing.T) client {
+func setup(t *testing.T) client { return setupWith(t, nil) }
+
+// setupWith 는 경로를 달기 전에 Server 를 고칠 수 있게 한다 (선택 기능을 켠 시험).
+func setupWith(t *testing.T, tune func(*Server, *store.Store)) client {
 	t.Helper()
 	dsn := os.Getenv("KUBESCOPE_TEST_DSN")
 	if dsn == "" {
@@ -68,7 +71,11 @@ func setup(t *testing.T) client {
 	})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mux := http.NewServeMux()
-	New(st, false, log).Routes(mux)
+	ms := New(st, false, log)
+	if tune != nil {
+		tune(ms, st)
+	}
+	ms.Routes(mux)
 	a := auth.New(auth.Config{Issuer: issuer, ClientID: "c", ClientSecret: "s", PublicURL: site, AllowedGroup: "ops"}, st, log)
 	c := client{t, RecordClient("X-Real-Client", a.Protect(mux)), conn, st}
 	if _, err := st.EnsureRoot(ctx, issuer, "root"); err != nil {

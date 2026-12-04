@@ -287,6 +287,12 @@ spec:
               value: {{ .Values.publicUrl | quote }}
             - name: LIVE_ENABLED
               value: "true"
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: key
+                  name: kubescope-secret-key
+                  optional: true
             - name: GOMAXPROCS
               value: "2"
 {{- include "kubescope.extraEnv" (list . "backend") | nindent 12 }}

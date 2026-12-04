@@ -13,6 +13,7 @@ components:
   - ../components/prometheus
   - ../components/loki # 격리된 파드의 실행 시도 (Tetragon → Loki)
   - ../components/mcp-clients # kube-chatops 에이전트가 /mcp 로 읽는다
+  - ../components/github-cilium # 저장소 연결: backend → api.github.com
 patches:
   # 브라우저가 여는 주소, 그리고 감사 기록에 남길 접속 IP 의 헤더 (cloudflared 를 거쳐 들어온다)
   - patch: |

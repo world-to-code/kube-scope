@@ -292,6 +292,23 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
 - **지금 값, 로그, YAML, 바꾸기, 터미널, Secret 보기는 본체 클러스터에서만 됩니다.** live 는 본체 클러스터의 API 서버에만 닿고, 다른 클러스터의 자격 증명을 backend 에 두지 않습니다.
 - Prometheus(`prometheus.url`)는 본체 클러스터의 것이라, 다른 클러스터에는 48시간보다 앞의 사용량과 노드 사용 추이가 없습니다.
 
+## 저장소 연결 (GitHub App)
+
+최고 관리자는 **사용자와 권한 › 저장소 연결** 에서 GitHub 를 잇습니다. 토큰을 붙여 넣지 않습니다.
+
+1. **GitHub App 만들어 연결** 을 누르면 GitHub 로 넘어갑니다. 앱 이름만 확인하면 권한이 정해진 비공개 앱이 만들어집니다 (Contents·Pull requests·Metadata **읽기**, 웹훅 없음).
+2. KubeScope 로 돌아오면 **저장소에 설치** 로 볼 저장소를 고릅니다. 화면에 설치된 계정과 읽을 수 있는 저장소가 나옵니다.
+
+앱의 개인 키는 backend 가 받아 AES-256-GCM 으로 잠가 DB 에 둡니다. 화면과 API 응답, 로그에는 나오지 않습니다. 잠그는 열쇠(`SECRET_KEY`)는 DB 가 아니라 Secret `kubescope-secret-key` 에 있어, DB 만 가져가서는 키를 풀 수 없습니다. 비밀번호처럼 해시로 두지 않는 것은 GitHub 에 서명하려면 원문이 필요하기 때문입니다. KubeScope 는 이 키로 설치마다 1시간짜리 토큰을 받아 씁니다.
+
+준비할 것은 세 가지입니다.
+
+- 열쇠: `kubectl -n kubescope create secret generic kubescope-secret-key --from-literal=key="$(openssl rand -base64 32)"` (External Secrets 구성 요소를 쓰면 자동으로 만들어집니다). 없으면 이 기능만 꺼지고 화면이 이유를 알려 줍니다.
+- 나가는 길: backend 가 `api.github.com:443` 에 닿아야 합니다. `deploy/components/github` (어느 CNI 나) 또는 `github-cilium` (이름으로 좁힘) 을 켭니다.
+- `PUBLIC_URL`: GitHub 가 브라우저를 돌려보낼 주소입니다. 브라우저가 여는 주소면 되고, GitHub 가 이 주소에 직접 접속하지는 않으므로 사설망 안의 주소여도 됩니다.
+
+열쇠를 바꾸면 저장한 키를 풀 수 없습니다. 화면이 그렇게 알려 주면 연결을 끊고 다시 연결합니다. 연결을 끊어도 GitHub 의 앱은 남으니 GitHub 의 앱 설정에서 지웁니다. GitHub Enterprise 는 `GITHUB_URL`, `GITHUB_API_URL` 로 주소를 바꿉니다.
+
 ## AI 에이전트 잇기 (MCP)
 
 backend 의 `/mcp` 는 [MCP](https://modelcontextprotocol.io) 서버입니다 (Streamable HTTP, 상태 없이 JSON 으로 답함). 에이전트는 사람처럼 로그인하지 않고 **API 토큰**으로 부릅니다.
@@ -555,6 +572,8 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 | backend | `USAGE_RETENTION_HOURS` | `48` | Pod 사용량을 두는 시간 |
 | backend | `PROMETHEUS_URL` | 없음 | 있으면 48시간보다 앞의 사용량(보존 기간까지)과 노드 사용 추이를 Prometheus 에서 읽습니다 (예: `http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090`). backend 가 Prometheus 의 9090 에 닿아야 하고(`deploy/components/prometheus` 의 NetworkPolicy), Prometheus 쪽에 들어오는 정책이 있으면 kubescope 의 backend 를 허용해야 합니다. cAdvisor(kubelet)와 node-exporter 를 긁고 있어야 합니다 |
 | backend | `LOKI_URL`, `TETRAGON_LOKI_SELECTOR` | 없음 | 있으면 격리된 파드의 경과에 Tetragon 이벤트(셸에서 실행한 명령, 정책이 막은 실행과 그 조치)를 Loki 에서 읽어 넣습니다. 셀렉터는 Tetragon 의 JSON 이벤트 줄이 있는 스트림입니다 (예: `{namespace="kube-system", container="export-stdout"}`). 파드 하나, 격리 전 2시간~격리 뒤 30분, 2000줄까지만 읽습니다. backend 가 Loki 의 3100 에 닿아야 합니다(`deploy/components/loki` 의 NetworkPolicy) |
+| backend | `SECRET_KEY` | 없음 | 다시 꺼내 쓸 비밀(GitHub App 의 개인 키)을 DB 에 잠그는 열쇠. base64 로 적은 32바이트 (`openssl rand -base64 32`). 없으면 [저장소 연결](#저장소-연결-github-app)이 꺼집니다. 바꾸면 다시 연결해야 합니다 |
+| backend | `GITHUB_URL`, `GITHUB_API_URL` | `https://github.com`, `https://api.github.com` | GitHub Enterprise 를 쓸 때의 주소 |
 | backend, live | `CLIENT_IP_HEADER` | 없음 | 감사 기록에 남길 접속 IP의 헤더 (예: `X-Forwarded-For`). **믿을 수 있는 프록시가 덮어쓰는 헤더만** 쓰세요 |
 | agent | `KUBESCOPE_EXTRA_RESOURCES` | `all` | 기본 종류 말고 더 볼 종류. 쉼표로 이름을 적거나 `all`. 없는 CRD나 권한 없는 종류는 건너뜁니다 |
 | agent | `KUBESCOPE_EXCLUDE_NAMESPACES` | `kube-public,kube-node-lease` | 지켜보지 않을 네임스페이스 |

@@ -43,10 +43,12 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/api"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/authz"
+	"github.com/world-to-code/kube-scope/internal/backend/github"
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
 	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/manage"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
+	"github.com/world-to-code/kube-scope/internal/backend/secretbox"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 )
@@ -62,11 +64,13 @@ type config struct {
 	tetragon      *tetragon.Client
 	clusterID     string
 	auth          auth.Config
-	authzKube     bool   // 쿠버네티스 RBAC 도 허용한 것만 보인다
-	ipHeader      string // 감사 기록에 남길 사용자 IP 가 든 헤더. 앞단 프록시가 항상 덮어써야 한다.
-	identities    string // 사용자의 쿠버네티스 신원을 두는 네임스페이스 (authzKube 일 때만)
-	live          bool   // 실시간 조회(cmd/live)를 함께 배포했다
-	rootSubject   string // 첫 최고 관리자가 될 로그인 계정. root 가 이미 있으면 쓰지 않는다.
+	authzKube     bool           // 쿠버네티스 RBAC 도 허용한 것만 보인다
+	ipHeader      string         // 감사 기록에 남길 사용자 IP 가 든 헤더. 앞단 프록시가 항상 덮어써야 한다.
+	identities    string         // 사용자의 쿠버네티스 신원을 두는 네임스페이스 (authzKube 일 때만)
+	live          bool           // 실시간 조회(cmd/live)를 함께 배포했다
+	rootSubject   string         // 첫 최고 관리자가 될 로그인 계정. root 가 이미 있으면 쓰지 않는다.
+	box           *secretbox.Box // 다시 꺼내 쓸 비밀(GitHub App 키)을 잠그는 열쇠. SECRET_KEY 가 없으면 nil 이고 그런 기능은 꺼진다.
+	github        *github.Client
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -95,6 +99,12 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, fmt.Errorf("USAGE_RETENTION_HOURS 가 올바르지 않다: %q", getenv("USAGE_RETENTION_HOURS"))
 	}
 	c.usageKeep = time.Duration(hours) * time.Hour
+	if v := getenv("SECRET_KEY"); v != "" {
+		if c.box, err = secretbox.New(v); err != nil {
+			return c, err
+		}
+	}
+	c.github = github.New(getenv("GITHUB_URL"), getenv("GITHUB_API_URL"))
 	if err := store.SetQuarantineLabel(getenv("QUARANTINE_LABEL")); err != nil {
 		return c, err
 	}
@@ -291,6 +301,7 @@ func run(log *slog.Logger) error {
 		ms.Live = cfg.live
 		ms.Cluster = cfg.clusterID
 		ms.Scopes = az
+		ms.GitHub = &manage.GitHubLink{Store: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
 		ms.Routes(mux)
 		ms.ChannelRoutes(mux, st)
 	}

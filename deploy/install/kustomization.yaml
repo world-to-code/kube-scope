@@ -11,6 +11,7 @@ resources:
 components:
   - ../components/portable-network
   # - ../components/prometheus        # Prometheus Operator 가 있다면
+  # - ../components/github            # 저장소 연결(GitHub App)을 쓴다면: backend → GitHub API (Cilium 이면 github-cilium). Secret kubescope-secret-key 도 필요하다
   # - ../components/external-secrets  # External Secrets Operator 로 비밀값을 만든다면 (README 의 2단계를 건너뛴다)
   # Cilium 이라면 portable-network 대신 ../components/cilium 을 쓰면 API 서버와 게이트웨이만 좁게 열린다.
 

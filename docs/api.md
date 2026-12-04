@@ -794,3 +794,19 @@ interface Member extends ResourceRef {
 [MCP](https://modelcontextprotocol.io) 서버다 (Streamable HTTP, 상태 없이 JSON 으로 답함). API 토큰(`Authorization: Bearer`)만 받고 로그인 세션은 받지 않는다. 공개 주소로는 나가지 않는다.
 
 도구는 `find_resources`, `resource_state`, `recent_changes`, `cause_chain`, `current_problems`, `incidents`, `incident_evidence` 이고 모두 읽기만 한다. 토큰 주인의 권한으로 걸러서 주고, 부를 때마다 감사 기록(`mcp.tool`: 도구 이름과 인자)을 남기며, 남기지 못하면 결과도 주지 않는다. 답은 60KiB 에서 자른다.
+
+## 저장소 연결: /api/v1/access/github (최고 관리자만)
+
+GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에도 나오지 않는다.
+
+- `GET /api/v1/access/github` → `{available, reason, app, problem?, installations, permissions}`
+  - `available` 이 false 면 `reason` 에 이유 (`SECRET_KEY`, `PUBLIC_URL` 미설정).
+  - `app`: `{id, slug, name, owner, url, installUrl, createdAt, createdBy}` 또는 null.
+  - `installations`: `[{id, account, selection: all|selected, url, suspended, repos: ["owner/name"]}]`. 부를 때마다 GitHub 에서 읽는다 (설치마다 저장소 100개까지).
+  - `problem`: 앱은 있는데 GitHub 에 물을 수 없을 때의 이유 (열쇠가 바뀜, 앱이 지워짐, GitHub 에 닿지 못함). 이때도 200 이다.
+- `POST /api/v1/access/github/manifest` `{name, org?}` → `{action, manifest}`. 화면이 `manifest` 를 같은 이름의 폼 필드로 `action` 에 POST 한다. 이미 연결돼 있으면 409 `exists`, 쓸 수 없으면 409 `unavailable`.
+- `GET /api/v1/access/github/callback?code=&state=`: GitHub 가 브라우저를 돌려보내는 곳. state 는 시작한 사람의 것만, 한 번만, 1시간 안에 받는다. 항상 `/access?view=github&result=<connected|expired|refused|forbidden|unavailable|failed>` 로 303.
+- `DELETE /api/v1/access/github` → 204. 저장한 개인 키를 지운다. GitHub 의 앱은 남는다.
+
+감사 기록: `github.connect.start`, `github.connect`, `github.disconnect`.
+

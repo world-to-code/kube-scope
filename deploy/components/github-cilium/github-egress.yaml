@@ -1,0 +1,24 @@
+# backend → api.github.com:443 만. 이름으로 고르려면 Cilium 이 그 파드의 DNS 응답을 봐야 해서 DNS 규칙을 함께 둔다.
+# GitHub Enterprise 면 matchName 을 그 주소로 바꾼다 (backend 의 GITHUB_URL, GITHUB_API_URL 과 함께).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: { name: backend-github, namespace: kubescope }
+spec:
+  endpointSelector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - { port: "53", protocol: ANY }
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: api.github.com
+      toPorts:
+        - ports:
+            - { port: "443", protocol: TCP }

@@ -138,6 +138,19 @@ export interface Meta {
 }
 
 /** 등록한 클러스터. local 은 이 KubeScope 가 설치된 클러스터다. */
+/** GitHub App 연결 상태 (최고 관리자만). 개인 키는 오지 않는다. */
+export interface GitHubStatus {
+  /** 연결할 수 있는가. 아니면 reason 에 이유(SECRET_KEY·PUBLIC_URL 미설정) */
+  available: boolean;
+  reason: string;
+  app: { id: number; slug: string; name: string; owner: string; url: string; installUrl: string; createdAt: string; createdBy: string } | null;
+  /** 앱은 있는데 GitHub 에 물을 수 없다 (열쇠가 바뀜, 앱이 지워짐 등) */
+  problem?: string;
+  installations: Array<{ id: number; account: string; selection: "all" | "selected"; url: string; suspended: boolean; repos: string[] }>;
+  /** 앱이 요청하는 권한 (이름 → read) */
+  permissions: Record<string, string>;
+}
+
 export interface ClusterEntry {
   id: string;
   local: boolean;

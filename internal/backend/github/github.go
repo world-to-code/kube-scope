@@ -1,0 +1,263 @@
+// Package github 는 GitHub App 으로 GitHub 에 붙는다: 앱 만들기(매니페스트 흐름), 앱으로 인증, 설치 목록.
+//
+// 사람의 토큰을 받지 않는다. 운영자가 화면에서 앱을 만들어 저장소에 설치하면, KubeScope 는 그 앱의 개인 키로
+// 설치마다 1시간짜리 토큰을 받아 쓴다. 앱의 권한은 읽기뿐이다 (Contents, Pull requests, Metadata).
+package github
+
+import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Permissions 는 앱이 요청하는 권한이다. 커밋과 PR 을 읽어 배포와 잇는 데 필요한 만큼만.
+var Permissions = map[string]string{"contents": "read", "pull_requests": "read", "metadata": "read"}
+
+var (
+	// ErrRefused 는 GitHub 가 요청을 받지 않았다는 뜻이다 (코드 만료, 앱 삭제, 키 폐기 등).
+	ErrRefused = errors.New("GitHub 가 요청을 받지 않았다")
+	codeShape  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
+	orgShape   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+	nameShape  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,33}$`)
+)
+
+// Client 는 GitHub 한 곳(github.com 또는 GitHub Enterprise)이다.
+type Client struct {
+	Web  string // https://github.com
+	API  string // https://api.github.com
+	HTTP *http.Client
+	Now  func() time.Time
+}
+
+// New 는 주소를 정리해 Client 를 만든다. 빈 값은 github.com 이다.
+func New(web, api string) *Client {
+	if web == "" {
+		web = "https://github.com"
+	}
+	if api == "" {
+		api = "https://api.github.com"
+	}
+	return &Client{Web: strings.TrimRight(web, "/"), API: strings.TrimRight(api, "/"), HTTP: &http.Client{Timeout: 15 * time.Second}, Now: time.Now}
+}
+
+// Manifest 는 만들 앱의 모양이다. 웹훅은 끄고(주소는 형식상 필요하다), 만든 계정 밖에서는 설치할 수 없다.
+func Manifest(name, publicURL, callback string) map[string]any {
+	return map[string]any{
+		"name": name, "url": publicURL, "redirect_url": callback, "public": false,
+		"hook_attributes":     map[string]any{"url": publicURL, "active": false},
+		"default_permissions": Permissions, "default_events": []string{},
+	}
+}
+
+// ValidName 은 앱 이름으로 쓸 수 있는가. ValidOrg 는 조직 이름의 모양인가.
+func ValidName(s string) bool { return nameShape.MatchString(s) }
+func ValidOrg(s string) bool  { return orgShape.MatchString(s) }
+
+// NewAppURL 은 매니페스트를 POST 할 GitHub 주소다. org 가 비면 본인 계정의 앱이 된다.
+func (c *Client) NewAppURL(org, state string) string {
+	base := c.Web + "/settings/apps/new"
+	if org != "" {
+		base = c.Web + "/organizations/" + url.PathEscape(org) + "/settings/apps/new"
+	}
+	return base + "?state=" + url.QueryEscape(state)
+}
+
+// InstallURL 은 앱을 저장소에 설치하는 화면이다.
+func (c *Client) InstallURL(slug string) string {
+	return c.Web + "/apps/" + url.PathEscape(slug) + "/installations/new"
+}
+
+// App 은 만들어진 앱이다. PEM 과 WebhookSecret 은 Convert 가 돌려줄 때만 채워진다.
+type App struct {
+	ID            int64  `json:"id"`
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	HTMLURL       string `json:"html_url"`
+	PEM           string `json:"pem"`
+	WebhookSecret string `json:"webhook_secret"`
+	Owner         struct {
+		Login string `json:"login"`
+	} `json:"owner"`
+}
+
+// Convert 는 매니페스트 흐름의 일회용 코드를 앱으로 바꾼다 (1시간 안에).
+func (c *Client) Convert(ctx context.Context, code string) (App, error) {
+	var app App
+	if !codeShape.MatchString(code) {
+		return app, fmt.Errorf("%w: 코드의 모양이 올바르지 않다", ErrRefused)
+	}
+	if err := c.do(ctx, http.MethodPost, "/app-manifests/"+code+"/conversions", "", nil, &app); err != nil {
+		return app, err
+	}
+	if app.ID == 0 || app.Slug == "" {
+		return app, fmt.Errorf("%w: 응답에 앱 ID 가 없다", ErrRefused)
+	}
+	if _, err := parseKey(app.PEM); err != nil {
+		return app, fmt.Errorf("%w: 응답의 개인 키를 읽을 수 없다", ErrRefused)
+	}
+	return app, nil
+}
+
+// Installation 은 앱이 설치된 계정 하나다.
+type Installation struct {
+	ID      int64  `json:"id"`
+	Account string `json:"account"`
+	// Selection 은 all(그 계정의 모든 저장소) 또는 selected(고른 저장소만)다.
+	Selection string    `json:"selection"`
+	URL       string    `json:"url"`
+	Suspended bool      `json:"suspended"`
+	Repos     []string  `json:"repos"`
+	At        time.Time `json:"-"`
+}
+
+// Installations 는 앱이 설치된 곳과 거기서 읽을 수 있는 저장소다. 저장소는 설치마다 100개까지만 센다.
+func (c *Client) Installations(ctx context.Context, appID int64, pemKey string) ([]Installation, error) {
+	jwt, err := c.appJWT(appID, pemKey)
+	if err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		ID          int64  `json:"id"`
+		HTMLURL     string `json:"html_url"`
+		Selection   string `json:"repository_selection"`
+		SuspendedAt any    `json:"suspended_at"`
+		Account     struct {
+			Login string `json:"login"`
+		} `json:"account"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/app/installations?per_page=100", jwt, nil, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Installation, 0, len(raw))
+	for _, in := range raw {
+		item := Installation{ID: in.ID, Account: in.Account.Login, Selection: in.Selection, URL: in.HTMLURL, Suspended: in.SuspendedAt != nil, Repos: []string{}}
+		if !item.Suspended {
+			token, err := c.InstallationToken(ctx, appID, pemKey, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			var repos struct {
+				Repositories []struct {
+					FullName string `json:"full_name"`
+				} `json:"repositories"`
+			}
+			if err := c.do(ctx, http.MethodGet, "/installation/repositories?per_page=100", token, nil, &repos); err != nil {
+				return nil, err
+			}
+			for _, r := range repos.Repositories {
+				item.Repos = append(item.Repos, r.FullName)
+			}
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// InstallationToken 은 설치 하나의 1시간짜리 토큰이다. 앱의 권한(읽기)을 넘지 않는다.
+func (c *Client) InstallationToken(ctx context.Context, appID int64, pemKey string, installation int64) (string, error) {
+	jwt, err := c.appJWT(appID, pemKey)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Token string `json:"token"`
+	}
+	if err := c.do(ctx, http.MethodPost, fmt.Sprintf("/app/installations/%d/access_tokens", installation), jwt, map[string]any{}, &out); err != nil {
+		return "", err
+	}
+	if out.Token == "" {
+		return "", fmt.Errorf("%w: 토큰이 비었다", ErrRefused)
+	}
+	return out.Token, nil
+}
+
+func (c *Client) do(ctx context.Context, method, path, bearer string, body, into any) error {
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.API+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "kubescope")
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("GitHub 에 닿지 못했다: %w", err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	if err != nil {
+		return fmt.Errorf("GitHub 응답 읽기: %w", err)
+	}
+	if res.StatusCode/100 != 2 {
+		return fmt.Errorf("%w: %s %s → HTTP %d", ErrRefused, method, strings.SplitN(path, "?", 2)[0], res.StatusCode)
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("%w: 응답이 JSON 이 아니다", ErrRefused)
+	}
+	return nil
+}
+
+func parseKey(pemKey string) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode([]byte(pemKey))
+	if block == nil {
+		return nil, errors.New("PEM 이 아니다")
+	}
+	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	any, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := any.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("RSA 키가 아니다")
+	}
+	return key, nil
+}
+
+// appJWT 는 앱 자신으로 인증하는 9분짜리 서명이다 (RS256).
+func (c *Client) appJWT(appID int64, pemKey string) (string, error) {
+	key, err := parseKey(pemKey)
+	if err != nil {
+		return "", fmt.Errorf("앱의 개인 키를 읽을 수 없다: %w", err)
+	}
+	now := c.Now().Unix()
+	enc := func(v any) string {
+		raw, _ := json.Marshal(v)
+		return base64.RawURLEncoding.EncodeToString(raw)
+	}
+	head := enc(map[string]string{"alg": "RS256", "typ": "JWT"}) + "." + enc(map[string]any{"iat": now - 30, "exp": now + 540, "iss": fmt.Sprint(appID)})
+	sum := sha256.Sum256([]byte(head))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
+	if err != nil {
+		return "", err
+	}
+	return head + "." + base64.RawURLEncoding.EncodeToString(sig), nil
+}

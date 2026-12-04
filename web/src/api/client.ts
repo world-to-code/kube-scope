@@ -7,6 +7,7 @@ import type {
   ChannelMessage,
   ChannelRoute,
   ClusterEntry,
+  GitHubStatus,
   AccessCheck,
   AccessRequest,
   AccessDirectory,
@@ -188,6 +189,15 @@ export const api = {
 
   /** 자기 클러스터와 등록한 다른 클러스터 (최고 관리자만). */
   clusters: (signal?: AbortSignal) => getJson<{ items: ClusterEntry[] }>("/access/clusters", {}, signal),
+
+  /** GitHub App 연결 상태 (최고 관리자만). */
+  github: (signal?: AbortSignal) => getJson<GitHubStatus>("/access/github", {}, signal),
+
+  /** 앱 만들기를 시작한다. 받은 action 으로 manifest 를 폼 제출하면 GitHub 가 이어받는다. */
+  githubManifest: async (name: string, org: string) => {
+    const res = await send("POST", "/access/github/manifest", org ? { name, org } : { name });
+    return (await res.json()) as { action: string; manifest: string };
+  },
 
   /** 다른 클러스터를 등록한다. 돌려준 키는 다시 볼 수 없다. */
   createCluster: async (id: string) => {

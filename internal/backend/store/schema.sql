@@ -494,3 +494,22 @@ create index if not exists access_role_assignment_role on access_role_assignment
 -- 할당을 거두면 그 권한도, 거기서 나눠 준 권한(parent_id)도 함께 사라진다.
 alter table access_grant add column if not exists assignment_id uuid references access_role_assignment (id) on delete cascade;
 create index if not exists access_grant_assignment on access_grant (assignment_id) where assignment_id is not null;
+
+-- GitHub App 연결 (12-05). 화면에서 만든 앱 하나를 둔다. 개인 키는 secretbox 로 잠근 값이고 열쇠(SECRET_KEY)는 DB 밖에 있다.
+create table if not exists github_app (
+  singleton   boolean     primary key default true check (singleton),
+  app_id      bigint      not null,
+  slug        text        not null,
+  name        text        not null,
+  owner       text        not null,
+  html_url    text        not null,
+  private_key bytea       not null,
+  created_at  timestamptz not null default now(),
+  created_by  text        not null
+);
+-- 앱 만들기를 시작한 사람과 GitHub 에서 돌아온 사람이 같은지 보는 일회용 값. 해시만 두고 1시간 뒤에는 쓸 수 없다.
+create table if not exists github_state (
+  state_hash bytea       primary key,
+  user_id    text        not null,
+  created_at timestamptz not null default now()
+);

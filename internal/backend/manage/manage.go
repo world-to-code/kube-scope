@@ -73,6 +73,8 @@ type Server struct {
 
 	// Live 는 실시간 조회(cmd/live)를 함께 배포했는지다. 화면의 값 보기 단추에만 쓰고, 권한과는 관계없다.
 	Live bool
+	// GitHub 는 GitHub App 연결이다 (github.go). 없으면 화면이 꺼져 있다고 보여 준다.
+	GitHub *GitHubLink
 	// Cluster 는 자기 클러스터의 이름이다 (CLUSTER_ID).
 	Cluster string
 	// Scopes 는 사용자가 볼 수 있는 범위다. 챗봇이 묻는 사람 대신 읽을 범위와 질문방의 대상 확인에 쓴다.
@@ -101,6 +103,10 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"GET /api/v1/access/clusters":         s.clusters,
 		"POST /api/v1/access/clusters":        s.createCluster,
 		"DELETE /api/v1/access/clusters/{id}": s.deleteCluster,
+
+		"GET /api/v1/access/github":           s.githubStatus,
+		"POST /api/v1/access/github/manifest": s.githubManifest,
+		"DELETE /api/v1/access/github":        s.githubDisconnect,
 
 		"POST /api/v1/access/units":   s.create(s.store.CreateUnit),
 		"POST /api/v1/access/users":   s.create(s.store.CreateUser),
@@ -147,6 +153,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	}
 	// 자체 로그인은 초대받은 사람이 비밀번호를 정한다 (auth 패키지). 이 경로를 열면 자체 계정 하나로
 	// 다른 사람의 초대를 받아 두 사람의 권한을 쓸 수 있게 된다.
+	mux.HandleFunc("GET /api/v1/access/github/callback", s.githubCallback)
 	if !s.local {
 		mux.HandleFunc("POST /api/v1/access/accept", s.accept)
 	}
@@ -186,6 +193,10 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, out any, err err
 		reply(w, http.StatusNotFound, problem("not_found", "대상을 찾을 수 없습니다"))
 	case errors.Is(err, access.ErrDenied):
 		reply(w, http.StatusForbidden, problem("forbidden", "이 작업을 할 권한이 없습니다"))
+	case errors.Is(err, errGitHubOff):
+		reply(w, http.StatusConflict, problem("unavailable", s.GitHub.unavailable()))
+	case errors.Is(err, errGitHubConnected):
+		reply(w, http.StatusConflict, problem("exists", "이미 연결된 GitHub App 이 있습니다. 먼저 연결을 끊으세요"))
 	case errors.Is(err, store.ErrClusterExists):
 		reply(w, http.StatusConflict, problem("exists", "같은 이름의 클러스터가 이미 있습니다"))
 	case errors.Is(err, access.ErrInvalid):

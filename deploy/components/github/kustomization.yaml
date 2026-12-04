@@ -1,0 +1,6 @@
+# 저장소 연결(GitHub App): backend 가 GitHub API 로 나가는 길. backend 의 SECRET_KEY 와 함께 쓴다.
+# 어느 CNI 에서나 된다. Cilium 이면 이름으로 좁히는 github-cilium 을 대신 쓴다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - github-egress.yaml

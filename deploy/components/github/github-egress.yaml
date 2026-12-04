@@ -1,0 +1,16 @@
+# backend → 인터넷의 443. NetworkPolicy 는 이름(api.github.com)으로 고를 수 없어 사설 대역만 뺀다.
+# GitHub Enterprise 를 안쪽 주소로 쓰면 그 주소를 따로 연다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: backend-github, namespace: kubescope }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
+      ports:
+        - { port: 443, protocol: TCP }

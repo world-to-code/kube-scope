@@ -1,4 +1,5 @@
 import { Clusters } from "./Clusters";
+import { GitHubLink } from "./GitHubLink";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router";
@@ -23,7 +24,7 @@ import { PolicyEditor } from "./PolicyEditor";
 import { AssignForm, Assignments, Roles } from "./Roles";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
 
-type Tab = "manage" | "roles" | "mine" | "requests" | "clusters";
+type Tab = "manage" | "roles" | "mine" | "requests" | "clusters" | "github";
 const PATH: Record<Kind, string> = { user: "/users", group: "/groups" };
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -422,7 +423,7 @@ export default function AccessPage() {
     ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
     { key: "mine", label: "내 권한" },
     { key: "requests", label: pending > 0 ? `권한 요청 (${pending})` : "권한 요청" },
-    ...(me.data.root ? [{ key: "clusters" as const, label: "클러스터" }] : []),
+    ...(me.data.root ? [{ key: "clusters" as const, label: "클러스터" }, { key: "github" as const, label: "저장소 연결" }] : []),
   ];
   // 감사 기록은 따로 된 화면으로 옮겼다 (예전 링크: 사람 조건을 들고 간다)
   if (params.get("view") === "audit") {
@@ -454,12 +455,13 @@ export default function AccessPage() {
             </button>
           ))}
         </div>
-        {me.data.root && tab !== "clusters" ? <BinderStatus live={me.data.live ?? false} /> : null}
+        {me.data.root && tab !== "clusters" && tab !== "github" ? <BinderStatus live={me.data.live ?? false} /> : null}
         {tab === "manage" ? <Manage me={me.data} d={directory.data} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
         {tab === "roles" ? <Roles me={me.data} d={directory.data} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
         {tab === "requests" ? <Requests me={me.data} units={directory.data.units} /> : null}
         {tab === "clusters" ? <Clusters /> : null}
+        {tab === "github" ? <GitHubLink /> : null}
       </div>
     </div>
   );

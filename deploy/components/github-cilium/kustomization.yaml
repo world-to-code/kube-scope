@@ -1,0 +1,5 @@
+# 저장소 연결(GitHub App), Cilium 을 쓰는 클러스터: backend 가 api.github.com 으로만 나간다. components/github 대신 쓴다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - github-egress.yaml

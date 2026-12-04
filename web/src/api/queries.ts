@@ -61,6 +61,9 @@ export const accessDirectoryQuery = () =>
 export const clustersQuery = () =>
   queryOptions({ queryKey: ["access", "clusters"] as const, queryFn: ({ signal }) => api.clusters(signal), staleTime: 30_000, retry: false });
 
+export const githubQuery = () =>
+  queryOptions({ queryKey: ["access", "github"] as const, queryFn: ({ signal }) => api.github(signal), staleTime: 30_000, retry: false });
+
 export const accessBinderQuery = () =>
   queryOptions({ queryKey: ["access", "binder"] as const, queryFn: ({ signal }) => api.accessBinder(signal), staleTime: 10_000, retry: false });
 
