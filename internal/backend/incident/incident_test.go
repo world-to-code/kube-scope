@@ -122,3 +122,23 @@ func TestFind(t *testing.T) {
 		t.Error("구간 밖")
 	}
 }
+
+func TestNotIncidents(t *testing.T) {
+	ss := Stretches([]Obs{
+		{UID: "pv", Kind: "PersistentVolume", At: at(0), Status: "degraded", Reason: "Released"},
+		{UID: "app", Kind: "Application", At: at(0), Status: "degraded", Reason: "OutOfSync"},
+		{UID: "app2", Kind: "Application", At: at(0), Status: "pending", Reason: "Progressing"},
+		{UID: "app2", Kind: "Application", At: at(8), Status: "healthy"},
+		{UID: "app3", Kind: "Application", At: at(0), Status: "error", Reason: "Degraded"},
+		{UID: "app3", Kind: "Application", At: at(12), Status: "healthy"},
+	}, at(300))
+	var got []string
+	for _, s := range ss {
+		if s.Significant() {
+			got = append(got, s.UID)
+		}
+	}
+	if len(got) != 1 || got[0] != "app3" {
+		t.Errorf("남은 볼륨·Git 과 다름은 장애가 아니고, 앱은 10분 넘게: %v", got)
+	}
+}

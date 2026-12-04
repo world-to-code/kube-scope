@@ -56,6 +56,12 @@ var minDuration = map[string]time.Duration{
 	"ErrImagePull": slow, "ImagePullBackOff": slow, "FailedScheduling": slow,
 }
 
+// 장애가 아닌 상태: Git 과 다름(OutOfSync, 설정이 어긋났을 뿐 서비스는 돈다), PVC 를 지운 뒤 남은 볼륨(Released).
+var notIncident = map[string]bool{"OutOfSync": true, "Released": true}
+
+// Argo CD Application 의 상태는 자식에서 나온다. 자식(워크로드)이 아프면 그쪽이 장애로 잡히므로, 앱 자체는 더 오래 이어질 때만 본다.
+const appMin = 10 * time.Minute
+
 // Hard 는 짧아도 장애로 보는 이유다.
 func Hard(reason string) bool {
 	d, ok := minDuration[reason]
@@ -76,7 +82,11 @@ func (s Stretch) Significant() bool {
 	}
 	d := s.End.Sub(s.Start)
 	for _, r := range s.Reasons {
-		if d >= threshold(r) {
+		t := threshold(r)
+		if s.Kind == "Application" {
+			t = max(t, appMin)
+		}
+		if d >= t {
 			return true
 		}
 	}
@@ -89,7 +99,7 @@ func problem(status string) bool {
 
 // bad 는 그 관측이 나쁜가. OOMKilled 는 직전 종료 이유라서 다시 떠서 준비된 Pod 에도 남아 있으므로, 준비되면 나쁘지 않다.
 func bad(o Obs) bool {
-	if o.Deleted || !problem(o.Status) {
+	if o.Deleted || !problem(o.Status) || notIncident[o.Reason] {
 		return false
 	}
 	return !(o.Reason == "OOMKilled" && o.Ready)
