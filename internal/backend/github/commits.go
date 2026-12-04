@@ -79,6 +79,7 @@ type Linker struct {
 	app      int64 // 캐시를 만든 앱. 앱이 바뀌면 다 버린다
 	repos    []string
 	reposAt  time.Time
+	hints    map[string]string // 배포 저장소 → 지난번에 원본 커밋을 찾은 저장소. 다음에는 거기부터 본다
 }
 
 type install struct {
@@ -139,7 +140,7 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	l.mu.Lock()
 	if l.app != appID { // 다른 앱으로 다시 연결했다: 예전 앱의 설치와 토큰은 쓸 수 없다
 		l.app, l.commits, l.checked, l.installs, l.tokens = appID, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
-		l.repos, l.reposAt = nil, time.Time{}
+		l.repos, l.reposAt, l.hints = nil, time.Time{}, nil
 	}
 	if at, seen := l.checked[key]; seen {
 		c := l.commits[key]
@@ -271,14 +272,35 @@ func (l *Linker) source(ctx context.Context, appID int64, pemKey string, c *Comm
 	if ref == "" {
 		return nil
 	}
-	repos := append([]string{c.Repo}, l.readable(ctx, appID, pemKey)...)
+	l.mu.Lock()
+	hint := l.hints[c.Repo]
+	l.mu.Unlock()
 	tried := map[string]bool{}
-	for _, repo := range repos {
-		if tried[repo] || len(tried) >= 6 {
-			continue
+	try := func(repo string) *Commit {
+		if repo == "" || tried[repo] || len(tried) >= 6 {
+			return nil
 		}
 		tried[repo] = true
-		if src, err := l.fetch(ctx, appID, pemKey, repo, ref); err == nil && src != nil && src.SHA != c.SHA {
+		src, err := l.fetch(ctx, appID, pemKey, repo, ref)
+		if err != nil || src == nil || src.SHA == c.SHA {
+			return nil
+		}
+		l.mu.Lock()
+		if l.hints == nil {
+			l.hints = map[string]string{}
+		}
+		l.hints[c.Repo] = repo
+		l.mu.Unlock()
+		return src
+	}
+	// 지난번에 찾은 곳, 같은 저장소, 그다음 앱이 읽을 수 있는 나머지 순서로 본다
+	for _, repo := range []string{hint, c.Repo} {
+		if src := try(repo); src != nil {
+			return src
+		}
+	}
+	for _, repo := range l.readable(ctx, appID, pemKey) {
+		if src := try(repo); src != nil {
 			return src
 		}
 	}
