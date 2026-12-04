@@ -358,6 +358,21 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
                             {`PR #${p.number}`}
                           </a>
                         ))}
+                        {d.commit.source ? (
+                          <span className="block pl-4" data-testid="deploy-source">
+                            원본{" "}
+                            <a href={d.commit.source.url} target="_blank" rel="noreferrer" className="font-mono font-bold text-accent underline-offset-2 hover:underline">
+                              {`${d.commit.source.repo}@${shortRevision(d.commit.source.sha)}`}
+                            </a>{" "}
+                            <span className="font-semibold text-ink">{d.commit.source.title}</span>
+                            <span className="text-ink-3">{` — ${d.commit.source.author}`}</span>
+                            {d.commit.source.pulls.map((p) => (
+                              <a key={p.number} href={p.url} target="_blank" rel="noreferrer" title={p.title} className="ml-2 font-semibold text-accent underline-offset-2 hover:underline">
+                                {`PR #${p.number}`}
+                              </a>
+                            ))}
+                          </span>
+                        ) : null}
                       </span>
                     ) : null}
                   </li>

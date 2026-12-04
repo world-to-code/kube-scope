@@ -682,6 +682,8 @@ export interface GitCommit {
   at: string;
   url: string;
   pulls: Array<{ number: number; title: string; url: string; author: string; mergedAt?: string }>;
+  /** 제목이 가리키는 다른 커밋: 배포 저장소의 "이미지 갱신 a2b1ea0" 이 가리키는 앱 저장소의 커밋. 앱이 읽을 수 있는 저장소에서 찾았을 때만 */
+  source?: GitCommit;
 }
 
 /** API 서버가 제공하는 종류 하나 (GET /catalog/kinds) */

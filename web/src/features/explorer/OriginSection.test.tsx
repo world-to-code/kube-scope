@@ -38,6 +38,16 @@ describe("어디서 왔나", () => {
     expect(onSelect.mock.calls.map((c) => (c[0] as { uid: string }).uid)).toEqual(["app1", "d1"]);
   });
 
+  it("배포 커밋의 제목이 가리키는 원본 커밋과 그 PR 을 함께 보여 준다", () => {
+    const source = { repo: "me/app", sha: "a2b1ea0fff0000000000000000000000000000ab", title: "런북 추가", author: "dev", at: base.deployedAt, url: "https://github.com/me/app/commit/a2b1ea0", pulls: [{ number: 31, title: "런북: RuntimeGuardBlocked", url: "https://github.com/me/app/pull/31", author: "dev" }] };
+    renderApp(<OriginSection origin={{ ...base, commit: { repo: "me/deploy", sha: base.revision, title: "chore(web): 이미지 갱신 a2b1ea0", author: "ci", at: base.deployedAt, url: "u", pulls: [], source } }} current={pod} onSelect={() => {}} />);
+    const box = screen.getByTestId("origin-source");
+    expect(within(box).getByRole("link", { name: "me/app@a2b1ea0" })).toHaveAttribute("href", "https://github.com/me/app/commit/a2b1ea0");
+    expect(box).toHaveTextContent("런북 추가 — dev");
+    expect(within(screen.getByRole("list", { name: "원본 커밋을 넣은 PR" })).getByRole("link", { name: "PR #31" })).toHaveAttribute("href", "https://github.com/me/app/pull/31");
+    expect(screen.queryByRole("list", { name: "이 커밋을 넣은 PR" })).toBeNull();
+  });
+
   it("연결이 없으면 커밋 번호만. 저장소 주소로 링크는 만든다", () => {
     renderApp(<OriginSection origin={{ ...base, via: undefined, anchor: pod }} current={pod} onSelect={() => {}} />);
     const box = screen.getByTestId("origin");

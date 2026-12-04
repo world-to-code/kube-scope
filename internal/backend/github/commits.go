@@ -14,14 +14,16 @@ import (
 
 // Commit 은 배포된 커밋 하나와 그것을 넣은 PR 이다.
 type Commit struct {
-	Repo    string    `json:"repo"` // owner/name
-	SHA     string    `json:"sha"`
-	Title   string    `json:"title"` // 커밋 메시지의 첫 줄
-	Author  string    `json:"author"`
-	At      time.Time `json:"at"`
-	URL     string    `json:"url"`
-	Pulls   []Pull    `json:"pulls"`
-	fetched time.Time
+	Repo   string    `json:"repo"` // owner/name
+	SHA    string    `json:"sha"`
+	Title  string    `json:"title"` // 커밋 메시지의 첫 줄
+	Author string    `json:"author"`
+	At     time.Time `json:"at"`
+	URL    string    `json:"url"`
+	Pulls  []Pull    `json:"pulls"`
+	// Source 는 이 커밋의 제목이 가리키는 다른 커밋이다: 배포 저장소의 "이미지 갱신 a2b1ea0" 이 가리키는 앱 저장소의 커밋.
+	// 제목에 커밋 번호가 있고, 앱이 읽을 수 있는 저장소에서 그 커밋을 찾았을 때만 있다.
+	Source *Commit `json:"source,omitempty"`
 }
 
 // Pull 은 커밋이 들어온 PR 이다.
@@ -38,6 +40,7 @@ type Credentials func(ctx context.Context) (appID int64, pemKey string, ok bool)
 
 var (
 	shaShape  = regexp.MustCompile(`^[a-f0-9]{7,40}$`)
+	shaInText = regexp.MustCompile(`\b[a-f0-9]{7,40}\b`)
 	repoShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
 )
 
@@ -59,6 +62,8 @@ type Linker struct {
 	installs map[string]install   // repo → 설치
 	tokens   map[int64]token
 	app      int64 // 캐시를 만든 앱. 앱이 바뀌면 다 버린다
+	repos    []string
+	reposAt  time.Time
 }
 
 type install struct {
@@ -119,11 +124,12 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	l.mu.Lock()
 	if l.app != appID { // 다른 앱으로 다시 연결했다: 예전 앱의 설치와 토큰은 쓸 수 없다
 		l.app, l.commits, l.checked, l.installs, l.tokens = appID, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
+		l.repos, l.reposAt = nil, time.Time{}
 	}
 	if at, seen := l.checked[key]; seen {
 		c := l.commits[key]
 		keep := pendingKeep
-		if c != nil && len(c.Pulls) > 0 {
+		if c != nil && (len(c.Pulls) > 0 || (c.Source != nil && len(c.Source.Pulls) > 0)) {
 			keep = commitKeep
 		}
 		if now.Sub(at) < keep {
@@ -136,6 +142,9 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	c, err := l.fetch(ctx, appID, pemKey, repo, sha)
 	if err != nil && !errors.Is(err, ErrRefused) {
 		return nil // GitHub 에 닿지 못했다: 기억하지 않고 다음에 다시 묻는다
+	}
+	if c != nil {
+		c.Source = l.source(ctx, appID, pemKey, c)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -189,6 +198,56 @@ func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha strin
 		}
 	}
 	return c, nil
+}
+
+// source 는 커밋 제목에 적힌 다른 커밋을 찾는다. 같은 저장소를 먼저, 그다음 앱이 읽을 수 있는 다른 저장소를 본다 (다섯 곳까지).
+// 배포 저장소의 커밋은 CI 가 만들어 PR 이 없고, 사람이 올린 PR 은 그 커밋이 가리키는 앱 저장소에 있다.
+func (l *Linker) source(ctx context.Context, appID int64, pemKey string, c *Commit) *Commit {
+	ref := ""
+	for _, m := range shaInText.FindAllString(c.Title, 4) {
+		if !strings.HasPrefix(c.SHA, m) {
+			ref = m
+			break
+		}
+	}
+	if ref == "" {
+		return nil
+	}
+	repos := append([]string{c.Repo}, l.readable(ctx, appID, pemKey)...)
+	tried := map[string]bool{}
+	for _, repo := range repos {
+		if tried[repo] || len(tried) >= 6 {
+			continue
+		}
+		tried[repo] = true
+		if src, err := l.fetch(ctx, appID, pemKey, repo, ref); err == nil && src != nil && src.SHA != c.SHA {
+			return src
+		}
+	}
+	return nil
+}
+
+// readable 은 앱이 읽을 수 있는 저장소들이다 (10분 기억).
+func (l *Linker) readable(ctx context.Context, appID int64, pemKey string) []string {
+	now := l.client.Now()
+	l.mu.Lock()
+	if now.Sub(l.reposAt) < 10*time.Minute {
+		defer l.mu.Unlock()
+		return l.repos
+	}
+	l.mu.Unlock()
+	list, err := l.client.Installations(ctx, appID, pemKey)
+	if err != nil {
+		return nil
+	}
+	var repos []string
+	for _, in := range list {
+		repos = append(repos, in.Repos...)
+	}
+	l.mu.Lock()
+	l.repos, l.reposAt = repos, now
+	l.mu.Unlock()
+	return repos
 }
 
 // tokenFor 는 저장소가 속한 설치의 토큰이다. 설치되지 않았으면 빈 문자열.

@@ -42,6 +42,31 @@ export function OriginSection({ origin, current, onSelect }: { origin: ResourceO
           ))}
         </ul>
       ) : null}
+      {origin.commit?.source ? (
+        <div data-testid="origin-source" className="rounded-md border border-line bg-raised px-3 py-2">
+          <p>
+            원본 커밋{" "}
+            <a href={origin.commit.source.url} target="_blank" rel="noreferrer" className="font-mono font-bold text-accent underline-offset-2 hover:underline">
+              {`${origin.commit.source.repo}@${shortRevision(origin.commit.source.sha)}`}
+            </a>{" "}
+            <span className="font-semibold text-ink">{origin.commit.source.title}</span>
+            <span className="text-ink-3">{` — ${origin.commit.source.author}`}</span>
+          </p>
+          {origin.commit.source.pulls.length > 0 ? (
+            <ul aria-label="원본 커밋을 넣은 PR" className="mt-1 flex flex-col gap-0.5">
+              {origin.commit.source.pulls.map((p) => (
+                <li key={p.number}>
+                  <a href={p.url} target="_blank" rel="noreferrer" className="font-semibold text-accent underline-offset-2 hover:underline">
+                    {`PR #${p.number}`}
+                  </a>{" "}
+                  <span className="text-ink">{p.title}</span>
+                  <span className="text-ink-3">{p.author ? ` — ${p.author}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
       <p className="text-ink-3">
         Argo CD 앱{" "}
         <button type="button" onClick={() => onSelect(origin.application)} className="font-bold text-accent hover:underline">

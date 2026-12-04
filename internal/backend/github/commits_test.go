@@ -166,3 +166,59 @@ func TestLinkerDoesNotRememberOutages(t *testing.T) {
 		t.Error("장애가 끝난 뒤에도 못 읽는다")
 	}
 }
+
+// 배포 저장소의 "이미지 갱신 <sha>" 커밋에서 앱 저장소의 커밋과 PR 로 따라간다.
+func TestLinkerFollowsTheSourceCommit(t *testing.T) {
+	_, pemKey := testKey(t)
+	var calls []string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/me/deploy/installation", "GET /repos/me/app/installation":
+			w.Write([]byte(`{"id":5}`))
+		case "POST /app/installations/5/access_tokens":
+			w.Write([]byte(`{"token":"ghs_x"}`))
+		case "GET /app/installations":
+			w.Write([]byte(`[{"id":5,"repository_selection":"selected","account":{"login":"me"}}]`))
+		case "GET /installation/repositories":
+			w.Write([]byte(`{"repositories":[{"full_name":"me/deploy"},{"full_name":"me/app"}]}`))
+		case "GET /repos/me/deploy/commits/dddd111":
+			w.Write([]byte(`{"sha":"dddd111000","html_url":"u1","commit":{"message":"chore(web): 이미지 갱신 a2b1ea0","author":{"name":"ci","date":"2026-12-04T10:00:00Z"}}}`))
+		case "GET /repos/me/deploy/commits/dddd111/pulls", "GET /repos/me/deploy/commits/eeee222/pulls":
+			w.Write([]byte(`[]`))
+		case "GET /repos/me/app/commits/a2b1ea0":
+			w.Write([]byte(`{"sha":"a2b1ea0fff","html_url":"u2","author":{"login":"dev"},"commit":{"message":"런북 추가 (abc9999 참고)","author":{"name":"dev","date":"2026-12-04T09:50:00Z"}}}`))
+		case "GET /repos/me/app/commits/a2b1ea0/pulls":
+			w.Write([]byte(`[{"number":31,"title":"런북: RuntimeGuardBlocked","html_url":"u3","user":{"login":"dev"}}]`))
+		case "GET /repos/me/deploy/commits/eeee222":
+			w.Write([]byte(`{"sha":"eeee222000","html_url":"u4","commit":{"message":"문서 고침 (오타 1234567 아님)","author":{"name":"me","date":"2026-12-04T11:00:00Z"}}}`))
+		default:
+			http.Error(w, `{"message":"No commit found"}`, http.StatusUnprocessableEntity)
+		}
+	}))
+	defer srv.Close()
+	l := NewLinker(New("", srv.URL), func(context.Context) (int64, string, bool) { return 7, pemKey, true })
+	ctx := context.Background()
+
+	c := l.Commit(ctx, "https://github.com/me/deploy", "dddd111")
+	if c == nil || c.Source == nil || c.Source.Repo != "me/app" || c.Source.Title != "런북 추가 (abc9999 참고)" || len(c.Source.Pulls) != 1 || c.Source.Pulls[0].Number != 31 {
+		t.Fatalf("%+v", c)
+	}
+	// 한 단계만 따라간다 (원본의 제목에 또 번호가 있어도)
+	if c.Source.Source != nil {
+		t.Errorf("두 단계를 따라갔다: %+v", c.Source.Source)
+	}
+	// 원본에서 PR 을 찾았으면 오래 기억한다
+	before := len(calls)
+	l.Commit(ctx, "https://github.com/me/deploy", "dddd111")
+	if len(calls) != before {
+		t.Errorf("다시 물었다: %v", calls[before:])
+	}
+	// 제목의 번호가 어느 저장소의 커밋도 아니면 원본 없이 그대로
+	if c := l.Commit(ctx, "https://github.com/me/deploy", "eeee222"); c == nil || c.Source != nil {
+		t.Errorf("%+v", c)
+	}
+}
