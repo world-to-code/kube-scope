@@ -109,6 +109,11 @@ const ACTIONS: Record<string, string> = {
   "token.revoke": "API 토큰 거둠",
   "mcp.tool": "MCP 도구 호출",
   "user.logout": "로그아웃",
+  "role.create": "역할 만듦",
+  "role.update": "역할 고침",
+  "role.delete": "역할 지움",
+  "role.assign": "역할 할당",
+  "role.unassign": "역할 할당 거둠",
 };
 
 export function actionText(action: string, catalog: readonly AccessPermission[]): string {

@@ -34,10 +34,10 @@ func (s *Store) LoadAccess(ctx context.Context) (*access.State, error) {
 		return nil, fmt.Errorf("권한 읽기 시작: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	return loadAccess(ctx, tx)
+	return loadAccess(ctx, tx, s.roles)
 }
 
-func loadAccess(ctx context.Context, q querier) (*access.State, error) {
+func loadAccess(ctx context.Context, q querier, withRoles bool) (*access.State, error) {
 	units, err := collect[access.Unit](ctx, q, `select id::text, coalesce(parent_id::text, ''), name from access_unit`,
 		func(r pgx.CollectableRow, v *access.Unit) error { return r.Scan(&v.ID, &v.Parent, &v.Name) })
 	if err != nil {
@@ -60,13 +60,18 @@ func loadAccess(ctx context.Context, q querier) (*access.State, error) {
 	if err != nil {
 		return nil, err
 	}
+	assignment := "''" // live 와 binder 는 할당 열을 읽지 않는다: 백엔드가 열을 만들기 전에 시작해도 된다
+	if withRoles {
+		assignment = "coalesce(assignment_id::text, '')"
+	}
 	grants, err := collect[access.Grant](ctx, q, `
 select id::text, coalesce(user_id::text, ''), coalesce(group_id::text, ''), permission, coalesce(unit_id::text, ''),
-  namespace, api_group, resource, name, owner, key, delegable, coalesce(parent_id::text, ''), expires_at from access_grant`,
+  namespace, api_group, resource, name, owner, key, delegable, coalesce(parent_id::text, ''), expires_at,
+  `+assignment+` from access_grant`,
 		func(r pgx.CollectableRow, v *access.Grant) error {
 			var exp *time.Time
 			if err := r.Scan(&v.ID, &v.User, &v.Group, &v.Permission, &v.Scope.Unit, &v.Scope.Namespace, &v.Scope.Group,
-				&v.Scope.Resource, &v.Scope.Name, &v.Scope.Owner, &v.Scope.Key, &v.Delegable, &v.Parent, &exp); err != nil {
+				&v.Scope.Resource, &v.Scope.Name, &v.Scope.Owner, &v.Scope.Key, &v.Delegable, &v.Parent, &exp, &v.Assignment); err != nil {
 				return err
 			}
 			if exp != nil {
@@ -77,7 +82,15 @@ select id::text, coalesce(user_id::text, ''), coalesce(group_id::text, ''), perm
 	if err != nil {
 		return nil, err
 	}
-	return access.NewState(time.Now(), units, users, groups, members, grants), nil
+	st := access.NewState(time.Now(), units, users, groups, members, grants)
+	if !withRoles {
+		return st, nil
+	}
+	roles, assignments, err := loadRoles(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	return st.WithRoles(roles, assignments), nil
 }
 
 func collect[T any](ctx context.Context, q querier, sql string, scan func(pgx.CollectableRow, *T) error) ([]T, error) {
@@ -203,7 +216,7 @@ func (s *Store) tryAccess(ctx context.Context, who Actor, c *change, do func(tx 
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, accessLock); err != nil {
 		return "", fmt.Errorf("권한 변경 잠금: %w", err)
 	}
-	st, err := loadAccess(ctx, tx)
+	st, err := loadAccess(ctx, tx, s.roles)
 	if err != nil {
 		return "", err
 	}
@@ -470,10 +483,10 @@ func (s *Store) CreateGrants(ctx context.Context, who Actor, grants []access.Gra
 func insertGrant(ctx context.Context, tx pgx.Tx, g access.Grant) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `
-insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, owner, key, delegable, parent_id, expires_at)
-values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10,$11, nullif($12,'')::uuid, $13) returning id::text`,
+insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, owner, key, delegable, parent_id, expires_at, assignment_id)
+values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10,$11, nullif($12,'')::uuid, $13, nullif($14,'')::uuid) returning id::text`,
 		g.User, g.Group, string(g.Permission), g.Scope.Unit, g.Scope.Namespace, g.Scope.Group, g.Scope.Resource, g.Scope.Name,
-		g.Scope.Owner, g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires)).Scan(&id)
+		g.Scope.Owner, g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires), g.Assignment).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("권한 저장: %w", err)
 	}
@@ -487,6 +500,9 @@ func (s *Store) RevokeGrant(ctx context.Context, who Actor, id string) error {
 		g, err := st.Grant(who.ID, id, access.GrantRevoke)
 		if err != nil {
 			return err
+		}
+		if g.Assignment != "" { // 역할로 받은 권한은 할당을 거둔다 (하나만 거두면 역할과 받은 권한이 어긋난다)
+			return access.ErrInvalid
 		}
 		detail["recipient"], detail["grants"], detail["derived"] = cmp.Or(g.User, g.Group), []grantDetail{detailOf(g)}, st.Derived(id)
 		return nil
@@ -580,7 +596,7 @@ type AuditFilter struct {
 // AuditTypes 는 작업의 종류마다 포함하는 action 이다 (LIKE).
 var AuditTypes = map[string][]string{
 	"login":  {"login", "logout", "user.logout", "user.password.%", "user.link", "user.unlink", "user.invite", "root.%"},
-	"grant":  {"grant.%"},
+	"grant":  {"grant.%", "role.%"},
 	"member": {"group.member.%"},
 	"user":   {"user.create", "user.update", "user.delete", "user.enable", "user.disable"},
 	"group":  {"group.create", "group.update", "group.delete"},

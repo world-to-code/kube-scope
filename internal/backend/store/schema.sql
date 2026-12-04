@@ -467,3 +467,30 @@ select 'system', '시스템', 'grant.revoke', id::text, 'allowed',
        jsonb_build_object('permission', permission, 'namespace', namespace, 'user', user_id, 'group', group_id),
        '예전 cluster.* 권한 정리 (효과 없음)'
 from gone;
+
+-- 역할 (12-04): 미리 만든 권한 묶음. 할당하면 항목마다 권한(access_grant)이 생기고 assignment_id 로 묶인다.
+-- statements 는 [{actions, resources, delegable}] 이고 resources 의 namespace "{namespace}" 는 할당할 때 고른 네임스페이스다.
+-- 할당이 남은 역할은 지우지 않는다 (판정 코드가 막고, 외래 키도 막는다).
+create table if not exists access_role (
+  id          uuid        primary key default gen_random_uuid(),
+  unit_id     uuid        not null references access_unit (id),
+  name        text        not null,
+  description text        not null default '',
+  statements  jsonb       not null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create table if not exists access_role_assignment (
+  id         uuid        primary key default gen_random_uuid(),
+  role_id    uuid        not null references access_role (id),
+  user_id    uuid        references access_user (id) on delete cascade,
+  group_id   uuid        references access_group (id) on delete cascade,
+  namespaces text[]      not null default '{}',
+  expires_at timestamptz,
+  created_at timestamptz not null default now(),
+  check ((user_id is null) <> (group_id is null))
+);
+create index if not exists access_role_assignment_role on access_role_assignment (role_id);
+-- 할당을 거두면 그 권한도, 거기서 나눠 준 권한(parent_id)도 함께 사라진다.
+alter table access_grant add column if not exists assignment_id uuid references access_role_assignment (id) on delete cascade;
+create index if not exists access_grant_assignment on access_grant (assignment_id) where assignment_id is not null;

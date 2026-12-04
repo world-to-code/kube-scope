@@ -55,6 +55,7 @@ type Grant struct {
 	Delegable       bool   // 다른 사람에게 나눠 줄 수 있다
 	Parent          string // 근거가 된 권한. 비면 root 가 줬다.
 	Expires         time.Time
+	Assignment      string // 역할의 할당으로 생겼으면 그 할당. 따로 거둘 수 없고 할당을 거둔다
 }
 
 // State 는 판정에 필요한 전부다. 만든 뒤에는 바꾸지 않는다.
@@ -66,6 +67,9 @@ type State struct {
 	people map[string][]string // 그룹 → 사용자
 	grants map[string]Grant
 	now    time.Time
+
+	roles       map[string]RoleDef
+	assignments map[string]Assignment
 }
 
 // Member 는 그룹에 든 사용자다.
@@ -703,6 +707,11 @@ func (s *State) DeleteUnit(actor, unit string) error {
 	}
 	for _, g := range s.grants {
 		if g.Scope.Unit == unit {
+			return ErrDenied
+		}
+	}
+	for _, r := range s.roles {
+		if r.Unit == unit {
 			return ErrDenied
 		}
 	}

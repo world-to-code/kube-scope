@@ -56,6 +56,9 @@ const (
 	ChannelAsk    Permission = "channel.ask"
 	ChannelAct    Permission = "channel.act"
 	ChannelManage Permission = "channel.manage"
+	// 역할(미리 만든 권한 묶음). 역할은 관리 영역 하나에 속한다.
+	RoleDefView   Permission = "role.view"
+	RoleDefManage Permission = "role.manage"
 )
 
 // Info 는 권한 하나의 설명이다.
@@ -146,6 +149,10 @@ var Catalog = map[Permission]Info{
 	ChannelManage: {Label: "채널 만들기·연결·설정", Management: true, Implies: []Permission{ChannelView}, Ready: true},
 	// 챗봇 글의 버튼(재시작·롤백·증설 승인, 격리 파드 삭제, 재학습·승격)을 채널에서 누른다. 챗봇이 클러스터를 바꾸므로 만료를 꼭 정한다.
 	ChannelAct: {Label: "채널에서 챗봇 조치 승인 (버튼)", Management: true, Implies: []Permission{ChannelView}, Change: true, Ready: true},
+
+	// 역할을 만들어도 받는 사람이 생기지는 않는다. 역할에는 만드는 사람이 나눠 줄 수 있는 권한만 담는다.
+	RoleDefView:   {Label: "역할 보기", Management: true, Ready: true},
+	RoleDefManage: {Label: "역할 만들기·고치기·지우기", Management: true, Implies: []Permission{RoleDefView}, Ready: true},
 }
 
 // Implies 는 have 가 want 를 포함하는지 본다 (이어지는 포함까지).

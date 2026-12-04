@@ -13,6 +13,9 @@ export const WORKLOADS = [
   { value: "argoproj.io/workflows", label: "Workflow (Argo)" },
 ] as const;
 
+/** 역할 항목의 네임스페이스 자리. 할당할 때 고른 네임스페이스로 바뀐다 (서버 access.AssignNamespace 와 같다). */
+export const ASSIGN_NS = "{namespace}";
+
 /** 아직 고르지 않은 네임스페이스. 빈 값은 "클러스터 범위" 라서 쓸 수 없다. 서버는 공백을 받지 않으므로 새어 나가도 거부된다. */
 export const UNSET = " ";
 
@@ -130,6 +133,11 @@ export const MAX_CHANGE_MS = 30 * 24 * 3600_000;
 
 /** 쿠버네티스 권한의 범위. 네임스페이스만 고른다. */
 export const clusterScope = (namespace: string): AccessScope => ({ namespace, group: ANY, resource: ANY, name: ANY });
+
+/** 화면에서 새로 더하는 빈 대상과 묶음 */
+export const target = (): AccessScope => ({ namespace: UNSET, group: "", resource: "", name: "" });
+export const inUnit = (): AccessScope => ({ ...target(), namespace: "", unit: "" });
+export const emptyCluster = (): AccessStatement => ({ actions: [], resources: [clusterScope(UNSET)], delegable: false, cluster: true });
 
 export function isCluster(s: AccessStatement, catalog: readonly AccessPermission[]): boolean {
   return s.cluster === true || s.actions.some((a) => catalog.find((p) => p.id === a)?.cluster);

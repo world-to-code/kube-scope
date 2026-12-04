@@ -56,6 +56,11 @@ type Store interface {
 	MoveMember(ctx context.Context, who store.Actor, from, to, user string) error
 	CreateGrants(ctx context.Context, who store.Actor, grants []access.Grant) ([]string, error)
 	RevokeGrant(ctx context.Context, who store.Actor, id string) error
+	CreateRole(ctx context.Context, who store.Actor, r access.RoleDef) (string, error)
+	UpdateRole(ctx context.Context, who store.Actor, r access.RoleDef) error
+	DeleteRole(ctx context.Context, who store.Actor, id string) error
+	AssignRole(ctx context.Context, who store.Actor, a access.Assignment) (string, error)
+	Unassign(ctx context.Context, who store.Actor, id string) error
 	BindingStates(ctx context.Context, since time.Time) (map[access.Binding]string, error)
 	BinderStatus(ctx context.Context) (store.BinderStatus, error)
 }
@@ -130,6 +135,13 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"DELETE /api/v1/access/groups/{id}": s.remove(s.store.DeleteGroup),
 		"DELETE /api/v1/access/grants/{id}": s.remove(s.store.RevokeGrant),
 		"DELETE /api/v1/access/members":     s.member(s.store.RemoveMember),
+
+		"POST /api/v1/access/roles":              s.createRole,
+		"POST /api/v1/access/roles/check":        s.checkRole,
+		"PUT /api/v1/access/roles/{id}":          s.updateRole,
+		"DELETE /api/v1/access/roles/{id}":       s.remove(s.store.DeleteRole),
+		"POST /api/v1/access/assignments":        s.assign,
+		"DELETE /api/v1/access/assignments/{id}": s.remove(s.store.Unassign),
 	} {
 		mux.Handle(pattern, s.wrap(h))
 	}
@@ -335,6 +347,7 @@ type grantJSON struct {
 	Delegable  bool              `json:"delegable"`
 	Parent     string            `json:"parent,omitempty"`
 	Expires    *time.Time        `json:"expires,omitempty"`
+	Assignment string            `json:"assignment,omitempty"` // 역할의 할당으로 받았으면 그 할당
 	// Cluster 는 쿠버네티스 권한을 실제로 연결한 상태다: none, pending 과 store 의 상태들.
 	Cluster string `json:"cluster,omitempty"`
 }
@@ -342,7 +355,7 @@ type grantJSON struct {
 func toJSON(grants []access.Grant) []grantJSON {
 	out := make([]grantJSON, 0, len(grants))
 	for _, g := range grants {
-		v := grantJSON{ID: g.ID, User: g.User, Group: g.Group, Permission: g.Permission, Scope: g.Scope, Delegable: g.Delegable, Parent: g.Parent}
+		v := grantJSON{ID: g.ID, User: g.User, Group: g.Group, Permission: g.Permission, Scope: g.Scope, Delegable: g.Delegable, Parent: g.Parent, Assignment: g.Assignment}
 		if !g.Expires.IsZero() {
 			t := g.Expires.UTC()
 			v.Expires = &t
@@ -592,7 +605,7 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 		return map[string]any{"id": g.ID, "unit": g.Unit, "name": g.Name}
 	}), "members": objects(d.Members, func(m access.Member) any {
 		return map[string]any{"group": m.Group, "user": m.User}
-	}), "grants": grants}, nil
+	}), "grants": grants, "roles": rolesJSON(st, who.ID), "assignments": assignmentsJSON(st, who.ID)}, nil
 }
 
 func objects[T any](in []T, f func(T) any) []any {

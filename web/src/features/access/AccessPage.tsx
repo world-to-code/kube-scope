@@ -20,9 +20,10 @@ import { GrantGroups } from "./GrantGroups";
 import { Requests } from "./Requests";
 import { Directory, PresenceDot } from "./Directory";
 import { PolicyEditor } from "./PolicyEditor";
+import { AssignForm, Assignments, Roles } from "./Roles";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
 
-type Tab = "manage" | "mine" | "requests" | "clusters";
+type Tab = "manage" | "roles" | "mine" | "requests" | "clusters";
 const PATH: Record<Kind, string> = { user: "/users", group: "/groups" };
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -146,6 +147,7 @@ function Members({ d, kind, id, unitOf }: { d: AccessDirectory; kind: Kind; id: 
 function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; now: number; kind: Kind; id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [giving, setGiving] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [view, setView] = useState<"group" | "list">("group");
   const toggle = useChange();
   const unitOf = (u: string) => d.units.find((v) => v.id === u);
@@ -154,7 +156,9 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
   if (!item) return <EmptyState title="찾을 수 없습니다" hint="지워졌거나 볼 권한이 없습니다." />;
   const can = (p: string) => unitOf(item.unit)?.can.includes(p) ?? false;
   const path = `${PATH[kind]}/${encodeURIComponent(id)}`;
-  const grants = grantsOf(d, kind, id);
+  // 역할로 받은 권한은 할당 아래에 보이고 따로 거두지 않는다
+  const grants = grantsOf(d, kind, id).filter((g) => !g.assignment);
+  const assignments = (d.assignments ?? []).filter((a) => a[kind] === id);
   const revokeWarning = (g: AccessGrant) => {
     const n = dependents(d.grants, g.id ?? "");
     return n > 0 ? `여기서 나온 권한도 사라집니다 (보이는 것만 ${n}개).` : "여기서 나온 권한이 있으면 함께 사라집니다.";
@@ -214,8 +218,28 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
         <Tokens user={user.id} name={item.name} canCreate={me.root} canRevoke now={now} />
       ) : null}
 
+      {!user?.root && (assignments.length > 0 || (can("grant.create") && (d.roles ?? []).length > 0)) ? (
+        <Section
+          title={`역할 ${assignments.length}개`}
+          action={
+            can("grant.create") && (d.roles ?? []).length > 0 ? (
+              <button type="button" onClick={() => setAssigning(true)} className={PRIMARY}>
+                역할 할당
+              </button>
+            ) : null
+          }
+        >
+          {assigning ? (
+            <EditorSheet title={`${item.name}에게 역할 할당`} onClose={() => setAssigning(false)}>
+              <AssignForm me={me} d={d} subject={kind === "user" ? { user: id } : { group: id }} onDone={() => setAssigning(false)} />
+            </EditorSheet>
+          ) : null}
+          {assignments.length === 0 ? <p className="px-5 py-4 text-sm text-ink-3">받은 역할이 없습니다. 역할 할당으로 미리 만든 권한 묶음을 한 번에 줄 수 있습니다.</p> : <Assignments me={me} d={d} items={assignments} canRevoke={can("grant.revoke")} />}
+        </Section>
+      ) : null}
+
       <Section
-        title={user?.root ? "모든 권한" : `권한 ${grants.length}개`}
+        title={user?.root ? "모든 권한" : assignments.length > 0 ? `직접 받은 권한 ${grants.length}개` : `권한 ${grants.length}개`}
         action={
           <div className="flex flex-wrap items-center gap-2">
             {grants.length > 0 ? (
@@ -395,6 +419,7 @@ export default function AccessPage() {
 
   const tabs: ReadonlyArray<{ key: Tab; label: string }> = [
     { key: "manage", label: "사용자와 그룹" },
+    ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
     { key: "mine", label: "내 권한" },
     { key: "requests", label: pending > 0 ? `권한 요청 (${pending})` : "권한 요청" },
     ...(me.data.root ? [{ key: "clusters" as const, label: "클러스터" }] : []),
@@ -431,6 +456,7 @@ export default function AccessPage() {
         </div>
         {me.data.root && tab !== "clusters" ? <BinderStatus live={me.data.live ?? false} /> : null}
         {tab === "manage" ? <Manage me={me.data} d={directory.data} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
+        {tab === "roles" ? <Roles me={me.data} d={directory.data} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
         {tab === "requests" ? <Requests me={me.data} units={directory.data.units} /> : null}
         {tab === "clusters" ? <Clusters /> : null}

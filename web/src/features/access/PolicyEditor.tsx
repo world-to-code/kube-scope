@@ -9,7 +9,7 @@ import { Toggle } from "../../components/States";
 import { ANY, fitsResource, givable, grantScopeText, heldAt, unitRows, without } from "../../lib/access";
 import { errorMessage } from "../../lib/errors";
 import { suggestPolicy, type PolicyHints } from "../../lib/policyComplete";
-import { clusterScope, formatPolicy, isCluster, missing, parsePolicy, PROTECTED, policyExamples, toDocument, UNSET, type PolicyFormat } from "../../lib/policy";
+import { ASSIGN_NS, clusterScope, emptyCluster, formatPolicy, inUnit, target, isCluster, missing, parsePolicy, PROTECTED, policyExamples, toDocument, UNSET, type PolicyFormat } from "../../lib/policy";
 import { QUICK_MAX } from "../../lib/quickGrant";
 import { useChange } from "../../lib/useChange";
 import { emptyQuick, useQuickGrant, type QuickState } from "../../lib/useQuickGrant";
@@ -30,9 +30,6 @@ const RESULT: Record<AccessPreview["result"], string> = {
   invalid: "올바르지 않음",
 };
 
-const target = (): AccessScope => ({ namespace: UNSET, group: "", resource: "", name: "" });
-const inUnit = (): AccessScope => ({ ...target(), namespace: "", unit: "" });
-const emptyCluster = (): AccessStatement => ({ actions: [], resources: [clusterScope(UNSET)], delegable: false, cluster: true });
 const isManagement = (s: AccessStatement) => s.resources[0]?.unit !== undefined;
 
 function headline(give: number, take: number): string {
@@ -81,7 +78,7 @@ function localTime(iso: string | undefined): string {
 }
 
 /** 쿠버네티스 권한의 대상. 네임스페이스 전체이고 더 좁힐 수 없다. */
-function NamespaceField({ scope, label, onChange }: { scope: AccessScope; label: string; onChange: (next: AccessScope) => void }) {
+function NamespaceField({ scope, label, assign, onChange }: { scope: AccessScope; label: string; assign: boolean; onChange: (next: AccessScope) => void }) {
   const meta = useQuery(metaQuery(null));
   return (
     <div className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-ink-2">
@@ -92,6 +89,7 @@ function NamespaceField({ scope, label, onChange }: { scope: AccessScope; label:
         free
         value={scope.namespace === UNSET ? "" : scope.namespace}
         options={[
+          ...(assign ? [{ value: ASSIGN_NS, label: "할당할 때 정함", note: "역할을 줄 때 고른 네임스페이스" }] : []),
           { value: ANY, label: "모든 네임스페이스" },
           ...(meta.data?.namespaces ?? []).filter((ns) => ns && !PROTECTED.includes(ns)).map((ns) => ({ value: ns, label: ns })),
         ]}
@@ -101,7 +99,7 @@ function NamespaceField({ scope, label, onChange }: { scope: AccessScope; label:
   );
 }
 
-function StatementFields({ value, index, offered, units, held, dropped, canRevoke, onHeld, onChange, onRemove }: {
+export function StatementFields({ value, index, offered, units, held, dropped, canRevoke, forRole = false, onHeld, onChange, onRemove }: {
   value: AccessStatement;
   index: number;
   offered: readonly AccessPermission[];
@@ -111,6 +109,8 @@ function StatementFields({ value, index, offered, units, held, dropped, canRevok
   /** 거두기로 표시한 권한의 ID */
   dropped: ReadonlySet<string>;
   canRevoke: boolean;
+  /** 역할의 항목: 만료는 할당이 정하고, 네임스페이스를 할당할 때 정할 수 있다 */
+  forRole?: boolean;
   onHeld: (grant: AccessGrant, keep: boolean) => void;
   onChange: (next: AccessStatement) => void;
   onRemove: (() => void) | null;
@@ -165,9 +165,9 @@ function StatementFields({ value, index, offered, units, held, dropped, canRevok
               </select>
             </label>
           ) : cluster ? (
-            <NamespaceField scope={r} label={`대상 ${i + 1}`} onChange={(next) => setResources(value.resources.map((v, j) => (j === i ? next : v)))} />
+            <NamespaceField scope={r} label={`대상 ${i + 1}`} assign={forRole} onChange={(next) => setResources(value.resources.map((v, j) => (j === i ? next : v)))} />
           ) : (
-            <TargetFields scope={r} keyed={keyed} label={`대상 ${i + 1}`} onChange={(next) => setResources(value.resources.map((v, j) => (j === i ? next : v)))} />
+            <TargetFields scope={r} keyed={keyed} label={`대상 ${i + 1}`} assign={forRole} onChange={(next) => setResources(value.resources.map((v, j) => (j === i ? next : v)))} />
           )}
           {value.resources.length > 1 ? (
             <button type="button" aria-label={`대상 ${i + 1} 빼기`} onClick={() => setResources(value.resources.filter((_, j) => j !== i))} className={`${BUTTON} self-start`}>
@@ -204,7 +204,8 @@ function StatementFields({ value, index, offered, units, held, dropped, canRevok
               <label key={p.id} className="flex min-h-8 items-center gap-2 text-sm text-ink">
                 <input type="checkbox" checked={value.actions.includes(p.id)} onChange={(e) => toggle(p, e.target.checked)} />
                 {p.label}
-                {value.actions.includes(p.id) ? <span className="rounded-full bg-accent-soft px-1.5 py-px text-[11px] font-bold text-accent">새로 줌</span> : null}
+                {value.actions.includes(p.id) && !forRole ? <span className="rounded-full bg-accent-soft px-1.5 py-px text-[11px] font-bold text-accent">새로 줌</span> : null}
+                {forRole && p.change ? <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-[11px] font-bold text-st-degraded">바꿈 · 할당할 때 만료 필수</span> : null}
               </label>
             );
           })}
@@ -212,6 +213,7 @@ function StatementFields({ value, index, offered, units, held, dropped, canRevok
       </fieldset>
 
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+        {forRole ? null : (
         <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
           {value.actions.some((a) => offered.find((p) => p.id === a)?.change) ? "만료 (꼭 정하세요, 최대 30일)" : "만료 (비우면 계속)"}
           <input
@@ -224,6 +226,7 @@ function StatementFields({ value, index, offered, units, held, dropped, canRevok
             className={`${FIELD} font-normal`}
           />
         </label>
+        )}
         <Toggle checked={value.delegable} onChange={(delegable) => onChange({ ...value, delegable })} title="받은 사람이 이 범위 안에서 다른 사람에게 다시 줄 수 있습니다">
           다른 사람에게 나눠 줄 수 있게
         </Toggle>

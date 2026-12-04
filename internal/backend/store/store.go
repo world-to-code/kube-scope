@@ -25,6 +25,9 @@ var schemaSQL string
 // Store 는 수신 경로가 쓰는 저장소다.
 type Store struct {
 	pool *pgxpool.Pool
+	// roles 면 권한을 읽을 때 역할과 할당도 읽는다. 스키마를 맞추는 백엔드(Open)만 쓴다: live 와 binder 는
+	// 할당으로 생긴 권한(access_grant)만 보면 되고, 그 계정에는 역할 표의 권한이 없다.
+	roles bool
 }
 
 // Open 은 연결 풀을 만들고 스키마를 맞춘다 (없으면 만들고, 있으면 그대로 둔다).
@@ -37,6 +40,7 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 		s.Close()
 		return nil, err
 	}
+	s.roles = true
 	return s, nil
 }
 

@@ -878,6 +878,38 @@ export interface AccessGrant {
   parent?: string;
   expires?: string;
   cluster?: ClusterState;
+  /** 역할의 할당으로 받았으면 그 할당. 따로 거둘 수 없고 할당을 거둔다 */
+  assignment?: string;
+}
+
+/** 역할: 미리 만든 권한 묶음. 관리 영역 하나에 속한다. 네임스페이스가 "{namespace}" 인 대상은 할당할 때 정한다. */
+export interface AccessRole {
+  id: string;
+  unit: string;
+  name: string;
+  description: string;
+  statements: AccessStatement[];
+  /** {namespace} 자리가 있다 */
+  placeholder: boolean;
+  /** 내가 볼 수 있는 할당의 수 */
+  assigned: number;
+  canManage: boolean;
+}
+
+/** 역할을 사용자나 그룹에 준 것. */
+export interface AccessAssignment {
+  id: string;
+  role: string;
+  user?: string;
+  group?: string;
+  namespaces: string[];
+  expires?: string;
+}
+
+/** 역할을 저장하기 전의 확인. sync 는 고칠 때 받은 사람들에게 생길 변화다. */
+export interface RoleCheck {
+  items: AccessPreview[];
+  sync?: { add: number; remove: number } | { denied: true };
 }
 
 export interface RbacRule {
@@ -1005,6 +1037,9 @@ export interface AccessDirectory {
   groups: AccessGroup[];
   members: { group: string; user: string }[];
   grants: AccessGrant[];
+  /** 예전 서버에는 없다 */
+  roles?: AccessRole[];
+  assignments?: AccessAssignment[];
 }
 
 export interface AuditEntry {

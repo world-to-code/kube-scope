@@ -1,6 +1,7 @@
 import { getCluster } from "../lib/cluster";
 import type {
   ApiToken,
+  RoleCheck,
   Channel,
   ChannelHook,
   ChannelMessage,
@@ -269,6 +270,16 @@ export const api = {
   },
 
   /** 정책을 주기 전에 하나씩 줄 수 있는지 확인한다. 아무것도 바꾸지 않는다. */
+  roleCheck: async (body: { id?: string; unit: string; name: string; description: string; statements: unknown }) => {
+    const res = await send("POST", "/access/roles/check", body);
+    return (await res.json()) as RoleCheck;
+  },
+
+  assignPreview: async (body: { role: string; namespaces: string[]; expires?: string } & ({ user: string } | { group: string })) => {
+    const res = await send("POST", "/access/assignments", { ...body, dryRun: true });
+    return ((await res.json()) as { items: AccessPreview[] }).items;
+  },
+
   accessPreview: async (target: { user: string } | { group: string }, statements: unknown) => {
     const res = await send("POST", "/access/policies", { ...target, statements, dryRun: true });
     return ((await res.json()) as { items: AccessPreview[] }).items;

@@ -5,7 +5,7 @@ import type { AccessScope, CatalogKind, CatalogObjectsParams } from "../../api/t
 import { Combobox, type Option } from "../../components/Combobox";
 import { ANY, without } from "../../lib/access";
 import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
-import { looksGenerated, UNSET, WORKLOADS } from "../../lib/policy";
+import { ASSIGN_NS, looksGenerated, UNSET, WORKLOADS } from "../../lib/policy";
 import { BUTTON, FIELD } from "./parts";
 
 type How = "all" | "name" | "owner";
@@ -21,14 +21,14 @@ function searchIn(namespace: string, resource: string): CatalogObjectsParams {
   return {
     group: resource.slice(0, slash),
     resource: resource.slice(slash + 1),
-    ...(namespace && namespace !== UNSET && !namespace.includes(ANY) ? { namespace } : {}),
+    ...(namespace && namespace !== UNSET && namespace !== ASSIGN_NS && !namespace.includes(ANY) ? { namespace } : {}),
     limit: 50,
   };
 }
 
 /** 이 범위에 지금 있는 것. 내가 볼 수 있는 것만 나오므로 없다고 단정하지 않는다. */
 export function Matches({ scope, kind }: { scope: AccessScope; kind: CatalogKind | undefined }) {
-  const partial = scope.namespace !== ANY && scope.namespace.includes(ANY);
+  const partial = (scope.namespace !== ANY && scope.namespace.includes(ANY)) || scope.namespace === ASSIGN_NS;
   const ready = kind !== undefined && !partial && scope.namespace !== UNSET && (Boolean(scope.name) || Boolean(scope.owner && !scope.owner.endsWith("/")));
   const found = useQuery(
     catalogMatchQuery(
@@ -54,7 +54,14 @@ export function Matches({ scope, kind }: { scope: AccessScope; kind: CatalogKind
 }
 
 /** 대상 하나. 종류, 네임스페이스, 그리고 이름이나 워크로드를 검색해서 고른다. */
-export function TargetFields({ scope, keyed, label, onChange }: { scope: AccessScope; keyed: boolean; label: string; onChange: (next: AccessScope) => void }) {
+export function TargetFields({ scope, keyed, label, assign = false, onChange }: {
+  scope: AccessScope;
+  keyed: boolean;
+  label: string;
+  /** 역할을 만들 때: 네임스페이스를 "할당할 때 정함" 으로 둘 수 있다 */
+  assign?: boolean;
+  onChange: (next: AccessScope) => void;
+}) {
   const kinds = useQuery(catalogKindsQuery());
   const meta = useQuery(metaQuery(null));
   const [text, setText] = useState("");
@@ -130,6 +137,7 @@ export function TargetFields({ scope, keyed, label, onChange }: { scope: AccessS
               free
               value={namespace}
               options={[
+                ...(assign ? [{ value: ASSIGN_NS, label: "할당할 때 정함", note: "역할을 줄 때 고른 네임스페이스" }] : []),
                 { value: ANY, label: "모든 네임스페이스", note: "나중에 생기는 것도" },
                 ...(resource === ANY || namespace === CLUSTER_NAMESPACE_PARAM ? [{ value: CLUSTER_NAMESPACE_PARAM, label: "클러스터 범위 리소스", note: "Node, PV 등" }] : []),
                 ...(meta.data?.namespaces ?? []).filter(Boolean).map((ns) => ({ value: ns, label: ns })),
