@@ -31,6 +31,7 @@ import { DELETE_KINDS } from "../../lib/changeKinds";
 import { DeleteAction } from "../inspect/DeleteAction";
 import { WorkloadActions } from "../inspect/WorkloadActions";
 import { PodLogsView } from "./PodLogs";
+import { OriginSection } from "./OriginSection";
 import { SchedulingSection } from "./SchedulingSection";
 import { UsageSection } from "./UsageSection";
 import { PodSecuritySection } from "../security/PodSecuritySection";
@@ -623,6 +624,12 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                   </li>
                 ))}
               </ul>
+            </Section>
+          ) : null}
+
+          {data.origin ? (
+            <Section id="origin" title="어디서 왔나">
+              <OriginSection origin={data.origin} current={r} onSelect={onSelect} />
             </Section>
           ) : null}
 

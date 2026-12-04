@@ -578,8 +578,16 @@ func (s *Server) resource(r *http.Request) (any, error) {
 		}
 		children, related = st.Children(uid, 200), st.RelatedOf(uid, 200)
 	}
-	return map[string]any{"at": at, "resource": res, "owners": owners, "children": children, "related": related,
-		"history": history, "events": toEvents(evs)}, nil
+	out := map[string]any{"at": at, "resource": res, "owners": owners, "children": children, "related": related,
+		"history": history, "events": toEvents(evs)}
+	// 어디서 왔나: 만들어질 때 적용돼 있던 Argo CD 배포와 (저장소 연결이 있으면) 그 커밋·PR
+	if o := originOf(st, row); o != nil && row.Kind != "Application" {
+		one := []deploy{o.deploy}
+		s.describeDeploys(r.Context(), one)
+		o.deploy = one[0]
+		out["origin"] = o
+	}
+	return out, nil
 }
 
 func (s *Server) graph(r *http.Request) (any, error) {

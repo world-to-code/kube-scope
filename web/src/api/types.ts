@@ -208,6 +208,17 @@ export interface ResourceDetailResponse {
   related: RelatedResource[];
   history: HistoryEntry[];
   events: KubeEvent[];
+  /** 만들어질 때 적용돼 있던 Argo CD 배포. 관리하는 Application 이 없거나 이력이 거기까지 닿지 않으면 없다 */
+  origin?: ResourceOrigin;
+}
+
+/** 리소스가 어느 배포(커밋)에서 왔나 */
+export interface ResourceOrigin extends StoryDeploy {
+  /** Application 이 직접 관리하는 리소스 (파드라면 그 위의 Deployment). 자기 자신이면 없다 */
+  via?: ResourceRef;
+  /** 배포를 고른 기준 시각과 그 시각의 주인 (ReplicaSet 또는 자기 자신) */
+  anchoredAt: string;
+  anchor: ResourceRef;
 }
 
 export interface GraphNode extends ResourceRef {
