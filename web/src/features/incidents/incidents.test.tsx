@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import type { Incident, IncidentsResponse, ResourceRef } from "../../api/types";
+import type { Incident, IncidentEvidence, IncidentsResponse, ResourceRef } from "../../api/types";
 import { renderApp } from "../../test/utils";
 import IncidentsPage from "./IncidentsPage";
 
@@ -37,6 +37,19 @@ const VOLUME: Incident = {
   warnings: [{ resource: pod, reason: "FailedAttachVolume", message: "Multi-Attach error for volume", count: 4, last: "2026-12-04T03:10:00Z" }],
 };
 
+const EVIDENCE: IncidentEvidence = {
+  from: "",
+  to: "",
+  truncated: false,
+  usage: null,
+  containers: [{ name: "agent", image: "agent:1", limits: { memory: "768Mi" }, memoryLimitBytes: 768 * 2 ** 20 }],
+  restarts: [{ at: OOM.start, pod, container: "agent", reason: "OOMKilled", exitCode: 137, count: 1 }],
+  findings: [
+    { code: "oom", level: "cause", resource: pod, container: "agent", data: { count: 3, limit: "768Mi", limitBytes: 768 * 2 ** 20 } },
+    { code: "manual", level: "likely", at: new Date(Date.now() - 60 * 60_000).toISOString(), data: { manager: "kubectl-edit", operation: "Update" } },
+  ],
+};
+
 let asked: URL[] = [];
 function setup(body: IncidentsResponse, path = "/incidents") {
   asked = [];
@@ -44,6 +57,9 @@ function setup(body: IncidentsResponse, path = "/incidents") {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const u = new URL(String(input), "http://x");
+      if (u.pathname.endsWith("/incidents/evidence")) {
+        return new Response(JSON.stringify(EVIDENCE));
+      }
       if (u.pathname.endsWith("/incidents")) {
         asked.push(u);
         return new Response(JSON.stringify(body));
@@ -77,8 +93,10 @@ describe("장애", () => {
     // 증상(준비 안 됨)뿐인 장애는 경고의 원인을 앞세운다
     expect(within(volume).getByText("볼륨을 노드에 붙이지 못함 (FailedAttachVolume)")).toBeTruthy();
     expect(within(volume).getByText(/끝남 · 26분 동안/)).toBeTruthy();
-    await user.click(within(oom).getByRole("button", { name: /관련 리소스 1개/ }));
-    expect(within(oom).getByRole("table")).toBeTruthy();
+    await user.click(within(oom).getByRole("button", { name: /근거와 관련 리소스 1개/ }));
+    expect(await within(oom).findByText("api-7d9-x / agent: 메모리 한도 768Mi 를 다 써서 강제 종료 3회 (OOMKilled)")).toBeTruthy();
+    expect(within(oom).getByText(/kubectl-edit 로 직접 수정/)).toBeTruthy();
+    expect(within(oom).getByText("재시작 1번")).toBeTruthy();
     expect(screen.getByText("(진행 중 1건)")).toBeTruthy();
   });
 

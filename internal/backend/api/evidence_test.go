@@ -1,0 +1,115 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+func jsonOf(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func deployRow(m float64, limit string, managers ...map[string]any) store.ResourceRow {
+	return store.ResourceRow{UID: "api", Kind: "Deployment", Namespace: "demo", Name: "api", Status: "healthy", ObservedAt: mins(m), FirstSeenAt: mins(-500),
+		StatusJSON: jsonOf(map[string]any{"spec": map[string]any{"replicas": 1, "template": map[string]any{"containers": []any{
+			map[string]any{"name": "app", "image": "api:1", "resources": map[string]any{"limits": map[string]any{"memory": limit, "cpu": "500m"}}}}}},
+			"managers": managers})}
+}
+
+func podRow(m float64, restarts int, last string, ready bool) store.ResourceRow {
+	cs := map[string]any{"name": "app", "ready": ready, "restartCount": restarts}
+	if last != "" {
+		cs["lastState"] = map[string]any{"terminated": map[string]any{"reason": last, "exitCode": 137}}
+	}
+	return store.ResourceRow{UID: "api-1", Kind: "Pod", Namespace: "demo", Name: "api-1", Status: "healthy", ObservedAt: mins(m), FirstSeenAt: mins(-25),
+		OwnerRefs: []store.OwnerRef{{Kind: "Deployment", Name: "api", UID: "api", Controller: true}},
+		StatusJSON: jsonOf(map[string]any{
+			"spec":   map[string]any{"nodeName": "w1", "containers": []any{map[string]any{"name": "app", "image": "api:1", "resources": map[string]any{"limits": map[string]any{"memory": "768Mi", "cpu": "500m"}}}}},
+			"status": map[string]any{"containerStatuses": []any{cs}}})}
+}
+
+// 장애 25분 전 kubectl 로 메모리 한도를 1Gi → 768Mi 로 낮췄고, 그 뒤 한도까지 차서 OOMKilled 로 두 번 재시작했다.
+func TestIncidentEvidenceOOM(t *testing.T) {
+	f := incidentFixture()
+	patch := map[string]any{"manager": "kubectl-patch", "operation": "Update", "time": mins(-45).Format(time.RFC3339)}
+	f.rows = []store.ResourceRow{deployRow(-10, "768Mi", patch)}
+	f.subtree = []store.ResourceRow{
+		deployRow(-60, "1Gi"), deployRow(-45, "768Mi", patch),
+		podRow(-25, 0, "", true), podRow(-20, 1, "OOMKilled", false), podRow(-18, 2, "OOMKilled", false),
+	}
+	f.usage = []store.PodUsage{{UID: "api-1", Namespace: "demo", Name: "api-1", Points: []store.UsagePoint{
+		{At: mins(-22), CPUMicro: 100_000, MemoryBytes: 500 << 20}, {At: mins(-20.5), CPUMicro: 480_000, MemoryBytes: 767 << 20}}}}
+	_, h := newTestServer(f)
+	var ev struct {
+		Findings   []finding
+		Restarts   []restartItem
+		Containers []containerLimits
+		Diffs      []specDiff
+		Edits      []editItem
+	}
+	if code := get(t, h, "/api/v1/incidents/evidence?root=api&start="+mins(-20).Format(time.RFC3339), &ev); code != http.StatusOK {
+		t.Fatalf("상태 %d", code)
+	}
+	if len(ev.Restarts) != 2 || ev.Restarts[0].Reason != "OOMKilled" || *ev.Restarts[0].ExitCode != 137 {
+		t.Fatalf("재시작 두 번: %+v", ev.Restarts)
+	}
+	if len(ev.Containers) != 1 || ev.Containers[0].MemoryMax != 768<<20 {
+		t.Errorf("시작 때의 한도: %+v", ev.Containers)
+	}
+	if len(ev.Diffs) != 1 || ev.Diffs[0].What != "limits.memory" || ev.Diffs[0].From != "1Gi" || ev.Diffs[0].To != "768Mi" {
+		t.Errorf("한도 변경: %+v", ev.Diffs)
+	}
+	if len(ev.Edits) != 1 || ev.Edits[0].Tool != "kubectl" {
+		t.Errorf("도구: %+v", ev.Edits)
+	}
+	codes := map[string]finding{}
+	for _, x := range ev.Findings {
+		codes[x.Code] = x
+	}
+	oom, ok := codes["oom"]
+	if !ok || oom.Level != "cause" || oom.Data["limit"] != "768Mi" || oom.Data["count"].(float64) != 2 || oom.Data["peakBytes"].(float64) != float64(767<<20) {
+		t.Errorf("OOM 근거: %+v", oom)
+	}
+	if s := codes["spec"]; s.Level != "likely" || s.Data["tools"].([]any)[0] != "kubectl-patch" {
+		t.Errorf("25분 전 변경은 원인일 수 있다: %+v", s)
+	}
+	if _, ok := codes["manual"]; ok {
+		t.Errorf("한도 변경 줄이 kubectl 을 이미 말한다: %+v", ev.Findings)
+	}
+	if c := codes["cpu"]; c.Code != "cpu" {
+		t.Errorf("CPU 한도(500m)의 96%%: %+v", ev.Findings)
+	}
+	if ev.Findings[0].Code != "oom" {
+		t.Errorf("단정할 수 있는 것이 먼저: %+v", ev.Findings[0])
+	}
+	if code := get(t, h, "/api/v1/incidents/evidence?root=api", nil); code != http.StatusBadRequest {
+		t.Errorf("start 없음: %d", code)
+	}
+}
+
+func TestJudgeWarnings(t *testing.T) {
+	pod := ResourceRef{UID: "p", Kind: "Pod", Name: "p"}
+	ev := &evidence{Warnings: []incidentWarning{
+		{Resource: pod, Reason: "FailedScheduling", Message: "0/3 nodes are available: 2 Insufficient memory, 1 Insufficient cpu.", Count: 3},
+		{Resource: pod, Reason: "FailedAttachVolume", Message: "Multi-Attach error", Count: 2},
+		{Resource: pod, Reason: "Unhealthy", Message: "Readiness probe failed", Count: 9},
+		{Resource: pod, Reason: "Unhealthy", Message: "Liveness probe failed: timeout", Count: 3},
+	}}
+	got := judge(ev, t0, nil)
+	var codes []string
+	for _, f := range got {
+		codes = append(codes, f.Code+":"+f.Level)
+	}
+	want := []string{"capacity:cause", "volume:cause", "liveness:likely"}
+	if len(codes) != 3 || codes[0] != want[0] || codes[1] != want[1] || codes[2] != want[2] {
+		t.Fatalf("%v", codes)
+	}
+	if res := got[0].Data["resources"].([]string); len(res) != 2 || res[0] != "memory" {
+		t.Errorf("모자란 자원: %v", res)
+	}
+}

@@ -34,6 +34,8 @@ type fakeReader struct {
 	problems   []incident.Obs
 	lastProb   store.ProblemFilter
 	warnings   []store.WarningSum
+	subtree    []store.ResourceRow
+	usage      []store.PodUsage
 	noLogs     bool
 	err        error
 }
@@ -101,6 +103,9 @@ func (f *fakeReader) ProblemObservations(_ context.Context, _ string, flt store.
 	}
 	return out, f.err
 }
+func (f *fakeReader) Subtree(_ context.Context, _ string, root string, _, _ time.Time) ([]store.ResourceRow, bool, error) {
+	return f.subtree, false, f.err
+}
 func (f *fakeReader) Warnings(context.Context, string, []string, time.Time, time.Time) ([]store.WarningSum, error) {
 	return f.warnings, f.err
 }
@@ -127,6 +132,9 @@ func (f *fakeReader) WarningsByNamespace(context.Context, string, time.Time, tim
 }
 func (f *fakeReader) PodUsage(_ context.Context, _ string, flt store.UsageFilter) ([]store.PodUsage, bool, error) {
 	f.lastUsage = flt
+	if f.usage != nil {
+		return f.usage, false, f.err
+	}
 	return []store.PodUsage{{UID: "p", Namespace: "demo", Name: "web", Points: []store.UsagePoint{{At: t0, CPUMicro: 1500, MemoryBytes: 2 << 20}}}}, true, f.err
 }
 func (f *fakeReader) UsagePods(_ context.Context, _ string, flt store.UsageFilter) ([]store.PodUsage, bool, error) {

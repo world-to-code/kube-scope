@@ -45,6 +45,7 @@ type Reader interface {
 	Allowed(ctx context.Context, cluster, uid string, a store.Action) (bool, error)
 	ProblemObservations(ctx context.Context, cluster string, f store.ProblemFilter) ([]incident.Obs, error)
 	Warnings(ctx context.Context, cluster string, uids []string, from, to time.Time) ([]store.WarningSum, error)
+	Subtree(ctx context.Context, cluster, root string, from, to time.Time) ([]store.ResourceRow, bool, error)
 }
 
 // Server 는 /api/v1 핸들러다.
@@ -169,6 +170,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/events", h(s.events))
 	mux.Handle("GET /api/v1/changes", h(s.changes))
 	mux.Handle("GET /api/v1/incidents", h(s.incidents))
+	mux.Handle("GET /api/v1/incidents/evidence", h(s.incidentEvidence))
 	mux.Handle("GET /api/v1/timeline", h(s.timeline))
 	mux.Handle("GET /api/v1/security", h(s.security))
 	mux.Handle("GET /api/v1/quarantine", h(s.quarantines))

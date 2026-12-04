@@ -89,3 +89,39 @@ func TestWarnings(t *testing.T) {
 		t.Fatalf("이유별로 합치고 최근 메시지: %+v %v", got, err)
 	}
 }
+
+func TestSubtree(t *testing.T) {
+	s, ctx := open(t)
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	dep := obsWith("dep", "1", normalizer.EventTypeCreated, at(0), normalizer.DerivedStatusHealthy, false)
+	dep.Kind, dep.OwnerReferences = "Deployment", nil
+	rs := obsWith("rs-1", "1", normalizer.EventTypeCreated, at(1), normalizer.DerivedStatusHealthy, false)
+	rs.Kind, rs.OwnerReferences = "ReplicaSet", []normalizer.OwnerRef{{Kind: "Deployment", Name: "dep", UID: "dep", Controller: true}}
+	pod := obsWith("p1", "1", normalizer.EventTypeCreated, at(2), normalizer.DerivedStatusHealthy, false)
+	pod2 := obsWith("p1", "2", normalizer.EventTypeUpdated, at(40), normalizer.DerivedStatusError, false)
+	for _, o := range []*normalizer.ResourceObservation{&pod, &pod2} {
+		o.OwnerReferences = []normalizer.OwnerRef{{Kind: "ReplicaSet", Name: "rs-1", UID: "rs-1", Controller: true}}
+	}
+	other := obsWith("x", "1", normalizer.EventTypeCreated, at(41), normalizer.DerivedStatusHealthy, false)
+	other.OwnerReferences = nil
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{dep, rs, pod, pod2, other}); err != nil {
+		t.Fatal(err)
+	}
+	rows, more, err := s.Subtree(ctx, "default", "dep", at(30), at(60))
+	if err != nil || more {
+		t.Fatal(err, more)
+	}
+	var got []string
+	for _, r := range rows {
+		got = append(got, r.UID+"@"+r.ObservedAt.Sub(t0).String())
+	}
+	want := []string{"dep@0s", "p1@2m0s", "p1@40m0s", "rs-1@1m0s"}
+	if len(got) != len(want) {
+		t.Fatalf("구간 앞의 마지막 관측과 구간 안의 관측, 하위만: %v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%v", got)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 // 장애 화면의 계산: 한 줄 결론, 걸린 시간, 재연 주소. 화면과 떼어 두어 따로 시험한다.
-import type { Incident, IncidentWarning } from "../api/types";
+import type { Incident, IncidentFinding, IncidentWarning } from "../api/types";
 import { formatElapsed, replaySearch, canReplay } from "./replay";
+import { formatUsage } from "./usage";
 import { parseTime } from "./time";
 
 const MIN = 60_000;
@@ -100,4 +101,115 @@ export function incidentReplay(it: Pick<Incident, "root" | "start" | "end">, now
 /** "Pod 2개" 처럼, 이유가 나온 리소스 수를 사람 말로. */
 export function resourcesText(n: number): string {
   return n === 1 ? "1개" : `${n}개`;
+}
+
+// ---- 근거 문장 ----
+
+const EXIT_CODE: Record<string, string> = {
+  "0": "정상 종료 뒤 다시 시작",
+  "1": "앱 오류",
+  "2": "잘못된 사용(설정·인자)",
+  "126": "실행 권한 없음",
+  "127": "실행 파일 없음",
+  "137": "강제 종료(SIGKILL: liveness 실패나 메모리)",
+  "139": "메모리 접근 오류(SIGSEGV)",
+  "143": "종료 신호(SIGTERM)",
+};
+
+const SPEC_LABEL: Record<string, string> = {
+  image: "이미지",
+  container: "컨테이너 추가",
+  replicas: "복제본 수",
+  "limits.memory": "메모리 한도",
+  "limits.cpu": "CPU 한도",
+  "requests.memory": "메모리 요청",
+  "requests.cpu": "CPU 요청",
+};
+
+export const LEVEL_LABEL: Record<IncidentFinding["level"], string> = { cause: "기록으로 확인", likely: "가능성 높음", context: "참고" };
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" ? v : 0);
+const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+const bytes = (v: number) => formatUsage(v, "memory");
+const cores = (micro: number) => formatUsage(micro / 1e6, "cpu");
+
+/** 장애 시작과 견준 때: "12분 전", "시작할 때", "시작 3분 뒤". */
+export function relativeToStart(at: string | undefined, start: string): string {
+  const a = parseTime(at ?? null);
+  const s = parseTime(start);
+  if (a === null || s === null) return "";
+  const d = Math.round((s - a) / MIN);
+  if (d === 0) return "시작할 때";
+  return d > 0 ? `시작 ${formatElapsed(d * MIN)} 전` : `시작 ${formatElapsed(-d * MIN)} 뒤`;
+}
+
+/** 근거 하나를 문장으로: 제목과 덧붙임. */
+export function findingText(f: IncidentFinding, start: string): { title: string; detail: string } {
+  const d = f.data;
+  const who = f.resource ? `${f.resource.name}${f.container ? ` / ${f.container}` : ""}` : "";
+  const when = relativeToStart(f.at, start);
+  const tools = list(d.tools);
+  const by = tools.length > 0 ? ` (${tools.join(", ")})` : "";
+  switch (f.code) {
+    case "oom": {
+      const limit = str(d.limit);
+      const peak = num(d.peakBytes);
+      const lim = num(d.limitBytes);
+      if (!limit) return { title: `${who}: 메모리 부족으로 강제 종료 ${num(d.count)}회 (OOMKilled)`, detail: "컨테이너에 메모리 한도가 없습니다. 노드 메모리가 모자라 커널이 종료했을 수 있습니다." };
+      return {
+        title: `${who}: 메모리 한도 ${limit} 를 다 써서 강제 종료 ${num(d.count)}회 (OOMKilled)`,
+        detail: peak > 0 && lim > 0 ? `종료 직전 측정된 최대 사용량 ${bytes(peak)} (한도의 ${Math.round((peak / lim) * 100)}%). 30초 간격 측정이라 실제 최고치는 더 높을 수 있습니다.` : "종료 직전 사용량 측정값이 없습니다.",
+      };
+    }
+    case "crash": {
+      const codes = Object.entries((d.exitCodes as Record<string, number>) ?? {});
+      const text = codes.map(([c, n]) => `${c}${EXIT_CODE[c] ? ` ${EXIT_CODE[c]}` : ""} ${n}회`).join(", ");
+      return { title: `${who}: 비정상 종료 뒤 재시작 ${num(d.count)}회`, detail: `종료 코드: ${text || "모름"}. 원인은 그때의 컨테이너 로그(이전 로그)에서 확인합니다.` };
+    }
+    case "capacity":
+      return { title: `노드 자원이 모자라 Pod 를 배치하지 못함 (${list(d.resources).join(", ")})`, detail: str(d.message) };
+    case "scheduling":
+      return { title: "배치할 수 있는 노드가 없음 (FailedScheduling)", detail: str(d.message) };
+    case "volume":
+    case "image":
+    case "config":
+    case "evicted": {
+      const title = f.code === "volume" ? warningTitle(str(d.reason)) : f.code === "image" ? "이미지를 받지 못함" : f.code === "config" ? "컨테이너 설정 오류 (없는 ConfigMap·Secret 등)" : "노드 자원이 모자라 쫓겨남 (Evicted)";
+      return { title: `${who}: ${title}`, detail: `${str(d.message)}${num(d.count) > 1 ? ` (×${num(d.count)})` : ""}` };
+    }
+    case "liveness":
+      return { title: `${who}: liveness 검사 실패 ${num(d.count)}회 → kubelet 이 컨테이너를 다시 시작함`, detail: str(d.message) };
+    case "security":
+      return { title: `${who}: 보안 탐지로 격리됨`, detail: str(d.message) };
+    case "node":
+      return { title: `노드 ${f.resource?.name ?? ""} 이 같은 때 문제 (${list(d.reasons).join(", ")})`, detail: `${when}부터` };
+    case "cpu": {
+      const peak = num(d.peakMicro);
+      const lim = num(d.limitMicro);
+      return { title: `${who}: CPU 를 한도 ${cores(lim)} 의 ${Math.round((peak / Math.max(1, lim)) * 100)}% 까지 씀`, detail: "한도에 닿으면 CPU 스로틀링으로 느려지고, 상태 검사가 늦어 실패할 수 있습니다. 장애 시작 전 30분 기준." };
+    }
+    case "spec": {
+      const what = SPEC_LABEL[str(d.what)] ?? str(d.what);
+      const manual = tools.some((t) => t.startsWith("kubectl"));
+      return {
+        title: `${when}: ${who ? `${f.resource?.name} ` : ""}${what}${f.container ? ` (${f.container})` : ""} ${str(d.from) || "없음"} → ${str(d.to) || "없음"}${by}`,
+        detail: manual ? "kubectl 로 직접 바꿨습니다. Git(Argo CD)을 거치지 않은 변경입니다." : "",
+      };
+    }
+    case "manual":
+      return { title: `${when}: ${str(d.manager)} 로 직접 수정 (${str(d.operation)})`, detail: "Git(Argo CD)을 거치지 않은 변경입니다. 누가 했는지는 API 서버 감사 로그에서 확인합니다." };
+    case "rollout":
+      return { title: `${when}: 새 ReplicaSet ${f.resource?.name ?? ""} 로 배포 시작${by}`, detail: "" };
+    case "deploy": {
+      const user = str(d.username);
+      return { title: `${when}: Argo CD 배포 ${str(d.revision).slice(0, 7)}${user ? ` (${user} 가 수동 동기화)` : ""}`, detail: f.resource ? `앱 ${f.resource.name}` : "" };
+    }
+    case "configmap": {
+      const keys = list(d.keys);
+      return { title: `${when}: ConfigMap ${f.resource?.name ?? ""} 의 값 바뀜${keys.length ? ` (${keys.join(", ")}${d.more ? " 등" : ""})` : ""}`, detail: d.hidden ? "볼 권한이 없는 키는 뺐습니다." : "" };
+    }
+  }
+  return { title: `${who} ${f.code}`, detail: "" };
 }

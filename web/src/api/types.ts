@@ -1250,3 +1250,42 @@ export interface IncidentsResponse {
   items: Incident[];
   more: boolean;
 }
+
+/** 장애의 근거. level: cause = 기록으로 확인됨, likely = 시간이 맞는 후보, context = 참고 */
+export interface IncidentFinding {
+  code: "oom" | "crash" | "capacity" | "scheduling" | "volume" | "image" | "config" | "evicted" | "liveness" | "security" | "node" | "cpu" | "spec" | "manual" | "rollout" | "deploy" | "configmap" | string;
+  level: "cause" | "likely" | "context";
+  at?: string;
+  resource?: ResourceRef;
+  container?: string;
+  data: Record<string, unknown>;
+}
+
+export interface IncidentRestart {
+  at: string;
+  pod: ResourceRef;
+  container: string;
+  reason: string;
+  exitCode: number | null;
+  count: number;
+}
+
+export interface IncidentContainer {
+  pod?: ResourceRef;
+  name: string;
+  image: string;
+  requests?: Record<string, string>;
+  limits?: Record<string, string>;
+  memoryLimitBytes?: number;
+  cpuLimitMicro?: number;
+}
+
+export interface IncidentEvidence {
+  from: string;
+  to: string;
+  findings: IncidentFinding[];
+  restarts: IncidentRestart[];
+  containers: IncidentContainer[];
+  usage: UsageResponse | null;
+  truncated: boolean;
+}

@@ -51,6 +51,7 @@ import type {
   RolloutsParams,
   RolloutsResponse,
   IncidentsResponse,
+  IncidentEvidence,
   SchedulingResponse,
   AskAbout,
   PodMessage,
@@ -482,6 +483,9 @@ export const api = {
 
   incidents: (p: { namespace?: string; from?: string; to?: string }, signal?: AbortSignal) =>
     getJson<IncidentsResponse>("/incidents", { namespace: p.namespace, from: p.from, to: p.to }, signal),
+
+  incidentEvidence: (p: { root: string; start: string; end: string | null }, signal?: AbortSignal) =>
+    getJson<IncidentEvidence>("/incidents/evidence", { root: p.root, start: p.start, end: p.end ?? undefined }, signal),
 
   rollouts: (p: RolloutsParams, signal?: AbortSignal) =>
     getJson<RolloutsResponse>("/rollouts", { namespace: p.namespace, from: p.from, to: p.to }, signal),

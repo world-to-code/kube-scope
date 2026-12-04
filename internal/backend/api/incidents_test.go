@@ -96,3 +96,20 @@ func TestTimelineBadCountsIncidentsOnly(t *testing.T) {
 		t.Errorf("api 는 40분부터 끝까지: %+v %+v", out.Buckets[39], out.Buckets[40])
 	}
 }
+
+func TestFoldApps(t *testing.T) {
+	app := incident.Incident{Root: incident.Ref{UID: "a", Kind: "Application", Name: "n8n-app"}, Start: mins(-50), End: mins(-38),
+		Stretches: []incident.Stretch{{Ref: incident.Ref{UID: "a", Kind: "Application"}, Start: mins(-50), End: mins(-38), Reasons: []string{"Progressing"}}}}
+	dep := incident.Incident{Root: incident.Ref{UID: "d", Kind: "Deployment", Namespace: "aiops", Name: "n8n"}, Start: mins(-49), End: mins(-40),
+		Stretches: []incident.Stretch{{Ref: incident.Ref{UID: "p"}, Start: mins(-49), End: mins(-40), Reasons: []string{"NoAvailableReplicas"}}}}
+	other := incident.Incident{Root: incident.Ref{UID: "o", Kind: "Deployment", Namespace: "aiops", Name: "web"}, Start: mins(-49), End: mins(-40)}
+	got := foldApps([]incident.Incident{app, other, dep}, map[string][]string{"a": {"Deployment/aiops/n8n"}})
+	if len(got) != 2 || got[1].Root.UID != "d" || len(got[1].Stretches) != 2 || !got[1].Start.Equal(mins(-50)) || !got[1].End.Equal(mins(-38)) {
+		t.Fatalf("앱 장애는 같은 때의 n8n 장애로: %+v", got)
+	}
+	late := app
+	late.Start, late.End = mins(-200), mins(-190)
+	if got := foldApps([]incident.Incident{late, dep}, map[string][]string{"a": {"Deployment/aiops/n8n"}}); len(got) != 2 {
+		t.Errorf("때가 다르면 따로: %+v", got)
+	}
+}

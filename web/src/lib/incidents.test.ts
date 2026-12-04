@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Incident } from "../api/types";
-import { durationText, headline, incidentReplay } from "./incidents";
+import { durationText, findingText, headline, incidentReplay } from "./incidents";
 
 const base: Incident = {
   id: "d@t",
@@ -53,5 +53,23 @@ describe("걸린 시간과 재연", () => {
     const done = new URLSearchParams(incidentReplay({ ...base, end: "2026-12-04T10:20:00Z" }, now, null)?.search);
     expect(done.get("to")).toBe("2026-12-04T10:25:00Z");
     expect(incidentReplay({ ...base, root: { ...base.root, kind: "Node" } }, now, null)).toBeNull();
+  });
+});
+
+describe("근거 문장", () => {
+  const start = "2026-12-04T10:00:00Z";
+  it("OOM: 한도와 직전 최대 사용량", () => {
+    const t = findingText({ code: "oom", level: "cause", resource: { uid: "p", kind: "Pod", namespace: "d", name: "api-1" }, container: "app", data: { count: 2, limit: "768Mi", limitBytes: 768 * 2 ** 20, peakBytes: 767 * 2 ** 20 } }, start);
+    expect(t.title).toBe("api-1 / app: 메모리 한도 768Mi 를 다 써서 강제 종료 2회 (OOMKilled)");
+    expect(t.detail).toMatch(/최대 사용량 767Mi \(한도의 100%\)/);
+  });
+  it("한도 변경은 시작 기준 시각과 도구, kubectl 이면 Git 밖의 변경", () => {
+    const t = findingText({ code: "spec", level: "likely", at: "2026-12-04T09:35:00Z", resource: { uid: "d", kind: "Deployment", namespace: "d", name: "api" }, container: "app", data: { what: "limits.memory", from: "1Gi", to: "768Mi", tools: ["kubectl-patch"] } }, start);
+    expect(t.title).toBe("시작 25분 전: api 메모리 한도 (app) 1Gi → 768Mi (kubectl-patch)");
+    expect(t.detail).toMatch(/Git/);
+  });
+  it("크래시: 종료 코드의 뜻", () => {
+    const t = findingText({ code: "crash", level: "cause", resource: { uid: "p", kind: "Pod", namespace: "d", name: "api-1" }, container: "app", data: { count: 3, exitCodes: { "1": 3 } } }, start);
+    expect(t.detail).toContain("1 앱 오류 3회");
   });
 });

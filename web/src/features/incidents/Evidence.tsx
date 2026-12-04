@@ -1,0 +1,136 @@
+import { useQuery } from "@tanstack/react-query";
+import { incidentEvidenceQuery } from "../../api/queries";
+import type { Incident, IncidentEvidence, IncidentFinding } from "../../api/types";
+import { ErrorState, SkeletonRows } from "../../components/States";
+import { TimeText } from "../../components/TimeText";
+import { UsageChart } from "../../components/UsageChart";
+import { findingText, LEVEL_LABEL } from "../../lib/incidents";
+import { parseTime } from "../../lib/time";
+import { indexUsage, pointsOf } from "../../lib/usage";
+
+const LEVEL_CLASS: Record<IncidentFinding["level"], string> = {
+  cause: "border-st-error text-st-error",
+  likely: "border-st-degraded text-st-degraded",
+  context: "border-line-strong text-ink-3",
+};
+
+function Finding({ f, start }: { f: IncidentFinding; start: string }) {
+  const t = findingText(f, start);
+  return (
+    <li className="flex min-w-0 gap-2.5 py-1.5">
+      <span className={`mt-0.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold ${LEVEL_CLASS[f.level]}`}>{LEVEL_LABEL[f.level]}</span>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-ink">{t.title}</span>
+        {t.detail ? (
+          <span className="block text-xs break-words text-ink-2" title={t.detail}>
+            {t.detail}
+          </span>
+        ) : null}
+      </span>
+    </li>
+  );
+}
+
+/** 사용량을 그릴 Pod: 재시작한 것을 먼저, 많아야 둘. */
+function chartPods(ev: IncidentEvidence): string[] {
+  const items = ev.usage?.items ?? [];
+  const restarted = [...new Set(ev.restarts.map((r) => r.pod.uid))].filter((uid) => items.some((p) => p.uid === uid));
+  const rest = items.map((p) => p.uid).filter((uid) => !restarted.includes(uid));
+  return [...restarted, ...rest].slice(0, 2);
+}
+
+/** Pod 의 컨테이너 한도 합. 하나라도 한도가 없으면 null (합이 한도가 아니다). */
+function podLimit(ev: IncidentEvidence, pod: string, metric: "cpu" | "memory"): number | null {
+  const own = ev.containers.filter((c) => c.pod?.uid === pod);
+  const cs = own.length > 0 ? own : ev.containers.filter((c) => !c.pod);
+  if (cs.length === 0) return null;
+  let sum = 0;
+  for (const c of cs) {
+    const v = metric === "memory" ? c.memoryLimitBytes : c.cpuLimitMicro;
+    if (!v) return null;
+    sum += metric === "memory" ? v : v / 1e6;
+  }
+  return sum;
+}
+
+export function Evidence({ it }: { it: Incident }) {
+  const q = useQuery(incidentEvidenceQuery({ root: it.root.uid, start: it.start, end: it.end }));
+  if (q.isPending) return <SkeletonRows rows={3} height={40} />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  const ev = q.data;
+  const usage = indexUsage(ev.usage ?? undefined);
+  const start = parseTime(it.start) ?? 0;
+  const pods = chartPods(ev);
+  return (
+    <section aria-label="근거" className="mt-3 space-y-4">
+      <div>
+        <h3 className="text-sm font-bold text-ink">무엇이 있었나</h3>
+        {ev.findings.length > 0 ? (
+          <ul className="mt-1 divide-y divide-line">
+            {ev.findings.map((f, i) => (
+              <Finding key={`${f.code}-${i}`} f={f} start={it.start} />
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-sm text-ink-2">
+            규칙으로 찾은 근거가 없습니다. 장애 앞 2시간 동안 이미지·한도·복제본 변경, kubectl 직접 수정, 배포, ConfigMap 변경이 기록되지 않았고, 재시작·볼륨·스케줄링 경고도 없습니다. 재연과 이벤트에서 그때의 흐름을 보세요.
+          </p>
+        )}
+        {ev.truncated ? <p className="mt-1 text-xs text-ink-3">관측이 많아 최근 것만 살폈습니다.</p> : null}
+      </div>
+      {usage && pods.length > 0 ? (
+        <div>
+          <h3 className="text-sm font-bold text-ink">그때의 사용량</h3>
+          <p className="text-xs text-ink-3">장애 30분 전부터. 빨간 점선은 한도, 세로선은 재시작(빨강은 OOM)과 장애 시작입니다. 30초마다 측정한 값이라 짧은 치솟음은 안 보일 수 있습니다.</p>
+          {pods.map((uid) => {
+            const pod = usage.pods.get(uid);
+            const marks = [
+              { t: start, label: "장애 시작", tone: "warn" as const },
+              ...ev.restarts
+                .filter((r) => r.pod.uid === uid)
+                .map((r) => ({ t: parseTime(r.at) ?? 0, label: `${r.container} 재시작 (${r.reason || "이유 모름"}${r.exitCode !== null ? `, ${r.exitCode}` : ""})`, tone: r.reason === "OOMKilled" ? ("error" as const) : ("warn" as const) })),
+            ];
+            return (
+              <div key={uid} className="mt-2">
+                <p className="truncate text-sm font-semibold text-ink-2">{pod?.name ?? uid}</p>
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <UsageChart metric="memory" points={pointsOf(pod, "memory")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "memory")} marks={marks} />
+                  <UsageChart metric="cpu" points={pointsOf(pod, "cpu")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "cpu")} marks={marks} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      {ev.restarts.length > 0 ? (
+        <div className="overflow-x-auto rounded-md border border-line">
+          <table className="w-full min-w-[560px] text-sm">
+            <caption className="px-3 pt-2 text-left text-sm font-bold text-ink">재시작 {ev.restarts.length}번</caption>
+            <thead className="text-xs text-ink-2">
+              <tr>
+                <th scope="col" className="px-3 py-1.5 text-left font-semibold">시각</th>
+                <th scope="col" className="px-3 py-1.5 text-left font-semibold">Pod / 컨테이너</th>
+                <th scope="col" className="px-3 py-1.5 text-left font-semibold">직전 종료</th>
+                <th scope="col" className="px-3 py-1.5 text-right font-semibold">종료 코드</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ev.restarts.map((r, i) => (
+                <tr key={`${r.at}-${r.pod.uid}-${r.container}-${i}`} className="border-t border-line">
+                  <td className="px-3 py-1.5">
+                    <TimeText iso={r.at} relative={false} />
+                  </td>
+                  <td className="truncate px-3 py-1.5 text-ink">
+                    {r.pod.name} / {r.container}
+                  </td>
+                  <td className={`px-3 py-1.5 font-semibold ${r.reason === "OOMKilled" ? "text-st-error" : "text-ink-2"}`}>{r.reason || "모름"}</td>
+                  <td className="tnum px-3 py-1.5 text-right">{r.exitCode ?? "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}

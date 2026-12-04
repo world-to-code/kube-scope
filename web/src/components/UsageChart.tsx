@@ -14,6 +14,8 @@ export const UsageChart = memo(function UsageChart({
   step,
   request,
   live,
+  limit = null,
+  marks = [],
 }: {
   metric: UsageMetric;
   points: readonly UsagePoint[];
@@ -23,13 +25,18 @@ export const UsageChart = memo(function UsageChart({
   /** Pod 의 요청량. 모르면 null */
   request: number | null;
   live: boolean;
+  /** 한도 (넘으면 OOM·스로틀링). 주면 선을 긋는다 */
+  limit?: number | null;
+  /** 세로 표시 (재시작 등) */
+  marks?: readonly { t: number; label: string; tone: "error" | "warn" }[];
 }) {
   const [picked, setPicked] = useState<number | null>(null);
   const titleId = useId();
   const peak = points.reduce((a, p) => Math.max(a, p.v), 0);
   // 요청량이 실제 사용량보다 훨씬 크면 선을 그리지 않는다. 그리면 사용량이 바닥에 붙어 변화가 보이지 않는다.
   const showRequest = request !== null && request > 0 && request <= peak * 3;
-  const max = niceMax(Math.max(peak, showRequest ? request : 0), metric);
+  const showLimit = limit !== null && limit > 0;
+  const max = niceMax(Math.max(peak, showRequest ? request : 0, showLimit ? limit : 0), metric);
   const x = (t: number) => ((t - from) / Math.max(1, to - from)) * 100;
   const y = (v: number) => TOP + (1 - v / max) * (H - TOP);
   const d = useMemo(() => {
@@ -68,6 +75,7 @@ export const UsageChart = memo(function UsageChart({
           최고 {formatUsage(peak, metric)}
           {request !== null ? ` · 요청 ${formatUsage(request, metric)}` : ""}
           {request !== null && request > 0 && now ? ` (요청의 ${Math.round((now.v / request) * 100)}%)` : ""}
+          {showLimit ? ` · 한도 ${formatUsage(limit, metric)} (최고가 한도의 ${Math.round((peak / limit) * 100)}%)` : ""}
         </span>
       </figcaption>
       <div className="grid grid-cols-[52px_minmax(0,1fr)]">
@@ -106,6 +114,21 @@ export const UsageChart = memo(function UsageChart({
               <span className="absolute left-1 bottom-0.5 rounded-sm bg-surface px-1 text-xs text-ink-2">요청</span>
             </span>
           ) : null}
+          {showLimit ? (
+            <span className="pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-st-error" style={{ top: y(limit) }}>
+              <span className="absolute right-1 bottom-0.5 rounded-sm bg-surface px-1 text-xs font-semibold text-st-error">한도</span>
+            </span>
+          ) : null}
+          {marks.map((m, i) =>
+            m.t < from || m.t > to ? null : (
+              <span
+                key={`${m.t}-${i}`}
+                title={m.label}
+                className={`pointer-events-none absolute inset-y-0 w-0.5 ${m.tone === "error" ? "bg-st-error" : "bg-st-degraded"} opacity-80`}
+                style={{ left: `${x(m.t)}%` }}
+              />
+            ),
+          )}
           {now ? (
             <span
               aria-hidden

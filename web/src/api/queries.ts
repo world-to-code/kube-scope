@@ -514,6 +514,15 @@ export const incidentsQuery = (p: { namespace: string | null; spanMs: number; at
     placeholderData: keepPreviousData,
   });
 
+/** 장애 하나의 근거. 끝난 장애는 바뀌지 않으므로 다시 받지 않는다. */
+export const incidentEvidenceQuery = (p: { root: string; start: string; end: string | null }) =>
+  queryOptions({
+    queryKey: ["incidentEvidence", p.root, p.start, p.end] as const,
+    queryFn: ({ signal }) => api.incidentEvidence(p, signal),
+    refetchInterval: p.end === null ? slow(null) : false,
+    staleTime: p.end === null ? stale(null) : Infinity,
+  });
+
 /** 재연. `live` 가 아니면(끝이 고정된 구간) 다시 받지 않는다. */
 export const storyQuery = (p: { uid: string; from: string; to: string | null }) =>
   queryOptions({

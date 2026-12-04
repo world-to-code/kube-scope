@@ -106,6 +106,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"Subtree": func(ctx context.Context) (out []string, err error) {
+			rows, _, err := s.Subtree(ctx, c, "pod-a", from, to)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
 		"Warnings": func(ctx context.Context) (out []string, err error) {
 			rows, err := s.Warnings(ctx, c, append(slices.Clone(uids), "other-a"), from, to)
 			for _, r := range rows {
@@ -220,6 +227,10 @@ func TestScope(t *testing.T) {
 			if strings.HasPrefix(u, "pod-") {
 				out["Quarantines"] = append(out["Quarantines"], u)
 			}
+		}
+		out["Subtree"] = nil
+		if slices.Contains(uids, "pod-a") {
+			out["Subtree"] = []string{"pod-a"}
 		}
 		out["ConfigChanges"] = nil
 		if slices.Contains(uids, "cm-a") {

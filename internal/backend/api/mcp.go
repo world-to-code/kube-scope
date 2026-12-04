@@ -156,6 +156,18 @@ var mcpTools = []mcpTool{
 		}),
 		run: (*Server).toolIncidents,
 	},
+	{
+		Name: "incident_evidence", Title: "장애의 근거",
+		Description: "incidents 의 장애 하나(root, start, end)의 근거를 준다: 판정(findings: oom 은 한도와 그때 최대 메모리, crash 는 종료 코드, " +
+			"spec 은 장애 앞의 이미지·한도·복제본 변경과 바꾼 도구, manual 은 kubectl 직접 수정, capacity·volume·image·config·node·security), " +
+			"재시작, 컨테이너 한도, Argo CD 배포, ConfigMap 변경, 사용량. level 이 cause 면 기록으로 확인된 것, likely 는 시간이 맞는 후보다.",
+		InputSchema: schema(map[string]any{
+			"root":  prop("string", "incidents 의 root.uid"),
+			"start": prop("string", "incidents 의 start (RFC 3339)"),
+			"end":   prop("string", "incidents 의 end. 진행 중이면 비운다."),
+		}, "root", "start"),
+		run: (*Server).toolEvidence,
+	},
 }
 
 func init() {
@@ -460,6 +472,18 @@ func (s *Server) toolIncidents(ctx context.Context, a mcpArgs) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"link": s.link("/incidents", ""), "incidents": out}, nil
+}
+
+func (s *Server) toolEvidence(ctx context.Context, a mcpArgs) (any, error) {
+	q := url.Values{}
+	setIf(q, "root", a.str("root"))
+	setIf(q, "start", a.str("start"))
+	setIf(q, "end", a.str("end"))
+	out, err := s.get(ctx, s.incidentEvidence, q, "")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"link": s.link("/incidents", ""), "evidence": out}, nil
 }
 
 func (s *Server) toolProblems(ctx context.Context, a mcpArgs) (any, error) {

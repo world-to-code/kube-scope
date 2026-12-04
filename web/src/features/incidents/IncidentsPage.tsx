@@ -6,6 +6,7 @@ import type { Incident } from "../../api/types";
 import { ChevronDownIcon, ChevronRightIcon, ReplayIcon, RewindIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { Evidence } from "./Evidence";
 import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
 import { causeWarning, durationText, headline, incidentReplay, reasonTitle } from "../../lib/incidents";
@@ -165,10 +166,11 @@ function Row({ it, now, namespace }: { it: Incident; now: number; namespace: str
         className="mt-2 inline-flex h-8 items-center gap-1 rounded-md px-1 text-sm font-semibold text-accent hover:underline"
       >
         {open ? <ChevronDownIcon width={14} height={14} /> : <ChevronRightIcon width={14} height={14} />}
-        관련 리소스 {it.memberCount}개{(it.warnings?.length ?? 0) > 1 ? ` · 경고 ${it.warnings?.length}가지` : ""}
+        근거와 관련 리소스 {it.memberCount}개{(it.warnings?.length ?? 0) > 1 ? ` · 경고 ${it.warnings?.length}가지` : ""}
       </button>
       {open ? (
         <div id={detailId}>
+          <Evidence it={it} />
           <Members it={it} />
           {(it.warnings?.length ?? 0) > 0 ? (
             <ul aria-label="장애 동안의 경고" className="mt-3 space-y-1.5">

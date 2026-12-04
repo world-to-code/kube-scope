@@ -1,0 +1,681 @@
+package api
+
+import (
+	"cmp"
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+// 장애 하나의 근거: 재시작과 종료 코드, 컨테이너 한도와 그때의 사용량, 장애 앞의 변경(누가 어떤 도구로 무엇을),
+// 볼륨·스케줄링·노드·보안의 경고. 규칙으로 판정할 수 있는 것은 판정(findings)하고, 원자료도 함께 준다.
+
+const (
+	evidenceLookback = 2 * time.Hour    // 이만큼 앞의 변경까지 본다
+	evidenceRecent   = 30 * time.Minute // 이 안의 변경은 원인일 수 있다
+	evidenceAfter    = 5 * time.Minute
+	evidenceMaxSpan  = 24 * time.Hour
+	usageBefore      = 30 * time.Minute
+)
+
+// Finding 의 수준: cause = 그 자체가 원인으로 기록됨, likely = 원인일 가능성이 큼, context = 참고.
+type finding struct {
+	Code      string         `json:"code"`
+	Level     string         `json:"level"`
+	At        *time.Time     `json:"at,omitempty"`
+	Resource  *ResourceRef   `json:"resource,omitempty"`
+	Container string         `json:"container,omitempty"`
+	Data      map[string]any `json:"data"`
+}
+
+type restartItem struct {
+	At        time.Time   `json:"at"`
+	Pod       ResourceRef `json:"pod"`
+	Container string      `json:"container"`
+	Reason    string      `json:"reason"`
+	ExitCode  *int64      `json:"exitCode"`
+	Count     int64       `json:"count"`
+}
+
+type containerLimits struct {
+	Pod       *ResourceRef      `json:"pod,omitempty"` // 없으면 워크로드의 템플릿
+	Name      string            `json:"name"`
+	Image     string            `json:"image"`
+	Requests  map[string]string `json:"requests,omitempty"`
+	Limits    map[string]string `json:"limits,omitempty"`
+	MemoryMax int64             `json:"memoryLimitBytes,omitempty"`
+	CPUMax    int64             `json:"cpuLimitMicro,omitempty"`
+}
+
+type specDiff struct {
+	At        time.Time   `json:"at"`
+	Resource  ResourceRef `json:"resource"`
+	What      string      `json:"what"` // image | requests.memory | limits.cpu | replicas ...
+	Container string      `json:"container,omitempty"`
+	From      string      `json:"from"`
+	To        string      `json:"to"`
+}
+
+type editItem struct {
+	edit
+	Tool string `json:"tool"` // kubectl | argocd | helm | kubescope | controller | other
+}
+
+type rolloutAt struct {
+	At         time.Time   `json:"at"`
+	ReplicaSet ResourceRef `json:"replicaSet"`
+}
+
+type evidence struct {
+	From       time.Time          `json:"from"`
+	To         time.Time          `json:"to"`
+	Findings   []finding          `json:"findings"`
+	Restarts   []restartItem      `json:"restarts"`
+	Containers []containerLimits  `json:"containers"`
+	Diffs      []specDiff         `json:"diffs"`
+	Edits      []editItem         `json:"edits"`
+	Rollouts   []rolloutAt        `json:"rollouts"`
+	Deploys    []deploy           `json:"deploys"`
+	Configs    []configChangeItem `json:"configs"`
+	Usage      *usageResponse     `json:"usage"`
+	Warnings   []incidentWarning  `json:"warnings"`
+	Nodes      []incidentMember   `json:"nodes"`
+	Truncated  bool               `json:"truncated"`
+	Stretches  []incidentMember   `json:"members"`
+}
+
+type configChangeItem struct {
+	At        time.Time   `json:"at"`
+	ConfigMap ResourceRef `json:"configMap"`
+	Keys      []string    `json:"keys"`
+	More      bool        `json:"more"`
+	Hidden    bool        `json:"hidden"`
+}
+
+// 저장된 Pod·워크로드의 모습 가운데 근거에 쓰는 것.
+type containerSpec struct {
+	Name      string `json:"name"`
+	Image     string `json:"image"`
+	Resources struct {
+		Requests map[string]string `json:"requests"`
+		Limits   map[string]string `json:"limits"`
+	} `json:"resources"`
+}
+
+type terminated struct {
+	Reason   string `json:"reason"`
+	ExitCode *int64 `json:"exitCode"`
+}
+
+type objectJSON struct {
+	Spec struct {
+		Replicas   *int64          `json:"replicas"`
+		NodeName   string          `json:"nodeName"`
+		Containers []containerSpec `json:"containers"`
+		Template   struct {
+			Containers []containerSpec `json:"containers"`
+		} `json:"template"`
+	} `json:"spec"`
+	Status struct {
+		ContainerStatuses []struct {
+			Name         string `json:"name"`
+			RestartCount int64  `json:"restartCount"`
+			State        struct {
+				Waiting struct {
+					Reason string `json:"reason"`
+				} `json:"waiting"`
+				Terminated terminated `json:"terminated"`
+			} `json:"state"`
+			LastState struct {
+				Terminated terminated `json:"terminated"`
+			} `json:"lastState"`
+		} `json:"containerStatuses"`
+	} `json:"status"`
+	Managers []edit `json:"managers"`
+}
+
+func parseObject(raw json.RawMessage) objectJSON {
+	var o objectJSON
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &o) // 모르는 모양이면 빈 값
+	}
+	return o
+}
+
+func quantity(v string, milli bool) int64 {
+	q, err := resource.ParseQuantity(v)
+	if err != nil {
+		return 0
+	}
+	if milli {
+		return q.MilliValue() * 1000 // 100만분의 1 코어
+	}
+	return q.Value()
+}
+
+func limitsOf(c containerSpec, pod *ResourceRef) containerLimits {
+	l := containerLimits{Pod: pod, Name: c.Name, Image: c.Image, Requests: c.Resources.Requests, Limits: c.Resources.Limits}
+	if v := c.Resources.Limits["memory"]; v != "" {
+		l.MemoryMax = quantity(v, false)
+	}
+	if v := c.Resources.Limits["cpu"]; v != "" {
+		l.CPUMax = quantity(v, true)
+	}
+	return l
+}
+
+// toolOf 는 managedFields 의 manager 이름으로 바꾼 도구를 가른다.
+func toolOf(manager string) string {
+	m := strings.ToLower(manager)
+	switch {
+	case strings.HasPrefix(m, "kubectl"):
+		return "kubectl"
+	case strings.HasPrefix(m, "argocd"):
+		return "argocd"
+	case strings.HasPrefix(m, "helm"):
+		return "helm"
+	case m == "kubescope":
+		return "kubescope"
+	case strings.HasPrefix(m, "kube-controller-manager"), strings.HasSuffix(m, "-controller"), strings.HasSuffix(m, "-operator"):
+		return "controller"
+	}
+	return "other"
+}
+
+// templateDiffs 는 워크로드 관측 둘 사이에 바뀐 이미지·요청·제한·복제본 수다.
+func templateDiffs(at time.Time, ref ResourceRef, a, b objectJSON) []specDiff {
+	var out []specDiff
+	add := func(what, container, from, to string) {
+		if from != to {
+			out = append(out, specDiff{At: at, Resource: ref, What: what, Container: container, From: from, To: to})
+		}
+	}
+	if a.Spec.Replicas != nil && b.Spec.Replicas != nil && *a.Spec.Replicas != *b.Spec.Replicas {
+		add("replicas", "", itoa(*a.Spec.Replicas), itoa(*b.Spec.Replicas))
+	}
+	before := map[string]containerSpec{}
+	for _, c := range a.Spec.Template.Containers {
+		before[c.Name] = c
+	}
+	if len(before) == 0 {
+		return out // 앞의 관측에 템플릿이 없으면(예전 수집기) 비교하지 않는다
+	}
+	for _, c := range b.Spec.Template.Containers {
+		p, ok := before[c.Name]
+		if !ok {
+			add("container", c.Name, "", c.Image)
+			continue
+		}
+		add("image", c.Name, p.Image, c.Image)
+		for _, k := range []string{"cpu", "memory"} {
+			add("requests."+k, c.Name, p.Resources.Requests[k], c.Resources.Requests[k])
+			add("limits."+k, c.Name, p.Resources.Limits[k], c.Resources.Limits[k])
+		}
+	}
+	return out
+}
+
+func itoa(n int64) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+var insufficient = regexp.MustCompile(`Insufficient ([a-zA-Z0-9./-]+)`)
+
+// incidentEvidence 는 ?root&start&end(진행 중이면 비움) 의 근거를 준다.
+func (s *Server) incidentEvidence(r *http.Request) (any, error) {
+	ctx := r.Context()
+	now := s.now().UTC()
+	root := r.URL.Query().Get("root")
+	if root == "" {
+		return nil, badRequest("root 가 필요하다")
+	}
+	start, err := parseTime(r, "start")
+	if err != nil {
+		return nil, err
+	}
+	if start.IsZero() {
+		return nil, badRequest("start 가 필요하다")
+	}
+	end, err := parseTime(r, "end")
+	if err != nil {
+		return nil, err
+	}
+	open := end.IsZero()
+	to := now
+	if !open {
+		if to = end.Add(evidenceAfter); to.After(now) {
+			to = now
+		}
+	}
+	if to.Before(start) {
+		return nil, badRequest("end 는 start 보다 앞설 수 없다")
+	}
+	if to.Sub(start) > evidenceMaxSpan { // 길게 이어진 장애는 시작 쪽을 본다 (원인은 시작에 있다)
+		to = start.Add(evidenceMaxSpan)
+	}
+	from := start.Add(-evidenceLookback)
+	rootRow, err := s.store.ResourceAt(ctx, s.cl(ctx), root, to)
+	if err != nil {
+		return nil, err
+	}
+	rows, truncated, err := s.store.Subtree(ctx, s.cl(ctx), root, from, to)
+	if err != nil {
+		return nil, err
+	}
+	ev := evidence{From: from, To: to, Truncated: truncated, Findings: []finding{}, Restarts: []restartItem{}, Containers: []containerLimits{},
+		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
+	rootRef := refOf(rootRow)
+
+	// 리소스마다 관측을 나눈다 (이미 uid, 시각 순이다).
+	type series struct {
+		ref  ResourceRef
+		rows []store.ResourceRow
+	}
+	var all []*series
+	for _, row := range rows {
+		if n := len(all); n == 0 || all[n-1].ref.UID != row.UID {
+			all = append(all, &series{ref: refOf(row)})
+		}
+		all[len(all)-1].rows = append(all[len(all)-1].rows, row)
+	}
+	var rootRows []store.ResourceRow
+	podLimits := map[string]map[string]containerLimits{} // pod uid → 컨테이너 이름 → 한도
+	podNode := map[string]string{}
+	var podUIDs, uids []string
+	for _, sr := range all {
+		uids = append(uids, sr.ref.UID)
+		switch {
+		case sr.ref.UID == root:
+			rootRows = sr.rows
+		case sr.ref.Kind == "ReplicaSet":
+			if first := sr.rows[0]; first.FirstSeenAt.After(from) && !first.FirstSeenAt.After(to) {
+				ev.Rollouts = append(ev.Rollouts, rolloutAt{At: first.FirstSeenAt.UTC(), ReplicaSet: sr.ref})
+			}
+		case sr.ref.Kind == "Pod":
+			podUIDs = append(podUIDs, sr.ref.UID)
+			ref := sr.ref
+			prev := map[string]int64{}
+			for _, row := range sr.rows {
+				o := parseObject(row.StatusJSON)
+				if o.Spec.NodeName != "" {
+					podNode[ref.UID] = o.Spec.NodeName
+				}
+				if len(o.Spec.Containers) > 0 && (podLimits[ref.UID] == nil || !row.ObservedAt.After(start)) {
+					m := map[string]containerLimits{}
+					for _, c := range o.Spec.Containers {
+						m[c.Name] = limitsOf(c, &ref)
+					}
+					podLimits[ref.UID] = m
+				}
+				for _, cs := range o.Status.ContainerStatuses {
+					if p, ok := prev[cs.Name]; ok && cs.RestartCount > p && !row.ObservedAt.Before(start.Add(-time.Minute)) {
+						t := cs.LastState.Terminated
+						ev.Restarts = append(ev.Restarts, restartItem{At: row.ObservedAt, Pod: ref, Container: cs.Name, Reason: t.Reason, ExitCode: t.ExitCode, Count: cs.RestartCount - p})
+					}
+					if !row.Deleted {
+						prev[cs.Name] = cs.RestartCount
+					}
+				}
+			}
+		}
+	}
+	if len(rootRows) == 0 {
+		rootRows = []store.ResourceRow{rootRow}
+	}
+	// 워크로드 템플릿의 한도 (장애 시작 때의 것)와, 장애 앞의 템플릿 변경.
+	var tmpl objectJSON
+	for i, row := range rootRows {
+		o := parseObject(row.StatusJSON)
+		if !row.ObservedAt.After(start) || i == 0 {
+			tmpl = o
+		}
+		if i > 0 {
+			ev.Diffs = append(ev.Diffs, templateDiffs(row.ObservedAt, rootRef, parseObject(rootRows[i-1].StatusJSON), o)...)
+		}
+	}
+	for _, c := range tmpl.Spec.Template.Containers {
+		ev.Containers = append(ev.Containers, limitsOf(c, nil))
+	}
+	for _, e := range editsOf(rootRows, from, to) {
+		ev.Edits = append(ev.Edits, editItem{edit: e, Tool: toolOf(e.Manager)})
+	}
+	if len(ev.Containers) == 0 { // 템플릿이 없는 종류(Pod 하나 등)는 첫 Pod 의 것을 쓴다
+		for _, uid := range podUIDs {
+			for _, l := range podLimits[uid] {
+				ev.Containers = append(ev.Containers, l)
+			}
+			break
+		}
+	}
+	slices.SortFunc(ev.Restarts, func(a, b restartItem) int { return a.At.Compare(b.At) })
+
+	// 그때의 관계: Argo CD 배포, 쓰는 ConfigMap 의 변경, 노드.
+	st, err := s.state(ctx, start)
+	if err != nil {
+		return nil, err
+	}
+	ev.Deploys = deploysOf(st, rootRow, from, to)
+	cmSet := map[string]bool{}
+	nodeSet := map[string]bool{}
+	for _, uid := range podUIDs {
+		for _, cm := range st.configMapsOf(uid) {
+			cmSet[cm] = true
+		}
+		for _, e := range st.out[uid] {
+			if e.Type == "runsOn" {
+				nodeSet[e.Target] = true
+			}
+		}
+	}
+	if len(cmSet) > 0 {
+		changes, err := s.store.ConfigChanges(ctx, s.cl(ctx), slices.Sorted(mapsKeys(cmSet)), from, to)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range changes {
+			ref := ResourceRef{UID: c.UID, Kind: "ConfigMap"}
+			if row, ok := st.Get(c.UID); ok {
+				ref = refOf(row)
+			}
+			ev.Configs = append(ev.Configs, configChangeItem{At: c.At.UTC(), ConfigMap: ref, Keys: c.Keys, More: c.More, Hidden: c.Hidden})
+		}
+	}
+	if len(nodeSet) > 0 {
+		ss, _, err := s.stretches(ctx, store.ProblemFilter{UIDs: slices.Sorted(mapsKeys(nodeSet)), From: start.Add(-usageBefore), To: to})
+		if err != nil {
+			return nil, err
+		}
+		for _, st := range ss {
+			if st.Significant() {
+				m := incidentMember{Resource: incRef(st.Ref), Start: st.Start, Reasons: st.Reasons}
+				if !st.Open {
+					e := st.End
+					m.End = &e
+				}
+				ev.Nodes = append(ev.Nodes, m)
+			}
+		}
+	}
+	// 장애에 든 구간 (이 워크로드 아래).
+	if ss, _, err := s.stretches(ctx, store.ProblemFilter{UIDs: uids, From: start.Add(-time.Minute), To: to}); err != nil {
+		return nil, err
+	} else {
+		for _, st := range ss {
+			if st.Significant() {
+				m := incidentMember{Resource: incRef(st.Ref), Start: st.Start, Reasons: st.Reasons, Restarts: st.Restarts, OOMKills: st.OOMKills}
+				if !st.Open {
+					e := st.End
+					m.End = &e
+				}
+				ev.Stretches = append(ev.Stretches, m)
+			}
+		}
+	}
+	// 경고.
+	warns, err := s.store.Warnings(ctx, s.cl(ctx), uids, start.Add(-2*time.Minute), to)
+	if err != nil {
+		return nil, err
+	}
+	refs := map[string]ResourceRef{}
+	for _, sr := range all {
+		refs[sr.ref.UID] = sr.ref
+	}
+	for _, w := range warns {
+		ev.Warnings = append(ev.Warnings, incidentWarning{Resource: refs[w.UID], Reason: w.Reason, Message: w.Message, Count: w.Count, Last: w.Last})
+	}
+	slices.SortFunc(ev.Warnings, func(a, b incidentWarning) int {
+		return cmp.Or(int(b.Count-a.Count), strings.Compare(a.Reason, b.Reason))
+	})
+	// 사용량: 장애 30분 전부터. DB 에 남은 동안만 (Prometheus 는 3단계).
+	uf := store.UsageFilter{Root: root, From: start.Add(-usageBefore), To: to, Pods: usageDetailPods}
+	uf.Step = max(usageSample, (to.Sub(uf.From) / usagePoints).Truncate(usageSample))
+	if !uf.From.Before(now.Add(-s.usageKeep+usageSample)) || s.usageKeep == 0 {
+		pu, more, err := s.store.PodUsage(ctx, s.cl(ctx), uf)
+		if err != nil {
+			return nil, err
+		}
+		u := usageResponse{From: uf.From, To: uf.To, StepSeconds: int(uf.Step.Seconds()), Truncated: more, Source: "kubescope", Items: make([]podUsage, len(pu))}
+		for i, p := range pu {
+			points := make([][3]int64, len(p.Points))
+			for j, v := range p.Points {
+				points[j] = [3]int64{v.At.Unix(), v.CPUMicro, v.MemoryBytes}
+			}
+			u.Items[i] = podUsage{UID: p.UID, Namespace: p.Namespace, Name: p.Name, Deleted: p.Deleted, Points: points}
+		}
+		ev.Usage = &u
+	}
+	ev.Findings = judge(&ev, start, podLimits)
+	return ev, nil
+}
+
+func mapsKeys(m map[string]bool) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for k := range m {
+			if !yield(k) {
+				return
+			}
+		}
+	}
+}
+
+// peakNear 는 Pod 의 at 앞 window 동안 가장 큰 메모리·CPU 와 그 시각이다.
+func peakNear(u *usageResponse, pod string, at time.Time, window time.Duration) (mem, cpu int64, when time.Time) {
+	if u == nil {
+		return
+	}
+	for _, p := range u.Items {
+		if p.UID != pod {
+			continue
+		}
+		for _, pt := range p.Points {
+			t := time.Unix(pt[0], 0).UTC()
+			if t.Before(at.Add(-window)) || t.After(at.Add(usageSample)) {
+				continue
+			}
+			if pt[2] > mem {
+				mem, when = pt[2], t
+			}
+			cpu = max(cpu, pt[1])
+		}
+	}
+	return
+}
+
+// judge 는 원자료에서 원인 후보를 고른다. 단정할 수 있는 것(kubelet 이 기록한 OOMKilled, 스케줄러의 Insufficient 등)은 cause,
+// 시간이 맞는 변경·한도 근처의 사용은 likely, 나머지는 context.
+func judge(ev *evidence, start time.Time, podLimits map[string]map[string]containerLimits) []finding {
+	var out []finding
+	at := func(t time.Time) *time.Time { return &t }
+	// 재시작: 컨테이너마다 OOM 과 그 밖의 종료를 나눠 센다.
+	type key struct{ pod, container string }
+	type agg struct {
+		pod         ResourceRef
+		oom, other  int64
+		first, last time.Time
+		codes       map[string]int64
+	}
+	byKey := map[key]*agg{}
+	var order []key
+	for _, r := range ev.Restarts {
+		k := key{r.Pod.UID, r.Container}
+		a := byKey[k]
+		if a == nil {
+			a = &agg{pod: r.Pod, first: r.At, codes: map[string]int64{}}
+			byKey[k] = a
+			order = append(order, k)
+		}
+		a.last = r.At
+		if r.Reason == "OOMKilled" {
+			a.oom += r.Count
+		} else {
+			a.other += r.Count
+			code := r.Reason
+			if r.ExitCode != nil {
+				code = itoa(*r.ExitCode)
+			}
+			a.codes[code] += r.Count
+		}
+	}
+	for _, k := range order {
+		a := byKey[k]
+		pod := a.pod
+		lim := podLimits[k.pod][k.container]
+		if a.oom > 0 {
+			mem, _, when := peakNear(ev.Usage, k.pod, a.last, 5*time.Minute)
+			d := map[string]any{"count": a.oom, "first": a.first, "last": a.last, "limit": lim.Limits["memory"], "limitBytes": lim.MemoryMax}
+			if mem > 0 {
+				d["peakBytes"], d["peakAt"] = mem, when
+			}
+			out = append(out, finding{Code: "oom", Level: "cause", At: at(a.first), Resource: &pod, Container: k.container, Data: d})
+		}
+		if a.other > 0 {
+			out = append(out, finding{Code: "crash", Level: "cause", At: at(a.first), Resource: &pod, Container: k.container,
+				Data: map[string]any{"count": a.other, "first": a.first, "last": a.last, "exitCodes": a.codes}})
+		}
+	}
+	// 경고에서: 자원 부족, 볼륨, 이미지, 설정 오류, 쫓겨남, liveness.
+	for _, w := range ev.Warnings {
+		w := w
+		d := map[string]any{"reason": w.Reason, "message": w.Message, "count": w.Count}
+		switch w.Reason {
+		case "FailedScheduling":
+			var res []string
+			for _, m := range insufficient.FindAllStringSubmatch(w.Message, -1) {
+				if !slices.Contains(res, m[1]) {
+					res = append(res, m[1])
+				}
+			}
+			code := "scheduling"
+			if len(res) > 0 {
+				code, d["resources"] = "capacity", res
+			}
+			out = append(out, finding{Code: code, Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+		case "FailedAttachVolume", "FailedMount", "ProvisioningFailed":
+			out = append(out, finding{Code: "volume", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+		case "Evicted":
+			out = append(out, finding{Code: "evicted", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+		case "Failed":
+			if strings.Contains(w.Message, "pull") || strings.Contains(w.Message, "image") {
+				out = append(out, finding{Code: "image", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+			} else if strings.Contains(w.Message, "not found") || strings.Contains(w.Message, "config") {
+				out = append(out, finding{Code: "config", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+			}
+		case "Unhealthy":
+			if strings.HasPrefix(w.Message, "Liveness") {
+				out = append(out, finding{Code: "liveness", Level: "likely", At: at(w.Last), Resource: &w.Resource, Data: d})
+			}
+		case "Quarantined":
+			out = append(out, finding{Code: "security", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+		}
+	}
+	// 노드.
+	for _, n := range ev.Nodes {
+		n := n
+		out = append(out, finding{Code: "node", Level: "likely", At: at(n.Start), Resource: &n.Resource, Data: map[string]any{"reasons": n.Reasons, "end": n.End}})
+	}
+	// CPU 한도 근처 (스로틀링 의심): 장애 앞 30분에 한도의 90% 넘게 쓴 Pod.
+	if ev.Usage != nil {
+		for _, p := range ev.Usage.Items {
+			var cpuMax int64
+			for _, l := range podLimits[p.UID] {
+				if l.CPUMax == 0 {
+					cpuMax = 0
+					break
+				}
+				cpuMax += l.CPUMax
+			}
+			if cpuMax == 0 {
+				continue
+			}
+			_, peak, _ := peakNear(ev.Usage, p.UID, start, usageBefore)
+			if peak*10 >= cpuMax*9 {
+				ref := ResourceRef{UID: p.UID, Kind: "Pod", Namespace: p.Namespace, Name: p.Name}
+				out = append(out, finding{Code: "cpu", Level: "likely", Resource: &ref, Data: map[string]any{"peakMicro": peak, "limitMicro": cpuMax}})
+			}
+		}
+	}
+	// 장애 앞의 변경: 30분 안이면 likely, 그 앞(2시간까지)은 context.
+	level := func(t time.Time) string {
+		if t.After(start.Add(time.Minute)) {
+			return ""
+		}
+		if t.After(start.Add(-evidenceRecent)) {
+			return "likely"
+		}
+		return "context"
+	}
+	for _, d := range ev.Diffs {
+		if lv := level(d.At); lv != "" {
+			d := d
+			out = append(out, finding{Code: "spec", Level: lv, At: at(d.At), Resource: &d.Resource, Container: d.Container,
+				Data: map[string]any{"what": d.What, "from": d.From, "to": d.To, "tools": toolsNear(ev.Edits, d.At)}})
+		}
+	}
+	explained := func(e editItem) bool { // 같은 때의 템플릿 변경 줄이 이미 이 도구를 말한다
+		for _, d := range ev.Diffs {
+			if d.At.Sub(e.Time).Abs() <= 2*time.Minute {
+				return true
+			}
+		}
+		return false
+	}
+	for _, e := range ev.Edits {
+		if lv := level(e.Time); lv != "" && e.Tool == "kubectl" && !explained(e) {
+			out = append(out, finding{Code: "manual", Level: lv, At: at(e.Time), Data: map[string]any{"manager": e.Manager, "operation": e.Operation}})
+		}
+	}
+	for _, r := range ev.Rollouts {
+		if lv := level(r.At); lv != "" {
+			r := r
+			out = append(out, finding{Code: "rollout", Level: lv, At: at(r.At), Resource: &r.ReplicaSet, Data: map[string]any{"tools": toolsNear(ev.Edits, r.At)}})
+		}
+	}
+	for _, d := range ev.Deploys {
+		if lv := level(d.DeployedAt); lv != "" {
+			out = append(out, finding{Code: "deploy", Level: lv, At: at(d.DeployedAt), Resource: &d.Application, Data: map[string]any{"revision": d.Revision, "username": d.Username}})
+		}
+	}
+	for _, c := range ev.Configs {
+		if lv := level(c.At); lv != "" {
+			c := c
+			out = append(out, finding{Code: "configmap", Level: lv, At: at(c.At), Resource: &c.ConfigMap, Data: map[string]any{"keys": c.Keys, "more": c.More, "hidden": c.Hidden}})
+		}
+	}
+	rank := map[string]int{"cause": 0, "likely": 1, "context": 2}
+	slices.SortStableFunc(out, func(a, b finding) int {
+		if c := rank[a.Level] - rank[b.Level]; c != 0 {
+			return c
+		}
+		ta, tb := time.Time{}, time.Time{}
+		if a.At != nil {
+			ta = *a.At
+		}
+		if b.At != nil {
+			tb = *b.At
+		}
+		return ta.Compare(tb)
+	})
+	if out == nil {
+		out = []finding{}
+	}
+	return out
+}
+
+// toolsNear 는 t 앞뒤 2분 안에 내용을 바꾼 도구들이다.
+func toolsNear(edits []editItem, t time.Time) []string {
+	var out []string
+	for _, e := range edits {
+		if e.Time.Sub(t).Abs() <= 2*time.Minute && !slices.Contains(out, e.Manager) {
+			out = append(out, e.Manager)
+		}
+	}
+	return out
+}

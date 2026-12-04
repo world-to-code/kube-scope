@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -122,6 +123,11 @@ func (s *Server) incidents(r *http.Request) (any, error) {
 		r, ok := roots[uid]
 		return incident.Ref{UID: r.UID, Kind: r.Kind, Namespace: r.Namespace, Name: r.Name}, ok
 	})
+	if st, err := s.state(ctx, to); err == nil {
+		groups = foldApps(groups, appManaged(st))
+	} else {
+		return nil, err
+	}
 	more := len(groups) > incidentMaxItems
 	if more {
 		groups = groups[:incidentMaxItems]
@@ -294,4 +300,64 @@ func markBad(buckets []bucketItem, width time.Duration, ss []incident.Stretch) {
 			buckets[i].Bad++
 		}
 	}
+}
+
+// appManaged 는 Argo CD Application 마다 관리하는 리소스("종류/네임스페이스/이름")다.
+func appManaged(st *State) map[string][]string {
+	out := map[string][]string{}
+	for _, r := range st.Rows {
+		if r.Kind != "Application" || len(r.StatusJSON) == 0 {
+			continue
+		}
+		var d struct {
+			Status struct {
+				Resources []struct{ Kind, Namespace, Name string } `json:"resources"`
+			} `json:"status"`
+		}
+		if json.Unmarshal(r.StatusJSON, &d) != nil {
+			continue
+		}
+		for _, x := range d.Status.Resources {
+			out[r.UID] = append(out[r.UID], x.Kind+"/"+x.Namespace+"/"+x.Name)
+		}
+	}
+	return out
+}
+
+// foldApps 는 Argo CD Application 의 장애를, 같은 때 그 앱이 관리하는 워크로드의 장애에 넣는다 (앱의 상태는 자식에서 나온다).
+// 맞는 워크로드 장애가 없으면 그대로 둔다.
+func foldApps(groups []incident.Incident, managed map[string][]string) []incident.Incident {
+	key := func(r incident.Ref) string { return r.Kind + "/" + r.Namespace + "/" + r.Name }
+	drop := map[int]bool{}
+	for i, app := range groups {
+		if app.Root.Kind != "Application" || len(managed[app.Root.UID]) == 0 {
+			continue
+		}
+		for j := range groups {
+			w := &groups[j]
+			if j == i || drop[j] || w.Root.Kind == "Application" || !slices.Contains(managed[app.Root.UID], key(w.Root)) {
+				continue
+			}
+			if app.Start.After(w.End.Add(incident.Gap)) || w.Start.After(app.End.Add(incident.Gap)) {
+				continue
+			}
+			w.Stretches = append(w.Stretches, app.Stretches...)
+			if app.Start.Before(w.Start) {
+				w.Start = app.Start
+			}
+			if app.End.After(w.End) {
+				w.End = app.End
+			}
+			w.Open = w.Open || app.Open
+			drop[i] = true
+			break
+		}
+	}
+	out := groups[:0]
+	for i, g := range groups {
+		if !drop[i] {
+			out = append(out, g)
+		}
+	}
+	return out
 }
