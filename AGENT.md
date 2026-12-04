@@ -1,7 +1,14 @@
 # KubeScope — Agent Specification (MVP)
 
-> 인클러스터 read-only 수집 에이전트의 구현 명세. `ooo interview`(session `interview_20260626_122252`)로 확정된 결정의 정본(canonical reference).
+> 인클러스터 read-only 수집 에이전트의 구현 명세. 처음 확정한 결정을 적어 둔 문서다.
 > 상위 설계는 [SPEC.md](./SPEC.md) · [BACKEND.md](./BACKEND.md) 참고. 언어 **Go**, 단일 클러스터(데이터에 `cluster_id` 시드).
+>
+> **이 문서는 처음의 설계(MVP)다. 지금 구현과 다른 곳이 있다.** 설치와 설정은 [README.md](./README.md), 수집 필드와 API 는 [docs/api.md](./docs/api.md) 가 기준이다. 달라진 것:
+> - **Secret 은 수집하지 않는다.** 아래 표의 `Secret(meta)` 와 달리 agent 의 ClusterRole 에 `secrets` 가 없고 배포 설정(`KUBESCOPE_EXCLUDE_RESOURCES=secrets`)에서도 뺀다. Secret 은 볼 때 `live` 가 사용자의 신원으로 읽는다.
+> - 16개 기본 종류 말고도 `KUBESCOPE_EXTRA_RESOURCES` 로 HPA, Gateway API, NetworkPolicy, RBAC, 오퍼레이터 리소스 등을 켜고, 전체 종류 목록(`KUBESCOPE_CATALOG`)과 노드·Pod 사용량(`KUBESCOPE_NODE_METRICS`, `KUBESCOPE_POD_METRICS`)도 보낸다. 라벨·어노테이션·스케줄링 조건 등 수집 필드도 늘었다.
+> - 설정은 Helm 값(`excludeNamespaces`, `clusterSize` 프로파일 등)이 아니라 **환경 변수**(`internal/agent/config`)로 받는다. 차트는 `charts/kubescope`(본체에 포함)와 `charts/kubescope-agent`(다른 클러스터용)이고, 값은 `extraEnv.agent` 로 넘긴다.
+> - 배포 기본값의 네임스페이스 제외는 `kube-public,kube-node-lease` 다 (`kube-system` 은 본다).
+> - 여러 클러스터를 받는다: backend 가 수집 키로 클러스터를 정한다.
 
 **goal:** KubeScope의 인클러스터 Go 에이전트 — 단일 레플리카·read-only Deployment로 16개 K8s 리소스 타입을 클러스터 전역 + 양쪽 Events API로 watch하고, 2-스트림 모델(타입별 하드코딩 화이트리스트로 diff-gate된 ResourceObservation + 네이티브 Event)로 정규화한 뒤, 인증된 gRPC 스트림으로 중앙 백엔드에 전송하되 인메모리 drop-oldest 버퍼 + at-least-once 멱등 전달을 보장하고, 최소권한 RBAC·restricted 파드시큐리티·Prometheus 관측성·clusterSize 프로파일을 갖춘 Helm 차트로 배포한다.
 

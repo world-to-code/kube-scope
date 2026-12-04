@@ -1,6 +1,7 @@
 # KubeScope HTTP API (v1)
 
-읽기 전용 JSON API. 백엔드의 HTTP 포트(8080)에서 `/api/v1` 아래로 제공한다.
+백엔드의 HTTP 포트(8080)에서 `/api/v1` 아래로 제공하는 JSON API 다. 저장된 기록을 읽는 조회가 대부분이고, 권한 관리(`/access/*`)와 채널(`/channels/*`)은 KubeScope 의 DB 만 바꾼다.
+클러스터의 지금 값을 읽거나 클러스터를 바꾸는 것은 따로 실행하는 부품 `live`(`/api/v1/live/*`)만 한다. 그 밖에 `/api` 밖의 주소가 둘 있다: 알림과 챗봇이 글을 넣는 `/hooks/*`, AI 에이전트가 읽는 `/mcp` (맨 아래).
 
 - 시간은 모두 RFC 3339 UTC 문자열이다 (`2026-11-30T10:39:39Z`).
 - `at` 을 받는 엔드포인트는 "그 시각의 상태" 를 돌려준다. 없으면 지금이다. 응답의 `at` 은 실제로 쓴 시각이다.
@@ -216,6 +217,9 @@ type Result = "excluded" | "unknown" | "passed";
 | `resource.history` | 1분보다 오래된 시점의 상태, 지워진 리소스, 변화, 재연 (`resource.view` 포함) |
 | `resource.events` | 그 리소스의 Event (`resource.view` 포함) |
 | `configmap.keys.view` | ConfigMap 의 키 이름. 없으면 키와 키의 수를 뺀다. 뺀 키가 있으면 `keysHidden: true` |
+| `pod.metrics` | Pod 의 CPU·메모리 사용량 (`resource.view` 포함) |
+
+실시간 조회와 변경의 권한(`pod.logs`, `resource.yaml.view`, `configmap.values.view`, `secret.view`, `secret.values.view`, `workload.restart`, `workload.scale`, `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete`, `pod.exec`)은 아래 `/live/*` 의 엔드포인트마다 적는다. 모든 권한의 목록은 `internal/backend/access/catalog.go` 의 `Catalog` 다.
 
 - 등록되지 않았거나 사용 중지된 계정은 403 `not_registered`, 권한을 확인하지 못하면 503 `authz_unavailable`.
 - Event 에는 대상의 API 그룹이 없다. 자세히 수집하는 종류는 종류 이름으로 맞추고(다른 API 그룹의 이름이 같은 종류와 구별하지 못한다), 나머지는 모든 종류의 `resource.events` 권한이 있어야 보인다.
@@ -239,8 +243,9 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
 - `GET /access/me` → `{ id, name, root, grants, catalog, live }`. `live` 는 백엔드에 `LIVE_ENABLED=true` 를 넣었는지이며, 화면의 값, 로그, YAML 보기에만 쓴다. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없고, `cluster` 가 true 면 쿠버네티스 권한이다.
-- **쿠버네티스 권한**(`cluster.configmaps.get`, `cluster.pods.logs`, `cluster.yaml.get`): 받은 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스마다 RoleBinding 으로 연결한다. 범위는 `{ namespace, group: "*", resource: "*", name: "*" }` 이다. namespace 에는 이름, `team-*` 같은 패턴, `*` 를 쓸 수 있고, 패턴은 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 줄 수 없고 패턴에서도 빠진다. KubeScope 권한을 포함하지 않는다. 최고 관리자에게는 받지 않아도 모든 네임스페이스에 모두 연결하고, 앞의 다섯 곳에는 보는 역할만 연결한다. 나눠 주기, 그룹, 만료, 거두기는 다른 권한과 같다.
-  - 관리기(`cmd/binder`)가 10초마다 맞춘다. 그래서 KubeScope 권한은 바로 바뀌지만 RBAC 은 조금 늦다. `me` 와 `directory` 의 이런 권한에는 `cluster` 상태가 붙는다: `applied`, `pending`(아직 확인되지 않았거나 2분 넘게 확인하지 못함), `none`(받을 사람이 없음), `denied`(정책이나 RBAC 이 막음), `missing`(네임스페이스가 없음), `conflict`(같은 이름의 다른 바인딩), `error`. 그룹이나 패턴이면 사용자와 네임스페이스의 상태 가운데 가장 나쁜 것이다.
+- **쿠버네티스 권한(RBAC)은 따로 주지 않는다.** 실시간 조회나 변경에 쓰는 KubeScope 권한(`pod.logs`, `workload.restart` 등)을 주면, 관리기가 그 권한에 정해 둔 ClusterRole(`kubescope-user-*`, `internal/backend/access` 의 `Catalog[].Roles`)을 받은 사용자의 쿠버네티스 신원에 네임스페이스마다 RoleBinding 으로 연결한다. RBAC 은 이름이나 소유자로 좁힐 수 없어서 바인딩은 권한의 네임스페이스 전체에 걸리고, 이름·키·워크로드의 범위는 KubeScope 가 지킨다. 네임스페이스를 `team-*` 나 `*` 로 줬으면 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 일반 사용자의 역할을 연결하지 않고 패턴에서도 뺀다. 최고 관리자에게는 받지 않아도 모든 네임스페이스에 모든 역할을 연결하며, 앞의 다섯 곳에는 표시 역할 `kubescope-user-root` 를 먼저 연결한다 (정책이 이 표시를 확인한다).
+  - 예전에는 쿠버네티스 권한(`cluster.configmaps.get`, `cluster.workloads.restart` 등 `cluster.*`)을 따로 줬다. 이제 줄 수 없고(`catalog` 의 `ready: false`), 남아 있던 것은 스키마를 적용할 때 지우고 감사 기록에 남긴다 (2026-12-03).
+  - 관리기(`cmd/binder`)가 10초마다 맞춘다. 그래서 KubeScope 권한은 바로 바뀌지만 RBAC 은 조금 늦다. `me` 와 `directory` 의 RBAC 이 따라오는 권한에는 `cluster` 상태가 붙는다: `applied`, `pending`(아직 확인되지 않았거나 2분 넘게 확인하지 못함), `none`(받을 사람이 없음), `denied`(정책이나 RBAC 이 막음), `missing`(네임스페이스가 없음), `conflict`(같은 이름의 다른 바인딩), `error`. 그룹이나 패턴이면 사용자와 네임스페이스의 상태 가운데 가장 나쁜 것이다.
 - `GET /access/clusters` → `{ items: [{ id, local, createdAt?, createdBy?, lastSeen? }] }`. 이 클러스터와 등록한 다른 클러스터. 최고 관리자만.
 - `POST /access/clusters {id}` → `{ id, key }`. 다른 클러스터를 등록한다. 키는 이때만 준다 (SHA-256 만 저장). 이름은 소문자·숫자·`-` 40자, 이 클러스터와 다른 이름. 같은 이름이면 `409`.
 - `DELETE /access/clusters/{id}` → 204. 키를 지운다. 그 agent 는 1분 안에 끊기고, 받은 기록은 보존 기간 동안 남는다.
@@ -251,9 +256,14 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
 - `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=&actor=&session=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다. `actor` 는 한 사람(`actorId`)이 한 일만, `session` 은 한 터미널(16진수)의 열고 닫음과 명령만 거른다.
-  - `type` 은 `login|grant|member|user|group|unit|config|logs|yaml`, `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
+  - `type` 은 `login|grant|member|user|group|unit|config|logs|yaml|change|chatbot|button|channel|token|mcp|cluster` 와 화면의 표가 쓰는 묶음 `access|session|resource` (`internal/backend/store` 의 `AuditTypes`), `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
   - `names` 는 그때의 이름(`{ id: { kind, name } }`), `client` 는 `{ id, ip, agent, method, path }`, `reason` 은 거부한 이유(`not_found|forbidden|invalid|kubernetes_forbidden`)다. 예전 기록에는 비어 있다.
   - `ip` 는 `CLIENT_IP_HEADER` 로 정한 헤더의 값이다. 그 프록시를 거치지 않고 들어온 요청은 값을 꾸밀 수 있다. 쿼리 문자열은 남기지 않는다.
+- `GET /access/audit/questions` → 챗봇에게 한 질문의 감사 기록. 최고 관리자만. 질문마다 누가 어느 채널(또는 질문방)에서 무엇을 물었는지, 답이 왔는지(`answeredAt`), 챗봇이 알려 온 실행 내역(`run`: 부른 도구와 걸린 시간, 권한 밖이라 부르지 않은 도구), 그 질문의 토큰으로 KubeScope 의 MCP 도구를 부른 횟수(`mcpCalls`)가 있다.
+- `GET /access/users/{id}/tokens` → `{ items: [{ id, user, name, createdAt, createdBy, expiresAt, lastUsedAt? }] }`, `POST /access/users/{id}/tokens` `{ name, days }` → 토큰 값은 이때만 준다 (SHA-256 만 저장). 유효 기간은 최대 1년이다. 다른 사람의 토큰은 최고 관리자만 만들고, 자기 토큰은 누구나 만든다. `DELETE /access/tokens/{id}` → 204. 토큰은 `/mcp` 에서만 받는다.
+- **역할**: 미리 만들어 둔 권한 묶음이다. `POST /access/roles`, `PUT /access/roles/{id}`, `DELETE /access/roles/{id}` 로 만들고 고치고 지운다 (`role.manage`, 관리 영역마다). `POST /access/roles/check` 는 바꾸지 않고, 만들거나 고쳤을 때의 결과를 미리 본다. 역할에는 만드는 사람이 나눠 줄 수 있는 권한만 담을 수 있다.
+  - `POST /access/assignments` `{ user | group, role, namespaces, expires?, dryRun? }` 로 할당하면 항목마다 권한이 생긴다. 할당하는 사람이 모두 줄 수 있어야 하고, 바꾸는 동작이 든 역할은 만료가 필수다. `DELETE /access/assignments/{id}` 는 그 할당에서 나온 권한을 모두 거둔다.
+  - 역할을 고치면 받은 사람 모두에게 반영된다. 늘어난 항목은 고친 사람의 권한으로 주므로, 줄 수 없는 대상이 하나라도 있으면 고치지 않는다. 할당이 남은 역할은 지울 수 없다.
 - `POST /access/units|users|groups` `{ unit, name }` → `{ id }`. `units` 의 `unit` 은 상위 영역이다.
 - `PUT /access/units|users|groups/{id}/name` `{ name }`, `PUT /access/users/{id}/disabled` `{ disabled }` → 204
 - `DELETE /access/units|users|groups/{id}` → 204. 사용자나 그룹을 지우면 거기서 나온 권한도 사라진다.
@@ -330,6 +340,19 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - 403 `forbidden` 은 키 이름은 볼 수 있지만 값은 볼 수 없다는 뜻이다. 키 이름도 볼 수 없으면 404 다. 403 `kubernetes_forbidden` 은 RBAC 이 거부한 것이고, 502 는 API 서버에서 읽지 못한 것이다.
 - 워크로드로 정한 권한(`owner`)으로는 아직 값을 볼 수 없다.
 
+## POST /api/v1/live/secrets/list · keys · value
+
+Secret 은 수집하지 않는다. 화면이 열 때마다 로그인한 사용자의 쿠버네티스 신원으로 읽고, 응답(`Cache-Control: no-store`)에만 싣는다.
+
+```ts
+// list  요청 { namespace }               응답 { items: Array<{ name, type, keys: number, created }>; more: boolean; readAt }
+// keys  요청 { namespace, name }         응답 { type; keys: Array<{ name, bytes: number }>; hidden: number; readAt }
+// value 요청 { namespace, name, key }    응답은 configmaps/value 와 같다 ({ value, binary, resourceVersion, readAt })
+```
+- `list` 는 KubeScope 의 `secret.view` 와 RBAC 역할 `kubescope-user-secret-list`, `keys` 와 `value` 는 `secret.values.view`(키마다 줄 수 있다)와 `kubescope-user-secret-read` 가 **모두** 허용해야 한다. `keys` 에는 값 보기 권한이 있는 키만 오고, 권한이 없어 뺀 키의 수가 `hidden` 이다.
+- 감사 기록을 남긴 뒤에만 답한다. 거부한 요청(KubeScope 권한, RBAC)도 남기고, 값은 어디에도 남기지 않는다.
+- 다른 클러스터의 Secret 은 읽지 않는다 (`live` 는 이 클러스터에만 닿는다).
+
 ## POST /api/v1/live/pods/logs
 
 ```ts
@@ -342,7 +365,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - 워크로드로 정한 권한(`owner`)도 쓸 수 있다. 수집한 소유자로 판정한다.
 - 로그 요청에는 UID 를 지정할 수 없다. 그래서 읽기 전과 후에 Pod 의 UID 를 확인하고, 요청한 것과 다르면 404 다.
 - 감사 기록(`pod.logs.view`)에는 누가 어떤 Pod 와 컨테이너의 로그를 봤는지만 남고, 기록하지 못하면 로그도 주지 않는다. 남기는 요청과 남기지 않는 요청은 값 보기와 같다.
-- 409 `logs_unavailable` 은 없는 컨테이너이거나 시작하지 않았거나 재시작 전 로그가 없다는 뜻이다. 나머지 오류는 값 보기와 같다. 따라가기(follow)는 없다.
+- 409 `logs_unavailable` 은 없는 컨테이너이거나 시작하지 않았거나 재시작 전 로그가 없다는 뜻이다. 나머지 오류는 값 보기와 같다. 이어보기는 아래의 `pods/logs/follow` 다.
 
 ## POST /api/v1/live/pods/logs/follow
 
@@ -366,7 +389,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 { "namespace": "shop", "name": "conf", "key": "app.yaml", "value": "…", "resourceVersion": "7", "preview": false }
 ```
 
-- KubeScope 의 `configmap.values.edit`(키마다)와 쿠버네티스 RBAC(`cluster.configmaps.patch`)이 **모두** 있어야 한다. 줄 때는 둘 다 만료가 필수다. 최고 관리자는 받지 않아도 된다.
+- KubeScope 의 `configmap.values.edit`(키마다)와 쿠버네티스 RBAC(역할 `kubescope-user-configmap-edit`, 권한을 주면 관리기가 연결한다)이 **모두** 허용해야 한다. 줄 때 만료가 필수다. 최고 관리자는 받지 않아도 된다.
 - `resourceVersion` 은 값 보기에서 받은 것이다. 그 뒤에 ConfigMap 이 바뀌었으면 409 `changed` 이고 덮어쓰지 않는다. 값은 256KiB 까지다. 새 키, 키 지우기, 바이너리, immutable, `kube-root-ca.crt` 는 바꿀 수 없다. 정책도 새 키, 키 지우기, 바이너리, 메타데이터의 변경을 막는다.
 - 키마다 나눈 권한은 `live` 가 지킨다. RBAC 은 네임스페이스의 모든 ConfigMap 에 준다.
 - `preview` 와 감사 기록의 단계는 아래의 `workloads/change` 와 같다. 값은 답, 감사 기록, 로그에 싣지 않는다. 답: `{ "argocd": false, "applied": true, "at": "…" }`
@@ -380,7 +403,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 ```
 
 - `action` 은 `restart`(Deployment, StatefulSet, DaemonSet)나 `scale`(Deployment, StatefulSet)이다. `replicas` 는 0에서 100까지이고 scale 에만 쓴다.
-- KubeScope 의 `workload.restart`/`workload.scale` 과 쿠버네티스 RBAC(`cluster.workloads.restart`/`cluster.workloads.scale`)이 **모두** 있어야 한다. 최고 관리자는 받지 않아도 된다. 바꾸는 권한은 줄 때 만료를 꼭 정하며 한 번에 30일까지다. 정책(`deploy/kubescope-live/changes-policy.yaml`)은 사용자 신원으로 재시작 표시와 크기만 바꿀 수 있게 한다.
+- KubeScope 의 `workload.restart`/`workload.scale` 과 쿠버네티스 RBAC(역할 `kubescope-user-workload-restart`/`kubescope-user-workload-scale`)이 **모두** 허용해야 한다. 최고 관리자는 받지 않아도 된다. 바꾸는 권한은 줄 때 만료를 꼭 정하며 한 번에 30일까지다. 정책(`deploy/kubescope-live/changes-policy.yaml`)은 사용자 신원으로 재시작 표시와 크기만 바꿀 수 있게 한다.
 - `preview: true` 면 서버 dry-run 으로 권한과 정책을 확인만 한다. 실행할 때도 먼저 dry-run 을 한다. 크기를 실행하려면 미리보기의 `replicas` 를 `from` 으로 보내야 하고, 그 뒤에 바뀌었으면 409 `changed` 다. 다시 만들어진 객체도 바꾸지 않는다.
 - 답: `{ "replicas": 2, "argocd": true, "onDelete": false, "applied": true, "at": "…" }`. `replicas` 는 바꾸기 전의 크기다 (DaemonSet 은 없다).
 - 실행하면 감사 기록에 시도(`phase: started`)를 먼저 남기고, 남기지 못하면 바꾸지 않는다. 그다음 결과(`done`, `failed`, `unknown`)를 남긴다. API 서버의 답을 받지 못하면 502 `unknown_result` 이고 바뀌었을 수도 있다. 허용된 미리보기는 남기지 않고, 거부된 것은 남긴다.
@@ -390,7 +413,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 읽은 YAML 을 고친다. 요청은 `{ "kind", "namespace", "name", "uid", "base": {…}, "object": {…}, "preview": false }` 이고 모두 1MiB 까지다. `base` 는 `resources/yaml` 이 준 객체 그대로, `object` 는 고친 것이다.
 
 - Deployment, StatefulSet, DaemonSet, CronJob, Service, NetworkPolicy, PodDisruptionBudget 의 `spec`, 라벨, 어노테이션만 고친다. 다른 곳이 다르면 422 `not_editable` 이다.
-- KubeScope 의 `resource.patch`(YAML 보기를 포함한다)와 쿠버네티스 RBAC(워크로드는 `cluster.workloads.patch`, 나머지는 `cluster.resources.patch`)이 **모두** 있어야 한다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다.
+- KubeScope 의 `resource.patch`(YAML 보기를 포함한다)와 쿠버네티스 RBAC(워크로드는 역할 `kubescope-user-workload-edit`, 나머지는 `kubescope-user-resource-edit`)이 **모두** 허용해야 한다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다.
 - 가린 값(`<가림>`)은 바꾸지 않은 자리에서만 서버가 지금 값으로 되돌린다. 목록은 그대로인 항목과 이름이 같은 항목을 짝짓는다. 다른 자리로 옮기거나 일부에 쓰면 422 `masked`, 숨긴 어노테이션을 덮어쓰면 422 `hidden` 이다. 되돌린 값은 답에 넣지 않는다.
 - 고칠 수 있는 부분이 `base` 와 다르면 409 `changed` 다. 상태만 바뀐 것은 괜찮다. 보낼 때는 UID 와 resourceVersion 으로 묶고, 모르는 필드는 거부한다. 바뀐 것이 없으면 409 `unchanged` 다.
 - 정책은 ServiceAccount, finalizer, 소유자의 변경과 호스트 권한(hostNetwork, hostPID, hostIPC, hostPath, privileged, capabilities 추가, procMount), Service 의 externalIPs 를 더하는 것, PVC 가 지워질 수 있는 변경을 막는다. 재시작 역할로는 고칠 수 없다.
@@ -402,7 +425,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 만든다. 요청은 `{ "object": {…}, "preview": false }` 이고 512KiB 까지다. 있는 것은 바꾸지 않는다 (409 `exists`).
 
 - Pod, Deployment, StatefulSet, DaemonSet, Job, CronJob, Service, NetworkPolicy, PodDisruptionBudget 만 된다. 객체에는 `apiVersion`, `kind`, `metadata`(`name`, `namespace`, `labels`, `annotations`), `spec` 만 쓸 수 있고 `name` 과 `namespace` 는 꼭 있어야 한다. `<가림>` 이 있으면 400 이다.
-- KubeScope 의 `resource.create` 와 쿠버네티스 RBAC(Pod 와 워크로드는 `cluster.workloads.create`, 나머지는 `cluster.resources.create`)이 **모두** 있어야 한다. 아직 없는 리소스라 워크로드로 정한 권한은 맞지 않는다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다.
+- KubeScope 의 `resource.create` 와 쿠버네티스 RBAC(Pod 와 워크로드는 역할 `kubescope-user-workload-create`, 나머지는 `kubescope-user-resource-create`)이 **모두** 허용해야 한다. 아직 없는 리소스라 워크로드로 정한 권한은 맞지 않는다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다.
 - 정책은 호스트 권한과 호스트 포트, `nodeName`, `default` 가 아닌 ServiceAccount, 소유자와 finalizer, 100개가 넘는 복제본과 동시 실행, Service 의 externalIPs 를 막는다. **네임스페이스의 Secret 을 이름으로 넣는 것은 막지 않는다.**
 - 답: `{ "kind", "namespace", "name", "applied": true, "at": "…" }`. 할당량을 넘으면 403 `quota`, API 서버가 거부하면 422 `rejected` 이고 값은 알리지 않는다. 감사 기록은 `resource.create` 이고 YAML 은 남기지 않는다. 단계는 `workloads/change` 와 같다.
 
@@ -432,7 +455,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 
 - 화면은 먼저 글자 메시지 `{ "namespace", "name", "uid", "container", "cols", "rows" }` 를 보낸다. 그 뒤의 글자 메시지 `{ "cols", "rows" }` 는 크기(1~1000)이고, 이진 메시지는 입력이다. 메시지 하나는 64KiB 까지다.
 - 서버의 이진 메시지는 출력이다. 글자 메시지는 `{ "ready": true }` 나 `{ "end": "이유" }` 다. **셸이 열린 뒤 로그인, 권한, RBAC, UID 를 다시 확인하고 `ready` 를 보낸다. 그 전에 받은 입력은 셸에 보내지 않는다.**
-- KubeScope 의 `pod.exec` 과 쿠버네티스 RBAC(`cluster.pods.exec`)이 **모두** 있어야 한다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다. 열린 뒤에도 10초마다 다시 확인한다. 확인은 길어도 5초이며, 권한이 없어졌거나 확인하지 못하면 끊는다. 그 사이에는 입력과 출력이 이어진다.
+- KubeScope 의 `pod.exec` 과 쿠버네티스 RBAC(역할 `kubescope-user-pod-exec`)이 **모두** 허용해야 한다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다. 열린 뒤에도 10초마다 다시 확인한다. 확인은 길어도 5초이며, 권한이 없어졌거나 확인하지 못하면 끊는다. 그 사이에는 입력과 출력이 이어진다.
 - 한 사람이 2개, 전체 10개까지 연다. 15분 동안 입력이 없거나, 1시간이 지나거나, 출력이 64MiB 를 넘으면 끊는다.
 - 준비되면 `{"ready":true,"recorded":true}` 를 보낸다. Enter 로 보낸 줄은 셸에 보내기 전에 감사 기록(`pod.exec.command`, `detail.command`, `detail.session`, 필요하면 `approx`, `cancelled`)에 남는다. 남기지 못하면 그 입력은 보내지 않고 `record_failed` 로 끝낸다. 출력은 남기지 않는다.
 - `end`: `ended`, `closed`, `idle`, `timeout`, `limit`, `shutdown`, `gone`, `no_shell`, `rejected`, `access_lost`, `record_failed`, `kubernetes_forbidden`, `policy_denied`, `forbidden`, `not_found`, `not_registered`, `too_many`, `bad_request`, `unavailable`.
@@ -444,7 +467,7 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 지운다. 요청은 `{ "kind": "Pod", "namespace": "shop", "name": "web-1", "uid": "…", "preview": false }` 다.
 
 - YAML 로 볼 수 있는 종류에서 PersistentVolumeClaim 을 뺀 것만 지운다.
-- KubeScope 의 `resource.delete`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC(Pod 는 `cluster.pods.delete`, 나머지는 `cluster.resources.delete`)이 **모두** 있어야 한다. 바꾸는 권한이라 줄 때 만료가 필수다. 최고 관리자는 받지 않아도 된다.
+- KubeScope 의 `resource.delete`(워크로드로 정한 권한도 된다)와 쿠버네티스 RBAC(Pod 는 역할 `kubescope-user-pod-delete`, 나머지는 `kubescope-user-resource-delete`)이 **모두** 허용해야 한다. 바꾸는 권한이라 줄 때 만료가 필수다. 최고 관리자는 받지 않아도 된다.
 - 항상 UID 를 확인하고 Background 로 지운다. 종료 대기는 바꿀 수 없고 강제 삭제는 없다. 정책도 이것을 강제한다. StatefulSet 의 `whenDeleted` 가 `Delete` 면 PVC 까지 지워지므로 409 `deletes_data` 다. 크기 조정도 `whenScaled` 가 `Delete` 인 StatefulSet 은 줄이지 않는다.
 - 답: `{ "owner": "ReplicaSet web-x", "volatile": true, "argocd": false, "applied": true, "at": "…" }`. `owner` 는 관리하는 컨트롤러이고 없을 수 있다. `volatile` 은 Pod 에 emptyDir 나 임시 PVC 가 있다는 뜻이다.
 - `preview` 와 감사 기록(`resource.delete`)의 단계는 위의 `workloads/change` 와 같다. 답을 받지 못하면 502 `unknown_result` 다.
@@ -517,6 +540,56 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 `root` 는 관측 이력을 따라 찾으므로 이미 지워진 Pod 에도 온다. 수집하지 않는 소유자에서 멈추고 Node 는 소유자로 보지 않는다. 자신이 맨 위거나 모르면 없다. `GET /events` 의 항목에도 대상(`object`)의 `root` 가 같은 규칙으로 온다.
 
 에이전트가 뜰 때 보내는 현재 상태 스냅샷은 `change: "Created"` 로 오지만 이 목록에서는 뺀다 (실제 변화가 아니다).
+
+## GET /api/v1/incidents?namespace=&from=&to=
+
+지난 기간의 장애. 기본 구간은 최근 24시간이고 7일까지 볼 수 있다. 상태가 나빴던 구간을 리소스마다 찾아 워크로드(소유 사슬의 맨 위)별로 묶고, 10분 안에 붙은 것은 장애 하나로 합친다 (`internal/backend/incident`).
+
+```ts
+{ from: string; to: string; more: boolean;
+  items: Array<{ id: string; root: ResourceRef;
+                 start: string; end: string | null;      // 아직 이어지면 null
+                 severe: boolean;                        // 짧아도 장애인 이유(크래시, OOM, 이미지 등)나 재시작이 있었다. 아니면 오래 이어진 저하
+                 reasons: Array<{ reason: string; resources: number }>;   // 원인에 가까운 것이 먼저
+                 restarts: number; oomKills: number;
+                 members: Array<{ resource: ResourceRef; start: string; end: string | null; reasons: string[]; restarts: number; oomKills: number }>;
+                 memberCount: number;
+                 warnings: Array<{ resource: ResourceRef; reason: string; message: string; count: number; last: string }> | null }> }
+```
+- 컨테이너 재시작, 크래시 루프, OOM 은 바로 장애로 본다. 배포 중에 잠깐 생기는 전환(새 Pod 가 뜨는 동안의 준비 안 됨, 새 ReplicaSet 의 Pod 0개 등)은 5분 넘게 이어질 때만 장애다.
+- Argo CD 의 OutOfSync(Git 과 다름)와 PersistentVolume 의 Released 는 장애가 아니다. Argo CD 앱 자체는 10분 넘게 나쁠 때만 장애로 보고, 같은 때 그 앱이 관리하는 워크로드의 장애가 있으면 거기에 합친다.
+- 다른 조회와 같이 로그인한 사용자가 볼 수 있는 리소스만 쓴다.
+
+## GET /api/v1/incidents/evidence?root=&start=&end=
+
+장애 하나의 근거. `root` 는 워크로드의 uid, `start`·`end` 는 `/incidents` 가 준 구간이다 (`end` 가 없으면 지금까지).
+
+```ts
+{ from: string; to: string; truncated: boolean;
+  findings: Array<{ code: string;                       // oom, crash, capacity, scheduling, volume, image, config, evicted, liveness, security, node, cpu, spec, manual, rollout, deploy, configmap …
+                    level: "cause" | "likely" | "context";   // 기록으로 확인됨 | 시간이 맞는 후보 | 참고
+                    at?: string; resource?: ResourceRef; container?: string; data: object }>;
+  restarts: Array<{ at: string; pod: ResourceRef; container: string; reason: string; exitCode: number | null; count: number }>;
+  containers: Array<{ pod?: ResourceRef; name: string; image: string; requests?: object; limits?: object; memoryLimitBytes?: number; cpuLimitMicro?: number }>;
+  usage: object | null }                                // /resources/{uid}/usage 와 같은 모양. 없으면 null
+```
+- 워크로드 아래의 관측에서 재시작, 종료 코드, 컨테이너 한도, 템플릿 변경(이미지·한도·복제본)과 바꾼 도구를 모은다. `kubectl annotate` 같은 잡음은 원인 후보에서 뺀다.
+- 격리로 ReplicaSet 이 놓아 준 Pod 처럼 구간 안에서 한때 하위였던 리소스도 넣는다. 보안 격리가 있으면 `security` 가 온다.
+
+## GET /api/v1/quarantine?namespace=&at= · GET /api/v1/quarantine/{uid}
+
+보안 탐지 도구가 라벨 `security.kube-chatops/quarantine` 으로 격리한 파드. 읽기만 하고, 볼 수 있는 파드만 나온다. 목록은 최근 7일이다.
+
+```ts
+{ from: string; to: string;
+  items: Array<{ pod: ResourceRef; workload: ResourceRef | null; app: string; reason: string;
+                 quarantinedAt: string | null; state: "held" | "gone" | "released"; stateAt: string; phase: string; node: string }> }
+```
+`/quarantine/{uid}` 는 격리 하나의 경과다: `{ quarantine, life[], security }`.
+
+- `life[]` 는 `created | quarantined | replaced | restarted | deleted | released` 의 시각 순서다. `quarantined` 의 `by` 는 격리 라벨을 붙인 도구(managedFields 의 manager), `replaced` 의 `ref` 는 ReplicaSet 이 띄운 새 파드, `restarted` 는 격리 뒤 재시작 수와 마지막 종료다.
+- `security` 는 Tetragon 이 그 파드에서 잡은 실행 시도다: `{ state: "ok" | "not_configured" | "forbidden" | "unavailable"; events: Array<{ at, policies, action, hook, process, parent, target, container, uid }>; truncated; from; to }`. `action` 은 `SIGKILL`(프로세스를 죽임), `OVERRIDE`(그 호출만 실패), `POST`(기록만)다. backend 에 `LOKI_URL` 이 없으면 `not_configured`, 명령줄은 로그처럼 다루므로 그 파드의 `pod.logs` 가 없으면 `forbidden` 이다. 격리 전 2시간부터 격리 뒤 30분까지, 2000줄까지만 읽는다.
+- 같은 파드를 가리키는 채널 글(알림, 챗봇의 조사·조치)은 `GET /api/v1/channel-messages` 로 따로 읽고, 볼 수 있는 채널의 것만 온다.
 
 ## GET /api/v1/timeline?namespace=&from=&to=&buckets=
 
@@ -655,7 +728,7 @@ interface Member extends ResourceRef {
   workload: Member;
   members: Member[];             // 워크로드 아래 전부 (ReplicaSet, Pod, Job …), 구간 안에서 지워진 것 포함
   steps: Array<{                 // 시간순. 최대 2000개 (넘으면 최근 것만, truncated=true)
-    at: string; type: "event" | "change" | "edit" | "deploy" | "config"; object: ResourceRef; reason: string;
+    at: string; type: "event" | "change" | "edit" | "deploy" | "config" | "security"; object: ResourceRef; reason: string;
     // type=event: 구성요소가 남긴 기록
     source: string;              // deployment-controller, replicaset-controller, default-scheduler, kubelet … ("" 일 수 있다)
     message?: string; severity?: "INFO" | "WARN"; count?: number;
@@ -668,6 +741,8 @@ interface Member extends ResourceRef {
     // type=config: 그림(related)에 이어진 ConfigMap 의 값이 바뀐 것. object = ConfigMap, reason = "DataChanged".
     //              바뀐 키 중 볼 수 있는 것만 오고 값은 없다. 원인이라는 뜻은 아니다.
     keys?: string[]; keysMore?: boolean; keysHidden?: boolean;
+    // type=security: 격리된 파드에서 Tetragon 이 잡은 것. 셸 접속, 차단(SIGKILL, OVERRIDE), 막지 못한 실행을 시각 순으로 넣고
+    //                같은 시도는 묶는다. LOKI_URL 과 그 파드의 pod.logs 가 있어야 온다.
   }>;
   deploys: Array<{               // 구간 안(과 2분 앞)의 Argo CD 배포, 시간순. Application 을 수집하지 않으면 항상 []
     application: ResourceRef; revision: string; deployedAt: string;
@@ -695,3 +770,25 @@ interface Member extends ResourceRef {
 - **단계의 `playAt`:** 재생에 쓰는 시각이다. 단계는 이 순서로 온다. 이벤트의 `at` 은 초 단위라, 그 초 안에서 에이전트가 받은 시각을 쓴다. 받은 시각을 모르거나(반복된 이벤트, 전체 목록) 원인이 결과보다 늦어지면 앞뒤 단계 사이에 놓는다. 화면에는 `at` 을 적는다.
 - **Service → Pod 의 `spans`:** 엔드포인트가 준비된 동안이다. 준비 상태가 없는 예전 기록이나 일부만 수집한 기록은 가리킨 Pod 를 모두 쓴다. `fromApprox` 면 `from` 은 이어진 것을 처음 안 때다.
 - `spans` 의 시각은 관측한 때라, 실제로 바뀐 때보다 조금 늦을 수 있다.
+
+## 채널 /api/v1/channels/* 와 /hooks/*
+
+로그인을 켰을 때만 있다. 채널은 관리 영역 하나에 속하고 권한은 `channel.view`, `channel.ask`, `channel.act`, `channel.manage` 다. 쓰임과 본문의 예는 README 의 "채널" 에 있다.
+
+- `GET|POST /channels`, `PUT|DELETE /channels/{id}`: 채널 목록, 만들기, 연결 조건 바꾸기, 지우기.
+- `GET /channels/{id}/messages`, `POST /channels/{id}/read`: 글 읽기와 읽음 표시. `GET /channel-messages` 는 파드 하나를 가리키는 글을 볼 수 있는 채널에서 모은다.
+- `POST /channels/{id}/ask`: 챗봇에게 묻기 (`channel.ask`, 한 사람이 1분에 5번). `GET /rooms/access`, `POST /rooms/ask` 는 리소스 상세에서 묻는 "나만 보는 질문방" 이다.
+- `POST /channels/{id}/messages/{message}/act`: 챗봇 글의 버튼 누르기 (`channel.act`). KubeScope 는 누른 것을 적어 둘 뿐 조치를 실행하지 않는다.
+- `GET|POST /channels/{id}/hooks`, `GET|POST /channel-hooks`, `DELETE /channel-hooks/{id}`: 받는 토큰. 채널에 묶인 것과 묶이지 않은 것(최고 관리자)이 있다.
+
+`/hooks/*` 는 `/api` 밖이라 공개 주소(web)로는 나가지 않고, 받는 토큰(`Authorization: Bearer`)으로만 부른다.
+
+- `POST /hooks/alertmanager`: Alertmanager 의 webhook 본문 그대로.
+- `POST /hooks/messages`: 챗봇 같은 프로그램의 글. `reply_to` 가 있으면 질문의 답, 같은 `key` 면 한 줄을 고친다.
+- `GET /hooks/questions?wait=`: 챗봇이 아직 가져가지 않은 질문과 눌린 버튼(`actions`)을 가져간다. 최대 20초 기다린다.
+
+## POST /mcp
+
+[MCP](https://modelcontextprotocol.io) 서버다 (Streamable HTTP, 상태 없이 JSON 으로 답함). API 토큰(`Authorization: Bearer`)만 받고 로그인 세션은 받지 않는다. 공개 주소로는 나가지 않는다.
+
+도구는 `find_resources`, `resource_state`, `recent_changes`, `cause_chain`, `current_problems`, `incidents`, `incident_evidence` 이고 모두 읽기만 한다. 토큰 주인의 권한으로 걸러서 주고, 부를 때마다 감사 기록(`mcp.tool`: 도구 이름과 인자)을 남기며, 남기지 못하면 결과도 주지 않는다. 답은 60KiB 에서 자른다.

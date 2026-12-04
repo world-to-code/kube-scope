@@ -2,6 +2,11 @@
 
 > 결정 반영: **Helm 인클러스터 에이전트 + 중앙 백엔드**, **단일 클러스터부터**(데이터 모델엔 `cluster_id` 시드), 언어 **Go 권장**(Rust 대안 매핑 포함).
 > 프론트엔드가 이미 소비하는 계약(`events / graph / snapshots / incidents / namespaces`)을 백엔드가 그대로 내려준다 — 목업→실데이터 교체가 매끄럽도록.
+>
+> **이 문서는 처음의 설계다. 지금 구현과 다른 곳이 있다.** 지금의 API 는 [docs/api.md](./docs/api.md), 부품과 권한은 [README.md](./README.md) 가 기준이다. 달라진 것:
+> - **Secret 은 watch 하지도 저장하지도 않는다** (아래의 "Secret(메타만)" 과 다르다). ConfigMap 은 키 이름만 남긴다. 값은 볼 때 `live` 가 사용자의 쿠버네티스 신원으로 읽는다.
+> - 부품이 늘었다: 조회와 수집의 `backend` 말고, 사용자 신원으로 읽고 바꾸는 `live`, 권한에 맞춰 RoleBinding 을 만드는 `binder` 가 따로 있다. 로그인(자체, OIDC), 세밀한 권한, 감사 기록, 채널, MCP 가 더해졌다.
+> - API 는 `/api/v1` 아래의 `resources`, `graph`, `events`, `changes`, `timeline`, `rollouts`, `story`, `incidents` 등이다. 아래에 적힌 계약 이름과 다르다.
 
 ---
 

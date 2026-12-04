@@ -1,7 +1,7 @@
 # KubeScope web
 
 KubeScope 의 웹 UI. 클러스터에서 "무엇이, 언제, 왜 바뀌었나" 를 시간축과 리소스 관계로 본다.
-백엔드의 읽기 전용 API (`/api/v1`, 계약은 [`../docs/api.md`](../docs/api.md)) 만 쓴다.
+같은 출처의 `/api/v1` 만 부른다 (계약은 [`../docs/api.md`](../docs/api.md)). 저장된 기록의 조회와 권한 관리·채널은 백엔드가, 지금 값 읽기(ConfigMap·Secret 값, 로그, YAML)와 변경·터미널은 `live`(`/api/v1/live/`)가 받는다.
 
 Vite · React 19 · TypeScript · TanStack Query · React Router 7 · Tailwind CSS 4 · React Flow + ELK.
 
@@ -34,10 +34,10 @@ http://127.0.0.1:5173 에서 열린다. 개발 서버 안의 미들웨어(`mock/
 
 ```sh
 pnpm dev                                           # http://127.0.0.1:18080 으로 프록시
-KUBESCOPE_API=http://10.10.10.11:8080 pnpm dev     # 다른 주소
+KUBESCOPE_API=http://192.0.2.10:8080 pnpm dev      # 다른 주소
 ```
 
-예: `kubectl -n kubescope port-forward svc/<백엔드 서비스> 18080:8080` 을 띄워 두고 `pnpm dev`.
+예: `kubectl -n kubescope port-forward svc/backend 18080:8080` 을 띄워 두고 `pnpm dev`. 프록시는 `/api` 전체를 한 곳으로 보내므로, `live` 가 받는 `/api/v1/live/` 의 기능(값·로그·YAML 보기, 변경, 터미널)은 이렇게는 쓸 수 없다.
 
 ## 검사와 테스트
 
@@ -61,7 +61,7 @@ docker run --rm -p 8080:8080 --read-only --tmpfs /tmp kubescope-web
 ```
 
 - `nginxinc/nginx-unprivileged` (alpine), 8080 포트, 비루트(uid 101). 루트 파일시스템을 읽기 전용으로 써도 되며 `/tmp` 만 쓰기 가능하면 된다.
-- 정적 파일만 서빙한다. **`/api` 는 인그레스(또는 앞단 프록시)가 백엔드로 보내야 한다** — UI 는 같은 출처의 `/api/v1` 을 부른다.
+- 정적 파일만 서빙한다. **`/api/` 는 인그레스(또는 앞단 프록시)가 백엔드로, `/api/v1/live/` 는 `live` 로 보내야 한다** — UI 는 같은 출처의 `/api/v1` 을 부른다. 이 컨테이너로 온 `/api/` 요청에는 404 를 준다.
 - `/assets/*` (이름에 해시) 는 1년 캐시, `index.html` 은 캐시하지 않는다. 그 밖의 경로는 `index.html` 로 돌려준다(SPA). 상태 확인은 `/healthz`.
 
 ## 구조
@@ -70,7 +70,10 @@ docker run --rm -p 8080:8080 --read-only --tmpfs /tmp kubescope-web
 src/api/         types.ts(계약 타입) · client.ts(fetch + ApiError) · queries.ts(TanStack Query 옵션)
 src/lib/         순수 함수와 훅: 상태 순서, 시간 창 계산, 그래프 거르기, 문제 묶기(problems.ts), URL 상태
 src/components/  공용 UI: 왼쪽 메뉴와 틀(AppShell), 시점 이동 막대(TimeBar), 상태 아이콘, 빈/오류/로딩 상태
-src/features/    overview(개요) · explorer(탐색기: 목록, 그래프, 변화, 이벤트, 상세)
+src/features/    overview(개요) · explorer(탐색기: 목록, 그래프, 변화, 이벤트, 상세) · inspect(자세히 보기: describe, 로그, YAML, 변경, 터미널, 만들기)
+                 incidents(장애와 근거) · rollouts(배포 기록) · replay(재연, 보안 장면) · security(보안, 격리된 파드, RBAC)
+                 resources(종류별 표) · cluster(클러스터 개요, 설치된 것) · browse(전체 종류, Secret)
+                 channels(채널, 챗봇에게 묻기) · access(권한) · audit(감사 기록) · auth(로그인) · settings(설정)
 mock/            개발용 목 API (world.ts 가 클러스터를 만들고 handlers.ts 가 엔드포인트를 구현)
 ```
 
@@ -94,6 +97,7 @@ LIVE 에서의 폴링 주기는 상단 바의 "자동 갱신" 설정 하나에�
 
 ### 화면 틀과 메뉴
 
-- 왼쪽 메뉴(`AppShell.tsx` 의 `Rail`)에 화면을 추가한다. 아직 없는 화면(로그, YAML)은 `RailSoon` 으로 "준비 중" 표시만 해 두었다. 화면을 만들면 `RailLink` 로 바꾸고 `router.tsx` 에 경로를 더한다.
+- 왼쪽 메뉴(`AppShell.tsx` 의 `Rail`)에 화면을 추가한다: `RailLink` 를 더하고 `router.tsx` 에 경로를 더한다. 채널(`RailChannels`)과 관리(`RailAdmin`: 권한, 최고 관리자의 감사 기록)는 로그인했을 때만 보인다. 테마, 설정, 계정은 상단 바 오른쪽에 있다.
+- 재연으로 들어갈 때는 주소에 `via`(overview, graph, changes, events, incidents, rollouts, security)를 붙여, 들어온 곳의 메뉴가 켜진 채로 있게 한다.
 - 개요의 "지금 문제 N건" 은 문제 상태 리소스를 소유 사슬의 맨 위 워크로드로 묶은 수다 (`lib/problems.ts`). 목록에 없는 소유자의 조상은 `/resources/{uid}` 로 묻는다 (한 번에 최대 24개).
 - 글꼴은 Wanted Sans Variable (OFL) 을 직접 싣는다. 유니코드 범위별로 92조각이라 화면에 나온 글자의 조각만 내려받는다.

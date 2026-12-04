@@ -5,8 +5,13 @@ KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났
 이 문서는 처음 설치하는 사람을 위한 안내서입니다. 무엇이 설치되는지, 어떤 권한이 왜 필요한지, 설치한 뒤 사람들에게 권한을 어떻게 나눠 주는지를 순서대로 설명합니다.
 
 - [할 수 있는 일](#할-수-있는-일)
+- [화면 둘러보기](#화면-둘러보기)
 - [어떻게 돌아가나](#어떻게-돌아가나)
 - [설치하기](#설치하기)
+- [수집 대상 고르기](#수집-대상-고르기)
+- [여러 클러스터 보기](#여러-클러스터-보기)
+- [AI 에이전트 잇기 (MCP)](#ai-에이전트-잇기-mcp)
+- [채널 (알림함)](#채널-알림함)
 - [만들어지는 것](#만들어지는-것)
 - [권한 이야기](#권한-이야기)
 - [사용자와 권한 나눠 주기](#사용자와-권한-나눠-주기)
@@ -14,6 +19,7 @@ KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났
 - [업그레이드와 삭제](#업그레이드와-삭제)
 - [문제가 생기면](#문제가-생기면)
 - [알고 써야 할 것](#알고-써야-할-것)
+- [개발](#개발)
 
 ## 할 수 있는 일
 
@@ -22,23 +28,56 @@ KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났
 - **장애** 를 모아 봅니다. 컨테이너 재시작·크래시 루프·OOM·이미지·볼륨·스케줄링 실패, 몇 분 넘게 이어진 준비 안 됨을 워크로드별로 묶어, 언제부터 얼마나 이어졌는지와 그동안의 경고를 보여 줍니다. 배포 중 새 Pod 가 뜨는 동안의 준비 전, 새 ReplicaSet 의 Pod 0개처럼 곧 회복한 전환은 장애로 세지 않고, 변화 기록에서도 "잠깐" 으로 흐리게 둡니다 (판정 규칙: `internal/backend/incident`).
 - 배포 한 번을 재연합니다. ReplicaSet이 생기고, Pod가 바뀌고, 예전 것이 사라지는 과정을 그림으로 다시 봅니다.
 - 문제 하나의 앞뒤를 봅니다. 문제가 시작되기 전후의 배포, 설정 변경, 노드·볼륨의 문제, 첫 경고, 같은 것을 쓰는 다른 워크로드의 문제를 기록된 관계로 이어 시간 순서로 놓습니다. 원인이라고 단정하지 않습니다.
+- 장애마다 **근거** 를 붙입니다. OOM 이면 그때의 메모리 한도와 사용량, 종료 코드, 장애 앞에 있었던 이미지·한도·복제본 변경과 그것을 바꾼 도구(kubectl 로 직접 고친 것인지), 배포, ConfigMap 변경, 자원 부족·볼륨·노드 경고를 모아 "원인", "가능성 높음", "참고" 수준으로 나눠 보여 줍니다.
 - 워크로드, Pod, Service, 네트워크 정책 등의 관계를 그래프로 봅니다.
+- 과거의 어느 시점으로든 돌아가 그때의 목록, 그래프, 상세를 봅니다 (보존 기간 안에서).
 - 클러스터에 설치된 거의 모든 종류(CRD 포함)의 목록과 상태를 봅니다.
-- 노드와 Pod의 CPU·메모리 사용량을 봅니다 (metrics-server가 있을 때).
+- 노드와 Pod의 CPU·메모리 사용량을 봅니다 (metrics-server가 있을 때). Prometheus 를 이으면 더 오래된 사용량과 노드 추이도 봅니다.
+- Pending 인 Pod 가 어느 노드에 배정될 수 있고, 나머지 노드는 왜 빠졌는지 다시 계산해 설명합니다.
+- 보안 상태를 봅니다. 네트워크 정책이 Pod 를 덮고 있는지, 권한이 넓은 Pod, Kyverno 검사 결과, 누가 강한 RBAC 권한을 받았는지(최고 관리자만)를 한 화면에 모읍니다.
+- 보안 탐지 도구가 **격리한 파드** 의 사건 경과를 봅니다. 셸에서 실행한 명령, Tetragon 이 막은 실행, 알림, 격리, 새로 뜬 파드를 시각 순으로 잇고, 재연 화면에서는 이 흐름을 장면으로 다시 보여 줍니다. 이벤트 탭에서는 격리 이벤트에 "보안 위협" 표시가 붙습니다. [격리된 파드](#격리된-파드-보기만)를 봅니다.
 
 **바로 하기 (그 사람의 쿠버네티스 권한으로)**
-- ConfigMap과 Secret 값 보기, Pod 로그 보기
+- ConfigMap과 Secret 값 보기, Pod 로그 보기(이어보기 포함), YAML 보기
 - 재시작, 크기 조정, ConfigMap 값 수정, YAML 수정, 만들기, 삭제
 - Pod 터미널 접속(exec)
+
+Secret 은 수집하지도 저장하지도 않습니다. 볼 권한이 있는 사람이 누른 그 순간에만, 그 사람의 쿠버네티스 신원으로 API 서버에서 읽어 보여 줍니다.
+
+**알림 받고 묻기**
+- Alertmanager 알림과 챗봇의 글을 **채널** 로 받아 봅니다. 채널이나 리소스 상세에서 챗봇에게 질문할 수 있고, 챗봇은 묻는 사람의 권한을 넘지 않습니다. [채널](#채널-알림함)을 봅니다.
 
 **관리**
 - 사용자, 그룹, 관리 영역을 만들고 권한을 줍니다. 화면에서 권한을 주면 쿠버네티스 RBAC이 자동으로 따라옵니다. 사람마다 kubeconfig나 토큰을 따로 나눠 줄 필요가 없습니다.
 - 필요한 사람이 권한을 요청하고, 그 권한을 줄 수 있는 다른 관리자가 승인하면 정한 시간(최대 24시간) 동안만 쓸 수 있습니다.
 - 권한을 주기 전에 "이 사람이 여기서 무엇을 할 수 있나"를 확인하고(근거와 RBAC 연결 상태까지), 리소스를 만들거나 고치기 전에 어느 Pod와 Service에 영향이 가는지 미리 봅니다.
 - 누가 언제 무엇을 했는지 감사 기록에 남깁니다. 터미널에서 입력한 명령도 줄 단위로 남습니다.
+- KubeScope 하나로 여러 클러스터의 기록을 모아 봅니다. [여러 클러스터 보기](#여러-클러스터-보기)를 봅니다.
 
 **AI 에이전트와 잇기 (MCP)**
-- AI 에이전트가 MCP로 KubeScope에 묻습니다: 리소스 찾기, 어느 시각의 상태, 최근 변화, 원인 사슬, 지금의 문제. 읽기만 하고, 답마다 화면 링크가 붙어 사람이 같은 것을 바로 엽니다. [아래](#ai-에이전트-잇기-mcp)를 봅니다.
+- AI 에이전트가 MCP로 KubeScope에 묻습니다: 리소스 찾기, 어느 시각의 상태, 최근 변화, 원인 사슬, 지금의 문제, 지난 장애와 그 근거. 읽기만 하고, 답마다 화면 링크가 붙어 사람이 같은 것을 바로 엽니다. [아래](#ai-에이전트-잇기-mcp)를 봅니다.
+
+## 화면 둘러보기
+
+왼쪽 메뉴의 순서대로입니다. 상단 바에는 네임스페이스 고르기와 시점 이동 막대가 있어서, 과거 시점을 고르면 대부분의 화면이 그때의 모습으로 바뀝니다. 상단 오른쪽에는 채널의 새 글, 테마, 설정(자동 갱신 주기 등), 계정 단추가 있습니다. 보고 있는 네임스페이스·시점·리소스는 주소에 담기므로 링크를 그대로 건네면 같은 화면이 열립니다.
+
+| 메뉴 | 보는 것 |
+|---|---|
+| **개요** | 지금 문제가 있는 워크로드와 방금 일어난 일, 네임스페이스별 상태. 문제마다 "앞뒤 보기" 와 재연으로 넘어갑니다. 격리 중인 파드가 있으면 맨 위에 알립니다 |
+| **관계 그래프** | 네임스페이스 상자 안에 워크로드, Pod, Service, 경로, 볼륨, 노드가 어떻게 이어져 있는지. 리소스를 누르면 상세 패널이 열립니다 |
+| **변화 기록** | 리소스의 상태가 언제 어떻게 바뀌었는지 워크로드별로 묶어 봅니다. 배포 중 잠깐 지나간 전환은 흐리게 보입니다 |
+| **이벤트** | 쿠버네티스 Event 를 워크로드별로 묶어 봅니다. 격리 이벤트에는 "보안 위협" 표시가 붙고, 줄마다 그 무렵의 재연으로 가는 단추가 있습니다 |
+| **자세히 보기** | 리소스 하나를 골라 정보(describe), 로그, YAML 을 나란히 보고, 권한이 있으면 재시작·크기 조정·수정·삭제·터미널을 씁니다 |
+| **장애** | 지난 기간의 장애 목록과 근거: 언제부터 얼마나, 이유, 재시작·OOM 횟수, 한도선이 그려진 사용량 차트 |
+| **배포 기록** | Deployment 가 새 ReplicaSet 을 만든 때의 목록. 줄을 누르면 그 배포의 **재연** 으로 갑니다 |
+| **보안** | 정책 적용 범위, 네트워크 정책, Pod 권한, Kyverno 검사, 격리된 파드, RBAC(최고 관리자만) 탭 |
+| **리소스** (워크로드, 네트워크, ConfigMap, 저장소, 오퍼레이터, 클러스터) | 종류별 표. 만들기 권한이 있으면 표에서 새 리소스를 YAML 로 만듭니다. "클러스터" 에는 노드 사용률을 보는 개요와, 구성 요소 버전·Helm 차트를 보는 "설치된 것" 탭이 있습니다 |
+| **전체 종류** | API 서버가 제공하는 모든 종류(CRD 포함)의 이름과 상태 열. Secret 은 여기서 네임스페이스를 고르고 그때 읽습니다 |
+| **채널** | 로그인했을 때. 볼 수 있는 채널마다 항목이 생기고 읽지 않은 수가 붙습니다 |
+| **권한** | 로그인했을 때. 사용자와 그룹, 역할, 내 권한, 권한 요청, 클러스터(최고 관리자만) 탭 |
+| **감사 기록** | 최고 관리자만. 챗봇 질문, 조치 버튼, MCP 호출, 권한 변경, 로그인·토큰, 리소스 접근, 채널 관리로 나눠 봅니다 |
+
+**재연** 은 메뉴에 따로 없고 개요, 장애, 이벤트, 변화 기록, 배포 기록, 보안에서 들어갑니다. 워크로드 하나에 구간 동안 일어난 일을 한 줄 요약, 파드 수 흐름, Pod 별 생애, 단계 기록, 움직이는 관계 그림으로 보여 주고 재생할 수 있습니다. 어떤 도구가 바꿨는지(Argo CD 동기화와 커밋, kubectl, helm 등)와 이어진 ConfigMap 의 변경도 같은 순서에 놓입니다. 구간 안에 격리된 파드가 있으면 요약이 "접속 → 차단 → 격리 → 새 Pod" 의 공격 흐름으로 바뀌고, 재생이 그 구간에 들어서면 파드를 확대해 실행한 명령과 Tetragon 의 차단을 보여 주는 보안 장면이 겹칩니다 (명령줄은 그 파드의 로그 보기 권한이 있어야 보이고, Tetragon 기록은 `LOKI_URL` 을 설정해야 나옵니다).
 
 ## 어떻게 돌아가나
 
@@ -98,15 +137,24 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 | `publicUrl` | `https://kubescope.example.com` | 브라우저가 여는 주소 (경로 없이) |
 | `clusterId` | `default` | 이 클러스터의 이름. 여러 클러스터를 볼 때 화면에 나옵니다. 바꾸면 그 앞의 기록은 옛 이름으로 남습니다 |
 | `ingest.remote.*` | 끔 | 다른 클러스터의 agent 를 받습니다. 아래 [여러 클러스터 보기](#여러-클러스터-보기) |
-| `expose` | `ingress` | `ingress`, `gateway`(`gateway.parentRefs`), `none` |
-| `networkPolicy` | `portable` | `portable` 또는 `cilium` |
+| `expose` | `ingress` | 들어오는 길. `ingress`, `gateway`, `none`(직접 만들 때) |
+| `ingress.className`, `ingress.tlsSecret`, `ingress.annotations` | 빈 값, `kubescope-tls`, nginx 의 제한 시간 3600초 | `expose=ingress` 일 때. 인증서가 든 Secret 은 미리 만들거나 cert-manager 의 어노테이션을 `ingress.annotations` 에 넣습니다. 제한 시간은 터미널과 로그 이어보기가 끊기지 않게 하는 값입니다 |
+| `gateway.parentRefs` | `my-gateway` (예시) | `expose=gateway` 일 때 HTTPRoute 가 붙을 Gateway. 꼭 자기 것으로 바꿉니다 |
+| `networkPolicy` | `portable` | `portable`(어느 CNI 에서나, 포트로 좁힘) 또는 `cilium`(예약 신원으로 더 좁게) |
 | `clusterResources` | `true` | 클러스터 범위의 역할·정책도 설치. 클러스터 관리자가 따로 적용한다면 `false` |
 | `secrets.generate` | `true` | 비밀값 다섯 개를 만듭니다. 있으면 그대로 두고, `helm uninstall` 해도 남습니다. 직접 만들었다면 `false` |
+| `postgres.storage` | `5Gi` | PostgreSQL 의 PVC 크기 |
+| `backend.retentionDays` | `7` | 이벤트와 변경 이력을 두는 날 수 ([설정](#설정)의 `RETENTION_DAYS`) |
 | `prometheus.url` | 없음 | 48시간보다 앞의 사용량과 노드 사용 추이 ([설정](#설정)의 `PROMETHEUS_URL`) |
 | `prometheus.serviceMonitors` | `false` | Prometheus Operator의 ServiceMonitor |
 | `loki.url`, `loki.tetragonSelector` | 없음 | 격리된 파드의 경과에 Tetragon 이 잡은 실행 시도를 넣습니다 ([설정](#설정)의 `LOKI_URL`) |
-| `image.tags.<부품>` | 차트에 담긴 태그 | 부품(agent, backend, live, binder, web)마다의 이미지 태그 |
-| `clientIpHeader`, `extraEnv.<부품>` | 없음 | 감사 기록의 접속 IP 헤더, 더할 환경 변수 |
+| `mcp.clients` | `false` | 라벨 `kubescope.io/mcp-client: "true"` 인 Pod 가 `/mcp` 에 닿는 길을 엽니다. [AI 에이전트 잇기](#ai-에이전트-잇기-mcp) |
+| `hooks.from` | 없음 | Alertmanager 나 챗봇이 `/hooks/` 에 닿는 길을 엽니다 (NetworkPolicy 의 `from`). [채널](#채널-알림함) |
+| `image.registry`, `image.tags.<부품>`, `image.postgres` | `ghcr.io/world-to-code/kube-scope`, 차트에 담긴 태그, `postgres:17-alpine` | 이미지를 사내 레지스트리로 옮겼을 때 바꿉니다. 태그는 부품(agent, backend, live, binder, web)마다 따로 줄 수 있습니다 |
+| `clientIpHeader` | 없음 | 감사 기록에 남길 접속 IP 의 헤더 ([설정](#설정)의 `CLIENT_IP_HEADER`) |
+| `extraEnv.<부품>` | 없음 | agent, backend, live 에 더할 환경 변수. OIDC 설정과 agent 의 수집 설정을 여기에 넣습니다. 예: `{ backend: [{ name: USAGE_RETENTION_HOURS, value: "72" }] }` |
+
+값의 전체 목록과 설명은 `charts/kubescope/values.yaml` 에 있습니다 (`helm show values` 로도 봅니다).
 
 - 릴리스 네임스페이스는 `kubescope` 여야 합니다 (권한과 정책이 이 이름을 씁니다). 다른 이름이면 설치가 거절됩니다.
 - 네임스페이스는 Helm이 만들므로 Pod 보안 레이블은 설치 뒤 붙입니다 (`helm install` 이 끝나면 명령이 나옵니다).
@@ -168,7 +216,7 @@ less catalog-role.yaml        # 읽어 보고
 kubectl apply -f catalog-role.yaml
 ```
 
-바인딩은 1단계에서 이미 만들어졌습니다. 이 단계를 건너뛰면 그 종류들이 화면에 "권한 없음" 으로 나올 뿐 다른 것은 그대로 됩니다. 나중에 CRD를 새로 설치하면 다시 만들어 적용하세요.
+agent 의 `KUBESCOPE_CATALOG_EXCLUDE` 로 뺀 종류가 있다면 `rbac --exclude 그룹,그룹/리소스` 로 같게 맞춥니다. 바인딩은 1단계에서 이미 만들어졌습니다. 이 단계를 건너뛰면 그 종류들이 화면에 "권한 없음" 으로 나올 뿐 다른 것은 그대로 됩니다. 나중에 CRD를 새로 설치하면 다시 만들어 적용하세요.
 
 ### 5. 최고 관리자로 처음 로그인하기
 
@@ -179,6 +227,42 @@ kubectl -n kubescope exec deploy/backend -- /app root-link
 한 시간 동안 한 번 쓸 수 있는 링크가 나옵니다. 열어서 아이디와 비밀번호를 정하면 최고 관리자로 들어갑니다. 비밀번호를 잊었을 때도 같은 명령을 쓰면 됩니다. 이때 예전 비밀번호와 세션은 없어집니다.
 
 최고 관리자는 모든 네임스페이스에서 모든 것을 할 수 있습니다. 따로 권한을 줄 필요가 없고, `binder` 가 최고 관리자의 신원에 역할을 자동으로 연결합니다.
+
+## 수집 대상 고르기
+
+무엇을 지켜볼지는 `agent` 의 환경 변수로 관리자가 정합니다. agent 가 보내지 않은 것은 backend 에도 화면에도 없습니다. 수집에는 세 갈래가 있습니다.
+
+**자세히 수집하는 종류.** 상태와 설정 일부, 변경 이력, 관계까지 남기는 종류입니다. 시점 이동, 그래프, 재연, 장애가 이 기록으로 만들어집니다.
+
+- 늘 보는 기본 종류: Deployment, ReplicaSet, StatefulSet, DaemonSet, Pod, Job, CronJob, Service, Endpoints, EndpointSlice, Ingress, ConfigMap(키 이름만), PersistentVolumeClaim, PersistentVolume, Node, 그리고 Event.
+- `KUBESCOPE_EXTRA_RESOURCES` 로 켜는 종류: HPA, PodDisruptionBudget, ResourceQuota, LimitRange, Namespace, ServiceAccount, 각종 클래스(Priority, Storage, Ingress, Gateway), VolumeAttachment, Gateway API(Gateway, HTTPRoute, GRPCRoute), NetworkPolicy, RBAC 4종, 그리고 오퍼레이터의 것(Argo CD Application, Argo Workflows, CloudNativePG Cluster, KServe InferenceService, cert-manager Certificate, Cilium 정책, Kyverno 정책과 PolicyReport). 기본 배포는 `all` 이라 모두 켜져 있고, 클러스터에 없는 CRD 나 읽을 권한이 없는 종류는 시작할 때 건너뛰고 로그에 남깁니다. 일부만 보려면 `<복수형>.<그룹>` 을 쉼표로 적습니다 (예: `horizontalpodautoscalers.autoscaling,namespaces,networkpolicies.networking.k8s.io`). 쓸 수 있는 이름은 `internal/agent/informer/gvr.go` 의 `OptionalGVRs` 에 있습니다.
+- `KUBESCOPE_EXCLUDE_RESOURCES` 는 기본 종류에서 뺄 것(복수형 이름)이고, `KUBESCOPE_EXCLUDE_NAMESPACES` 는 통째로 지켜보지 않을 네임스페이스입니다. 뺀 네임스페이스의 Role 과 RoleBinding 도 보안 화면에 나오지 않습니다. Node 나 PersistentVolume 같은 클러스터 범위 리소스는 네임스페이스 제외와 상관없이 봅니다.
+
+**전체 종류 화면.** 위에 없는 종류(설치한 CRD 전부)는 이름, 네임스페이스, 만든 시각과 상태 열만 10분마다 읽어 옵니다. 이력은 남기지 않습니다. `KUBESCOPE_CATALOG=false` 로 끄고, `KUBESCOPE_CATALOG_EXCLUDE` 로 `그룹` 이나 `그룹/리소스` 단위로 뺍니다. Secret, RBAC, Event, Lease 는 설정과 상관없이 이 목록에 넣지 않습니다. agent 가 읽을 수 있는 종류는 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)에서 만든 ClusterRole 이 정하므로, 그 파일에서 줄을 지우는 것으로도 범위를 좁힐 수 있습니다.
+
+**사용량.** `KUBESCOPE_NODE_METRICS`, `KUBESCOPE_POD_METRICS` 가 metrics-server 에서 노드와 Pod 의 CPU·메모리를 읽습니다. metrics-server 가 없으면 끕니다. 이 저장소의 기본 ClusterRole `kubescope-agent` 에는 `metrics.k8s.io` 규칙이 들어 있지 않습니다. 사용량이 비어 있고 agent 로그에 "metrics.k8s.io 를 읽지 못했다" 는 경고가 있으면 agent 의 ServiceAccount 에 `metrics.k8s.io` 의 `nodes`, `pods` 를 get, list 할 권한을 더하세요.
+
+어떤 설정으로도 수집하지 않는 것이 있습니다. **Secret** 은 agent 의 ClusterRole 에 없고 기본 설정(`KUBESCOPE_EXCLUDE_RESOURCES=secrets`)에서도 빠져 있습니다. ConfigMap 의 값, 컨테이너의 env 값·command·args, 어노테이션의 last-applied 사본, ServiceAccount 에 적힌 Secret 이름, StorageClass 의 parameters 는 agent 가 보내기 전에 버립니다. 값이 필요할 때는 `live` 가 그 사람의 권한으로 그때 읽습니다.
+
+kustomize 로 설치했다면 `deploy/install/kustomization.yaml` 에 덧씌우기를 더합니다.
+
+```yaml
+patches:
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: agent, namespace: kubescope }
+      spec:
+        template:
+          spec:
+            containers:
+              - name: agent
+                env:
+                  - { name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public,kube-node-lease,sandbox" }
+                  - { name: KUBESCOPE_EXTRA_RESOURCES, value: "horizontalpodautoscalers.autoscaling,namespaces" }
+```
+
+Helm 이라면 `extraEnv.agent` 에 같은 이름과 값을 넣습니다 (다른 클러스터의 agent 는 `charts/kubescope-agent` 의 `extraEnv.agent`). 환경 변수의 기본값은 [설정](#설정)에 있습니다. 수집 범위를 넓히면 agent 의 ClusterRole(`deploy/kubescope-agent/rbac.yaml`)에도 그 종류의 get, list, watch 가 있어야 합니다. 기본 역할에는 위의 종류가 모두 들어 있습니다.
 
 ## 여러 클러스터 보기
 
@@ -212,7 +296,7 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
 
 backend 의 `/mcp` 는 [MCP](https://modelcontextprotocol.io) 서버입니다 (Streamable HTTP, 상태 없이 JSON 으로 답함). 에이전트는 사람처럼 로그인하지 않고 **API 토큰**으로 부릅니다.
 
-도구는 다섯 개이고 모두 읽기만 합니다.
+도구는 일곱 개이고 모두 읽기만 합니다.
 
 | 도구 | 하는 일 |
 |---|---|
@@ -224,10 +308,10 @@ backend 의 `/mcp` 는 [MCP](https://modelcontextprotocol.io) 서버입니다 (S
 | `incidents` | 지난 기간(기본 24시간, 7일까지)의 장애: 언제부터 얼마나, 이유, 재시작·OOM 횟수, 그동안의 경고 |
 | `incident_evidence` | 장애 하나의 근거: OOM 때의 메모리 한도와 최대 사용량, 종료 코드, 장애 앞의 이미지·한도·복제본 변경과 바꾼 도구(kubectl 직접 수정 표시), 배포, ConfigMap 변경, 자원 부족·볼륨·노드 경고 |
 
-1. **에이전트용 사용자 만들기.** 권한 화면에서 사용자(예: `kube-chatops`)를 만들고, 에이전트가 봐도 되는 곳에만 `resource.view` 를 줍니다. 에이전트는 이 사용자가 볼 수 있는 것만 봅니다. 보이지 않는 리소스는 "없다" 고만 답합니다.
+1. **에이전트용 사용자 만들기.** 권한 화면에서 사용자(예: `ops-agent`)를 만들고, 에이전트가 봐도 되는 곳에만 `resource.view` 를 줍니다. 에이전트는 이 사용자가 볼 수 있는 것만 봅니다. 보이지 않는 리소스는 "없다" 고만 답합니다.
 2. **토큰 만들기.** 그 사용자의 상세에서 **API 토큰 → 토큰 만들기** 를 누릅니다 (최고 관리자만. 사람은 **내 권한** 에서 자기 토큰을 만듭니다). 토큰은 이때 한 번만 보이고 KubeScope 는 SHA-256 만 둡니다. 유효 기간은 최대 1년이고, 만료가 없는 토큰은 만들 수 없습니다.
    > 사용자 관리 권한만 있는 관리자는 다른 사람의 토큰을 만들 수 없습니다. 토큰은 주인의 권한을 그대로 쓰므로, 만들 수 있으면 자기보다 큰 권한을 얻게 됩니다. 지우기는 그 사용자를 사용 중지할 수 있는 관리자도 할 수 있습니다.
-3. **길 열기.** `/mcp` 는 공개 주소로 나가지 않습니다 (web 은 `/api/` 만 넘깁니다). 클러스터 안의 에이전트 Pod 에 라벨 `kubescope.io/mcp-client: "true"` 를 붙이고 다음으로 설치합니다.
+3. **길 열기.** `/mcp` 는 공개 주소로 나가지 않습니다 (인그레스와 HTTPRoute 는 `/api/` 만 backend 로 넘기고 나머지는 web 으로 보냅니다). 클러스터 안의 에이전트 Pod 에 라벨 `kubescope.io/mcp-client: "true"` 를 붙이고 다음으로 설치합니다.
    ```sh
    helm upgrade kubescope charts/kubescope -n kubescope --reuse-values --set mcp.clients=true
    ```
@@ -298,13 +382,15 @@ KubeScope 는 조치를 실행하지 않습니다. 누른 것을 적어 두면(�
 
 ### 격리된 파드 (보기만)
 
-kube-chatops 처럼 보안 탐지로 파드를 격리하는 도구가 `security.kube-chatops/quarantine` 라벨을 붙이면, 보안 화면의 **격리된 파드** 탭에 최근 7일의 격리가 나옵니다.
+보안 탐지로 파드를 격리하는 도구가 파드에 `security.kube-chatops/quarantine: "true"` 라벨을 붙이면 (원래 라벨을 떼어 Service 와 ReplicaSet 에서 빼내는 방식의 격리), 보안 화면의 **격리된 파드** 탭에 최근 7일의 격리가 나옵니다.
 격리 근거(`security.kube-chatops/reason`), 시각(`…/quarantined-at`), 원래 앱(`…/original-labels`), 지금 상태(격리 중, 지워짐, 풀림)를 보이고, 격리 전 워크로드의 격리 앞뒤 재연과 격리 직후의 파드로 잇습니다.
 라벨과 어노테이션은 이미 모으는 메타데이터라 따로 수집하지 않으며, 볼 수 있는 파드만 나옵니다 (`GET /api/v1/quarantine`). 채널의 알림·챗봇 글이 가리키는 파드(`namespace`·`pod` 라벨)가 격리됐으면 카드에 🔒 표시가 붙습니다.
 카드의 **사건 경과**는 한 격리의 흐름을 시각 순으로 잇습니다: 셸에서 실행한 명령(컨테이너 밖에서 들어온 `kubectl exec` 인지까지), Tetragon 이 막은 실행(대상, 정책, 프로세스 종료·호출 거부·기록만), 같은 파드를 가리키는 알림과 챗봇 조사·조치 글, 격리, ReplicaSet 이 띄운 새 파드, 삭제 (`GET /api/v1/quarantine/{uid}`, `GET /api/v1/channel-messages`).
 실행한 명령줄은 로그와 같이 다뤄 그 파드의 **로그 보기** 권한이 있어야 보이고, 알림·챗봇 글은 볼 수 있는 채널의 것만 나옵니다. Tetragon 이벤트는 `LOKI_URL` 을 설정해야 보입니다.
 격리 도구는 쿠버네티스 Event 를 남기지 않으므로, backend 가 격리 라벨이 처음 보인 관측에서 파드마다 경고 이벤트(`Quarantined`, 보고자 `kubescope (격리 라벨)`)를 하나 만들어 이벤트 화면과 재연에 보입니다. 격리로 ReplicaSet 이 놓아 준 파드도 워크로드 재연에 남습니다. 또 격리된 파드는 수집기가 오류(`Quarantined`)로 기록하므로 개요·워크로드 목록·변경 이력에도 드러나고, 파드 목록 이름 옆에 🔒 격리 표시가, 개요 맨 위에 격리 중인 파드 안내가 붙습니다.
+이벤트 탭에서는 이 격리 이벤트에 **보안 위협** 표시가 붙어 일반 경고와 구분되고, 줄의 재연 단추로 그 무렵의 재연에 들어갑니다. 재연에서는 Tetragon 이 잡은 셸 접속, 차단(프로세스 종료·호출 거부), 막지 못한 실행이 단계 기록에 시각 순으로 들어가고(같은 시도는 묶음), 격리 단계에는 실제로 라벨을 붙인 도구가 적힙니다. 재생이 사건 구간에 들어서면 **보안 장면** 이 겹쳐, 들어온 길(대화형 터미널, 단발 exec, 웹 서버가 띄운 셸, 임시 디렉터리 실행)에 따라 친 명령과 차단을 보여 주고 격리 시각에 탐지 → 라벨 패치 → 통신 차단 → 새 Pod 로 넘어갑니다. 장애 화면의 근거에 보안 격리가 있으면 같은 사건 경과를 그 자리에서 펼쳐 봅니다.
 KubeScope 는 격리하거나 풀거나 지우지 않습니다. 지우기는 챗봇 글의 ‘격리 파드 삭제’ 버튼(`channel.act`)으로 합니다.
+격리로 볼 라벨 키는 agent 의 `KUBESCOPE_QUARANTINE_LABELS` 로 바꿀 수 있지만, 격리된 파드 탭과 사건 경과는 지금 `security.kube-chatops/` 로 시작하는 라벨과 어노테이션(`quarantine`, `reason`, `quarantined-at`, `original-labels`)만 읽습니다.
 
 ## 만들어지는 것
 
@@ -352,6 +438,14 @@ KubeScope를 설치하는 것은 클러스터에 꽤 강한 권한을 들이는 
 
 ConfigMap·Secret 값, 로그, YAML은 요청할 때 그 자리에서 읽어 보여 주고, 저장하거나 로그에 남기지 않습니다. 감사 기록에는 누가 어느 것의 어떤 키를 봤는지만 남습니다.
 
+### Secret 값은 어떻게 다루나
+
+- agent 는 Secret 을 읽지 않습니다. ClusterRole 에 `secrets` 가 없고, 전체 종류 화면의 역할을 만드는 `rbac` 명령도 Secret 을 넣지 않습니다. 그래서 KubeScope 의 DB 에는 Secret 객체가 없습니다.
+- Secret 을 보는 길은 `live` 하나입니다. **전체 종류 → Secret** 에서 네임스페이스를 고르면 그때 그 사람의 신원으로 목록을 읽고, **키 보기**, **값 보기** 를 누를 때마다 다시 읽습니다. 응답은 브라우저에만 가고(`Cache-Control: no-store`) 저장하지 않습니다.
+- 권한은 둘로 나뉩니다. `secret.view` 는 이름과 종류, 키 개수까지, `secret.values.view` 는 키 이름과 값입니다(키 단위로도 줄 수 있습니다). 각각 쿠버네티스 역할 `kubescope-user-secret-list`, `kubescope-user-secret-read` 가 그 네임스페이스에 연결돼야 실제로 읽힙니다.
+- 볼 때마다, 거부됐을 때도 감사 기록에 누가 어느 Secret 의 어떤 키를 요청했는지 남습니다. 값은 남기지 않고, 기록하지 못하면 값도 주지 않습니다.
+- 그 밖의 화면도 Secret 을 피해 갑니다. YAML 보기는 Secret 과 ConfigMap 을 지원하지 않고 env 값·command·args 를 가립니다. "설치된 것" 의 Helm 차트 목록은 릴리스 Secret 을 읽지 않고 워크로드의 라벨과 Argo CD 앱에서 찾습니다. 다른 클러스터의 Secret 은 볼 수 없습니다.
+
 ### binder: 정해진 역할만, 정해진 곳에만
 
 화면에서 "dev 그룹에게 team-a 네임스페이스의 재시작" 을 주면, `binder` 가 그 그룹 사람들의 신원에 `kubescope-user-workload-restart` 를 연결하는 RoleBinding을 만듭니다. 권한을 거두거나 기한이 지나면 지웁니다. `*` 나 `team-*` 로 주면 나중에 생긴 네임스페이스에도 따라 붙습니다. ClusterRoleBinding은 만들지 않습니다.
@@ -371,7 +465,7 @@ RBAC만으로는 "재시작은 되고 이미지 변경은 안 되는" 식의 구
 
 ## 사용자와 권한 나눠 주기
 
-화면의 **권한 관리** 에서 합니다.
+왼쪽 메뉴 **관리 › 권한** 에서 합니다. 탭은 사용자와 그룹, 역할, 내 권한, 권한 요청, 클러스터(최고 관리자만)입니다.
 
 1. **사용자 만들기**: 이름을 정하고 **초대 링크** 를 만들어 전해 줍니다. 받은 사람이 링크를 열어 아이디와 비밀번호를 정합니다. 링크는 한 번만 쓸 수 있습니다.
 2. **그룹** 을 만들어 사람을 묶어 두면 권한을 한꺼번에 주기 쉽습니다.
@@ -385,7 +479,7 @@ RBAC만으로는 "재시작은 되고 이미지 변경은 안 되는" 식의 구
    - 역할에는 만드는 사람이 나눠 줄 수 있는 권한만 담을 수 있고(쿠버네티스 RBAC 의 escalate 와 같은 생각), 할당할 때도 할당하는 사람이 모두 줄 수 있어야 합니다. 바꾸는 동작이 든 역할은 할당할 때 만료(최대 30일)를 정합니다.
    - 역할로 받은 권한은 하나씩 거둘 수 없고 할당을 거둡니다. 할당이 남은 역할은 지울 수 없습니다. 직접 주기와 역할은 함께 쓸 수 있습니다.
    - 역할 관리 권한은 `role.view`(보기), `role.manage`(만들기·고치기·지우기)이고, 관리 영역마다 줍니다. 권한을 줄 수 있는 관리자에게는 자기 영역과 위 영역의 역할이 보입니다.
-5. 저장하면 `binder` 가 몇 초 안에 RoleBinding을 맞춥니다. 권한 관리 화면 위쪽에서 `binder` 가 마지막으로 언제 맞췄는지, 실패한 것이 있는지 볼 수 있습니다.
+5. 저장하면 `binder` 가 몇 초 안에 RoleBinding을 맞춥니다. 최고 관리자는 권한 화면 위쪽에서 `binder` 가 마지막으로 언제 맞췄는지, 실패한 것이 있는지 볼 수 있습니다.
 
 **권한 요청** 탭에서는 사용자가 대상, 할 일, 쓸 시간(30분~24시간), 이유를 적어 요청합니다. 그 권한을 줄 수 있는 다른 관리자가 승인하면 그 시간 동안만 쓸 수 있는 권한이 생기고, 자기 요청은 승인할 수 없습니다. 24시간 안에 결정하지 않으면 요청이 만료됩니다. 터미널처럼 위험한 권한을 상시로 주지 않고 필요할 때만 쓰게 할 때 좋습니다.
 
@@ -397,18 +491,59 @@ RBAC만으로는 "재시작은 되고 이미지 변경은 안 되는" 식의 구
 
 **터미널** 은 컨테이너가 할 수 있는 모든 것을 할 수 있게 해 줍니다. 그 Pod의 Secret, 환경 변수, ServiceAccount를 쓸 수 있습니다. 꼭 필요한 사람에게 짧은 기한으로 주세요. Enter로 보낸 명령은 줄 단위로 감사 기록에 남고, 기록하지 못하면 그 명령은 실행되지 않고 터미널이 닫힙니다. 출력은 남기지 않습니다.
 
+### 줄 수 있는 권한
+
+권한은 "누가, 무엇을, 어디서" 로 이뤄집니다. "어디서" 는 네임스페이스, 종류(API 그룹과 리소스), 이름이고, 이름 대신 워크로드(`apps/deployments/web`)를 적으면 그 워크로드가 만든 Pod 까지 따라갑니다. 실시간 조회와 변경에 필요한 쿠버네티스 역할은 권한을 주면 `binder` 가 알아서 연결하므로 RBAC 을 따로 줄 필요가 없습니다.
+
+| 권한 | 할 수 있는 일 |
+|---|---|
+| `resource.view` | 지금 상태, 관계, 전체 종류의 항목 보기 |
+| `resource.history`, `resource.events` | 과거 시점·변화 기록·재연, 그리고 Event 보기 |
+| `pod.metrics`, `pod.logs` | Pod 사용량, 로그 보기 |
+| `resource.yaml.view` | YAML 보기 (비밀일 수 있는 값은 가림) |
+| `configmap.keys.view`, `configmap.values.view` | ConfigMap 의 키 이름, 값 보기 (키 단위로 줄 수 있음) |
+| `secret.view`, `secret.values.view` | Secret 의 목록, 키와 값 보기 |
+| `workload.restart`, `workload.scale` | 재시작, 크기 조정 |
+| `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete` | ConfigMap 값 수정, YAML 수정, 만들기, 삭제 |
+| `pod.exec` | 터미널 접속 |
+| `channel.*`, `role.*`, `user.*`, `group.*`, `unit.*`, `grant.*` | 채널과 관리 권한. 네임스페이스가 아니라 관리 영역마다 줍니다 |
+
+클러스터를 바꾸는 권한(재시작부터 터미널까지, 그리고 `channel.act`)은 줄 때 만료를 꼭 정해야 합니다. 화면의 "쓸 수 있는 항목과 동작 보기" 에 같은 목록이 뜻과 함께 있고, 정확한 규칙은 `docs/api.md` 에 있습니다.
+
+### 감사 기록
+
+최고 관리자는 왼쪽 메뉴 **관리 › 감사 기록** 에서 누가 언제 무엇을 했는지 봅니다. 종류별 표로 나뉘어 있습니다: 챗봇 질문(질문마다 챗봇이 부른 도구까지), 조치 버튼, MCP 호출, 권한 변경, 로그인·토큰, 리소스 접근(값·로그·YAML 보기, 변경, 터미널), 채널 관리. 사람이나 터미널 세션 하나로 좁혀 볼 수 있고, 거부된 시도도 이유와 함께 남습니다. 값, 로그 내용, 터미널 출력은 남기지 않습니다. 접속 IP 를 남기려면 [설정](#설정)의 `CLIENT_IP_HEADER` 를 넣습니다.
+
+### 로그인 방식
+
+로그인 방식은 하나만 씁니다. 기본 배포는 **자체 로그인**(`AUTH_LOCAL=true`)이라 따로 준비할 것이 없습니다. 사용자는 초대 링크로 아이디와 비밀번호(15자 이상)를 정하고, 세션은 8시간입니다. 2단계 인증은 없으므로 필요하면 OIDC 를 씁니다.
+
 ### OIDC로 로그인하기
 
-자체 로그인 대신 Keycloak 같은 OIDC 제공자를 쓸 수 있습니다. backend와 live **둘 다** 에 같은 값을 넣고 `AUTH_LOCAL` 을 뺍니다.
+자체 로그인 대신 Keycloak 같은 OIDC 제공자를 쓸 수 있습니다. backend와 live **둘 다** 에 같은 값을 넣습니다. OIDC 값을 모두 넣으면 `AUTH_LOCAL=true` 가 남아 있어도 자체 로그인은 꺼지고, 일부만 넣으면 부품이 시작하지 않습니다 (설정이 빠졌다고 로그인 없이 열리지 않게 하려는 것입니다).
 
 | 환경 변수 | 값 |
 |---|---|
-| `OIDC_ISSUER` | 발급자 주소 |
+| `OIDC_ISSUER` | 발급자 주소 (`https://...`) |
 | `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | 클라이언트. 비밀은 Secret에서 `valueFrom` 으로 넣습니다 |
-| `OIDC_ALLOWED_GROUP` | 이 그룹에 있는 사람만 들어올 수 있습니다 |
-| `ACCESS_ROOT_SUBJECT` | (backend만, 선택) 최고 관리자가 아직 없을 때 이 계정을 첫 최고 관리자로 만듭니다 |
+| `OIDC_ALLOWED_GROUP` | 이 그룹에 있는 사람만 들어올 수 있습니다. ID 토큰의 `groups` 값으로 봅니다 |
+| `PUBLIC_URL` | 이미 들어 있는 값. 제공자에 등록할 리디렉션 주소는 `<PUBLIC_URL>/api/v1/auth/callback` 입니다 |
+| `ACCESS_ROOT_SUBJECT` | (backend만, 선택) 최고 관리자가 아직 없을 때 이 계정(subject)을 첫 최고 관리자로 만듭니다 |
 
-OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결합니다. 그룹에 있다고 저절로 사용자가 되지는 않습니다.
+Helm 으로 설치했다면 `extraEnv` 에 넣습니다. 클라이언트 비밀은 values 에 적지 말고 미리 만든 Secret 을 가리킵니다.
+
+```yaml
+extraEnv:
+  backend: &oidc
+    - { name: OIDC_ISSUER, value: "https://sso.example.com/realms/main" }
+    - { name: OIDC_CLIENT_ID, value: kubescope }
+    - name: OIDC_CLIENT_SECRET
+      valueFrom: { secretKeyRef: { name: kubescope-oidc, key: client-secret } }
+    - { name: OIDC_ALLOWED_GROUP, value: kubescope-users }
+  live: *oidc
+```
+
+OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결합니다. 그룹에 있다고 저절로 사용자가 되지는 않습니다. 첫 최고 관리자는 `ACCESS_ROOT_SUBJECT` 를 쓰거나, 자체 로그인과 같이 `root-link` 명령으로 링크를 만들어 연결합니다. 로그아웃은 KubeScope 세션만 끝내고 제공자의 로그인은 그대로 둡니다.
 
 ## 설정
 
@@ -425,8 +560,12 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 | agent | `KUBESCOPE_EXCLUDE_NAMESPACES` | `kube-public,kube-node-lease` | 지켜보지 않을 네임스페이스 |
 | agent | `KUBESCOPE_QUARANTINE_LABELS` | `security.kube-chatops/quarantine` | 값이 `true` 면 격리로 보는 라벨 키 (쉼표로 여럿). 격리된 파드는 컨테이너가 멀쩡해도 오류(`Quarantined`)로 기록됩니다. `-` 면 끕니다 |
 | agent | `KUBESCOPE_EXCLUDE_RESOURCES` | `secrets` | 지켜보지 않을 종류. `secrets` 는 빼지 마세요 |
+| agent | `KUBESCOPE_CATALOG` | `true` | 전체 종류 화면에 쓸, 모든 API 종류의 이름과 상태 열을 10분마다 읽습니다 |
 | agent | `KUBESCOPE_CATALOG_EXCLUDE` | `reports.kyverno.io` | 전체 종류 화면에서 뺄 것 (`그룹` 이나 `그룹/리소스`) |
 | agent | `KUBESCOPE_NODE_METRICS`, `KUBESCOPE_POD_METRICS` | `true` | 사용량 수집 (metrics-server 필요) |
+| agent | `KUBESCOPE_LOG_LEVEL` | `info` | agent 의 로그 수준 |
+
+기본값은 `deploy/base` 의 매니페스트(차트도 같습니다)에 적힌 값입니다. agent 의 수집 설정을 어떻게 고르는지는 [수집 대상 고르기](#수집-대상-고르기)에, 로그인 설정은 [OIDC로 로그인하기](#oidc로-로그인하기)에 있습니다.
 
 설정을 바꿀 때는 `deploy/base` 를 직접 고치기보다 `deploy/install/kustomization.yaml` 에 `patches` 를 더하는 편이 업그레이드할 때 편합니다. 이 저장소를 만든 사람의 설정(`deploy/kubescope`)이 그렇게 만든 예입니다.
 
@@ -453,9 +592,10 @@ PVC `kubescope/data-postgres-0` 은 StatefulSet을 지워도 남습니다. 기�
 | 로그인 화면에서 넘어가지 않음 | `PUBLIC_URL` 이 브라우저 주소와 정확히 같은지 (끝의 `/`, 포트까지). backend와 live가 같은 값인지 |
 | 화면은 뜨는데 "API 없음" 같은 오류 | 인그레스가 `/api/` 를 backend로, `/api/v1/live/` 를 live로 보내는지 |
 | agent가 Ready가 되지 않음 | `kubectl -n kubescope logs deploy/agent`. API 서버로 나가는 네트워크 정책, agent의 ClusterRole |
+| 노드·Pod 사용량이 비어 있음 | metrics-server 가 있는지, agent 가 `metrics.k8s.io` 를 읽을 수 있는지 (agent 로그의 경고). [수집 대상 고르기](#수집-대상-고르기) |
 | 어떤 종류가 안 보임 | agent 로그의 "추가 종류를 건너뜀" 줄에 이유(API 서버에 없음, 권한 없음)가 있습니다 |
 | 전체 종류 화면에 "권한 없음" | 4단계의 역할을 만들지 않았거나, 그 뒤에 설치한 CRD |
-| 권한을 줬는데 "쿠버네티스 권한(RBAC)으로는 할 수 없습니다" | 권한 관리 화면 위쪽의 binder 상태. `kubectl -n kubescope logs deploy/binder` |
+| 권한을 줬는데 "쿠버네티스 권한(RBAC)으로는 할 수 없습니다" | 권한 화면 위쪽의 binder 상태(최고 관리자). `kubectl -n kubescope logs deploy/binder` |
 | 보호 네임스페이스에서 일반 사용자가 안 됨 | 의도한 동작입니다. 최고 관리자만 됩니다 |
 | 터미널이 금방 끊김 | 인그레스의 WebSocket 읽기 제한 시간 (`ingress.yaml` 의 주석) |
 
@@ -469,9 +609,46 @@ PVC `kubescope/data-postgres-0` 은 StatefulSet을 지워도 남습니다. 기�
 
 ## 개발
 
+저장소는 이렇게 나뉘어 있습니다.
+
+| 경로 | 내용 |
+|---|---|
+| `cmd/agent`, `cmd/backend`, `cmd/live`, `cmd/binder` | 부품의 진입점. 코드는 `internal/agent`, `internal/backend` 아래에 있습니다 |
+| `web/` | 화면 (Vite, React, TypeScript). 자세한 것은 `web/README.md` |
+| `deploy/` | 배포의 원본인 kustomize 묶음. `base`(부품), `cluster`(클러스터 범위의 권한과 정책), `install`(설치용 덧씌우기), `components`(골라 켜는 것) |
+| `charts/` | Helm 차트. `templates/zz-*.yaml` 은 `deploy/` 에서 만들어지므로 직접 고치지 않습니다 |
+| `docs/api.md` | HTTP API |
+
+**화면만 띄워 보기.** 클러스터도 백엔드도 없이 가짜 클러스터로 화면을 띄웁니다. Node 22 이상과 pnpm 이 필요합니다.
+
 ```sh
-go test ./...                           # PostgreSQL 시험은 KUBESCOPE_TEST_DSN 이 있을 때만
-cd web && pnpm install && pnpm test
+cd web && pnpm install
+pnpm dev:mock          # http://127.0.0.1:5173
 ```
 
-API는 `docs/api.md`, 권한 설계는 `deploy/kubescope-live/README.md` 와 `deploy/kubescope-access/README.md` 에 있습니다.
+**실제 백엔드에 붙이기.** 설치된 KubeScope 의 backend 를 port-forward 하고 개발 서버가 `/api` 를 그리로 넘기게 합니다. 로그인을 켠 배포는 로그인과 바꾸는 요청의 `Origin` 이 `PUBLIC_URL` 과 같아야 받습니다(`docs/api.md`). 개발 서버로는 로그인을 켜지 않은 backend 에 붙이는 편이 간단합니다.
+
+```sh
+kubectl -n kubescope port-forward svc/backend 18080:8080
+cd web && pnpm dev     # 기본으로 http://127.0.0.1:18080 에 붙습니다. 다른 주소는 KUBESCOPE_API=...
+```
+
+**backend 를 직접 띄우기.** PostgreSQL 하나와 환경 변수 두 개면 뜹니다. 표는 시작하면서 만듭니다. 로그인 설정을 주지 않으면 로그인 없이 누구나 보는 상태로 뜨므로 개발할 때만 이렇게 씁니다. agent 는 클러스터 밖에서는 `KUBECONFIG`(없으면 `~/.kube/config`)로 붙습니다.
+
+```sh
+DATABASE_URL=postgres://... INGEST_API_KEY=dev go run ./cmd/backend      # HTTP :8080, gRPC :9090
+KUBESCOPE_BACKEND_ADDRESS=127.0.0.1:9090 KUBESCOPE_BACKEND_API_KEY=dev \
+  KUBESCOPE_BACKEND_TLS_ENABLED=false KUBESCOPE_EXCLUDE_RESOURCES=secrets KUBESCOPE_METRICS_PORT=9091 go run ./cmd/agent
+```
+
+**시험과 검사.**
+
+```sh
+go test ./...                           # PostgreSQL 시험은 KUBESCOPE_TEST_DSN 이 있을 때만
+cd web && pnpm lint && pnpm test
+go run ./hack/genchart -check           # deploy/ 를 고쳤다면: 차트가 같은지 확인 (다시 만들려면 -check 없이, kubectl 필요)
+```
+
+이미지는 부품 넷이 `Dockerfile` 하나를 `--build-arg CMD=agent|backend|live|binder` 로 나눠 쓰고, 화면은 `web/Dockerfile` 입니다.
+
+API는 `docs/api.md`, 권한 설계는 `deploy/kubescope-live/README.md` 와 `deploy/kubescope-access/README.md` 에 있습니다. 맨 위의 `SPEC.md`, `BACKEND.md`, `AGENT.md` 는 처음의 설계 문서라 지금 구현과 다른 곳이 있습니다. 지금의 동작은 이 문서와 `docs/api.md` 를 기준으로 봅니다.
