@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChangesResponse, GraphResponse, NamespacesResponse, ResourceDetailResponse, ResourcesResponse, RolloutsResponse, StoryResponse, TimelineResponse } from "../src/api/types";
+import type { ChangesResponse, GraphResponse, NamespacesResponse, QuarantineResponse, ResourceDetailResponse, ResourcesResponse, RolloutsResponse, StoryResponse, TimelineResponse } from "../src/api/types";
 import { createHandlers, MockHttpError } from "./handlers";
 import { buildWorld } from "./world";
 
@@ -146,6 +146,23 @@ describe("배포 기록과 재연", () => {
     expect(byName("search-api")?.finishedAt).toBeNull();
     expect(get<RolloutsResponse>("/rollouts", "namespace=search").items).toHaveLength(1);
     expect(get<RolloutsResponse>("/rollouts", `from=${iso(15)}`).items.map((r) => r.workload.name)).toEqual(["notification"]);
+  });
+
+  it("보안 사건: 격리 목록의 파드가 storefront 재연의 보안 단계와 같은 파드다", () => {
+    const q = get<QuarantineResponse>("/quarantine");
+    expect(q.label).toBe("security.example.io/quarantine");
+    expect(q.items).toHaveLength(1);
+    expect(get<QuarantineResponse>("/quarantine", "namespace=payments").items).toEqual([]);
+    const held = q.items[0];
+    const front = get<ResourcesResponse>("/resources", "kind=Deployment&namespace=shop&limit=50").items.find((r) => r.name === "storefront");
+    const story = get<StoryResponse>(`/resources/${front?.uid}/story`);
+    const sec = story.steps.filter((s) => s.type === "security");
+    expect(sec.length).toBeGreaterThan(3);
+    expect(new Set(sec.map((s) => s.object.uid))).toEqual(new Set([held?.pod.uid]));
+    expect(story.steps.find((s) => s.reason === "Quarantined")?.at).toBe(held?.quarantinedAt);
+    expect(story.steps.map((s) => s.at)).toEqual(story.steps.map((s) => s.at).sort());
+    // 사건이 구간 밖이면 끼워 넣지 않는다
+    expect(get<StoryResponse>(`/resources/${front?.uid}/story`, `from=${iso(10)}`).steps.some((s) => s.type === "security")).toBe(false);
   });
 
   it("3개짜리 순차 교체의 재연: Pod 마다 생애 단계가 있고, 단계 기록은 시간순이다", () => {

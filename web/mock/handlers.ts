@@ -517,11 +517,45 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     return buildRollouts(w, nsMatcher(q), from, to, clock());
   }
 
+  // 목에만 있는 보안 사건: shop/storefront 의 파드 하나에 누가 터미널로 들어와 권한 상승과 삭제를 시도하고, 20분 전에 격리됐다.
+  // 재연의 보안 장면(/replay 에서 storefront)과 격리 목록이 이것을 보여 준다.
+  const JAIL_LABEL = "security.example.io/quarantine";
+  function incident() {
+    const pod = w.list.find((r) => r.ref.kind === "Pod" && r.ref.namespace === "shop" && r.ref.name.startsWith("storefront-"));
+    return pod ? { pod: pod.ref, at: Math.floor(clock() / 1000) * 1000 - 20 * 60_000 } : null;
+  }
+
   function story(uid: string, q: URLSearchParams) {
     const { from, to } = span(q, HOUR);
     const out = buildStory(w, uid, from, to);
     if (!out) throw new MockHttpError(404, "not_found", "없는 리소스다");
+    const hit = incident();
+    if (hit && out.workload.namespace === "shop" && out.workload.name === "storefront" && hit.at - 120_000 >= from && hit.at <= to) {
+      const at = (s: number) => new Date(hit.at + s * 1000).toISOString();
+      const sec = (s: number, reason: string, message: string, extra: object = {}) => ({ at: at(s), type: "security" as const, source: "tetragon", object: hit.pod, reason, message, ...extra });
+      out.steps = [
+        ...out.steps,
+        sec(-71, "EXEC", '/usr/bin/sh -c "echo; TERM=xterm-256color; exec bash"', { parent: "/usr/bin/containerd-shim-runc-v2", userId: 10001 }),
+        sec(-70, "EXEC", "/usr/bin/bash", { parent: "/usr/bin/sh" }),
+        sec(-58, "EXEC", "/usr/bin/id", { parent: "/usr/bin/bash" }),
+        sec(-50, "SIGKILL", "/usr/bin/bash", { target: "/usr/bin/su", hook: "security_bprm_creds_for_exec", policies: ["privesc-block"], count: 12, until: at(-30) }),
+        sec(-41, "SIGKILL", "/usr/bin/bash", { target: "/usr/bin/curl", hook: "security_bprm_creds_for_exec", policies: ["runtime-guard-recon-block"] }),
+        sec(-25, "EXEC", "/usr/bin/rm -rf /var/www", { parent: "/usr/bin/bash" }),
+        { at: at(0), type: "event" as const, source: "responder (격리 라벨)", object: hit.pod, reason: "Quarantined", message: "보안 탐지로 격리됨 (RuntimeCompromiseBlocked). 원래 라벨을 떼어 서비스에서 뺐습니다.", severity: "WARN" as const },
+      ].sort((a, b) => a.at.localeCompare(b.at)) as typeof out.steps;
+    }
     return out;
+  }
+
+  function quarantine(q: URLSearchParams) {
+    const hit = incident();
+    const now = clock();
+    const ns = q.get("namespace");
+    const items = hit && (!ns || ns === hit.pod.namespace)
+      ? [{ pod: hit.pod, workload: null, app: "storefront", reason: "터미널 접속 뒤 권한 상승 시도 (RuntimeCompromiseBlocked)", quarantinedAt: new Date(hit.at).toISOString(), state: "held", stateAt: new Date(now).toISOString(), phase: "Running", node: "worker-1" }]
+      : [];
+    return { items, label: JAIL_LABEL, annotations: { reason: "security.example.io/reason", quarantinedAt: "security.example.io/quarantined-at", originalLabels: "security.example.io/original-labels" },
+      from: new Date(now - 7 * 24 * HOUR).toISOString(), to: new Date(now).toISOString() };
   }
 
   /** Pod 마다 다른 물결. 어떤 Pod 는 측정이 빠진 구간이 있고, 어떤 Pod 는 값이 치솟는다. */
@@ -572,6 +606,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       };
     }
     if (path === "/security") return security(q);
+    if (path === "/quarantine") return quarantine(q);
     if (path === "/cluster/info") {
       const app = (name: string, chart: string, version: string) => ({ uid: `app-${name}`, kind: "Application", namespace: "argocd", name, chart, version, sync: "Synced", health: "Healthy", syncedAt: new Date(clock() - 26 * 3600_000).toISOString() });
       const chart = (name: string, version: string, appVersion: string, namespace: string, by: ReturnType<typeof app> | null) => ({ chart: name, version, appVersion, namespace, release: name, workloads: version ? 1 : 0, oldest: version ? new Date(clock() - 40 * 86_400_000).toISOString() : null, app: by });
