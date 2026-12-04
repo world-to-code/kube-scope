@@ -258,6 +258,8 @@ describe("ReplayPage 작업 공간", () => {
     expect(screen.getByRole("group", { name: "재생" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "요약 펼치기" })).toHaveAttribute("aria-expanded", "false");
     // 패널 안의 내용도 같은 커서를 본다: 패널 안에 초점이 있어도 ←/→ 가 단계를 옮긴다
+    // 탭이 보인 뒤 패널 내용이 한 박자 늦게 붙을 수 있어 기다린다 (CI 에서 간헐 실패, 12-04)
+    await screen.findByRole("list", { name: "단계 기록" });
     expect(current()).toHaveTextContent("지워졌습니다");
     fireEvent.keyDown(steps()[0] as HTMLElement, { key: "ArrowLeft" });
     fireEvent.keyDown(screen.getByRole("tabpanel", { name: "Pod 별 생애" }), { key: "ArrowLeft" });
