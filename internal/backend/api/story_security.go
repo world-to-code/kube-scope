@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -84,9 +85,18 @@ func (s *Server) securitySteps(r *http.Request, base *State, obs []store.Observa
 func groupSecurity(ref ResourceRef, events []tetragon.Event) []storyStep {
 	var out []storyStep
 	for _, e := range events {
+		// runc 가 컨테이너 안에서 exec 를 준비하는 내부 실행 (/proc/self/fd/N init): 사람이 한 일이 아니다.
+		if strings.HasPrefix(e.Process, "/proc/self/fd/") {
+			continue
+		}
 		if n := len(out); n > 0 {
 			last := &out[n-1]
-			if last.Message == e.Process && last.Reason == e.Action && last.Target == e.Target && last.Parent == e.Parent && slices.Equal(last.Policies, e.Policies) {
+			// 기록만 하는 훅(POST)은 같은 명령이 여러 파일을 훑으면 잇달아 나온다: 대상이 달라도 하나로 묶는다.
+			sameTarget := last.Target == e.Target || (e.Action == "POST" && last.Hook == e.Hook)
+			if last.Message == e.Process && last.Reason == e.Action && sameTarget && last.Parent == e.Parent && slices.Equal(last.Policies, e.Policies) {
+				if last.Target != e.Target {
+					last.TargetsMore = true
+				}
 				last.Count++
 				at := e.At.UTC()
 				last.Until = &at

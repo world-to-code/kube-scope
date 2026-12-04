@@ -542,7 +542,9 @@ export function hookVerb(hook: string | undefined): string {
 
 /** Tetragon 단계: 막았는지, 무엇을 하려 했는지. */
 function describeSecurity(s: StoryStep): StepText {
-  const what = s.target ? `${fileBase(s.target)} ${hookVerb(s.hook)}` : "";
+  // 실행은 프로그램 이름으로 (su 실행), 파일을 건드린 것은 경로로 (/sys/class/mem 열기)
+  const verb = hookVerb(s.hook);
+  const what = s.target ? `${verb === "실행" ? fileBase(s.target) : s.target}${s.targetsMore ? " 등" : ""} ${verb}` : "";
   switch (s.reason) {
     case "SIGKILL":
       return { text: `Tetragon 이 막았습니다 (프로세스 종료)${what ? ` — ${what}` : ""}`, translated: true };

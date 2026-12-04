@@ -277,3 +277,20 @@ func TestStorySecuritySteps(t *testing.T) {
 		t.Errorf("단계: %+v", sec)
 	}
 }
+
+// runc 내부 실행은 빼고, 같은 명령이 여러 파일을 훑은 기록(POST)은 하나로 묶는다.
+func TestGroupSecurityFolds(t *testing.T) {
+	ev := func(s int, proc, action, hook, target string) tetragon.Event {
+		return tetragon.Event{At: t0.Add(time.Duration(s) * time.Second), Process: proc, Action: action, Hook: hook, Target: target}
+	}
+	got := groupSecurity(ResourceRef{UID: "p"}, []tetragon.Event{
+		ev(0, "/proc/self/fd/7 init", "EXEC", "", ""),
+		ev(1, "/usr/bin/rm -rf /", "POST", "security_file_open", "/sys/class/mem"),
+		ev(2, "/usr/bin/rm -rf /", "POST", "security_file_open", "/sys/devices/mem"),
+		ev(3, "/usr/bin/bash", "SIGKILL", "security_bprm_creds_for_exec", "/usr/bin/su"),
+		ev(4, "/usr/bin/bash", "SIGKILL", "security_bprm_creds_for_exec", "/usr/bin/sudo"),
+	})
+	if len(got) != 3 || got[0].Count != 2 || !got[0].TargetsMore || got[0].Target != "/sys/class/mem" || got[1].Target != "/usr/bin/su" || got[2].Target != "/usr/bin/sudo" {
+		t.Errorf("묶음: %+v", got)
+	}
+}

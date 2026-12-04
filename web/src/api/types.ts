@@ -598,6 +598,8 @@ export interface StoryStep {
   policies?: string[];
   /** 같은 시도를 잇달아 했으면 마지막 시각 */
   until?: string;
+  /** 묶은 기록의 대상이 여럿이다 (target 은 처음 것) */
+  targetsMore?: boolean;
   userId?: number | null;
 }
 

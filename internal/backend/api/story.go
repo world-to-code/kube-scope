@@ -83,12 +83,13 @@ type storyStep struct {
 	KeysMore   bool     `json:"keysMore,omitempty"`
 	KeysHidden bool     `json:"keysHidden,omitempty"`
 	// security: Tetragon 이 잡은 실행·차단. Reason 은 조치(SIGKILL·OVERRIDE·POST·EXEC), Message 는 명령줄
-	Target   string     `json:"target,omitempty"`
-	Parent   string     `json:"parent,omitempty"`
-	Hook     string     `json:"hook,omitempty"`
-	Policies []string   `json:"policies,omitempty"`
-	Until    *time.Time `json:"until,omitempty"` // 같은 시도가 잇달아 여러 번이면 마지막 시각
-	UserID   *int64     `json:"userId,omitempty"`
+	Target      string     `json:"target,omitempty"`
+	Parent      string     `json:"parent,omitempty"`
+	Hook        string     `json:"hook,omitempty"`
+	Policies    []string   `json:"policies,omitempty"`
+	Until       *time.Time `json:"until,omitempty"`       // 같은 시도가 잇달아 여러 번이면 마지막 시각
+	TargetsMore bool       `json:"targetsMore,omitempty"` // 묶은 기록의 대상이 여럿이다 (Target 은 처음 것)
+	UserID      *int64     `json:"userId,omitempty"`
 }
 
 func sourceOrder(source string) int {

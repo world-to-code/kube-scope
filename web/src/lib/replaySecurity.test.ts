@@ -26,6 +26,9 @@ describe("재연의 보안 흐름", () => {
     expect(describeStep(steps[1] as StoryStep).text).toBe("Tetragon 이 막았습니다 (프로세스 종료) — su 실행");
     expect(describeStep(steps[2] as StoryStep).text).toBe("컨테이너 안에서 rm 을(를) 실행했습니다");
   });
+  it("파일을 건드린 기록은 경로로, 여럿을 묶었으면 등", () => {
+    expect(describeStep(sec("2026-12-04T08:38:43Z", "POST", "/usr/bin/rm -rf /", { target: "/sys/class/mem", hook: "security_file_open", targetsMore: true, count: 40 })).text).toBe("막지 않고 기록만 했습니다 — /sys/class/mem 등 열기");
+  });
   it("들어온 곳은 주소에 남고, 모르는 값은 배포 기록", () => {
     expect(replaySearch({ from: "a", via: "incidents" })).toBe("?from=a&via=incidents");
     expect(replaySearch({ from: "a", via: "rollouts" })).toBe("?from=a");
