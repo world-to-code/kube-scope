@@ -375,6 +375,8 @@ export interface Rollout {
   finishedAt: string | null;
   /** 그 ReplicaSet 아래 구간 안에서 만들어진 Pod 수 */
   pods: number;
+  /** 이 배포를 일으킨 Argo CD 배포(커밋). Argo CD 가 관리하지 않으면 없다 */
+  origin?: ResourceOrigin;
 }
 
 export interface RolloutsResponse {

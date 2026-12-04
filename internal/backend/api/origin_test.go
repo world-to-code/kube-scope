@@ -88,3 +88,33 @@ func TestResourceDetailOrigin(t *testing.T) {
 		t.Errorf("Application: %v", self.Origin)
 	}
 }
+
+// 배포 기록의 각 줄에 그 ReplicaSet 을 만든 배포(커밋)가 붙는다.
+func TestRolloutsOrigin(t *testing.T) {
+	f := rolloutFixture()
+	f.rows = append(f.rows, withJSON(row("app1", "Application", "cicd", "shop", "healthy"), map[string]any{
+		"spec": map[string]any{"source": map[string]any{"repoURL": "https://github.com/me/deploy.git"}},
+		"status": map[string]any{"resources": []map[string]any{{"kind": "Deployment", "namespace": "demo", "name": "web"}},
+			"history": []map[string]any{{"revision": "abc1234", "deployedAt": t0.Add(-24 * time.Hour).Format(time.RFC3339)}}}}))
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	s.Commits = commitsFunc(func(repo, sha string) *github.Commit { return &github.Commit{Repo: "me/deploy", SHA: sha, Title: "결제 재시도 고침"} })
+	var out struct {
+		Items []struct {
+			Origin *struct {
+				Revision string
+				Commit   *github.Commit
+			}
+		}
+	}
+	get(t, h, "/api/v1/rollouts", &out)
+	if len(out.Items) == 0 {
+		t.Fatal("배포가 없다")
+	}
+	for _, it := range out.Items {
+		if it.Origin == nil || it.Origin.Revision != "abc1234" || it.Origin.Commit == nil || it.Origin.Commit.Title != "결제 재시도 고침" {
+			t.Fatalf("%+v", it.Origin)
+		}
+	}
+}
+

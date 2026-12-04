@@ -19,8 +19,8 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/incident"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
-	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
+	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 )
 
 // Reader 는 API 가 저장소에 요구하는 것이다.

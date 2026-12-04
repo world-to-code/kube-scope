@@ -68,6 +68,24 @@ describe("RolloutsPage", () => {
     expect(fresh.searchParams.get("to")).toBeNull();
   });
 
+  it("어느 커밋의 배포였나: 원본 커밋을 앞세우고 PR·이슈를 적는다. 커밋을 못 읽었으면 번호만, Argo CD 가 관리하지 않으면 ReplicaSet 이름만", async () => {
+    const origin = { application: { uid: "app1", kind: "Application" as const, namespace: "cicd", name: "shop" }, revision: "dddd111000000000000000000000000000000000", deployedAt: iso(5), repoURL: "https://github.com/me/deploy", automated: true, anchoredAt: iso(5), anchor: ref("ReplicaSet", "web-5d9") };
+    const source = { repo: "me/app", sha: "a2b1ea0fff000000000000000000000000000000", title: "결제 재시도 고침", author: "dev", at: iso(6), url: "u", pulls: [{ number: 31, title: "결제", url: "p", author: "dev" }], issues: [{ number: 7, title: "재시도", url: "i", state: "closed", author: "ops" }] };
+    stub([
+      { ...FRESH, origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "chore: 이미지 갱신 a2b1ea0", author: "ci", at: iso(5), url: "u", pulls: [], source } } },
+      { ...OPEN, origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "설정 고침", author: "me", at: iso(5), url: "u", pulls: [] } } },
+      { ...DONE, origin },
+      { ...DONE, workload: ref("Deployment", "plain"), replicaSet: ref("ReplicaSet", "plain-1") },
+    ]);
+    renderApp(page, "/rollouts?namespace=demo");
+    const rows = within(await screen.findByRole("list", { name: "배포 기록" })).getAllByRole("link");
+    expect(within(rows[0] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent("a2b1ea0 결제 재시도 고침PR #31 · 이슈 #7 · web-5d9");
+    expect(within(rows[1] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent("dddd111 설정 고침직접 커밋 · search-api-8v66r77pr");
+    expect(within(rows[2] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent(/^dddd111load-gen-787958f6cc$/);
+    expect(within(rows[3] as HTMLElement).queryByTestId("rollout-commit")).toBeNull();
+    expect(rows[3]).toHaveTextContent("plain-1");
+  });
+
   it("구간을 바꾸면 URL 과 요청이 바뀐다", async () => {
     const { calls } = stub([DONE]);
     const user = userEvent.setup();

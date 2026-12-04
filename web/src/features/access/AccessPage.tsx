@@ -418,13 +418,16 @@ export default function AccessPage() {
   }
   if (!me.data || !directory.data) return <SkeletonRows />;
 
-  const tabs: ReadonlyArray<{ key: Tab; label: string }> = [
-    { key: "manage", label: "사용자와 그룹" },
-    ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
-    { key: "mine", label: "내 권한" },
-    { key: "requests", label: pending > 0 ? `권한 요청 (${pending})` : "권한 요청" },
-    ...(me.data.root ? [{ key: "clusters" as const, label: "클러스터" }, { key: "github" as const, label: "저장소 연결" }] : []),
-  ];
+  // 메뉴의 "연결" 로 들어오면 바깥과 잇는 것만, "권한" 으로 들어오면 사람과 권한만 보인다.
+  const links = me.data.root && (params.get("view") === "clusters" || params.get("view") === "github");
+  const tabs: ReadonlyArray<{ key: Tab; label: string }> = links
+    ? [{ key: "github", label: "저장소 (GitHub)" }, { key: "clusters", label: "클러스터" }]
+    : [
+        { key: "manage", label: "사용자와 그룹" },
+        ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
+        { key: "mine", label: "내 권한" },
+        { key: "requests", label: pending > 0 ? `권한 요청 (${pending})` : "권한 요청" },
+      ];
   // 감사 기록은 따로 된 화면으로 옮겼다 (예전 링크: 사람 조건을 들고 간다)
   if (params.get("view") === "audit") {
     const actor = params.get("actor");

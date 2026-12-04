@@ -423,6 +423,10 @@ type rolloutItem struct {
 	StartedAt  time.Time   `json:"startedAt"`
 	FinishedAt *time.Time  `json:"finishedAt"` // 롤아웃이 끝난 것으로 보이는 시각. 아직이거나 알 수 없으면 null
 	Pods       int         `json:"pods"`       // 이 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
+	// Origin 은 이 ReplicaSet 이 만들어질 때 적용돼 있던 Argo CD 배포(커밋)다. Argo CD 가 관리하지 않으면 없다.
+	Origin *origin `json:"origin,omitempty"`
+
+	row store.ResourceRow
 }
 
 // rollouts 는 구간 안에서 시작된 배포(Deployment 가 새 ReplicaSet 을 만든 때)를 최신순으로 돌려준다.
@@ -445,7 +449,8 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 			for _, ref := range o.OwnerRefs {
 				if ref.Kind == "Deployment" && ref.Controller {
 					it := &rolloutItem{Workload: ResourceRef{UID: ref.UID, Kind: "Deployment", Namespace: o.Namespace, Name: ref.Name},
-						ReplicaSet: refOf(o.ResourceRow), StartedAt: o.ObservedAt.UTC()}
+						ReplicaSet: refOf(o.ResourceRow), StartedAt: o.ObservedAt.UTC(), row: o.ResourceRow}
+					it.row.FirstSeenAt = o.ObservedAt
 					items, byRS[o.UID] = append(items, it), it
 					open[ref.UID] = append(open[ref.UID], it)
 				}
@@ -472,6 +477,24 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].StartedAt.After(items[j].StartedAt) })
+	// 어느 커밋의 배포였나: 최근 50건까지. 상태를 못 읽어도 목록은 그대로 준다.
+	if st, err := s.state(r.Context(), to); err == nil {
+		var found []*rolloutItem
+		var deploys []deploy
+		for i, it := range items {
+			if i >= 50 {
+				break
+			}
+			if o := originOf(st, it.row); o != nil {
+				it.Origin = o
+				found, deploys = append(found, it), append(deploys, o.deploy)
+			}
+		}
+		s.describeDeploys(r.Context(), deploys)
+		for i, it := range found {
+			it.Origin.deploy = deploys[i]
+		}
+	}
 	return map[string]any{"from": from, "to": to, "items": items, "truncated": len(obs) == maxStoryObservations}, nil
 }
 

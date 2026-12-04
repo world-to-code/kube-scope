@@ -530,10 +530,17 @@ describe("AccessPage", () => {
     expect(screen.queryByRole("button", { name: "토큰 만들기" })).toBeNull();
   });
 
-  it("최고 관리자가 아니면 클러스터 탭이 없다", async () => {
-    setup(ME);
+  it("최고 관리자가 아니면 연결 보기(클러스터·저장소)가 없다: 주소로 들어와도 권한 화면이다", async () => {
+    setup(ME, "/access?view=clusters");
     await screen.findByRole("button", { name: "내 권한" });
     expect(screen.queryByRole("button", { name: "클러스터" })).toBeNull();
+  });
+
+  it("최고 관리자의 연결 보기에는 저장소와 클러스터만 있고, 권한 탭과 섞이지 않는다", async () => {
+    setup(ROOT, "/access?view=clusters");
+    expect(await screen.findByRole("button", { name: "클러스터" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "저장소 (GitHub)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "내 권한" })).toBeNull();
   });
 
   it("감사 기록을 한 사람이나 한 터미널로 좁히고, 조건을 지울 수 있다", async () => {
@@ -663,7 +670,7 @@ describe("AccessPage", () => {
     binder = { ...BINDER, triedAt: null, okAt: null };
     setup({ ...ROOT, live: false });
     await waitFor(() => expect(asked.some((u) => u.includes("/access/binder"))).toBe(true));
-    await screen.findByRole("button", { name: "클러스터" });
+    await screen.findByRole("button", { name: /^권한 요청/ });
     expect(screen.queryByRole("status", { name: "권한 관리기" })).toBeNull();
   });
 

@@ -242,6 +242,11 @@ export const MinimizeIcon = (p: P) => (
     <path d="M13.5 6.5h-4v-4M9.5 6.5 14 2M2.5 9.5h4v4M6.5 9.5 2 14" />
   </svg>
 );
+export const LinkIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2.2-2.2a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.2 6.8a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" />
+  </svg>
+);
 export const KeyIcon = (p: P) => (
   <svg {...base(p)}>
     <circle cx="5.2" cy="10.8" r="2.9" />
