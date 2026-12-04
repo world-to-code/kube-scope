@@ -51,6 +51,15 @@ function policyMeaning(policies: readonly string[] | null): string {
   return ps[0] ?? "";
 }
 
+/** 격리 라벨을 붙인 도구를 사람이 읽는 말로. */
+export function jailerText(by: string | undefined): string {
+  if (!by) return "";
+  if (by === "n8n") return "n8n 자동 대응 흐름 (보안 알림 → 격리 라벨)";
+  if (by.startsWith("kubectl")) return `사람이 kubectl 로 직접 (${by})`;
+  if (by === "kubescope") return "KubeScope 화면에서 사람이";
+  return by;
+}
+
 export const base = (s: string) => (s.split(" ")[0] ?? "").split("/").pop() ?? "";
 
 /** 부모가 컨테이너 런타임이면 컨테이너 밖(kubectl exec 등)에서 들어온 실행이다. */
@@ -121,10 +130,22 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
         out.push({ key: "l-created", at, tone: "pod", phase: "before", title: "파드 생성" });
         break;
       case "quarantined":
-        out.push({ key: "l-jail", at, tone: "jail", phase: "response", title: "파드 격리", body: `원래 라벨을 떼어 서비스·ReplicaSet 에서 빠지고, 네트워크 정책이 모든 통신을 막습니다. 파드는 증거로 남깁니다.${q.reason ? `\n근거: ${q.reason}` : ""}` });
+        out.push({ key: "l-jail", at, tone: "jail", phase: "response", title: l.by ? `파드 격리 · ${jailerText(l.by)}` : "파드 격리", meta: l.by ? `격리 라벨을 붙인 도구: ${l.by} (파드의 managedFields)` : undefined, body: `원래 라벨을 떼어 서비스·ReplicaSet 에서 빠지고, 네트워크 정책이 모든 통신을 막습니다. 파드는 증거로 남깁니다.${q.reason ? `\n근거: ${q.reason}` : ""}` });
         break;
       case "replaced":
         out.push({ key: "l-new", at, tone: "pod", phase: "response", title: `새 파드 기동${l.ref ? ` · ${l.ref.name}` : ""}`, meta: "ReplicaSet 이 격리된 파드 대신 띄움", ref: l.ref });
+        break;
+      case "restarted":
+        out.push({
+          key: "l-again",
+          at,
+          tone: "blocked",
+          phase: "response",
+          title: `격리 뒤 재시작 ${l.count ?? 0}번${l.waiting ? ` · 지금 ${l.waiting}` : ""}`,
+          code: l.probe || undefined,
+          meta: [l.reason ? `직전 종료 ${l.reason}${l.exitCode !== null && l.exitCode !== undefined ? ` (${l.exitCode})` : ""}` : "", l.unhealthy ? `상태 검사 실패 경고 ${l.unhealthy}회` : ""].filter(Boolean).join(" · ") || undefined,
+          body: "격리는 파드를 그대로 두고 증거를 남기는 조치입니다. 재시작되면 메모리 속 흔적(실행 중이던 프로세스, 내려받은 파일)이 사라집니다. 상태 검사 실패라면 격리 정책이 검사를 막지 않는지 확인합니다.",
+        });
         break;
       case "deleted":
         out.push({ key: "l-gone", at, tone: "done", phase: "end", title: "격리된 파드 삭제" });
@@ -172,6 +193,10 @@ export function facts(story: QuarantineStory, messages: readonly PodMessage[], s
   if (alert && start !== null) steps.push(`알림 ${span((parseTime(alert.startsAt ?? alert.createdAt) ?? start) - start)}`);
   if (jail && start !== null) steps.push(`격리 ${span((parseTime(jail.at) ?? start) - start)}`);
   if (steps.length > 0) out.push({ label: "대응 시간", value: `첫 실행부터 ${steps.join(", ")}` });
+
+  if (jail?.by) out.push({ label: "격리한 쪽", value: jailerText(jail.by) });
+  const again = story.life.find((l) => l.kind === "restarted");
+  if (again) out.push({ label: "격리 뒤", value: `재시작 ${again.count ?? 0}번 — 메모리 속 증거가 사라졌습니다${again.unhealthy ? ` (상태 검사 실패 ${again.unhealthy}회)` : ""}`, tone: "bad" });
 
   const gone = story.life.find((l) => l.kind === "deleted" || l.kind === "released");
   if (gone && jail) out.push({ label: "결과", value: `${gone.kind === "deleted" ? "격리된 파드 삭제" : "격리 풀림"} (격리 ${span((parseTime(gone.at) ?? 0) - (parseTime(jail.at) ?? 0))})`, tone: "ok" });

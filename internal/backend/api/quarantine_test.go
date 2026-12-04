@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestOriginalApp(t *testing.T) {
 		`{"app.kubernetes.io/name":"demo-app","pod-template-hash":"7c9"}`: "demo-app",
 		`{"app":"legacy"}`: "legacy",
 		`{"app.kubernetes.io/name":"cut","x":"aaaaaaaa`: "cut", // 300자에서 잘린 것
-		`{}`:     "",
+		`{}`:      "",
 		`garbage`: "",
 	} {
 		if got := originalApp(raw); got != want {
@@ -105,5 +106,48 @@ func TestQuarantineStory(t *testing.T) {
 	}
 	if code := get(t, h, "/api/v1/quarantine/zzz", nil); code != 404 {
 		t.Errorf("없는 것: %d", code)
+	}
+}
+
+// 격리한 도구(n8n)와 격리 뒤 상태 검사 실패로 인한 재시작.
+func TestQuarantineStoryAfter(t *testing.T) {
+	q := time.Date(2026, 12, 4, 0, 10, 0, 0, time.UTC)
+	held := `{"meta":{"labels":{"security.kube-chatops/quarantine":"true"},"annotations":{"security.kube-chatops/quarantined-at":"2026-12-04T00:10:00Z"}}}`
+	pod := store.ResourceRow{UID: "a", Kind: "Pod", Namespace: "demo", Name: "web-a", ObservedAt: q, StatusJSON: []byte(held)}
+	row := func(m int, restarts int, last, waiting string) store.ResourceRow {
+		cs := map[string]any{"name": "app", "restartCount": restarts, "state": map[string]any{"waiting": map[string]any{"reason": waiting}}}
+		if last != "" {
+			cs["lastState"] = map[string]any{"terminated": map[string]any{"reason": last, "exitCode": 0}}
+		}
+		return store.ResourceRow{UID: "a", Kind: "Pod", ObservedAt: q.Add(time.Duration(m) * time.Minute), StatusJSON: jsonOf(map[string]any{
+			"status": map[string]any{"containerStatuses": []any{cs}},
+			"managers": []any{
+				map[string]any{"manager": "kube-controller-manager", "operation": "Update", "time": q.Add(-48 * time.Hour)},
+				map[string]any{"manager": "n8n", "operation": "Update", "time": q.Add(time.Second)},
+			}})}
+	}
+	f := &fakeReader{quarantine: []store.QuarantineRow{{Pod: pod, Last: pod}},
+		subtree:  []store.ResourceRow{row(-5, 0, "", ""), row(2, 1, "Completed", ""), row(30, 7, "Completed", "CrashLoopBackOff")},
+		warnings: []store.WarningSum{{UID: "a", Reason: "Unhealthy", Message: "Liveness probe failed: context deadline exceeded", Count: 21}}}
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return q.Add(time.Hour) }
+	var got quarantineStory
+	if code := get(t, h, "/api/v1/quarantine/a", &got); code != 200 {
+		t.Fatalf("상태 %d", code)
+	}
+	var jail, again *lifeStep
+	for i := range got.Life {
+		switch got.Life[i].Kind {
+		case "quarantined":
+			jail = &got.Life[i]
+		case "restarted":
+			again = &got.Life[i]
+		}
+	}
+	if jail == nil || jail.By != "n8n" {
+		t.Errorf("격리한 도구: %+v", got.Life)
+	}
+	if again == nil || again.Count != 7 || !again.At.Equal(q.Add(2*time.Minute)) || again.Reason != "Completed" || again.Waiting != "CrashLoopBackOff" || again.Unhealthy != 21 || !strings.HasPrefix(again.Probe, "Liveness") {
+		t.Errorf("격리 뒤 재시작: %+v", again)
 	}
 }

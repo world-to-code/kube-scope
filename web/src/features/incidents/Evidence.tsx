@@ -4,6 +4,7 @@ import type { Incident, IncidentEvidence, IncidentFinding } from "../../api/type
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { TimeText } from "../../components/TimeText";
 import { UsageChart } from "../../components/UsageChart";
+import { JailStories } from "../security/JailStories";
 import { findingText, LEVEL_LABEL } from "../../lib/incidents";
 import { parseTime } from "../../lib/time";
 import { indexUsage, pointsOf } from "../../lib/usage";
@@ -63,6 +64,7 @@ export function Evidence({ it }: { it: Incident }) {
   const pods = chartPods(ev);
   const main = ev.findings.filter((f) => f.level !== "context");
   const context = ev.findings.filter((f) => f.level === "context");
+  const jailed = [...new Set(ev.findings.filter((f) => f.code === "security" && f.resource).map((f) => f.resource?.uid ?? ""))];
   return (
     <section aria-label="근거" className="mt-3 space-y-4">
       <div>
@@ -96,6 +98,13 @@ export function Evidence({ it }: { it: Incident }) {
         )}
         {ev.truncated ? <p className="mt-1 text-xs text-ink-3">관측이 많아 최근 것만 살폈습니다.</p> : null}
       </div>
+      {jailed.length > 0 ? (
+        <div>
+          <h3 className="text-sm font-bold text-ink">보안 사건 경과</h3>
+          <p className="mb-2 text-xs text-ink-3">파드 안에서 무엇을 실행했고 Tetragon 이 무엇을 막았는지, 알림과 격리(누가 했는지), 새 파드, 조사, 격리 뒤에 생긴 일을 시각 순으로 봅니다.</p>
+          <JailStories namespace={it.root.namespace} pods={jailed} />
+        </div>
+      ) : null}
       {usage && pods.length > 0 ? (
         <div>
           <h3 className="text-sm font-bold text-ink">그때의 사용량</h3>

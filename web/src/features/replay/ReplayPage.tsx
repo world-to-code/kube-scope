@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { storyQuery } from "../../api/queries";
 import type { StoryResponse } from "../../api/types";
+import { JailStories } from "../security/JailStories";
 import { ChevronDownIcon, GraphIcon, InfoIcon, PauseIcon, PlayIcon, StepBackIcon, StepForwardIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { ErrorState, SkeletonBlock } from "../../components/States";
@@ -189,6 +190,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   // ---- 그릴 것 ----
   const headline = useMemo(() => buildHeadline(story, win, refTime), [story, win, refTime]);
   // 격리 이벤트(Quarantined)가 있으면 보안 화면의 사건 경과로 잇는다
+  const [jailOpen, setJailOpen] = useState(false);
   const jailed = useMemo(() => [...new Set(story.steps.filter((x) => x.type === "event" && x.reason === "Quarantined").map((x) => x.object.name))], [story.steps]);
   const state = useMemo(() => stateAt(story, win, cursor), [story, win, cursor]);
   const warnCount = useMemo(() => warnSteps(story.steps).length, [story.steps]);
@@ -281,11 +283,19 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
           {jailed.length > 0 ? (
             <p role="note" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-l-4 border-line border-l-st-error bg-surface px-3 py-2 text-sm">
               <span className="font-bold text-st-error">{`🔒 이 구간에 보안 탐지로 격리된 파드가 있습니다: ${jailed.join(", ")}`}</span>
-              <span className="text-ink-2">재연은 파드 교체만 보입니다. 실행한 명령과 Tetragon 차단, 알림·조사는 사건 경과에 있습니다.</span>
-              <Link to={{ pathname: "/security", search: `?view=quarantine&namespace=${encodeURIComponent(w.namespace)}` }} className="font-semibold text-accent hover:underline">
-                사건 경과 보기
+              <span className="text-ink-2">관계 재연에는 파드 교체만 보입니다. 실행한 명령과 Tetragon 차단, 알림, 누가 격리했는지, 조사와 격리 뒤의 일은 사건 경과에 있습니다.</span>
+              <button type="button" className="font-semibold text-accent hover:underline" aria-expanded={jailOpen} onClick={() => setJailOpen(!jailOpen)}>
+                {jailOpen ? "사건 경과 접기" : "사건 경과 펼치기"}
+              </button>
+              <Link to={{ pathname: "/security", search: `?view=quarantine&namespace=${encodeURIComponent(w.namespace)}` }} className="text-ink-2 hover:underline">
+                보안 화면에서 보기
               </Link>
             </p>
+          ) : null}
+          {jailed.length > 0 && jailOpen ? (
+            <div className="mt-2 max-h-[70vh] overflow-y-auto">
+              <JailStories namespace={w.namespace} pods={jailed} />
+            </div>
           ) : null}
           {full ? (
             <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-2">

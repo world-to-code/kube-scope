@@ -92,12 +92,13 @@ const stateText = () => screen.getByTestId("state-at").textContent ?? "";
 const param = (key: string) => new URLSearchParams((screen.getByTestId("location").textContent ?? "").split("?")[1] ?? "").get(key);
 
 describe("ReplayPage", () => {
-  it("구간에 격리 이벤트가 있으면 보안 화면의 사건 경과로 잇는다", async () => {
+  it("구간에 격리 이벤트가 있으면 사건 경과를 펼치거나 보안 화면으로 잇는다", async () => {
     stub({ ...STORY, steps: [...STORY.steps, ev(150, "kubescope (격리 라벨)", "Quarantined", oldPod, "보안 탐지로 격리됨", "WARN")] });
     renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent(`이 구간에 보안 탐지로 격리된 파드가 있습니다: ${oldPod.name}`);
-    expect(within(note).getByRole("link", { name: "사건 경과 보기" }).getAttribute("href")).toBe("/security?view=quarantine&namespace=shop");
+    expect(within(note).getByRole("link", { name: "보안 화면에서 보기" }).getAttribute("href")).toBe("/security?view=quarantine&namespace=shop");
+    expect(within(note).getByRole("button", { name: "사건 경과 펼치기" }).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("받은 기록으로 한 줄 요약, Pod 줄, 단계 기록을 그린다", async () => {

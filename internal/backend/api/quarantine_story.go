@@ -3,6 +3,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -27,8 +29,17 @@ const (
 
 type lifeStep struct {
 	At   time.Time    `json:"at"`
-	Kind string       `json:"kind"` // created, quarantined, replaced, deleted, released
+	Kind string       `json:"kind"` // created, quarantined, replaced, restarted, deleted, released
 	Ref  *ResourceRef `json:"ref,omitempty"`
+	// quarantined: 격리 라벨을 붙인 도구 (managedFields 의 manager, 예: n8n)
+	By string `json:"by,omitempty"`
+	// restarted: 격리 뒤 재시작 수, 마지막 종료 이유·코드, 지금 기다리는 이유, 상태 검사 실패 경고 수
+	Count     int64  `json:"count,omitempty"`
+	Reason    string `json:"reason,omitempty"`
+	ExitCode  *int64 `json:"exitCode,omitempty"`
+	Waiting   string `json:"waiting,omitempty"`
+	Unhealthy int64  `json:"unhealthy,omitempty"`
+	Probe     string `json:"probe,omitempty"` // 가장 최근 상태 검사 실패 경고의 첫 줄
 }
 
 type securityEvents struct {
@@ -87,7 +98,24 @@ func (s *Server) podLife(r *http.Request, row store.QuarantineRow, q Quarantine,
 			life = append(life, lifeStep{At: first.ObservedAt.UTC(), Kind: "created"})
 		}
 	}
-	life = append(life, lifeStep{At: at, Kind: "quarantined"})
+	jail := lifeStep{At: at, Kind: "quarantined"}
+	end := s.now().UTC()
+	if q.State != quarantineHeld && q.StateAt.Before(end) {
+		end = q.StateAt
+	}
+	var rows []store.ResourceRow
+	if end.After(at) {
+		if rs, _, err := s.store.Subtree(ctx, cl, q.Pod.UID, at.Add(-2*time.Minute), end); err == nil {
+			for _, r := range rs {
+				if r.UID == q.Pod.UID {
+					rows = append(rows, r)
+				}
+			}
+		}
+	}
+	jail.By = jailer(rows, at)
+	life = append(life, jail)
+	after := s.restartsAfter(r, q, rows, at, end)
 	// 격리하면 ReplicaSet 이 파드를 놓아 주고 새 파드를 띄운다
 	if row.Owner != nil {
 		ns := q.Pod.Namespace
@@ -101,6 +129,10 @@ func (s *Server) podLife(r *http.Request, row store.QuarantineRow, q Quarantine,
 			}
 		}
 	}
+	if after != nil {
+		life = append(life, *after)
+	}
+	slices.SortStableFunc(life, func(a, b lifeStep) int { return a.At.Compare(b.At) })
 	switch q.State {
 	case quarantineGone:
 		life = append(life, lifeStep{At: q.StateAt, Kind: "deleted"})
@@ -141,4 +173,70 @@ func (s *Server) securityOf(r *http.Request, q Quarantine, at time.Time) securit
 	}
 	out.State, out.Events, out.Truncated = securityOK, res.Events, res.Truncated
 	return out
+}
+
+// jailer 는 격리 무렵(앞뒤 2분)에 파드의 라벨을 바꾼 도구다. kubelet·컨트롤러는 뺀다. 모르면 "".
+func jailer(rows []store.ResourceRow, at time.Time) string {
+	best, gap := "", 2*time.Minute+1
+	for _, r := range rows {
+		for _, m := range parseObject(r.StatusJSON).Managers {
+			if m.Manager == "kubelet" || m.Manager == "kube-controller-manager" || m.Time.IsZero() {
+				continue
+			}
+			if d := m.Time.Sub(at).Abs(); d < gap {
+				best, gap = m.Manager, d
+			}
+		}
+	}
+	return best
+}
+
+func restartSum(o objectJSON) (sum int64) {
+	for _, c := range o.Status.ContainerStatuses {
+		sum += c.RestartCount
+	}
+	return sum
+}
+
+// restartsAfter 는 격리 뒤의 재시작이다. 격리는 파드를 그대로 두는 조치라, 재시작은 격리 정책이 상태 검사를 막았거나
+// 공격 흔적으로 앱이 망가졌다는 뜻이고, 메모리 속 증거가 사라진다.
+func (s *Server) restartsAfter(r *http.Request, q Quarantine, rows []store.ResourceRow, at, end time.Time) *lifeStep {
+	var base int64 = -1
+	var step *lifeStep
+	for _, row := range rows {
+		o := parseObject(row.StatusJSON)
+		if len(o.Status.ContainerStatuses) == 0 || row.Deleted {
+			continue
+		}
+		n := restartSum(o)
+		if !row.ObservedAt.After(at) || base < 0 { // 격리 때의 수. 격리 전 관측이 없으면 첫 관측부터 센다
+			base = n
+			continue
+		}
+		if n <= base {
+			continue
+		}
+		if step == nil {
+			step = &lifeStep{At: row.ObservedAt.UTC(), Kind: "restarted"}
+		}
+		step.Count = n - base
+		for _, c := range o.Status.ContainerStatuses {
+			if t := c.LastState.Terminated; t.Reason != "" {
+				step.Reason, step.ExitCode = t.Reason, t.ExitCode
+			}
+			step.Waiting = c.State.Waiting.Reason
+		}
+	}
+	if step == nil {
+		return nil
+	}
+	if ws, err := s.store.Warnings(r.Context(), s.cl(r.Context()), []string{q.Pod.UID}, at, end); err == nil {
+		for _, w := range ws {
+			if w.Reason == "Unhealthy" {
+				step.Unhealthy += w.Count
+				step.Probe, _, _ = strings.Cut(w.Message, "\n")
+			}
+		}
+	}
+	return step
 }

@@ -480,7 +480,20 @@ export interface SecurityEvent {
 
 export interface QuarantineStory {
   quarantine: Quarantine;
-  life: { at: string; kind: "created" | "quarantined" | "replaced" | "deleted" | "released"; ref?: ResourceRef }[];
+  life: {
+    at: string;
+    kind: "created" | "quarantined" | "replaced" | "restarted" | "deleted" | "released";
+    ref?: ResourceRef;
+    /** quarantined: 격리 라벨을 붙인 도구 (managedFields 의 manager, 예: n8n) */
+    by?: string;
+    /** restarted: 격리 뒤 재시작 수와 마지막 종료, 지금 기다리는 이유, 상태 검사 실패 경고 수와 그 첫 줄 */
+    count?: number;
+    reason?: string;
+    exitCode?: number | null;
+    waiting?: string;
+    unhealthy?: number;
+    probe?: string;
+  }[];
   security: {
     state: "ok" | "not_configured" | "forbidden" | "unavailable";
     events: SecurityEvent[];
