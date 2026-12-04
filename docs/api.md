@@ -812,3 +812,4 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 재연(`GET /api/v1/resources/{uid}/story`)의 `deploys[]` 에는 연결한 앱이 그 저장소를 읽을 수 있으면 `commit` 이 붙는다: `{repo, sha, title, author, at, url, pulls: [{number, title, url, author, mergedAt?}]}`. 못 읽으면 필드가 없다. GitHub 조회에는 요청마다 3초까지만 쓴다.
 리소스 상세(`GET /api/v1/resources/{uid}`)에는 `origin` 이 붙을 수 있다: 만들어질 때 적용돼 있던 Argo CD 배포. `deploys[]` 와 같은 모양(`commit` 포함)에 `via`(Application 이 직접 관리하는 리소스, 자기 자신이면 없음), `anchor`·`anchoredAt`(배포를 고른 기준: ReplicaSet 아래의 파드면 그 ReplicaSet 을 처음 본 때, 그 밖은 자신을 처음 본 때)이 더해진다. 관리하는 Application 이 없거나 이력이 거기까지 닿지 않으면 필드가 없다.
 `commit.source` 는 커밋 제목에 적힌 다른 커밋이다 (같은 모양, 한 단계만). 같은 저장소를 먼저, 그다음 앱이 읽을 수 있는 다른 저장소 다섯 곳까지 찾고, 못 찾으면 필드가 없다.
+`commit.issues` 는 커밋 메시지의 `#번호` 와 PR 본문이 닫는다고 적은 번호 중 읽을 수 있는 이슈다 (`{number, title, url, state, author}`, 다섯 개까지). `GET /api/v1/access/github` 의 `installations[].permissions` 는 설치가 실제로 받은 권한, `missing` 은 아직 받지 못한 권한 이름, `app.permissionsUrl` 은 권한을 바꾸는 GitHub 화면이다.

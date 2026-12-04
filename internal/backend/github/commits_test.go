@@ -222,3 +222,32 @@ func TestLinkerFollowsTheSourceCommit(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 }
+
+// 커밋 메시지의 #번호와 PR 이 닫는 이슈를 붙인다. PR 자신의 번호와 읽을 수 없는 번호는 뺀다.
+func TestLinkerIssues(t *testing.T) {
+	_, pemKey := testKey(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/me/app/installation":
+			w.Write([]byte(`{"id":5}`))
+		case "POST /app/installations/5/access_tokens":
+			w.Write([]byte(`{"token":"ghs_x"}`))
+		case "GET /repos/me/app/commits/abc1234":
+			w.Write([]byte(`{"sha":"abc1234000","html_url":"u","commit":{"message":"결제 재시도 고침 (#12)\n\nRefs #7, #404 색상 #fff 은 번호가 아니다","author":{"name":"dev","date":"2026-12-04T10:00:00Z"}}}`))
+		case "GET /repos/me/app/commits/abc1234/pulls":
+			w.Write([]byte(`[{"number":12,"title":"결제 재시도","html_url":"p12","body":"Closes #9\nsee #3","user":{"login":"dev"}}]`))
+		case "GET /repos/me/app/issues/7":
+			w.Write([]byte(`{"number":7,"title":"재시도가 두 번 나간다","html_url":"i7","state":"closed","user":{"login":"ops"}}`))
+		case "GET /repos/me/app/issues/9":
+			w.Write([]byte(`{"number":9,"title":"결제 실패","html_url":"i9","state":"open","user":{"login":"ops"}}`))
+		default:
+			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	l := NewLinker(New("", srv.URL), func(context.Context) (int64, string, bool) { return 7, pemKey, true })
+	c := l.Commit(context.Background(), "https://github.com/me/app", "abc1234")
+	if c == nil || len(c.Pulls) != 1 || len(c.Issues) != 2 || c.Issues[0].Number != 7 || c.Issues[0].State != "closed" || c.Issues[1].Number != 9 {
+		t.Fatalf("%+v", c)
+	}
+}

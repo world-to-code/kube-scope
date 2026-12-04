@@ -25,8 +25,8 @@ import (
 	"time"
 )
 
-// Permissions 는 앱이 요청하는 권한이다. 커밋과 PR 을 읽어 배포와 잇는 데 필요한 만큼만.
-var Permissions = map[string]string{"contents": "read", "pull_requests": "read", "metadata": "read"}
+// Permissions 는 앱이 요청하는 권한이다. 커밋, PR, 이슈를 읽어 배포와 잇는 데 필요한 만큼만.
+var Permissions = map[string]string{"contents": "read", "pull_requests": "read", "issues": "read", "metadata": "read"}
 
 var (
 	// ErrRefused 는 GitHub 가 요청을 받지 않았다는 뜻이다 (코드 만료, 앱 삭제, 키 폐기 등).
@@ -77,6 +77,14 @@ func (c *Client) NewAppURL(org, state string) string {
 	return base + "?state=" + url.QueryEscape(state)
 }
 
+// PermissionsURL 은 앱의 권한을 바꾸는 GitHub 화면이다. 소유자가 조직이면 조직의 설정 아래에 있다.
+func (c *Client) PermissionsURL(owner, slug string, org bool) string {
+	if org {
+		return c.Web + "/organizations/" + url.PathEscape(owner) + "/settings/apps/" + url.PathEscape(slug) + "/permissions"
+	}
+	return c.Web + "/settings/apps/" + url.PathEscape(slug) + "/permissions"
+}
+
 // InstallURL 은 앱을 저장소에 설치하는 화면이다.
 func (c *Client) InstallURL(slug string) string {
 	return c.Web + "/apps/" + url.PathEscape(slug) + "/installations/new"
@@ -118,11 +126,15 @@ type Installation struct {
 	ID      int64  `json:"id"`
 	Account string `json:"account"`
 	// Selection 은 all(그 계정의 모든 저장소) 또는 selected(고른 저장소만)다.
-	Selection string    `json:"selection"`
-	URL       string    `json:"url"`
-	Suspended bool      `json:"suspended"`
-	Repos     []string  `json:"repos"`
-	At        time.Time `json:"-"`
+	Selection string   `json:"selection"`
+	URL       string   `json:"url"`
+	Suspended bool     `json:"suspended"`
+	Repos     []string `json:"repos"`
+	// Permissions 는 이 설치가 실제로 받은 권한이다 (앱의 권한을 늘려도 설치한 쪽이 받아들이기 전에는 예전 그대로다).
+	Permissions map[string]string `json:"permissions"`
+	// Org 는 설치된 계정이 조직인가.
+	Org bool      `json:"org"`
+	At  time.Time `json:"-"`
 }
 
 // Installations 는 앱이 설치된 곳과 거기서 읽을 수 있는 저장소다. 저장소는 설치마다 100개까지만 센다.
@@ -132,12 +144,14 @@ func (c *Client) Installations(ctx context.Context, appID int64, pemKey string) 
 		return nil, err
 	}
 	var raw []struct {
-		ID          int64  `json:"id"`
-		HTMLURL     string `json:"html_url"`
-		Selection   string `json:"repository_selection"`
-		SuspendedAt any    `json:"suspended_at"`
+		ID          int64             `json:"id"`
+		HTMLURL     string            `json:"html_url"`
+		Selection   string            `json:"repository_selection"`
+		SuspendedAt any               `json:"suspended_at"`
+		Permissions map[string]string `json:"permissions"`
 		Account     struct {
 			Login string `json:"login"`
+			Type  string `json:"type"`
 		} `json:"account"`
 	}
 	if err := c.do(ctx, http.MethodGet, "/app/installations?per_page=100", jwt, nil, &raw); err != nil {
@@ -145,7 +159,10 @@ func (c *Client) Installations(ctx context.Context, appID int64, pemKey string) 
 	}
 	out := make([]Installation, 0, len(raw))
 	for _, in := range raw {
-		item := Installation{ID: in.ID, Account: in.Account.Login, Selection: in.Selection, URL: in.HTMLURL, Suspended: in.SuspendedAt != nil, Repos: []string{}}
+		item := Installation{ID: in.ID, Account: in.Account.Login, Selection: in.Selection, URL: in.HTMLURL, Suspended: in.SuspendedAt != nil, Repos: []string{}, Permissions: in.Permissions, Org: in.Account.Type == "Organization"}
+		if item.Permissions == nil {
+			item.Permissions = map[string]string{}
+		}
 		if !item.Suspended {
 			token, err := c.InstallationToken(ctx, appID, pemKey, in.ID)
 			if err != nil {

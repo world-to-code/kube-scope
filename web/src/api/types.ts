@@ -143,12 +143,14 @@ export interface GitHubStatus {
   /** 연결할 수 있는가. 아니면 reason 에 이유(SECRET_KEY·PUBLIC_URL 미설정) */
   available: boolean;
   reason: string;
-  app: { id: number; slug: string; name: string; owner: string; url: string; installUrl: string; createdAt: string; createdBy: string } | null;
+  app: { id: number; slug: string; name: string; owner: string; url: string; installUrl: string; permissionsUrl?: string; createdAt: string; createdBy: string } | null;
   /** 앱은 있는데 GitHub 에 물을 수 없다 (열쇠가 바뀜, 앱이 지워짐 등) */
   problem?: string;
-  installations: Array<{ id: number; account: string; selection: "all" | "selected"; url: string; suspended: boolean; repos: string[] }>;
+  installations: Array<{ id: number; account: string; selection: "all" | "selected"; url: string; suspended: boolean; repos: string[]; permissions?: Record<string, string> }>;
   /** 앱이 요청하는 권한 (이름 → read) */
   permissions: Record<string, string>;
+  /** 설치가 아직 받지 못한 권한 이름 (예전에 만든 앱에는 나중에 더해진 issues 가 없다) */
+  missing?: string[];
 }
 
 export interface ClusterEntry {
@@ -682,6 +684,8 @@ export interface GitCommit {
   at: string;
   url: string;
   pulls: Array<{ number: number; title: string; url: string; author: string; mergedAt?: string }>;
+  /** 커밋 메시지에 적힌 이슈(#12)와 PR 이 닫는 이슈. 앱에 이슈 읽기 권한이 있을 때만 */
+  issues?: Array<{ number: number; title: string; url: string; state: string; author: string }>;
   /** 제목이 가리키는 다른 커밋: 배포 저장소의 "이미지 갱신 a2b1ea0" 이 가리키는 앱 저장소의 커밋. 앱이 읽을 수 있는 저장소에서 찾았을 때만 */
   source?: GitCommit;
 }

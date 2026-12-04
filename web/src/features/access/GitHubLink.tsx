@@ -35,6 +35,8 @@ function submitManifest(action: string, manifest: string) {
 }
 
 /** 최고 관리자: GitHub App 을 만들어 잇는다. 토큰을 붙여 넣지 않는다. 키는 backend 가 암호화해 두고 화면에는 오지 않는다. */
+const PERMISSION_LABEL: Record<string, string> = { issues: "이슈 읽기(Issues)", pull_requests: "PR 읽기(Pull requests)", contents: "코드 읽기(Contents)", metadata: "Metadata" };
+
 export function GitHubLink({ submit = submitManifest }: { submit?: (action: string, manifest: string) => void }) {
   const q = useQuery(githubQuery());
   const change = useChange();
@@ -126,7 +128,22 @@ export function GitHubLink({ submit = submitManifest }: { submit?: (action: stri
                 ))}
               </ul>
             )}
-            {repos.length > 0 ? <p className="text-sm text-ink-3">{`읽을 수 있는 저장소 ${repos.length}개. 권한: ${Object.entries(data.permissions).map(([k, v]) => `${k} ${v}`).join(", ")}`}</p> : null}
+            {repos.length > 0 ? (
+              <p className="text-sm text-ink-3">{`읽을 수 있는 저장소 ${repos.length}개. 권한: ${Object.entries(data.installations.find((i) => !i.suspended)?.permissions ?? data.permissions).map(([k, v]) => `${k} ${v}`).join(", ")}`}</p>
+            ) : null}
+            {data.missing && data.missing.length > 0 ? (
+              <p data-testid="github-missing" className="rounded-md border border-line bg-raised px-3 py-2 text-sm text-ink-2">
+                {`이 앱에는 ${data.missing.map((m) => PERMISSION_LABEL[m] ?? m).join(", ")} 권한이 없어 그 정보는 붙지 않습니다. `}
+                {data.app.permissionsUrl ? (
+                  <a href={data.app.permissionsUrl} target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2">
+                    GitHub 의 앱 권한 화면
+                  </a>
+                ) : (
+                  "GitHub 의 앱 권한 화면"
+                )}
+                {" 에서 읽기(Read-only)로 더하고 저장한 뒤, 설치한 계정에서 권한 요청을 받아들이면 됩니다."}
+              </p>
+            ) : null}
             <div>
               <button type="button" className={BUTTON} onClick={() => void q.refetch()} disabled={q.isFetching}>
                 {q.isFetching ? "확인 중…" : "설치 다시 확인"}

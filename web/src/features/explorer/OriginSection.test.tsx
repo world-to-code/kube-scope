@@ -46,6 +46,14 @@ describe("어디서 왔나", () => {
     expect(box).toHaveTextContent("런북 추가 — dev");
     expect(within(screen.getByRole("list", { name: "원본 커밋을 넣은 PR" })).getByRole("link", { name: "PR #31" })).toHaveAttribute("href", "https://github.com/me/app/pull/31");
     expect(screen.queryByRole("list", { name: "이 커밋을 넣은 PR" })).toBeNull();
+    expect(screen.getByTestId("origin")).toHaveTextContent("PR 없이 브랜치에 직접 들어간 커밋입니다.");
+  });
+
+  it("커밋이 가리키는 이슈를 상태와 함께 보여 준다", () => {
+    renderApp(<OriginSection origin={{ ...base, commit: { repo: "me/deploy", sha: base.revision, title: "재시도 고침", author: "dev", at: base.deployedAt, url: "u", pulls: [], issues: [{ number: 7, title: "재시도가 두 번 나간다", url: "https://github.com/me/deploy/issues/7", state: "closed", author: "ops" }] } }} current={pod} onSelect={() => {}} />);
+    const list = screen.getByRole("list", { name: "관련 이슈" });
+    expect(within(list).getByRole("link", { name: "이슈 #7" })).toHaveAttribute("href", "https://github.com/me/deploy/issues/7");
+    expect(list).toHaveTextContent("재시도가 두 번 나간다 — 닫힘");
   });
 
   it("연결이 없으면 커밋 번호만. 저장소 주소로 링크는 만든다", () => {

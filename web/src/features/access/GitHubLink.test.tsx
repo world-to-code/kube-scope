@@ -71,4 +71,14 @@ describe("저장소 연결", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("풀 수 없습니다");
     expect(screen.getByRole("link", { name: "저장소에 설치" })).toBeInTheDocument();
   });
+
+  it("설치가 받지 못한 권한이 있으면 무엇이 빠졌는지와 더하는 곳을 알려 준다", async () => {
+    stub({ ...EMPTY, app: { ...APP, permissionsUrl: "https://github.com/settings/apps/kubescope-t/permissions" }, missing: ["issues"],
+      installations: [{ id: 5, account: "me", selection: "selected", url: "https://github.com/settings/installations/5", suspended: false, repos: ["me/app"], permissions: { contents: "read", metadata: "read" } }] });
+    renderApp(<GitHubLink />, "/access?view=github");
+    const note = await screen.findByTestId("github-missing");
+    expect(note).toHaveTextContent("이슈 읽기(Issues) 권한이 없어");
+    expect(screen.getByRole("link", { name: "GitHub 의 앱 권한 화면" })).toHaveAttribute("href", "https://github.com/settings/apps/kubescope-t/permissions");
+    expect(screen.getByText(/권한: contents read, metadata read$/)).toBeInTheDocument();
+  });
 });

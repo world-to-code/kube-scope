@@ -1,3 +1,4 @@
+import { CommitRefs } from "../../components/CommitRefs";
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -353,11 +354,9 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
                       <span className="basis-full pl-1 text-ink-2" data-testid="deploy-commit">
                         ↳ <span className="font-semibold text-ink">{d.commit.title}</span>
                         <span className="text-ink-3">{` — ${d.commit.author}`}</span>
-                        {d.commit.pulls.map((p) => (
-                          <a key={p.number} href={p.url} target="_blank" rel="noreferrer" title={p.title} className="ml-2 font-semibold text-accent underline-offset-2 hover:underline">
-                            {`PR #${p.number}`}
-                          </a>
-                        ))}
+                        <span className="ml-2">
+                          <CommitRefs commit={d.commit} />
+                        </span>
                         {d.commit.source ? (
                           <span className="block pl-4" data-testid="deploy-source">
                             원본{" "}
@@ -366,11 +365,9 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
                             </a>{" "}
                             <span className="font-semibold text-ink">{d.commit.source.title}</span>
                             <span className="text-ink-3">{` — ${d.commit.source.author}`}</span>
-                            {d.commit.source.pulls.map((p) => (
-                              <a key={p.number} href={p.url} target="_blank" rel="noreferrer" title={p.title} className="ml-2 font-semibold text-accent underline-offset-2 hover:underline">
-                                {`PR #${p.number}`}
-                              </a>
-                            ))}
+                            <span className="ml-2">
+                              <CommitRefs commit={d.commit.source} />
+                            </span>
                           </span>
                         ) : null}
                       </span>

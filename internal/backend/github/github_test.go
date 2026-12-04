@@ -51,7 +51,7 @@ func verify(t *testing.T, key *rsa.PrivateKey, r *http.Request, appID string) {
 func TestManifestIsReadOnlyAndPrivate(t *testing.T) {
 	m := Manifest("KubeScope", "https://scope.example.com", "https://scope.example.com/cb")
 	raw, _ := json.Marshal(m)
-	want := `{"default_events":[],"default_permissions":{"contents":"read","metadata":"read","pull_requests":"read"},"hook_attributes":{"active":false,"url":"https://scope.example.com"},"name":"KubeScope","public":false,"redirect_url":"https://scope.example.com/cb","url":"https://scope.example.com"}`
+	want := `{"default_events":[],"default_permissions":{"contents":"read","issues":"read","metadata":"read","pull_requests":"read"},"hook_attributes":{"active":false,"url":"https://scope.example.com"},"name":"KubeScope","public":false,"redirect_url":"https://scope.example.com/cb","url":"https://scope.example.com"}`
 	if string(raw) != want {
 		t.Errorf("\n%s\n%s", raw, want)
 	}

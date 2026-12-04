@@ -1,7 +1,45 @@
-import type { ResourceOrigin, ResourceRef } from "../../api/types";
+import type { GitCommit, ResourceOrigin, ResourceRef } from "../../api/types";
 import { TimeText } from "../../components/TimeText";
 import { kindLabel } from "../../lib/kinds";
 import { commitUrl, shortRevision } from "../../lib/replay";
+
+/** 커밋에 딸린 PR 과 이슈를 한 줄씩. PR 이 없으면 직접 들어간 커밋이라고 적는다. */
+function RefList({ commit, label }: { commit: GitCommit; label: string }) {
+  const issues = commit.issues ?? [];
+  const link = "font-semibold text-accent underline-offset-2 hover:underline";
+  return (
+    <>
+      {commit.pulls.length > 0 ? (
+        <ul aria-label={label} className="flex flex-col gap-0.5">
+          {commit.pulls.map((p) => (
+            <li key={p.number}>
+              <a href={p.url} target="_blank" rel="noreferrer" className={link}>
+                {`PR #${p.number}`}
+              </a>{" "}
+              <span className="text-ink">{p.title}</span>
+              <span className="text-ink-3">{p.author ? ` — ${p.author}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-ink-3">PR 없이 브랜치에 직접 들어간 커밋입니다.</p>
+      )}
+      {issues.length > 0 ? (
+        <ul aria-label="관련 이슈" className="flex flex-col gap-0.5">
+          {issues.map((i) => (
+            <li key={i.number}>
+              <a href={i.url} target="_blank" rel="noreferrer" className={link}>
+                {`이슈 #${i.number}`}
+              </a>{" "}
+              <span className="text-ink">{i.title}</span>
+              <span className="text-ink-3">{` — ${i.state === "closed" ? "닫힘" : "열림"}`}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
 
 /**
  * 어디서 왔나: 이 리소스가 만들어질 때 적용돼 있던 Argo CD 배포와 그 커밋·PR.
@@ -29,19 +67,7 @@ export function OriginSection({ origin, current, onSelect }: { origin: ResourceO
           </>
         ) : null}
       </p>
-      {origin.commit && origin.commit.pulls.length > 0 ? (
-        <ul aria-label="이 커밋을 넣은 PR" className="flex flex-col gap-0.5">
-          {origin.commit.pulls.map((p) => (
-            <li key={p.number}>
-              <a href={p.url} target="_blank" rel="noreferrer" className="font-semibold text-accent underline-offset-2 hover:underline">
-                {`PR #${p.number}`}
-              </a>{" "}
-              <span className="text-ink">{p.title}</span>
-              <span className="text-ink-3">{p.author ? ` — ${p.author}` : ""}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {origin.commit ? <RefList commit={origin.commit} label="이 커밋을 넣은 PR" /> : null}
       {origin.commit?.source ? (
         <div data-testid="origin-source" className="rounded-md border border-line bg-raised px-3 py-2">
           <p>
@@ -52,19 +78,7 @@ export function OriginSection({ origin, current, onSelect }: { origin: ResourceO
             <span className="font-semibold text-ink">{origin.commit.source.title}</span>
             <span className="text-ink-3">{` — ${origin.commit.source.author}`}</span>
           </p>
-          {origin.commit.source.pulls.length > 0 ? (
-            <ul aria-label="원본 커밋을 넣은 PR" className="mt-1 flex flex-col gap-0.5">
-              {origin.commit.source.pulls.map((p) => (
-                <li key={p.number}>
-                  <a href={p.url} target="_blank" rel="noreferrer" className="font-semibold text-accent underline-offset-2 hover:underline">
-                    {`PR #${p.number}`}
-                  </a>{" "}
-                  <span className="text-ink">{p.title}</span>
-                  <span className="text-ink-3">{p.author ? ` — ${p.author}` : ""}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <RefList commit={origin.commit.source} label="원본 커밋을 넣은 PR" />
         </div>
       ) : null}
       <p className="text-ink-3">

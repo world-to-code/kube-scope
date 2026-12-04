@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +23,8 @@ type Commit struct {
 	At     time.Time `json:"at"`
 	URL    string    `json:"url"`
 	Pulls  []Pull    `json:"pulls"`
+	// Issues 는 커밋 메시지에 적힌 이슈(#12)와 PR 이 닫는 이슈(Closes #12)다. 앱에 이슈 읽기 권한이 있을 때만 채워진다.
+	Issues []Issue `json:"issues"`
 	// Source 는 이 커밋의 제목이 가리키는 다른 커밋이다: 배포 저장소의 "이미지 갱신 a2b1ea0" 이 가리키는 앱 저장소의 커밋.
 	// 제목에 커밋 번호가 있고, 앱이 읽을 수 있는 저장소에서 그 커밋을 찾았을 때만 있다.
 	Source *Commit `json:"source,omitempty"`
@@ -35,12 +39,23 @@ type Pull struct {
 	MergedAt *time.Time `json:"mergedAt,omitempty"`
 }
 
+// Issue 는 커밋이나 PR 이 가리키는 이슈다.
+type Issue struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+	State  string `json:"state"` // open | closed
+	Author string `json:"author"`
+}
+
 // Credentials 는 연결한 앱의 ID 와 개인 키(원문)를 준다. 연결하지 않았으면 false.
 type Credentials func(ctx context.Context) (appID int64, pemKey string, ok bool)
 
 var (
 	shaShape  = regexp.MustCompile(`^[a-f0-9]{7,40}$`)
 	shaInText = regexp.MustCompile(`\b[a-f0-9]{7,40}\b`)
+	issueRef  = regexp.MustCompile(`(?:^|[\s(\[,:])#(\d{1,7})\b`)
+	closesRef = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[:\s]+#(\d{1,7})\b`)
 	repoShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
 )
 
@@ -129,7 +144,7 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	if at, seen := l.checked[key]; seen {
 		c := l.commits[key]
 		keep := pendingKeep
-		if c != nil && (len(c.Pulls) > 0 || (c.Source != nil && len(c.Source.Pulls) > 0)) {
+		if c != nil && (len(c.Pulls) > 0 || len(c.Issues) > 0 || (c.Source != nil && len(c.Source.Pulls)+len(c.Source.Issues) > 0)) {
 			keep = commitKeep
 		}
 		if now.Sub(at) < keep {
@@ -145,6 +160,9 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	}
 	if c != nil {
 		c.Source = l.source(ctx, appID, pemKey, c)
+	}
+	if ctx.Err() != nil {
+		return c // 시간이 다 돼 끝까지 찾지 못했다: 찾은 만큼만 주고, 기억하지 않아 다음에 마저 찾는다
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -178,7 +196,7 @@ func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha strin
 		return nil, err
 	}
 	title, _, _ := strings.Cut(raw.Commit.Message, "\n")
-	c := &Commit{Repo: repo, SHA: raw.SHA, Title: clip(title, 200), Author: raw.Commit.Author.Name, At: raw.Commit.Author.Date.UTC(), URL: raw.HTMLURL, Pulls: []Pull{}}
+	c := &Commit{Repo: repo, SHA: raw.SHA, Title: clip(title, 200), Author: raw.Commit.Author.Name, At: raw.Commit.Author.Date.UTC(), URL: raw.HTMLURL, Pulls: []Pull{}, Issues: []Issue{}}
 	if raw.Author != nil && raw.Author.Login != "" {
 		c.Author = raw.Author.Login
 	}
@@ -187,6 +205,7 @@ func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha strin
 		Title    string     `json:"title"`
 		HTMLURL  string     `json:"html_url"`
 		MergedAt *time.Time `json:"merged_at"`
+		Body     string     `json:"body"`
 		User     struct {
 			Login string `json:"login"`
 		} `json:"user"`
@@ -196,6 +215,45 @@ func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha strin
 		for _, p := range pulls {
 			c.Pulls = append(c.Pulls, Pull{Number: p.Number, Title: clip(p.Title, 200), URL: p.HTMLURL, Author: p.User.Login, MergedAt: p.MergedAt})
 		}
+	}
+	// 이슈: 커밋 메시지의 #번호 전부와, PR 본문이 닫는다고 적은 번호. PR 자신의 번호는 뺀다 (squash 제목의 "(#12)").
+	var refs []int
+	add := func(text string, re *regexp.Regexp) {
+		for _, m := range re.FindAllStringSubmatch(text, 8) {
+			n, _ := strconv.Atoi(m[1])
+			isPull := false
+			for _, p := range c.Pulls {
+				isPull = isPull || p.Number == n
+			}
+			if n > 0 && !isPull && !slices.Contains(refs, n) && len(refs) < 5 {
+				refs = append(refs, n)
+			}
+		}
+	}
+	add(raw.Commit.Message, issueRef)
+	for _, p := range pulls {
+		add(p.Body, closesRef)
+	}
+	for _, n := range refs {
+		var is struct {
+			Number  int    `json:"number"`
+			Title   string `json:"title"`
+			HTMLURL string `json:"html_url"`
+			State   string `json:"state"`
+			User    struct {
+				Login string `json:"login"`
+			} `json:"user"`
+			PullRequest *struct{} `json:"pull_request"`
+		}
+		// 이슈를 못 읽으면(권한 없음, 없는 번호) 그 번호만 건너뛴다
+		if err := l.client.do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/issues/%d", repo, n), tok, nil, &is); err != nil {
+			continue
+		}
+		if is.PullRequest != nil { // 번호가 PR 이다: 이 커밋을 넣은 PR 이 아니어도 참고로 보여 준다
+			c.Pulls = append(c.Pulls, Pull{Number: is.Number, Title: clip(is.Title, 200), URL: is.HTMLURL, Author: is.User.Login})
+			continue
+		}
+		c.Issues = append(c.Issues, Issue{Number: is.Number, Title: clip(is.Title, 200), URL: is.HTMLURL, State: is.State, Author: is.User.Login})
 	}
 	return c, nil
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
@@ -61,14 +62,16 @@ func (g *GitHubLink) unavailable() string {
 }
 
 type githubAppJSON struct {
-	ID         int64     `json:"id"`
-	Slug       string    `json:"slug"`
-	Name       string    `json:"name"`
-	Owner      string    `json:"owner"`
-	URL        string    `json:"url"`
-	InstallURL string    `json:"installUrl"`
-	CreatedAt  time.Time `json:"createdAt"`
-	CreatedBy  string    `json:"createdBy"`
+	ID         int64  `json:"id"`
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	Owner      string `json:"owner"`
+	URL        string `json:"url"`
+	InstallURL string `json:"installUrl"`
+	// PermissionsURL 은 앱의 권한을 바꾸는 GitHub 화면이다. 예전에 만든 앱에 새 권한(이슈 읽기)을 더할 때 쓴다.
+	PermissionsURL string    `json:"permissionsUrl"`
+	CreatedAt      time.Time `json:"createdAt"`
+	CreatedBy      string    `json:"createdBy"`
 }
 
 // githubStatus 는 연결 상태다: 앱, 설치된 계정, 읽을 수 있는 저장소. 개인 키는 어떤 모양으로도 내보내지 않는다.
@@ -109,6 +112,24 @@ func (s *Server) githubStatus(r *http.Request, who store.Actor) (any, error) {
 		return out, nil
 	}
 	out["installations"] = list
+	// 예전에 만든 앱은 나중에 더해진 권한(이슈 읽기)이 없다. 무엇이 빠졌는지 알려 화면이 더하는 길을 안내한다.
+	missing := []string{}
+	for _, in := range list {
+		if in.Suspended {
+			continue
+		}
+		for name := range github.Permissions {
+			if in.Permissions[name] == "" && !slices.Contains(missing, name) {
+				missing = append(missing, name)
+			}
+		}
+	}
+	slices.Sort(missing)
+	out["missing"] = missing
+	if len(list) > 0 {
+		view.PermissionsURL = g.Client.PermissionsURL(app.Owner, app.Slug, app.Owner != "" && slices.ContainsFunc(list, func(in github.Installation) bool { return in.Org && in.Account == app.Owner }))
+		out["app"] = view
+	}
 	return out, nil
 }
 
