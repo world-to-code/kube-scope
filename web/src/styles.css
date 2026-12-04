@@ -572,3 +572,28 @@
 .seg-problem-degraded {
   background: repeating-linear-gradient(90deg, var(--st-degraded) 0 6px, transparent 6px 9px);
 }
+
+/* 재연의 보안 장면 */
+@keyframes th-zoom { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+.th-zoom { animation: th-zoom 420ms cubic-bezier(0.2, 0.8, 0.3, 1) both; transform-origin: 50% 40%; }
+@keyframes th-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.th-fade { animation: th-fade 300ms ease-out both; }
+@keyframes th-type { from { max-width: 0; } to { max-width: 100%; } }
+.th-type { display: inline-block; overflow: hidden; white-space: nowrap; animation: th-type 550ms steps(24, end) both; }
+@keyframes th-caret { 50% { opacity: 0; } }
+.th-caret { animation: th-caret 1s steps(1) infinite; }
+@keyframes th-flash { 0% { background: rgb(255 80 80 / 0.45); } 100% { background: transparent; } }
+.th-flash { animation: th-fade 300ms ease-out both, th-flash 900ms ease-out both; }
+@keyframes th-shield { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.35) rotate(-8deg); } }
+.th-shield { display: inline-block; animation: th-shield 600ms ease-out; }
+@keyframes th-packet { from { left: 0; } to { left: calc(100% - 10px); } }
+.th-packet { animation: th-packet 1.2s linear infinite; }
+@keyframes th-light { from { box-shadow: 0 0 0 0 rgb(255 80 80 / 0.6); } to { box-shadow: 0 0 0 10px rgb(255 80 80 / 0); } }
+.th-light { animation: th-light 900ms ease-out both; }
+@keyframes th-strike { from { text-decoration-color: transparent; opacity: 1; } to { text-decoration-color: currentColor; opacity: 0.55; } }
+.th-strike { text-decoration-line: line-through; animation: th-strike 500ms ease-out both; }
+@keyframes th-cut { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.th-cut { transform-origin: left; animation: th-cut 500ms ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  .th-zoom, .th-fade, .th-type, .th-caret, .th-flash, .th-shield, .th-packet, .th-light, .th-strike, .th-cut { animation: none; }
+}

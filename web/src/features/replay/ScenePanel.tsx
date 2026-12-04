@@ -1,6 +1,7 @@
 import { Suspense, lazy } from "react";
 import { SkeletonBlock } from "../../components/States";
 import { Frame } from "./panels";
+import { SecurityTheater } from "./SecurityTheater";
 import { useView, type PanelMode } from "./view";
 
 // 그래프 라이브러리는 크다. 그릴 때에만 받는다.
@@ -17,7 +18,8 @@ export function ScenePanel({ mode }: { mode: PanelMode }) {
   ].filter(Boolean);
   return (
     <Frame id="scene" mode={mode} hint={notes.length > 0 ? <span title={HINT}>{notes.join(". ")}.</span> : <span className="text-xs text-ink-3">{HINT}</span>}>
-      <div className={mode === "dock" ? "min-h-0 flex-1" : "h-[460px] border-t border-line"}>
+      <div className={`relative ${mode === "dock" ? "min-h-0 flex-1" : "h-[560px] border-t border-line"}`}>
+        <SecurityTheater />
         <Suspense
           fallback={
             <div className="p-4">
