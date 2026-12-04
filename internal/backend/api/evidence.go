@@ -627,8 +627,11 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 		}
 		return false
 	}
+	seenManual := map[string]bool{}
 	for _, e := range ev.Edits {
-		if lv := level(e.Time); lv != "" && e.Tool == "kubectl" && !explained(e) {
+		// kubectl annotate 는 동작을 바꾸지 않는 표시(배포 새로고침 요청 등)라 원인 후보에서 뺀다. 같은 도구가 여러 번이면 처음 한 번만.
+		if lv := level(e.Time); lv != "" && e.Tool == "kubectl" && e.Manager != "kubectl-annotate" && !explained(e) && !seenManual[e.Manager] {
+			seenManual[e.Manager] = true
 			out = append(out, finding{Code: "manual", Level: lv, At: at(e.Time), Data: map[string]any{"manager": e.Manager, "operation": e.Operation}})
 		}
 	}

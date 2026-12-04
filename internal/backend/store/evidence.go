@@ -12,15 +12,23 @@ import (
 const MaxSubtreeRows = 4000
 
 // Subtree 는 root 와 root 가 (몇 단계를 거쳐서든) 만든 리소스의 (from, to] 관측을, 리소스마다 from 직전의 마지막 관측과 함께
-// 리소스별 시각 순으로 돌려준다. 이력을 볼 수 있는 리소스만. 장애의 근거(재시작, 한도, 바뀐 설정)를 찾는 데 쓴다.
+// 리소스별 시각 순으로 돌려준다. 구간 안에서 한때라도 하위였던 리소스(격리로 놓인 Pod 등)도 넣는다. 이력을 볼 수 있는 리소스만. 장애의 근거(재시작, 한도, 바뀐 설정)를 찾는 데 쓴다.
 func (s *Store) Subtree(ctx context.Context, cluster, root string, from, to time.Time) ([]ResourceRow, bool, error) {
 	args := []any{cluster, root, from, to}
 	scope := scopeKinds(ctx, History, &args)
 	rows, err := s.pool.Query(ctx, `
-with recursive made as (
+with recursive edge as (
+  -- 지금의 소유 관계와, 구간 안에서 한때 있었던 소유 관계. 격리처럼 라벨을 떼면 ReplicaSet 이 Pod 를 놓아 지금 관계에서는 빠진다.
+  select uid, owner_uid as parent from resource_owner where cluster_id = $1 and owner_uid <> ''
+  union
+  select r.uid, o->>'uid' from resource_observation r,
+         jsonb_array_elements(case when jsonb_typeof(r.owner_refs) = 'array' then r.owner_refs else '[]' end) o
+   where r.cluster_id = $1 and r.namespace = (select namespace from resource_observation where cluster_id = $1 and uid = $2 limit 1)
+     and r.observed_at > $3 and r.observed_at <= $4 and o->>'controller' = 'true'),
+made as (
   select $2::text as u
   union
-  select o.uid from made join resource_owner o on o.cluster_id = $1 and o.owner_uid = made.u),
+  select e.uid from made join edge e on e.parent = made.u),
 w as (
   select * from resource_observation where cluster_id = $1 and uid in (select u from made) and observed_at > $3 and observed_at <= $4`+scope+`
   order by observed_at desc, seq desc limit `+fmt.Sprint(MaxSubtreeRows+1)+`),

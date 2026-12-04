@@ -106,7 +106,7 @@ export function resourcesText(n: number): string {
 // ---- 근거 문장 ----
 
 const EXIT_CODE: Record<string, string> = {
-  "0": "정상 종료 뒤 다시 시작",
+  "0": "정상 종료(liveness 실패로 kubelet 이 멈춰도 0)",
   "1": "앱 오류",
   "2": "잘못된 사용(설정·인자)",
   "126": "실행 권한 없음",

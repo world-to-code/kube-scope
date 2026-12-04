@@ -61,16 +61,34 @@ export function Evidence({ it }: { it: Incident }) {
   const usage = indexUsage(ev.usage ?? undefined);
   const start = parseTime(it.start) ?? 0;
   const pods = chartPods(ev);
+  const main = ev.findings.filter((f) => f.level !== "context");
+  const context = ev.findings.filter((f) => f.level === "context");
   return (
     <section aria-label="근거" className="mt-3 space-y-4">
       <div>
         <h3 className="text-sm font-bold text-ink">무엇이 있었나</h3>
         {ev.findings.length > 0 ? (
-          <ul className="mt-1 divide-y divide-line">
-            {ev.findings.map((f, i) => (
-              <Finding key={`${f.code}-${i}`} f={f} start={it.start} />
-            ))}
-          </ul>
+          <>
+            {main.length > 0 ? (
+              <ul className="mt-1 divide-y divide-line">
+                {main.map((f, i) => (
+                  <Finding key={`${f.code}-${i}`} f={f} start={it.start} />
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-1 text-sm text-ink-2">원인으로 볼 만한 기록은 없고, 장애 앞 2시간 안의 변경만 참고로 있습니다.</p>
+            )}
+            {context.length > 0 ? (
+              <details className="mt-1" open={main.length === 0 && context.length <= 3}>
+                <summary className="cursor-pointer text-sm font-semibold text-ink-2">장애 30분보다 앞의 변경 {context.length}건 (참고)</summary>
+                <ul className="divide-y divide-line">
+                  {context.map((f, i) => (
+                    <Finding key={`${f.code}-${i}`} f={f} start={it.start} />
+                  ))}
+                </ul>
+              </details>
+            ) : null}
+          </>
         ) : (
           <p className="mt-1 text-sm text-ink-2">
             규칙으로 찾은 근거가 없습니다. 장애 앞 2시간 동안 이미지·한도·복제본 변경, kubectl 직접 수정, 배포, ConfigMap 변경이 기록되지 않았고, 재시작·볼륨·스케줄링 경고도 없습니다. 재연과 이벤트에서 그때의 흐름을 보세요.
@@ -92,7 +110,10 @@ export function Evidence({ it }: { it: Incident }) {
             ];
             return (
               <div key={uid} className="mt-2">
-                <p className="truncate text-sm font-semibold text-ink-2">{pod?.name ?? uid}</p>
+                <p className="truncate text-sm font-semibold text-ink-2">
+                  {pod?.name ?? uid}
+                  {pod?.deleted ? <span className="ml-1.5 text-xs font-normal text-ink-3">(지금은 지워짐)</span> : null}
+                </p>
                 <div className="grid gap-4 lg:grid-cols-2">
                   <UsageChart metric="memory" points={pointsOf(pod, "memory")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "memory")} marks={marks} />
                   <UsageChart metric="cpu" points={pointsOf(pod, "cpu")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "cpu")} marks={marks} />
