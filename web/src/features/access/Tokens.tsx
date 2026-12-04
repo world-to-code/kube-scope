@@ -43,7 +43,7 @@ export function Tokens({ user, name, canCreate, canRevoke, now }: { user: string
           >
             <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm text-ink-2">
               쓰는 곳
-              <input value={label} maxLength={64} onChange={(e) => setLabel(e.target.value)} placeholder="예: kube-chatops 에이전트" className={FIELD} />
+              <input value={label} maxLength={64} onChange={(e) => setLabel(e.target.value)} placeholder="예: 챗봇 에이전트" className={FIELD} />
             </label>
             <label className="flex flex-col gap-1 text-sm text-ink-2">
               유효 기간

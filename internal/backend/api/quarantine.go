@@ -9,16 +9,13 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
-// 격리 보기: kube-chatops 가 보안 탐지로 격리한 파드. 읽기만 한다 (격리하거나 푸는 동작은 챗봇의 승인 버튼으로).
+// 격리 보기: 보안 도구(기본: kube-chatops)가 탐지로 격리한 파드. 읽기만 한다 (격리하거나 푸는 동작은 챗봇의 승인 버튼으로).
 // 격리하면 파드의 원래 라벨을 모두 떼고 격리 라벨 하나만 남긴다. 그래서 원래 앱은 어노테이션(original-labels)으로,
 // 원래 워크로드는 격리 전 관측의 소유자로 찾는다.
 
 const (
 	quarantineWindow = 7 * 24 * time.Hour
 	maxQuarantines   = 100
-	annQuarantinedAt = "security.kube-chatops/quarantined-at"
-	annReason        = "security.kube-chatops/reason"
-	annOriginal      = "security.kube-chatops/original-labels"
 )
 
 // 격리 상태.
@@ -43,8 +40,11 @@ type Quarantine struct {
 
 type quarantineList struct {
 	Items []Quarantine `json:"items"`
-	From  time.Time    `json:"from"`
-	To    time.Time    `json:"to"`
+	// 이 설치가 격리로 보는 라벨과 격리 도구의 어노테이션 이름 (화면이 그대로 보여 준다)
+	Label       string            `json:"label"`
+	Annotations map[string]string `json:"annotations"`
+	From        time.Time         `json:"from"`
+	To          time.Time         `json:"to"`
 }
 
 type quarantineFacts struct {
@@ -80,6 +80,7 @@ func originalApp(raw string) string {
 }
 
 func toQuarantine(a store.Action, sc *store.Scope, r store.QuarantineRow) Quarantine {
+	annReason, annQuarantinedAt, annOriginal := store.QuarantineAnnotations()
 	var held, last quarantineFacts
 	_ = json.Unmarshal(r.Pod.StatusJSON, &held)
 	_ = json.Unmarshal(r.Last.StatusJSON, &last)
@@ -120,7 +121,9 @@ func (s *Server) quarantines(r *http.Request) (any, error) {
 		return nil, err
 	}
 	sc := store.ScopeFrom(r.Context())
-	out := quarantineList{Items: make([]Quarantine, 0, len(rows)), From: from, To: to}
+	annReason, annQuarantinedAt, annOriginal := store.QuarantineAnnotations()
+	out := quarantineList{Items: make([]Quarantine, 0, len(rows)), From: from, To: to, Label: store.QuarantineLabel,
+		Annotations: map[string]string{"reason": annReason, "quarantinedAt": annQuarantinedAt, "originalLabels": annOriginal}}
 	for _, row := range rows {
 		out.Items = append(out.Items, toQuarantine(store.History, sc, row))
 	}

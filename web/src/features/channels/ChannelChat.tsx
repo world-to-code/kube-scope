@@ -62,7 +62,7 @@ function waitingFor(items: ChannelMessage[], now: number): Map<number, string> {
   for (const [t, q] of last) {
     if ((answered.get(t) ?? 0) > q.id) continue;
     const age = now - (parseTime(q.createdAt) ?? now);
-    if (q.status === "asked" && age > PICKUP_MS) out.set(q.id, "챗봇이 이 질문을 받지 못했습니다. 챗봇(kube-chatops) 연결을 관리자에게 확인해 주세요.");
+    if (q.status === "asked" && age > PICKUP_MS) out.set(q.id, "챗봇이 이 질문을 받지 못했습니다. 챗봇 연결을 관리자에게 확인해 주세요.");
     else if (age > ANSWER_MS) out.set(q.id, "답이 늦어지고 있습니다. 챗봇 쪽에서 실패했을 수 있습니다.");
     else out.set(q.id, q.status === "taken" ? "답을 준비하고 있습니다" : "챗봇에게 보내는 중입니다");
   }

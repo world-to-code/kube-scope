@@ -3,7 +3,10 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha1" //nolint:gosec // 색인 이름을 짧게 만드는 데만 쓴다
 	"fmt"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -11,17 +14,54 @@ import (
 	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
 )
 
-// QuarantineLabel 은 kube-chatops 가 격리한 파드에 붙이는 라벨이다. 이 라벨만 남기고 원래 라벨을 모두 떼므로
+// DefaultQuarantineLabel 은 격리 라벨의 기본값이다 (kube-chatops 가 쓰는 이름).
+const DefaultQuarantineLabel = "security.kube-chatops/quarantine"
+
+// QuarantineLabel 은 보안 도구가 격리한 파드에 붙이는 라벨이다. 도구는 이 라벨만 남기고 원래 라벨을 모두 떼므로
 // 서비스·컨트롤러에서 빠지고, 네트워크 정책이 모든 통신을 막는다. 근거는 어노테이션에 남는다.
-const QuarantineLabel = "security.kube-chatops/quarantine"
+// 다른 도구를 쓰면 SetQuarantineLabel 로 바꾼다 (QUARANTINE_LABEL). 에이전트의 KUBESCOPE_QUARANTINE_LABELS 와 맞춘다.
+var QuarantineLabel = DefaultQuarantineLabel
 
-// 격리 도구가 남기는 근거·시각 어노테이션
-const (
-	quarantineReason = "security.kube-chatops/reason"
-	quarantineAt     = "security.kube-chatops/quarantined-at"
-)
+// 격리 도구가 남기는 근거·시각·원래 라벨 어노테이션. 라벨과 같은 앞부분(예: security.kube-chatops/)을 쓴다.
+var quarantineReason, quarantineAt, quarantineOriginal = quarantineAnnotations(DefaultQuarantineLabel)
 
-const hasQuarantine = "(status_json->'meta'->'labels') ? '" + QuarantineLabel + "'"
+// 라벨 이름은 SQL 문장에 그대로 들어간다. 쿠버네티스 라벨 키 모양(앞부분/이름)만 받는다.
+var quarantineLabelRe = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?/[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$`)
+
+func quarantineAnnotations(label string) (reason, at, original string) {
+	prefix := label[:strings.LastIndex(label, "/")+1]
+	return prefix + "reason", prefix + "quarantined-at", prefix + "original-labels"
+}
+
+// SetQuarantineLabel 은 격리 라벨을 바꾼다. 시작할 때, Migrate 전에 한 번 부른다. 빈 값이면 기본값.
+func SetQuarantineLabel(label string) error {
+	if label == "" {
+		label = DefaultQuarantineLabel
+	}
+	if !quarantineLabelRe.MatchString(label) {
+		return fmt.Errorf("격리 라벨은 '앞부분/이름' 모양이어야 한다 (예: %s): %q", DefaultQuarantineLabel, label)
+	}
+	QuarantineLabel = label
+	quarantineReason, quarantineAt, quarantineOriginal = quarantineAnnotations(label)
+	return nil
+}
+
+// QuarantineAnnotations 는 격리 도구가 남기는 어노테이션 이름이다: 근거, 격리 시각, 원래 라벨.
+func QuarantineAnnotations() (reason, at, original string) {
+	return quarantineReason, quarantineAt, quarantineOriginal
+}
+
+func hasQuarantine() string { return "(status_json->'meta'->'labels') ? '" + QuarantineLabel + "'" }
+
+// quarantineIndex 는 기본값이 아닌 격리 라벨의 부분 색인을 만드는 문장이다 (기본 라벨의 색인은 스키마에 있다). 기본값이면 빈 글.
+func quarantineIndex() string {
+	if QuarantineLabel == DefaultQuarantineLabel {
+		return ""
+	}
+	sum := sha1.Sum([]byte(QuarantineLabel))
+	return fmt.Sprintf(`create index if not exists resource_observation_quarantine_%x on resource_observation (cluster_id, observed_at)
+  where kind = 'Pod' and (status_json->'meta'->'labels') ? '%s'`, sum[:4], QuarantineLabel)
+}
 
 // QuarantineRow 는 격리된 파드 하나의 기록이다. Last 는 to 까지의 마지막 관측(라벨·어노테이션·상태)이다.
 type QuarantineRow struct {
@@ -38,7 +78,7 @@ func (s *Store) Quarantines(ctx context.Context, cluster string, namespace *stri
 	q.and("kind = 'Pod'")
 	q.and("observed_at >= ", from)
 	q.and("observed_at <= ", to)
-	q.and(hasQuarantine) // 상수로 써야 부분 색인(resource_observation_quarantine)을 탄다
+	q.and(hasQuarantine()) // 값을 문장에 그대로 써야 부분 색인(resource_observation_quarantine)을 탄다
 	if namespace != nil {
 		q.and("namespace = ", *namespace)
 	}
@@ -106,7 +146,8 @@ func (s *Store) Allowed(ctx context.Context, cluster, uid string, a Action) (boo
 // 격리는 쿠버네티스 Event 를 남기지 않는다 (격리 도구가 라벨만 바꾼다). 그래서 이벤트 화면·재연·개요에 드러나도록
 // 격리 라벨이 처음 보인 관측에서 파드마다 하나의 경고 이벤트(Quarantined)를 만든다. id 가 정해져 있어 다시 만들지 않는다.
 // 시각은 격리 시각 어노테이션(모양이 맞을 때만, 관측 시각보다 하루 넘게 앞서거나 뒤면 관측 시각).
-const quarantineEvents = `
+func quarantineEvents() string {
+	return `
 insert into runtime_event (id, cluster_id, ts, observed_at, first_ts, last_ts, type, severity,
   object_kind, object_name, namespace, uid, reason, message, count, reporting_component, snapshot)
 select distinct on (o.cluster_id, o.uid) 'kubescope-quarantine-' || o.uid, o.cluster_id, t.at, o.observed_at, t.at, t.at, 'Warning', 'WARN',
@@ -122,16 +163,19 @@ cross join lateral (select case
     else o.observed_at end as at
   from (select o.status_json->'meta'->'annotations'->>'` + quarantineAt + `' as a) x) t
 where o.kind = 'Pod' and (o.status_json->'meta'->'labels') ? '` + QuarantineLabel + `'`
+}
 
 const quarantineEventsEnd = `
 order by o.cluster_id, o.uid, o.observed_at, o.seq
 on conflict (cluster_id, id) do nothing`
 
 // quarantineStatusFix 는 격리 라벨이 true 인 파드 관측을 오류(Quarantined)로 맞춘다. 에이전트의 podDerivedStatus 와 같은 규칙.
-const quarantineStatusFix = `
+func quarantineStatusFix() string {
+	return `
 update resource_observation set derived_status = 'error', status_reason = 'Quarantined'
 where kind = 'Pod' and status_json->'meta'->'labels'->>'` + QuarantineLabel + `' = 'true'
   and derived_status not in ('error', 'terminating')`
+}
 
 // quarantinedIn 은 이 배치에서 격리 라벨이 붙은 파드의 uid 다.
 func quarantinedIn(obs []normalizer.ResourceObservation) []string {

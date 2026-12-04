@@ -167,7 +167,19 @@ const PIPE = (ep: Episode) => [
   { icon: "☸", name: "쿠버네티스 API", note: "Pod 라벨 패치" },
 ];
 
-function Respond({ ep, app, reduced }: { ep: Episode; app: string | null; reduced: boolean }) {
+/** 격리 라벨과 어노테이션 이름. backend 가 알려 주고(QUARANTINE_LABEL), 모르면 기본값 */
+interface JailNames {
+  label: string;
+  originalLabels: string;
+  reason: string;
+}
+const DEFAULT_JAIL: JailNames = {
+  label: "security.kube-chatops/quarantine",
+  originalLabels: "security.kube-chatops/original-labels",
+  reason: "security.kube-chatops/reason",
+};
+
+function Respond({ ep, app, names, reduced }: { ep: Episode; app: string | null; names: JailNames; reduced: boolean }) {
   const a = reduced ? "" : "th-fade";
   const steps = PIPE(ep);
   return (
@@ -201,14 +213,17 @@ function Respond({ ep, app, reduced }: { ep: Episode; app: string | null; reduce
               {app ? `app: ${app}` : "(원래 라벨들)"}
             </div>
             <div className={`text-[#7ee787] ${a}`} style={delay(4)}>
-              {"+   "}security.kube-chatops/quarantine: "true"
+              {"+   "}
+              {names.label}: "true"
             </div>
             <div>{"  "}annotations:</div>
             <div className={`text-[#7ee787] ${a}`} style={delay(4.3)}>
-              {"+   "}security.kube-chatops/original-labels: …
+              {"+   "}
+              {names.originalLabels}: …
             </div>
             <div className={`text-[#7ee787] ${a}`} style={delay(4.5)}>
-              {"+   "}security.kube-chatops/reason: {ep.alert ?? "…"}
+              {"+   "}
+              {names.reason}: {ep.alert ?? "…"}
             </div>
           </pre>
           <p className="mt-1 text-xs text-ink-3">원래 라벨을 떼어 ReplicaSet·Service 가 이 파드를 놓습니다. 라벨 값은 증거 보존용 주석에 남습니다.</p>
@@ -259,6 +274,11 @@ export function SecurityTheater() {
   if (!now) return null;
   const { ep, phase } = now;
   const app = q.data?.items.find((x) => x.pod.uid === ep.pod.uid)?.app || null;
+  const names: JailNames = {
+    label: q.data?.label ?? DEFAULT_JAIL.label,
+    originalLabels: q.data?.annotations?.originalLabels ?? DEFAULT_JAIL.originalLabels,
+    reason: q.data?.annotations?.reason ?? DEFAULT_JAIL.reason,
+  };
   if (hidden === ep.pod.uid) {
     return (
       <button
@@ -299,7 +319,7 @@ export function SecurityTheater() {
         </span>
       </header>
       <div className="min-h-0 flex-1" key={`${ep.pod.uid}-${phase}-${again}`}>
-        {phase === "intrude" ? <Intrude ep={ep} t={cursor} reduced={reduced} /> : <Respond ep={ep} app={app} reduced={reduced} />}
+        {phase === "intrude" ? <Intrude ep={ep} t={cursor} reduced={reduced} /> : <Respond ep={ep} app={app} names={names} reduced={reduced} />}
       </div>
     </section>
   );

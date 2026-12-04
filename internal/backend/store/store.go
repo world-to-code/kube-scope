@@ -58,12 +58,17 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if _, err := s.pool.Exec(ctx, schemaSQL); err != nil {
 		return fmt.Errorf("스키마 적용: %w", err)
 	}
+	if q := quarantineIndex(); q != "" {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			return fmt.Errorf("격리 라벨 색인: %w", err)
+		}
+	}
 	// 이 기능 전에 격리된 파드의 이벤트도 채운다 (있으면 그대로 둔다)
-	if _, err := s.pool.Exec(ctx, quarantineEvents+quarantineEventsEnd); err != nil {
+	if _, err := s.pool.Exec(ctx, quarantineEvents()+quarantineEventsEnd); err != nil {
 		return fmt.Errorf("격리 이벤트 채우기: %w", err)
 	}
 	// 에이전트가 격리 라벨을 오류로 보기 전에 적은 관측도 같은 규칙으로 고친다 (지워지는 중은 그대로)
-	if _, err := s.pool.Exec(ctx, quarantineStatusFix); err != nil {
+	if _, err := s.pool.Exec(ctx, quarantineStatusFix()); err != nil {
 		return fmt.Errorf("격리 파드 상태 고치기: %w", err)
 	}
 	return nil
@@ -161,7 +166,7 @@ func (s *Store) Write(ctx context.Context, events []normalizer.RuntimeEvent, obs
 		return Counts{}, fmt.Errorf("배치 종료: %w", err)
 	}
 	if jailed := quarantinedIn(obs); len(jailed) > 0 {
-		tag, err := tx.Exec(ctx, quarantineEvents+` and o.uid = any($1)`+quarantineEventsEnd, jailed)
+		tag, err := tx.Exec(ctx, quarantineEvents()+` and o.uid = any($1)`+quarantineEventsEnd, jailed)
 		if err != nil {
 			return Counts{}, fmt.Errorf("격리 이벤트 저장: %w", err)
 		}

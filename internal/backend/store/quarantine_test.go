@@ -136,3 +136,27 @@ func TestQuarantineEvents(t *testing.T) {
 		t.Errorf("상태 고치기: %v", got)
 	}
 }
+
+func TestSetQuarantineLabel(t *testing.T) {
+	t.Cleanup(func() { _ = SetQuarantineLabel("") })
+	for _, bad := range []string{"quarantine", "x/y'; drop table z; --", "Sec.io/q", "a/b/c", "/q", "sec.io/"} {
+		if err := SetQuarantineLabel(bad); err == nil {
+			t.Errorf("%q 를 받았다", bad)
+		}
+	}
+	if QuarantineLabel != DefaultQuarantineLabel || quarantineIndex() != "" {
+		t.Fatalf("틀린 값이 라벨을 바꿨다: %s", QuarantineLabel)
+	}
+	if err := SetQuarantineLabel("sec.example.io/isolated"); err != nil {
+		t.Fatal(err)
+	}
+	reason, at, original := QuarantineAnnotations()
+	if reason != "sec.example.io/reason" || at != "sec.example.io/quarantined-at" || original != "sec.example.io/original-labels" {
+		t.Errorf("어노테이션: %s %s %s", reason, at, original)
+	}
+	for _, q := range []string{hasQuarantine(), quarantineEvents(), quarantineStatusFix(), quarantineIndex()} {
+		if !strings.Contains(q, "sec.example.io/") || strings.Contains(q, "kube-chatops") {
+			t.Errorf("바꾼 라벨이 문장에 반영되지 않았다: %.80s", q)
+		}
+	}
+}

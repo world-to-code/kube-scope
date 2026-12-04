@@ -9,6 +9,8 @@
 //	RETENTION_DAYS   보존 일수 (기본 7, 0 이면 정리하지 않음)
 //	USAGE_RETENTION_HOURS  Pod 사용량을 두는 시간 (기본 48, 1 이상)
 //	CLUSTER_ID       조회 API 가 보여 줄 클러스터 (기본 default)
+//	QUARANTINE_LABEL 보안 도구가 격리한 파드에 붙이는 라벨 (기본 security.kube-chatops/quarantine). 근거·시각·원래 라벨
+//	                 어노테이션은 같은 앞부분의 reason, quarantined-at, original-labels. 에이전트의 KUBESCOPE_QUARANTINE_LABELS 와 맞춘다
 //
 // HTTP_ADDR 에는 API(/api/v1, docs/api.md)도 같이 뜬다. 로그인을 켜지 않으면 누구나 볼 수 있으므로, 밖에 내놓을 때는
 // 앞단(게이트웨이)에서 접근을 막아야 한다. /metrics 와 /healthz 는 밖으로 내보내지 않는다.
@@ -45,8 +47,8 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/manage"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
-	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
+	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 )
 
 type config struct {
@@ -93,6 +95,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, fmt.Errorf("USAGE_RETENTION_HOURS 가 올바르지 않다: %q", getenv("USAGE_RETENTION_HOURS"))
 	}
 	c.usageKeep = time.Duration(hours) * time.Hour
+	if err := store.SetQuarantineLabel(getenv("QUARANTINE_LABEL")); err != nil {
+		return c, err
+	}
 	if c.auth, err = auth.LoadConfig(getenv); err != nil {
 		return c, err
 	}

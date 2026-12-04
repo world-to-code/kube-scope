@@ -61,7 +61,7 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
       const images = containers.map((c) => str(c.image)).filter((v): v is string => v !== undefined);
       // 열에 하나는 사이드카가 붙어 있다.
       const sidecar = h % 10 === 0;
-      if (sidecar) images.push("registry.ascode.click/platform/envoy:1.33.2");
+      if (sidecar) images.push("registry.example.com/platform/envoy:1.33.2");
       const desired = Math.max(1, images.length);
       const completed = o.reason === "Completed";
       const notReady = o.status !== "healthy" || completed ? POD_NOT_READY.has(o.reason) || completed || o.status === "error" : false;

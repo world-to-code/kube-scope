@@ -520,6 +520,10 @@ export interface PodMessage extends ChannelMessage {
 
 export interface QuarantineResponse {
   items: Quarantine[];
+  /** 이 설치가 격리로 보는 라벨 (backend 의 QUARANTINE_LABEL). 예전 backend 는 주지 않는다 */
+  label?: string;
+  /** 격리 도구가 남기는 어노테이션 이름 */
+  annotations?: { reason: string; quarantinedAt: string; originalLabels: string };
   from: string;
   to: string;
 }

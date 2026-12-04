@@ -220,7 +220,7 @@ export function buildWorld(now: number): World {
   }
 
   function addApp(ns: string, name: string, replicas: number, opts: { ingress?: boolean; oldRs?: number; configMaps?: number; service?: boolean } = {}): App {
-    const image = `registry.ascode.click/${ns}/${name}:${1 + Math.floor(rand() * 4)}.${Math.floor(rand() * 20)}.${Math.floor(rand() * 9)}`;
+    const image = `registry.example.com/${ns}/${name}:${1 + Math.floor(rand() * 4)}.${Math.floor(rand() * 20)}.${Math.floor(rand() * 9)}`;
     const deploy = add("Deployment", ns, name, {
       app: name,
       detail: {
@@ -253,13 +253,13 @@ export function buildWorld(now: number): World {
       add("ConfigMap", ns, i === 0 ? `${name}-config` : `${name}-env-${i}`, { status: "unknown", detail: { keys: ["application.yaml", "logback.xml"].slice(0, 1 + (i % 2)) } });
     }
     if (opts.ingress) {
-      add("Ingress", ns, name, { detail: { className: "nginx", hosts: [`${name}.ascode.click`], backend: `${name}:80` } });
+      add("Ingress", ns, name, { detail: { className: "nginx", hosts: [`${name}.example.com`], backend: `${name}:80` } });
     }
     return { deploy, rs, pods, svc, image, name, ns };
   }
 
   function addStateful(ns: string, name: string, replicas: number, storage: string): { sts: MockResource; pods: MockResource[] } {
-    const image = `registry.ascode.click/${ns}/${name}:2.${Math.floor(rand() * 9)}`;
+    const image = `registry.example.com/${ns}/${name}:2.${Math.floor(rand() * 9)}`;
     const sts = add("StatefulSet", ns, name, { app: name, detail: { replicas, readyReplicas: replicas, serviceName: `${name}-headless` } });
     const pods: MockResource[] = [];
     for (let i = 0; i < replicas; i += 1) {
@@ -275,7 +275,7 @@ export function buildWorld(now: number): World {
   }
 
   function addDaemonSet(ns: string, name: string): MockResource[] {
-    const image = `registry.ascode.click/${ns}/${name}:1.${Math.floor(rand() * 30)}`;
+    const image = `registry.example.com/${ns}/${name}:1.${Math.floor(rand() * 30)}`;
     const ds = add("DaemonSet", ns, name, { app: name, detail: { desiredNumberScheduled: nodes.length, numberReady: nodes.length } });
     return nodes.map((node) => addPod(ns, `${name}-${str(ALNUM, 5)}`, ds, name, image, { node }));
   }
@@ -432,7 +432,7 @@ export function buildWorld(now: number): World {
     const a = getApp("search/search-api");
     const t = ago(50);
     const hash = str(ALNUM, 9);
-    const badImage = "registry.ascode.click/search/search-api:3.2.0-rc1";
+    const badImage = "registry.example.com/search/search-api:3.2.0-rc1";
     const newRs = add("ReplicaSet", "search", `search-api-${hash}`, { owner: a.deploy, app: "search-api", t, status: "degraded", reason: "ReplicasNotReady", detail: { replicas: 1, readyReplicas: 0, revision: 4, image: badImage } });
     const pod = addPod("search", `search-api-${hash}-${str(ALNUM, 5)}`, newRs, "search-api", badImage, { t: t + 2000, status: "pending", reason: "ContainerCreating" });
     event([t], "INFO", "ScalingReplicaSet", `Scaled up replica set search-api-${hash} from 0 to 1`, a.deploy, "deployment-controller");
@@ -476,7 +476,7 @@ export function buildWorld(now: number): World {
       const stamp = Math.floor(t / MIN);
       const fails = n === 9;
       const job = add("Job", "batch", `report-export-${stamp}`, { owner: cron, t, status: "healthy", reason: "Running", detail: { completions: 1, backoffLimit: 2 } });
-      const pod = addPod("batch", `report-export-${stamp}-${str(ALNUM, 5)}`, job, "report-export", "registry.ascode.click/batch/report-export:1.8.2", { t: t + 2000, status: "pending", reason: "ContainerCreating" });
+      const pod = addPod("batch", `report-export-${stamp}-${str(ALNUM, 5)}`, job, "report-export", "registry.example.com/batch/report-export:1.8.2", { t: t + 2000, status: "pending", reason: "ContainerCreating" });
       event([t], "INFO", "SuccessfulCreate", `Created job report-export-${stamp}`, cron, "cronjob-controller");
       event([t + 2000], "INFO", "SuccessfulCreate", `Created pod: ${pod.ref.name}`, job, "job-controller");
       observe(pod, t + 9000, "healthy", "Running");
@@ -533,7 +533,7 @@ export function buildWorld(now: number): World {
   {
     const t = ago(70);
     const pvc = add("PersistentVolumeClaim", "platform", "data-artifact-cache-1", { t, status: "pending", reason: "Pending", detail: { phase: "Pending", storageClass: "local-path", requested: "20Gi" } });
-    const pod = addPod("platform", "artifact-cache-1", artifactCache.sts, "artifact-cache", "registry.ascode.click/platform/artifact-cache:2.3", { t: t + 1000, status: "pending", reason: "Unschedulable", node: null });
+    const pod = addPod("platform", "artifact-cache-1", artifactCache.sts, "artifact-cache", "registry.example.com/platform/artifact-cache:2.3", { t: t + 1000, status: "pending", reason: "Unschedulable", node: null });
     observe(artifactCache.sts, t + 3000, "degraded", "ReplicasNotReady");
     event(every(t + 5000, 3 * MIN, ago(56)), "WARN", "ProvisioningFailed", "failed to provision volume with StorageClass \"local-path\": no node with enough free space", pvc, "rancher.io/local-path");
     event(every(t + 6000, 4 * MIN, ago(56)), "WARN", "FailedScheduling", "0/2 nodes are available: pod has unbound immediate PersistentVolumeClaims.", pod, "default-scheduler");
@@ -670,5 +670,5 @@ export function buildWorld(now: number): World {
   }
   changes.sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : 1));
 
-  return { clusterId: "homelab-ascode", base, oldest, resources, list, children, edges, events, changes };
+  return { clusterId: "demo-cluster", base, oldest, resources, list, children, edges, events, changes };
 }
