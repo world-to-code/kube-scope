@@ -175,6 +175,10 @@ export function findingText(f: IncidentFinding, start: string): { title: string;
       const text = codes.map(([c, n]) => `${c}${EXIT_CODE[c] ? ` ${EXIT_CODE[c]}` : ""} ${n}회`).join(", ");
       return { title: `${who}: 비정상 종료 뒤 재시작 ${num(d.count)}회`, detail: `종료 코드: ${text || "모름"}. 원인은 그때의 컨테이너 로그(이전 로그)에서 확인합니다.` };
     }
+    case "exit": {
+      const code = String(num(d.exitCode));
+      return { title: `${who}: 종료 코드 ${code}${EXIT_CODE[code] ? ` (${EXIT_CODE[code]})` : ""}로 끝남, 다시 시작하지 않음`, detail: `${str(d.reason) ? `${str(d.reason)}. ` : ""}Job·Workflow 처럼 다시 시작하지 않는 Pod 입니다. 원인은 그 컨테이너의 로그에서 확인합니다.` };
+    }
     case "capacity":
       return { title: `노드 자원이 모자라 Pod 를 배치하지 못함 (${list(d.resources).join(", ")})`, detail: str(d.message) };
     case "scheduling":

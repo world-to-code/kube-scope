@@ -142,3 +142,37 @@ func TestEvidenceRootSeenLater(t *testing.T) {
 		t.Fatalf("상태 %d", code)
 	}
 }
+
+// 다시 시작하지 않는 Pod(Job·Workflow): 0 이 아닌 코드로 끝난 컨테이너가 원인이다. 재시작으로 센 것과 겹치지 않는다.
+func TestIncidentEvidenceExit(t *testing.T) {
+	f := incidentFixture()
+	f.rows = []store.ResourceRow{deployRow(-10, "768Mi")}
+	failed := podRow(-15, 0, "", false)
+	failed.StatusJSON = jsonOf(map[string]any{"status": map[string]any{"phase": "Failed", "containerStatuses": []any{
+		map[string]any{"name": "main", "restartCount": 0, "state": map[string]any{"terminated": map[string]any{"reason": "Error", "exitCode": 1}}},
+		map[string]any{"name": "ok", "restartCount": 0, "state": map[string]any{"terminated": map[string]any{"reason": "Completed", "exitCode": 0}}},
+	}}})
+	later := failed
+	later.ObservedAt = mins(-10)
+	f.subtree = []store.ResourceRow{deployRow(-60, "768Mi"), podRow(-25, 0, "", true), failed, later}
+	_, h := newTestServer(f)
+	var ev struct {
+		Findings []finding
+		Exits    []exitItem
+	}
+	if code := get(t, h, "/api/v1/incidents/evidence?root=api&start="+mins(-20).Format(time.RFC3339), &ev); code != http.StatusOK {
+		t.Fatalf("상태 %d", code)
+	}
+	if len(ev.Exits) != 1 || ev.Exits[0].Container != "main" || ev.Exits[0].ExitCode != 1 {
+		t.Fatalf("한 번만, 0 이 아닌 것만: %+v", ev.Exits)
+	}
+	var exit *finding
+	for i := range ev.Findings {
+		if ev.Findings[i].Code == "exit" {
+			exit = &ev.Findings[i]
+		}
+	}
+	if exit == nil || exit.Level != "cause" || exit.Container != "main" {
+		t.Fatalf("%+v", ev.Findings)
+	}
+}

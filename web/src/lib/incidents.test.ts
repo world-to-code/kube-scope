@@ -42,6 +42,8 @@ describe("장애 한 줄 결론", () => {
     expect(f.title).toBe("api-1: readiness 검사 실패 9회 → 서비스 트래픽에서 빠짐 (재시작은 안 함)");
     const th = findingText({ code: "throttle", level: "likely", resource: { uid: "p", kind: "Pod", namespace: "demo", name: "api-1" }, data: { ratio: 0.624 } }, base.start);
     expect(th.title).toBe("api-1: CPU 한도에 막힘 (주기의 최대 62%가 스로틀링)");
+    const ex = findingText({ code: "exit", level: "cause", resource: { uid: "p", kind: "Pod", namespace: "mlops", name: "train-1" }, container: "main", data: { exitCode: 1, reason: "Error" } }, base.start);
+    expect(ex.title).toMatch(/^train-1 \/ main: 종료 코드 1/);
   });
   it("원인이 이미 분명하면 경고로 덮지 않는다", () => {
     expect(headline({ ...base, warnings: [{ resource: base.root, reason: "FailedMount", message: "", count: 1, last: base.start }] })).toMatch(/OOMKilled/);

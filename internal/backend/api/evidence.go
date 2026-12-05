@@ -46,6 +46,15 @@ type restartItem struct {
 	Count     int64       `json:"count"`
 }
 
+// exitItem 은 다시 시작하지 않고 끝난 컨테이너의 비정상 종료다 (Job·Workflow 처럼 restartPolicy 가 Never 인 Pod).
+type exitItem struct {
+	At        time.Time   `json:"at"`
+	Pod       ResourceRef `json:"pod"`
+	Container string      `json:"container"`
+	Reason    string      `json:"reason"`
+	ExitCode  int64       `json:"exitCode"`
+}
+
 type containerLimits struct {
 	Pod       *ResourceRef      `json:"pod,omitempty"` // 없으면 워크로드의 템플릿
 	Name      string            `json:"name"`
@@ -80,6 +89,7 @@ type evidence struct {
 	To         time.Time          `json:"to"`
 	Findings   []finding          `json:"findings"`
 	Restarts   []restartItem      `json:"restarts"`
+	Exits      []exitItem         `json:"exits"`
 	Containers []containerLimits  `json:"containers"`
 	Diffs      []specDiff         `json:"diffs"`
 	Edits      []editItem         `json:"edits"`
@@ -285,7 +295,7 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ev := evidence{From: from, To: to, Truncated: truncated, Findings: []finding{}, Restarts: []restartItem{}, Containers: []containerLimits{},
+	ev := evidence{From: from, To: to, Truncated: truncated, Findings: []finding{}, Restarts: []restartItem{}, Exits: []exitItem{}, Containers: []containerLimits{},
 		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Throttle: []throttleItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
 	rootRef := refOf(rootRow)
 
@@ -318,6 +328,7 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 			podUIDs = append(podUIDs, sr.ref.UID)
 			ref := sr.ref
 			prev := map[string]int64{}
+			exited := map[string]bool{}
 			for _, row := range sr.rows {
 				o := parseObject(row.StatusJSON)
 				if o.Spec.NodeName != "" {
@@ -334,6 +345,12 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 					if p, ok := prev[cs.Name]; ok && cs.RestartCount > p && !row.ObservedAt.Before(start.Add(-time.Minute)) {
 						t := cs.LastState.Terminated
 						ev.Restarts = append(ev.Restarts, restartItem{At: row.ObservedAt, Pod: ref, Container: cs.Name, Reason: t.Reason, ExitCode: t.ExitCode, Count: cs.RestartCount - p})
+					}
+					// 다시 시작하지 않고 0 이 아닌 코드로 끝남: 처음 본 때 한 번.
+					if t := cs.State.Terminated; t.ExitCode != nil && *t.ExitCode != 0 && !exited[cs.Name] &&
+						!row.ObservedAt.Before(start.Add(-time.Minute)) && !row.ObservedAt.After(to) {
+						exited[cs.Name] = true
+						ev.Exits = append(ev.Exits, exitItem{At: row.ObservedAt, Pod: ref, Container: cs.Name, Reason: t.Reason, ExitCode: *t.ExitCode})
 					}
 					if !row.Deleted {
 						prev[cs.Name] = cs.RestartCount
@@ -568,6 +585,15 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 			}
 			a.codes[code] += r.Count
 		}
+	}
+	// 다시 시작하지 않고 끝난 컨테이너 (재시작으로 이미 센 것은 뺀다).
+	for _, x := range ev.Exits {
+		if byKey[key{x.Pod.UID, x.Container}] != nil {
+			continue
+		}
+		pod := x.Pod
+		out = append(out, finding{Code: "exit", Level: "cause", At: at(x.At), Resource: &pod, Container: x.Container,
+			Data: map[string]any{"exitCode": x.ExitCode, "reason": x.Reason}})
 	}
 	for _, k := range order {
 		a := byKey[k]
