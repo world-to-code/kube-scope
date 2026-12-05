@@ -1,6 +1,9 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -121,5 +124,24 @@ func TestRolloutsOrigin(t *testing.T) {
 		if it.Origin == nil || it.Origin.Revision != "abc1234" || it.Origin.Commit == nil || it.Origin.Commit.Title != "결제 재시도 고침" {
 			t.Fatalf("%+v", it.Origin)
 		}
+	}
+}
+
+// MCP 의 배포 기록 도구는 배포 기록과 같은 것(커밋 포함)을 준다.
+func TestMCPRollouts(t *testing.T) {
+	f := rolloutFixture()
+	f.rows = append(f.rows, withJSON(row("app1", "Application", "cicd", "shop", "healthy"), map[string]any{
+		"spec": map[string]any{"source": map[string]any{"repoURL": "https://github.com/me/deploy.git"}},
+		"status": map[string]any{"resources": []map[string]any{{"kind": "Deployment", "namespace": "demo", "name": "web"}},
+			"history": []map[string]any{{"revision": "abc1234", "deployedAt": t0.Add(-24 * time.Hour).Format(time.RFC3339)}}}}))
+	s, _ := newTestServer(f)
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	out, err := s.toolRollouts(context.Background(), mcpArgs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	if !strings.Contains(string(raw), `"revision":"abc1234"`) || !strings.Contains(string(raw), `"rollouts":{`) {
+		t.Fatalf("%s", raw)
 	}
 }

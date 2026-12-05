@@ -113,7 +113,10 @@ var mcpTools = []mcpTool{
 	},
 	{
 		Name: "resource_state", Title: "이 시각의 상태",
-		Description: "리소스 하나의 상태, 요약(준비 수·재시작·이미지 등), 소유자와 자식, 관계, 최근 이벤트를 준다. at 을 주면 그 시각의 모습이다.",
+		Description: "리소스 하나의 상태, 요약(준비 수·재시작·이미지 등), 소유자와 자식, 관계, 최근 이벤트를 준다. at 을 주면 그 시각의 모습이다. " +
+			"Argo CD 가 관리하면 origin 에 그 리소스가 만들어질 때(워크로드면 지금 버전이 나올 때) 적용된 배포가 있다: revision(커밋), " +
+			"저장소 연결이 그 저장소를 읽을 수 있으면 commit(제목·작성자·PR·이슈, 배포 저장소의 커밋이 가리키는 앱 저장소의 원본 커밋 source). " +
+			"\"이 파드는 어떤 커밋·PR 로 생겼나\" 를 물을 때 쓴다.",
 		InputSchema: schema(withProps(refProps, map[string]any{"at": atProp})),
 		run:         (*Server).toolState,
 	},
@@ -144,6 +147,17 @@ var mcpTools = []mcpTool{
 			"at":        atProp,
 		}),
 		run: (*Server).toolProblems,
+	},
+	{
+		Name: "rollouts", Title: "배포 기록",
+		Description: "기간 안에 시작된 배포(Deployment 가 새 ReplicaSet 을 만든 때)를 최신순으로 준다: 워크로드, 시작·끝, 새 파드 수, " +
+			"Argo CD 가 관리하면 origin(그 배포의 커밋과, 저장소 연결이 있으면 제목·PR·이슈·원본 커밋). \"언제 무엇이 배포됐나\", \"장애 직전에 나간 변경\" 을 물을 때 쓴다.",
+		InputSchema: schema(map[string]any{
+			"namespace": prop("string", "네임스페이스. 비우면 볼 수 있는 모든 곳."),
+			"from":      prop("string", "RFC 3339. 비우면 to 의 6시간 전. 범위는 24시간까지."),
+			"to":        prop("string", "RFC 3339. 비우면 지금."),
+		}),
+		run: (*Server).toolRollouts,
 	},
 	{
 		Name: "incidents", Title: "장애 목록",
@@ -460,6 +474,18 @@ func (s *Server) toolStory(ctx context.Context, a mcpArgs) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"link": s.link("/inspect/"+uid, a.str("to")), "story": out}, nil
+}
+
+func (s *Server) toolRollouts(ctx context.Context, a mcpArgs) (any, error) {
+	q := url.Values{}
+	setIf(q, "namespace", a.str("namespace"))
+	setIf(q, "from", a.str("from"))
+	setIf(q, "to", a.str("to"))
+	out, err := s.get(ctx, s.rollouts, q, "")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"link": s.link("/rollouts", ""), "rollouts": out}, nil
 }
 
 func (s *Server) toolIncidents(ctx context.Context, a mcpArgs) (any, error) {
