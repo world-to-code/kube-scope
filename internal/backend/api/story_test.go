@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -317,6 +318,46 @@ func TestGroupSecurityFolds(t *testing.T) {
 	})
 	if len(got) != 3 || got[0].Count != 2 || !got[0].TargetsMore || got[0].Target != "/sys/class/mem" || got[1].Target != "/usr/bin/su" || got[2].Target != "/usr/bin/sudo" {
 		t.Errorf("묶음: %+v", got)
+	}
+}
+
+// slowSource 는 처음 조회가 기다리는 시간을 넘긴다. 끝까지 마친 답을 기억해 다음 조회에 바로 준다.
+type slowSource struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+func (s *slowSource) Commit(_ context.Context, _, sha string) *github.Commit {
+	s.mu.Lock()
+	known := s.seen[sha]
+	s.mu.Unlock()
+	if !known {
+		time.Sleep(150 * time.Millisecond)
+		s.mu.Lock()
+		s.seen[sha] = true
+		s.mu.Unlock()
+	}
+	return &github.Commit{SHA: sha, Title: "커밋 " + sha}
+}
+func (*slowSource) Changed(context.Context, string, string, string) string { return "" }
+
+// 기다리는 시간을 넘긴 조회는 응답에서 빠지지만 끊기지 않고 끝나, 다음 응답에는 붙는다.
+func TestDescribeDeploysFinishesInBackground(t *testing.T) {
+	old := describeWait
+	describeWait = 30 * time.Millisecond
+	defer func() { describeWait = old }()
+	src := &slowSource{seen: map[string]bool{}}
+	s := &Server{Commits: src}
+	first := []deploy{{RepoURL: "https://github.com/me/deploy", Revision: "abc1234"}}
+	s.describeDeploys(context.Background(), first)
+	if first[0].Commit != nil {
+		t.Fatalf("기다리지 않았어야 한다: %+v", first[0].Commit)
+	}
+	time.Sleep(300 * time.Millisecond)
+	again := []deploy{{RepoURL: "https://github.com/me/deploy", Revision: "abc1234"}}
+	s.describeDeploys(context.Background(), again)
+	if again[0].Commit == nil || again[0].Commit.Title != "커밋 abc1234" {
+		t.Fatalf("뒤에서 마친 답이 없다: %+v", again[0])
 	}
 }
 

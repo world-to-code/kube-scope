@@ -547,6 +547,9 @@ type deploy struct {
 	Change *github.Commit `json:"change,omitempty"`
 }
 
+// describeWait 는 커밋 설명을 기다리는 시간이다 (시험에서 줄인다).
+var describeWait = 3 * time.Second
+
 // CommitSource 는 배포 기록의 커밋을 설명해 준다 (저장소 연결). 읽을 수 없으면 nil 을 준다.
 type CommitSource interface {
 	Commit(ctx context.Context, repoURL, sha string) *github.Commit
@@ -559,30 +562,47 @@ func (s *Server) describeDeploys(ctx context.Context, deploys []deploy) {
 	if s.Commits == nil || len(deploys) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	// 배포마다 따로 묻는다 (차례로 물으면 앞의 느린 조회가 뒤의 것을 3초 밖으로 민다). 한꺼번에 많이 묻지 않게 여섯씩.
-	var wg sync.WaitGroup
+	// 배포마다 따로 묻는다 (차례로 물으면 앞의 느린 조회가 뒤의 것을 밀어낸다). 한꺼번에 많이 묻지 않게 여섯씩.
+	// 응답은 3초만 기다린다. 그 뒤에 끝나는 조회도 끊지 않고 마쳐 Linker 가 기억하게 둔다: 다음에 열면 바로 붙는다.
+	type result struct {
+		i              int
+		commit, change *github.Commit
+	}
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	done := make(chan result, len(deploys))
 	gate := make(chan struct{}, 6)
+	var wg sync.WaitGroup
 	for i := range deploys {
 		wg.Add(1)
-		go func(d *deploy) {
+		go func(i int, d deploy) {
 			defer wg.Done()
 			gate <- struct{}{}
 			defer func() { <-gate }()
-			if ctx.Err() != nil {
-				return
+			r := result{i: i, commit: s.Commits.Commit(bg, d.RepoURL, d.Revision)}
+			if r.commit != nil && d.Path != "" {
+				if ch := s.Commits.Changed(bg, d.RepoURL, d.Path, r.commit.SHA); ch != "" && ch != r.commit.SHA {
+					r.change = s.Commits.Commit(bg, d.RepoURL, ch)
+				}
 			}
-			d.Commit = s.Commits.Commit(ctx, d.RepoURL, d.Revision)
-			if d.Commit == nil || d.Path == "" {
-				return
-			}
-			if ch := s.Commits.Changed(ctx, d.RepoURL, d.Path, d.Commit.SHA); ch != "" && ch != d.Commit.SHA {
-				d.Change = s.Commits.Commit(ctx, d.RepoURL, ch)
-			}
-		}(&deploys[i])
+			done <- r
+		}(i, deploys[i])
 	}
-	wg.Wait()
+	go func() {
+		wg.Wait()
+		cancel()
+	}()
+	deadline := time.NewTimer(describeWait)
+	defer deadline.Stop()
+	for range deploys {
+		select {
+		case r := <-done:
+			deploys[r.i].Commit, deploys[r.i].Change = r.commit, r.change
+		case <-deadline.C:
+			return
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // deploysOf 는 워크로드를 관리하는 Argo CD Application 의 배포 이력 중 구간에 드는 것을 돌려준다.
