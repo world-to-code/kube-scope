@@ -131,6 +131,10 @@ describe("BrowsePage", () => {
     ]);
     await user.click(screen.getByRole("button", { name: "user 값 숨기기" }));
     expect(screen.queryByText("admin")).toBeNull();
+    // 키와 값은 표 안이 아니라 모달에서 본다. Escape 로 닫으면 읽은 것을 버린다.
+    expect(screen.getByRole("dialog", { name: "Secret app-db" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("Secret 을 볼 권한이 없으면 이유를 보여 준다", async () => {

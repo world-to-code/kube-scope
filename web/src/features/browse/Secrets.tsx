@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, api } from "../../api/client";
 import type { ConfigValue, SecretKeys, SecretList } from "../../api/types";
 import { EmptyState, SkeletonRows } from "../../components/States";
@@ -65,31 +66,80 @@ function SecretValueView({ namespace, name, dataKey }: { namespace: string; name
   );
 }
 
+/** 키 보기 단추. 누르면 모달을 열고 그때 키 이름을 읽는다. 표 안에서 펼치면 이름 칸이 좁아져 읽을 수 없었다. */
 function SecretKeysView({ namespace, name }: { namespace: string; name: string }) {
-  const { state, open, close } = useLive<SecretKeys>((signal) => api.secretKeys({ namespace, name }, signal), "키를 읽지 못했습니다.");
-  const shown = state.at === "open" || state.at === "loading";
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
   return (
-    <div>
-      <button type="button" onClick={() => (shown ? close() : void open())} aria-expanded={state.at === "open"} aria-label={`${name} ${shown ? "키 닫기" : "키 보기"}`} className={button}>
-        {shown ? "닫기" : "키 보기"}
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`${name} 키 보기`} className={button}>
+        키 보기
       </button>
-      {state.at === "failed" ? <p role="alert" className="mt-1.5 text-sm text-st-error">{state.message}</p> : null}
-      {state.at === "open" ? (
-        <ul aria-label={`${name}의 키`} className="mt-2 flex flex-col gap-2">
-          {state.data.keys.map((k) => (
-            <li key={k.name} className="rounded-md border border-line p-2.5">
-              <div className="mb-1.5 flex items-baseline gap-2">
-                <code className="font-mono text-sm text-ink">{k.name}</code>
-                <span className="tnum text-xs text-ink-3">{k.bytes.toLocaleString("ko-KR")}바이트</span>
-              </div>
-              <SecretValueView namespace={namespace} name={name} dataKey={k.name} />
-            </li>
-          ))}
-          {state.data.keys.length === 0 ? <li className="text-sm text-ink-2">값을 볼 수 있는 키가 없습니다.</li> : null}
-          {state.data.hidden > 0 ? <li className="text-xs text-ink-3">권한이 없는 키 {state.data.hidden}개는 이름도 보여 주지 않습니다.</li> : null}
-        </ul>
-      ) : null}
-    </div>
+      {open ? <SecretKeysDialog namespace={namespace} name={name} onClose={close} /> : null}
+    </>
+  );
+}
+
+function SecretKeysDialog({ namespace, name, onClose }: { namespace: string; name: string; onClose: () => void }) {
+  const { state, open } = useLive<SecretKeys>((signal) => api.secretKeys({ namespace, name }, signal), "키를 읽지 못했습니다.");
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    void open();
+  }, [open]);
+  useEffect(() => {
+    const before = document.activeElement;
+    panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      if (before instanceof HTMLElement && before.isConnected) before.focus();
+    };
+  }, [onClose]);
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
+      <button type="button" tabIndex={-1} aria-label="닫기" className="absolute inset-0 cursor-default" onClick={onClose} />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Secret ${name}`}
+        tabIndex={-1}
+        className="relative flex max-h-[85vh] w-full max-w-2xl flex-col rounded-xl border border-line bg-surface shadow-pop outline-none"
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-3">
+          <div className="min-w-0">
+            <h3 className="font-mono text-base font-bold break-all text-ink">{name}</h3>
+            <p className="text-xs text-ink-3">{`${namespaceLabel(namespace)} · 키 이름과 값은 누를 때 내 권한으로 읽고, 저장하지 않습니다. 읽을 때마다 감사 기록이 남습니다.`}</p>
+          </div>
+          <button type="button" onClick={onClose} className={button}>
+            닫기
+          </button>
+        </div>
+        <div className="min-h-0 overflow-auto px-5 py-3">
+          {state.at === "loading" || state.at === "closed" ? <SkeletonRows rows={3} height={40} /> : null}
+          {state.at === "failed" ? <p role="alert" className="text-sm text-st-error">{state.message}</p> : null}
+          {state.at === "open" ? (
+            <ul aria-label={`${name}의 키`} className="flex flex-col gap-2">
+              {state.data.keys.map((k) => (
+                <li key={k.name} className="rounded-md border border-line p-2.5">
+                  <div className="mb-1.5 flex items-baseline gap-2">
+                    <code className="font-mono text-sm break-all text-ink">{k.name}</code>
+                    <span className="tnum shrink-0 text-xs text-ink-3">{k.bytes.toLocaleString("ko-KR")}바이트</span>
+                  </div>
+                  <SecretValueView namespace={namespace} name={name} dataKey={k.name} />
+                </li>
+              ))}
+              {state.data.keys.length === 0 ? <li className="text-sm text-ink-2">값을 볼 수 있는 키가 없습니다.</li> : null}
+              {state.data.hidden > 0 ? <li className="text-xs text-ink-3">권한이 없는 키 {state.data.hidden}개는 이름도 보여 주지 않습니다.</li> : null}
+            </ul>
+          ) : null}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -140,13 +190,13 @@ function SecretTable({ namespace, q }: { namespace: string; q: string }) {
               const created = parseTime(r.created);
               return (
                 <tr key={r.name}>
-                  <td className={`${td} font-mono break-all`}>{r.name}</td>
-                  <td className={`${td} text-ink-2`}>{r.type || "—"}</td>
+                  <td className={`${td} min-w-[16rem] font-mono break-all`}>{r.name}</td>
+                  <td className={`${td} whitespace-nowrap text-ink-2`}>{r.type || "—"}</td>
                   <td className={`${td} tnum text-right`}>{r.keys}</td>
                   <td className={`${td} tnum text-ink-2`} title={created === null ? undefined : formatFull(created)}>
                     {created === null ? "—" : formatAge(now - created)}
                   </td>
-                  <td className={td}>
+                  <td className={`${td} w-px whitespace-nowrap`}>
                     <SecretKeysView namespace={namespace} name={r.name} />
                   </td>
                 </tr>
