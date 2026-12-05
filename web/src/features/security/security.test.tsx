@@ -251,7 +251,9 @@ describe("SecurityPage", () => {
     stubFetch({ "/api/v1/security/runtime": () => R, "/api/v1/quarantine": () => ({ from: at, to: at, items: [] }) });
     renderApp(<SecurityPage />, "/security?view=runtime&namespace=demo");
     const list = await screen.findByRole("list", { name: "런타임 판단" });
-    const [crit, anom] = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list) as HTMLElement[];
+    const cards = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list);
+    const crit = cards[0] as HTMLElement;
+    const anom = cards[1] as HTMLElement;
     expect(crit).toHaveTextContent("심각 1.00");
     expect(crit).toHaveTextContent("웹 서버가 띄운 셸");
     expect(crit).toHaveTextContent("시험 공격 대상");
