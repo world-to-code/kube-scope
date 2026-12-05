@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/github"
@@ -541,11 +542,16 @@ type deploy struct {
 	Username    string      `json:"username,omitempty"` // 수동이면 시작한 사용자
 	// Commit 은 그 커밋의 제목·작성자와 그것을 넣은 PR 이다. 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있을 때만 있다.
 	Commit *github.Commit `json:"commit,omitempty"`
+	// Change 는 그 시점에 앱 경로(path)를 마지막으로 바꾼 커밋이다. 배포 커밋과 다를 때만 있다
+	// (Argo CD 는 저장소의 아무 커밋에나 동기화하므로 배포 커밋이 이 앱과 상관없을 수 있다).
+	Change *github.Commit `json:"change,omitempty"`
 }
 
 // CommitSource 는 배포 기록의 커밋을 설명해 준다 (저장소 연결). 읽을 수 없으면 nil 을 준다.
 type CommitSource interface {
 	Commit(ctx context.Context, repoURL, sha string) *github.Commit
+	// Changed 는 sha 시점에 path 를 마지막으로 바꾼 커밋 번호다. 모르면 빈 문자열.
+	Changed(ctx context.Context, repoURL, path, sha string) string
 }
 
 // describeDeploys 는 배포마다 커밋 설명을 붙인다. GitHub 가 느려도 화면을 붙잡지 않게 전체에 3초만 쓴다.
@@ -555,12 +561,28 @@ func (s *Server) describeDeploys(ctx context.Context, deploys []deploy) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	// 배포마다 따로 묻는다 (차례로 물으면 앞의 느린 조회가 뒤의 것을 3초 밖으로 민다). 한꺼번에 많이 묻지 않게 여섯씩.
+	var wg sync.WaitGroup
+	gate := make(chan struct{}, 6)
 	for i := range deploys {
-		if ctx.Err() != nil {
-			return
-		}
-		deploys[i].Commit = s.Commits.Commit(ctx, deploys[i].RepoURL, deploys[i].Revision)
+		wg.Add(1)
+		go func(d *deploy) {
+			defer wg.Done()
+			gate <- struct{}{}
+			defer func() { <-gate }()
+			if ctx.Err() != nil {
+				return
+			}
+			d.Commit = s.Commits.Commit(ctx, d.RepoURL, d.Revision)
+			if d.Commit == nil || d.Path == "" {
+				return
+			}
+			if ch := s.Commits.Changed(ctx, d.RepoURL, d.Path, d.Commit.SHA); ch != "" && ch != d.Commit.SHA {
+				d.Change = s.Commits.Commit(ctx, d.RepoURL, ch)
+			}
+		}(&deploys[i])
 	}
+	wg.Wait()
 }
 
 // deploysOf 는 워크로드를 관리하는 Argo CD Application 의 배포 이력 중 구간에 드는 것을 돌려준다.

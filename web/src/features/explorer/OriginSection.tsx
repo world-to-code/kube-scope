@@ -41,6 +41,23 @@ function RefList({ commit, label }: { commit: GitCommit; label: string }) {
   );
 }
 
+/** 배포 저장소의 커밋이 가리키는 앱 저장소의 원본 커밋. */
+function SourceCommit({ commit }: { commit: GitCommit }) {
+  return (
+    <div data-testid="origin-source" className="rounded-md border border-line bg-raised px-3 py-2">
+      <p>
+        원본 커밋{" "}
+        <a href={commit.url} target="_blank" rel="noreferrer" className="font-mono font-bold text-accent underline-offset-2 hover:underline">
+          {`${commit.repo}@${shortRevision(commit.sha)}`}
+        </a>{" "}
+        <span className="font-semibold text-ink">{commit.title}</span>
+        <span className="text-ink-3">{` — ${commit.author}`}</span>
+      </p>
+      <RefList commit={commit} label="원본 커밋을 넣은 PR" />
+    </div>
+  );
+}
+
 /**
  * 배포 출처: 이 리소스가 만들어질 때 적용돼 있던 Argo CD 배포와 그 커밋·PR.
  * 커밋 제목과 PR 은 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있을 때만 온다. 없으면 커밋 번호만 보인다.
@@ -68,17 +85,20 @@ export function OriginSection({ origin, current, onSelect }: { origin: ResourceO
         ) : null}
       </p>
       {origin.commit ? <RefList commit={origin.commit} label="이 커밋을 넣은 PR" /> : null}
-      {origin.commit?.source ? (
-        <div data-testid="origin-source" className="rounded-md border border-line bg-raised px-3 py-2">
+      {origin.commit?.source ? <SourceCommit commit={origin.commit.source} /> : null}
+      {origin.change ? (
+        <div data-testid="origin-change" className="rounded-md border border-line bg-raised px-3 py-2">
           <p>
-            원본 커밋{" "}
-            <a href={origin.commit.source.url} target="_blank" rel="noreferrer" className="font-mono font-bold text-accent underline-offset-2 hover:underline">
-              {`${origin.commit.source.repo}@${shortRevision(origin.commit.source.sha)}`}
+            {"이 앱을 바꾼 커밋 "}
+            <a href={origin.change.url} target="_blank" rel="noreferrer" className="font-mono font-bold text-accent underline-offset-2 hover:underline">
+              {shortRevision(origin.change.sha)}
             </a>{" "}
-            <span className="font-semibold text-ink">{origin.commit.source.title}</span>
-            <span className="text-ink-3">{` — ${origin.commit.source.author}`}</span>
+            <span className="font-semibold text-ink">{origin.change.title}</span>
+            <span className="text-ink-3">{` — ${origin.change.author}`}</span>
           </p>
-          <RefList commit={origin.commit.source} label="원본 커밋을 넣은 PR" />
+          <p className="text-xs text-ink-3">{`위 배포 커밋은 이 앱의 경로(${origin.path ?? ""})를 바꾸지 않았습니다. Argo CD 는 저장소의 최신 커밋에 동기화하므로, 이 앱의 내용은 이 커밋에서 마지막으로 바뀌었습니다.`}</p>
+          <RefList commit={origin.change} label="이 커밋을 넣은 PR" />
+          {origin.change.source ? <SourceCommit commit={origin.change.source} /> : null}
         </div>
       ) : null}
       <p className="text-ink-3">

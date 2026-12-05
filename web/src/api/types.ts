@@ -688,6 +688,8 @@ export interface StoryDeploy {
   username?: string;
   /** 그 커밋의 제목·작성자와 넣은 PR. 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있을 때만 온다 */
   commit?: GitCommit;
+  /** 그 시점에 앱 경로(path)를 마지막으로 바꾼 커밋. 배포 커밋과 다를 때만 (Argo CD 는 저장소의 아무 커밋에나 동기화한다) */
+  change?: GitCommit;
 }
 
 /** GitHub 에서 읽은 커밋 하나 */

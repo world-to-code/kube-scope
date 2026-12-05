@@ -188,6 +188,13 @@ func TestStoryActors(t *testing.T) {
 	if c := described.Deploys[0].Commit; c == nil || c.Title != "결제 재시도 고침" || len(c.Pulls) != 1 || c.Pulls[0].Number != 12 {
 		t.Fatalf("커밋 설명: %+v", described.Deploys[0])
 	}
+	// 배포 커밋이 이 앱 경로를 바꾸지 않았으면, 경로를 마지막으로 바꾼 커밋을 따로 붙인다.
+	s.Commits = changedSource{}
+	var changed struct{ Deploys []deploy }
+	get(t, h, "/api/v1/resources/d1/story?from=2026-11-30T10:00:00Z", &changed)
+	if d := changed.Deploys[0]; d.Path == "" || d.Change == nil || d.Change.SHA != "old999" || d.Commit == nil || d.Commit.SHA != "abc123" {
+		t.Fatalf("앱을 바꾼 커밋: %+v", d)
+	}
 	s.Commits = nil
 	edits, deploys := 0, 0
 	for _, st := range out.Steps {
@@ -313,6 +320,14 @@ func TestGroupSecurityFolds(t *testing.T) {
 	}
 }
 
+type changedSource struct{}
+
+func (changedSource) Commit(_ context.Context, _, sha string) *github.Commit {
+	return &github.Commit{Repo: "x/x", SHA: sha, Title: "커밋 " + sha}
+}
+func (changedSource) Changed(context.Context, string, string, string) string { return "old999" }
+
 type commitsFunc func(repo, sha string) *github.Commit
 
 func (f commitsFunc) Commit(_ context.Context, repo, sha string) *github.Commit { return f(repo, sha) }
+func (f commitsFunc) Changed(context.Context, string, string, string) string    { return "" }

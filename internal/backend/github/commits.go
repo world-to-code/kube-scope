@@ -86,6 +86,7 @@ type Linker struct {
 	repos    []string
 	reposAt  time.Time
 	hints    map[string]string // 배포 저장소 → 지난번에 원본 커밋을 찾은 저장소. 다음에는 거기부터 본다
+	changes  map[string]string // repo@sha:path → 그 시점에 그 경로를 마지막으로 바꾼 커밋 (바뀌지 않는 값이라 오래 둔다)
 }
 
 type install struct {
@@ -101,7 +102,7 @@ type token struct {
 
 // NewLinker 는 Linker 를 만든다.
 func NewLinker(c *Client, creds Credentials) *Linker {
-	return &Linker{client: c, creds: creds, commits: map[string]*Commit{}, checked: map[string]time.Time{}, installs: map[string]install{}, tokens: map[int64]token{}}
+	return &Linker{client: c, creds: creds, commits: map[string]*Commit{}, checked: map[string]time.Time{}, installs: map[string]install{}, tokens: map[int64]token{}, changes: map[string]string{}}
 }
 
 // RepoOf 는 git 주소에서 owner/name 을 뽑는다. 이 GitHub 의 주소가 아니면 빈 문자열.
@@ -183,6 +184,48 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	}
 	l.commits[key], l.checked[key] = c, now
 	return c
+}
+
+// Changed 는 그 커밋 시점에 path 를 마지막으로 바꾼 커밋이다. 모르면 빈 문자열.
+// Argo CD 는 저장소의 어느 커밋에든 동기화하므로, 배포 커밋이 그 앱과 상관없는 커밋일 수 있다 (다른 앱의 변경, 문서 수정).
+func (l *Linker) Changed(ctx context.Context, repoURL, path, sha string) string {
+	if l == nil || l.creds == nil {
+		return ""
+	}
+	repo := l.client.RepoOf(repoURL)
+	path = strings.Trim(path, "/")
+	if repo == "" || path == "" || path == "." || !shaShape.MatchString(sha) {
+		return ""
+	}
+	key := repo + "@" + sha + ":" + path
+	l.mu.Lock()
+	if v, ok := l.changes[key]; ok {
+		l.mu.Unlock()
+		return v
+	}
+	l.mu.Unlock()
+	apps := l.creds(ctx)
+	if len(apps) == 0 {
+		return ""
+	}
+	tok, err := l.tokenFor(ctx, apps, repo)
+	if err != nil || tok == "" {
+		return ""
+	}
+	var list []struct {
+		SHA string `json:"sha"`
+	}
+	q := url.Values{"sha": {sha}, "path": {path}, "per_page": {"1"}}
+	if err := l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/commits?"+q.Encode(), tok, nil, &list); err != nil || len(list) == 0 {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.changes) >= cacheMax {
+		l.changes = map[string]string{}
+	}
+	l.changes[key] = list[0].SHA
+	return list[0].SHA
 }
 
 func (l *Linker) fetch(ctx context.Context, apps []AppKey, repo, sha string) (*Commit, error) {

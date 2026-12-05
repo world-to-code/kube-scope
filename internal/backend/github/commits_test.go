@@ -79,6 +79,11 @@ func (f *fakeHub) serve(t *testing.T) *httptest.Server {
 			  "commit":{"message":"이미지 갱신 a2b1ea0\n\n본문은 보여 주지 않는다","author":{"name":"Dev Name","date":"2026-12-04T10:00:00Z"}}}`))
 		case "GET /repos/me/deploy/commits/abc1234/pulls":
 			w.Write([]byte(pulls))
+		case "GET /repos/me/deploy/commits":
+			if r.URL.Query().Get("path") != "apps/shop" || r.URL.Query().Get("sha") != "abc1234" || r.URL.Query().Get("per_page") != "1" {
+				t.Errorf("경로 조회: %s", r.URL.RawQuery)
+			}
+			w.Write([]byte(`[{"sha":"0ld0ld0"}]`))
 		default:
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 		}
@@ -330,4 +335,22 @@ func issuerOf(r *http.Request) string {
 	}
 	json.Unmarshal(raw, &claims)
 	return fmt.Sprint(claims.Iss)
+}
+
+// 앱 경로를 마지막으로 바꾼 커밋: 한 번 물으면 기억한다 (그 시점의 답은 바뀌지 않는다).
+func TestLinkerChanged(t *testing.T) {
+	_, pemKey := testKey(t)
+	hub := &fakeHub{pulls: `[]`}
+	l := NewLinker(New("", hub.serve(t).URL), func(context.Context) []AppKey { return []AppKey{{ID: 7, PEM: pemKey}} })
+	ctx := context.Background()
+	if got := l.Changed(ctx, "https://github.com/me/deploy.git", "/apps/shop/", "abc1234"); got != "0ld0ld0" {
+		t.Fatalf("%q", got)
+	}
+	l.Changed(ctx, "https://github.com/me/deploy.git", "apps/shop", "abc1234")
+	if n := hub.count("GET /repos/me/deploy/commits"); n != 1 {
+		t.Errorf("호출 %d번", n)
+	}
+	if got := l.Changed(ctx, "https://github.com/me/deploy.git", ".", "abc1234"); got != "" {
+		t.Errorf("저장소 전체 경로는 묻지 않는다: %q", got)
+	}
 }

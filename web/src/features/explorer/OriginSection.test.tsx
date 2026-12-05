@@ -49,6 +49,16 @@ describe("배포 출처", () => {
     expect(screen.getByTestId("origin")).toHaveTextContent("PR 없이 브랜치에 직접 들어간 커밋입니다.");
   });
 
+  it("배포 커밋이 이 앱을 바꾸지 않았으면, 앱 경로를 마지막으로 바꾼 커밋을 따로 보여 준다", () => {
+    const commit = { repo: "me/deploy", sha: base.revision, title: "문서: README 수정", author: "dev", at: base.deployedAt, url: "u", pulls: [] };
+    const change = { repo: "me/deploy", sha: "0dd0dd0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", title: "n8n 워크플로 갱신", author: "dev", at: base.deployedAt, url: "https://github.com/me/deploy/commit/0dd0dd0", pulls: [] };
+    renderApp(<OriginSection origin={{ ...base, path: "n8n", commit, change }} current={pod} onSelect={() => {}} />);
+    const box = screen.getByTestId("origin-change");
+    expect(within(box).getByRole("link", { name: "0dd0dd0" })).toHaveAttribute("href", "https://github.com/me/deploy/commit/0dd0dd0");
+    expect(box).toHaveTextContent("n8n 워크플로 갱신 — dev");
+    expect(box).toHaveTextContent("이 앱의 경로(n8n)를 바꾸지 않았습니다");
+  });
+
   it("커밋이 가리키는 이슈를 상태와 함께 보여 준다", () => {
     renderApp(<OriginSection origin={{ ...base, commit: { repo: "me/deploy", sha: base.revision, title: "재시도 고침", author: "dev", at: base.deployedAt, url: "u", pulls: [], issues: [{ number: 7, title: "재시도가 두 번 나간다", url: "https://github.com/me/deploy/issues/7", state: "closed", author: "ops" }] } }} current={pod} onSelect={() => {}} />);
     const list = screen.getByRole("list", { name: "관련 이슈" });
