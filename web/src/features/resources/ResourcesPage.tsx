@@ -19,6 +19,8 @@ import { STATUS_LABEL, STATUS_ORDER, countByStatus } from "../../lib/status";
 import { indexUsage } from "../../lib/usage";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { useRefTime } from "../../lib/useRefTime";
+import { useCluster } from "../../lib/cluster";
+import { SecretsView } from "../browse/Secrets";
 import { DetailPanel } from "../explorer/DetailPanel";
 import { ROW_HEIGHT, ResourceTable } from "./ResourceTable";
 
@@ -28,12 +30,15 @@ const ClusterOverview = lazy(() => import("../cluster/ClusterPage").then((m) => 
 const ClusterInstalled = lazy(() => import("../cluster/ClusterPage").then((m) => ({ default: m.ClusterInstalled })));
 
 /** 종류 표가 아닌 화면 탭. 지금은 클러스터 그룹의 개요와 설치된 것. */
-type Page = { key: string; label: string };
+/** 종류 표가 아닌 탭. after 면 종류 탭 뒤에 놓고, 처음 열 때는 첫 종류 표를 연다. */
+type Page = { key: string; label: string; after?: boolean };
 const GROUP_PAGES: Readonly<Record<string, readonly Page[]>> = {
   cluster: [
     { key: "overview", label: "개요" },
     { key: "installed", label: "설치된 것" },
   ],
+  // Secret 은 수집하지 않고 그때 로그인한 사람의 권한으로 읽는다 (값은 누를 때만).
+  config: [{ key: "secrets", label: "Secret", after: true }],
 };
 
 /** 그룹의 종류 탭: 개수와, 비어 있으면 숨기는 종류. */
@@ -88,8 +93,10 @@ function KindTabs({
 }) {
   const [url] = useUrlState();
   const navigate = useNavigate();
-  const pages = GROUP_PAGES[group.key] ?? [];
-  const keys: string[] = [...pages.map((p) => `page:${p.key}`), ...kinds];
+  const all = GROUP_PAGES[group.key] ?? [];
+  const pages = all.filter((p) => !p.after);
+  const later = all.filter((p) => p.after);
+  const keys: string[] = [...pages.map((p) => `page:${p.key}`), ...kinds, ...later.map((p) => `page:${p.key}`)];
   const current: string = active ?? `page:${activePage ?? ""}`;
   const refs = useRef(new Map<string, HTMLButtonElement>());
   const go = (key: string) => {
@@ -108,30 +115,31 @@ function KindTabs({
     go(k);
     refs.current.get(k)?.focus();
   };
+  const pageTab = (p: Page) => {
+    const key = `page:${p.key}`;
+    const selected = current === key;
+    return (
+      <button
+        key={key}
+        ref={(el) => {
+          if (el) refs.current.set(key, el);
+          else refs.current.delete(key);
+        }}
+        type="button"
+        role="tab"
+        aria-selected={selected}
+        aria-controls="resource-table-panel"
+        tabIndex={selected ? 0 : -1}
+        onClick={() => go(key)}
+        className={`inline-flex h-9 items-center rounded-md border px-3 text-sm whitespace-nowrap ${selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"}`}
+      >
+        {p.label}
+      </button>
+    );
+  };
   return (
     <div role="tablist" aria-label={`${group.label} 종류`} onKeyDown={onKeyDown} className="-mx-5 flex items-center gap-1.5 overflow-x-auto px-5 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
-      {pages.map((p) => {
-        const key = `page:${p.key}`;
-        const selected = current === key;
-        return (
-          <button
-            key={key}
-            ref={(el) => {
-              if (el) refs.current.set(key, el);
-              else refs.current.delete(key);
-            }}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-controls="resource-table-panel"
-            tabIndex={selected ? 0 : -1}
-            onClick={() => go(key)}
-            className={`inline-flex h-9 items-center rounded-md border px-3 text-sm whitespace-nowrap ${selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"}`}
-          >
-            {p.label}
-          </button>
-        );
-      })}
+      {pages.map(pageTab)}
       {pages.length > 0 ? <span className="mx-1 h-6 w-px bg-line-strong" aria-hidden /> : null}
       {kinds.map((k) => {
         const selected = k === active;
@@ -165,6 +173,8 @@ function KindTabs({
           </button>
         );
       })}
+      {later.length > 0 ? <span className="mx-1 h-6 w-px bg-line-strong" aria-hidden /> : null}
+      {later.map(pageTab)}
       {pending ? <span aria-hidden data-testid="kind-tabs-pending" className="h-9 w-20 animate-pulse rounded-md bg-raised" /> : null}
     </div>
   );
@@ -374,7 +384,19 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   );
 }
 
-/** 종류 표 대신 보여 주는 화면 (클러스터 그룹의 개요, 설치된 것). 탭 줄은 종류 표와 같다. */
+/** 구성의 Secret 탭: 저장하지 않고 그때 읽으므로 KubeScope 가 설치된 클러스터에서만. */
+function ConfigSecrets() {
+  const [url] = useUrlState();
+  const cluster = useCluster();
+  if (cluster !== "") return <EmptyState title="다른 클러스터의 Secret 은 여기서 볼 수 없습니다" hint="Secret 은 저장하지 않고 누를 때 읽습니다. 지금 값은 KubeScope 가 설치된 클러스터에서만 읽습니다." />;
+  return (
+    <div className="h-full overflow-auto">
+      <SecretsView namespace={url.namespace} q="" />
+    </div>
+  );
+}
+
+/** 종류 표 대신 보여 주는 화면 (클러스터 그룹의 개요, 설치된 것, 구성의 Secret). 탭 줄은 종류 표와 같다. */
 function PageView({ group, page }: { group: ResourceGroup; page: string }) {
   const [, update] = useUrlState();
   const { kinds, counts, pending } = useGroupKinds(group, null);
@@ -385,7 +407,9 @@ function PageView({ group, page }: { group: ResourceGroup; page: string }) {
         <KindTabs group={group} kinds={kinds} active={null} activePage={page} counts={counts} pending={pending} onChange={changeKind} />
       </div>
       <div id="resource-table-panel" role="tabpanel" aria-label={GROUP_PAGES[group.key]?.find((p) => p.key === page)?.label} className="min-h-0 flex-1">
-        <Suspense fallback={<SkeletonRows rows={10} />}>{page === "installed" ? <ClusterInstalled /> : <ClusterOverview />}</Suspense>
+        <Suspense fallback={<SkeletonRows rows={10} />}>
+          {page === "secrets" ? <ConfigSecrets /> : page === "installed" ? <ClusterInstalled /> : <ClusterOverview />}
+        </Suspense>
       </div>
     </section>
   );
@@ -401,8 +425,8 @@ export default function ResourcesPage() {
   const pages = GROUP_PAGES[group.key] ?? [];
   if (pages.length > 0 && !(wanted && group.kinds.includes(wanted))) {
     const view = sp.get("view");
-    const page = pages.find((p) => p.key === view)?.key ?? (pages[0] as Page).key;
-    return <PageView key={`${group.key}/page:${page}`} group={group} page={page} />;
+    const page = pages.find((p) => p.key === view)?.key ?? pages.find((p) => !p.after)?.key;
+    if (page) return <PageView key={`${group.key}/page:${page}`} group={group} page={page} />;
   }
   const kind = wanted && group.kinds.includes(wanted) ? wanted : (group.kinds[0] as Kind);
   // 종류가 바뀌면 검색 입력 같은 표 안의 상태를 새로 시작한다.

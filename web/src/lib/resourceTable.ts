@@ -15,12 +15,13 @@ export interface ResourceGroup {
 
 /** 왼쪽 메뉴의 "리소스" 묶음과 그 안의 종류. 순서가 곧 탭 순서다. */
 export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
-  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob", "HorizontalPodAutoscaler", "PodDisruptionBudget"] },
+  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"] },
   { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress", "Gateway", "HTTPRoute", "GRPCRoute", "IngressClass", "GatewayClass"] },
-  { key: "config", label: "구성", kinds: ["ConfigMap"] },
+    // 구성: 앱이 읽는 설정(ConfigMap, Secret 은 화면의 따로 된 탭)과, 워크로드에 거는 규칙(자동 확장, 중단 한도, 할당량, 기본 한도, 우선순위).
+  { key: "config", label: "구성", kinds: ["ConfigMap", "HorizontalPodAutoscaler", "PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass"] },
   { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume", "StorageClass", "VolumeAttachment"] },
   { key: "operators", label: "오퍼레이터", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate"] },
-  { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application", "ResourceQuota", "LimitRange", "PriorityClass"] },
+  { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application"] },
 ];
 
 /** 하나도 없으면 탭을 숨기는 종류. */

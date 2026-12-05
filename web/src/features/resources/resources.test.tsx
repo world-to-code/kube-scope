@@ -158,6 +158,20 @@ describe("ResourcesPage", () => {
     expect(JSON.parse(localStorage.getItem("kubescope.kinds.storage") ?? "[]")).not.toContain("StorageClass");
   });
 
+  it("구성: 처음엔 ConfigMap 표, 종류 탭 뒤의 Secret 탭은 그때 읽는 화면을 연다", async () => {
+    localStorage.clear();
+    stub();
+    const user = userEvent.setup();
+    renderApp(page, "/resources/config");
+    const tabs = await screen.findByRole("tablist", { name: "구성 종류" });
+    expect(within(tabs).getByRole("tab", { name: /ConfigMap/ }).getAttribute("aria-selected")).toBe("true");
+    const names = within(tabs).getAllByRole("tab").map((t) => t.textContent ?? "");
+    expect(names.at(-1)).toBe("Secret");
+    await user.click(within(tabs).getByRole("tab", { name: "Secret" }));
+    expect(await screen.findByText("네임스페이스를 먼저 고르세요")).toBeInTheDocument();
+    expect(param("view")).toBe("secrets");
+  });
+
   it("모르는 묶음은 워크로드로 보낸다", async () => {
     stub();
     renderApp(page, "/resources/nope?namespace=shop");
