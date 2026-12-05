@@ -24,7 +24,18 @@ with recursive edge as (
   select r.uid, o->>'uid' from resource_observation r,
          jsonb_array_elements(case when jsonb_typeof(r.owner_refs) = 'array' then r.owner_refs else '[]' end) o
    where r.cluster_id = $1 and r.namespace = (select namespace from resource_observation where cluster_id = $1 and uid = $2 limit 1)
-     and r.observed_at > $3 and r.observed_at <= $4 and o->>'controller' = 'true'),
+     and r.observed_at > $3 and r.observed_at <= $4 and o->>'controller' = 'true'
+  union
+  -- 구간 안에서 바뀐 리소스의, 구간 바로 앞 소유 관계. 오래 떠 있던 Pod 가 구간 안의 격리로 소유자를 잃으면
+  -- 구간 안 관측에는 소유자가 없고, 소유자가 있던 마지막 관측은 구간 앞에 있다.
+  select b.uid, o->>'uid' from
+    (select distinct uid from resource_observation
+      where cluster_id = $1 and namespace = (select namespace from resource_observation where cluster_id = $1 and uid = $2 limit 1)
+        and observed_at > $3 and observed_at <= $4) i
+    cross join lateral (select uid, owner_refs from resource_observation
+      where cluster_id = $1 and uid = i.uid and observed_at <= $3 order by observed_at desc, seq desc limit 1) b,
+    jsonb_array_elements(case when jsonb_typeof(b.owner_refs) = 'array' then b.owner_refs else '[]' end) o
+   where o->>'controller' = 'true'),
 made as (
   select $2::text as u
   union

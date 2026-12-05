@@ -107,9 +107,14 @@ func TestSubtree(t *testing.T) {
 	q1.OwnerReferences = []normalizer.OwnerRef{{Kind: "ReplicaSet", Name: "rs-1", UID: "rs-1", Controller: true}}
 	q2 := obsWith("q", "2", normalizer.EventTypeUpdated, at(36), normalizer.DerivedStatusError, false)
 	q2.OwnerReferences = nil
+	// 오래 떠 있던 Pod: 소유자가 있던 마지막 관측은 구간 앞, 구간 안에서 격리로 소유자를 잃었다.
+	old1 := obsWith("old", "1", normalizer.EventTypeCreated, at(3), normalizer.DerivedStatusHealthy, false)
+	old1.OwnerReferences = []normalizer.OwnerRef{{Kind: "ReplicaSet", Name: "rs-1", UID: "rs-1", Controller: true}}
+	old2 := obsWith("old", "2", normalizer.EventTypeUpdated, at(45), normalizer.DerivedStatusError, false)
+	old2.OwnerReferences = nil
 	other := obsWith("x", "1", normalizer.EventTypeCreated, at(41), normalizer.DerivedStatusHealthy, false)
 	other.OwnerReferences = nil
-	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{dep, rs, pod, pod2, q1, q2, other}); err != nil {
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{dep, rs, pod, pod2, q1, q2, old1, old2, other}); err != nil {
 		t.Fatal(err)
 	}
 	rows, more, err := s.Subtree(ctx, "default", "dep", at(30), at(60))
@@ -120,7 +125,7 @@ func TestSubtree(t *testing.T) {
 	for _, r := range rows {
 		got = append(got, r.UID+"@"+r.ObservedAt.Sub(t0).String())
 	}
-	want := []string{"dep@0s", "p1@2m0s", "p1@40m0s", "q@35m0s", "q@36m0s", "rs-1@1m0s"}
+	want := []string{"dep@0s", "old@3m0s", "old@45m0s", "p1@2m0s", "p1@40m0s", "q@35m0s", "q@36m0s", "rs-1@1m0s"}
 	if len(got) != len(want) {
 		t.Fatalf("구간 앞의 마지막 관측과 구간 안의 관측, 하위만: %v", got)
 	}
