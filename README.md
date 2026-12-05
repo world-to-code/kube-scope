@@ -261,7 +261,7 @@ helm upgrade --install kubescope ./charts/kubescope -n kubescope \
 ```
 
 권한: Tetragon·판단기·Hubble 이 주는 명령줄, URL, DNS 이름은 로그와 같이 다뤄 그 파드의 **로그 보기** 권한이 있는 사람에게만 보입니다. Istio 사이드카 로그는 파드 로그와 같은 길(사용자 신원, 감사 기록)로 읽습니다.
-쿠버네티스 매니페스트로 설치할 때는 `deploy/components/loki`, `deploy/components/hubble` 를 넣고 backend 에 환경 변수(`LOKI_URL`, `TETRAGON_LOKI_SELECTOR`, `FALCO_LOKI_SELECTOR`, `HUBBLE_LOKI_SELECTOR`, `RUNTIME_JUDGE_LOKI_SELECTOR`, `HUBBLE_RELAY_ADDR`, `ISTIO_ACCESS_LOGS`)를 줍니다.
+쿠버네티스 매니페스트로 설치할 때는 `deploy/components/loki`, `deploy/components/hubble` 를 넣고 backend 에 환경 변수(`LOKI_URL`, `TETRAGON_LOKI_SELECTOR`, `FALCO_LOKI_SELECTOR`, `AUDIT_LOKI_SELECTOR`, `HUBBLE_LOKI_SELECTOR`, `RUNTIME_JUDGE_LOKI_SELECTOR`, `HUBBLE_RELAY_ADDR`, `ISTIO_ACCESS_LOGS`)를 줍니다.
 
 Hubble 의 지난 흐름을 보려면 Cilium 에서 흐름 내보내기를 켜고 로그 수집기(Alloy·Promtail·Fluent Bit 등)가 그 줄을 Loki 로 보내게 합니다. 흐름이 많은 클러스터라면 집계로 줄이는 것이 좋습니다. 예 (Cilium 1.16 이상의 동적 내보내기, cilium-agent 의 표준 출력으로):
 
@@ -641,6 +641,7 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 | backend | `RUNTIME_JUDGE_LOKI_SELECTOR` | 없음 | `LOKI_URL` 과 함께 있으면 보안 화면의 **런타임 판단** 보기에 런타임 이상 판단기(kube-chatops 의 runtime-judge 처럼 `{"step": "flagged", ...}` JSON 줄을 남기는 것)가 파드 안 세션을 이상·심각으로 올린 기록을 보입니다: 단계와 점수, 이유(신호), 실행한 명령. 명령줄이 들어 있어 그 파드의 ‘로그 보기’ 권한이 있어야 보입니다. 최근 24시간(최대 7일), 2000줄까지 읽습니다. 채널의 `RuntimeSession*` 알림과 그 조사 결과에는 이 보기로 가는 ‘판단 근거 보기’ 링크가 붙습니다 |
 | backend | `HUBBLE_RELAY_ADDR` | 없음 | 있으면 격리된 파드의 경과에 Hubble Relay 에서 읽은 네트워크 흐름(연결, 막힌 연결과 막은 정책, HTTP·DNS)을 넣습니다 (예: `hubble-relay.kube-system.svc:80`). 파드 하나, 최대 6시간, 5000개까지 읽습니다. backend 가 Relay 의 4245 에 닿아야 합니다(`deploy/components/hubble` 의 NetworkPolicy). `GET /api/v1/network/flows` |
 | backend | `FALCO_LOKI_SELECTOR` | 없음 | `LOKI_URL` 과 함께 있으면 격리된 파드의 경과와 재연에 Falco 의 JSON 경보(규칙, 명령줄, 부모, 파일)를 넣습니다. 경보의 `output_fields` 에 `k8s.ns.name`·`k8s.pod.name` 이 있어야 합니다. 파드 하나, 최대 6시간, 2000줄 |
+| backend | `AUDIT_LOKI_SELECTOR` | 없음 | `LOKI_URL` 과 함께 있으면 격리된 파드의 경과와 재연에 쿠버네티스 감사 로그의 exec(누가, 명령, 출발 IP, 도구)를 넣습니다. 감사 정책이 `pods/exec` 를 Metadata 이상으로 남겨야 합니다. 파드 하나, 최대 6시간, 2000줄 |
 | backend | `HUBBLE_LOKI_SELECTOR` | 없음 | `LOKI_URL` 과 함께 있으면 네트워크 흐름을 Relay 대신 Loki 에 모인 Hubble 흐름 내보내기에서 읽습니다 (지난 사건). 파드 이름이 든 줄만, 2000줄까지 |
 | backend | `ISTIO_ACCESS_LOGS` | `false` | `true` 면 웹 요청 찾기가 `istio-proxy` 사이드카의 접근 로그도 읽습니다 |
 | backend | `SECRET_KEY` | 없음 | 다시 꺼내 쓸 비밀(GitHub App 의 개인 키)을 DB 에 잠그는 열쇠. base64 로 적은 32바이트 (`openssl rand -base64 32`). 없으면 [저장소 연결](#저장소-연결-github-app)이 꺼집니다. 바꾸면 다시 연결해야 합니다 |

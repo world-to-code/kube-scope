@@ -109,6 +109,8 @@ func groupSecurity(ref ResourceRef, events []tetragon.Event) []storyStep {
 			src = "kubescope 터미널 (" + e.User + ")"
 		case "falco":
 			src = "falco"
+		case "audit":
+			src = "쿠버네티스 감사 로그 (" + e.User + ")"
 		}
 		out = append(out, storyStep{At: e.At.UTC(), Type: "security", Source: src, Object: ref, Reason: e.Action, Message: e.Process, Severity: sev, Count: 1,
 			Target: e.Target, Parent: e.Parent, Hook: e.Hook, Policies: e.Policies, UserID: e.UID})

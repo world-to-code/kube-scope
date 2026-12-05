@@ -147,6 +147,10 @@ func loadConfig(getenv func(string) string) (config, error) {
 		if err = c.tetragon.WithFalco(getenv("FALCO_LOKI_SELECTOR")); err != nil {
 			return c, err
 		}
+		// 쿠버네티스 감사 로그: KubeScope 밖(kubectl exec 등)에서 파드에 들어간 exec
+		if err = c.tetragon.WithAudit(getenv("AUDIT_LOKI_SELECTOR")); err != nil {
+			return c, err
+		}
 	}
 	// 선택 연동: Hubble Relay (파드의 네트워크 흐름), Istio 사이드카 접근 로그 (웹 요청)
 	if v := getenv("HUBBLE_RELAY_ADDR"); v != "" {

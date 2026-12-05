@@ -371,5 +371,16 @@ describe("SecurityPage", () => {
     expect(isWorld({ namespace: "demo", pod: "db-0" })).toBe(false);
     expect(peerText({ ip: "10.244.1.59", identity: 1 })).toBe("노드 (10.244.1.59)");
   });
-});
 
+  it("감사 로그의 kubectl exec: 들어온 길과 경과", async () => {
+    const { buildTimeline, facts } = await import("./quarantineTimeline");
+    const ev = { at: "2026-12-06T01:00:01Z", policies: [], action: "EXEC", hook: "", process: "sh -c id", parent: "k8s-exec", target: "kubectl exec · 10.0.0.7", container: "web", uid: null, source: "audit", user: "lee" };
+    const story = { security: { state: "ok", events: [ev], truncated: false }, life: [], quarantine: { at: "2026-12-06T01:05:00Z" } } as never;
+    const f = facts(story, [], () => "");
+    expect(f.find((x) => x.label === "들어온 길")?.value).toBe("kubectl exec · 10.0.0.7 (lee)");
+    const t = buildTimeline(story, []);
+    const e = t.find((x) => x.code === "sh -c id");
+    expect(e?.title).toBe("파드에 exec · kubectl exec · 10.0.0.7");
+    expect(e?.meta).toContain("쿠버네티스 API exec · lee (감사 로그)");
+  });
+});

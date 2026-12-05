@@ -99,10 +99,14 @@ export function groupAttempts(events: readonly SecurityEvent[]): { first: Securi
 /** KubeScope 터미널의 감사 기록에서 온 명령 (보안 도구 없이도 남는다). */
 export const fromTerminal = (e: SecurityEvent) => e.source === "kubescope";
 
+/** 쿠버네티스 감사 로그에서 온 exec (KubeScope 밖: kubectl exec, 다른 도구). target 에 도구와 출발 IP 가 있다. */
+export const fromAudit = (e: SecurityEvent) => e.source === "audit";
+
 /** 부모는 짧게: 셸 시작 명령처럼 긴 것은 실행 파일 이름만. */
 function parentText(parent: string, user?: string): string {
   if (!parent) return "";
   if (parent === "kubescope-terminal") return `KubeScope 터미널${user ? ` · ${user}` : ""} (감사 기록)`;
+  if (parent === "k8s-exec" || parent === "k8s-attach") return `쿠버네티스 API ${parent.slice(4)}${user ? ` · ${user}` : ""} (감사 로그)`;
   if (fromOutside(parent)) return "컨테이너 밖에서 들어옴 (kubectl exec 등)";
   return `부모 ${parent.length > 40 ? base(parent) : parent}`;
 }
@@ -127,8 +131,10 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
         ? `${a.text} · ${base(e.target)} ${hookVerb(e.hook)}${g.count > 1 ? ` ${g.count}번` : ""}`
         : falco
           ? `Falco 경보 · ${(e.policies ?? [])[0] ?? ""}${e.user ? ` (${e.user})` : ""}${g.count > 1 ? ` · ${g.count}번` : ""}`
-          : `${fromTerminal(e) ? "터미널에서 친 명령" : isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
-      code: (blocked || falco) && e.target && e.target !== e.process.split(" ")[0] ? `${e.process} → ${e.target}` : e.process || e.target,
+          : `${fromTerminal(e) ? "터미널에서 친 명령" : fromAudit(e) ? `파드에 exec · ${e.target}` : isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
+      code: fromAudit(e)
+        ? e.process
+        : (blocked || falco) && e.target && e.target !== e.process.split(" ")[0] ? `${e.process} → ${e.target}` : e.process || e.target,
       meta: [e.action !== "EXEC" && !falco ? policyMeaning(e.policies) : "", parentText(e.parent, e.user), e.container ? `컨테이너 ${e.container}` : "", e.uid !== null ? `uid ${e.uid}` : ""].filter(Boolean).join(" · "),
     });
   }
@@ -195,7 +201,9 @@ export function facts(story: QuarantineStory, messages: readonly PodMessage[], s
   const out: Fact[] = [];
   const execs = ev.filter((e) => e.action === "EXEC");
   const term = execs.find(fromTerminal);
+  const audit = execs.find(fromAudit);
   if (term) out.push({ label: "들어온 길", value: `KubeScope 터미널${term.user ? ` (${term.user})` : ""}`, tone: "warn" });
+  else if (audit) out.push({ label: "들어온 길", value: `${audit.target}${audit.user ? ` (${audit.user})` : ""}`, tone: "warn" });
   else if (execs.some((e) => fromOutside(e.parent))) out.push({ label: "들어온 길", value: "컨테이너 밖에서 셸 접속 (kubectl exec 등)", tone: "warn" });
   else if (execs[0]?.parent) out.push({ label: "들어온 길", value: `${base(execs[0].parent)} 가 프로그램을 실행`, tone: "warn" });
 

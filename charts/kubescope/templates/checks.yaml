@@ -22,8 +22,8 @@
 {{- fail "ingest.remote.hostname(GRPCRoute)은 expose=gateway 일 때만 쓴다" }}
 {{- end }}
 {{- $int := .Values.integrations }}
-{{- if and (or $int.tetragon.enabled $int.falco.enabled $int.runtimeJudge.lokiSelector) (not .Values.loki.url) }}
-{{- fail "integrations.tetragon, falco, runtimeJudge 는 Loki 에서 읽는다: loki.url 을 함께 준다" }}
+{{- if and (or $int.tetragon.enabled $int.falco.enabled $int.audit.enabled $int.runtimeJudge.lokiSelector) (not .Values.loki.url) }}
+{{- fail "integrations.tetragon, falco, audit, runtimeJudge 는 Loki 에서 읽는다: loki.url 을 함께 준다" }}
 {{- end }}
 {{- if and $int.hubble.enabled $int.hubble.lokiSelector (not .Values.loki.url) }}
 {{- fail "integrations.hubble.lokiSelector 는 Loki 에서 읽는다: loki.url 을 함께 준다" }}

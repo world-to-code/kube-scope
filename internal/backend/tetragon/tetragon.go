@@ -42,6 +42,7 @@ type Client struct {
 	selector string
 	judge    string // 런타임 이상 판단 로그 스트림 (judged.go). 비면 읽지 않는다
 	falco    string // Falco 경보 스트림 (falco.go). 비면 읽지 않는다
+	audit    string // 쿠버네티스 감사 로그 스트림 (audit.go). 비면 읽지 않는다
 	http     *http.Client
 }
 

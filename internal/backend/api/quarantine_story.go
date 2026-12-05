@@ -172,14 +172,15 @@ func (s *Server) securityOf(r *http.Request, q Quarantine, at time.Time) securit
 
 // runtimeResult 는 파드 하나의 런타임 기록을 모든 출처에서 모은 것이다.
 type runtimeResult struct {
-	state     string // Tetragon·Falco 의 상태: ok | not_configured | unavailable
+	state     string // Tetragon·Falco·감사 로그의 상태: ok | not_configured | unavailable
 	sources   []string
 	events    []tetragon.Event
 	truncated bool
 }
 
 // runtimeEvents 는 파드 하나의 [from, to] 런타임 기록을 모은다. 부르는 쪽이 로그 권한을 먼저 확인한다.
-// 기본: KubeScope 터미널에서 친 명령 (어느 클러스터에서나). 선택: Tetragon(커널에서 본 실행과 차단), Falco(규칙 경보).
+// 기본: KubeScope 터미널에서 친 명령 (어느 클러스터에서나). 선택: Tetragon(커널에서 본 실행과 차단), Falco(규칙 경보),
+// 쿠버네티스 감사 로그(누가 어디서 exec 했나).
 func (s *Server) runtimeEvents(ctx context.Context, uid, namespace, pod string, from, to time.Time) runtimeResult {
 	out := runtimeResult{state: securityNotConfigured, sources: []string{}, events: []tetragon.Event{}}
 	if cmds, err := s.store.TerminalCommands(ctx, uid, from, to, maxTerminalCommands); err != nil {
@@ -213,6 +214,7 @@ func (s *Server) runtimeEvents(ctx context.Context, uid, namespace, pod string, 
 	}
 	read("tetragon", s.tetragon.Configured(), func() (tetragon.Result, error) { return s.tetragon.Pod(ctx, namespace, pod, from, to) })
 	read("falco", s.tetragon.FalcoConfigured(), func() (tetragon.Result, error) { return s.tetragon.Falco(ctx, namespace, pod, from, to) })
+	read("audit", s.tetragon.AuditConfigured(), func() (tetragon.Result, error) { return s.tetragon.Audit(ctx, namespace, pod, from, to) })
 	slices.SortStableFunc(out.events, func(a, b tetragon.Event) int { return a.At.Compare(b.At) })
 	return out
 }

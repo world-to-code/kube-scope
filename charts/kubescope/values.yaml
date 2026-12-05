@@ -80,6 +80,11 @@ integrations:
   falco:
     enabled: false
     lokiSelector: '{namespace="falco", container="falco"}'
+  # 쿠버네티스 감사 로그: KubeScope 밖(kubectl exec 등)에서 파드에 들어간 exec 를 누가·어디서·무슨 명령으로 했는지 격리 경과·재연에 넣는다.
+  # API 서버 감사 정책이 pods/exec 를 Metadata 이상으로 남기고, 로그 수집기가 그 파일(예: /var/log/kubernetes/audit.log)을 Loki 로 보내야 한다 (loki.url).
+  audit:
+    enabled: false
+    lokiSelector: '{job="kubernetes-audit"}'
   # 런타임 이상 판단기(예: kube-chatops runtime-judge)의 로그 스트림. 있으면 보안 › 런타임 판단에 보인다. loki.url 이 있어야 한다.
   runtimeJudge:
     lokiSelector: ""

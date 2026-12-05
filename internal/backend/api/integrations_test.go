@@ -168,3 +168,31 @@ func TestRuntimeEventsFalco(t *testing.T) {
 		t.Fatalf("%+v", rt)
 	}
 }
+
+// 감사 로그만 켠 클러스터: 터미널 명령과 kubectl exec 가 한 줄로 이어진다.
+func TestRuntimeEventsAudit(t *testing.T) {
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		line := `{"kind":"Event","auditID":"a1","requestURI":"/api/v1/namespaces/demo/pods/web-1/exec?command=bash","user":{"username":"lee"},"userAgent":"kubectl/v1.33.0","objectRef":{"resource":"pods","namespace":"demo","name":"web-1","subresource":"exec"},"requestReceivedTimestamp":"` + t0.Add(2*time.Second).Format(time.RFC3339) + `"}`
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"result": []any{map[string]any{"values": [][2]string{{"1", line}}}}}})
+		_, _ = w.Write(b)
+	}))
+	defer loki.Close()
+	s, h := newTestServer(&fakeReader{commands: []store.TerminalCommand{{At: t0.Add(time.Second), User: "kim", Command: "id"}}})
+	c, err := tetragon.New(loki.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WithAudit(`{job="audit"}`); err != nil {
+		t.Fatal(err)
+	}
+	s.WithTetragon(c)
+	rt := s.runtimeEvents(context.Background(), "u1", "demo", "web-1", t0.Add(-time.Hour), t0.Add(time.Hour))
+	if rt.state != "ok" || !slices.Equal(rt.sources, []string{"kubescope", "audit"}) || len(rt.events) != 2 || rt.events[1].User != "lee" || rt.events[1].Process != "bash" {
+		t.Fatalf("%+v", rt)
+	}
+	var integ integrationList
+	get(t, h, "/api/v1/integrations", &integ)
+	if !slices.ContainsFunc(integ.Items, func(i integration) bool { return i.ID == "audit" && i.State == "on" }) {
+		t.Fatalf("%+v", integ.Items)
+	}
+}
