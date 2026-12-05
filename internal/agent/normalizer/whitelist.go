@@ -1035,10 +1035,39 @@ func extractApplication(obj *unstructured.Unstructured) map[string]interface{} {
 
 	source := map[string]interface{}{}
 	src, ok, _ := unstructured.NestedMap(raw, "spec", "source")
-	if !ok { // 소스가 여럿이면 첫 번째
+	// 소스가 여럿이면(Helm 차트 + 값 파일을 둔 Git 저장소) 하나를 고른다: "무엇이 바뀌어 배포됐나" 는 Git 커밋이 답하므로
+	// 차트가 아닌 소스를, 그중에서도 매니페스트 경로가 있는 것을 앞세운다. 이력의 revisions 도 같은 자리의 것을 쓴다.
+	pick := -1
+	if !ok {
 		if list, ok, _ := unstructured.NestedSlice(raw, "spec", "sources"); ok && len(list) > 0 {
-			src, _ = list[0].(map[string]interface{})
+			pick = 0
+			best := 0
+			for i, item := range list {
+				m, _ := item.(map[string]interface{})
+				score := 0
+				if chart, _ := m["chart"].(string); chart == "" {
+					score = 1
+					if path, _ := m["path"].(string); path != "" {
+						score = 2
+					}
+				}
+				if score > best {
+					best, pick = score, i
+				}
+			}
+			src, _ = list[pick].(map[string]interface{})
 		}
+	}
+	// revisionAt 은 소스 하나짜리의 revision, 여럿이면 고른 소스 자리의 revisions 값이다.
+	revisionAt := func(m map[string]interface{}) string {
+		if v, _ := m["revision"].(string); v != "" || pick < 0 {
+			return v
+		}
+		if list, _ := m["revisions"].([]interface{}); pick < len(list) {
+			v, _ := list[pick].(string)
+			return v
+		}
+		return ""
 	}
 	for _, k := range []string{"repoURL", "path", "targetRevision", "chart"} {
 		if v, _ := src[k].(string); v != "" {
@@ -1057,7 +1086,9 @@ func extractApplication(obj *unstructured.Unstructured) map[string]interface{} {
 
 	status := map[string]interface{}{}
 	put(status, "sync", str("status", "sync", "status"))
-	put(status, "revision", str("status", "sync", "revision"))
+	if sync, ok, _ := unstructured.NestedMap(raw, "status", "sync"); ok {
+		put(status, "revision", revisionAt(sync))
+	}
 	put(status, "health", str("status", "health", "status"))
 
 	if _, ok, _ := unstructured.NestedMap(raw, "status", "operationState"); ok {
@@ -1065,7 +1096,9 @@ func extractApplication(obj *unstructured.Unstructured) map[string]interface{} {
 		put(op, "phase", str("status", "operationState", "phase"))
 		put(op, "startedAt", str("status", "operationState", "startedAt"))
 		put(op, "finishedAt", str("status", "operationState", "finishedAt"))
-		put(op, "revision", str("status", "operationState", "syncResult", "revision"))
+		if res, ok, _ := unstructured.NestedMap(raw, "status", "operationState", "syncResult"); ok {
+			put(op, "revision", revisionAt(res))
+		}
 		put(op, "username", str("status", "operationState", "operation", "initiatedBy", "username"))
 		if auto, ok, _ := unstructured.NestedBool(raw, "status", "operationState", "operation", "initiatedBy", "automated"); ok {
 			op["automated"] = auto
@@ -1086,10 +1119,13 @@ func extractApplication(obj *unstructured.Unstructured) map[string]interface{} {
 				continue
 			}
 			e := map[string]interface{}{}
-			for _, k := range []string{"revision", "deployedAt", "deployStartedAt"} {
+			for _, k := range []string{"deployedAt", "deployStartedAt"} {
 				if v, _ := h[k].(string); v != "" {
 					e[k] = v
 				}
+			}
+			if v := revisionAt(h); v != "" {
+				e["revision"] = v
 			}
 			if len(e) > 0 {
 				out = append(out, e)

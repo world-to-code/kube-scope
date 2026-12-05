@@ -1605,6 +1605,40 @@ func TestObservationCarriesImagesAndCreatedAt(t *testing.T) {
 	}
 }
 
+// 소스가 여럿이면 Git 소스(매니페스트 경로가 있는 것을 앞세워)와 그 자리의 revision 을 고른다.
+func TestApplicationMultiSourcePicksGit(t *testing.T) {
+	chart := map[string]interface{}{"repoURL": "https://charts.example/x", "chart": "postgresql", "targetRevision": "16.7.26"}
+	values := map[string]interface{}{"repoURL": "https://github.com/me/homelab.git", "ref": "values", "targetRevision": "main"}
+	manifests := map[string]interface{}{"repoURL": "https://github.com/me/homelab.git", "path": "apps/keycloak", "targetRevision": "main"}
+	for name, c := range map[string]struct {
+		sources []interface{}
+		revs    []interface{}
+		repo    string
+		rev     string
+	}{
+		"차트 + 값 파일":       {[]interface{}{chart, values}, []interface{}{"16.7.26", "aaa111"}, "https://github.com/me/homelab.git", "aaa111"},
+		"차트 + 값 + 매니페스트": {[]interface{}{chart, values, manifests}, []interface{}{"16.7.26", "aaa111", "bbb222"}, "https://github.com/me/homelab.git", "bbb222"},
+		"차트뿐":             {[]interface{}{chart}, []interface{}{"16.7.26"}, "https://charts.example/x", "16.7.26"},
+	} {
+		u := makeObj("argoproj.io/v1alpha1", "Application", "cicd", "kc")
+		u.Object["spec"] = map[string]interface{}{"sources": c.sources}
+		u.Object["status"] = map[string]interface{}{
+			"sync":           map[string]interface{}{"status": "Synced", "revisions": c.revs},
+			"operationState": map[string]interface{}{"phase": "Succeeded", "syncResult": map[string]interface{}{"revisions": c.revs}},
+			"history":        []interface{}{map[string]interface{}{"revisions": c.revs, "deployedAt": "2026-11-30T10:00:00Z"}},
+		}
+		got := extractApplication(u)
+		spec, _ := got["spec"].(map[string]interface{})
+		src, _ := spec["source"].(map[string]interface{})
+		status, _ := got["status"].(map[string]interface{})
+		hist, _ := status["history"].([]interface{})
+		op, _ := status["operation"].(map[string]interface{})
+		if src["repoURL"] != c.repo || status["revision"] != c.rev || op["revision"] != c.rev || len(hist) != 1 || hist[0].(map[string]interface{})["revision"] != c.rev {
+			t.Errorf("%s: source=%v status=%v", name, src, status)
+		}
+	}
+}
+
 func TestApplicationExtractAndStatus(t *testing.T) {
 	u := makeObj("argoproj.io/v1alpha1", "Application", "cicd", "shop")
 	u.Object["spec"] = map[string]interface{}{
