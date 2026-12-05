@@ -34,7 +34,8 @@ const (
 
 // syncsOf 는 구간 안에 끝난 동기화 가운데 새 ReplicaSet 배포(rollouts)로 이미 보이는 것 말고도 바뀐 것이 있는 동기화다. 최신순.
 // obs 는 rollouts 와 같은 관측(네임스페이스로 걸러져 있다)이라, 고른 네임스페이스에서 바뀐 것이 없는 동기화는 나오지 않는다.
-func syncsOf(st *State, obs []store.ObservationRow, from, to time.Time, rollouts []*rolloutItem) []*syncItem {
+// catalog 는 자세히 수집하지 않는 종류(ServiceMonitor 등)의 생김·마지막 적용이다. 마지막으로 쓴 것만 있어 그 뒤에 또 쓰였으면 앞의 동기화에는 안 보인다.
+func syncsOf(st *State, obs []store.ObservationRow, catalog []store.CatalogChange, from, to time.Time, rollouts []*rolloutItem) []*syncItem {
 	shown := map[string]bool{} // 배포 기록에 이미 있는 것: 새 ReplicaSet 을 만든 Deployment 와 그 ReplicaSet
 	for _, it := range rollouts {
 		shown[it.Workload.UID], shown[it.ReplicaSet.UID] = true, true
@@ -75,6 +76,23 @@ func syncsOf(st *State, obs []store.ObservationRow, from, to time.Time, rollouts
 				}
 				seen[o.UID] = true
 				changed = append(changed, syncChange{ResourceRef: refOf(o.ResourceRow), Change: o.Change})
+			}
+			for _, c := range catalog {
+				if c.Kind == "" || seen[c.UID] || shown[c.UID] || (!managed[[3]string{c.Kind, c.Namespace, c.Name}] && !managed[[3]string{c.Kind, "", c.Name}]) {
+					continue
+				}
+				in := func(t *time.Time) bool { return t != nil && !t.Before(lo.Add(-time.Second)) && !t.After(hi) }
+				change := ""
+				switch {
+				case in(c.CreatedAt):
+					change = "Created"
+				case in(c.ChangedAt) && strings.HasPrefix(c.ChangedBy, "argocd"):
+					change = "Updated"
+				default:
+					continue
+				}
+				seen[c.UID] = true
+				changed = append(changed, syncChange{ResourceRef: ResourceRef{UID: c.UID, Kind: c.Kind, Namespace: c.Namespace, Name: c.Name}, Change: change})
 			}
 			if len(changed) == 0 {
 				continue

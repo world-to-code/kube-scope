@@ -177,3 +177,22 @@ func TestRole(t *testing.T) {
 		}
 	}
 }
+
+// 마지막으로 쓴 도구와 시각은 managedFields 에서, status 갱신은 빼고 가장 늦은 것.
+func TestParseTableChangedBy(t *testing.T) {
+	_, _, items, err := parseTable([]byte(`{"kind":"Table","columnDefinitions":[{"name":"Name"}],"rows":[
+	{"cells":["a"],"object":{"metadata":{"name":"a","uid":"u1","creationTimestamp":"2026-12-01T00:00:00Z","managedFields":[
+		{"manager":"helm","operation":"Update","time":"2026-12-01T00:00:00Z"},
+		{"manager":"argocd-controller","operation":"Apply","time":"2026-12-05T10:00:00Z"},
+		{"manager":"prometheus-operator","operation":"Update","subresource":"status","time":"2026-12-06T00:00:00Z"}]}}},
+	{"cells":["b"],"object":{"metadata":{"name":"b","uid":"u2","creationTimestamp":"2026-12-01T00:00:00Z"}}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if items[0].ChangedBy != "argocd-controller" || !items[0].ChangedAt.Equal(time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)) {
+		t.Fatalf("%+v", items[0])
+	}
+	if items[1].ChangedBy != "" || !items[1].ChangedAt.IsZero() {
+		t.Fatalf("%+v", items[1])
+	}
+}

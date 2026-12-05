@@ -501,7 +501,15 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 		} else if len(pol) > 0 {
 			withPolicies = append(slices.Clip(obs), pol...)
 		}
-		syncs = syncsOf(st, withPolicies, from, to, items)
+		// 일반 카탈로그로만 모으는 종류(ServiceMonitor·PrometheusRule 등)는 마지막 적용 시각으로. 못 읽으면 빼고 계산한다.
+		catalog, err := s.store.CatalogChanges(r.Context(), s.cl(r.Context()), from.Add(-syncLead), to.Add(syncLag), maxStoryObservations)
+		if err != nil {
+			s.log.Warn("카탈로그 변경 조회 실패", "err", err)
+		}
+		if ns := parseNamespace(r); ns != nil {
+			catalog = slices.DeleteFunc(catalog, func(c store.CatalogChange) bool { return c.Namespace != *ns })
+		}
+		syncs = syncsOf(st, withPolicies, catalog, from, to, items)
 		for _, sy := range syncs {
 			deploys = append(deploys, sy.deploy)
 		}

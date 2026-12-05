@@ -135,6 +135,10 @@ create table if not exists catalog_object (
   scan_at    timestamptz not null,
   primary key (cluster_id, api_group, resource, namespace, name)
 );
+-- 마지막으로 쓴 시각과 도구 (managedFields, status 갱신 제외). 배포 기록의 동기화 줄이 일반 종류의 변경도 잇는다.
+alter table catalog_object add column if not exists changed_at timestamptz;
+alter table catalog_object add column if not exists changed_by text not null default '';
+create index if not exists catalog_object_changed on catalog_object (cluster_id, changed_at) where changed_at is not null;
 
 -- 로그인 세션. 쿠키 값이 아니라 그 해시만 두어, DB 를 읽어도 세션을 쓸 수 없다. IdP 토큰은 저장하지 않는다.
 create table if not exists auth_session (

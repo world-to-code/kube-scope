@@ -177,7 +177,7 @@ func TestSyncsOf(t *testing.T) {
 		ob(row("late", "Service", "demo", "lab", ""), 600, "Created"),                               // 동기화와 멀다
 		{ResourceRow: row("snap", "Service", "demo", "lab", ""), Change: "Created", Snapshot: true}, // 스냅숏은 변화가 아니다
 	}
-	got := syncsOf(st, obs, at(0), at(600), nil)
+	got := syncsOf(st, obs, nil, at(0), at(600), nil)
 	if len(got) != 1 {
 		t.Fatalf("동기화 1건이어야: %+v", got)
 	}
@@ -194,11 +194,26 @@ func TestSyncsOf(t *testing.T) {
 	}
 	// 새 ReplicaSet 배포로 이미 보이는 Deployment 는 빼고, 남는 것이 없으면 동기화도 없다
 	only := []store.ObservationRow{ob(argo(row("d1", "Deployment", "demo", "web", "healthy"), 45), 45, "Updated")}
-	if got := syncsOf(st, only, at(0), at(600), []*rolloutItem{{Workload: ResourceRef{UID: "d1"}, ReplicaSet: ResourceRef{UID: "rs9"}}}); len(got) != 0 {
+	if got := syncsOf(st, only, nil, at(0), at(600), []*rolloutItem{{Workload: ResourceRef{UID: "d1"}, ReplicaSet: ResourceRef{UID: "rs9"}}}); len(got) != 0 {
 		t.Fatalf("배포 기록에 있는 것만 바뀐 동기화: %+v", got)
 	}
-	if got := syncsOf(st, only, at(0), at(600), nil); len(got) != 1 || got[0].Changed[0].Name != "web" {
+	if got := syncsOf(st, only, nil, at(0), at(600), nil); len(got) != 1 || got[0].Changed[0].Name != "web" {
 		t.Fatalf("파드 틀을 안 바꾼 Deployment 변경: %+v", got)
+	}
+	// 일반 카탈로그로만 모으는 종류: 생긴 시각, 또는 Argo 가 마지막으로 쓴 시각으로 잇는다
+	ptr := func(sec int) *time.Time { v := at(sec); return &v }
+	st2 := NewState(at(600), []store.ResourceRow{withJSON(row("app3", "Application", "cicd", "mon", "healthy"), map[string]any{
+		"status": map[string]any{"resources": []map[string]any{{"kind": "ServiceMonitor", "namespace": "demo", "name": "web"}, {"kind": "PrometheusRule", "namespace": "demo", "name": "web"}, {"kind": "PrometheusRule", "namespace": "demo", "name": "hand"}},
+			"history": []map[string]any{{"revision": "m1", "deployedAt": at(60).Format(time.RFC3339)}}}})})
+	cat := []store.CatalogChange{
+		{Kind: "ServiceMonitor", Namespace: "demo", Name: "web", UID: "sm", CreatedAt: ptr(-9000), ChangedAt: ptr(50), ChangedBy: "argocd-controller"},
+		{Kind: "PrometheusRule", Namespace: "demo", Name: "web", UID: "pr", CreatedAt: ptr(45)},
+		{Kind: "PrometheusRule", Namespace: "demo", Name: "hand", UID: "pr2", CreatedAt: ptr(-9000), ChangedAt: ptr(50), ChangedBy: "kubectl-edit"}, // 사람이 고친 것
+		{Kind: "PrometheusRule", Namespace: "demo", Name: "other", UID: "pr3", CreatedAt: ptr(45)},                                                  // 이 앱 것이 아니다
+	}
+	got = syncsOf(st2, nil, cat, at(0), at(600), nil)
+	if len(got) != 1 || len(got[0].Changed) != 2 || got[0].Changed[0].Kind != "PrometheusRule" || got[0].Changed[0].Change != "Created" || got[0].Changed[1].Change != "Updated" {
+		t.Fatalf("카탈로그: %+v", got)
 	}
 }
 

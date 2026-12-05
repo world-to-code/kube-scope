@@ -43,6 +43,7 @@ type Reader interface {
 	UsagePods(ctx context.Context, cluster string, f store.UsageFilter) ([]store.PodUsage, bool, error)
 	CatalogKinds(ctx context.Context, cluster string) ([]store.CatalogKind, error)
 	CatalogObjects(ctx context.Context, cluster string, f store.CatalogFilter) ([]store.CatalogObject, error)
+	CatalogChanges(ctx context.Context, cluster string, from, to time.Time, limit int) ([]store.CatalogChange, error)
 	Quarantines(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]store.QuarantineRow, error)
 	Allowed(ctx context.Context, cluster, uid string, a store.Action) (bool, error)
 	TerminalCommands(ctx context.Context, uid string, from, to time.Time, limit int) ([]store.TerminalCommand, error)

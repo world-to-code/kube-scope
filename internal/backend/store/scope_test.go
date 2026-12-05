@@ -173,6 +173,14 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"CatalogChanges": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.CatalogChanges(ctx, c, from, to, 100)
+			for _, o := range rows {
+				out = append(out, o.Resource+"/"+o.Name)
+			}
+			slices.Sort(out)
+			return out, err
+		},
 	}
 }
 
@@ -260,7 +268,7 @@ func TestScope(t *testing.T) {
 			"Timeline": {"events=7 warnings=7 changes=4"},
 			"PodUsage": {"pod-a", "pod-b"}, "UsagePods": {"pod-a", "pod-b"},
 			"CatalogKinds":   {"configmaps:allowed=1", "nodes:allowed=1", "pods:allowed=2"},
-			"CatalogObjects": {"configmaps/cm-a", "nodes/node", "pods/pod-a", "pods/pod-b"},
+			"CatalogObjects": {"configmaps/cm-a", "nodes/node", "pods/pod-a", "pods/pod-b"}, "CatalogChanges": {"configmaps/cm-a", "nodes/node", "pods/pod-a", "pods/pod-b"},
 		})},
 		// a 의 Pod 와 Event 만: 같은 네임스페이스의 ConfigMap 과 그 Event, 다른 네임스페이스, 클러스터 범위는 안 보인다.
 		// 네임스페이스 권한에 빈 이름이 섞여도 클러스터 범위가 열리지 않는다.
@@ -269,16 +277,16 @@ func TestScope(t *testing.T) {
 				"Events": {"other-a", "pod-a", "pod-a"}, "WarningsByNamespace": {"a=3"}, "Timeline": {"events=3 warnings=3 changes=1"},
 				"PodUsage": {"pod-a"}, "UsagePods": {"pod-a"},
 				"CatalogKinds":   {"configmaps:forbidden=-1", "nodes:allowed=0", "pods:allowed=1"},
-				"CatalogObjects": {"pods/pod-a"},
+				"CatalogObjects": {"pods/pod-a"}, "CatalogChanges": {"pods/pod-a"},
 			})},
 		{"Pod 전체, Event 권한 없음", []Grant{grant("pods", "Pod", true)},
 			same(both("pod-a", "pod-b"), map[string][]string{
 				"Events": nil, "WarningsByNamespace": nil, "Timeline": {"events=0 warnings=0 changes=2"}, "PodUsage": nil, "UsagePods": nil,
 				"CatalogKinds":   {"configmaps:forbidden=-1", "nodes:forbidden=-1", "pods:allowed=2"},
-				"CatalogObjects": {"pods/pod-a", "pods/pod-b"},
+				"CatalogObjects": {"pods/pod-a", "pods/pod-b"}, "CatalogChanges": {"pods/pod-a", "pods/pod-b"},
 			})},
 		{"권한 없음", []Grant{}, same(nil, map[string][]string{
-			"Events": nil, "WarningsByNamespace": nil, "Timeline": nil, "CatalogObjects": nil, "PodUsage": nil, "UsagePods": nil,
+			"Events": nil, "WarningsByNamespace": nil, "Timeline": nil, "CatalogObjects": nil, "CatalogChanges": nil, "PodUsage": nil, "UsagePods": nil,
 			"CatalogKinds": {"configmaps:forbidden=-1", "nodes:forbidden=-1", "pods:forbidden=-1"},
 		})},
 	}

@@ -109,6 +109,11 @@ type CatalogItem struct {
 	UID, Namespace, Name string
 	CreatedAt            time.Time
 	Cells                map[string]string `json:",omitempty"`
+	// ChangedAt and ChangedBy are the latest managedFields entry that is not a
+	// status update: when and by which tool (argocd-controller, kubectl, helm …)
+	// the object was last written. Empty when the server sends no managedFields.
+	ChangedAt time.Time `json:",omitempty"`
+	ChangedBy string    `json:",omitempty"`
 }
 
 // PodUsage is one measurement of one pod, summed over its containers. At is

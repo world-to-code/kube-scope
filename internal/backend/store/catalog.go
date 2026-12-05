@@ -81,11 +81,12 @@ func (s *Store) WriteCatalog(ctx context.Context, c flusher.Catalog) error {
 			if cells == nil {
 				cells = map[string]string{}
 			}
-			b.Queue(`insert into catalog_object (cluster_id, api_group, resource, namespace, name, uid, created_at, cells, scan_at)
-				values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			b.Queue(`insert into catalog_object (cluster_id, api_group, resource, namespace, name, uid, created_at, cells, scan_at, changed_at, changed_by)
+				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 				on conflict (cluster_id, api_group, resource, namespace, name) do update
-				set uid = excluded.uid, created_at = excluded.created_at, cells = excluded.cells, scan_at = excluded.scan_at`,
-				cluster, p.Group, p.Resource, it.Namespace, it.Name, it.UID, nullTime(it.CreatedAt), cells, at)
+				set uid = excluded.uid, created_at = excluded.created_at, cells = excluded.cells, scan_at = excluded.scan_at,
+				    changed_at = excluded.changed_at, changed_by = excluded.changed_by`,
+				cluster, p.Group, p.Resource, it.Namespace, it.Name, it.UID, nullTime(it.CreatedAt), cells, at, nullTime(it.ChangedAt), it.ChangedBy)
 		}
 		if p.Done {
 			columns, err := json.Marshal(append([]string{}, p.Columns...))
@@ -175,6 +176,35 @@ func (s *Store) scopeCatalogKinds(ctx context.Context, cluster string, kinds []C
 		}
 	}
 	return kinds, nil
+}
+
+// CatalogChange 는 [from, to] 에 생겼거나 마지막으로 쓰인 카탈로그 리소스 하나다.
+type CatalogChange struct {
+	Group, Resource, Kind, Namespace, Name, UID string
+	CreatedAt, ChangedAt                        *time.Time
+	ChangedBy                                   string
+}
+
+// CatalogChanges 는 [from, to] 에 생겼거나 쓰인 카탈로그 리소스를 준다 (권한 범위 안). 자세히 수집하는 종류는 관측 기록에 있으므로 여기 없다.
+// 마지막으로 쓴 것만 남으므로, 그 뒤에 또 쓰였으면 앞의 변경은 보이지 않는다.
+func (s *Store) CatalogChanges(ctx context.Context, cluster string, from, to time.Time, limit int) ([]CatalogChange, error) {
+	args := []any{cluster, from, to}
+	// 범위 조건은 catalog_object 의 열을 이름만으로 쓰므로 다른 표를 join 하지 않는다 (종류 이름은 하위 질의로)
+	sql := `select api_group, resource,
+  coalesce((select k.kind from catalog_kind k where k.cluster_id = catalog_object.cluster_id and k.api_group = catalog_object.api_group and k.resource = catalog_object.resource), ''),
+  namespace, name, uid, created_at, changed_at, changed_by
+from catalog_object where cluster_id = $1 and (created_at between $2 and $3 or changed_at between $2 and $3)`
+	sql += scopeCatalog(ctx, &args)
+	args = append(args, limit)
+	sql += fmt.Sprintf(" order by greatest(created_at, changed_at) desc limit $%d", len(args))
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("카탈로그 변경 조회: %w", err)
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (c CatalogChange, err error) {
+		err = r.Scan(&c.Group, &c.Resource, &c.Kind, &c.Namespace, &c.Name, &c.UID, &c.CreatedAt, &c.ChangedAt, &c.ChangedBy)
+		return c, err
+	})
 }
 
 // CatalogObjects 는 커서 다음의 리소스를 정렬 순서대로 돌려준다. 앞쪽을 건너뛰며 세지 않으므로 뒤쪽도 느려지지 않는다.

@@ -118,6 +118,12 @@ type table struct {
 				Namespace         string    `json:"namespace"`
 				UID               string    `json:"uid"`
 				CreationTimestamp time.Time `json:"creationTimestamp"`
+				ManagedFields     []struct {
+					Manager     string    `json:"manager"`
+					Operation   string    `json:"operation"`
+					Subresource string    `json:"subresource"`
+					Time        time.Time `json:"time"`
+				} `json:"managedFields"`
 			} `json:"metadata"`
 		} `json:"object"`
 	} `json:"rows"`
@@ -144,6 +150,15 @@ func parseTable(raw []byte) (table, []string, []flusher.CatalogItem, error) {
 			continue
 		}
 		it := flusher.CatalogItem{UID: m.UID, Namespace: m.Namespace, Name: m.Name, CreatedAt: m.CreationTimestamp}
+		// 마지막으로 쓴 도구와 시각 (status 하위 리소스는 컨트롤러가 상태만 고친 것이라 뺀다)
+		for _, f := range m.ManagedFields {
+			if f.Subresource != "" || f.Time.IsZero() || !f.Time.After(it.ChangedAt) {
+				continue
+			}
+			if v := strings.TrimSpace(f.Manager); safeCell.MatchString(v) {
+				it.ChangedAt, it.ChangedBy = f.Time, v
+			}
+		}
 		for i, c := range t.ColumnDefinitions {
 			if i >= len(r.Cells) || !keptColumns[strings.ToLower(strings.TrimSpace(c.Name))] {
 				continue

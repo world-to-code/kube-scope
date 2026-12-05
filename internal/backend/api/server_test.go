@@ -20,29 +20,30 @@ import (
 )
 
 type fakeReader struct {
-	rows       []store.ResourceRow
-	policyObs  []store.ObservationRow // PolicyObservations (Observations 는 정책을 빼는 DB 와 달리 obs 를 그대로 준다)
-	bornAt     map[string]time.Time   // 이 시각 앞의 ResourceAt 은 없다고 답한다
-	scoped     bool                   // DB 처럼 요청의 범위로 거른다
-	stateCalls int
-	lastEvents store.EventFilter
-	lastUsage  store.UsageFilter
-	lastChange store.ChangeFilter
-	events     []store.EventRow
-	changes    []store.ChangeRow
-	buckets    []store.Bucket
-	obs        []store.ObservationRow
-	owners     map[string]store.OwnerRow
-	quarantine []store.QuarantineRow
-	problems   []incident.Obs
-	lastProb   store.ProblemFilter
-	warnings   []store.WarningSum
-	subtree    []store.ResourceRow
-	usage      []store.PodUsage
-	noLogs     bool
-	commands   []store.TerminalCommand
-	kinds      []store.CatalogKind
-	err        error
+	rows           []store.ResourceRow
+	catalogChanges []store.CatalogChange
+	policyObs      []store.ObservationRow // PolicyObservations (Observations 는 정책을 빼는 DB 와 달리 obs 를 그대로 준다)
+	bornAt         map[string]time.Time   // 이 시각 앞의 ResourceAt 은 없다고 답한다
+	scoped         bool                   // DB 처럼 요청의 범위로 거른다
+	stateCalls     int
+	lastEvents     store.EventFilter
+	lastUsage      store.UsageFilter
+	lastChange     store.ChangeFilter
+	events         []store.EventRow
+	changes        []store.ChangeRow
+	buckets        []store.Bucket
+	obs            []store.ObservationRow
+	owners         map[string]store.OwnerRow
+	quarantine     []store.QuarantineRow
+	problems       []incident.Obs
+	lastProb       store.ProblemFilter
+	warnings       []store.WarningSum
+	subtree        []store.ResourceRow
+	usage          []store.PodUsage
+	noLogs         bool
+	commands       []store.TerminalCommand
+	kinds          []store.CatalogKind
+	err            error
 }
 
 func (f *fakeReader) StateAt(ctx context.Context, _ string, _ time.Time) ([]store.ResourceRow, error) {
@@ -179,6 +180,10 @@ func (f *fakeReader) UsagePods(_ context.Context, _ string, flt store.UsageFilte
 }
 func (f *fakeReader) CatalogKinds(context.Context, string) ([]store.CatalogKind, error) {
 	return f.kinds, nil
+}
+
+func (f *fakeReader) CatalogChanges(context.Context, string, time.Time, time.Time, int) ([]store.CatalogChange, error) {
+	return f.catalogChanges, nil
 }
 
 func (f *fakeReader) CatalogObjects(_ context.Context, _ string, q store.CatalogFilter) ([]store.CatalogObject, error) {
