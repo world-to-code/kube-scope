@@ -11,7 +11,7 @@ import { ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
-import { after, buildTimeline, facts, flowEntries, offset, type Entry, type Fact, type Phase, type Tone } from "./quarantineTimeline";
+import { after, buildTimeline, facts, flowEntries, isWorld, offset, type Entry, type Fact, type Phase, type Tone } from "./quarantineTimeline";
 
 const DOT: Record<Tone, string> = {
   attempt: "bg-st-degraded",
@@ -282,7 +282,7 @@ function FlowNote({ flows, pending, failed }: { flows: FlowList | undefined; pen
   else if (flows.state === "not_configured") text = "이 클러스터의 흐름은 읽지 않습니다.";
   else {
     const dropped = flows.items.filter((f) => f.verdict === "dropped").reduce((n, f) => n + f.count, 0);
-    const world = flows.items.filter((f) => f.direction === "out" && !f.peer.pod && !f.peer.namespace).length;
+    const world = flows.items.filter((f) => f.direction === "out" && isWorld(f.peer)).length;
     const where = flows.source === "export" ? "흐름 내보내기(Loki)" : "Relay";
     text =
       flows.items.length === 0 && flows.source === "relay"

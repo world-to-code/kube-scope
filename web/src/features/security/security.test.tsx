@@ -361,5 +361,15 @@ describe("SecurityPage", () => {
     expect(e?.code).toBe("cat /etc/shadow → /etc/shadow");
     expect(e?.meta).toContain("부모 sh");
   });
+
+  it("흐름 상대: 노드·사설 IP 는 바깥이 아니다", async () => {
+    const { isWorld, peerText } = await import("./quarantineTimeline");
+    expect(isWorld({ ip: "10.244.1.59" })).toBe(false);
+    expect(isWorld({ ip: "10.244.1.59", identity: 1 })).toBe(false);
+    expect(isWorld({ ip: "203.0.113.7" })).toBe(true);
+    expect(isWorld({ ip: "203.0.113.7", identity: 2 })).toBe(true);
+    expect(isWorld({ namespace: "demo", pod: "db-0" })).toBe(false);
+    expect(peerText({ ip: "10.244.1.59", identity: 1 })).toBe("노드 (10.244.1.59)");
+  });
 });
 

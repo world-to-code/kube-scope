@@ -247,9 +247,23 @@ export function offset(ms: number): string {
   return m % 60 ? `+${h}시간 ${m % 60}분` : `+${h}시간`;
 }
 
-/** 흐름 상대를 사람이 읽는 이름으로: 파드(네임스페이스), DNS 이름, IP. */
+// Cilium 예약 identity: 파드가 아닌 상대가 무엇인지 (1 노드, 2·9·10 클러스터 밖, 4 상태 검사, 6 다른 노드, 7 API 서버, 8 인그레스)
+const RESERVED: Record<number, string> = { 1: "노드", 4: "Cilium 상태 검사", 6: "다른 노드", 7: "kube-apiserver", 8: "인그레스" };
+const WORLD_IDS = new Set([2, 9, 10]);
+const PRIVATE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.|fc|fd|fe80:|::1$)/i;
+
+/** 상대가 클러스터 밖인지: identity 가 world 거나, identity 를 모르면 사설 대역이 아닌 IP·DNS 이름. */
+export function isWorld(p: FlowSummary["peer"]): boolean {
+  if (p.pod || p.namespace) return false;
+  if (p.identity) return WORLD_IDS.has(p.identity);
+  if (p.names?.length) return true;
+  return Boolean(p.ip) && !PRIVATE.test(p.ip ?? "");
+}
+
+/** 흐름 상대를 사람이 읽는 이름으로: 파드(네임스페이스), 예약 상대(노드 등), DNS 이름, IP. */
 export function peerText(p: FlowSummary["peer"]): string {
   if (p.pod) return `${p.workload || p.pod} (${p.namespace ?? ""})`;
+  if (p.identity && RESERVED[p.identity]) return `${RESERVED[p.identity]}${p.ip ? ` (${p.ip})` : ""}`;
   if (p.names?.length) return `${p.names[0]}${p.ip ? ` (${p.ip})` : ""}`;
   return p.ip || "알 수 없는 상대";
 }
@@ -261,7 +275,7 @@ export function flowEntries(items: readonly FlowSummary[], jailAt: number): Entr
     const at = parseTime(f.first) ?? 0;
     const until = parseTime(f.last) ?? at;
     const dropped = f.verdict === "dropped" || f.verdict === "error";
-    const world = !f.peer.pod && !f.peer.namespace;
+    const world = isWorld(f.peer);
     if (!dropped && !world && !f.http && !f.dns) continue;
     const dir = f.direction === "out" ? "→" : "←";
     const where = `${dir} ${peerText(f.peer)}${f.port ? `:${f.port}` : ""}`;
