@@ -11,6 +11,7 @@ import (
 
 	"k8s.io/apimachinery/pkg/api/resource"
 
+	"github.com/world-to-code/kube-scope/internal/backend/prom"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -85,11 +86,20 @@ type evidence struct {
 	Deploys    []deploy           `json:"deploys"`
 	Configs    []configChangeItem `json:"configs"`
 	Usage      *usageResponse     `json:"usage"`
+	Throttle   []throttleItem     `json:"throttle"` // Prometheus 가 있을 때: 장애 앞뒤로 CPU 한도에 막힌 비율
 	Warnings   []incidentWarning  `json:"warnings"`
 	Nodes      []incidentMember   `json:"nodes"`
 	Truncated  bool               `json:"truncated"`
 	Stretches  []incidentMember   `json:"members"`
 }
+
+type throttleItem struct {
+	Pod   ResourceRef `json:"pod"`
+	Ratio float64     `json:"ratio"` // 0~1, 막힌 주기 / 전체 주기 의 가장 큰 값
+}
+
+// throttleWorth 는 스로틀링을 원인 후보로 볼 비율이다 (CPU 주기의 4분의 1 이상이 막힘).
+const throttleWorth = 0.25
 
 type configChangeItem struct {
 	At        time.Time   `json:"at"`
@@ -271,7 +281,7 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 		return nil, err
 	}
 	ev := evidence{From: from, To: to, Truncated: truncated, Findings: []finding{}, Restarts: []restartItem{}, Containers: []containerLimits{},
-		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
+		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Throttle: []throttleItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
 	rootRef := refOf(rootRow)
 
 	// 리소스마다 관측을 나눈다 (이미 uid, 시각 순이다).
@@ -438,7 +448,13 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 	uf := store.UsageFilter{Root: root, From: start.Add(-usageBefore), To: to, Pods: usageDetailPods}
 	uf.UIDs = podUIDs // 근거가 찾은 Pod (구간 안에서 소유자를 잃은 격리 Pod 포함)
 	uf.Step = max(usageSample, (to.Sub(uf.From) / usagePoints).Truncate(usageSample))
-	if !uf.From.Before(now.Add(-s.usageKeep+usageSample)) || s.usageKeep == 0 {
+	if p := s.promFor(ctx); p != nil && s.usageKeep > 0 && uf.From.Before(now.Add(-s.usageKeep+usageSample)) {
+		// DB 에 남은 기간보다 오래된 장애: Prometheus 에서 읽는다. 못 읽으면 사용량 없이 근거를 준다.
+		if v, err := s.readPromUsage(r, uf); err == nil {
+			u := v.(usageResponse)
+			ev.Usage = &u
+		}
+	} else if !uf.From.Before(now.Add(-s.usageKeep+usageSample)) || s.usageKeep == 0 {
 		pu, more, err := s.store.PodUsage(ctx, s.cl(ctx), uf)
 		if err != nil {
 			return nil, err
@@ -452,6 +468,29 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 			u.Items[i] = podUsage{UID: p.UID, Namespace: p.Namespace, Name: p.Name, Deleted: p.Deleted, Points: points}
 		}
 		ev.Usage = &u
+	}
+	// CPU 스로틀링: 장애 30분 전부터 시작 10분 뒤까지. Prometheus 오류는 근거를 막지 않는다.
+	if p := s.promFor(ctx); p != nil && len(podUIDs) > 0 {
+		tf, tt := start.Add(-usageBefore), start.Add(10*time.Minute)
+		if to.Before(tt) {
+			tt = to
+		}
+		pods := make([]prom.Pod, 0, len(podUIDs))
+		for _, uid := range podUIDs {
+			if ref, ok := refs[uid]; ok {
+				pods = append(pods, prom.Pod{UID: uid, Namespace: ref.Namespace, Name: ref.Name})
+			}
+		}
+		if got, err := p.Throttled(ctx, pods, tf, tt, max(usageSample, (tt.Sub(tf)/usagePoints).Truncate(usageSample))); err != nil {
+			s.log.Warn("스로틀링 조회 실패", "err", err)
+		} else {
+			for _, pod := range pods {
+				if v, ok := got[pod.UID]; ok {
+					ev.Throttle = append(ev.Throttle, throttleItem{Pod: refs[pod.UID], Ratio: v})
+				}
+			}
+			slices.SortFunc(ev.Throttle, func(a, b throttleItem) int { return cmp.Compare(b.Ratio, a.Ratio) })
+		}
 	}
 	ev.Findings = judge(&ev, start, podLimits)
 	return ev, nil
@@ -587,9 +626,21 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 		n := n
 		out = append(out, finding{Code: "node", Level: "likely", At: at(n.Start), Resource: &n.Resource, Data: map[string]any{"reasons": n.Reasons, "end": n.End}})
 	}
-	// CPU 한도 근처 (스로틀링 의심): 장애 앞 30분에 한도의 90% 넘게 쓴 Pod.
+	// CPU 스로틀링 (Prometheus 로 잰 것).
+	measured := map[string]bool{}
+	for _, t := range ev.Throttle {
+		measured[t.Pod.UID] = true
+		if t.Ratio >= throttleWorth {
+			pod := t.Pod
+			out = append(out, finding{Code: "throttle", Level: "likely", Resource: &pod, Data: map[string]any{"ratio": t.Ratio}})
+		}
+	}
+	// CPU 한도 근처 (스로틀링 의심): 장애 앞 30분에 한도의 90% 넘게 쓴 Pod. 스로틀링을 잰 Pod 는 잰 값으로 갈음한다.
 	if ev.Usage != nil {
 		for _, p := range ev.Usage.Items {
+			if measured[p.UID] {
+				continue
+			}
 			var cpuMax int64
 			for _, l := range podLimits[p.UID] {
 				if l.CPUMax == 0 {

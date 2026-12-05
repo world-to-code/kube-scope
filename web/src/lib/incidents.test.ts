@@ -40,6 +40,8 @@ describe("장애 한 줄 결론", () => {
     expect(headline(w())).toBe("상태 검사(probe)에 실패함");
     const f = findingText({ code: "readiness", level: "likely", resource: { uid: "p", kind: "Pod", namespace: "demo", name: "api-1" }, data: { count: 9, message: "HTTP 503" } }, base.start);
     expect(f.title).toBe("api-1: readiness 검사 실패 9회 → 서비스 트래픽에서 빠짐 (재시작은 안 함)");
+    const th = findingText({ code: "throttle", level: "likely", resource: { uid: "p", kind: "Pod", namespace: "demo", name: "api-1" }, data: { ratio: 0.624 } }, base.start);
+    expect(th.title).toBe("api-1: CPU 한도에 막힘 (주기의 최대 62%가 스로틀링)");
   });
   it("원인이 이미 분명하면 경고로 덮지 않는다", () => {
     expect(headline({ ...base, warnings: [{ resource: base.root, reason: "FailedMount", message: "", count: 1, last: base.start }] })).toMatch(/OOMKilled/);

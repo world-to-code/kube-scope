@@ -114,3 +114,19 @@ func TestJudgeWarnings(t *testing.T) {
 		t.Errorf("모자란 자원: %v", res)
 	}
 }
+
+// 스로틀링: 잰 비율이 4분의 1 이상이면 후보, 잰 Pod 는 '한도 근처' 추정을 하지 않는다.
+func TestJudgeThrottle(t *testing.T) {
+	a := ResourceRef{UID: "a", Kind: "Pod", Name: "a"}
+	b := ResourceRef{UID: "b", Kind: "Pod", Name: "b"}
+	ev := &evidence{Throttle: []throttleItem{{Pod: a, Ratio: 0.6}, {Pod: b, Ratio: 0.05}},
+		Usage: &usageResponse{Items: []podUsage{{UID: "b", Name: "b", Points: [][3]int64{{t0.Add(-time.Minute).Unix(), 990_000, 0}}}}}}
+	limits := map[string]map[string]containerLimits{"b": {"app": {CPUMax: 1_000_000}}}
+	var codes []string
+	for _, f := range judge(ev, t0, limits) {
+		codes = append(codes, f.Code+":"+f.Resource.UID)
+	}
+	if strings.Join(codes, ",") != "throttle:a" {
+		t.Fatalf("%v", codes)
+	}
+}

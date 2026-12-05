@@ -188,6 +188,8 @@ export function findingText(f: IncidentFinding, start: string): { title: string;
     }
     case "liveness":
       return { title: `${who}: liveness 검사 실패 ${num(d.count)}회 → kubelet 이 컨테이너를 다시 시작함`, detail: str(d.message) };
+    case "throttle":
+      return { title: `${who}: CPU 한도에 막힘 (주기의 최대 ${Math.round(num(d.ratio) * 100)}%가 스로틀링)`, detail: "장애 30분 전부터 시작 10분 뒤까지 Prometheus 로 잰 값입니다. 응답이 느려지거나 상태 검사가 시간 초과로 실패할 수 있습니다." };
     case "readiness":
       return { title: `${who}: readiness 검사 실패 ${num(d.count)}회 → 서비스 트래픽에서 빠짐 (재시작은 안 함)`, detail: str(d.message) };
     case "startup":

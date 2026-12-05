@@ -51,6 +51,34 @@ func TestPodUsage(t *testing.T) {
 	}
 }
 
+// 스로틀링: 막힌 주기 / 전체 주기의 가장 큰 값, Pod·컨테이너 cgroup 중 큰 것 (uid 로 모은다).
+func TestThrottled(t *testing.T) {
+	var query string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		query = r.Form.Get("query")
+		_ = json.NewEncoder(w).Encode(matrix(
+			map[string]any{"metric": map[string]string{"uid": "11111111_2222_3333_4444_555555555555"}, "values": [][2]any{{1000.0, "0.1"}, {1060.0, "0.62"}, {1120.0, "0.3"}}},
+			map[string]any{"metric": map[string]string{"uid": "99999999_2222_3333_4444_555555555555"}, "values": [][2]any{{1000.0, "0.9"}}}, // 받은 목록에 없다
+		))
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Throttled(context.Background(), []Pod{{UID: "11111111-2222-3333-4444-555555555555", Namespace: "demo", Name: "web-1"}}, time.Unix(1000, 0), time.Unix(4600, 0), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["11111111-2222-3333-4444-555555555555"] != 0.62 {
+		t.Fatalf("%+v", got)
+	}
+	if !strings.Contains(query, "container_cpu_cfs_throttled_periods_total") || !strings.Contains(query, "/ rate(container_cpu_cfs_periods_total") || !strings.Contains(query, `max by (uid)`) {
+		t.Fatalf("%s", query)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(400)

@@ -1346,7 +1346,7 @@ export interface IncidentsResponse {
 
 /** 장애의 근거. level: cause = 기록으로 확인됨, likely = 시간이 맞는 후보, context = 참고 */
 export interface IncidentFinding {
-  code: "oom" | "crash" | "capacity" | "scheduling" | "volume" | "image" | "config" | "evicted" | "liveness" | "readiness" | "startup" | "security" | "node" | "cpu" | "spec" | "manual" | "rollout" | "deploy" | "configmap" | string;
+  code: "oom" | "crash" | "capacity" | "scheduling" | "volume" | "image" | "config" | "evicted" | "liveness" | "readiness" | "startup" | "throttle" | "security" | "node" | "cpu" | "spec" | "manual" | "rollout" | "deploy" | "configmap" | string;
   level: "cause" | "likely" | "context";
   at?: string;
   resource?: ResourceRef;
@@ -1379,6 +1379,8 @@ export interface IncidentEvidence {
   findings: IncidentFinding[];
   restarts: IncidentRestart[];
   containers: IncidentContainer[];
+  /** Prometheus 가 있을 때: 장애 30분 전부터 10분 뒤까지 CPU 한도에 막힌 비율(0~1)의 최대 */
+  throttle?: { pod: ResourceRef; ratio: number }[];
   usage: UsageResponse | null;
   truncated: boolean;
 }

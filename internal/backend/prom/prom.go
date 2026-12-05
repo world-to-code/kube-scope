@@ -204,6 +204,47 @@ func (c *Client) PodUsage(ctx context.Context, pods []Pod, from, to time.Time, s
 	return out, nil
 }
 
+// Throttled 는 Pod 마다 구간 안에서 CPU 가 한도에 막힌 비율(막힌 주기 / 전체 주기)의 가장 큰 값이다 (0~1). 열쇠는 UID 다.
+// CPU 한도가 없는 Pod 는 cgroup 주기가 없어 결과에 없다. cadvisor 는 Pod·컨테이너 cgroup 을 모두 내므로 그중 큰 값을 쓴다.
+func (c *Client) Throttled(ctx context.Context, pods []Pod, from, to time.Time, step time.Duration) (map[string]float64, error) {
+	want := map[string]bool{}
+	byNS := map[string][]string{}
+	for _, p := range pods {
+		want[p.UID] = true
+		byNS[p.Namespace] = append(byNS[p.Namespace], p.Name)
+	}
+	nss := make([]string, 0, len(byNS))
+	for ns := range byNS {
+		nss = append(nss, ns)
+	}
+	sort.Strings(nss)
+	w := Window(step)
+	out := map[string]float64{}
+	for _, ns := range nss {
+		names := uniq(byNS[ns])
+		for i := 0; i < len(names); i += namesPerQuery {
+			sel := fmt.Sprintf(`namespace=%q,pod=~%q`, ns, alternation(names[i:min(i+namesPerQuery, len(names))]))
+			expr := fmt.Sprintf(`max by (uid) (label_replace(rate(container_cpu_cfs_throttled_periods_total{%[1]s}[%[2]s]) / rate(container_cpu_cfs_periods_total{%[1]s}[%[2]s]), "uid", "$1", "id", %[3]q))`, sel, w, uidInID)
+			series, err := c.Range(ctx, expr, from, to, step)
+			if err != nil {
+				return nil, err
+			}
+			for _, s := range series {
+				uid := strings.ReplaceAll(s.Labels["uid"], "_", "-")
+				if !want[uid] {
+					continue
+				}
+				for _, p := range s.Points {
+					if p.Value > out[uid] && p.Value <= 1 {
+						out[uid] = p.Value
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // NodeUsage 는 노드마다 CPU(idle, iowait, steal 을 뺀 사용)와 메모리(전체 - 쓸 수 있는 것)다.
 // node-exporter 의 instance 를 node_uname_info 의 nodename 으로 바꾼다. 열쇠는 nodename 이다.
 func (c *Client) NodeUsage(ctx context.Context, from, to time.Time, step time.Duration) (map[string][]Usage, error) {
