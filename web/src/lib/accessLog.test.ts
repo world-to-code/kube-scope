@@ -7,7 +7,17 @@ describe("접근 로그", () => {
   it("Combined (nginx·apache)", () => {
     const r = parseAccessLine(`${T} 10.0.1.5 - - [05/Dec/2026:13:06:57 +0000] "POST /upload.php?p=/tmp/x HTTP/1.1" 200 12 "-" "Python-urllib/3.12"`);
     expect(r).toMatchObject({ method: "POST", path: "/upload.php?p=/tmp/x", status: 200, client: "10.0.1.5", agent: "Python-urllib/3.12" });
-    expect(r?.at).toBe(Date.parse(T));
+    // 줄 안의 요청을 받은 시각(%t)이 쓰인 시각보다 앞서므로 그것을 쓴다
+    expect(r?.at).toBe(Date.parse("2026-12-05T13:06:57Z"));
+  });
+
+  it("요청 시각: 받은 때를 쓰되, 써진 때보다 늦거나 너무 이르면 써진 때", () => {
+    const at = (t: string, inline: string) => parseAccessLine(`${t} 1.1.1.1 - - [${inline}] "GET / HTTP/1.1" 200 1`)?.at;
+    expect(at("2026-12-05T13:07:02.5Z", "05/Dec/2026:22:07:00 +0900")).toBe(Date.parse("2026-12-05T13:07:00Z"));
+    expect(at("2026-12-05T13:07:02Z", "05/Dec/2026:13:07:09 +0000")).toBe(Date.parse("2026-12-05T13:07:02Z"));
+    expect(at("2026-12-05T13:07:02Z", "05/Dec/2026:12:00:00 +0000")).toBe(Date.parse("2026-12-05T13:07:02Z"));
+    const envoy = { start_time: "2026-12-05T13:06:57.100Z", method: "GET", path: "/", response_code: 200 };
+    expect(parseAccessLine(`${T} ${JSON.stringify(envoy)}`)?.at).toBe(Date.parse("2026-12-05T13:06:57.100Z"));
   });
 
   it("uvicorn", () => {

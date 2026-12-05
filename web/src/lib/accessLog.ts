@@ -50,22 +50,50 @@ function fromJson(o: Record<string, unknown>): Omit<WebRequest, "at" | "raw"> | 
   };
 }
 
-/** 줄 하나. 앞의 시각(쿠버네티스가 붙인 것)이 없으면 null. */
+const MONTHS: Record<string, string> = { Jan: "01", Feb: "02", Mar: "03", Apr: "04", May: "05", Jun: "06", Jul: "07", Aug: "08", Sep: "09", Oct: "10", Nov: "11", Dec: "12" };
+const CLF_TIME = /\[(\d{2})\/([A-Z][a-z]{2})\/(\d{4}):(\d{2}:\d{2}:\d{2}) ([+-]\d{2})(\d{2})\]/;
+const ISO_TIME = /\[(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2}))\]/;
+// 줄이 써진 시각보다 이만큼까지 앞선 요청 시각만 믿는다 (긴 요청, 시계 차이)
+const MAX_LAG = 5 * 60_000;
+
+/** 줄 안의 요청 시각: nginx·apache 의 %t 는 요청을 받은 때다. 없으면 null. */
+function requestTime(body: string, o: Record<string, unknown> | null): number | null {
+  let t = Number.NaN;
+  const clf = CLF_TIME.exec(body);
+  if (clf) t = Date.parse(`${clf[3]}-${MONTHS[clf[2] ?? ""] ?? "xx"}-${clf[1]}T${clf[4]}${clf[5]}:${clf[6]}`);
+  else if (o) t = Date.parse(str(o.start_time));
+  else {
+    const iso = ISO_TIME.exec(body);
+    if (iso) t = Date.parse(iso[1] ?? "");
+  }
+  return Number.isNaN(t) ? null : t;
+}
+
+/**
+ * 줄 하나. 앞의 시각(쿠버네티스가 붙인 것)이 없으면 null.
+ * 쿠버네티스의 시각은 줄이 써진 때(대개 응답을 마친 뒤)라, 그 요청이 일으킨 실행보다 늦다.
+ * 그래서 줄 안에 요청을 받은 시각이 있고 써진 때보다 조금 앞서면 그것을 쓴다 (경과에서 요청이 실행보다 먼저 온다).
+ */
 export function parseAccessLine(line: string): WebRequest | null {
   const sp = line.indexOf(" ");
   if (sp < 0) return null;
-  const at = Date.parse(line.slice(0, sp));
-  if (Number.isNaN(at)) return null;
+  const written = Date.parse(line.slice(0, sp));
+  if (Number.isNaN(written)) return null;
   const body = line.slice(sp + 1).trim();
+  let json: Record<string, unknown> | null = null;
   if (body.startsWith("{")) {
     try {
       const o: unknown = JSON.parse(body);
-      if (typeof o !== "object" || o === null) return null;
-      const r = fromJson(o as Record<string, unknown>);
-      return r ? { ...r, at, raw: clip(body) } : null;
+      if (typeof o === "object" && o !== null) json = o as Record<string, unknown>;
     } catch {
       return null;
     }
+  }
+  const req = requestTime(body, json);
+  const at = req !== null && req <= written && written - req <= MAX_LAG ? req : written;
+  if (body.startsWith("{")) {
+    const r = json ? fromJson(json) : null;
+    return r ? { ...r, at, raw: clip(body) } : null;
   }
   const m = REQUEST.exec(body);
   if (!m) return null;
