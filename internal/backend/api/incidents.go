@@ -66,6 +66,9 @@ func (s *Server) stretches(ctx context.Context, f store.ProblemFilter) ([]incide
 		return nil, now, err
 	}
 	all := incident.Stretches(obs, f.To)
+	if err := s.trueStarts(ctx, all, f.From); err != nil {
+		return nil, now, err
+	}
 	out := all[:0]
 	for _, st := range all {
 		if !st.Start.After(to) && !st.End.Before(f.From) {
@@ -73,6 +76,51 @@ func (s *Server) stretches(ctx context.Context, f store.ProblemFilter) ([]incide
 		}
 	}
 	return out, now, nil
+}
+
+// incidentLookback 는 구간 시작에 이미 나빴던 리소스가 언제부터 나빴는지 거슬러 찾는 한도다.
+const incidentLookback = 7 * 24 * time.Hour
+
+// trueStarts 는 보는 구간이 시작할 때 이미 나빴던 리소스의 실제 시작을 찾아 고친다.
+// 그러지 않으면 시작이 "보는 구간의 시작" 으로 잘려, 재연과 근거가 원인(시작 순간)을 비껴간다
+// (예: 하루 전에 격리된 파드를 '최근 24시간' 으로 보면, 격리된 뒤 아무 일 없는 구간만 재연된다).
+func (s *Server) trueStarts(ctx context.Context, all []incident.Stretch, from time.Time) error {
+	var cut []string
+	for _, st := range all {
+		if !st.Start.After(from) {
+			cut = append(cut, st.UID)
+		}
+	}
+	if len(cut) == 0 {
+		return nil
+	}
+	slices.Sort(cut)
+	obs, err := s.store.ProblemObservations(ctx, s.cl(ctx), store.ProblemFilter{UIDs: slices.Compact(cut), From: from.Add(-incidentLookback), To: from})
+	if err != nil {
+		return err
+	}
+	// 거슬러 읽은 구간의 끝(from)까지 이어진 구간이 곧 잘린 구간의 앞부분이다.
+	earlier := map[string]incident.Stretch{}
+	for _, st := range incident.Stretches(obs, from) {
+		if st.Open {
+			earlier[st.UID] = st
+		}
+	}
+	for i := range all {
+		e, ok := earlier[all[i].UID]
+		if !ok || all[i].Start.After(from) || !e.Start.Before(all[i].Start) {
+			continue
+		}
+		all[i].Start = e.Start
+		reasons := slices.Clone(e.Reasons)
+		for _, r := range all[i].Reasons {
+			if !slices.Contains(reasons, r) {
+				reasons = append(reasons, r)
+			}
+		}
+		all[i].Reasons = reasons
+	}
+	return nil
 }
 
 func incRef(r incident.Ref) ResourceRef {

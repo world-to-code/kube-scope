@@ -113,3 +113,28 @@ func TestFoldApps(t *testing.T) {
 		t.Errorf("때가 다르면 따로: %+v", got)
 	}
 }
+
+// 보는 구간이 시작할 때 이미 나빴던 리소스: 시작을 구간 경계로 자르지 않고 실제로 나빠진 때를 거슬러 찾는다.
+func TestIncidentsFindTheTrueStart(t *testing.T) {
+	f := &fakeReader{}
+	pod := func(at time.Duration, status, reason string) incident.Obs {
+		return incident.Obs{UID: "p1", Kind: "Pod", Namespace: "demo", Name: "web-1", At: t0.Add(at), Status: status, Reason: reason}
+	}
+	f.problems = []incident.Obs{
+		pod(-30*time.Hour, "healthy", ""),
+		pod(-26*time.Hour, "error", "Quarantined"), // 실제로 나빠진 때 (보는 구간 밖)
+		pod(-25*time.Hour, "error", "Quarantined"), // 같은 상태의 다음 관측
+		pod(-2*time.Hour, "healthy", ""),
+	}
+	_, h := newTestServer(f)
+	var out struct {
+		Items []struct {
+			Start   time.Time
+			Reasons []struct{ Reason string }
+		}
+	}
+	get(t, h, "/api/v1/incidents?from="+t0.Add(-24*time.Hour).Format(time.RFC3339)+"&to="+t0.Format(time.RFC3339), &out)
+	if len(out.Items) != 1 || !out.Items[0].Start.Equal(t0.Add(-26*time.Hour)) {
+		t.Fatalf("시작이 잘렸다: %+v", out.Items)
+	}
+}

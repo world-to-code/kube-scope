@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -94,13 +95,29 @@ func (f *fakeReader) ConfigChanges(context.Context, string, []string, time.Time,
 	return nil, nil
 }
 func (f *fakeReader) ProblemObservations(_ context.Context, _ string, flt store.ProblemFilter) ([]incident.Obs, error) {
-	f.lastProb = flt
+	if len(flt.UIDs) == 0 {
+		f.lastProb = flt // 목록의 조회 (실제 시작을 거슬러 찾는 조회는 uid 를 짚는다)
+	}
+	// 저장소처럼: 구간 (From, To] 의 관측과, 리소스마다 From 직전의 관측 하나. 시각이 없으면 언제나 든다.
 	var out []incident.Obs
-	for _, o := range f.problems {
-		if len(flt.UIDs) == 0 || slices.Contains(flt.UIDs, o.UID) {
+	last := map[string]int{}
+	for i, o := range f.problems {
+		if len(flt.UIDs) > 0 && !slices.Contains(flt.UIDs, o.UID) {
+			continue
+		}
+		switch {
+		case o.At.IsZero() || flt.From.IsZero():
+			out = append(out, o)
+		case !o.At.After(flt.From):
+			last[o.UID] = i + 1
+		case flt.To.IsZero() || !o.At.After(flt.To):
 			out = append(out, o)
 		}
 	}
+	for _, i := range last {
+		out = append(out, f.problems[i-1])
+	}
+	slices.SortStableFunc(out, func(a, b incident.Obs) int { return cmp.Or(cmp.Compare(a.UID, b.UID), a.At.Compare(b.At)) })
 	return out, f.err
 }
 func (f *fakeReader) Subtree(_ context.Context, _ string, root string, _, _ time.Time) ([]store.ResourceRow, bool, error) {

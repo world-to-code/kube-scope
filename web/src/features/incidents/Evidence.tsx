@@ -32,12 +32,13 @@ function Finding({ f, start }: { f: IncidentFinding; start: string }) {
   );
 }
 
-/** 사용량을 그릴 Pod: 재시작한 것을 먼저, 많아야 둘. */
-function chartPods(ev: IncidentEvidence): string[] {
-  const items = ev.usage?.items ?? [];
-  const restarted = [...new Set(ev.restarts.map((r) => r.pod.uid))].filter((uid) => items.some((p) => p.uid === uid));
-  const rest = items.map((p) => p.uid).filter((uid) => !restarted.includes(uid));
-  return [...restarted, ...rest].slice(0, 2);
+/** 사용량을 그릴 Pod: 장애에 든 파드(재시작한 것 먼저), 많아야 둘. 장애와 상관없는 파드로 채우지 않는다. */
+function chartPods(ev: IncidentEvidence, it: Incident): string[] {
+  const items = new Set((ev.usage?.items ?? []).map((p) => p.uid));
+  const members = it.members.filter((m) => m.resource.kind === "Pod").map((m) => m.resource.uid);
+  const restarted = [...new Set(ev.restarts.map((r) => r.pod.uid))];
+  const wanted = [...new Set([...restarted.filter((u) => members.includes(u)), ...members, ...restarted])];
+  return wanted.filter((uid) => items.has(uid)).slice(0, 2);
 }
 
 /** Pod 의 컨테이너 한도 합. 하나라도 한도가 없으면 null (합이 한도가 아니다). */
@@ -61,19 +62,35 @@ export function Evidence({ it }: { it: Incident }) {
   const ev = q.data;
   const usage = indexUsage(ev.usage ?? undefined);
   const start = parseTime(it.start) ?? 0;
-  const pods = chartPods(ev);
+  const pods = chartPods(ev, it);
+  const memberPods = it.members.filter((m) => m.resource.kind === "Pod");
   const main = ev.findings.filter((f) => f.level !== "context");
   const context = ev.findings.filter((f) => f.level === "context");
-  const jailed = [...new Set(ev.findings.filter((f) => f.code === "security" && f.resource).map((f) => f.resource?.uid ?? ""))];
+  // 격리된 파드: 근거의 보안 경고, 또는 장애 이유가 Quarantined 인 파드 (경고 이벤트가 근거 구간 밖에 있어도)
+  const jailed = [
+    ...new Set([
+      ...ev.findings.filter((f) => f.code === "security" && f.resource).map((f) => f.resource?.uid ?? ""),
+      ...it.members.filter((m) => m.resource.kind === "Pod" && m.reasons.includes("Quarantined")).map((m) => m.resource.uid),
+    ]),
+  ];
+  // 보안 사건이면 사건 경과가 곧 근거다: 규칙으로 찾은 단서 가운데 보안 경고 자체는 겹치므로 뺀다.
+  const clues = jailed.length > 0 ? main.filter((f) => f.code !== "security") : main;
   return (
     <section aria-label="근거" className="mt-3 space-y-4">
+      {jailed.length > 0 ? (
+        <div>
+          <h3 className="text-sm font-bold text-ink">보안 사건 경과</h3>
+          <p className="mb-2 text-xs text-ink-3">파드 안에서 무엇을 실행했고 Tetragon 이 무엇을 막았는지, 알림과 격리(누가 했는지), 새 파드, 조사, 격리 뒤에 생긴 일을 시각 순으로 봅니다.</p>
+          <JailStories namespace={it.root.namespace} pods={jailed} />
+        </div>
+      ) : null}
       <div>
-        <h3 className="text-sm font-bold text-ink">무엇이 있었나</h3>
+        <h3 className="text-sm font-bold text-ink">{jailed.length > 0 ? "그 밖에 규칙으로 찾은 단서" : "규칙으로 찾은 단서"}</h3>
         {ev.findings.length > 0 ? (
           <>
-            {main.length > 0 ? (
+            {clues.length > 0 ? (
               <ul className="mt-1 divide-y divide-line">
-                {main.map((f, i) => (
+                {clues.map((f, i) => (
                   <Finding key={`${f.code}-${i}`} f={f} start={it.start} />
                 ))}
               </ul>
@@ -98,12 +115,8 @@ export function Evidence({ it }: { it: Incident }) {
         )}
         {ev.truncated ? <p className="mt-1 text-xs text-ink-3">관측이 많아 최근 것만 살폈습니다.</p> : null}
       </div>
-      {jailed.length > 0 ? (
-        <div>
-          <h3 className="text-sm font-bold text-ink">보안 사건 경과</h3>
-          <p className="mb-2 text-xs text-ink-3">파드 안에서 무엇을 실행했고 Tetragon 이 무엇을 막았는지, 알림과 격리(누가 했는지), 새 파드, 조사, 격리 뒤에 생긴 일을 시각 순으로 봅니다.</p>
-          <JailStories namespace={it.root.namespace} pods={jailed} />
-        </div>
+      {usage && pods.length === 0 && memberPods.length > 0 ? (
+        <p className="text-xs text-ink-3">{`장애에 든 파드(${memberPods.map((m) => m.resource.name).join(", ")})의 사용량 측정이 그 구간에 없어 그래프를 그리지 않습니다.`}</p>
       ) : null}
       {usage && pods.length > 0 ? (
         <div>

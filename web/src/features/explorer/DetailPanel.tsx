@@ -69,7 +69,7 @@ const WORKLOAD_KINDS: ReadonlySet<string> = new Set(["Deployment", "StatefulSet"
 /**
  * 구역 순서: 그 종류를 볼 때 먼저 알고 싶은 것부터.
  * 1. 그 종류의 핵심 설정 (Pod 는 컨테이너, 워크로드는 배포 설정·일정)  2. 문제가 있으면 이벤트
- * 3. 어디서 왔나, 소유 관계, 사용량, 로그  4. 이벤트·상태 기록  5. 참고 정보 (라벨, 어노테이션, 조건, …)  6. 원본
+ * 3. 배포 출처, 소유 관계, 사용량, 로그  4. 이벤트·상태 기록  5. 참고 정보 (라벨, 어노테이션, 조건, …)  6. 원본
  * 목록에 없는 구역(종류별 핵심 블록)은 맨 앞에 제 순서대로 둔다.
  */
 const SECTION_ORDER = [
@@ -649,7 +649,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
               </Section>
             ) : null],
             ["origin", data.origin ? (
-              <Section key="origin" id="origin" title={WORKLOAD_KINDS.has(r.kind) ? "지금 버전은 어디서 왔나" : "어디서 왔나"}>
+              <Section key="origin" id="origin" title={WORKLOAD_KINDS.has(r.kind) ? "지금 버전의 배포 출처" : "배포 출처"}>
                 <OriginSection origin={data.origin} current={r} onSelect={onSelect} />
               </Section>
             ) : null],

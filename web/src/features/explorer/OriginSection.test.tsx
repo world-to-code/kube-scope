@@ -17,7 +17,7 @@ const base: ResourceOrigin = {
   anchor: { uid: "rs1", kind: "ReplicaSet", namespace: "demo", name: "web-1" },
 };
 
-describe("어디서 왔나", () => {
+describe("배포 출처", () => {
   it("저장소 연결이 읽은 커밋 제목과 PR, 관리하는 앱과 그 사이의 워크로드를 보여 준다", async () => {
     const onSelect = vi.fn();
     renderApp(

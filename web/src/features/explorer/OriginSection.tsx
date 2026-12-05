@@ -42,7 +42,7 @@ function RefList({ commit, label }: { commit: GitCommit; label: string }) {
 }
 
 /**
- * 어디서 왔나: 이 리소스가 만들어질 때 적용돼 있던 Argo CD 배포와 그 커밋·PR.
+ * 배포 출처: 이 리소스가 만들어질 때 적용돼 있던 Argo CD 배포와 그 커밋·PR.
  * 커밋 제목과 PR 은 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있을 때만 온다. 없으면 커밋 번호만 보인다.
  */
 export function OriginSection({ origin, current, onSelect }: { origin: ResourceOrigin; current: ResourceRef; onSelect: (r: ResourceRef) => void }) {

@@ -100,6 +100,20 @@ describe("장애", () => {
     expect(screen.getByText("(진행 중 1건)")).toBeTruthy();
   });
 
+  it("격리 장애: 보안 사건 경과를 맨 앞에, 질문형 제목 없이. 근거에 보안 경고가 없어도 장애 이유로 안다", async () => {
+    const jailed: ResourceRef = { uid: "pj", kind: "Pod", namespace: "demo", name: "demo-app-958dm" };
+    const JAIL: Incident = { ...OOM, id: "d@2", reasons: [{ reason: "Quarantined", resources: 1 }], restarts: 0, oomKills: 0,
+      members: [{ resource: jailed, start: OOM.start, end: null, reasons: ["Quarantined"], restarts: 0, oomKills: 0 }], warnings: [] };
+    const user = setup({ from: "", to: "", items: [JAIL], more: false });
+    const row = within(await screen.findByRole("list", { name: "장애" })).getAllByRole("listitem")[0] as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: /근거와 관련 리소스/ }));
+    const evidence = await within(row).findByRole("region", { name: "근거" });
+    const heads = within(evidence).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(heads[0]).toBe("보안 사건 경과");
+    expect(heads).toContain("그 밖에 규칙으로 찾은 단서");
+    expect(heads.join(" ")).not.toMatch(/무엇이 있었나/);
+  });
+
   it("기본은 지난 24시간, 구간을 바꾸면 다시 묻는다", async () => {
     const user = setup({ from: "", to: "", items: [], more: false });
     expect(await screen.findByText(/24시간 동안 장애가 없습니다/)).toBeTruthy();
