@@ -26,8 +26,11 @@ type Commit struct {
 	// Issues 는 커밋 메시지에 적힌 이슈(#12)와 PR 이 닫는 이슈(Closes #12)다. 앱에 이슈 읽기 권한이 있을 때만 채워진다.
 	Issues []Issue `json:"issues"`
 	// Source 는 이 커밋의 제목이 가리키는 다른 커밋이다: 배포 저장소의 "이미지 갱신 a2b1ea0" 이 가리키는 앱 저장소의 커밋.
-	// 제목에 커밋 번호가 있고, 앱이 읽을 수 있는 저장소에서 그 커밋을 찾았을 때만 있다.
+	// 제목에 커밋 번호가 있거나, 제목에 없으면 이 커밋이 새로 넣은 이미지 태그가 커밋 번호 모양일 때(image: app:3f2a…),
+	// 앱이 읽을 수 있는 저장소에서 그 커밋을 찾았을 때만 있다.
 	Source *Commit `json:"source,omitempty"`
+	// added 는 이 커밋의 변경에서 새로 들어간 줄의 커밋 번호 모양 태그다 (제목에 번호가 없을 때 원본 후보). 내보내지 않는다.
+	added []string
 }
 
 // Pull 은 커밋이 들어온 PR 이다.
@@ -60,6 +63,8 @@ type Credentials func(ctx context.Context) []AppKey
 var (
 	shaShape  = regexp.MustCompile(`^[a-f0-9]{7,40}$`)
 	shaInText = regexp.MustCompile(`\b[a-f0-9]{7,40}\b`)
+	// 이미지 태그·newTag 처럼 쓰인 커밋 번호: "app:3f2a9c1", "newTag: 3f2a9c1", "tag: \"3f2a9c1\"". 64자리 다이제스트(sha256:…)는 걸리지 않는다
+	tagInLine = regexp.MustCompile(`(?:[:@]|(?i:tag)["']?\s*[:=]\s*["']?)([a-f0-9]{7,40})\b`)
 	issueRef  = regexp.MustCompile(`(?:^|[\s(\[,:])#(\d{1,7})\b`)
 	closesRef = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[:\s]+#(\d{1,7})\b`)
 	repoShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$`)
@@ -246,6 +251,7 @@ func (l *Linker) fetch(ctx context.Context, apps []AppKey, repo, sha string) (*C
 		Author *struct {
 			Login string `json:"login"`
 		} `json:"author"`
+		Files []patchFile `json:"files"`
 	}
 	var pulls []struct {
 		Number   int        `json:"number"`
@@ -272,6 +278,7 @@ func (l *Linker) fetch(ctx context.Context, apps []AppKey, repo, sha string) (*C
 	if raw.Author != nil && raw.Author.Login != "" {
 		c.Author = raw.Author.Login
 	}
+	c.added = addedTags(raw.SHA, raw.Files)
 	if pullsErr == nil {
 		for _, p := range pulls {
 			c.Pulls = append(c.Pulls, Pull{Number: p.Number, Title: clip(p.Title, 200), URL: p.HTMLURL, Author: p.User.Login, MergedAt: p.MergedAt})
@@ -328,6 +335,10 @@ func (l *Linker) source(ctx context.Context, apps []AppKey, c *Commit) *Commit {
 			ref = m
 			break
 		}
+	}
+	// 제목에 없으면 새로 넣은 이미지 태그 하나 (여러 개면 서로 다른 원본일 수 있어 따라가지 않는다)
+	if ref == "" && len(c.added) == 1 {
+		ref = c.added[0]
 	}
 	if ref == "" {
 		return nil
@@ -455,4 +466,47 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+// addedTags 는 변경(patch)에서 새로 들어간 줄의 커밋 번호 모양 태그를 겹치지 않게 모은다. 같은 번호의 짧은·긴 꼴은 하나로 본다.
+type patchFile struct {
+	Patch string `json:"patch"`
+}
+
+func addedTags(self string, files []patchFile) []string {
+	var out []string
+	for _, f := range files {
+		for _, line := range strings.Split(f.Patch, "\n") {
+			if !strings.HasPrefix(line, "+") || strings.HasPrefix(line, "+++") {
+				continue
+			}
+			for _, m := range tagInLine.FindAllStringSubmatch(line, 4) {
+				t := m[1]
+				if strings.HasPrefix(self, t) || !hasLetterAndDigit(t) {
+					continue
+				}
+				dup := false
+				for i, o := range out {
+					if strings.HasPrefix(o, t) || strings.HasPrefix(t, o) {
+						dup = true
+						if len(t) > len(o) {
+							out[i] = t
+						}
+					}
+				}
+				if !dup {
+					out = append(out, t)
+				}
+				if len(out) > 4 {
+					return out
+				}
+			}
+		}
+	}
+	return out
+}
+
+// hasLetterAndDigit 는 숫자만(포트 8080, 날짜 20261206)이거나 글자만(deadbeef 같은 낱말)인 것을 뺀다.
+func hasLetterAndDigit(s string) bool {
+	return strings.ContainsAny(s, "abcdef") && strings.ContainsAny(s, "0123456789")
 }

@@ -206,6 +206,10 @@ func TestLinkerFollowsTheSourceCommit(t *testing.T) {
 			w.Write([]byte(`{"sha":"a2b1ea0fff","html_url":"u2","author":{"login":"dev"},"commit":{"message":"런북 추가 (abc9999 참고)","author":{"name":"dev","date":"2026-12-04T09:50:00Z"}}}`))
 		case "GET /repos/me/app/commits/a2b1ea0/pulls":
 			w.Write([]byte(`[{"number":31,"title":"런북: RuntimeGuardBlocked","html_url":"u3","user":{"login":"dev"}}]`))
+		case "GET /repos/me/deploy/commits/ffff333":
+			w.Write([]byte(`{"sha":"ffff333000","html_url":"u5","commit":{"message":"chore: bump images","author":{"name":"ci","date":"2026-12-04T12:00:00Z"}},"files":[{"patch":"-    newTag: 1111aaa\n+    newTag: a2b1ea0"}]}`))
+		case "GET /repos/me/deploy/commits/ffff333/pulls":
+			w.Write([]byte(`[]`))
 		case "GET /repos/me/deploy/commits/eeee222":
 			w.Write([]byte(`{"sha":"eeee222000","html_url":"u4","commit":{"message":"문서 고침 (오타 1234567 아님)","author":{"name":"me","date":"2026-12-04T11:00:00Z"}}}`))
 		default:
@@ -219,6 +223,10 @@ func TestLinkerFollowsTheSourceCommit(t *testing.T) {
 	c := l.Commit(ctx, "https://github.com/me/deploy", "dddd111")
 	if c == nil || c.Source == nil || c.Source.Repo != "me/app" || c.Source.Title != "런북 추가 (abc9999 참고)" || len(c.Source.Pulls) != 1 || c.Source.Pulls[0].Number != 31 {
 		t.Fatalf("%+v", c)
+	}
+	// 제목에 번호가 없으면 새로 넣은 이미지 태그로
+	if c := l.Commit(ctx, "https://github.com/me/deploy", "ffff333"); c == nil || c.Source == nil || c.Source.SHA != "a2b1ea0fff" {
+		t.Fatalf("태그로 원본: %+v", c)
 	}
 	// 한 단계만 따라간다 (원본의 제목에 또 번호가 있어도)
 	if c.Source.Source != nil {
@@ -352,5 +360,16 @@ func TestLinkerChanged(t *testing.T) {
 	}
 	if got := l.Changed(ctx, "https://github.com/me/deploy.git", ".", "abc1234"); got != "" {
 		t.Errorf("저장소 전체 경로는 묻지 않는다: %q", got)
+	}
+}
+
+func TestAddedTags(t *testing.T) {
+	files := []patchFile{{Patch: "@@ -30 +30 @@\n-          image: ghcr.io/me/app:1111aaa\n+          image: ghcr.io/me/app:a2b1ea0ffff\n+    newTag: a2b1ea0\n+  port: 8080\n+  digest: sha256:" + strings.Repeat("ab12", 16) + "\n"},
+		{Patch: "+tag: \"deadbeef\"\n+++ b/x\n+ self: dddd111"}}
+	if got := addedTags("dddd111000", files); len(got) != 1 || got[0] != "a2b1ea0ffff" {
+		t.Fatalf("%v", got)
+	}
+	if got := addedTags("x", []patchFile{{Patch: "+image: a:1a2b3c4\n+image: b:9f8e7d6"}}); len(got) != 2 {
+		t.Fatalf("두 태그: %v", got)
 	}
 }
