@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import type { Rollout } from "../../api/types";
+import type { Rollout, RolloutSync } from "../../api/types";
 import { renderApp, stubFetch } from "../../test/utils";
 import RolloutsPage from "./RolloutsPage";
 
@@ -21,10 +21,42 @@ const page = (
     <Route path="/rollouts" element={<RolloutsPage />} />
   </Routes>
 );
-const stub = (items: Rollout[]) => stubFetch({ "/api/v1/rollouts": () => ({ from: iso(360), to: iso(0), truncated: false, items }) });
+const stub = (items: Rollout[], syncs?: RolloutSync[]) => stubFetch({ "/api/v1/rollouts": () => ({ from: iso(360), to: iso(0), truncated: false, items, syncs }) });
 const sec = (v: string) => new Date(Math.floor(Date.parse(v) / 1000) * 1000).toISOString().replace(".000Z", "Z");
 
+const SYNC: RolloutSync = {
+  application: { uid: "app-1", kind: "Application", namespace: "cicd", name: "kube-chatops-demo-attack-runner" },
+  revision: "a8e43024c8f1a8e43024c8f1a8e43024c8f1a8e4",
+  deployedAt: iso(20),
+  automated: null,
+  repoURL: "https://github.com/me/deploy.git",
+  changed: [
+    { uid: "c1", kind: "CronJob", namespace: "demo", name: "attack-runner", change: "Created" },
+    { uid: "c2", kind: "ConfigMap", namespace: "demo", name: "attack-runner", change: "Created" },
+    { uid: "c3", kind: "Service", namespace: "demo", name: "load-gen", change: "Updated" },
+  ],
+};
+
 describe("RolloutsPage", () => {
+  it("새 ReplicaSet 없이 끝난 Argo CD 동기화도 시간순으로 끼워 보이고, 바뀐 리소스는 펼쳐 본다", async () => {
+    stub([FRESH, OPEN], [SYNC]);
+    const user = userEvent.setup();
+    renderApp(page, "/rollouts?namespace=demo");
+    const list = await screen.findByRole("list", { name: "배포 기록" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[1]).toHaveAttribute("data-testid", "rollout-sync"); // 5분 전 FRESH, 20분 전 동기화, 50분 전 OPEN
+    expect(rows[1]).toHaveTextContent("kube-chatops-demo-attack-runner");
+    expect(rows[1]).toHaveTextContent("a8e4302");
+    expect(rows[1]).toHaveTextContent("바뀐 리소스 3개: CronJob attack-runner, ConfigMap attack-runner 외 1개");
+    expect(rows[1]).toHaveTextContent("Argo CD 동기화");
+    expect(screen.getByText(/최근 6시간 동안 시작된 배포 3건/)).toBeInTheDocument();
+    await user.click(within(rows[1] as HTMLElement).getByRole("button", { name: "바뀐 것 보기" }));
+    const changed = screen.getByRole("list", { name: "kube-chatops-demo-attack-runner 동기화로 바뀐 리소스" });
+    expect(within(changed).getAllByRole("listitem")).toHaveLength(3);
+    expect(changed).toHaveTextContent("load-gen변경");
+  });
+
+
   it("배포를 표로 보여 주고, 끝난 시각이 없으면 실패라 하지 않고 '진행 중 / 끝난 시각 모름' 이라고 한다", async () => {
     const { calls } = stub([FRESH, OPEN, DONE]);
     renderApp(page, "/rollouts?namespace=demo");

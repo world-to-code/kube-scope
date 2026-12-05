@@ -1,4 +1,5 @@
-import type { Rollout } from "../api/types";
+import type { ReactNode } from "react";
+import type { Rollout, StoryDeploy } from "../api/types";
 import { commitUrl, shortRevision } from "../lib/replay";
 
 // 줄 전체가 재연으로 가는 링크(늘린 링크)라서, 이 안의 링크는 그 위에 올려 따로 눌리게 한다.
@@ -9,14 +10,18 @@ const LINK = "relative z-10 text-accent underline-offset-2 hover:underline";
  * 커밋 번호, PR, 이슈는 GitHub 로 가는 링크다 (새 탭).
  */
 export function RolloutCommit({ rollout }: { rollout: Rollout }) {
-  const o = rollout.origin;
-  if (!o) {
+  if (!rollout.origin) {
     return (
       <span className="truncate text-sm text-ink-2" title={rollout.replicaSet.name}>
         {rollout.replicaSet.name}
       </span>
     );
   }
+  return <DeployCommit deploy={rollout.origin} sub={rollout.replicaSet.name} />;
+}
+
+/** 배포 커밋 한 줄 + 아래 작은 줄(PR·이슈 링크와 sub). 배포 기록의 ReplicaSet 줄과 Argo CD 동기화 줄이 함께 쓴다. */
+export function DeployCommit({ deploy: o, sub, subTitle }: { deploy: StoryDeploy; sub: ReactNode; subTitle?: string }) {
   const shown = o.commit?.source ?? o.commit;
   const sha = shortRevision(shown?.sha ?? o.revision);
   const url = shown?.url || commitUrl(o.repoURL, o.revision);
@@ -33,7 +38,7 @@ export function RolloutCommit({ rollout }: { rollout: Rollout }) {
         )}
         {shown ? ` ${shown.title}` : ""}
       </span>
-      <span className="truncate text-xs text-ink-3" title={rollout.replicaSet.name}>
+      <span className="truncate text-xs text-ink-3" title={subTitle ?? (typeof sub === "string" ? sub : undefined)}>
         {refs.map((r) => (
           <span key={r.key}>
             <a href={r.url} target="_blank" rel="noreferrer" title={r.title} className={`font-semibold ${LINK}`}>
@@ -43,7 +48,7 @@ export function RolloutCommit({ rollout }: { rollout: Rollout }) {
           </span>
         ))}
         {refs.length === 0 && shown ? "직접 커밋 · " : ""}
-        {rollout.replicaSet.name}
+        {sub}
       </span>
     </span>
   );

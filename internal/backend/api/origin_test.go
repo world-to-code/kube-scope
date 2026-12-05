@@ -145,3 +145,59 @@ func TestMCPRollouts(t *testing.T) {
 		t.Fatalf("%s", raw)
 	}
 }
+
+// 새 ReplicaSet 을 만들지 않은 동기화도 배포 기록에 묶여 나온다 (CronJob·Service 를 새로 만들고 ConfigMap 을 바꾼 동기화).
+func TestSyncsOf(t *testing.T) {
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	app := withJSON(row("app1", "Application", "cicd", "runner", "healthy"), map[string]any{
+		"spec": map[string]any{"source": map[string]any{"repoURL": "https://github.com/me/deploy.git", "path": "demo/runner"}},
+		"status": map[string]any{
+			"resources": []map[string]any{{"kind": "CronJob", "namespace": "demo", "name": "runner"}, {"kind": "Service", "namespace": "demo", "name": "lab"},
+				{"kind": "ConfigMap", "namespace": "demo", "name": "runner"}, {"kind": "Deployment", "namespace": "demo", "name": "web"}},
+			"history": []map[string]any{{"revision": "new1111", "deployedAt": at(60).Format(time.RFC3339)}, {"revision": "old0000", "deployedAt": at(-7200).Format(time.RFC3339)}},
+		}})
+	quiet := withJSON(row("app2", "Application", "cicd", "quiet", "healthy"), map[string]any{
+		"status": map[string]any{"resources": []map[string]any{{"kind": "Service", "namespace": "demo", "name": "other"}},
+			"history": []map[string]any{{"revision": "q", "deployedAt": at(60).Format(time.RFC3339)}}}})
+	st := NewState(at(600), []store.ResourceRow{app, quiet})
+	ob := func(r store.ResourceRow, sec int, change string) store.ObservationRow {
+		r.ObservedAt = at(sec)
+		return store.ObservationRow{ResourceRow: r, Change: change}
+	}
+	argo := func(r store.ResourceRow, sec int) store.ResourceRow {
+		return withJSON(r, map[string]any{"managers": []map[string]any{{"manager": "argocd-controller", "operation": "Apply", "time": at(sec).Format(time.RFC3339)}}})
+	}
+	obs := []store.ObservationRow{
+		ob(row("cj", "CronJob", "demo", "runner", ""), 40, "Created"),
+		ob(row("svc", "Service", "demo", "lab", ""), 41, "Created"),
+		ob(argo(row("cm", "ConfigMap", "demo", "runner", ""), 42), 42, "Updated"),
+		ob(row("cj", "CronJob", "demo", "runner", ""), 50, "Updated"),                               // 상태만 바뀐 관측: 빼고, 같은 리소스는 한 번만
+		ob(row("d1", "Deployment", "demo", "web", "healthy"), 45, "Updated"),                        // Argo 가 쓴 기록이 없다: 상태 변화
+		ob(row("x", "Service", "demo", "unmanaged", ""), 41, "Created"),                             // 이 앱이 관리하지 않는다
+		ob(row("late", "Service", "demo", "lab", ""), 600, "Created"),                               // 동기화와 멀다
+		{ResourceRow: row("snap", "Service", "demo", "lab", ""), Change: "Created", Snapshot: true}, // 스냅숏은 변화가 아니다
+	}
+	got := syncsOf(st, obs, at(0), at(600), nil)
+	if len(got) != 1 {
+		t.Fatalf("동기화 1건이어야: %+v", got)
+	}
+	g := got[0]
+	if g.Revision != "new1111" || g.Application.Name != "runner" || g.Path != "demo/runner" || len(g.Changed) != 3 {
+		t.Fatalf("%+v", g)
+	}
+	names := []string{}
+	for _, c := range g.Changed {
+		names = append(names, c.Kind+"/"+c.Name+"/"+c.Change)
+	}
+	if strings.Join(names, ",") != "ConfigMap/runner/Updated,CronJob/runner/Created,Service/lab/Created" {
+		t.Fatalf("%v", names)
+	}
+	// 새 ReplicaSet 배포로 이미 보이는 Deployment 는 빼고, 남는 것이 없으면 동기화도 없다
+	only := []store.ObservationRow{ob(argo(row("d1", "Deployment", "demo", "web", "healthy"), 45), 45, "Updated")}
+	if got := syncsOf(st, only, at(0), at(600), []*rolloutItem{{Workload: ResourceRef{UID: "d1"}, ReplicaSet: ResourceRef{UID: "rs9"}}}); len(got) != 0 {
+		t.Fatalf("배포 기록에 있는 것만 바뀐 동기화: %+v", got)
+	}
+	if got := syncsOf(st, only, at(0), at(600), nil); len(got) != 1 || got[0].Changed[0].Name != "web" {
+		t.Fatalf("파드 틀을 안 바꾼 Deployment 변경: %+v", got)
+	}
+}

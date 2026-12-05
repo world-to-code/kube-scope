@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { rolloutsQuery } from "../../api/queries";
-import type { Rollout } from "../../api/types";
+import type { Rollout, RolloutSync } from "../../api/types";
 import { ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -9,7 +10,7 @@ import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
 import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
-import { RolloutCommit } from "../../components/RolloutCommit";
+import { DeployCommit, RolloutCommit } from "../../components/RolloutCommit";
 import { replaySearch, rolloutDuration, rolloutWindow } from "../../lib/replay";
 
 const HOUR = 3_600_000;
@@ -59,6 +60,56 @@ function Row({ rollout, namespace, now }: { rollout: Rollout; namespace: string 
   );
 }
 
+const CHANGE_TEXT = { Created: "생성", Updated: "변경" } as const;
+
+/** 새 ReplicaSet 없이 끝난 Argo CD 동기화. 바뀐 리소스 목록은 펼쳐 본다. */
+function SyncRow({ sync }: { sync: RolloutSync }) {
+  const [open, setOpen] = useState(false);
+  const namespaces = [...new Set(sync.changed.map((c) => c.namespace))];
+  const head = sync.changed.slice(0, 2).map((c) => `${c.kind} ${c.name}`).join(", ");
+  const summary = `바뀐 리소스 ${sync.changed.length}개: ${head}${sync.changed.length > 2 ? ` 외 ${sync.changed.length - 2}개` : ""}`;
+  return (
+    <li className="border-b border-line" data-testid="rollout-sync">
+      <div className={`${GRID} min-h-[52px] py-2`}>
+        <span className="flex min-w-0 items-center gap-2.5">
+          <KindBadge kind="Application" />
+          <span className="truncate text-base font-bold text-ink" title={sync.application.name}>
+            {sync.application.name}
+          </span>
+        </span>
+        <span className="truncate text-sm text-ink-2" title={namespaces.join(", ")}>
+          {namespaces.map((n) => namespaceLabel(n)).join(", ")}
+        </span>
+        <DeployCommit deploy={sync} sub={summary} />
+        <TimeText iso={sync.deployedAt} />
+        <span className="text-sm text-ink-2" title="새 ReplicaSet 을 만들지 않은 배포입니다. Argo CD 가 동기화를 끝낸 시각을 보여 줍니다.">
+          Argo CD 동기화
+        </span>
+        <span className="tnum text-right text-sm text-ink-3">—</span>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="inline-flex h-8 items-center justify-end gap-1 text-sm font-bold whitespace-nowrap text-accent hover:underline"
+        >
+          {open ? "접기" : "바뀐 것 보기"}
+        </button>
+      </div>
+      {open ? (
+        <ul aria-label={`${sync.application.name} 동기화로 바뀐 리소스`} className="flex flex-wrap gap-x-5 gap-y-1 px-5 pb-3 pl-14 text-sm text-ink-2">
+          {sync.changed.map((c) => (
+            <li key={c.uid} className="flex items-center gap-2">
+              <KindBadge kind={c.kind} />
+              <span className="text-ink">{c.name}</span>
+              <span className="text-xs text-ink-3">{CHANGE_TEXT[c.change] ?? c.change}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
 export default function RolloutsPage() {
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
@@ -66,6 +117,12 @@ export default function RolloutsPage() {
   const span = SPANS.find((s) => s.key === sp.get("span")) ?? SPANS.find((s) => s.key === DEFAULT_SPAN) ?? SPANS[1];
   const query = useQuery(rolloutsQuery({ namespace: url.namespace, spanMs: span.ms, at: url.at }));
   const items = query.data?.items ?? [];
+  const syncs = query.data?.syncs ?? [];
+  // 새 ReplicaSet 배포와 Argo CD 동기화를 한 줄로 시간순(최신 먼저)
+  const entries = [
+    ...items.map((r) => ({ at: r.startedAt, key: `r-${r.replicaSet.uid}-${r.startedAt}`, rollout: r as Rollout | null, sync: null as RolloutSync | null })),
+    ...syncs.map((y) => ({ at: y.deployedAt, key: `s-${y.application.uid}-${y.deployedAt}`, rollout: null, sync: y })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const scope = url.namespace ? `${namespaceLabel(url.namespace)} 네임스페이스의 ` : "";
   const until = url.at ? "보고 있는 시점까지 " : "최근 ";
 
@@ -87,9 +144,9 @@ export default function RolloutsPage() {
           <span className="font-bold text-ink">
             {scope}
             {until}
-            {span.label} 동안 시작된 배포{query.data ? ` ${items.length}건` : ""}
+            {span.label} 동안 시작된 배포{query.data ? ` ${entries.length}건` : ""}
           </span>
-          <span className="ml-2">배포 = Deployment 가 새 ReplicaSet 을 만든 때. 행을 누르면 그때 일어난 일을 순서대로 다시 봅니다.</span>
+          <span className="ml-2">배포 = Deployment 가 새 ReplicaSet 을 만든 때, 그리고 새 ReplicaSet 없이 Argo CD 동기화로 리소스가 바뀐 때. 워크로드 행을 누르면 그때 일어난 일을 순서대로 다시 봅니다.</span>
         </p>
         <div role="group" aria-label="구간" className="ml-auto inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong">
           {SPANS.map((s) => (
@@ -110,13 +167,13 @@ export default function RolloutsPage() {
         <SkeletonRows rows={8} height={52} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : items.length === 0 ? (
+      ) : entries.length === 0 ? (
         <EmptyState
           title={`${until}${span.label} 동안 시작된 배포가 없습니다`}
           hint={
             <>
-              여기서 배포는 <strong>Deployment 가 새 ReplicaSet 을 만든 때</strong>를 말합니다 (이미지나 설정이 바뀌어 Pod 를 새로 띄우는 경우). Pod 수만 늘리거나 줄인 것, StatefulSet·DaemonSet 의
-              변화는 여기에 나오지 않습니다 — 그런 것은 리소스 상세의 "재연 보기" 로 볼 수 있습니다.
+              여기서 배포는 <strong>Deployment 가 새 ReplicaSet 을 만든 때</strong>(이미지나 설정이 바뀌어 Pod 를 새로 띄우는 경우)와 <strong>Argo CD 동기화로 리소스가 바뀐 때</strong>를
+              말합니다. Argo CD 밖에서 Pod 수만 늘리거나 줄인 것, StatefulSet·DaemonSet 의 변화는 여기에 나오지 않습니다 — 그런 것은 리소스 상세의 "재연 보기" 로 볼 수 있습니다.
             </>
           }
           action={
@@ -140,9 +197,9 @@ export default function RolloutsPage() {
               <span />
             </div>
             <ul aria-label="배포 기록">
-              {items.map((r) => (
-                <Row key={`${r.replicaSet.uid}-${r.startedAt}`} rollout={r} namespace={url.namespace} now={now} />
-              ))}
+              {entries.map((e) =>
+                e.rollout ? <Row key={e.key} rollout={e.rollout} namespace={url.namespace} now={now} /> : e.sync ? <SyncRow key={e.key} sync={e.sync} /> : null,
+              )}
             </ul>
             {query.data?.truncated ? <p className="px-5 py-3 text-sm text-ink-3">배포가 많아 최근 것만 보여 줍니다. 구간을 줄이거나 네임스페이스를 고르세요.</p> : null}
             {query.isError ? <p className="px-5 py-3 text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}

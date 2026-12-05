@@ -479,6 +479,8 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].StartedAt.After(items[j].StartedAt) })
 	// 어느 커밋의 배포였나: 최근 50건까지. 상태를 못 읽어도 목록은 그대로 준다.
+	// 새 ReplicaSet 없이 바뀐 동기화(syncs)도 같은 상태에서 찾는다.
+	syncs := []*syncItem{}
 	if st, err := s.state(r.Context(), to); err == nil {
 		var found []*rolloutItem
 		var deploys []deploy
@@ -491,12 +493,19 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 				found, deploys = append(found, it), append(deploys, o.deploy)
 			}
 		}
+		syncs = syncsOf(st, obs, from, to, items)
+		for _, sy := range syncs {
+			deploys = append(deploys, sy.deploy)
+		}
 		s.describeDeploys(r.Context(), deploys)
 		for i, it := range found {
 			it.Origin.deploy = deploys[i]
 		}
+		for i, sy := range syncs {
+			sy.deploy = deploys[len(found)+i]
+		}
 	}
-	return map[string]any{"from": from, "to": to, "items": items, "truncated": len(obs) == maxStoryObservations}, nil
+	return map[string]any{"from": from, "to": to, "items": items, "syncs": syncs, "truncated": len(obs) == maxStoryObservations}, nil
 }
 
 type edit struct {

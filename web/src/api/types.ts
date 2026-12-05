@@ -394,11 +394,18 @@ export interface Rollout {
   origin?: ResourceOrigin;
 }
 
+/** 새 ReplicaSet 없이 끝난 Argo CD 동기화 한 번과 그때 바뀐 리소스 (CronJob·ConfigMap·Service·NetworkPolicy, 파드 틀을 안 바꾼 Deployment 등) */
+export interface RolloutSync extends StoryDeploy {
+  changed: (ResourceRef & { change: "Created" | "Updated" })[];
+}
+
 export interface RolloutsResponse {
   from: string;
   to: string;
   truncated: boolean;
   items: Rollout[];
+  /** 옛 백엔드는 보내지 않는다 */
+  syncs?: RolloutSync[];
 }
 
 export interface RolloutsParams {
