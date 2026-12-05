@@ -135,7 +135,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: backend
-          image: ghcr.io/world-to-code/kube-scope/backend:b756684f79b16a647a6e6a96f0f811d0808b23e1
+          image: ghcr.io/world-to-code/kube-scope/backend:bb36598319d103d0230ae37cb9fc5f6dc513ce3c
           ports:
             - { name: grpc, containerPort: 9090 }
             - { name: http, containerPort: 8080 }
