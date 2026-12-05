@@ -60,6 +60,9 @@ function setup(body: IncidentsResponse, path = "/incidents") {
       if (u.pathname.endsWith("/incidents/evidence")) {
         return new Response(JSON.stringify(EVIDENCE));
       }
+      if (u.pathname.endsWith("/quarantine")) {
+        return new Response(JSON.stringify({ items: [] }));
+      }
       if (u.pathname.endsWith("/incidents")) {
         asked.push(u);
         return new Response(JSON.stringify(body));
