@@ -201,3 +201,26 @@ func TestSyncsOf(t *testing.T) {
 		t.Fatalf("파드 틀을 안 바꾼 Deployment 변경: %+v", got)
 	}
 }
+
+// Argo 동기화로 바뀐 정책도 배포 기록에 보인다. Observations 는 보안 종류를 빼므로 PolicyObservations 로 따로 읽는다 (12-05: 정책만 바꾼 배포가 비어 보였다).
+func TestRolloutsSyncIncludesPolicies(t *testing.T) {
+	at := func(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
+	f := &fakeReader{rows: []store.ResourceRow{withJSON(row("app1", "Application", "cicd", "runner", "healthy"), map[string]any{
+		"spec": map[string]any{"source": map[string]any{"repoURL": "https://github.com/me/deploy.git", "path": "demo/runner"}},
+		"status": map[string]any{"resources": []map[string]any{{"kind": "CiliumNetworkPolicy", "namespace": "demo", "name": "runner"}, {"kind": "CronJob", "namespace": "demo", "name": "runner"}},
+			"history": []map[string]any{{"revision": "new1111", "deployedAt": at(60).Format(time.RFC3339)}}}})}}
+	cnp := row("cnp", "CiliumNetworkPolicy", "demo", "runner", "")
+	cnp.ObservedAt = at(40)
+	f.policyObs = []store.ObservationRow{{ResourceRow: cnp, Change: "Created"}}
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return at(600) }
+	var out struct {
+		Syncs []struct {
+			Changed []struct{ Kind, Name, Change string }
+		}
+	}
+	get(t, h, "/api/v1/rollouts", &out)
+	if len(out.Syncs) != 1 || len(out.Syncs[0].Changed) != 1 || out.Syncs[0].Changed[0].Kind != "CiliumNetworkPolicy" {
+		t.Fatalf("%+v", out.Syncs)
+	}
+}

@@ -78,6 +78,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"PolicyObservations": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.PolicyObservations(ctx, c, nil, from, to, 100)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
 		"PodUsage": func(ctx context.Context) (out []string, err error) {
 			rows, _, err := s.PodUsage(ctx, c, UsageFilter{From: t0.Add(-time.Hour), To: to, Step: time.Minute, Pods: 10})
 			for _, r := range rows {
@@ -222,6 +229,7 @@ func TestScope(t *testing.T) {
 		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "ProblemSince", "ProblemObservations"} {
 			out[name] = uids
 		}
+		out["PolicyObservations"] = nil // 이 자료에는 정책이 없다 (범위 조건은 Observations 와 같다)
 		out["Quarantines"] = nil
 		for _, u := range uids {
 			if strings.HasPrefix(u, "pod-") {

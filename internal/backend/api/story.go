@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -493,7 +494,14 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 				found, deploys = append(found, it), append(deploys, o.deploy)
 			}
 		}
-		syncs = syncsOf(st, obs, from, to, items)
+		// 정책(NetworkPolicy 등)은 Observations 가 빼므로 따로 읽어 동기화에만 더한다. 못 읽으면 정책 없이 계산한다.
+		withPolicies := obs
+		if pol, err := s.store.PolicyObservations(r.Context(), s.cl(r.Context()), parseNamespace(r), from, to, maxStoryObservations); err != nil {
+			s.log.Warn("정책 관측 조회 실패", "err", err)
+		} else if len(pol) > 0 {
+			withPolicies = append(slices.Clip(obs), pol...)
+		}
+		syncs = syncsOf(st, withPolicies, from, to, items)
 		for _, sy := range syncs {
 			deploys = append(deploys, sy.deploy)
 		}

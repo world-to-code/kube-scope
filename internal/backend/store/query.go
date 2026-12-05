@@ -239,6 +239,9 @@ type ChangeRow struct {
 var SecurityKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy",
 	"ValidatingPolicy", "ImageValidatingPolicy", "PolicyReport"}
 
+// PolicyKinds 는 SecurityKinds 가운데 사람이 배포하는 정책이다 (검사 보고서 PolicyReport 는 빠진다). 배포 기록의 동기화에 쓴다.
+var PolicyKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy", "ValidatingPolicy", "ImageValidatingPolicy"}
+
 // ChangeFilter 는 Changes 의 조건이다.
 type ChangeFilter struct {
 	Namespace  *string
@@ -454,11 +457,21 @@ type ObservationRow struct {
 
 // Observations 는 [from, to] 의 관측을 오래된 것부터 돌려준다. namespace 가 nil 이면 전체.
 func (s *Store) Observations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]ObservationRow, error) {
+	return s.observations(ctx, cluster, namespace, from, to, limit, "kind <> all(", SecurityKinds)
+}
+
+// PolicyObservations 는 [from, to] 의 정책(PolicyKinds) 관측이다. Observations 는 보안 종류를 빼므로, 배포 기록이 Argo 동기화로
+// 바뀐 정책도 보이려고 따로 읽는다.
+func (s *Store) PolicyObservations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]ObservationRow, error) {
+	return s.observations(ctx, cluster, namespace, from, to, limit, "kind = any(", PolicyKinds)
+}
+
+func (s *Store) observations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int, kindCond string, kinds []string) ([]ObservationRow, error) {
 	q := newQuery(`select uid, kind, namespace, name, derived_status, status_reason, observed_at, resource_version, deleted, truncated,
   owner_refs, status_json, event_type, snapshot from resource_observation where cluster_id = `, cluster)
 	q.and("observed_at >= ", from)
 	q.and("observed_at <= ", to)
-	q.and("kind <> all(", SecurityKinds, ")")
+	q.and(kindCond, kinds, ")")
 	if namespace != nil {
 		q.and("namespace = ", *namespace)
 	}

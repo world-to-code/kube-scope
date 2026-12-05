@@ -21,8 +21,9 @@ import (
 
 type fakeReader struct {
 	rows       []store.ResourceRow
-	bornAt     map[string]time.Time // 이 시각 앞의 ResourceAt 은 없다고 답한다
-	scoped     bool                 // DB 처럼 요청의 범위로 거른다
+	policyObs  []store.ObservationRow // PolicyObservations (Observations 는 정책을 빼는 DB 와 달리 obs 를 그대로 준다)
+	bornAt     map[string]time.Time   // 이 시각 앞의 ResourceAt 은 없다고 답한다
+	scoped     bool                   // DB 처럼 요청의 범위로 거른다
 	stateCalls int
 	lastEvents store.EventFilter
 	lastUsage  store.UsageFilter
@@ -139,6 +140,15 @@ func (f *fakeReader) Quarantines(context.Context, string, *string, time.Time, ti
 func (f *fakeReader) Observations(_ context.Context, _ string, ns *string, _, _ time.Time, _ int) ([]store.ObservationRow, error) {
 	var out []store.ObservationRow
 	for _, o := range f.obs {
+		if ns == nil || o.Namespace == *ns {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+func (f *fakeReader) PolicyObservations(_ context.Context, _ string, ns *string, _, _ time.Time, _ int) ([]store.ObservationRow, error) {
+	var out []store.ObservationRow
+	for _, o := range f.policyObs {
 		if ns == nil || o.Namespace == *ns {
 			out = append(out, o)
 		}
