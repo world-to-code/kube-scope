@@ -288,6 +288,35 @@ hubble:
 
 그리고 KubeScope 에 `integrations.hubble.lokiSelector: '{namespace="kube-system", container="cilium-agent"}'` 를 줍니다. 처음 켤 때 cilium-agent 가 한 번 다시 뜹니다. 그 뒤의 거르개·집계 변경은 ConfigMap `cilium-flowlog-config` 만 바뀌어 재시작이 없습니다.
 
+쿠버네티스 감사 로그(`integrations.audit`)는 KubeScope 밖에서 파드에 들어간 exec 를 누가, 어떤 도구로, 어느 IP 에서 했는지 보여 줍니다. Tetragon·Falco 가 있으면 "컨테이너 밖에서 셸이 열렸다" 까지는 이미 보이고, 감사 로그는 그 사람이 누구인지를 더합니다. 보안 도구가 없는 클러스터라면 exec 를 볼 유일한 길입니다.
+
+1. API 서버에 감사 정책을 줍니다. exec 만 남기면 양이 아주 적습니다:
+
+   ```yaml
+   # /etc/kubernetes/audit-policy.yaml
+   apiVersion: audit.k8s.io/v1
+   kind: Policy
+   omitStages: [RequestReceived]
+   rules:
+     - level: Metadata              # 명령은 requestURI 의 command= 에 있다. 본문(Request)은 필요 없다
+       resources: [{ group: "", resources: [pods/exec, pods/attach] }]
+     - level: None                  # 나머지는 남기지 않는다 (다른 용도로 감사가 필요하면 위에 규칙을 더한다)
+   ```
+
+   kubeadm 이면 `/etc/kubernetes/manifests/kube-apiserver.yaml` 에 `--audit-policy-file=/etc/kubernetes/audit-policy.yaml`, `--audit-log-path=/var/log/kubernetes/audit/audit.log`, `--audit-log-maxsize=100`, `--audit-log-maxbackup=3` 와 두 경로의 hostPath 마운트를 더합니다 (저장하면 kubelet 이 API 서버를 다시 띄웁니다). 관리형(EKS·GKE·AKS)은 각 클라우드의 감사 로그 내보내기를 켜고 그 줄을 Loki 로 보냅니다.
+2. 로그 수집기가 컨트롤 플레인 노드의 `/var/log/kubernetes/audit/*.log` 를 Loki 로 보냅니다. 예 (Grafana Alloy, 컨트롤 플레인 노드에 hostPath 로 그 폴더를 읽기 전용 마운트):
+
+   ```alloy
+   local.file_match "audit" { path_targets = [{ "__path__" = "/var/log/kubernetes/audit/*.log", job = "kubernetes-audit" }] }
+   loki.source.file "audit" {
+     targets    = local.file_match.audit.targets
+     forward_to = [loki.write.default.receiver]
+   }
+   ```
+3. KubeScope 값: `integrations.audit.enabled: true`, `integrations.audit.lokiSelector: '{job="kubernetes-audit"}'`. 연결 › 연동 화면에서 켜짐으로 보이면 됩니다.
+
+감사 줄은 API 서버가 남긴 것이라 파드 안에서 지울 수 없습니다. KubeScope 는 거절된 요청(4xx·5xx)을 빼고, 한 요청이 단계마다 남긴 여러 줄은 하나로 칩니다.
+
 > 0.x 에서 올릴 때: 예전에는 `loki.url` 만 주면 Tetragon 을 읽었습니다. 이제는 `integrations.tetragon.enabled=true` 를 함께 줍니다 (`loki.tetragonSelector` 는 `integrations.tetragon.lokiSelector` 로 옮겼습니다).
 
 ## 수집 대상 고르기
