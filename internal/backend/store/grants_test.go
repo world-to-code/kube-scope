@@ -850,3 +850,32 @@ func TestAppRole(t *testing.T) {
 	connectAs(t, s, ctx, "kubescope_live", "../../../deploy/kubescope-live/db-role.sql", "../../../deploy/base/live.yaml")
 	refused(t, ctx, l, "create role x", "create database x", "select * from pg_authid", "alter role current_user superuser", "create schema x")
 }
+
+// 터미널 이상 판단은 감사 기록에 남고, 최근 것을 (네임스페이스, Pod, 사용자, 단계) 별로 센다.
+func TestTerminalFlagged(t *testing.T) {
+	s, ctx := open(t)
+	who := Actor{ID: "u1", Name: "사용자", Login: "kim"}
+	for _, lv := range []string{"anomalous", "critical", "anomalous"} {
+		if err := s.AuditTerminalFlag(ctx, who, TerminalFlag{Namespace: "shop", Name: "web-1", UID: "p1", Container: "app", Session: "s1",
+			Level: lv, Score: 0.55, Command: "kill -9 1", Reasons: []string{"다른 프로세스에 시그널을 보냄 (kill) (kill)"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.TerminalFlagged(ctx, time.Now().Add(-time.Minute))
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, c := range got {
+		if c.Namespace != "shop" || c.Pod != "web-1" || c.User != "kim" || (c.Level == "anomalous") != (c.Count == 2) {
+			t.Fatalf("%+v", c)
+		}
+	}
+	if got, _ := s.TerminalFlagged(ctx, time.Now().Add(time.Minute)); len(got) != 0 {
+		t.Fatalf("창 밖: %+v", got)
+	}
+	// 감사 기록 화면의 "변경" 묶음과 터미널 세션 묶음에 들어간다
+	rows, err := s.Audit(ctx, AuditFilter{Session: "s1", Limit: 10})
+	if err != nil || len(rows) != 3 || rows[0].Action != "pod.exec.flagged" || !strings.Contains(string(rows[0].Detail), `"kill -9 1"`) {
+		t.Fatalf("%+v %v", rows, err)
+	}
+}

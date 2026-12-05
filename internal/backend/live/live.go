@@ -44,6 +44,8 @@ type Store interface {
 	AuditConfigEdit(ctx context.Context, who store.Actor, namespace, name, key string, preview bool, phase, reason string) error
 	AuditChange(ctx context.Context, who store.Actor, c store.WorkloadChange) error
 	AuditCommand(ctx context.Context, who store.Actor, namespace, name, uid, container, session, line string, approx, cancelled bool) error
+	// AuditTerminalFlag 는 터미널 세션 판단이 이상 단계로 오른 것을 남긴다.
+	AuditTerminalFlag(ctx context.Context, who store.Actor, f store.TerminalFlag) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 }
 

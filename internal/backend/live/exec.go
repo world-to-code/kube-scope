@@ -27,6 +27,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/judge"
 	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -357,6 +358,9 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 	// 기록하지 못하면 그 입력은 보내지 않고 터미널을 끊는다: 기록되지 않은 명령은 실행되지 않는다.
 	var lines []CommandLine
 	commands := newCmdRecorder(func(l CommandLine) { lines = append(lines, l) })
+	// 친 명령으로 이 세션이 평소와 다르거나 위험한지 판단한다 (judge). 단계가 오를 때 감사 기록에 남기고, 알림은 그 기록을 센 지표로 나간다.
+	// 판단은 막지 않는다: 기록하지 못해도 터미널은 그대로 둔다.
+	judged := judge.NewSession()
 	go func() {
 		stop(readTerminal(ctx, conn, s.exec.pong, func(p []byte) error {
 			select {
@@ -374,6 +378,23 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 				if err != nil {
 					s.log.Error("명령 기록 실패", "error", err)
 					return errExecRecord
+				}
+				if l.Cancelled {
+					continue
+				}
+				if r := judged.Add(l.Text); r.Raised {
+					reasons := make([]string, 0, len(r.Signals))
+					for _, sig := range r.Signals {
+						reasons = append(reasons, sig.Text+" ("+sig.Match+")")
+					}
+					actx, cancel := context.WithTimeout(ctx, recheckLimit)
+					err := s.store.AuditTerminalFlag(actx, who, store.TerminalFlag{Namespace: in.Namespace, Name: in.Name, UID: in.UID, Container: in.Container,
+						Session: termID, Level: r.Level, Score: r.Score, Command: l.Text, Reasons: reasons})
+					cancel()
+					if err != nil {
+						s.log.Error("터미널 판단 기록 실패", "error", err)
+					}
+					s.log.Warn("터미널 세션 이상", "namespace", in.Namespace, "pod", in.Name, "level", r.Level, "score", r.Score)
 				}
 			}
 			_, err := input.Write(p)

@@ -927,6 +927,58 @@ func (s *Store) AuditCommand(ctx context.Context, who Actor, namespace, name, ui
 	return audit(ctx, s.pool, who, change{action: "pod.exec.command", target: namespace + "/" + name, detail: detail}, "allowed")
 }
 
+// TerminalFlag 는 터미널 세션 판단이 이상 단계로 올라간 것이다 (internal/backend/judge).
+type TerminalFlag struct {
+	Namespace, Name, UID, Container, Session string
+	Level                                    string  // anomalous | critical
+	Score                                    float64 // 0~1
+	Command                                  string  // 단계를 올린 줄
+	Reasons                                  []string
+}
+
+// AuditTerminalFlag 는 터미널 세션이 평소와 다르거나 위험하다고 판단한 것을 남긴다. 알림은 이 기록을 센 지표로 나간다 (TerminalFlagged).
+func (s *Store) AuditTerminalFlag(ctx context.Context, who Actor, f TerminalFlag) error {
+	detail := map[string]any{"kind": "Pod", "namespace": f.Namespace, "name": f.Name, "uid": f.UID, "container": f.Container, "session": f.Session,
+		"level": f.Level, "score": f.Score, "command": f.Command, "reasons": f.Reasons}
+	return audit(ctx, s.pool, who, change{action: "pod.exec.flagged", target: f.Namespace + "/" + f.Name, detail: detail, reason: strings.Join(f.Reasons, ", ")}, "allowed")
+}
+
+// FlagCount 는 최근 터미널 판단을 (네임스페이스, Pod, 사용자, 단계) 별로 센 것이다.
+type FlagCount struct {
+	Namespace, Pod, User, Level string
+	Count                       int
+}
+
+// TerminalFlagged 는 since 뒤의 터미널 판단을 센다.
+func (s *Store) TerminalFlagged(ctx context.Context, since time.Time) ([]FlagCount, error) {
+	rows, err := s.pool.Query(ctx, `
+select detail->>'namespace', detail->>'name', coalesce(nullif(actor_login, ''), actor), detail->>'level', count(*)
+from audit_log where action = 'pod.exec.flagged' and ts >= $1
+group by 1, 2, 3, 4`, since)
+	if err != nil {
+		return nil, fmt.Errorf("터미널 판단 세기: %w", err)
+	}
+	defer rows.Close()
+	out := []FlagCount{}
+	for rows.Next() {
+		var c FlagCount
+		var ns, pod, level *string
+		if err := rows.Scan(&ns, &pod, &c.User, &level, &c.Count); err != nil {
+			return nil, err
+		}
+		c.Namespace, c.Pod, c.Level = deref(ns), deref(pod), deref(level)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
 // WorkloadChange 의 단계. 실행하면 시도(started)를 먼저 남기고 결과를 하나 더 남긴다.
 const (
 	ChangeDenied  = "denied"

@@ -25,6 +25,8 @@ const TYPES = [
 /** 바꾼 기록은 시도와 결과가 따로 있다. */
 const PHASE_SHORT: Record<string, string> = { started: "시작함", done: "마침", failed: "실패", unknown: "결과 모름" };
 const BAD_PHASES: ReadonlySet<string> = new Set(["failed", "unknown"]);
+/** 터미널 세션 판단 단계 (backend internal/backend/judge) */
+const FLAG_LEVEL: Record<string, string> = { anomalous: "이상", critical: "심각" };
 const PERIODS = [
   ["", "전체 기간"],
   ["1", "지난 24시간"],
@@ -109,9 +111,27 @@ export function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: Acc
           ["넣거나 뺀 사람", member ? <NameAndId v={member} /> : ""],
           ["종류", e.action === "resource.yaml.view" || e.action === "resource.delete" || e.action === "resource.patch" || e.action === "resource.create" || e.action.startsWith("workload.") ? str("kind") : ""],
           ["크기", typeof e.detail.to === "number" ? `${typeof e.detail.from === "number" ? `${e.detail.from}개에서 ` : ""}${e.detail.to}개로` : ""],
+          ["판단", e.action === "pod.exec.flagged" ? `${FLAG_LEVEL[str("level")] ?? str("level")} (점수 ${typeof e.detail.score === "number" ? e.detail.score.toFixed(2) : "?"})` : ""],
+          [
+            "이유",
+            e.action === "pod.exec.flagged" && Array.isArray(e.detail.reasons) ? (
+              <ul className="list-disc pl-4">
+                {e.detail.reasons.map((r, i) => (
+                  <li key={i}>{String(r)}</li>
+                ))}
+              </ul>
+            ) : (
+              ""
+            ),
+          ],
           [
             "명령",
-            e.action === "pod.exec.command" ? (
+            e.action === "pod.exec.flagged" ? (
+              <span>
+                <code className="font-mono text-xs break-all whitespace-pre-wrap">{str("command")}</code>
+                <span className="ml-2 text-xs text-ink-3">이 줄에서 판단이 올라감</span>
+              </span>
+            ) : e.action === "pod.exec.command" ? (
               <span>
                 <code className="font-mono text-xs break-all whitespace-pre-wrap">{str("command")}</code>
                 {e.detail.cancelled === true ? <span className="ml-2 text-xs text-ink-3">Ctrl-C로 버림</span> : null}
@@ -121,8 +141,8 @@ export function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: Acc
               ""
             ),
           ],
-          ["터미널", e.action === "pod.exec" || e.action === "pod.exec.command" ? <span className="font-mono text-xs">{str("session")}</span> : ""],
-          ["컨테이너", e.action === "pod.exec" || e.action === "pod.exec.command" ? str("container") : e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
+          ["터미널", e.action.startsWith("pod.exec") ? <span className="font-mono text-xs">{str("session")}</span> : ""],
+          ["컨테이너", e.action.startsWith("pod.exec") ? str("container") : e.action === "pod.logs.view" ? `${str("container")}${e.detail.previous === true ? " (재시작 전)" : e.detail.follow === true ? " (이어보기)" : ""}` : ""],
           ["키", e.action.startsWith("configmap.") ? <span className="font-mono text-xs">{str("key")}</span> : ""],
           ["원래 그룹", from ? <NameAndId v={from} /> : ""],
           ["만든 영역", unit ? <NameAndId v={unit} /> : ""],
@@ -188,7 +208,7 @@ export function Details({ e, me, directory, onNarrow }: { e: AuditEntry; me: Acc
             {`${e.actorNow || e.actor || "이 사람"}이(가) 한 일만 보기`}
           </button>
         ) : null}
-        {(e.action === "pod.exec" || e.action === "pod.exec.command") && str("session") ? (
+        {e.action.startsWith("pod.exec") && str("session") ? (
           <button type="button" onClick={() => onNarrow("session", str("session"))} className={BUTTON}>
             이 터미널의 열고 닫음과 명령 모두 보기
           </button>
@@ -322,12 +342,18 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
                   <strong className="order-1 min-w-0 truncate text-ink md:order-none" title={`사용자 ID ${e.actorId}`}>{actorLabel(e)}</strong>
                   <span className="order-4 col-start-2 min-w-0 truncate text-ink md:order-none md:col-start-auto">
                     {actionText(e.action, me.catalog)}
-                    {e.action === "pod.exec.command" && typeof e.detail.command === "string" ? <code className="ml-2 font-mono text-xs text-ink-2">{e.detail.command}</code> : null}
+                    {(e.action === "pod.exec.command" || e.action === "pod.exec.flagged") && typeof e.detail.command === "string" ? <code className="ml-2 font-mono text-xs text-ink-2">{e.detail.command}</code> : null}
                   </span>
                   <span className="order-5 col-start-2 min-w-0 truncate text-ink-2 md:order-none md:col-start-auto">{user ? `${user.name || user.id} → ${label}` : label}</span>
-                  <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.outcome === "denied" || BAD_PHASES.has(String(e.detail.phase)) ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>
-                    {PHASE_SHORT[changeText(e) === null ? "" : String(e.detail.phase)] ?? (e.outcome === "denied" ? "거부됨" : "성공")}
-                  </span>
+                  {e.action === "pod.exec.flagged" ? (
+                    <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.detail.level === "critical" ? "bg-st-error-soft text-st-error" : "bg-st-degraded-soft text-st-degraded"}`}>
+                      {FLAG_LEVEL[String(e.detail.level)] ?? "이상"}
+                    </span>
+                  ) : (
+                    <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.outcome === "denied" || BAD_PHASES.has(String(e.detail.phase)) ? "bg-st-error-soft text-st-error" : "bg-st-healthy-soft text-st-healthy"}`}>
+                      {PHASE_SHORT[changeText(e) === null ? "" : String(e.detail.phase)] ?? (e.outcome === "denied" ? "거부됨" : "성공")}
+                    </span>
+                  )}
                 </button>
                 {shown ? <Details e={e} me={me} directory={directory} onNarrow={narrow} /> : null}
               </li>

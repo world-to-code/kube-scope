@@ -69,6 +69,10 @@ func (f *fakeStore) AuditCommand(_ context.Context, who store.Actor, ns, name, u
 	return nil
 }
 
+func (f *fakeStore) AuditTerminalFlag(context.Context, store.Actor, store.TerminalFlag) error {
+	return nil
+}
+
 func (f *fakeStore) AuditSecret(_ context.Context, who store.Actor, action, ns, name, key, reason string) error {
 	f.audits = append(f.audits, strings.Join([]string{who.ID, action, ns, name, key, reason}, "|"))
 	return f.auditErr

@@ -338,6 +338,13 @@ func run(log *slog.Logger) error {
 		reg.MustRegister(pending)
 		go pendingLoop(ctx, st, pending, log)
 	}
+	if cfg.auth.Enabled() {
+		// 최근 15분의 터미널 이상 판단 (live 가 감사 기록에 남긴 pod.exec.flagged). 알림은 Prometheus 규칙(components/prometheus)이 보낸다.
+		flagged := prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "kubescope_terminal_flagged_recent",
+			Help: "최근 15분 동안 평소와 다르거나 위험하다고 판단한 터미널 세션 기록 수 (pod_namespace·terminal_pod: 수집 대상 레이블과 겹치지 않게)"}, []string{"pod_namespace", "terminal_pod", "user", "level"})
+		reg.MustRegister(flagged)
+		go flaggedLoop(ctx, st, flagged, log)
+	}
 	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays, "login", cfg.auth.Method())
 
 	select {
@@ -398,6 +405,32 @@ func pendingLoop(ctx context.Context, st *store.Store, g prometheus.Gauge, log *
 			}
 		} else {
 			g.Set(float64(n))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// flaggedLoop 은 30초마다 최근 15분의 터미널 판단을 센다. 지난 값은 지우고 새로 채워 15분이 지나면 알림이 풀리게 한다.
+func flaggedLoop(ctx context.Context, st *store.Store, g *prometheus.GaugeVec, log *slog.Logger) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		counts, err := st.TerminalFlagged(qctx, time.Now().Add(-15*time.Minute))
+		cancel()
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Warn("터미널 판단을 세지 못했다", "error", err)
+			}
+		} else {
+			g.Reset()
+			for _, c := range counts {
+				g.WithLabelValues(c.Namespace, c.Pod, c.User, c.Level).Set(float64(c.Count))
+			}
 		}
 		select {
 		case <-ctx.Done():

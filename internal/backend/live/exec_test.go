@@ -40,6 +40,20 @@ type term struct {
 	opened chan struct{}
 	failOn string
 	lines  []string // 기록한 명령
+	flags  []store.TerminalFlag
+}
+
+func (f *term) AuditTerminalFlag(_ context.Context, _ store.Actor, fl store.TerminalFlag) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.flags = append(f.flags, fl)
+	return nil
+}
+
+func (f *term) terminalFlags() []store.TerminalFlag {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]store.TerminalFlag(nil), f.flags...)
 }
 
 func (f *term) AuditCommand(_ context.Context, _ store.Actor, ns, name, uid, container, session, line string, approx, cancelled bool) error {
@@ -275,6 +289,31 @@ func TestExecSession(t *testing.T) {
 	r.wantAudits(t, "started| done|")
 	if got := r.commandLines(); len(got) != 1 || got[0] != "ls -al" {
 		t.Errorf("기록한 명령 %q", got)
+	}
+}
+
+// 친 명령으로 세션을 판단한다: 둘러보기는 그냥 두고, kill 에서 이상으로 올라 한 번 남긴다. Ctrl-C 로 버린 줄은 보지 않는다. 터미널은 막지 않는다.
+func TestExecJudgesCommands(t *testing.T) {
+	r := newTerm(t, nil)
+	c := r.open(t, execHello)
+	if e, _ := read(t, c); !e.Ready {
+		t.Fatalf("준비: %+v", e)
+	}
+	read(t, c)
+	for _, in := range []string{"ls\r", "history -c\x03", "kill -9 1\r", "kill -9 2\r"} {
+		_ = c.WriteMessage(websocket.BinaryMessage, []byte(in))
+		read(t, c)
+	}
+	_ = c.WriteMessage(websocket.BinaryMessage, []byte("exit"))
+	if reason, _ := ended(t, c); reason != "ended" {
+		t.Errorf("끝난 이유 %q", reason)
+	}
+	got := r.terminalFlags()
+	if len(got) != 1 || got[0].Level != "anomalous" || got[0].Command != "kill -9 1" || got[0].Namespace != "shop" || len(got[0].Session) != 24 || got[0].Score != 0.55 {
+		t.Fatalf("판단 기록 %+v", got)
+	}
+	if !strings.Contains(strings.Join(got[0].Reasons, ","), "kill") {
+		t.Errorf("이유 %v", got[0].Reasons)
 	}
 }
 

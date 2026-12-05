@@ -58,6 +58,9 @@ function setup(me: AccessMe, path = "/access") {
     "/access/clusters": { items: [{ id: "default", local: true }, { id: "east", local: false, createdAt: "2026-12-01T00:00:00Z", createdBy: "root", lastSeen: "2026-12-02T00:00:00Z" }] },
     "/access/audit": {
       items: [
+        { seq: 3, at: "2026-12-01T00:02:00Z", actorId: "me", actor: "lead", action: "pod.exec.flagged", target: "shop/web-1", outcome: "allowed",
+          detail: { kind: "Pod", namespace: "shop", name: "web-1", container: "app", session: "abc123", level: "anomalous", score: 0.55, command: "kill -9 1",
+            reasons: ["다른 프로세스에 시그널을 보냄 (kill) (kill)", "둘러보기 (ls)"] } },
         { seq: 2, at: "2026-12-01T00:01:00Z", actorId: "me", actor: "lead", action: "pod.exec.command", target: "shop/web-1", outcome: "allowed",
           detail: { kind: "Pod", namespace: "shop", name: "web-1", container: "app", session: "abc123", command: "ls -al /data", approx: true } },
         { seq: 1, at: "2026-12-01T00:00:00Z", actorId: "me", actor: "lead", action: "user.create", target: "dev", outcome: "denied", detail: {} },
@@ -481,6 +484,17 @@ describe("AccessPage", () => {
     expect(sent).toEqual([]); // 고르는 Enter 로 바로 넣지 않는다
     await user.click(screen.getByRole("button", { name: "추가" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/members", body: { group: "devs", user: "dev" } }]));
+  });
+
+  it("터미널 세션을 이상으로 판단한 기록이 이유와 함께 보인다", async () => {
+    const user = setup(ROOT, "/access?view=audit");
+    expect(await screen.findByText("터미널 이상 판단")).toBeInTheDocument();
+    expect(screen.getByText("kill -9 1")).toBeInTheDocument();
+    expect(screen.getByText("이상")).toBeInTheDocument();
+    await user.click(screen.getByText("터미널 이상 판단"));
+    expect(await screen.findByText("이상 (점수 0.55)")).toBeInTheDocument();
+    expect(screen.getByText("다른 프로세스에 시그널을 보냄 (kill) (kill)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "이 터미널의 열고 닫음과 명령 모두 보기" })).toBeInTheDocument();
   });
 
   it("터미널에서 입력한 명령이 감사 기록에 보인다", async () => {

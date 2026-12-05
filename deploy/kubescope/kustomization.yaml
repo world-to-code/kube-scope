@@ -52,6 +52,30 @@ patches:
                   summary: "KubeScope 권한 요청 {{ $value }}건이 결정을 기다립니다"
                   description: "그 권한을 줄 수 있는 사람이 승인하거나 거절합니다. 24시간 안에 정하지 않으면 요청은 만료됩니다."
                   runbook_url: "https://scope.ascode.click/access?view=requests"
+          - name: kubescope.terminal
+            rules:
+              # KubeScope 터미널에서 친 명령으로 세션을 이상(0.5)·심각(0.8)으로 판단하면 알린다 (backend kubescope_terminal_flagged_recent, 15분 창).
+              # 누가 무엇을 쳤는지는 감사 기록(이 터미널의 명령 모두 보기)에 있다. 막지는 않는다.
+              - alert: KubeScopeTerminalAnomalous
+                expr: label_replace(label_replace(max by (pod_namespace, terminal_pod, user, level) (kubescope_terminal_flagged_recent{level="anomalous"}) > 0, "namespace", "$1", "pod_namespace", "(.*)"), "pod", "$1", "terminal_pod", "(.*)")
+                labels:
+                  severity: warning
+                  category: security
+                  kube_chatops: "true" # 이 클러스터: demo 의 AlertmanagerConfig 가 에이전트 조사로 보낸다
+                annotations:
+                  runbook_url: "https://scope.ascode.click/access?view=audit"
+                  summary: "{{ $labels.user }} 의 터미널 세션이 평소와 다릅니다 ({{ $labels.namespace }}/{{ $labels.pod }})"
+                  description: "KubeScope 터미널에서 친 명령이 다른 프로세스 종료·기록 지우기·권한 변경·비밀 읽기 같은 신호에 걸렸습니다. 이유와 명령은 KubeScope 감사 기록에 있습니다."
+              - alert: KubeScopeTerminalCritical
+                expr: label_replace(label_replace(max by (pod_namespace, terminal_pod, user, level) (kubescope_terminal_flagged_recent{level="critical"}) > 0, "namespace", "$1", "pod_namespace", "(.*)"), "pod", "$1", "terminal_pod", "(.*)")
+                labels:
+                  severity: critical
+                  category: security
+                  kube_chatops: "true"
+                annotations:
+                  runbook_url: "https://scope.ascode.click/access?view=audit"
+                  summary: "{{ $labels.user }} 의 터미널 세션이 위험합니다 ({{ $labels.namespace }}/{{ $labels.pod }})"
+                  description: "위험 신호가 여럿 겹쳤습니다 (예: 프로세스 종료와 기록 지우기). 이유와 명령은 KubeScope 감사 기록에 있습니다. 격리나 권한 회수를 검토합니다."
   - patch: |
       apiVersion: apps/v1
       kind: Deployment
