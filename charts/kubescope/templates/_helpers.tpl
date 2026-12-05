@@ -36,8 +36,11 @@
 {{- $env = append $env (dict "name" "RUNTIME_JUDGE_LOKI_SELECTOR" "value" $int.runtimeJudge.lokiSelector) -}}
 {{- end -}}
 {{- end -}}
-{{- if and (eq $name "backend") $int.hubble.enabled -}}
+{{- if and (eq $name "backend") $int.hubble.enabled $int.hubble.relay -}}
 {{- $env = append $env (dict "name" "HUBBLE_RELAY_ADDR" "value" $int.hubble.relay) -}}
+{{- end -}}
+{{- if and (eq $name "backend") $int.hubble.enabled $int.hubble.lokiSelector $root.Values.loki.url -}}
+{{- $env = append $env (dict "name" "HUBBLE_LOKI_SELECTOR" "value" $int.hubble.lokiSelector) -}}
 {{- end -}}
 {{- if and (eq $name "backend") $int.istio.enabled -}}
 {{- $env = append $env (dict "name" "ISTIO_ACCESS_LOGS" "value" "true") -}}

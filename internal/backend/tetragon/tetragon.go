@@ -293,3 +293,23 @@ func (c *Client) lines(ctx context.Context, q string, from, to time.Time, direct
 	}
 	return lines, nil
 }
+
+// Lines 는 다른 연동(예: Hubble 흐름 내보내기)이 같은 Loki 에서 줄을 읽게 한다. sel 은 {레이블="값"} 꼴, contains 는 줄에 들어 있어야 하는 글.
+// 오래된 것부터, 최대 2000줄. 두 번째 값이 참이면 상한에 걸렸다.
+func (c *Client) Lines(ctx context.Context, sel string, contains []string, from, to time.Time) ([]string, bool, error) {
+	if c == nil || c.base == nil {
+		return nil, false, ErrUnavailable
+	}
+	if !selector.MatchString(sel) {
+		return nil, false, fmt.Errorf("선택자는 {레이블=\"값\", ...} 꼴이어야 한다: %q", sel)
+	}
+	q := sel
+	for _, s := range contains {
+		q += " |= " + quote(s)
+	}
+	lines, err := c.lines(ctx, q, from, to, "forward")
+	if err != nil {
+		return nil, false, err
+	}
+	return lines, len(lines) >= scanMax, nil
+}

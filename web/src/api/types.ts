@@ -1488,4 +1488,6 @@ export interface FlowList {
   to: string;
   items: FlowSummary[];
   truncated: boolean;
+  /** export: Loki 에 모인 흐름 내보내기(지난 사건), relay: Relay 의 메모리(최근 것만) */
+  source?: "export" | "relay";
 }

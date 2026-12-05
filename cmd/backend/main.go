@@ -65,6 +65,7 @@ type config struct {
 	prom          *prom.Client
 	tetragon      *tetragon.Client
 	hubble        *hubble.Client
+	hubbleLoki    string
 	istio         bool
 	clusterID     string
 	auth          auth.Config
@@ -148,6 +149,10 @@ func loadConfig(getenv func(string) string) (config, error) {
 		if c.hubble, err = hubble.New(v); err != nil {
 			return c, err
 		}
+	}
+	// 지난 흐름: Loki 에 모인 Hubble 흐름 내보내기 (LOKI_URL 이 있어야 한다)
+	if c.hubbleLoki = getenv("HUBBLE_LOKI_SELECTOR"); c.hubbleLoki != "" && c.tetragon == nil {
+		return c, errors.New("HUBBLE_LOKI_SELECTOR 는 LOKI_URL 과 함께 쓴다")
 	}
 	switch v := getenv("ISTIO_ACCESS_LOGS"); v {
 	case "", "false":
@@ -288,6 +293,9 @@ func run(log *slog.Logger) error {
 		apiSrv.WithHubble(cfg.hubble)
 		defer cfg.hubble.Close()
 		log.Info("파드의 네트워크 흐름을 Hubble Relay 에서 읽는다", "relay", cfg.hubble.Addr())
+	}
+	if cfg.hubbleLoki != "" {
+		apiSrv.WithHubbleExport(cfg.hubbleLoki)
 	}
 	apiSrv.WithIstio(cfg.istio)
 	if cfg.prom != nil {

@@ -283,7 +283,11 @@ function FlowNote({ flows, pending, failed }: { flows: FlowList | undefined; pen
   else {
     const dropped = flows.items.filter((f) => f.verdict === "dropped").reduce((n, f) => n + f.count, 0);
     const world = flows.items.filter((f) => f.direction === "out" && !f.peer.pod && !f.peer.namespace).length;
-    text = `Hubble: 격리 앞뒤 30분 흐름 ${flows.items.length}묶음${dropped ? `, 막힌 연결 ${dropped}번` : ""}${world ? `, 바깥 상대 ${world}곳` : ""}. 막힌 연결·바깥 연결·HTTP·DNS 를 경과에 넣었습니다.${flows.truncated ? " 흐름이 많아 앞부분만 읽었습니다." : ""}`;
+    const where = flows.source === "export" ? "흐름 내보내기(Loki)" : "Relay";
+    text =
+      flows.items.length === 0 && flows.source === "relay"
+        ? "Hubble Relay 에 이 무렵의 흐름이 없습니다. Relay 는 노드마다 최근 흐름만 메모리에 둡니다. 지난 사건은 흐름 내보내기를 Loki 로 모으고 integrations.hubble.lokiSelector 를 주면 보입니다."
+        : `Hubble ${where}: 격리 앞뒤 30분 흐름 ${flows.items.length}묶음${dropped ? `, 막힌 연결 ${dropped}번` : ""}${world ? `, 바깥 상대 ${world}곳` : ""}. 막힌 연결·바깥 연결·HTTP·DNS 를 경과에 넣었습니다.${flows.truncated ? " 흐름이 많아 앞부분만 읽었습니다." : ""}`;
   }
   return <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{text}</p>;
 }

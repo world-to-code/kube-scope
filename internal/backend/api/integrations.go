@@ -45,6 +45,12 @@ func (s *Server) WithHubble(c *hubble.Client) *Server {
 	return s
 }
 
+// WithHubbleExport 는 지난 흐름을 Loki 에 모인 Hubble 흐름 내보내기(hubble.export)에서 읽게 한다. sel 은 그 스트림 (Loki 는 LOKI_URL).
+func (s *Server) WithHubbleExport(sel string) *Server {
+	s.hubbleLoki = sel
+	return s
+}
+
 // WithIstio 는 웹 요청을 Istio 사이드카(istio-proxy)의 접근 로그에서도 찾게 한다.
 func (s *Server) WithIstio(on bool) *Server {
 	s.istio = on
@@ -91,9 +97,9 @@ func (s *Server) integrations(r *http.Request) (any, error) {
 			{ID: "runtimeJudge", Name: "런타임 이상 판단기", State: state(judgeOn, false),
 				Adds:  "파드 안 세션을 점수 매긴 판단(보안 › 런타임 판단)",
 				Setup: "integrations.runtimeJudge.lokiSelector (판단기 로그 스트림, Tetragon 기록이 있어야 판단합니다)"},
-			{ID: "hubble", Name: "Hubble (Cilium)", State: state(s.hubble.Configured(), cilium), Detected: cilium,
-				Adds:  "격리된 파드가 주고받은 연결, 막힌 연결과 막은 정책, (L7 가시성이 켜져 있으면) HTTP·DNS 요청",
-				Setup: "integrations.hubble.enabled, integrations.hubble.relay (기본 hubble-relay.kube-system.svc:80)", Detail: s.hubble.Addr()},
+			{ID: "hubble", Name: "Hubble (Cilium)", State: state(s.hubbleOn(), cilium), Detected: cilium,
+				Adds:  "격리된 파드가 주고받은 연결, 막힌 연결과 막은 정책, (L7 가시성이 켜져 있으면) HTTP·DNS 요청. Relay 는 노드마다 최근 흐름만 메모리에 두므로 지난 사건은 흐름 내보내기를 Loki 로 모아야 보입니다",
+				Setup: "integrations.hubble.enabled, integrations.hubble.relay (기본 hubble-relay.kube-system.svc:80), 지난 흐름은 integrations.hubble.lokiSelector", Detail: s.hubbleDetail()},
 			{ID: "istio", Name: "Istio", State: state(s.istio, istio), Detected: istio,
 				Adds:  "앱이 접근 로그를 남기지 않아도 사이드카(istio-proxy)의 접근 로그에서 웹 요청을 찾습니다",
 				Setup: "integrations.istio.enabled (메시의 접근 로그가 켜져 있어야 합니다: meshConfig.accessLogFile=/dev/stdout)"},
@@ -106,6 +112,21 @@ func (s *Server) integrations(r *http.Request) (any, error) {
 }
 
 // 네트워크 흐름 ------------------------------------------------------------
+
+func (s *Server) hubbleExport() bool { return s.hubbleLoki != "" && s.tetragon != nil }
+
+func (s *Server) hubbleOn() bool { return s.hubble.Configured() || s.hubbleExport() }
+
+func (s *Server) hubbleDetail() string {
+	var parts []string
+	if s.hubble.Configured() {
+		parts = append(parts, "Relay "+s.hubble.Addr())
+	}
+	if s.hubbleExport() {
+		parts = append(parts, "내보내기 "+s.hubbleLoki)
+	}
+	return strings.Join(parts, " · ")
+}
 
 const (
 	flowsWindow = time.Hour
@@ -120,6 +141,8 @@ type flowList struct {
 	To        time.Time        `json:"to"`
 	Items     []hubble.Summary `json:"items"`
 	Truncated bool             `json:"truncated"`
+	// 읽은 곳: export(Loki 에 모인 흐름 내보내기, 지난 사건) | relay(Relay 의 메모리, 최근 것만)
+	Source string `json:"source,omitempty"`
 }
 
 // networkFlows 는 ?namespace&pod&from&to(기본 지난 1시간, 최대 6시간)에 그 파드가 주고받은 흐름을 묶어 준다.
@@ -150,7 +173,7 @@ func (s *Server) networkFlows(r *http.Request) (any, error) {
 	}
 	out := flowList{State: securityOK, From: from, To: to, Items: []hubble.Summary{}}
 	ctx := r.Context()
-	if !s.hubble.Configured() || s.cl(ctx) != s.cluster {
+	if !s.hubbleOn() || s.cl(ctx) != s.cluster {
 		out.State = securityNotConfigured
 		return out, nil
 	}
@@ -158,14 +181,29 @@ func (s *Server) networkFlows(r *http.Request) (any, error) {
 		out.State = securityForbidden
 		return out, nil
 	}
-	flows, truncated, err := s.hubble.Flows(ctx, ns, pod, from, to)
-	if err != nil {
-		if !errors.Is(err, hubble.ErrUnavailable) {
-			return nil, badRequest("%v", err)
+	var flows []hubble.Flow
+	var truncated bool
+	if s.hubbleExport() {
+		// 지난 흐름: 내보낸 줄 가운데 이 파드 이름이 든 것만 읽고, 출발·도착 파드로 다시 거른다
+		lines, more, err := s.tetragon.Lines(ctx, s.hubbleLoki, []string{`"` + ns + `"`, `"` + pod + `"`}, from, to)
+		if err != nil {
+			s.log.Warn("Loki 에서 Hubble 흐름을 읽지 못했다", "err", err)
+			out.State = securityUnavailable
+			return out, nil
 		}
-		s.log.Warn("Hubble Relay 를 읽지 못했다", "err", err)
-		out.State = securityUnavailable
-		return out, nil
+		flows, truncated, out.Source = hubble.ParseExported(lines), more, "export"
+	} else {
+		var err error
+		flows, truncated, err = s.hubble.Flows(ctx, ns, pod, from, to)
+		if err != nil {
+			if !errors.Is(err, hubble.ErrUnavailable) {
+				return nil, badRequest("%v", err)
+			}
+			s.log.Warn("Hubble Relay 를 읽지 못했다", "err", err)
+			out.State = securityUnavailable
+			return out, nil
+		}
+		out.Source = "relay"
 	}
 	items := hubble.Summarize(flows, ns, pod)
 	if len(items) > flowsItems {

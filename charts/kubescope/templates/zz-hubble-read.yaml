@@ -1,5 +1,5 @@
 # 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
-{{- if .Values.integrations.hubble.enabled }}
+{{- if and .Values.integrations.hubble.enabled .Values.integrations.hubble.relay }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

@@ -326,7 +326,7 @@ describe("SecurityPage", () => {
       "/api/v1/channel-messages": () => ({ items: [] }),
       "/api/v1/integrations": () => ({ builtin: [], items: [{ id: "hubble", name: "Hubble", state: "on", detected: true, adds: "", setup: "" }] }),
       "/api/v1/network/flows": () => ({
-        state: "ok", from: t(-30), to: t(30), truncated: false,
+        state: "ok", from: t(-30), to: t(30), truncated: false, source: "relay",
         items: [
           flow(-2, { peer: { ip: "203.0.113.7", names: ["evil.example"] }, port: 443 }),
           flow(-1, { peer: { namespace: "demo", pod: "db-0", workload: "db" }, port: 5432 }), // 클러스터 안 평범한 연결: 넣지 않는다
@@ -337,7 +337,7 @@ describe("SecurityPage", () => {
     renderApp(<SecurityPage />, "/security?view=quarantine&namespace=demo");
     const card = (await screen.findByRole("list", { name: "격리된 파드" })).querySelector("li") as HTMLElement;
     const story = await within(card).findByRole("region", { name: "사건 경과" });
-    await within(card).findByText(/Hubble: 격리 앞뒤 30분 흐름 3묶음, 막힌 연결 4번/);
+    await within(card).findByText(/Hubble Relay: 격리 앞뒤 30분 흐름 3묶음, 막힌 연결 4번/);
     const steps = within(story).getAllByRole("listitem").map((li) => li.textContent ?? "");
     expect(steps[0]).toContain("터미널에서 친 명령");
     expect(steps[0]).toContain("cat /etc/shadow");

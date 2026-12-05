@@ -1,7 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -95,5 +99,42 @@ func TestNetworkFlows(t *testing.T) {
 	got = flowList{}
 	if code := get(t, h, "/api/v1/network/flows?namespace=demo&pod=web-1", &got); code != 200 || got.State != "unavailable" {
 		t.Fatalf("Relay 꺼짐: %d %+v", code, got)
+	}
+}
+
+// 지난 흐름은 Loki 에 모인 Hubble 흐름 내보내기에서 읽는다 (Relay 는 최근 것만).
+func TestNetworkFlowsFromExport(t *testing.T) {
+	var query string
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query().Get("query")
+		line := `{"flow":{"time":"2025-12-31T23:30:00Z","verdict":"DROPPED","IP":{"source":"10.0.2.9","destination":"203.0.113.7"},"l4":{"TCP":{"source_port":5,"destination_port":443}},"source":{"namespace":"demo","pod_name":"web-1"},"destination":{},"drop_reason_desc":"POLICY_DENIED"}}`
+		other := `{"flow":{"time":"2025-12-31T23:31:00Z","verdict":"FORWARDED","source":{"namespace":"demo","pod_name":"web-10"},"destination":{"namespace":"demo","pod_name":"db"}}}`
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"result": []any{map[string]any{"values": [][2]string{{"1", line}, {"2", other}}}}}})
+		_, _ = w.Write(b)
+	}))
+	defer loki.Close()
+	s, h := newTestServer(&fakeReader{})
+	c, err := tetragon.New(loki.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.WithTetragon(c).WithHubbleExport(`{app="hubble-export"}`)
+	var got flowList
+	if code := get(t, h, "/api/v1/network/flows?namespace=demo&pod=web-1", &got); code != 200 || got.State != "ok" || got.Source != "export" || len(got.Items) != 1 ||
+		got.Items[0].Verdict != "dropped" || got.Items[0].Peer.IP != "203.0.113.7" {
+		t.Fatalf("%d %+v", code, got)
+	}
+	if !strings.HasPrefix(query, `{app="hubble-export"} |= "\"demo\"" |= "\"web-1\""`) {
+		t.Fatalf("질의: %s", query)
+	}
+	var integ integrationList
+	get(t, h, "/api/v1/integrations", &integ)
+	for _, i := range integ.Items {
+		if i.ID == "hubble" && (i.State != "on" || !strings.Contains(i.Detail, "내보내기")) {
+			t.Fatalf("연동: %+v", i)
+		}
+		if i.ID == "tetragon" && i.State != "off" {
+			t.Fatalf("Tetragon 선택자 없음: %+v", i)
+		}
 	}
 }

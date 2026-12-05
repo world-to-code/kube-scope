@@ -75,11 +75,12 @@ type Server struct {
 	usage   map[nodeKey]NodeUsage // 클러스터와 노드 이름 → 가장 최근 사용량
 
 	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.
-	prom      *prom.Client
-	tetragon  *tetragon.Client
-	hubble    *hubble.Client
-	istio     bool
-	usageKeep time.Duration // DB 에 사용량을 남기는 기간
+	prom       *prom.Client
+	tetragon   *tetragon.Client
+	hubble     *hubble.Client
+	hubbleLoki string
+	istio      bool
+	usageKeep  time.Duration // DB 에 사용량을 남기는 기간
 
 	clusters Clusters
 }

@@ -82,7 +82,11 @@ integrations:
   # backend 에서 Relay(kube-system, k8s-app=hubble-relay)의 4245 로 나가는 정책도 만든다. Relay 의 서버 TLS 는 꺼져 있어야 한다 (Cilium 기본값).
   hubble:
     enabled: false
+    # Relay: 노드마다 최근 흐름만 메모리에 둔다(기본 4095개, 바쁜 클러스터에선 몇 초~몇 분). 비우면 Relay 를 읽지 않는다.
     relay: hubble-relay.kube-system.svc:80
+    # 지난 사건의 흐름: Cilium 의 흐름 내보내기(hubble.export)를 Loki 로 모았다면 그 스트림. 있으면 Relay 보다 이것을 읽는다. loki.url 이 있어야 한다.
+    # 예: '{namespace="kube-system", container="cilium-agent", filename=~".*hubble.*"}'
+    lokiSelector: ""
   # Istio: 앱이 접근 로그를 남기지 않아도 사이드카(istio-proxy)의 접근 로그에서 웹 요청을 찾는다.
   # 메시의 접근 로그가 켜져 있어야 한다 (meshConfig.accessLogFile: /dev/stdout). 읽기는 파드 로그와 같아 추가 권한이 없다.
   istio:
