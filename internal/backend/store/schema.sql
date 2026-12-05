@@ -521,3 +521,5 @@ create table if not exists github_state (
   user_id    text        not null,
   created_at timestamptz not null default now()
 );
+-- 어느 조직에 만들려 했나 (비면 본인 계정). GitHub 는 모르는 조직이면 말없이 본인 계정에 만들므로, 돌아왔을 때 견줘 본다.
+alter table github_state add column if not exists org text not null default '';

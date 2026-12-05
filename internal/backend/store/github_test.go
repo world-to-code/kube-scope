@@ -11,33 +11,33 @@ func TestGitHubAppAndState(t *testing.T) {
 	if list, err := s.GitHubApps(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("처음: %v", err)
 	}
-	old, err := s.NewGitHubState(ctx, root)
+	old, err := s.NewGitHubState(ctx, root, "my-org")
 	if err != nil {
 		t.Fatal(err)
 	}
-	state, err := s.NewGitHubState(ctx, root)
+	state, err := s.NewGitHubState(ctx, root, "my-org")
 	if err != nil || state == old || len(state) < 40 {
 		t.Fatalf("%q %v", state, err)
 	}
 	// 다시 시작하면 이전 값은 못 쓴다. 남의 값도 못 쓴다. 한 번만 쓴다.
-	if err := s.ClaimGitHubState(ctx, root, old); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ClaimGitHubState(ctx, root, old); !errors.Is(err, ErrNotFound) {
 		t.Errorf("이전 값: %v", err)
 	}
-	if err := s.ClaimGitHubState(ctx, other, state); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ClaimGitHubState(ctx, other, state); !errors.Is(err, ErrNotFound) {
 		t.Errorf("남의 값: %v", err)
 	}
-	if err := s.ClaimGitHubState(ctx, root, state); err != nil {
+	if org, err := s.ClaimGitHubState(ctx, root, state); err != nil || org != "my-org" {
 		t.Fatal(err)
 	}
-	if err := s.ClaimGitHubState(ctx, root, state); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ClaimGitHubState(ctx, root, state); !errors.Is(err, ErrNotFound) {
 		t.Errorf("두 번째: %v", err)
 	}
 	// 오래된 값은 못 쓴다
-	stale, _ := s.NewGitHubState(ctx, root)
+	stale, _ := s.NewGitHubState(ctx, root, "my-org")
 	if _, err := s.pool.Exec(ctx, `update github_state set created_at = now() - interval '61 minutes'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ClaimGitHubState(ctx, root, stale); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ClaimGitHubState(ctx, root, stale); !errors.Is(err, ErrNotFound) {
 		t.Errorf("오래된 값: %v", err)
 	}
 

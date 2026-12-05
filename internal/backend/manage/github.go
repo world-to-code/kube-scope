@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
@@ -36,8 +37,8 @@ const GitHubPage = "/access"
 // GitHubStore 는 연결이 쓰는 저장소다.
 type GitHubStore interface {
 	GitHubApps(ctx context.Context) ([]store.GitHubApp, error)
-	NewGitHubState(ctx context.Context, who store.Actor) (string, error)
-	ClaimGitHubState(ctx context.Context, who store.Actor, state string) error
+	NewGitHubState(ctx context.Context, who store.Actor, org string) (string, error)
+	ClaimGitHubState(ctx context.Context, who store.Actor, state string) (string, error)
 	SaveGitHubApp(ctx context.Context, who store.Actor, a store.GitHubApp) error
 	DeleteGitHubApp(ctx context.Context, who store.Actor, appID int64) error
 }
@@ -163,7 +164,16 @@ func (s *Server) githubManifest(r *http.Request, who store.Actor) (any, error) {
 	if !github.ValidName(in.Name) || (in.Org != "" && !github.ValidOrg(in.Org)) {
 		return nil, access.ErrInvalid
 	}
-	state, err := g.Store.NewGitHubState(r.Context(), who)
+	// GitHub 는 없는 조직(오타)이나 내가 관리하지 않는 조직이면 오류 없이 내 계정에 앱을 만든다. 떠나기 전에 조직이 있는지 본다.
+	if in.Org != "" {
+		switch found, err := g.Client.OrgExists(r.Context(), in.Org); {
+		case err != nil:
+			s.log.Warn("GitHub 조직 확인", "org", in.Org, "error", err) // 확인하지 못했다: 막지 않고, 돌아왔을 때 소유자를 견준다
+		case !found:
+			return nil, errGitHubNoOrg
+		}
+	}
+	state, err := g.Store.NewGitHubState(r.Context(), who, in.Org)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +206,8 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	if err := g.Store.ClaimGitHubState(ctx, who, q.Get("state")); err != nil {
+	org, err := g.Store.ClaimGitHubState(ctx, who, q.Get("state"))
+	if err != nil {
 		back("expired")
 		return
 	}
@@ -204,6 +215,15 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Warn("GitHub App 만들기", "error", err)
 		back("refused")
+		return
+	}
+	// 조직에 만들려 했는데 다른 계정에 만들어졌다 (그 조직의 앱을 만들 권한이 없으면 GitHub 가 내 계정으로 돌린다).
+	// 바란 것이 아니므로 연결하지 않고, 어디에 생겼는지 알려 지우게 한다.
+	if org != "" && !strings.EqualFold(org, app.Owner.Login) {
+		s.log.Warn("GitHub App 이 다른 계정에 만들어졌다", "wanted", org, "owner", app.Owner.Login, "slug", app.Slug)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		http.Redirect(w, r, GitHubPage+"?view=github&result=wrongowner&wanted="+url.QueryEscape(org)+"&owner="+url.QueryEscape(app.Owner.Login)+"&app="+url.QueryEscape(app.Slug), http.StatusSeeOther)
 		return
 	}
 	sealed, err := g.Box.Seal([]byte(app.PEM), githubPurpose)
@@ -239,4 +259,7 @@ func (s *Server) githubDisconnect(r *http.Request, who store.Actor) (any, error)
 	return nil, nil
 }
 
-var errGitHubOff = errors.New("GitHub 연결을 쓸 수 없다")
+var (
+	errGitHubOff   = errors.New("GitHub 연결을 쓸 수 없다")
+	errGitHubNoOrg = errors.New("GitHub 에 그 조직이 없다")
+)

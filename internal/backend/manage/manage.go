@@ -193,6 +193,8 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, out any, err err
 		reply(w, http.StatusNotFound, problem("not_found", "대상을 찾을 수 없습니다"))
 	case errors.Is(err, access.ErrDenied):
 		reply(w, http.StatusForbidden, problem("forbidden", "이 작업을 할 권한이 없습니다"))
+	case errors.Is(err, errGitHubNoOrg):
+		reply(w, http.StatusBadRequest, problem("no_org", "GitHub 에 그런 조직이 없습니다. 이름을 확인하세요 (주소 github.com/<조직> 의 그 이름)"))
 	case errors.Is(err, errGitHubOff):
 		reply(w, http.StatusConflict, problem("unavailable", s.GitHub.unavailable()))
 	case errors.Is(err, store.ErrClusterExists):

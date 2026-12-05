@@ -97,4 +97,18 @@ describe("저장소 연결", () => {
     expect(screen.getByRole("link", { name: "GitHub 의 앱 권한 화면" })).toHaveAttribute("href", "https://github.com/settings/apps/kubescope-t/permissions");
     expect(screen.getByText(/권한: contents read, metadata read$/)).toBeInTheDocument();
   });
+
+  it("조직을 적으면 GitHub 단추의 이름을 확인하라고 알리고, 다른 계정에 만들어져 돌아오면 연결하지 않았다고 알린다", async () => {
+    stub(EMPTY);
+    const user = userEvent.setup();
+    renderApp(<GitHubLink submit={vi.fn()} />, "/access?view=github&result=wrongowner&wanted=my-org&owner=me&app=kubescope-x");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("조직 my-org 가 아니라 me 계정에 앱이 만들어져, 연결하지 않았습니다.");
+    expect(within(alert).getByRole("link", { name: "GitHub 에서 지우세요" })).toHaveAttribute("href", "https://github.com/settings/apps/kubescope-x/advanced");
+    expect(screen.queryByTestId("org-check")).toBeNull();
+    await user.type(await screen.findByPlaceholderText("예: my-org"), "my-org");
+    expect(screen.getByTestId("org-check")).toHaveTextContent("“Create GitHub App for my-org”");
+    await user.click(within(alert).getByRole("button", { name: "닫기" }));
+    expect(screen.getByTestId("location").textContent).toBe("/access?view=github");
+  });
 });

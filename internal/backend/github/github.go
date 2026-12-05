@@ -77,6 +77,23 @@ func (c *Client) NewAppURL(org, state string) string {
 	return base + "?state=" + url.QueryEscape(state)
 }
 
+// OrgExists 는 그 이름의 조직이 GitHub 에 있는가다. 로그인 없이 묻는다 (공개 정보).
+// 사람 계정의 이름이면 false 다: 조직의 앱은 조직에만 만든다.
+func (c *Client) OrgExists(ctx context.Context, org string) (bool, error) {
+	if !ValidOrg(org) {
+		return false, nil
+	}
+	var raw struct {
+		Login string `json:"login"`
+	}
+	err := c.do(ctx, http.MethodGet, "/orgs/"+url.PathEscape(org), "", nil, &raw)
+	if err != nil && strings.HasSuffix(err.Error(), "HTTP 404") {
+		return false, nil
+	}
+	// 그 밖의 거절(로그인 없는 요청의 횟수 제한 등)은 "없다" 가 아니라 "모른다" 다
+	return err == nil, err
+}
+
 // PermissionsURL 은 앱의 권한을 바꾸는 GitHub 화면이다. 소유자가 조직이면 조직의 설정 아래에 있다.
 func (c *Client) PermissionsURL(owner, slug string, org bool) string {
 	if org {

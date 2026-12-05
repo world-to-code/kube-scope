@@ -33,6 +33,8 @@ func fakeGitHub(t *testing.T) (*httptest.Server, string) {
 		switch r.Method + " " + r.URL.Path {
 		case "POST /app-manifests/goodcode/conversions":
 			json.NewEncoder(w).Encode(map[string]any{"id": 77, "slug": "kubescope-t", "name": "KubeScope t", "html_url": "https://github.com/apps/kubescope-t", "pem": pemKey, "owner": map[string]string{"login": "me"}}) //nolint:errcheck
+		case "GET /orgs/my-org":
+			w.Write([]byte(`{"login":"my-org"}`)) //nolint:errcheck
 		case "GET /app/installations":
 			w.Write([]byte(`[{"id":5,"html_url":"https://github.com/settings/installations/5","repository_selection":"selected","account":{"login":"me"}}]`)) //nolint:errcheck
 		case "POST /app/installations/5/access_tokens":
@@ -96,6 +98,21 @@ func TestGitHubConnect(t *testing.T) {
 	if err := json.Unmarshal([]byte(start["manifest"].(string)), &m); err != nil || m["redirect_url"] != site+"/api/v1/access/github/callback" || m["public"] != false {
 		t.Fatalf("manifest: %v %v", m, err)
 	}
+
+	// GitHub 에 없는 조직(오타)이면 떠나기 전에 막는다.
+	if out := c.want(400, "root", "POST", "/github/manifest", `{"name":"ok","org":"nope"}`); !strings.Contains(out["error"].(map[string]any)["message"].(string), "조직이 없습니다") {
+		t.Errorf("없는 조직: %v", out)
+	}
+	// 조직에 만들려 했는데 GitHub 가 내 계정에 만들어 돌려보냈다 (그 조직의 앱을 만들 권한이 없는 경우): 연결하지 않는다.
+	if got := c.callback("root", "code=goodcode&state="+state); got != "wrongowner" {
+		t.Fatalf("다른 계정에 만들어진 앱: %s", got)
+	}
+	if st := c.want(200, "root", "GET", "/github", ""); len(st["apps"].([]any)) != 0 {
+		t.Fatalf("바라지 않은 앱이 저장됐다: %v", st)
+	}
+	start = c.want(200, "root", "POST", "/github/manifest", `{"name":"KubeScope t"}`)
+	action, _ = url.Parse(start["action"].(string))
+	state = action.Query().Get("state")
 
 	// 남이 그 state 로 돌아오거나, state 가 틀리면 저장하지 않는다. 틀린 시도가 맞는 state 를 태우지도 않는다.
 	if got := c.callback("lead", "code=goodcode&state="+state); got != "forbidden" {

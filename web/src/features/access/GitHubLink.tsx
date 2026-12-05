@@ -115,6 +115,8 @@ export function GitHubLink({ submit = submitManifest }: { submit?: (action: stri
   const [name, setName] = useState("KubeScope");
   const [org, setOrg] = useState("");
   const [adding, setAdding] = useState(false);
+  // 조직에 만들려 했는데 GitHub 가 다른 계정에 만들었다: 연결하지 않았고, 어디에 생겼는지 알려 지우게 한다.
+  const wrong = params.get("result") === "wrongowner" ? { wanted: params.get("wanted") ?? "", owner: params.get("owner") ?? "", app: params.get("app") ?? "" } : null;
   const result = RESULT[params.get("result") ?? ""];
   const data = q.data;
   const apps = data?.apps ?? [];
@@ -123,7 +125,7 @@ export function GitHubLink({ submit = submitManifest }: { submit?: (action: stri
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        next.delete("result");
+        for (const k of ["result", "wanted", "owner", "app"]) next.delete(k);
         return next;
       },
       { replace: true },
@@ -135,6 +137,24 @@ export function GitHubLink({ submit = submitManifest }: { submit?: (action: stri
       {result ? (
         <div role="status" className={`flex flex-wrap items-center gap-3 rounded-md border px-4 py-3 text-sm ${result.ok ? "border-st-healthy bg-st-healthy-soft" : "border-st-error bg-st-error-soft"}`}>
           <p className="min-w-0 flex-1 font-semibold text-ink">{result.text}</p>
+          <button type="button" className={BUTTON} onClick={dismiss}>
+            닫기
+          </button>
+        </div>
+      ) : null}
+
+      {wrong ? (
+        <div role="alert" className="flex flex-wrap items-start gap-3 rounded-md border border-st-error bg-st-error-soft px-4 py-3 text-sm text-ink">
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">{`조직 ${wrong.wanted} 가 아니라 ${wrong.owner} 계정에 앱이 만들어져, 연결하지 않았습니다.`}</p>
+            <p className="mt-1 text-ink-2">
+              {`GitHub 는 그 조직의 앱을 만들 권한이 없으면 오류 없이 내 계정에 만듭니다. ${wrong.wanted} 의 소유자이거나 GitHub App 관리자여야 합니다. 방금 생긴 앱은 쓰이지 않으니 `}
+              <a href={`https://github.com/settings/apps/${encodeURIComponent(wrong.app)}/advanced`} target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2">
+                GitHub 에서 지우세요
+              </a>
+              .
+            </p>
+          </div>
           <button type="button" className={BUTTON} onClick={dismiss}>
             닫기
           </button>
@@ -210,6 +230,11 @@ export function GitHubLink({ submit = submitManifest }: { submit?: (action: stri
                 </button>
               ) : null}
             </div>
+            {org !== "" && ORG.test(org) ? (
+              <p data-testid="org-check" className="text-sm text-ink-2">
+                {`GitHub 화면의 단추가 “Create GitHub App for ${org}” 인지 확인하고 누르세요. 다른 이름(내 계정)이 적혀 있으면 그 조직에 앱을 만들 권한이 없는 것이니 만들지 마세요.`}
+              </p>
+            ) : null}
             <Failure error={change.error} />
           </form>
         ) : null}

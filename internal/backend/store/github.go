@@ -45,7 +45,7 @@ func (s *Store) GitHubApps(ctx context.Context) ([]GitHubApp, error) {
 }
 
 // NewGitHubState 는 앱 만들기를 시작하는 사람의 일회용 값을 만든다. 그 사람의 이전 값과 오래된 값은 지운다.
-func (s *Store) NewGitHubState(ctx context.Context, who Actor) (string, error) {
+func (s *Store) NewGitHubState(ctx context.Context, who Actor, org string) (string, error) {
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -55,10 +55,10 @@ func (s *Store) NewGitHubState(ctx context.Context, who Actor) (string, error) {
 		if _, err := tx.Exec(ctx, `delete from github_state where user_id = $1 or created_at < now() - $2::interval`, who.ID, GitHubStateTTL.String()); err != nil {
 			return fmt.Errorf("GitHub state 정리: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `insert into github_state (state_hash, user_id) values ($1, $2)`, keyHash(state), who.ID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into github_state (state_hash, user_id, org) values ($1, $2, $3)`, keyHash(state), who.ID, clean(org)); err != nil {
 			return fmt.Errorf("GitHub state 저장: %w", err)
 		}
-		return audit(ctx, tx, who, change{action: "github.connect.start"}, "allowed")
+		return audit(ctx, tx, who, change{action: "github.connect.start", target: clean(org)}, "allowed")
 	})
 	if err != nil {
 		return "", err
@@ -66,17 +66,19 @@ func (s *Store) NewGitHubState(ctx context.Context, who Actor) (string, error) {
 	return state, nil
 }
 
-// ClaimGitHubState 는 일회용 값을 쓴다. 시작한 사람의 것이 아니거나 이미 썼거나 오래됐으면 ErrNotFound.
-func (s *Store) ClaimGitHubState(ctx context.Context, who Actor, state string) error {
-	tag, err := s.pool.Exec(ctx, `delete from github_state where state_hash = $1 and user_id = $2 and created_at >= now() - $3::interval`,
-		keyHash(state), who.ID, GitHubStateTTL.String())
+// ClaimGitHubState 는 일회용 값을 쓰고, 시작할 때 적은 조직을 돌려준다 (본인 계정이면 빈 문자열).
+// 시작한 사람의 것이 아니거나 이미 썼거나 오래됐으면 ErrNotFound.
+func (s *Store) ClaimGitHubState(ctx context.Context, who Actor, state string) (string, error) {
+	var org string
+	err := s.pool.QueryRow(ctx, `delete from github_state where state_hash = $1 and user_id = $2 and created_at >= now() - $3::interval returning org`,
+		keyHash(state), who.ID, GitHubStateTTL.String()).Scan(&org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("GitHub state 확인: %w", err)
+		return "", fmt.Errorf("GitHub state 확인: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return org, nil
 }
 
 // SaveGitHubApp 은 연결한 앱을 둔다. 같은 앱이 이미 있으면 바꾼다 (키를 다시 받은 경우).
