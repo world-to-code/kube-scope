@@ -11,6 +11,7 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { coverageGroups, describePolicy, findingGroups, highCount, policyNames, type PodGroup } from "../../lib/security";
 import { CoverageTag, FindingList } from "./parts";
 import { QuarantineView } from "./QuarantineView";
+import { RuntimeView } from "./RuntimeView";
 import { RbacView } from "./RbacView";
 
 const VIEWS = [
@@ -19,6 +20,7 @@ const VIEWS = [
   { key: "pods", label: "Pod 권한" },
   { key: "kyverno", label: "Kyverno 검사" },
   { key: "quarantine", label: "격리된 파드" },
+  { key: "runtime", label: "런타임 판단" },
   { key: "rbac", label: "RBAC" },
 ] as const;
 type ViewKey = (typeof VIEWS)[number]["key"];
@@ -278,7 +280,7 @@ export default function SecurityPage() {
   const views = VIEWS.filter((v) => v.key !== "rbac" || root || auth?.enabled === false);
   const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "coverage";
   const all = sp.get("all") === "1";
-  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "quarantine" && view !== "rbac" });
+  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "quarantine" && view !== "rbac" && view !== "runtime" });
   // 격리 중인 파드 수를 탭에 보인다. 보안 화면 권한(정책 전체)이 없어도 볼 수 있는 파드만큼은 보인다.
   const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held").length;
   const data = query.data;
@@ -321,6 +323,10 @@ export default function SecurityPage() {
       {view === "rbac" ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <RbacView />
+        </div>
+      ) : view === "runtime" ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <RuntimeView />
         </div>
       ) : view === "quarantine" ? (
         <div className="min-h-0 flex-1 overflow-auto">

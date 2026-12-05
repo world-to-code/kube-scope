@@ -57,6 +57,7 @@ import type {
   AskAbout,
   PodMessage,
   QuarantineResponse,
+  RuntimeResponse,
   QuarantineStory,
   SecurityResponse,
   StoryResponse,
@@ -431,6 +432,9 @@ export const api = {
 
   quarantine: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<QuarantineResponse>("/quarantine", { namespace: p.namespace, at: p.at }, signal),
+
+  runtimeJudged: (p: { namespace?: string; from?: string; to?: string }, signal?: AbortSignal) =>
+    getJson<RuntimeResponse>("/security/runtime", { namespace: p.namespace, from: p.from, to: p.to }, signal),
 
   quarantineStory: (uid: string, signal?: AbortSignal) => getJson<QuarantineStory>(`/quarantine/${encodeURIComponent(uid)}`, {}, signal),
 

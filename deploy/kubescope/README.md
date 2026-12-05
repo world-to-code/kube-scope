@@ -11,7 +11,7 @@ Argo CD 가 이 폴더를 적용한다. `../base` 에 이 클러스터에만 있
 - `components/mcp-clients`: 라벨을 붙인 Pod 가 `/mcp` 에 닿는 길
 - `route.yaml`: 앞단 인증 프록시 뒤의 Gateway 로 들어오는 HTTPRoute
 - `hooks-from.yaml`: Alertmanager 와 챗봇이 `/hooks/` 에 닿는 길 (차트의 `hooks.from` 과 같은 일)
-- 환경 변수 덧씌우기: `PUBLIC_URL`, `CLIENT_IP_HEADER`(앞단 프록시가 넣는 헤더), `PROMETHEUS_URL`, `LOKI_URL`, `TETRAGON_LOKI_SELECTOR`, 그리고 알림 규칙의 레이블과 `runbook_url`
+- 환경 변수 덧씌우기: `PUBLIC_URL`, `CLIENT_IP_HEADER`(앞단 프록시가 넣는 헤더), `PROMETHEUS_URL`, `LOKI_URL`, `TETRAGON_LOKI_SELECTOR`, `RUNTIME_JUDGE_LOKI_SELECTOR`, 그리고 알림 규칙의 레이블과 `runbook_url`
 
 클러스터 범위의 권한과 정책(`deploy/cluster`)은 이 클러스터에서는 플랫폼 저장소가 같은 내용으로 적용한다.
 

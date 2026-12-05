@@ -275,6 +275,25 @@ function Jail({ m, jailed }: { m: ChannelMessage; jailed: Jailed }) {
   );
 }
 
+/** 런타임 이상 판단 알림(RuntimeSession*)과 그 조사 결과에서: 왜 그렇게 판단했는지(신호)와 실행한 명령을 보안 화면에서 본다. */
+function Judged({ m }: { m: ChannelMessage }) {
+  const name = m.labels?.alertname ?? "";
+  if (!name.startsWith("RuntimeSession")) return null;
+  const sp = new URLSearchParams({ view: "runtime" });
+  if (m.labels?.namespace) sp.set("namespace", m.labels.namespace);
+  if (m.labels?.pod) sp.set("pod", m.labels.pod);
+  return (
+    <Link
+      to={`/security?${sp.toString()}`}
+      onClick={(e) => e.stopPropagation()}
+      title="판단 이유(신호와 점수)와 실행한 명령 보기"
+      className="inline-flex items-center gap-1 rounded-full bg-raised px-2 py-px text-xs font-bold text-accent hover:underline"
+    >
+      판단 근거 보기
+    </Link>
+  );
+}
+
 function AlertCard({ m, now, targets, jailed }: { m: ChannelMessage; now: number; targets: Channel[]; jailed: Jailed }) {
   const [open, setOpen] = useState(false);
   const t = tone(m);
@@ -296,6 +315,7 @@ function AlertCard({ m, now, targets, jailed }: { m: ChannelMessage; now: number
         </button>
         <span className="shrink-0 px-3.5">
           <Jail m={m} jailed={jailed} />
+          <Judged m={m} />
         </span>
       </div>
       {open ? (
@@ -441,6 +461,7 @@ function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: ChannelMes
           <span className="tnum ml-2" title={formatFull(at)}>{hhmm(at)}</span>
           <span className="ml-2">
             <Jail m={m} jailed={jailed} />
+            <Judged m={m} />
           </span>
         </p>
         {quote ? <p className="truncate border-l-2 border-line-strong pl-2 text-xs text-ink-3">{`↳ ${quote.authorName || "질문"}: ${quote.title}`}</p> : null}

@@ -33,6 +33,7 @@ patches:
                   # 격리된 파드의 경과에 Tetragon 이 잡은 실행 시도를 넣는다 (components/loki 의 NetworkPolicy 와 함께)
                   - { name: LOKI_URL, value: "http://loki.monitoring.svc:3100" }
                   - { name: TETRAGON_LOKI_SELECTOR, value: '{namespace="kube-system", container="export-stdout"}' }
+                  - { name: RUNTIME_JUDGE_LOKI_SELECTOR, value: '{namespace="mlops", container="judge"}' } # 보안 화면의 런타임 판단 (kube-chatops runtime-judge)
   # 권한 요청 알림: 이 클러스터의 Prometheus 가 읽는 레이블, Slack 알림의 "대응 문서" 링크를 요청 화면으로
   - patch: |
       apiVersion: monitoring.coreos.com/v1

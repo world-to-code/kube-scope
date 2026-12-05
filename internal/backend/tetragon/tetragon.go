@@ -40,6 +40,7 @@ var (
 type Client struct {
 	base     *url.URL
 	selector string
+	judge    string // 런타임 이상 판단 로그 스트림 (judged.go). 비면 읽지 않는다
 	http     *http.Client
 }
 
@@ -236,27 +237,36 @@ func (c *Client) Pod(ctx context.Context, namespace, pod string, from, to time.T
 	}
 	// 줄 거르기는 빠르게 좁히는 용도이고, 정확한 판정은 Parse 가 JSON 으로 한다.
 	q := fmt.Sprintf(`%s |= %s |= %s`, c.selector, quote(`"name":"`+pod+`"`), quote(`"namespace":"`+namespace+`"`))
+	lines, err := c.lines(ctx, q, from, to, "forward")
+	if err != nil {
+		return Result{}, err
+	}
+	return Result{Events: Parse(lines, namespace, pod), Truncated: len(lines) >= scanMax}, nil
+}
+
+// lines 는 LogQL q 의 from~to 줄을 scanMax 까지 읽는다.
+func (c *Client) lines(ctx context.Context, q string, from, to time.Time, direction string) ([]string, error) {
 	v := url.Values{}
 	v.Set("query", q)
 	v.Set("start", strconv.FormatInt(from.UnixNano(), 10))
 	v.Set("end", strconv.FormatInt(to.UnixNano(), 10))
 	v.Set("limit", strconv.Itoa(scanMax))
-	v.Set("direction", "forward")
+	v.Set("direction", direction)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base.String()+"/loki/api/v1/query_range?"+v.Encode(), nil)
 	if err != nil {
-		return Result{}, err
+		return nil, err
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxBody))
 	if err != nil {
-		return Result{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return Result{}, fmt.Errorf("%w: %d %s", ErrUnavailable, res.StatusCode, strings.TrimSpace(string(body[:min(len(body), 300)])))
+		return nil, fmt.Errorf("%w: %d %s", ErrUnavailable, res.StatusCode, strings.TrimSpace(string(body[:min(len(body), 300)])))
 	}
 	var out struct {
 		Data struct {
@@ -266,7 +276,7 @@ func (c *Client) Pod(ctx context.Context, namespace, pod string, from, to time.T
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil {
-		return Result{}, fmt.Errorf("%w: 응답 해석: %v", ErrUnavailable, err)
+		return nil, fmt.Errorf("%w: 응답 해석: %v", ErrUnavailable, err)
 	}
 	var lines []string
 	for _, s := range out.Data.Result {
@@ -274,5 +284,5 @@ func (c *Client) Pod(ctx context.Context, namespace, pod string, from, to time.T
 			lines = append(lines, v[1])
 		}
 	}
-	return Result{Events: Parse(lines, namespace, pod), Truncated: len(lines) >= scanMax}, nil
+	return lines, nil
 }

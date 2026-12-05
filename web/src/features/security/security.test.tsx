@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { PodSecurity, Quarantine, QuarantineResponse, QuarantineStory, ResourceRef, SecurityResponse } from "../../api/types";
+import type { PodSecurity, Quarantine, QuarantineResponse, QuarantineStory, ResourceRef, RuntimeResponse, SecurityResponse } from "../../api/types";
 import { coverageGroups, describePolicy, policyNames } from "../../lib/security";
 import { renderApp, stubFetch } from "../../test/utils";
 import SecurityPage from "./SecurityPage";
@@ -227,4 +227,52 @@ describe("SecurityPage", () => {
     expect(screen.getByRole("button", { name: /격리된 파드\s*1/ })).toBeInTheDocument();
     expect(calls.some((c) => c.startsWith("/api/v1/security?"))).toBe(false);
   });
+
+  it("런타임 판단: 세션마다 단계·점수, 이유와 실행한 명령, 파드로 잇고 pod 로 좁힌다", async () => {
+    const at = new Date(Date.now() - 5 * 60_000).toISOString();
+    const first = new Date(Date.now() - 6 * 60_000).toISOString();
+    const R: RuntimeResponse = {
+      state: "ok",
+      from: first,
+      to: new Date().toISOString(),
+      hidden: 2,
+      truncated: false,
+      more: false,
+      items: [
+        {
+          session: "s1", namespace: "demo", pod: "attack-lab-python-1", workload: "attack-lab-python", entry: "rce", level: "critical", score: 1, firstAt: first, at,
+          started: first, last: at, securityTest: true, ref: ref("Pod", "attack-lab-python-1"),
+          reasons: [{ code: "rce", score: 0.6, text: "웹 서버가 셸을 띄움 (원격 실행)", match: "" }, { code: "signal", score: 0.5, text: "다른 프로세스에 시그널을 보냄 (kill)", match: "kill -KILL 9272" }],
+          commands: ["id; uname -a", "sleep 300 & p=$!; kill -9 $p"],
+        },
+        { session: "s2", namespace: "demo", pod: "web-2", workload: "web", entry: "exec", level: "anomalous", score: 0.55, firstAt: at, at, started: at, last: at, securityTest: false, reasons: [], commands: [] },
+      ],
+    };
+    stubFetch({ "/api/v1/security/runtime": () => R, "/api/v1/quarantine": () => ({ from: at, to: at, items: [] }) });
+    renderApp(<SecurityPage />, "/security?view=runtime&namespace=demo");
+    const list = await screen.findByRole("list", { name: "런타임 판단" });
+    const [crit, anom] = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list) as HTMLElement[];
+    expect(crit).toHaveTextContent("심각 1.00");
+    expect(crit).toHaveTextContent("웹 서버가 띄운 셸");
+    expect(crit).toHaveTextContent("시험 공격 대상");
+    expect(within(crit).getByRole("region", { name: "판단 이유" })).toHaveTextContent("kill -KILL 9272");
+    expect(within(crit).getByRole("region", { name: "실행한 명령" })).toHaveTextContent("sleep 300 & p=$!; kill -9 $p");
+    expect(within(crit).getByRole("link", { name: "attack-lab-python-1" }).getAttribute("href")).toContain("uid=uid-attack-lab-python-1");
+    expect(anom).toHaveTextContent("이상 0.55");
+    expect(anom).toHaveTextContent("기록된 명령이 없습니다");
+    expect(within(anom).getByText("web-2").tagName).toBe("SPAN"); // 지금 없는 파드는 링크가 아니다
+    expect(screen.getByText(/로그 권한이 없는 파드의 판단 2건/)).toBeInTheDocument();
+    expect(screen.getByText(/심각 1건/)).toBeInTheDocument();
+  });
+
+  it("런타임 판단: pod 로 좁힌다", async () => {
+    const at = new Date().toISOString();
+    const item = (pod: string) => ({ session: pod, namespace: "demo", pod, workload: "w", entry: "exec", level: "anomalous", score: 0.5, firstAt: at, at, started: at, last: at, securityTest: false, reasons: [], commands: [] });
+    stubFetch({ "/api/v1/security/runtime": () => ({ state: "ok", from: at, to: at, hidden: 0, truncated: false, more: false, items: [item("a-1"), item("b-1")] }), "/api/v1/quarantine": () => ({ from: at, to: at, items: [] }) });
+    renderApp(<SecurityPage />, "/security?view=runtime&pod=b-1");
+    const list = await screen.findByRole("list", { name: "런타임 판단" });
+    expect(within(list).getAllByRole("listitem").filter((li) => li.parentElement === list)).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "모두 보기" }).getAttribute("href")).toContain("view=runtime");
+  });
 });
+

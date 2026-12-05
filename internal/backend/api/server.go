@@ -178,6 +178,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/quarantine", h(s.quarantines))
 	mux.Handle("GET /api/v1/quarantine/{uid}", h(s.quarantineStory))
 	mux.Handle("GET /api/v1/security/rbac", h(s.rbac))
+	mux.Handle("GET /api/v1/security/runtime", h(s.runtimeJudged))
 	mux.Handle("GET /api/v1/cluster/info", h(s.clusterInfo))
 	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
 	mux.Handle("GET /api/v1/usage/nodes/history", h(s.nodeHistory))

@@ -55,6 +55,7 @@ const CARDS: ChannelMessage[] = [
 interface Sent { method: string; path: string; body: unknown }
 let sent: Sent[] = [];
 let channels: Channel[] = [];
+let extra: Record<string, unknown> = {};
 
 function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can: ["channel.manage"] }]) {
   sent = [];
@@ -67,6 +68,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
     "/channels/c4/messages": { items: CARDS, next: 0 },
     "/channels/unsorted/messages": { items: [msg(9, { status: "firing", severity: "info", title: "시험 알림", labels: { alertname: "KubeTest", severity: "info" } })], next: 0 },
     "/access/directory": { units, users: [], groups: [], members: [], grants: [] },
+    ...extra,
     "/quarantine": { from: "", to: "", items: [{ pod: { uid: "p", kind: "Pod", namespace: "demo", name: "demo-app-x2" }, workload: null, app: "demo-app", reason: "웹셸", quarantinedAt: null, state: "held", stateAt: "2026-12-03T00:00:00Z", phase: "Running", node: "" }] },
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -94,6 +96,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
 
 beforeEach(() => {
   channels = [DEMO, VIEW];
+  extra = {};
   vi.stubGlobal("scrollTo", vi.fn());
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -153,6 +156,28 @@ describe("채널", () => {
     // 일반 채널에는 채널로 보내기가 없다
     expect(within(firingCard).queryByRole("button", { name: "채널로 보내기" })).toBeNull();
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c1/read", body: { lastId: 2 } }));
+  });
+
+  it("런타임 이상 판단 알림과 그 조사 결과에서 보안 화면의 판단 근거로 잇는다", async () => {
+    const labels = { namespace: "demo", alertname: "RuntimeSessionCritical", pod: "attack-lab-python-1", category: "security" };
+    extra = {
+      "/channels/c2/messages": {
+        items: [
+          msg(30, { status: "firing", severity: "critical", title: "RuntimeSessionCritical", labels }),
+          msg(31, { source: "chatops", kind: "bot", title: "조사 결과 · 주의 · attack-lab-python 앱이 셸(dash) 실행", body: "RCE 세션 탐지", labels }),
+        ],
+        next: 0,
+      },
+    };
+    setup("/channels/c2");
+    const alert = await card("RuntimeSessionCritical");
+    const href = "/security?view=runtime&namespace=demo&pod=attack-lab-python-1";
+    expect(within(alert).getByRole("link", { name: "판단 근거 보기" }).getAttribute("href")).toBe(href);
+    const links = await screen.findAllByRole("link", { name: "판단 근거 보기" });
+    expect(links).toHaveLength(2);
+    expect(links.every((l) => l.getAttribute("href") === href)).toBe(true);
+    // 격리되지 않은 파드라 격리 표시는 없다
+    expect(within(alert).queryByRole("link", { name: /격리/ })).toBeNull();
   });
 
   it("보기만 하는 사람에게는 설정이 없다", async () => {

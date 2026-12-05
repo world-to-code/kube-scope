@@ -135,6 +135,10 @@ func loadConfig(getenv func(string) string) (config, error) {
 		if c.tetragon, err = tetragon.New(v, getenv("TETRAGON_LOKI_SELECTOR")); err != nil {
 			return c, err
 		}
+		// 런타임 이상 판단기(kube-chatops runtime-judge)의 로그: 보안 화면의 "런타임 판단"
+		if err = c.tetragon.WithJudge(getenv("RUNTIME_JUDGE_LOKI_SELECTOR")); err != nil {
+			return c, err
+		}
 	}
 	if v := getenv("PROMETHEUS_URL"); v != "" {
 		if c.prom, err = prom.New(v); err != nil {

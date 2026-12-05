@@ -1393,3 +1393,40 @@ export interface IncidentEvidence {
   usage: UsageResponse | null;
   truncated: boolean;
 }
+
+/** 런타임 이상 판단기가 세션 단계를 올린 근거 하나 (GET /security/runtime) */
+export interface RuntimeReason {
+  code: string;
+  score: number;
+  text: string;
+  match: string;
+}
+
+/** 파드 안 세션 하나의 마지막 판단. entry: exec = 밖에서 들어온 셸, rce = 웹 서버가 띄운 셸 */
+export interface RuntimeJudgement {
+  session: string;
+  namespace: string;
+  pod: string;
+  workload: string;
+  entry: string;
+  level: "anomalous" | "critical" | string;
+  score: number;
+  firstAt: string;
+  at: string;
+  started: string;
+  last: string;
+  securityTest: boolean;
+  reasons: RuntimeReason[];
+  commands: string[];
+  ref?: ResourceRef;
+}
+
+export interface RuntimeResponse {
+  state: "ok" | "not_configured" | "unavailable";
+  from: string;
+  to: string;
+  items: RuntimeJudgement[];
+  hidden: number;
+  truncated: boolean;
+  more: boolean;
+}

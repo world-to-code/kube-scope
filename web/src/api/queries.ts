@@ -216,6 +216,16 @@ export const quarantineQuery = (namespace: string | null, at: string | null) =>
     retry: false,
   });
 
+/** 런타임 판단: 고른 시점(없으면 지금)까지 24시간 */
+export const runtimeQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["security", "runtime", namespace, at] as const,
+    queryFn: ({ signal }) => api.runtimeJudged({ namespace: opt(namespace), to: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    retry: false,
+  });
+
 export const securityQuery = (namespace: string | null, at: string | null) =>
   queryOptions({
     queryKey: ["security", namespace, at] as const,
