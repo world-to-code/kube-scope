@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -162,7 +163,7 @@ func TestRuntimeEventsFalco(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.WithTetragon(c)
-	rt := s.runtimeEvents(t.Context(), "u1", "demo", "web-1", t0.Add(-time.Hour), t0.Add(time.Hour))
+	rt := s.runtimeEvents(context.Background(), "u1", "demo", "web-1", t0.Add(-time.Hour), t0.Add(time.Hour))
 	if rt.state != "ok" || !slices.Equal(rt.sources, []string{"kubescope", "falco"}) || len(rt.events) != 2 || rt.events[0].Process != "id" || rt.events[1].Source != "falco" {
 		t.Fatalf("%+v", rt)
 	}
