@@ -77,6 +77,7 @@ function RuntimeCard({ j, url }: { j: RuntimeJudgement; url: UrlState }) {
   const now = url.atMs ?? live;
   const at = parseTime(j.at);
   const first = parseTime(j.firstAt);
+  const flagged = parseTime(j.flaggedAt);
   const lv = LEVEL[j.level] ?? { label: j.level, tone: "bg-raised text-ink-2", edge: "border-l-line-strong" };
   const entry = ENTRY[j.entry] ?? { label: j.entry, hint: "" };
   const podLink = j.ref ? { pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(j.namespace), uid: j.ref.uid }) } : null;
@@ -105,7 +106,7 @@ function RuntimeCard({ j, url }: { j: RuntimeJudgement; url: UrlState }) {
         ) : null}
         {at !== null ? (
           <span className="ml-auto text-xs text-ink-3" title={formatFull(at)}>
-            {`${first !== null && first !== at ? `처음 ${formatFull(first)} · ` : ""}판단 ${formatFull(at)} · ${formatRelative(at, now)}`}
+            {`판단 ${formatFull(flagged ?? first ?? at)}${first !== null && flagged !== null && first !== flagged ? ` (처음 ${formatFull(first)})` : ""}${flagged !== null && at > flagged ? ` · 마지막 갱신 ${formatRelative(at, now)}` : ` · ${formatRelative(at, now)}`}`}
           </span>
         ) : null}
       </div>

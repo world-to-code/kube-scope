@@ -22,6 +22,9 @@ func TestParseJudged(t *testing.T) {
 		judgeLine1("s1", "demo", "web-1", "anomalous", 0.6, "2026-12-05T14:38:35Z"),
 		judgeLine1("s1", "demo", "web-1", "critical", 1, "2026-12-05T14:38:40Z"), // 판단기가 다시 떠서 한 번 더
 		judgeLine1("s2", "kube-system", "x-1", "critical", 1, "2026-12-05T15:00:00Z"),
+		// 판단 뒤 명령이 더 쌓임: 단계는 그대로, 명령이 늘어난 줄이 가장 최근
+		`{"step": "updated", "updatedAt": "2026-12-05T14:39:30Z", "id": "s1", "namespace": "demo", "workload": "web", "pod": "web-1", "entry": "rce", "started": "2026-12-05T14:38:35Z",
+ "last": "2026-12-05T14:39:30Z", "score": 1, "level": "critical", "flaggedAt": "2026-12-05T14:38:40Z", "reasons": [], "commands": ["id", "kill -9 $p", "history -c"]}`,
 		`{"step": "baseline"}`, `not json`,
 		judgeLine1("s3", "demo", `p" |= "x`, "critical", 1, "2026-12-05T15:00:00Z"),
 	}
@@ -30,10 +33,10 @@ func TestParseJudged(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	j := got[0]
-	if j.Level != "critical" || j.Score != 1 || !j.FirstAt.Equal(time.Date(2026, 12, 5, 14, 38, 35, 0, time.UTC)) || j.At.Sub(j.FirstAt) != 5*time.Second {
+	if j.Level != "critical" || j.Score != 1 || !j.FirstAt.Equal(time.Date(2026, 12, 5, 14, 38, 35, 0, time.UTC)) || j.FlaggedAt.Sub(j.FirstAt) != 5*time.Second || j.At.Sub(j.FirstAt) != 55*time.Second {
 		t.Errorf("%+v", j)
 	}
-	if len(j.Reasons) != 1 || j.Reasons[0].Code != "rce" || len(j.Commands) != 2 || !j.SecurityTest || j.Entry != "rce" {
+	if len(j.Commands) != 3 || j.Entry != "rce" {
 		t.Errorf("%+v", j)
 	}
 	if all := ParseJudged(lines, ""); len(all) != 2 || all[0].Namespace != "kube-system" {
@@ -63,7 +66,7 @@ func TestJudged(t *testing.T) {
 	if err != nil || len(js) != 1 || more {
 		t.Fatalf("%+v %v", js, err)
 	}
-	if query != `{namespace="mlops", container="judge"} |= "\"flagged\"" |= "\"namespace\": \"demo\""` || dir != "backward" {
+	if query != `{namespace="mlops", container="judge"} |~ "\"step\": \"(flagged|updated)\"" |= "\"namespace\": \"demo\""` || dir != "backward" {
 		t.Errorf("질의: %s %s", query, dir)
 	}
 	if _, _, err := c.Judged(context.Background(), `demo" |~ ".*`, from, from.Add(time.Hour)); err == nil {

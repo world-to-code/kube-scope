@@ -27,7 +27,8 @@ type Reason struct {
 	Match string  `json:"match"`
 }
 
-// Judgement 는 세션 하나의 마지막 판단이다. 같은 세션이 이상 → 심각으로 오르면 마지막 것을 남기고 처음 오른 시각을 FirstAt 에 둔다.
+// Judgement 는 세션 하나의 마지막 판단이다. 같은 세션이 이상 → 심각으로 오르거나 판단 뒤 신호·명령이 더 쌓이면(updated)
+// 가장 최근 줄을 남기고, 처음 오른 시각을 FirstAt, 지금 단계로 오른 시각을 FlaggedAt, 가장 최근 줄의 시각을 At 에 둔다.
 type Judgement struct {
 	Session      string    `json:"session"`
 	Namespace    string    `json:"namespace"`
@@ -37,6 +38,7 @@ type Judgement struct {
 	Level        string    `json:"level"` // anomalous | critical
 	Score        float64   `json:"score"`
 	FirstAt      time.Time `json:"firstAt"`
+	FlaggedAt    time.Time `json:"flaggedAt"`
 	At           time.Time `json:"at"`
 	Started      time.Time `json:"started"`
 	Last         time.Time `json:"last"`
@@ -57,6 +59,7 @@ type judgeLine struct {
 	Score        float64   `json:"score"`
 	Level        string    `json:"level"`
 	FlaggedAt    time.Time `json:"flaggedAt"`
+	UpdatedAt    time.Time `json:"updatedAt"` // step=updated: 판단 뒤 신호·명령이 더 쌓였을 때 (단계는 그대로)
 	SecurityTest bool      `json:"securityTest"`
 	Reasons      []Reason  `json:"reasons"`
 	Commands     []string  `json:"commands"`
@@ -90,7 +93,7 @@ func (c *Client) Judged(ctx context.Context, namespace string, from, to time.Tim
 	if !from.Before(to) || to.Sub(from) > judgeMaxRange {
 		return nil, false, fmt.Errorf("구간이 올바르지 않다: %s ~ %s", from, to)
 	}
-	q := fmt.Sprintf(`%s |= %s`, c.judge, quote(`"flagged"`))
+	q := fmt.Sprintf(`%s |~ %s`, c.judge, quote(`"step": "(flagged|updated)"`))
 	if namespace != "" {
 		q += " |= " + quote(`"namespace": "`+namespace+`"`)
 	}
@@ -106,25 +109,28 @@ func ParseJudged(lines []string, namespace string) []Judgement {
 	by := map[string]*Judgement{}
 	for _, raw := range lines {
 		var l judgeLine
-		if json.Unmarshal([]byte(raw), &l) != nil || l.Step != "flagged" || l.ID == "" || l.Pod == "" {
+		if json.Unmarshal([]byte(raw), &l) != nil || (l.Step != "flagged" && l.Step != "updated") || l.ID == "" || l.Pod == "" {
 			continue
 		}
 		if (namespace != "" && l.Namespace != namespace) || !dnsName.MatchString(l.Namespace) || !dnsName.MatchString(l.Pod) {
 			continue
 		}
-		at := l.FlaggedAt.UTC()
+		flagged, at := l.FlaggedAt.UTC(), l.FlaggedAt.UTC()
+		if l.Step == "updated" && !l.UpdatedAt.IsZero() {
+			at = l.UpdatedAt.UTC()
+		}
 		j := by[l.ID]
 		if j == nil {
-			j = &Judgement{Session: clip(l.ID), Namespace: l.Namespace, Pod: l.Pod, FirstAt: at}
+			j = &Judgement{Session: clip(l.ID), Namespace: l.Namespace, Pod: l.Pod, FirstAt: flagged}
 			by[l.ID] = j
 		}
-		if at.Before(j.FirstAt) {
-			j.FirstAt = at
+		if flagged.Before(j.FirstAt) {
+			j.FirstAt = flagged
 		}
 		if !j.At.IsZero() && (at.Before(j.At) || (at.Equal(j.At) && rankLevel(l.Level) <= rankLevel(j.Level))) {
 			continue
 		}
-		j.Workload, j.Entry, j.Level, j.Score, j.At = clip(l.Workload), l.Entry, l.Level, l.Score, at
+		j.Workload, j.Entry, j.Level, j.Score, j.At, j.FlaggedAt = clip(l.Workload), l.Entry, l.Level, l.Score, at, flagged
 		j.Started, j.Last, j.SecurityTest = l.Started.UTC(), l.Last.UTC(), l.SecurityTest
 		j.Reasons = j.Reasons[:0]
 		for _, r := range l.Reasons[:min(len(l.Reasons), maxReasons)] {

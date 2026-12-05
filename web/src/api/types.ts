@@ -1412,6 +1412,9 @@ export interface RuntimeJudgement {
   level: "anomalous" | "critical" | string;
   score: number;
   firstAt: string;
+  /** 지금 단계로 오른 시각 */
+  flaggedAt: string;
+  /** 가장 최근 줄 (판단 뒤 신호·명령이 더 쌓이면 갱신) */
   at: string;
   started: string;
   last: string;

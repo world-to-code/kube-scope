@@ -48,7 +48,7 @@ func TestRuntimeJudged(t *testing.T) {
 	if it.Ref == nil || it.Ref.UID != "p1" || it.Level != "critical" || it.Reasons[0].Match != "kill -9 7" || len(it.Commands) != 1 {
 		t.Errorf("%+v", it)
 	}
-	if query != `{container="judge"} |= "\"flagged\"" |= "\"namespace\": \"demo\""` {
+	if query != `{container="judge"} |~ "\"step\": \"(flagged|updated)\"" |= "\"namespace\": \"demo\""` {
 		t.Errorf("질의: %s", query)
 	}
 	if code := get(t, h, "/api/v1/security/runtime?from="+t0.Add(-8*24*time.Hour).Format(time.RFC3339), nil); code != 400 {

@@ -240,12 +240,12 @@ describe("SecurityPage", () => {
       more: false,
       items: [
         {
-          session: "s1", namespace: "demo", pod: "attack-lab-python-1", workload: "attack-lab-python", entry: "rce", level: "critical", score: 1, firstAt: first, at,
+          session: "s1", namespace: "demo", pod: "attack-lab-python-1", workload: "attack-lab-python", entry: "rce", level: "critical", score: 1, firstAt: first, flaggedAt: first, at,
           started: first, last: at, securityTest: true, ref: ref("Pod", "attack-lab-python-1"),
           reasons: [{ code: "rce", score: 0.6, text: "웹 서버가 셸을 띄움 (원격 실행)", match: "" }, { code: "signal", score: 0.5, text: "다른 프로세스에 시그널을 보냄 (kill)", match: "kill -KILL 9272" }],
           commands: ["id; uname -a", "sleep 300 & p=$!; kill -9 $p"],
         },
-        { session: "s2", namespace: "demo", pod: "web-2", workload: "web", entry: "exec", level: "anomalous", score: 0.55, firstAt: at, at, started: at, last: at, securityTest: false, reasons: [], commands: [] },
+        { session: "s2", namespace: "demo", pod: "web-2", workload: "web", entry: "exec", level: "anomalous", score: 0.55, firstAt: at, flaggedAt: at, at, started: at, last: at, securityTest: false, reasons: [], commands: [] },
       ],
     };
     stubFetch({ "/api/v1/security/runtime": () => R, "/api/v1/quarantine": () => ({ from: at, to: at, items: [] }) });
@@ -257,6 +257,7 @@ describe("SecurityPage", () => {
     expect(crit).toHaveTextContent("심각 1.00");
     expect(crit).toHaveTextContent("웹 서버가 띄운 셸");
     expect(crit).toHaveTextContent("시험 공격 대상");
+    expect(crit).toHaveTextContent(/마지막 갱신 \d+분 전/);
     expect(within(crit).getByRole("region", { name: "판단 이유" })).toHaveTextContent("kill -KILL 9272");
     expect(within(crit).getByRole("region", { name: "실행한 명령" })).toHaveTextContent("sleep 300 & p=$!; kill -9 $p");
     expect(within(crit).getByRole("link", { name: "attack-lab-python-1" }).getAttribute("href")).toContain("uid=uid-attack-lab-python-1");
@@ -269,7 +270,7 @@ describe("SecurityPage", () => {
 
   it("런타임 판단: pod 로 좁힌다", async () => {
     const at = new Date().toISOString();
-    const item = (pod: string) => ({ session: pod, namespace: "demo", pod, workload: "w", entry: "exec", level: "anomalous", score: 0.5, firstAt: at, at, started: at, last: at, securityTest: false, reasons: [], commands: [] });
+    const item = (pod: string) => ({ session: pod, namespace: "demo", pod, workload: "w", entry: "exec", level: "anomalous", score: 0.5, firstAt: at, flaggedAt: at, at, started: at, last: at, securityTest: false, reasons: [], commands: [] });
     stubFetch({ "/api/v1/security/runtime": () => ({ state: "ok", from: at, to: at, hidden: 0, truncated: false, more: false, items: [item("a-1"), item("b-1")] }), "/api/v1/quarantine": () => ({ from: at, to: at, items: [] }) });
     renderApp(<SecurityPage />, "/security?view=runtime&pod=b-1");
     const list = await screen.findByRole("list", { name: "런타임 판단" });
