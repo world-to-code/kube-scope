@@ -25,6 +25,9 @@ type origin struct {
 	Anchor     ResourceRef `json:"anchor"`
 }
 
+// templateKind 는 워크로드가 파드 틀을 바꿀 때마다 새로 만드는 종류다.
+var templateKind = map[string]string{"Deployment": "ReplicaSet", "StatefulSet": "ControllerRevision", "DaemonSet": "ControllerRevision"}
+
 type appStatus struct {
 	Spec struct {
 		Source struct {
@@ -65,6 +68,18 @@ func originOf(st *State, row store.ResourceRow) *origin {
 		if c.Kind == "ReplicaSet" {
 			anchor = c
 			break
+		}
+	}
+	// 워크로드 자신이면 "지금 버전" 이 나온 배포를 고른다: 가장 최근에 만든 파드 틀
+	// (Deployment 는 ReplicaSet, StatefulSet·DaemonSet 은 ControllerRevision). 워크로드를 처음 본 때는 대개 이력보다 오래됐다.
+	if tmpl := templateKind[row.Kind]; tmpl != "" {
+		for _, r := range st.Rows {
+			if r.Kind != tmpl || r.Deleted || r.FirstSeenAt.IsZero() || controllerOf(r.OwnerRefs) != row.UID {
+				continue
+			}
+			if anchor.UID == row.UID || r.FirstSeenAt.After(anchor.FirstSeenAt) {
+				anchor = r
+			}
 		}
 	}
 	if anchor.FirstSeenAt.IsZero() {

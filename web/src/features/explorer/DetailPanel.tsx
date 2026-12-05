@@ -64,6 +64,35 @@ function relationLabel(type: EdgeType, direction: "out" | "in"): string {
 }
 
 /** 접고 펼 수 있는 묶음. 어느 묶음을 펼쳐 뒀는지는 리소스를 바꿔도, 다시 열어도 기억한다. */
+const WORKLOAD_KINDS: ReadonlySet<string> = new Set(["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"]);
+
+/**
+ * 구역 순서: 그 종류를 볼 때 먼저 알고 싶은 것부터.
+ * 1. 그 종류의 핵심 설정 (Pod 는 컨테이너, 워크로드는 배포 설정·일정)  2. 문제가 있으면 이벤트
+ * 3. 어디서 왔나, 소유 관계, 사용량, 로그  4. 이벤트·상태 기록  5. 참고 정보 (라벨, 어노테이션, 조건, …)  6. 원본
+ * 목록에 없는 구역(종류별 핵심 블록)은 맨 앞에 제 순서대로 둔다.
+ */
+const SECTION_ORDER = [
+  "images", "origin", "children", "usage", "containers", "logs", "events", "history", "owners", "related", "security", "placement",
+  "init-containers", "volumes", "conditions", "selector", "labels", "annotations", "scheduling", "managers", "finalizers", "raw",
+];
+// Pod 는 컨테이너가 곧 핵심이다 (상태, 재시작, 마지막 종료 이유).
+const POD_FIRST = ["containers", "origin", "usage", "logs", "events"];
+
+function orderSections(kind: string, problem: boolean, parts: ReadonlyArray<readonly [string, ReactElement | null]>): ReactElement[] {
+  const shown = parts.filter((p): p is readonly [string, ReactElement] => p[1] !== null);
+  const order = kind === "Pod" ? [...POD_FIRST, ...SECTION_ORDER.filter((id) => !POD_FIRST.includes(id))] : SECTION_ORDER;
+  const rank = (id: string) => {
+    if (problem && id === "events") return kind === "Pod" ? 0.5 : -0.5; // 문제가 있으면 원인부터: 핵심 설정 바로 다음
+    const i = order.indexOf(id);
+    return i < 0 ? -1 : i;
+  };
+  return shown
+    .map((p, i) => ({ p, i, r: rank(p[0]) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.p[1]);
+}
+
 function Section({ id, title, count, open: initial = true, children }: { id: string; title: string; count?: number; open?: boolean; children: ReactNode }) {
   const [open, setOpen] = useStoredFlag(`kubescope.detail.${id}`, initial);
   return (
@@ -574,18 +603,13 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             <dd>
               <TimeText iso={r.observedAt} />
             </dd>
-            <dt className="text-ink-3">처음 본 때</dt>
+            {/* 만들어진 때를 알면 그것만, 모르면 KubeScope 가 처음 본 때 (수집 전부터 있던 것은 실제보다 늦다) */}
+            <dt className="text-ink-3" title={created !== null ? `KubeScope 가 처음 본 때: ${r.firstSeenAt}` : undefined}>
+              {created !== null ? "만들어진 때" : "처음 본 때"}
+            </dt>
             <dd>
-              <TimeText iso={r.firstSeenAt} />
+              <TimeText iso={created !== null ? (r.summary?.createdAt ?? r.firstSeenAt) : r.firstSeenAt} />
             </dd>
-            {created !== null ? (
-              <>
-                <dt className="text-ink-3">만들어진 때</dt>
-                <dd>
-                  <TimeText iso={r.summary?.createdAt ?? r.firstSeenAt} />
-                </dd>
-              </>
-            ) : null}
             {facts.map((f) => (
               <Fragment key={f.label}>
                 <dt className="text-ink-3">{f.label}</dt>
@@ -595,8 +619,6 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                 </dd>
               </Fragment>
             ))}
-            <dt className="text-ink-3">resourceVersion</dt>
-            <dd className="truncate text-xs text-ink-2">{r.resourceVersion || "—"}</dd>
           </dl>
           {query.isError ? <p className="text-xs text-st-error">갱신 실패, 이전 결과를 보여 주는 중</p> : null}
         </div>
@@ -609,92 +631,90 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         ) : null}
 
         <Sections>
-          {USAGE_KINDS.has(r.kind) ? (
-            <Section id="usage" title="CPU·메모리 사용량">
-              <UsageSection key={r.uid} resource={r} onSelect={onSelect} />
-            </Section>
-          ) : null}
-
-          {images.length > 0 ? (
-            <Section id="images" title="컨테이너 이미지" count={images.length}>
-              <ul className="flex flex-col gap-1.5">
-                {images.map((image, i) => (
-                  <li key={`${image}-${i}`} className="rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all text-ink">
-                    {image}
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          ) : null}
-
-          {data.origin ? (
-            <Section id="origin" title="어디서 왔나">
-              <OriginSection origin={data.origin} current={r} onSelect={onSelect} />
-            </Section>
-          ) : null}
-
-          {data.owners.length > 0 ? (
-            <Section id="owners" title="소유 사슬">
-              <OwnerChain owners={data.owners} current={r} onSelect={onSelect} />
-            </Section>
-          ) : null}
-
-          {data.children.length > 0 ? (
-            <Section id="children" title="소유한 리소스" count={children.items.length}>
-              {data.children.some(isOldReplicaSet) ? (
-                <button type="button" onClick={() => setShowOld(!showOld)} className="mb-1 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
-                  {showOld ? "이전 ReplicaSet 숨기기" : `이전 ReplicaSet ${children.hidden}개 보기`}
-                </button>
-              ) : null}
-              <Collapsible items={children.items} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
-            </Section>
-          ) : null}
-
-          {data.related.length > 0 ? (
-            <Section id="related" title="관련 리소스" count={data.related.length}>
-              <RelatedList related={data.related} onSelect={onSelect} />
-            </Section>
-          ) : null}
-
-          {r.kind === "Pod" && !r.deleted ? (
-            <Section id="security" title="보안">
-              <PodSecuritySection pod={r} />
-            </Section>
-          ) : null}
-
-          {r.kind === "Pod" && !r.deleted ? (
-            <Section id="scheduling" title="배정할 수 있는 노드">
-              <SchedulingSection uid={r.uid} />
-            </Section>
-          ) : null}
-
-          {blocks.map((b) => (
-            <DetailBlockView key={b.id} id={b.id} title={b.title} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />
-          ))}
-
-          {live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
-            <Section id="logs" title="로그">
-              <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withView(carrySearch(url), "logs") }} className="mb-2 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
-                로그 자세히 보기
-              </Link>
-              <PodLogsView key={r.uid} pod={r} containers={containers} />
-            </Section>
-          ) : null}
-
-          <Section id="history" title="상태 기록" count={data.history.length}>
-            {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
-          </Section>
-
-          <Section id="events" title="이벤트" count={data.events.length}>
-            {data.events.length === 0 ? <p className="text-sm text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
-          </Section>
-
-          <Section id="raw" title="수집한 원본 (JSON)" open={false}>
-            {r.truncated ? <p className="mb-1.5 text-xs text-st-degraded">내용이 커서 수집할 때 일부를 덜어 냈습니다.</p> : null}
-            <pre className="max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink-2">
-              {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
-            </pre>
-          </Section>
+          {orderSections(r.kind, isProblem(r.status), [
+            ["usage", USAGE_KINDS.has(r.kind) ? (
+              <Section key="usage" id="usage" title="CPU·메모리 사용량">
+                <UsageSection key={r.uid} resource={r} onSelect={onSelect} />
+              </Section>
+            ) : null],
+            ["images", images.length > 0 ? (
+              <Section key="images" id="images" title="컨테이너 이미지" count={images.length}>
+                <ul className="flex flex-col gap-1.5">
+                  {images.map((image, i) => (
+                    <li key={`${image}-${i}`} className="rounded-md bg-sunken px-2.5 py-1.5 font-mono text-xs leading-relaxed break-all text-ink">
+                      {image}
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            ) : null],
+            ["origin", data.origin ? (
+              <Section key="origin" id="origin" title={WORKLOAD_KINDS.has(r.kind) ? "지금 버전은 어디서 왔나" : "어디서 왔나"}>
+                <OriginSection origin={data.origin} current={r} onSelect={onSelect} />
+              </Section>
+            ) : null],
+            ["owners", data.owners.length > 0 ? (
+              <Section key="owners" id="owners" title="소유 사슬">
+                <OwnerChain owners={data.owners} current={r} onSelect={onSelect} />
+              </Section>
+            ) : null],
+            ["children", data.children.length > 0 ? (
+              <Section key="children" id="children" title="소유한 리소스" count={children.items.length}>
+                {data.children.some(isOldReplicaSet) ? (
+                  <button type="button" onClick={() => setShowOld(!showOld)} className="mb-1 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
+                    {showOld ? "이전 ReplicaSet 숨기기" : `이전 ReplicaSet ${children.hidden}개 보기`}
+                  </button>
+                ) : null}
+                <Collapsible items={children.items} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
+              </Section>
+            ) : null],
+            ["related", data.related.length > 0 ? (
+              <Section key="related" id="related" title="관련 리소스" count={data.related.length}>
+                <RelatedList related={data.related} onSelect={onSelect} />
+              </Section>
+            ) : null],
+            ["security", r.kind === "Pod" && !r.deleted ? (
+              <Section key="security" id="security" title="보안">
+                <PodSecuritySection pod={r} />
+              </Section>
+            ) : null],
+            ["placement", r.kind === "Pod" && !r.deleted ? (
+              <Section key="placement" id="placement" title="배정할 수 있는 노드" open={false}>
+                <SchedulingSection uid={r.uid} />
+              </Section>
+            ) : null],
+            ...blocks.map((b): [string, ReactElement] => [
+              b.id,
+              <DetailBlockView key={b.id} id={b.id} title={b.title} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />,
+            ]),
+            ["logs", live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
+              <Section key="logs" id="logs" title="로그">
+                <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withView(carrySearch(url), "logs") }} className="mb-2 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
+                  로그 자세히 보기
+                </Link>
+                <PodLogsView key={r.uid} pod={r} containers={containers} />
+              </Section>
+            ) : null],
+            ["history", (
+              <Section key="history" id="history" title="상태 기록" count={data.history.length}>
+                {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
+              </Section>
+            )],
+            ["events", (
+              <Section key="events" id="events" title="이벤트" count={data.events.length}>
+                {data.events.length === 0 ? <p className="text-sm text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
+              </Section>
+            )],
+            ["raw", (
+              <Section key="raw" id="raw" title="수집한 원본 (JSON)" open={false}>
+                <p className="mb-1.5 text-xs text-ink-3">{`resourceVersion ${r.resourceVersion || "—"}`}</p>
+                {r.truncated ? <p className="mb-1.5 text-xs text-st-degraded">내용이 커서 수집할 때 일부를 덜어 냈습니다.</p> : null}
+                <pre className="max-h-[360px] overflow-auto rounded-md border border-line bg-sunken p-2.5 font-mono text-xs leading-relaxed text-ink-2">
+                  {r.detail === null || r.detail === undefined ? "(없음)" : JSON.stringify(r.detail, null, 2)}
+                </pre>
+              </Section>
+            )],
+          ])}
         </Sections>
       </div>
     </div>

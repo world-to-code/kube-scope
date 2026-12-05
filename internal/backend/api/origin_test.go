@@ -46,6 +46,10 @@ func TestOriginOf(t *testing.T) {
 	if o := get("p2"); o == nil || o.Revision != "ccc3333" || o.Anchor.Name != "web-2" || !o.AnchoredAt.Equal(t0.Add(30*time.Minute)) {
 		t.Fatalf("p2 는 다시 뜬 때가 아니라 ReplicaSet 이 생긴 때로 고른다: %+v", o)
 	}
+	// Deployment 자신: 가장 최근 ReplicaSet(rs2) 이 생길 때의 배포 = 지금 버전
+	if o := get("d1"); o == nil || o.Revision != "ccc3333" || o.Anchor.Name != "web-2" || o.Via != nil {
+		t.Fatalf("d1 은 지금 버전의 배포: %+v", o)
+	}
 	// Application 이 직접 관리하는 리소스: via 가 없다
 	if o := get("cm"); o == nil || o.Revision != "bbb2222" || o.Via != nil {
 		t.Fatalf("cm: %+v", o)
