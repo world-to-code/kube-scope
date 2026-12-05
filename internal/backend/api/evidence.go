@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"slices"
@@ -273,6 +274,10 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 	}
 	from := start.Add(-evidenceLookback)
 	rootRow, err := s.store.ResourceAt(ctx, s.cl(ctx), root, to)
+	if errors.Is(err, store.ErrNotFound) {
+		// 장애 뒤에야 처음 본 위쪽 리소스 (그 종류를 나중에 모으기 시작한 경우 등): 지금 기록으로 이름을 잡는다.
+		rootRow, err = s.store.ResourceAt(ctx, s.cl(ctx), root, now)
+	}
 	if err != nil {
 		return nil, err
 	}

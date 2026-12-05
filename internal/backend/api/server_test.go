@@ -21,7 +21,8 @@ import (
 
 type fakeReader struct {
 	rows       []store.ResourceRow
-	scoped     bool // DB 처럼 요청의 범위로 거른다
+	bornAt     map[string]time.Time // 이 시각 앞의 ResourceAt 은 없다고 답한다
+	scoped     bool                 // DB 처럼 요청의 범위로 거른다
 	stateCalls int
 	lastEvents store.EventFilter
 	lastUsage  store.UsageFilter
@@ -54,7 +55,10 @@ func (f *fakeReader) StateAt(ctx context.Context, _ string, _ time.Time) ([]stor
 	}
 	return out, f.err
 }
-func (f *fakeReader) ResourceAt(ctx context.Context, _, uid string, _ time.Time) (store.ResourceRow, error) {
+func (f *fakeReader) ResourceAt(ctx context.Context, _, uid string, at time.Time) (store.ResourceRow, error) {
+	if b, ok := f.bornAt[uid]; ok && at.Before(b) {
+		return store.ResourceRow{}, store.ErrNotFound
+	}
 	if uid == "deleted" {
 		return store.ResourceRow{UID: uid, Kind: "Pod", Namespace: "demo", Name: "old", Status: "error", Deleted: true, ObservedAt: t0, FirstSeenAt: t0}, nil
 	}

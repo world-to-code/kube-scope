@@ -130,3 +130,15 @@ func TestJudgeThrottle(t *testing.T) {
 		t.Fatalf("%v", codes)
 	}
 }
+
+// 장애 뒤에야 처음 본 위쪽 리소스(그 종류를 나중에 모으기 시작함)도 근거를 연다.
+func TestEvidenceRootSeenLater(t *testing.T) {
+	f := &fakeReader{rows: []store.ResourceRow{row("wf", "Workflow", "mlops", "train-1", "healthy")}, bornAt: map[string]time.Time{"wf": t0.Add(-time.Minute)}}
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return t0 }
+	start := t0.Add(-3 * time.Hour).Format(time.RFC3339)
+	end := t0.Add(-2 * time.Hour).Format(time.RFC3339)
+	if code := get(t, h, "/api/v1/incidents/evidence?root=wf&start="+start+"&end="+end, nil); code != http.StatusOK {
+		t.Fatalf("상태 %d", code)
+	}
+}
