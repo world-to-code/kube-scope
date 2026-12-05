@@ -193,14 +193,6 @@ func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha strin
 			Login string `json:"login"`
 		} `json:"author"`
 	}
-	if err := l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/commits/"+sha, tok, nil, &raw); err != nil {
-		return nil, err
-	}
-	title, _, _ := strings.Cut(raw.Commit.Message, "\n")
-	c := &Commit{Repo: repo, SHA: raw.SHA, Title: clip(title, 200), Author: raw.Commit.Author.Name, At: raw.Commit.Author.Date.UTC(), URL: raw.HTMLURL, Pulls: []Pull{}, Issues: []Issue{}}
-	if raw.Author != nil && raw.Author.Login != "" {
-		c.Author = raw.Author.Login
-	}
 	var pulls []struct {
 		Number   int        `json:"number"`
 		Title    string     `json:"title"`
@@ -211,8 +203,22 @@ func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha strin
 			Login string `json:"login"`
 		} `json:"user"`
 	}
-	// PR 을 못 읽어도 커밋은 보여 준다 (권한에 Pull requests 가 빠진 앱)
-	if err := l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/commits/"+sha+"/pulls?per_page=5", tok, nil, &pulls); err == nil {
+	// 커밋과 그 PR 을 함께 묻는다 (차례로 물으면 첫 조회가 그만큼 늦다). PR 을 못 읽어도 커밋은 보여 준다 (권한에 Pull requests 가 빠진 앱).
+	pullsDone := make(chan error, 1)
+	go func() {
+		pullsDone <- l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/commits/"+sha+"/pulls?per_page=5", tok, nil, &pulls)
+	}()
+	err = l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/commits/"+sha, tok, nil, &raw)
+	pullsErr := <-pullsDone
+	if err != nil {
+		return nil, err
+	}
+	title, _, _ := strings.Cut(raw.Commit.Message, "\n")
+	c := &Commit{Repo: repo, SHA: raw.SHA, Title: clip(title, 200), Author: raw.Commit.Author.Name, At: raw.Commit.Author.Date.UTC(), URL: raw.HTMLURL, Pulls: []Pull{}, Issues: []Issue{}}
+	if raw.Author != nil && raw.Author.Login != "" {
+		c.Author = raw.Author.Login
+	}
+	if pullsErr == nil {
 		for _, p := range pulls {
 			c.Pulls = append(c.Pulls, Pull{Number: p.Number, Title: clip(p.Title, 200), URL: p.HTMLURL, Author: p.User.Login, MergedAt: p.MergedAt})
 		}

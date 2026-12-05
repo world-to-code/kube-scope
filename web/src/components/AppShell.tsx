@@ -292,6 +292,8 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
           보안
         </RailLink>
 
+        {/* 채널은 날마다 드나드는 곳이라 긴 리소스 목록 아래에 두지 않는다 */}
+        {me.data?.user ? <RailChannels compact={compact} iconSize={iconSize} /> : null}
         <RailSection compact={compact}>리소스</RailSection>
         {RESOURCE_GROUPS.map((g) => (
           <RailLink
@@ -308,7 +310,6 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/browse", search: carry }} active={location.pathname === "/browse"} compact={compact} icon={<SearchIcon {...iconSize} />}>
           전체 종류
         </RailLink>
-        {me.data?.user ? <RailChannels compact={compact} iconSize={iconSize} /> : null}
         {me.data?.user ? <RailAdmin compact={compact} iconSize={iconSize} /> : null}
       </div>
 

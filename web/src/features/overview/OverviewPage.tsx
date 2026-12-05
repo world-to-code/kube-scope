@@ -23,6 +23,7 @@ import { dismiss, loadDismissed, saveDismissed } from "../../lib/dismissed";
 import { useTimeline } from "../../lib/useTimeline";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warnings";
 import { ProblemChain } from "./ProblemChain";
+import { RecentDeploys } from "./RecentDeploys";
 import { SharedProblems } from "./SharedProblems";
 
 const section = "min-w-0 rounded-xl border border-line bg-surface";
@@ -722,6 +723,7 @@ export default function OverviewPage() {
           <NamespaceTable />
           <div className="flex min-w-0 flex-col gap-6">
             <WarningChart />
+            <RecentDeploys />
             <RecentTrouble />
           </div>
         </div>

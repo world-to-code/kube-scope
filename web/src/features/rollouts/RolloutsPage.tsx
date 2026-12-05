@@ -9,7 +9,8 @@ import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
 import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
-import { replaySearch, rolloutDuration, rolloutWindow, shortRevision } from "../../lib/replay";
+import { RolloutCommit } from "../../components/RolloutCommit";
+import { replaySearch, rolloutDuration, rolloutWindow } from "../../lib/replay";
 
 const HOUR = 3_600_000;
 const SPANS = [
@@ -20,32 +21,6 @@ const SPANS = [
 const DEFAULT_SPAN = "6h";
 
 const GRID = "grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.4fr)_168px_minmax(150px,0.8fr)_72px_92px] items-center gap-4 px-5";
-
-/** 어느 커밋의 배포였나. 원본 커밋(앱 저장소)을 찾았으면 그것을 앞세운다. 모르면 ReplicaSet 이름만. 행 전체가 링크라 여기에는 링크를 두지 않는다. */
-function RolloutCommit({ rollout }: { rollout: Rollout }) {
-  const o = rollout.origin;
-  if (!o) {
-    return (
-      <span className="truncate text-sm text-ink-2" title={rollout.replicaSet.name}>
-        {rollout.replicaSet.name}
-      </span>
-    );
-  }
-  const shown = o.commit?.source ?? o.commit;
-  const refs = shown ? [...shown.pulls.map((p) => `PR #${p.number}`), ...(shown.issues ?? []).map((i) => `이슈 #${i.number}`)] : [];
-  return (
-    <span className="flex min-w-0 flex-col" data-testid="rollout-commit">
-      <span className="truncate text-sm text-ink" title={shown?.title}>
-        <span className="font-mono font-bold">{shortRevision(shown?.sha ?? o.revision)}</span>
-        {shown ? ` ${shown.title}` : ""}
-      </span>
-      <span className="truncate text-xs text-ink-3" title={rollout.replicaSet.name}>
-        {refs.length > 0 ? `${refs.join(" · ")} · ` : shown ? "직접 커밋 · " : ""}
-        {rollout.replicaSet.name}
-      </span>
-    </span>
-  );
-}
 
 function Row({ rollout, namespace, now }: { rollout: Rollout; namespace: string | null; now: number }) {
   const win = rolloutWindow(rollout, now);
