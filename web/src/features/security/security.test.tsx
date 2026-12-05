@@ -277,5 +277,41 @@ describe("SecurityPage", () => {
     expect(within(list).getAllByRole("listitem").filter((li) => li.parentElement === list)).toHaveLength(1);
     expect(screen.getByRole("link", { name: "모두 보기" }).getAttribute("href")).toContain("view=runtime");
   });
+
+  it("격리 경과: 파드 로그의 웹 서버 접근 로그에서 요청을 찾아 경과에 넣는다 (네트워크 플러그인 없이)", async () => {
+    const at = new Date(Date.now() - 20 * 60_000).toISOString();
+    const t = (min: number) => new Date(Date.parse(at) + min * 60_000).toISOString();
+    const q: Quarantine = { pod: ref("Pod", "web-x"), workload: null, app: "web", reason: "DemoCompromiseBlocked", quarantinedAt: at, state: "held", stateAt: new Date().toISOString(), phase: "Running", node: "n1" };
+    const ev = { at: t(-2), policies: ["dropper-block"], action: "SIGKILL", hook: "security_bprm_check", process: "/tmp/x", parent: "/usr/sbin/apache2", target: "/tmp/x", container: "php", uid: 33 };
+    const resource = { ...ref("Pod", "web-x"), status: "error", reason: "Quarantined", observedAt: at, firstSeenAt: at, resourceVersion: "1", deleted: false, truncated: false, detail: { spec: { containers: [{ name: "php", image: "php" }] }, status: {} } };
+    const logs = [
+      `${t(-60)} 10.0.0.1 - - [x] "GET /old HTTP/1.1" 200 1 "-" "probe"`, // 공격보다 한참 전: 넣지 않는다
+      `${t(-3)} 10.0.1.5 - - [x] "POST /upload.php?p=/tmp/x HTTP/1.1" 200 12 "-" "Python-urllib/3.12"`,
+      `${t(-2.5)} 10.0.1.5 - - [x] "GET /run.php?b=/tmp/x HTTP/1.1" 500 0 "-" "Python-urllib/3.12"`,
+      `${t(-2.4)} 10.0.1.5 - - [x] "GET /run.php?b=/tmp/x HTTP/1.1" 500 0 "-" "Python-urllib/3.12"`,
+      `${t(-1)} [notice] something`,
+    ].join("\n");
+    const { calls } = stubFetch({
+      "/api/v1/quarantine": () => ({ from: at, to: at, items: [q] }),
+      "/api/v1/quarantine/uid-web-x": () => ({ quarantine: q, life: [{ at, kind: "quarantined" }], security: { state: "ok", events: [ev], truncated: false, from: t(-120), to: t(30) } }),
+      "/api/v1/channel-messages": () => ({ items: [] }),
+      "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
+      "/api/v1/access/me": () => ({ id: "u", name: "u", root: true, grants: [], catalog: [], live: true }),
+      "/api/v1/resources/uid-web-x": () => ({ at, resource, owners: [], children: [], related: [], history: [], events: [] }),
+      "/api/v1/live/pods/logs": () => ({ text: logs, truncated: false, readAt: new Date().toISOString() }),
+    });
+    renderApp(<SecurityPage />, "/security?view=quarantine&namespace=demo");
+    const card = (await screen.findByRole("list", { name: "격리된 파드" })).querySelector("li") as HTMLElement;
+    const web = await within(card).findByRole("region", { name: "웹 요청" });
+    expect(calls.some((c) => c.startsWith("/api/v1/live/pods/logs"))).toBe(false); // 누르기 전에는 읽지 않는다
+    await userEvent.click(await within(web).findByRole("button", { name: "파드 로그에서 웹 요청 찾기" }));
+    expect(await within(web).findByText(/php 컨테이너의 접근 로그에서 공격 시각 앞뒤 요청 3건/)).toBeInTheDocument();
+    const steps = within(within(card).getByRole("region", { name: "사건 경과" })).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(steps[0]).toContain("웹 요청 POST → 200");
+    expect(steps[0]).toContain("/upload.php?p=/tmp/x");
+    expect(steps[0]).toContain("출발 10.0.1.5");
+    expect(steps[1]).toContain("웹 요청 GET → 500"); // 같은 요청 둘은 한 줄
+    expect(steps.some((x) => x.includes("/old"))).toBe(false);
+  });
 });
 

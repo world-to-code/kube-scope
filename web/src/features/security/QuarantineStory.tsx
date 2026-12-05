@@ -2,6 +2,10 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { resourceDetailQuery } from "../../api/queries";
+import { webRequests, type WebRequest } from "../../lib/accessLog";
+import { containerNames } from "../../lib/containers";
+import { useLiveValues } from "../../lib/useLiveValues";
 import type { Quarantine } from "../../api/types";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceParam } from "../../lib/kinds";
@@ -42,6 +46,7 @@ const SECURITY_NOTE: Record<string, string> = {
  * 오른쪽은 공격·대응·마무리 단계로 나눈 시각 순 기록. about 은 카드의 근거·원래 앱·지금.
  */
 export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: ReactNode }) {
+  const [web, setWeb] = useState<WebFound | null>(null);
   const story = useQuery({ queryKey: ["security", "quarantine", "story", q.pod.uid], queryFn: ({ signal }) => api.quarantineStory(q.pod.uid, signal), retry: false });
   const at = parseTime(q.quarantinedAt) ?? parseTime(q.stateAt) ?? 0;
   const end = Math.max(parseTime(q.stateAt) ?? at, at) + 30 * 60_000;
@@ -59,7 +64,7 @@ export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: React
   );
   if (!story.data) return aside(null);
   const msgs = messages.data?.items ?? [];
-  const entries = buildTimeline(story.data, msgs);
+  const entries = [...buildTimeline(story.data, msgs), ...(web ? webEntries(web.items) : [])].sort((a, b) => a.at - b.at);
   const sec = story.data.security;
   const start = entries.find((e) => e.phase === "attack")?.at ?? at;
   const born = entries.find((e) => e.phase === "before");
@@ -86,6 +91,7 @@ export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: React
         {sec.state !== "ok" ? <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{SECURITY_NOTE[sec.state]}</p> : null}
         {sec.truncated ? <p className="text-xs text-st-degraded">이벤트가 많아 앞부분만 읽었습니다.</p> : null}
         {messages.isError ? <p className="text-xs text-ink-3">알림·챗봇 글을 불러오지 못했습니다 (채널 권한이 없을 수 있습니다).</p> : null}
+        <WebRequests q={q} from={start - 10 * 60_000} to={at + 60_000} found={web} onFound={setWeb} />
       </aside>
       <section aria-label="사건 경과" className="flex min-w-0 flex-col gap-5">
         {born ? (
@@ -165,5 +171,87 @@ function Body({ text }: { text: string }) {
         </button>
       ) : null}
     </div>
+  );
+}
+
+interface WebFound {
+  items: WebRequest[];
+  container: string;
+  truncated: boolean;
+}
+
+/** 같은 요청(방법·경로·상태)이 잇달아 오면 한 줄로. */
+function webEntries(items: readonly WebRequest[]): Entry[] {
+  const out: Entry[] = [];
+  for (const r of items) {
+    const title = `웹 요청 ${r.method} → ${r.status ?? "?"}`;
+    const last = out.at(-1);
+    if (last && last.title === title && last.code === r.path) {
+      last.until = r.at;
+      continue;
+    }
+    const meta = [r.client ? `출발 ${r.client}` : "", r.agent ? `User-Agent ${r.agent}` : "", "웹 서버 접근 로그"].filter(Boolean).join(" · ");
+    out.push({ key: `web-${r.at}-${out.length}`, at: r.at, tone: r.status !== null && r.status >= 400 ? "blocked" : "attempt", phase: "attack", title, code: r.path, meta });
+  }
+  return out;
+}
+
+/**
+ * 웹 요청 찾기: 격리된 파드의 로그(쿠버네티스 API, 내 권한)를 읽어 웹 서버 접근 로그 줄을 경과에 넣는다.
+ * 네트워크 플러그인 없이 된다. 로그 읽기는 감사 기록에 남으므로 누를 때만 읽는다.
+ */
+function WebRequests({ q, from, to, found, onFound }: { q: Quarantine; from: number; to: number; found: WebFound | null; onFound: (f: WebFound) => void }) {
+  const live = useLiveValues();
+  const held = q.state === "held";
+  const detail = useQuery({ ...resourceDetailQuery(q.pod.uid, null), enabled: live && held });
+  const [state, setState] = useState<"idle" | "reading" | "error">("idle");
+  if (!live || !held) return null;
+  const containers = detail.data ? containerNames(detail.data.resource.kind, detail.data.resource.detail) : [];
+  const read = async () => {
+    setState("reading");
+    try {
+      let all: WebRequest[] = [];
+      let truncated = false;
+      let used = "";
+      for (const container of containers) {
+        const logs = await api.podLogs({ namespace: q.pod.namespace, name: q.pod.name, uid: q.pod.uid, container, previous: false, lines: 2000 }, new AbortController().signal);
+        const items = webRequests(logs.text, from, to);
+        if (items.length > all.length) {
+          all = items;
+          truncated = logs.truncated;
+          used = container;
+        }
+      }
+      onFound({ items: all, container: used, truncated });
+      setState("idle");
+    } catch {
+      setState("error");
+    }
+  };
+  return (
+    <section aria-label="웹 요청" className="rounded-lg border border-line p-3 text-sm">
+      <h3 className="mb-1 text-xs font-bold text-ink-3">웹 요청</h3>
+      {found ? (
+        <p className="text-ink-2">
+          {found.items.length > 0
+            ? `${found.container} 컨테이너의 접근 로그에서 공격 시각 앞뒤 요청 ${found.items.length}건을 경과에 넣었습니다.`
+            : "공격 시각 앞뒤의 접근 로그 줄을 찾지 못했습니다 (웹 서버가 접근 로그를 표준 출력에 남기지 않거나 모르는 모양일 수 있습니다)."}
+          {found.truncated ? " 로그가 많아 최근 2000줄만 읽었습니다." : ""}
+        </p>
+      ) : (
+        <>
+          <p className="mb-2 text-xs text-ink-3">파드 로그에서 웹 서버 접근 로그(nginx·apache·uvicorn·Caddy JSON 등)를 찾아 어떤 요청 뒤에 실행이 일어났는지 경과에 넣습니다. 로그 읽기는 감사 기록에 남습니다.</p>
+          <button
+            type="button"
+            disabled={containers.length === 0 || state === "reading"}
+            onClick={() => void read()}
+            className="h-8 rounded-md border border-line-strong px-3 text-sm font-semibold text-ink hover:bg-raised disabled:opacity-50"
+          >
+            {state === "reading" ? "읽는 중…" : "파드 로그에서 웹 요청 찾기"}
+          </button>
+          {state === "error" ? <p className="mt-1 text-xs text-st-error">로그를 읽지 못했습니다 (‘로그 보기’ 권한이 필요합니다).</p> : null}
+        </>
+      )}
+    </section>
   );
 }

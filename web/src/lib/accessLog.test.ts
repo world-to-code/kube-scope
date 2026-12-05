@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { parseAccessLine, webRequests } from "./accessLog";
+
+const T = "2026-12-05T13:06:57.123456789Z";
+
+describe("접근 로그", () => {
+  it("Combined (nginx·apache)", () => {
+    const r = parseAccessLine(`${T} 10.0.1.5 - - [05/Dec/2026:13:06:57 +0000] "POST /upload.php?p=/tmp/x HTTP/1.1" 200 12 "-" "Python-urllib/3.12"`);
+    expect(r).toMatchObject({ method: "POST", path: "/upload.php?p=/tmp/x", status: 200, client: "10.0.1.5", agent: "Python-urllib/3.12" });
+    expect(r?.at).toBe(Date.parse(T));
+  });
+
+  it("uvicorn", () => {
+    expect(parseAccessLine(`${T} INFO:     10.0.2.7:51234 - "GET /run?cmd=id HTTP/1.1" 200 OK`)).toMatchObject({ method: "GET", path: "/run?cmd=id", status: 200, client: "10.0.2.7" });
+  });
+
+  it("JSON: Caddy 와 흔한 키", () => {
+    const caddy = { level: "info", msg: "handled request", request: { remote_ip: "10.0.0.9", client_ip: "203.0.113.4", method: "GET", uri: "/?q=1' OR 1=1", headers: { "User-Agent": ["sqlmap/1.8"] } }, status: 403 };
+    expect(parseAccessLine(`${T} ${JSON.stringify(caddy)}`)).toMatchObject({ method: "GET", path: "/?q=1' OR 1=1", status: 403, client: "203.0.113.4", agent: "sqlmap/1.8" });
+    expect(parseAccessLine(`${T} ${JSON.stringify({ method: "put", path: "/x", status_code: 201, remote_addr: "10.1.1.1:443" })}`)).toMatchObject({ method: "PUT", status: 201, client: "10.1.1.1" });
+  });
+
+  it("요청이 아닌 줄과 시각 없는 줄은 버린다", () => {
+    expect(parseAccessLine(`${T} [notice] Apache/2.4 configured -- resuming normal operations`)).toBeNull();
+    expect(parseAccessLine(`${T} {"level":"info","msg":"started"}`)).toBeNull();
+    expect(parseAccessLine(`10.0.1.5 - - [05/Dec/2026:13:06:57 +0000] "GET / HTTP/1.1" 200 1`)).toBeNull();
+    expect(parseAccessLine(`${T} {broken json`)).toBeNull();
+  });
+
+  it("구간 안의 것만 오래된 것부터", () => {
+    const line = (t: string, p: string) => `${t} 1.1.1.1 - - [x] "GET ${p} HTTP/1.1" 200 1`;
+    const text = [line("2026-12-05T13:10:00Z", "/late"), line("2026-12-05T13:05:00Z", "/b"), line("2026-12-05T13:01:00Z", "/a"), line("2026-12-05T12:00:00Z", "/old")].join("\n");
+    expect(webRequests(text, Date.parse("2026-12-05T13:00:00Z"), Date.parse("2026-12-05T13:06:00Z")).map((r) => r.path)).toEqual(["/a", "/b"]);
+  });
+});
