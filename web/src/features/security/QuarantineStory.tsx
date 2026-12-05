@@ -285,7 +285,9 @@ function FlowNote({ flows, pending, failed }: { flows: FlowList | undefined; pen
     const world = flows.items.filter((f) => f.direction === "out" && isWorld(f.peer)).length;
     const where = flows.source === "export" ? "흐름 내보내기(Loki)" : "Relay";
     text =
-      flows.items.length === 0 && flows.source === "relay"
+      flows.items.length === 0 && flows.source === "export"
+        ? "흐름 내보내기(Loki)에 이 무렵의 흐름이 없습니다. 내보내기를 켜기 전의 사건이거나, 내보내기 거르개(정책 판정·막힘·L7)에 걸리지 않은 것입니다."
+        : flows.items.length === 0 && flows.source === "relay"
         ? "Hubble Relay 에 이 무렵의 흐름이 없습니다. Relay 는 노드마다 최근 흐름만 메모리에 둡니다. 지난 사건은 흐름 내보내기를 Loki 로 모으고 integrations.hubble.lokiSelector 를 주면 보입니다."
         : `Hubble ${where}: 격리 앞뒤 30분 흐름 ${flows.items.length}묶음${dropped ? `, 막힌 연결 ${dropped}번` : ""}${world ? `, 바깥 상대 ${world}곳` : ""}. 막힌 연결·바깥 연결·HTTP·DNS 를 경과에 넣었습니다.${flows.truncated ? " 흐름이 많아 앞부분만 읽었습니다." : ""}`;
   }
