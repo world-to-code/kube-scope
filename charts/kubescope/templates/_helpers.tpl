@@ -26,9 +26,21 @@
 {{- if and (eq $name "backend") $root.Values.prometheus.url -}}
 {{- $env = append $env (dict "name" "PROMETHEUS_URL" "value" $root.Values.prometheus.url) -}}
 {{- end -}}
+{{- $int := $root.Values.integrations -}}
 {{- if and (eq $name "backend") $root.Values.loki.url -}}
 {{- $env = append $env (dict "name" "LOKI_URL" "value" $root.Values.loki.url) -}}
-{{- $env = append $env (dict "name" "TETRAGON_LOKI_SELECTOR" "value" $root.Values.loki.tetragonSelector) -}}
+{{- if $int.tetragon.enabled -}}
+{{- $env = append $env (dict "name" "TETRAGON_LOKI_SELECTOR" "value" $int.tetragon.lokiSelector) -}}
+{{- end -}}
+{{- if $int.runtimeJudge.lokiSelector -}}
+{{- $env = append $env (dict "name" "RUNTIME_JUDGE_LOKI_SELECTOR" "value" $int.runtimeJudge.lokiSelector) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (eq $name "backend") $int.hubble.enabled -}}
+{{- $env = append $env (dict "name" "HUBBLE_RELAY_ADDR" "value" $int.hubble.relay) -}}
+{{- end -}}
+{{- if and (eq $name "backend") $int.istio.enabled -}}
+{{- $env = append $env (dict "name" "ISTIO_ACCESS_LOGS" "value" "true") -}}
 {{- end -}}
 {{- $env = concat $env (index $root.Values.extraEnv $name | default list) -}}
 {{- if $env }}{{ toYaml $env }}{{ end -}}

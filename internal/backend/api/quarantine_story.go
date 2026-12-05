@@ -42,8 +42,14 @@ type lifeStep struct {
 	Probe     string `json:"probe,omitempty"` // 가장 최근 상태 검사 실패 경고의 첫 줄
 }
 
+// 터미널 명령은 파드 하나·격리 앞뒤 구간에서 이만큼까지 읽는다
+const maxTerminalCommands = 500
+
 type securityEvents struct {
-	State     string           `json:"state"`
+	// Tetragon 의 상태: ok | not_configured | forbidden | unavailable
+	State string `json:"state"`
+	// 읽은 출처: kubescope(터미널 감사 기록, 늘 있음), tetragon(켜져 있을 때)
+	Sources   []string         `json:"sources"`
 	Events    []tetragon.Event `json:"events"`
 	Truncated bool             `json:"truncated"`
 	From      time.Time        `json:"from"`
@@ -147,10 +153,7 @@ func (s *Server) securityOf(r *http.Request, q Quarantine, at time.Time) securit
 	if now := s.now().UTC(); to.After(now) {
 		to = now
 	}
-	out := securityEvents{State: securityNotConfigured, Events: []tetragon.Event{}, From: from, To: to}
-	if s.tetragon == nil {
-		return out
-	}
+	out := securityEvents{State: securityNotConfigured, Sources: []string{}, Events: []tetragon.Event{}, From: from, To: to}
 	ok, err := s.store.Allowed(r.Context(), s.cl(r.Context()), q.Pod.UID, store.Logs)
 	if err != nil {
 		s.log.Warn("보안 이벤트 권한 확인 실패", "err", err)
@@ -161,17 +164,32 @@ func (s *Server) securityOf(r *http.Request, q Quarantine, at time.Time) securit
 		out.State = securityForbidden
 		return out
 	}
-	res, err := s.tetragon.Pod(r.Context(), q.Pod.Namespace, q.Pod.Name, from, to)
-	if err != nil {
-		if !errors.Is(err, tetragon.ErrUnavailable) {
-			s.log.Warn("보안 이벤트 조회 실패", "err", err)
-		} else {
-			s.log.Warn("Loki 를 읽지 못했다", "err", err)
+	// 기본 출처: KubeScope 터미널에서 친 명령 (어느 클러스터에서나, 보안 도구 없이)
+	if cmds, err := s.store.TerminalCommands(r.Context(), q.Pod.UID, from, to, maxTerminalCommands); err != nil {
+		s.log.Warn("터미널 명령 조회 실패", "err", err)
+	} else {
+		out.Sources = append(out.Sources, "kubescope")
+		for _, c := range cmds {
+			out.Events = append(out.Events, tetragon.Event{At: c.At.UTC(), Action: "EXEC", Process: c.Command, Parent: "kubescope-terminal", Container: c.Container, Source: "kubescope", User: c.User})
 		}
-		out.State = securityUnavailable
-		return out
 	}
-	out.State, out.Events, out.Truncated = securityOK, res.Events, res.Truncated
+	// 선택 출처: Tetragon (커널에서 본 모든 실행과 차단)
+	if s.tetragon.Configured() {
+		res, err := s.tetragon.Pod(r.Context(), q.Pod.Namespace, q.Pod.Name, from, to)
+		switch {
+		case err == nil:
+			out.State, out.Truncated = securityOK, res.Truncated
+			out.Sources = append(out.Sources, "tetragon")
+			out.Events = append(out.Events, res.Events...)
+		case errors.Is(err, tetragon.ErrUnavailable):
+			s.log.Warn("Loki 를 읽지 못했다", "err", err)
+			out.State = securityUnavailable
+		default:
+			s.log.Warn("보안 이벤트 조회 실패", "err", err)
+			out.State = securityUnavailable
+		}
+	}
+	slices.SortStableFunc(out.Events, func(a, b tetragon.Event) int { return a.At.Compare(b.At) })
 	return out
 }
 

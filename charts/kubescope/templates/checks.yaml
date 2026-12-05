@@ -21,3 +21,10 @@
 {{- if and .Values.ingest.remote.hostname (ne .Values.expose "gateway") }}
 {{- fail "ingest.remote.hostname(GRPCRoute)은 expose=gateway 일 때만 쓴다" }}
 {{- end }}
+{{- $int := .Values.integrations }}
+{{- if and (or $int.tetragon.enabled $int.runtimeJudge.lokiSelector) (not .Values.loki.url) }}
+{{- fail "integrations.tetragon 과 integrations.runtimeJudge 는 Loki 에서 읽는다: loki.url 을 함께 준다" }}
+{{- end }}
+{{- if and $int.hubble.enabled (not (regexMatch "^[A-Za-z0-9.-]+(:[0-9]+)?$" $int.hubble.relay)) }}
+{{- fail "integrations.hubble.relay 는 호스트:포트 꼴이다 (예: hubble-relay.kube-system.svc:80)" }}
+{{- end }}

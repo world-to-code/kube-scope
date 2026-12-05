@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,10 +77,13 @@ func TestQuarantineStory(t *testing.T) {
 		_, _ = w.Write(b)
 	}))
 	defer loki.Close()
+	f.commands = []store.TerminalCommand{{At: q.Add(-time.Minute), User: "kim", Container: "php", Session: "s1", Command: "cat /etc/shadow"}}
 	s, h := newTestServer(f)
 	s.now = func() time.Time { return q.Add(time.Hour) }
 	var got quarantineStory
-	if code := get(t, h, "/api/v1/quarantine/a", &got); code != 200 || got.Security.State != "not_configured" {
+	// Tetragon 없이도 KubeScope 터미널에서 친 명령은 보인다
+	if code := get(t, h, "/api/v1/quarantine/a", &got); code != 200 || got.Security.State != "not_configured" || len(got.Security.Events) != 1 ||
+		got.Security.Events[0].Source != "kubescope" || got.Security.Events[0].User != "kim" || !slices.Equal(got.Security.Sources, []string{"kubescope"}) {
 		t.Fatalf("Loki 없음: %d %+v", code, got.Security)
 	}
 	kinds := []string{}
@@ -95,7 +99,8 @@ func TestQuarantineStory(t *testing.T) {
 	}
 	s.WithTetragon(c)
 	got = quarantineStory{}
-	if get(t, h, "/api/v1/quarantine/a", &got); got.Security.State != "ok" || len(got.Security.Events) != 1 || got.Security.Events[0].Process != "/usr/bin/su root" ||
+	if get(t, h, "/api/v1/quarantine/a", &got); got.Security.State != "ok" || len(got.Security.Events) != 2 || got.Security.Events[0].Process != "cat /etc/shadow" ||
+		got.Security.Events[1].Process != "/usr/bin/su root" || !slices.Equal(got.Security.Sources, []string{"kubescope", "tetragon"}) ||
 		!got.Security.To.Equal(q.Add(securityAfter)) {
 		t.Errorf("실행 시도: %+v", got.Security)
 	}

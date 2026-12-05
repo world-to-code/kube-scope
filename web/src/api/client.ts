@@ -1,5 +1,7 @@
 import { getCluster } from "../lib/cluster";
 import type {
+  IntegrationList,
+  FlowList,
   ApiToken,
   RoleCheck,
   Channel,
@@ -435,6 +437,10 @@ export const api = {
 
   runtimeJudged: (p: { namespace?: string; from?: string; to?: string }, signal?: AbortSignal) =>
     getJson<RuntimeResponse>("/security/runtime", { namespace: p.namespace, from: p.from, to: p.to }, signal),
+
+  integrations: (signal?: AbortSignal) => getJson<IntegrationList>("/integrations", {}, signal),
+
+  networkFlows: (p: { namespace: string; pod: string; from: string; to: string }, signal?: AbortSignal) => getJson<FlowList>("/network/flows", p, signal),
 
   quarantineStory: (uid: string, signal?: AbortSignal) => getJson<QuarantineStory>(`/quarantine/${encodeURIComponent(uid)}`, {}, signal),
 

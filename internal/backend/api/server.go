@@ -17,6 +17,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/agent/flusher"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/hubble"
 	"github.com/world-to-code/kube-scope/internal/backend/incident"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -44,6 +45,7 @@ type Reader interface {
 	CatalogObjects(ctx context.Context, cluster string, f store.CatalogFilter) ([]store.CatalogObject, error)
 	Quarantines(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]store.QuarantineRow, error)
 	Allowed(ctx context.Context, cluster, uid string, a store.Action) (bool, error)
+	TerminalCommands(ctx context.Context, uid string, from, to time.Time, limit int) ([]store.TerminalCommand, error)
 	ProblemObservations(ctx context.Context, cluster string, f store.ProblemFilter) ([]incident.Obs, error)
 	Warnings(ctx context.Context, cluster string, uids []string, from, to time.Time) ([]store.WarningSum, error)
 	Subtree(ctx context.Context, cluster, root string, from, to time.Time) ([]store.ResourceRow, bool, error)
@@ -75,6 +77,8 @@ type Server struct {
 	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.
 	prom      *prom.Client
 	tetragon  *tetragon.Client
+	hubble    *hubble.Client
+	istio     bool
 	usageKeep time.Duration // DB 에 사용량을 남기는 기간
 
 	clusters Clusters
@@ -180,6 +184,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/quarantine/{uid}", h(s.quarantineStory))
 	mux.Handle("GET /api/v1/security/rbac", h(s.rbac))
 	mux.Handle("GET /api/v1/security/runtime", h(s.runtimeJudged))
+	mux.Handle("GET /api/v1/network/flows", h(s.networkFlows))
+	mux.Handle("GET /api/v1/integrations", h(s.integrations))
 	mux.Handle("GET /api/v1/cluster/info", h(s.clusterInfo))
 	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
 	mux.Handle("GET /api/v1/usage/nodes/history", h(s.nodeHistory))

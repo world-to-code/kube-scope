@@ -1,0 +1,6 @@
+# 선택 연동: backend 가 Hubble Relay 에서 격리된 파드의 네트워크 흐름(연결, 막힌 연결, L7 요청)을 읽는 길.
+# backend 의 HUBBLE_RELAY_ADDR 와 함께 쓴다. Cilium 과 Hubble Relay 가 없는 클러스터에서는 넣지 않는다.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - hubble-read.yaml

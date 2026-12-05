@@ -313,5 +313,42 @@ describe("SecurityPage", () => {
     expect(steps[1]).toContain("웹 요청 GET → 500"); // 같은 요청 둘은 한 줄
     expect(steps.some((x) => x.includes("/old"))).toBe(false);
   });
+
+  it("격리 경과: Tetragon 없이 터미널 명령, Hubble 이 켜져 있으면 막힌 연결·바깥 연결", async () => {
+    const at = new Date(Date.now() - 20 * 60_000).toISOString();
+    const t = (min: number) => new Date(Date.parse(at) + min * 60_000).toISOString();
+    const q: Quarantine = { pod: ref("Pod", "web-y"), workload: null, app: "web", reason: "KubeScopeTerminalCritical", quarantinedAt: at, state: "gone", stateAt: t(10), phase: "Running", node: "n1" };
+    const cmd = { at: t(-3), policies: null, action: "EXEC", hook: "", process: "cat /etc/shadow", parent: "kubescope-terminal", target: "", container: "app", uid: null, source: "kubescope", user: "kim" };
+    const flow = (min: number, extra: object) => ({ first: t(min), last: t(min), count: 1, verdict: "forwarded", direction: "out", protocol: "TCP", peer: {}, ...extra });
+    stubFetch({
+      "/api/v1/quarantine": () => ({ from: at, to: at, items: [q] }),
+      "/api/v1/quarantine/uid-web-y": () => ({ quarantine: q, life: [{ at, kind: "quarantined" }], security: { state: "not_configured", sources: ["kubescope"], events: [cmd], truncated: false, from: t(-120), to: t(30) } }),
+      "/api/v1/channel-messages": () => ({ items: [] }),
+      "/api/v1/integrations": () => ({ builtin: [], items: [{ id: "hubble", name: "Hubble", state: "on", detected: true, adds: "", setup: "" }] }),
+      "/api/v1/network/flows": () => ({
+        state: "ok", from: t(-30), to: t(30), truncated: false,
+        items: [
+          flow(-2, { peer: { ip: "203.0.113.7", names: ["evil.example"] }, port: 443 }),
+          flow(-1, { peer: { namespace: "demo", pod: "db-0", workload: "db" }, port: 5432 }), // 클러스터 안 평범한 연결: 넣지 않는다
+          flow(1, { verdict: "dropped", reason: "POLICY_DENIED", deniedBy: ["demo/quarantine"], count: 4, last: t(2), peer: { ip: "203.0.113.7" }, port: 443 }),
+        ],
+      }),
+    });
+    renderApp(<SecurityPage />, "/security?view=quarantine&namespace=demo");
+    const card = (await screen.findByRole("list", { name: "격리된 파드" })).querySelector("li") as HTMLElement;
+    const story = await within(card).findByRole("region", { name: "사건 경과" });
+    await within(card).findByText(/Hubble: 격리 앞뒤 30분 흐름 3묶음, 막힌 연결 4번/);
+    const steps = within(story).getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(steps[0]).toContain("터미널에서 친 명령");
+    expect(steps[0]).toContain("cat /etc/shadow");
+    expect(steps[0]).toContain("KubeScope 터미널 · kim");
+    expect(steps.some((x) => x.includes("바깥으로 연결 → evil.example (203.0.113.7):443"))).toBe(true);
+    expect(steps.some((x) => x.includes("db-0") || x.includes("db (demo)"))).toBe(false);
+    const drop = steps.find((x) => x.includes("연결 막힘")) ?? "";
+    expect(drop).toContain("4번");
+    expect(drop).toContain("정책 demo/quarantine");
+    expect(within(card).getByText(/KubeScope 터미널에서 친 명령만 보입니다/)).toBeInTheDocument();
+    expect(within(card).getByRole("region", { name: "한눈에 보기" })).toHaveTextContent("KubeScope 터미널 (kim)");
+  });
 });
 

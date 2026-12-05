@@ -1,5 +1,6 @@
 import { Clusters } from "./Clusters";
 import { GitHubLink } from "./GitHubLink";
+import { Integrations } from "./Integrations";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useSearchParams } from "react-router";
@@ -24,7 +25,9 @@ import { PolicyEditor } from "./PolicyEditor";
 import { AssignForm, Assignments, Roles } from "./Roles";
 import { BUTTON, Confirm, Failure, FIELD, GrantRow, NameForm, PRIMARY } from "./parts";
 
-type Tab = "manage" | "roles" | "mine" | "requests" | "clusters" | "github";
+const LINK_TABS: ReadonlySet<string> = new Set(["clusters", "github", "integrations"]);
+
+type Tab = "manage" | "roles" | "mine" | "requests" | "clusters" | "github" | "integrations";
 const PATH: Record<Kind, string> = { user: "/users", group: "/groups" };
 
 function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -419,9 +422,13 @@ export default function AccessPage() {
   if (!me.data || !directory.data) return <SkeletonRows />;
 
   // 메뉴의 "연결" 로 들어오면 바깥과 잇는 것만, "권한" 으로 들어오면 사람과 권한만 보인다.
-  const links = me.data.root && (params.get("view") === "clusters" || params.get("view") === "github");
+  const links = me.data.root && LINK_TABS.has(params.get("view") ?? "");
   const tabs: ReadonlyArray<{ key: Tab; label: string }> = links
-    ? [{ key: "github", label: "저장소 (GitHub)" }, { key: "clusters", label: "클러스터" }]
+    ? [
+        { key: "github", label: "저장소 (GitHub)" },
+        { key: "clusters", label: "클러스터" },
+        { key: "integrations", label: "연동" },
+      ]
     : [
         { key: "manage", label: "사용자와 그룹" },
         ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
@@ -458,13 +465,14 @@ export default function AccessPage() {
             </button>
           ))}
         </div>
-        {me.data.root && tab !== "clusters" && tab !== "github" ? <BinderStatus live={me.data.live ?? false} /> : null}
+        {me.data.root && !LINK_TABS.has(tab) ? <BinderStatus live={me.data.live ?? false} /> : null}
         {tab === "manage" ? <Manage me={me.data} d={directory.data} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
         {tab === "roles" ? <Roles me={me.data} d={directory.data} /> : null}
         {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
         {tab === "requests" ? <Requests me={me.data} units={directory.data.units} /> : null}
         {tab === "clusters" ? <Clusters /> : null}
         {tab === "github" ? <GitHubLink /> : null}
+        {tab === "integrations" ? <Integrations /> : null}
       </div>
     </div>
   );

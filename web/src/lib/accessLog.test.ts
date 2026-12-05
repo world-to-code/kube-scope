@@ -32,4 +32,11 @@ describe("접근 로그", () => {
     const text = [line("2026-12-05T13:10:00Z", "/late"), line("2026-12-05T13:05:00Z", "/b"), line("2026-12-05T13:01:00Z", "/a"), line("2026-12-05T12:00:00Z", "/old")].join("\n");
     expect(webRequests(text, Date.parse("2026-12-05T13:00:00Z"), Date.parse("2026-12-05T13:06:00Z")).map((r) => r.path)).toEqual(["/a", "/b"]);
   });
+
+  it("Envoy·Istio 사이드카 (기본 형식과 JSON)", () => {
+    const text = `${T} [2026-12-05T13:06:57.100Z] "GET /admin?id=1%27 HTTP/1.1" 403 - via_upstream - "-" 0 12 3 2 "198.51.100.7, 10.0.0.1" "curl/8.5" "abc-123" "web.demo" "10.0.2.9:8080"`;
+    expect(parseAccessLine(text)).toMatchObject({ method: "GET", path: "/admin?id=1%27", status: 403, client: "198.51.100.7", agent: "curl/8.5" });
+    const json = { start_time: "2026-12-05T13:06:57.100Z", method: "POST", path: "/login", response_code: 401, downstream_remote_address: "10.0.1.5:51234", user_agent: "hydra" };
+    expect(parseAccessLine(`${T} ${JSON.stringify(json)}`)).toMatchObject({ method: "POST", path: "/login", status: 401, client: "10.0.1.5", agent: "hydra" });
+  });
 });

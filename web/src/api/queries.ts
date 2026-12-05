@@ -217,6 +217,14 @@ export const quarantineQuery = (namespace: string | null, at: string | null) =>
   });
 
 /** 런타임 판단: 고른 시점(없으면 지금)까지 24시간 */
+/** 선택 연동(Tetragon, Hubble, Istio …)이 켜졌는지. 설치 때 정해지므로 자주 읽지 않는다. */
+export const integrationsQuery = () =>
+  queryOptions({
+    queryKey: ["integrations"] as const,
+    queryFn: ({ signal }) => api.integrations(signal),
+    staleTime: 10 * 60_000,
+  });
+
 export const runtimeQuery = (namespace: string | null, at: string | null) =>
   queryOptions({
     queryKey: ["security", "runtime", namespace, at] as const,

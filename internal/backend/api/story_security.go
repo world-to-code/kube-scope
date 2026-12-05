@@ -47,10 +47,10 @@ func (s *Server) securitySteps(r *http.Request, base *State, obs []store.Observa
 	if len(jailed) == 0 {
 		return storySecurity{}, nil
 	}
-	if s.tetragon == nil {
-		return storySecurity{State: securityNotConfigured}, nil
-	}
 	out := storySecurity{State: securityOK}
+	if !s.tetragon.Configured() {
+		out.State = securityNotConfigured
+	}
 	var add []storyStep
 	for _, uid := range jailed[:min(len(jailed), maxSecurityPods)] {
 		m := members[uid]
@@ -67,16 +67,29 @@ func (s *Server) securitySteps(r *http.Request, base *State, obs []store.Observa
 			out.State = securityForbidden
 			continue
 		}
-		res, err := s.tetragon.Pod(ctx, m.Namespace, m.Name, from, to)
-		if err != nil {
-			if !errors.Is(err, tetragon.ErrUnavailable) {
-				s.log.Warn("보안 이벤트 조회 실패", "err", err)
+		// 기본: KubeScope 터미널에서 친 명령. 선택: Tetragon 이 커널에서 본 실행과 차단
+		var events []tetragon.Event
+		if cmds, err := s.store.TerminalCommands(ctx, uid, from, to, maxTerminalCommands); err != nil {
+			s.log.Warn("터미널 명령 조회 실패", "err", err)
+		} else {
+			for _, c := range cmds {
+				events = append(events, tetragon.Event{At: c.At.UTC(), Action: "EXEC", Process: c.Command, Parent: "kubescope-terminal", Container: c.Container, Source: "kubescope", User: c.User})
 			}
-			out.State = securityUnavailable
-			continue
 		}
-		out.Truncated = out.Truncated || res.Truncated
-		add = append(add, groupSecurity(m.ResourceRef, res.Events)...)
+		if s.tetragon.Configured() {
+			res, err := s.tetragon.Pod(ctx, m.Namespace, m.Name, from, to)
+			if err != nil {
+				if !errors.Is(err, tetragon.ErrUnavailable) {
+					s.log.Warn("보안 이벤트 조회 실패", "err", err)
+				}
+				out.State = securityUnavailable
+			} else {
+				out.Truncated = out.Truncated || res.Truncated
+				events = append(events, res.Events...)
+			}
+		}
+		slices.SortStableFunc(events, func(a, b tetragon.Event) int { return a.At.Compare(b.At) })
+		add = append(add, groupSecurity(m.ResourceRef, events)...)
 	}
 	return out, add
 }
@@ -107,7 +120,11 @@ func groupSecurity(ref ResourceRef, events []tetragon.Event) []storyStep {
 		if e.Action == "SIGKILL" || e.Action == "OVERRIDE" {
 			sev = "WARN"
 		}
-		out = append(out, storyStep{At: e.At.UTC(), Type: "security", Source: "tetragon", Object: ref, Reason: e.Action, Message: e.Process, Severity: sev, Count: 1,
+		src := "tetragon"
+		if e.Source == "kubescope" {
+			src = "kubescope 터미널 (" + e.User + ")"
+		}
+		out = append(out, storyStep{At: e.At.UTC(), Type: "security", Source: src, Object: ref, Reason: e.Action, Message: e.Process, Severity: sev, Count: 1,
 			Target: e.Target, Parent: e.Parent, Hook: e.Hook, Policies: e.Policies, UserID: e.UID})
 	}
 	return out

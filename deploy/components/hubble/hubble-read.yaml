@@ -1,0 +1,18 @@
+# backend → Hubble Relay:4245 (gRPC, 서버 TLS 꺼짐이 Cilium 기본값). 파드 하나의 흐름만 질의한다 (최대 6시간, 5000개).
+# Cilium 기본 설치(네임스페이스 kube-system, 레이블 k8s-app=hubble-relay)를 가정한다. 다르면 고친다.
+# Relay 쪽에 들어오는 정책이 있으면 kubescope 의 backend 를 허용해야 한다.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: backend-hubble, namespace: kubescope }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: backend }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: hubble-relay }
+      ports:
+        - { port: 4245, protocol: TCP }

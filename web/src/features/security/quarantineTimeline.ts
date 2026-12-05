@@ -1,4 +1,4 @@
-import type { PodMessage, QuarantineStory, ResourceRef, SecurityEvent } from "../../api/types";
+import type { FlowSummary, PodMessage, QuarantineStory, ResourceRef, SecurityEvent } from "../../api/types";
 import { parseTime } from "../../lib/time";
 
 export type Tone = "attempt" | "blocked" | "alert" | "jail" | "pod" | "bot" | "done";
@@ -95,9 +95,13 @@ export function groupAttempts(events: readonly SecurityEvent[]): { first: Securi
   return out;
 }
 
+/** KubeScope 터미널의 감사 기록에서 온 명령 (보안 도구 없이도 남는다). */
+export const fromTerminal = (e: SecurityEvent) => e.source === "kubescope";
+
 /** 부모는 짧게: 셸 시작 명령처럼 긴 것은 실행 파일 이름만. */
-function parentText(parent: string): string {
+function parentText(parent: string, user?: string): string {
   if (!parent) return "";
+  if (parent === "kubescope-terminal") return `KubeScope 터미널${user ? ` · ${user}` : ""} (감사 기록)`;
   if (fromOutside(parent)) return "컨테이너 밖에서 들어옴 (kubectl exec 등)";
   return `부모 ${parent.length > 40 ? base(parent) : parent}`;
 }
@@ -117,9 +121,11 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
       until: g.count > 1 ? g.to : undefined,
       tone: a.tone,
       phase: "attack",
-      title: blocked ? `${a.text} · ${base(e.target)} ${hookVerb(e.hook)}${g.count > 1 ? ` ${g.count}번` : ""}` : `${isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
+      title: blocked
+        ? `${a.text} · ${base(e.target)} ${hookVerb(e.hook)}${g.count > 1 ? ` ${g.count}번` : ""}`
+        : `${fromTerminal(e) ? "터미널에서 친 명령" : isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
       code: blocked && e.target !== e.process.split(" ")[0] ? `${e.process} → ${e.target}` : e.process || e.target,
-      meta: [e.action !== "EXEC" ? policyMeaning(e.policies) : "", parentText(e.parent), e.container ? `컨테이너 ${e.container}` : "", e.uid !== null ? `uid ${e.uid}` : ""].filter(Boolean).join(" · "),
+      meta: [e.action !== "EXEC" ? policyMeaning(e.policies) : "", parentText(e.parent, e.user), e.container ? `컨테이너 ${e.container}` : "", e.uid !== null ? `uid ${e.uid}` : ""].filter(Boolean).join(" · "),
     });
   }
   for (const m of messages) {
@@ -184,7 +190,9 @@ export function facts(story: QuarantineStory, messages: readonly PodMessage[], s
   const ev = story.security.events;
   const out: Fact[] = [];
   const execs = ev.filter((e) => e.action === "EXEC");
-  if (execs.some((e) => fromOutside(e.parent))) out.push({ label: "들어온 길", value: "컨테이너 밖에서 셸 접속 (kubectl exec 등)", tone: "warn" });
+  const term = execs.find(fromTerminal);
+  if (term) out.push({ label: "들어온 길", value: `KubeScope 터미널${term.user ? ` (${term.user})` : ""}`, tone: "warn" });
+  else if (execs.some((e) => fromOutside(e.parent))) out.push({ label: "들어온 길", value: "컨테이너 밖에서 셸 접속 (kubectl exec 등)", tone: "warn" });
   else if (execs[0]?.parent) out.push({ label: "들어온 길", value: `${base(execs[0].parent)} 가 프로그램을 실행`, tone: "warn" });
 
   const blocked = ev.filter((e) => e.action === "SIGKILL" || e.action === "OVERRIDE");
@@ -195,7 +203,7 @@ export function facts(story: QuarantineStory, messages: readonly PodMessage[], s
   }
   const typed = execs.filter((e) => !isBootstrap(e) && !/^\/\S*\/(ba|da|z)?sh$/.test(e.process));
   if (typed.length > 0) out.push({ label: "안 막힌 명령", value: `${typed.length}개 (기록만 됨)`, tone: "warn", code: [...new Set(typed.map((e) => e.process))].slice(0, 4) });
-  if (story.security.state === "ok" && ev.length === 0) out.push({ label: "실행 기록", value: "이 시간대에 Tetragon 이벤트가 없습니다" });
+  if (story.security.state === "ok" && ev.length === 0) out.push({ label: "실행 기록", value: "이 시간대에 Tetragon 이벤트와 터미널 명령이 없습니다" });
 
   const start = parseTime(ev[0]?.at);
   const alert = messages.find((m) => m.kind === "alert");
@@ -233,4 +241,43 @@ export function offset(ms: number): string {
   if (m < 60) return `+${m}분`;
   const h = Math.floor(m / 60);
   return m % 60 ? `+${h}시간 ${m % 60}분` : `+${h}시간`;
+}
+
+/** 흐름 상대를 사람이 읽는 이름으로: 파드(네임스페이스), DNS 이름, IP. */
+export function peerText(p: FlowSummary["peer"]): string {
+  if (p.pod) return `${p.workload || p.pod} (${p.namespace ?? ""})`;
+  if (p.names?.length) return `${p.names[0]}${p.ip ? ` (${p.ip})` : ""}`;
+  return p.ip || "알 수 없는 상대";
+}
+
+/** Hubble 흐름 묶음 → 경과 줄. 막힌 연결, 바깥으로 나간 연결, HTTP·DNS 요청만 넣는다 (같은 클러스터 안의 평범한 연결은 뺀다). */
+export function flowEntries(items: readonly FlowSummary[], jailAt: number): Entry[] {
+  const out: Entry[] = [];
+  for (const f of items) {
+    const at = parseTime(f.first) ?? 0;
+    const until = parseTime(f.last) ?? at;
+    const dropped = f.verdict === "dropped" || f.verdict === "error";
+    const world = !f.peer.pod && !f.peer.namespace;
+    if (!dropped && !world && !f.http && !f.dns) continue;
+    const dir = f.direction === "out" ? "→" : "←";
+    const where = `${dir} ${peerText(f.peer)}${f.port ? `:${f.port}` : ""}`;
+    const title = f.http
+      ? `HTTP ${f.http.method ?? ""} ${f.direction === "in" ? "들어옴" : "나감"}${f.http.code ? ` → ${f.http.code}` : ""}`
+      : f.dns
+        ? `DNS 질의 ${f.dns.query}`
+        : dropped
+          ? `연결 막힘 ${where}`
+          : `바깥으로 연결 ${where}`;
+    out.push({
+      key: `f-${at}-${out.length}`,
+      at,
+      until: f.count > 1 && until > at ? until : undefined,
+      tone: dropped ? "blocked" : "attempt",
+      phase: at >= jailAt ? "response" : "attack",
+      title: f.count > 1 && !f.http ? `${title} · ${f.count}번` : title,
+      code: f.http?.url || (f.dns?.ips?.length ? `${f.dns.query} → ${f.dns.ips.slice(0, 3).join(", ")}` : undefined),
+      meta: [f.http || f.dns ? where : "", dropped ? `${f.reason ?? "막힘"}${f.deniedBy?.length ? ` · 정책 ${f.deniedBy.join(", ")}` : ""}` : "", f.protocol ?? "", "Hubble"].filter(Boolean).join(" · "),
+    });
+  }
+  return out;
 }

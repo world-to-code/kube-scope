@@ -879,3 +879,25 @@ func TestTerminalFlagged(t *testing.T) {
 		t.Fatalf("%+v %v", rows, err)
 	}
 }
+
+// 터미널에서 친 명령은 파드 uid 와 구간으로 다시 읽힌다 (보안 도구 없이 격리 경과에 넣는 기본 출처).
+func TestTerminalCommands(t *testing.T) {
+	s, ctx := open(t)
+	who := Actor{ID: "u1", Name: "사용자", Login: "kim"}
+	for _, c := range []struct{ uid, line string }{{"p1", "id"}, {"p2", "ls"}, {"p1", "cat /etc/shadow"}} {
+		if err := s.AuditCommand(ctx, who, "shop", "web-1", c.uid, "app", "s1", c.line, false, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	got, err := s.TerminalCommands(ctx, "p1", now.Add(-time.Minute), now.Add(time.Minute), 10)
+	if err != nil || len(got) != 2 || got[0].Command != "id" || got[1].Command != "cat /etc/shadow" || got[0].User != "kim" || got[0].Container != "app" || got[0].Session != "s1" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, _ := s.TerminalCommands(ctx, "p1", now.Add(time.Minute), now.Add(2*time.Minute), 10); len(got) != 0 {
+		t.Fatalf("창 밖: %+v", got)
+	}
+	if got, _ := s.TerminalCommands(ctx, "p1", now.Add(-time.Minute), now.Add(time.Minute), 1); len(got) != 1 {
+		t.Fatalf("상한: %+v", got)
+	}
+}

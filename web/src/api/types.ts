@@ -526,6 +526,10 @@ export interface SecurityEvent {
   target: string;
   container: string;
   uid: number | null;
+  /** 기록한 곳. 없으면 tetragon, kubescope 면 KubeScope 터미널의 감사 기록 (parent 는 "kubescope-terminal") */
+  source?: string;
+  /** source=kubescope: 명령을 친 사람 */
+  user?: string;
 }
 
 export interface QuarantineStory {
@@ -545,7 +549,10 @@ export interface QuarantineStory {
     probe?: string;
   }[];
   security: {
+    /** Tetragon 의 상태 (KubeScope 터미널 명령은 늘 읽는다) */
     state: "ok" | "not_configured" | "forbidden" | "unavailable";
+    /** 읽은 출처: kubescope, tetragon */
+    sources?: string[];
     events: SecurityEvent[];
     truncated: boolean;
     from: string;
@@ -1432,4 +1439,53 @@ export interface RuntimeResponse {
   hidden: number;
   truncated: boolean;
   more: boolean;
+}
+
+/** 선택 연동 하나 (Helm 값 integrations). available 은 클러스터에 설치돼 있지만 KubeScope 에서 켜지 않은 것. */
+export interface Integration {
+  id: "tetragon" | "runtimeJudge" | "hubble" | "istio" | "prometheus" | string;
+  name: string;
+  state: "on" | "off" | "available";
+  detected: boolean;
+  adds: string;
+  setup: string;
+  detail?: string;
+}
+
+export interface IntegrationList {
+  items: Integration[];
+  builtin: string[];
+}
+
+export interface FlowPeer {
+  namespace?: string;
+  pod?: string;
+  workload?: string;
+  ip?: string;
+  names?: string[];
+  identity?: number;
+}
+
+/** Hubble 흐름 묶음: 같은 방향·상대·포트·판정이면 한 줄. HTTP·DNS 는 요청마다. */
+export interface FlowSummary {
+  first: string;
+  last: string;
+  count: number;
+  verdict: string;
+  reason?: string;
+  direction: "in" | "out";
+  protocol?: string;
+  peer: FlowPeer;
+  port?: number;
+  http?: { method?: string; url?: string; code?: number; protocol?: string };
+  dns?: { query: string; ips?: string[]; rcode: number };
+  deniedBy?: string[];
+}
+
+export interface FlowList {
+  state: "ok" | "not_configured" | "forbidden" | "unavailable";
+  from: string;
+  to: string;
+  items: FlowSummary[];
+  truncated: boolean;
 }

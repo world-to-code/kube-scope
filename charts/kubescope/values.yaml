@@ -61,12 +61,32 @@ prometheus:
   url: ""
 
 loki:
-  # 있으면 격리된 파드의 경과에 Tetragon 이 잡은 실행 시도(명령줄, 막은 정책)를 넣는다. 예: http://loki.monitoring.svc:3100
+  # Tetragon 이벤트나 런타임 판단기 로그가 쌓이는 Loki. 예: http://loki.monitoring.svc:3100
   # backend 에서 Loki(네임스페이스 monitoring, 레이블 app.kubernetes.io/name=loki)의 3100 으로 나가는 정책도 만든다.
-  # 명령줄은 로그처럼 다룬다: 그 파드의 로그 보기 권한이 있는 사람에게만 보인다.
   url: ""
-  # Tetragon 이벤트(JSON) 줄이 있는 Loki 스트림
-  tetragonSelector: '{namespace="kube-system", container="export-stdout"}'
+
+# 선택 연동. KubeScope 는 쿠버네티스 API 만으로 돈다: 파드 로그·이벤트·변경 이력, KubeScope 터미널에서 친 명령과
+# 터미널 이상 판단, 웹 서버 접근 로그에서 찾은 웹 요청은 아무것도 켜지 않아도 보인다.
+# 클러스터에 아래 도구가 있으면 골라 켜서 더 본다. 화면의 "연결 › 연동" 에서 켜진 것과, 설치돼 있지만 꺼진 것을 볼 수 있다.
+integrations:
+  # Tetragon: 터미널 밖(웹셸, 명령 주입, kubectl exec)의 실행과 정책이 막은 시도를 격리 경과·재연에 넣는다. loki.url 이 있어야 한다.
+  # 명령줄은 로그처럼 다룬다: 그 파드의 로그 보기 권한이 있는 사람에게만 보인다.
+  tetragon:
+    enabled: false
+    # Tetragon 이벤트(JSON) 줄이 있는 Loki 스트림
+    lokiSelector: '{namespace="kube-system", container="export-stdout"}'
+  # 런타임 이상 판단기(예: kube-chatops runtime-judge)의 로그 스트림. 있으면 보안 › 런타임 판단에 보인다. loki.url 이 있어야 한다.
+  runtimeJudge:
+    lokiSelector: ""
+  # Hubble (Cilium): 격리된 파드가 주고받은 연결, 막힌 연결과 막은 정책, L7 가시성이 켜져 있으면 HTTP·DNS 요청.
+  # backend 에서 Relay(kube-system, k8s-app=hubble-relay)의 4245 로 나가는 정책도 만든다. Relay 의 서버 TLS 는 꺼져 있어야 한다 (Cilium 기본값).
+  hubble:
+    enabled: false
+    relay: hubble-relay.kube-system.svc:80
+  # Istio: 앱이 접근 로그를 남기지 않아도 사이드카(istio-proxy)의 접근 로그에서 웹 요청을 찾는다.
+  # 메시의 접근 로그가 켜져 있어야 한다 (meshConfig.accessLogFile: /dev/stdout). 읽기는 파드 로그와 같아 추가 권한이 없다.
+  istio:
+    enabled: false
 
 # MCP (AI 에이전트가 API 토큰으로 읽는 /mcp). 화면의 "API 토큰" 에서 토큰을 만든다.
 # clients: true 면 어느 네임스페이스든 라벨 kubescope.io/mcp-client: "true" 인 Pod 가 backend:8080 에 닿는 NetworkPolicy 를 만든다.

@@ -211,7 +211,7 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
   );
 }
 
-const LINK_VIEWS: ReadonlySet<string> = new Set(["clusters", "github"]);
+const LINK_VIEWS: ReadonlySet<string> = new Set(["clusters", "github", "integrations"]);
 
 /** 관리: 권한, 연결·감사 기록(최고 관리자). 설정은 상단 오른쪽에 있다. */
 function RailAdmin({ compact, iconSize }: { compact: boolean; iconSize: { width: number; height: number } }) {

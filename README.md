@@ -150,7 +150,8 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 | `backend.retentionDays` | `7` | 이벤트와 변경 이력을 두는 날 수 ([설정](#설정)의 `RETENTION_DAYS`) |
 | `prometheus.url` | 없음 | 48시간보다 앞의 사용량과 노드 사용 추이 ([설정](#설정)의 `PROMETHEUS_URL`) |
 | `prometheus.serviceMonitors` | `false` | Prometheus Operator의 ServiceMonitor |
-| `loki.url`, `loki.tetragonSelector` | 없음 | 격리된 파드의 경과에 Tetragon 이 잡은 실행 시도를 넣습니다 ([설정](#설정)의 `LOKI_URL`) |
+| `loki.url` | 없음 | Tetragon 이벤트나 런타임 판단기 로그가 쌓이는 Loki ([설정](#설정)의 `LOKI_URL`) |
+| `integrations.*` | 모두 꺼짐 | 클러스터에 있는 보안·네트워크 도구를 골라 켭니다: `tetragon`, `runtimeJudge`, `hubble`, `istio`. [선택 연동](#선택-연동)을 봅니다 |
 | `mcp.clients` | `false` | 라벨 `kubescope.io/mcp-client: "true"` 인 Pod 가 `/mcp` 에 닿는 길을 엽니다. [AI 에이전트 잇기](#ai-에이전트-잇기-mcp) |
 | `hooks.from` | 없음 | Alertmanager 나 챗봇이 `/hooks/` 에 닿는 길을 엽니다 (NetworkPolicy 의 `from`). [채널](#채널-알림함) |
 | `image.registry`, `image.tags.<부품>`, `image.postgres` | `ghcr.io/world-to-code/kube-scope`, 차트에 담긴 태그, `postgres:17-alpine` | 이미지를 사내 레지스트리로 옮겼을 때 바꿉니다. 태그는 부품(agent, backend, live, binder, web)마다 따로 줄 수 있습니다 |
@@ -230,6 +231,38 @@ kubectl -n kubescope exec deploy/backend -- /app root-link
 한 시간 동안 한 번 쓸 수 있는 링크가 나옵니다. 열어서 아이디와 비밀번호를 정하면 최고 관리자로 들어갑니다. 비밀번호를 잊었을 때도 같은 명령을 쓰면 됩니다. 이때 예전 비밀번호와 세션은 없어집니다.
 
 최고 관리자는 모든 네임스페이스에서 모든 것을 할 수 있습니다. 따로 권한을 줄 필요가 없고, `binder` 가 최고 관리자의 신원에 역할을 자동으로 연결합니다.
+
+## 선택 연동
+
+KubeScope 는 쿠버네티스 API 만으로 돕니다. 아래는 아무 도구 없이 늘 보입니다.
+
+- 파드 로그, 이벤트, 변경 이력, 재연
+- KubeScope 터미널에서 친 명령과 터미널 이상 판단 (감사 기록). 격리된 파드의 경과와 재연의 보안 장면에도 들어갑니다
+- 웹 서버 접근 로그에서 찾은 웹 요청 (격리 카드의 ‘파드 로그에서 웹 요청 찾기’)
+
+클러스터에 보안·네트워크 도구가 있으면 Helm 값 `integrations` 로 골라 켭니다. 켜지 않은 도구는 읽지 않고, 그 도구로 나가는 NetworkPolicy 도 만들지 않습니다.
+화면의 **연결 › 연동** 에서 무엇이 켜졌는지, 클러스터에 설치돼 있지만(CRD 로 알아봄) 꺼진 것은 무엇인지, 켜면 무엇이 더 보이는지 봅니다.
+
+| 값 | 필요한 것 | 켜면 더 보이는 것 |
+|---|---|---|
+| `integrations.tetragon.enabled`, `.lokiSelector` | Tetragon, 그 JSON 이벤트를 모으는 Loki (`loki.url`) | 터미널 밖(웹셸, 명령 주입, `kubectl exec`)의 실행과 정책이 막은 시도. 격리 경과와 재연의 보안 장면 |
+| `integrations.runtimeJudge.lokiSelector` | `{"step": "flagged", ...}` 줄을 남기는 런타임 이상 판단기와 Loki | 보안 › 런타임 판단 |
+| `integrations.hubble.enabled`, `.relay` | Cilium 과 Hubble Relay (서버 TLS 꺼짐, Cilium 기본값) | 격리된 파드가 주고받은 연결, 막힌 연결과 막은 정책, L7 가시성이 켜져 있으면 HTTP·DNS 요청 |
+| `integrations.istio.enabled` | Istio 사이드카와 메시의 접근 로그 (`meshConfig.accessLogFile: /dev/stdout`) | 앱이 접근 로그를 남기지 않아도 사이드카(`istio-proxy`)의 접근 로그에서 웹 요청을 찾습니다 |
+
+예: Cilium·Hubble·Tetragon 이 있는 클러스터
+
+```bash
+helm upgrade --install kubescope ./charts/kubescope -n kubescope \
+  --set loki.url=http://loki.monitoring.svc:3100 \
+  --set integrations.tetragon.enabled=true \
+  --set integrations.hubble.enabled=true
+```
+
+권한: Tetragon·판단기·Hubble 이 주는 명령줄, URL, DNS 이름은 로그와 같이 다뤄 그 파드의 **로그 보기** 권한이 있는 사람에게만 보입니다. Istio 사이드카 로그는 파드 로그와 같은 길(사용자 신원, 감사 기록)로 읽습니다.
+쿠버네티스 매니페스트로 설치할 때는 `deploy/components/loki`, `deploy/components/hubble` 를 넣고 backend 에 환경 변수(`LOKI_URL`, `TETRAGON_LOKI_SELECTOR`, `RUNTIME_JUDGE_LOKI_SELECTOR`, `HUBBLE_RELAY_ADDR`, `ISTIO_ACCESS_LOGS`)를 줍니다.
+
+> 0.x 에서 올릴 때: 예전에는 `loki.url` 만 주면 Tetragon 을 읽었습니다. 이제는 `integrations.tetragon.enabled=true` 를 함께 줍니다 (`loki.tetragonSelector` 는 `integrations.tetragon.lokiSelector` 로 옮겼습니다).
 
 ## 수집 대상 고르기
 
@@ -578,8 +611,10 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 | backend | `RETENTION_DAYS` | `7` | 이벤트와 변경 이력을 두는 날 수. `0` 이면 지우지 않습니다 |
 | backend | `USAGE_RETENTION_HOURS` | `48` | Pod 사용량을 두는 시간 |
 | backend | `PROMETHEUS_URL` | 없음 | 있으면 48시간보다 앞의 사용량(보존 기간까지)과 노드 사용 추이를 Prometheus 에서 읽습니다 (예: `http://kube-prometheus-kube-prome-prometheus.monitoring.svc:9090`). backend 가 Prometheus 의 9090 에 닿아야 하고(`deploy/components/prometheus` 의 NetworkPolicy), Prometheus 쪽에 들어오는 정책이 있으면 kubescope 의 backend 를 허용해야 합니다. cAdvisor(kubelet)와 node-exporter 를 긁고 있어야 합니다 |
-| backend | `LOKI_URL`, `TETRAGON_LOKI_SELECTOR` | 없음 | 있으면 격리된 파드의 경과에 Tetragon 이벤트(셸에서 실행한 명령, 정책이 막은 실행과 그 조치)를 Loki 에서 읽어 넣습니다. 셀렉터는 Tetragon 의 JSON 이벤트 줄이 있는 스트림입니다 (예: `{namespace="kube-system", container="export-stdout"}`). 파드 하나, 격리 전 2시간~격리 뒤 30분, 2000줄까지만 읽습니다. backend 가 Loki 의 3100 에 닿아야 합니다(`deploy/components/loki` 의 NetworkPolicy) |
+| backend | `LOKI_URL`, `TETRAGON_LOKI_SELECTOR` | 없음 | 둘 다 있으면 격리된 파드의 경과에 Tetragon 이벤트(셸에서 실행한 명령, 정책이 막은 실행과 그 조치)를 Loki 에서 읽어 넣습니다. 셀렉터는 Tetragon 의 JSON 이벤트 줄이 있는 스트림입니다 (예: `{namespace="kube-system", container="export-stdout"}`). 파드 하나, 격리 전 2시간~격리 뒤 30분, 2000줄까지만 읽습니다. backend 가 Loki 의 3100 에 닿아야 합니다(`deploy/components/loki` 의 NetworkPolicy) |
 | backend | `RUNTIME_JUDGE_LOKI_SELECTOR` | 없음 | `LOKI_URL` 과 함께 있으면 보안 화면의 **런타임 판단** 보기에 런타임 이상 판단기(kube-chatops 의 runtime-judge 처럼 `{"step": "flagged", ...}` JSON 줄을 남기는 것)가 파드 안 세션을 이상·심각으로 올린 기록을 보입니다: 단계와 점수, 이유(신호), 실행한 명령. 명령줄이 들어 있어 그 파드의 ‘로그 보기’ 권한이 있어야 보입니다. 최근 24시간(최대 7일), 2000줄까지 읽습니다. 채널의 `RuntimeSession*` 알림과 그 조사 결과에는 이 보기로 가는 ‘판단 근거 보기’ 링크가 붙습니다 |
+| backend | `HUBBLE_RELAY_ADDR` | 없음 | 있으면 격리된 파드의 경과에 Hubble Relay 에서 읽은 네트워크 흐름(연결, 막힌 연결과 막은 정책, HTTP·DNS)을 넣습니다 (예: `hubble-relay.kube-system.svc:80`). 파드 하나, 최대 6시간, 5000개까지 읽습니다. backend 가 Relay 의 4245 에 닿아야 합니다(`deploy/components/hubble` 의 NetworkPolicy). `GET /api/v1/network/flows` |
+| backend | `ISTIO_ACCESS_LOGS` | `false` | `true` 면 웹 요청 찾기가 `istio-proxy` 사이드카의 접근 로그도 읽습니다 |
 | backend | `SECRET_KEY` | 없음 | 다시 꺼내 쓸 비밀(GitHub App 의 개인 키)을 DB 에 잠그는 열쇠. base64 로 적은 32바이트 (`openssl rand -base64 32`). 없으면 [저장소 연결](#저장소-연결-github-app)이 꺼집니다. 바꾸면 다시 연결해야 합니다 |
 | backend | `GITHUB_URL`, `GITHUB_API_URL` | `https://github.com`, `https://api.github.com` | GitHub Enterprise 를 쓸 때의 주소 |
 | backend, live | `CLIENT_IP_HEADER` | 없음 | 감사 기록에 남길 접속 IP의 헤더 (예: `X-Forwarded-For`). **믿을 수 있는 프록시가 덮어쓰는 헤더만** 쓰세요 |

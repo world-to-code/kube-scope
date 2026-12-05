@@ -45,6 +45,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/authz"
 	"github.com/world-to-code/kube-scope/internal/backend/github"
+	"github.com/world-to-code/kube-scope/internal/backend/hubble"
 	"github.com/world-to-code/kube-scope/internal/backend/ingest"
 	"github.com/world-to-code/kube-scope/internal/backend/kubeid"
 	"github.com/world-to-code/kube-scope/internal/backend/manage"
@@ -63,6 +64,8 @@ type config struct {
 	usageKeep     time.Duration
 	prom          *prom.Client
 	tetragon      *tetragon.Client
+	hubble        *hubble.Client
+	istio         bool
 	clusterID     string
 	auth          auth.Config
 	authzKube     bool           // 쿠버네티스 RBAC 도 허용한 것만 보인다
@@ -139,6 +142,19 @@ func loadConfig(getenv func(string) string) (config, error) {
 		if err = c.tetragon.WithJudge(getenv("RUNTIME_JUDGE_LOKI_SELECTOR")); err != nil {
 			return c, err
 		}
+	}
+	// 선택 연동: Hubble Relay (파드의 네트워크 흐름), Istio 사이드카 접근 로그 (웹 요청)
+	if v := getenv("HUBBLE_RELAY_ADDR"); v != "" {
+		if c.hubble, err = hubble.New(v); err != nil {
+			return c, err
+		}
+	}
+	switch v := getenv("ISTIO_ACCESS_LOGS"); v {
+	case "", "false":
+	case "true":
+		c.istio = true
+	default:
+		return c, fmt.Errorf("ISTIO_ACCESS_LOGS 는 true 나 false 여야 한다: %q", v)
 	}
 	if v := getenv("PROMETHEUS_URL"); v != "" {
 		if c.prom, err = prom.New(v); err != nil {
@@ -268,6 +284,12 @@ func run(log *slog.Logger) error {
 	if cfg.tetragon != nil {
 		apiSrv.WithTetragon(cfg.tetragon)
 	}
+	if cfg.hubble != nil {
+		apiSrv.WithHubble(cfg.hubble)
+		defer cfg.hubble.Close()
+		log.Info("파드의 네트워크 흐름을 Hubble Relay 에서 읽는다", "relay", cfg.hubble.Addr())
+	}
+	apiSrv.WithIstio(cfg.istio)
 	if cfg.prom != nil {
 		apiSrv.WithPrometheus(cfg.prom, cfg.usageKeep)
 		go func() {

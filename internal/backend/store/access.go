@@ -927,6 +927,34 @@ func (s *Store) AuditCommand(ctx context.Context, who Actor, namespace, name, ui
 	return audit(ctx, s.pool, who, change{action: "pod.exec.command", target: namespace + "/" + name, detail: detail}, "allowed")
 }
 
+// TerminalCommand 는 KubeScope 터미널에서 친 명령 한 줄이다 (감사 기록 pod.exec.command).
+type TerminalCommand struct {
+	At        time.Time
+	User      string
+	Container string
+	Session   string
+	Command   string
+}
+
+// TerminalCommands 는 파드 uid 에서 [from, to] 에 KubeScope 터미널로 친 명령을 오래된 것부터 limit 줄까지 준다.
+// 네트워크·런타임 보안 도구가 없어도 쿠버네티스 API 로 들어온 사람의 행동은 이 기록으로 남는다.
+func (s *Store) TerminalCommands(ctx context.Context, uid string, from, to time.Time, limit int) ([]TerminalCommand, error) {
+	rows, err := s.pool.Query(ctx, `
+select ts, coalesce(nullif(actor_login, ''), actor), coalesce(detail->>'container', ''), coalesce(detail->>'session', ''), coalesce(detail->>'command', '')
+from audit_log where action = 'pod.exec.command' and detail->>'uid' = $1 and ts >= $2 and ts <= $3
+order by seq limit $4`, uid, from, to, limit)
+	if err != nil {
+		return nil, fmt.Errorf("터미널 명령 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (c TerminalCommand, err error) {
+		return c, r.Scan(&c.At, &c.User, &c.Container, &c.Session, &c.Command)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("터미널 명령 해석: %w", err)
+	}
+	return out, nil
+}
+
 // TerminalFlag 는 터미널 세션 판단이 이상 단계로 올라간 것이다 (internal/backend/judge).
 type TerminalFlag struct {
 	Namespace, Name, UID, Container, Session string

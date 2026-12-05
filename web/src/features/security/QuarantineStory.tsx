@@ -2,16 +2,16 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import { resourceDetailQuery } from "../../api/queries";
+import { integrationsQuery, resourceDetailQuery } from "../../api/queries";
 import { webRequests, type WebRequest } from "../../lib/accessLog";
 import { containerNames } from "../../lib/containers";
 import { useLiveValues } from "../../lib/useLiveValues";
-import type { Quarantine } from "../../api/types";
+import type { FlowList, Quarantine } from "../../api/types";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
-import { after, buildTimeline, facts, offset, type Entry, type Fact, type Phase, type Tone } from "./quarantineTimeline";
+import { after, buildTimeline, facts, flowEntries, offset, type Entry, type Fact, type Phase, type Tone } from "./quarantineTimeline";
 
 const DOT: Record<Tone, string> = {
   attempt: "bg-st-degraded",
@@ -36,7 +36,7 @@ const FACT_TONE: Record<NonNullable<Fact["tone"]>, string> = {
 };
 
 const SECURITY_NOTE: Record<string, string> = {
-  not_configured: "실행한 명령은 Tetragon 이벤트가 쌓이는 Loki 를 설정해야 보입니다 (LOKI_URL, TETRAGON_LOKI_SELECTOR).",
+  not_configured: "KubeScope 터미널에서 친 명령만 보입니다. 터미널 밖(웹셸, 명령 주입, kubectl exec)의 실행은 Tetragon 연동을 켜면 보입니다 (integrations.tetragon).",
   forbidden: "실행한 명령은 로그와 같이 다룹니다. 이 파드의 ‘로그 보기’ 권한이 있어야 보입니다.",
   unavailable: "Loki 에서 Tetragon 이벤트를 읽지 못했습니다. 잠시 후 다시 열어 보세요.",
 };
@@ -56,6 +56,16 @@ export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: React
     queryFn: ({ signal }) => api.podMessages({ namespace: q.pod.namespace, pod: q.pod.name, ...range }, signal),
     retry: false,
   });
+  const integ = useQuery(integrationsQuery());
+  const hubbleOn = integ.data?.items.some((i) => i.id === "hubble" && i.state === "on") ?? false;
+  const istioOn = integ.data?.items.some((i) => i.id === "istio" && i.state === "on") ?? false;
+  const flowRange = { from: toIso(at - 30 * 60_000), to: toIso(Math.min(at + 30 * 60_000, Date.now())) };
+  const flows = useQuery({
+    queryKey: ["network", "flows", q.pod.namespace, q.pod.name, flowRange.from],
+    queryFn: ({ signal }) => api.networkFlows({ namespace: q.pod.namespace, pod: q.pod.name, ...flowRange }, signal),
+    enabled: hubbleOn,
+    retry: false,
+  });
   const aside = (children: ReactNode) => (
     <div className="grid gap-5 border-t border-line p-4 lg:grid-cols-[minmax(260px,360px)_minmax(0,1fr)] lg:gap-8">
       <aside className="flex min-w-0 flex-col gap-4">{about}{children}</aside>
@@ -64,7 +74,7 @@ export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: React
   );
   if (!story.data) return aside(null);
   const msgs = messages.data?.items ?? [];
-  const entries = [...buildTimeline(story.data, msgs), ...(web ? webEntries(web.items) : [])].sort((a, b) => a.at - b.at);
+  const entries = [...buildTimeline(story.data, msgs), ...(web ? webEntries(web.items) : []), ...(flows.data?.state === "ok" ? flowEntries(flows.data.items, at) : [])].sort((a, b) => a.at - b.at);
   const sec = story.data.security;
   const start = entries.find((e) => e.phase === "attack")?.at ?? at;
   const born = entries.find((e) => e.phase === "before");
@@ -91,7 +101,8 @@ export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: React
         {sec.state !== "ok" ? <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{SECURITY_NOTE[sec.state]}</p> : null}
         {sec.truncated ? <p className="text-xs text-st-degraded">이벤트가 많아 앞부분만 읽었습니다.</p> : null}
         {messages.isError ? <p className="text-xs text-ink-3">알림·챗봇 글을 불러오지 못했습니다 (채널 권한이 없을 수 있습니다).</p> : null}
-        <WebRequests q={q} from={start - 10 * 60_000} to={at + 60_000} found={web} onFound={setWeb} />
+        {hubbleOn ? <FlowNote flows={flows.data} pending={flows.isPending} failed={flows.isError} /> : null}
+        <WebRequests q={q} from={start - 10 * 60_000} to={at + 60_000} found={web} onFound={setWeb} istio={istioOn} />
       </aside>
       <section aria-label="사건 경과" className="flex min-w-0 flex-col gap-5">
         {born ? (
@@ -200,13 +211,15 @@ function webEntries(items: readonly WebRequest[]): Entry[] {
  * 웹 요청 찾기: 격리된 파드의 로그(쿠버네티스 API, 내 권한)를 읽어 웹 서버 접근 로그 줄을 경과에 넣는다.
  * 네트워크 플러그인 없이 된다. 로그 읽기는 감사 기록에 남으므로 누를 때만 읽는다.
  */
-function WebRequests({ q, from, to, found, onFound }: { q: Quarantine; from: number; to: number; found: WebFound | null; onFound: (f: WebFound) => void }) {
+function WebRequests({ q, from, to, found, onFound, istio }: { q: Quarantine; from: number; to: number; found: WebFound | null; onFound: (f: WebFound) => void; istio: boolean }) {
   const live = useLiveValues();
   const held = q.state === "held";
   const detail = useQuery({ ...resourceDetailQuery(q.pod.uid, null), enabled: live && held });
   const [state, setState] = useState<"idle" | "reading" | "error">("idle");
   if (!live || !held) return null;
-  const containers = detail.data ? containerNames(detail.data.resource.kind, detail.data.resource.detail) : [];
+  // 사이드카 프록시는 Istio 연동을 켰을 때만 읽는다 (켜면 먼저 읽는다)
+  const all = detail.data ? containerNames(detail.data.resource.kind, detail.data.resource.detail) : [];
+  const containers = istio ? [...all.filter((c) => c === "istio-proxy"), ...all.filter((c) => c !== "istio-proxy")] : all.filter((c) => !SIDECARS.has(c));
   const read = async () => {
     setState("reading");
     try {
@@ -240,7 +253,9 @@ function WebRequests({ q, from, to, found, onFound }: { q: Quarantine; from: num
         </p>
       ) : (
         <>
-          <p className="mb-2 text-xs text-ink-3">파드 로그에서 웹 서버 접근 로그(nginx·apache·uvicorn·Caddy JSON 등)를 찾아 어떤 요청 뒤에 실행이 일어났는지 경과에 넣습니다. 로그 읽기는 감사 기록에 남습니다.</p>
+          <p className="mb-2 text-xs text-ink-3">
+            {`파드 로그에서 웹 서버 접근 로그(nginx·apache·uvicorn·Caddy JSON 등${istio ? ", Istio 사이드카" : ""})를 찾아 어떤 요청 뒤에 실행이 일어났는지 경과에 넣습니다. 로그 읽기는 감사 기록에 남습니다.`}
+          </p>
           <button
             type="button"
             disabled={containers.length === 0 || state === "reading"}
@@ -254,4 +269,21 @@ function WebRequests({ q, from, to, found, onFound }: { q: Quarantine; from: num
       )}
     </section>
   );
+}
+
+const SIDECARS: ReadonlySet<string> = new Set(["istio-proxy", "linkerd-proxy"]);
+
+/** Hubble 연동이 켜졌을 때 흐름을 읽은 결과 한 줄. */
+function FlowNote({ flows, pending, failed }: { flows: FlowList | undefined; pending: boolean; failed: boolean }) {
+  let text: string;
+  if (pending) text = "Hubble 에서 네트워크 흐름을 읽는 중…";
+  else if (failed || !flows || flows.state === "unavailable") text = "Hubble Relay 에서 흐름을 읽지 못했습니다.";
+  else if (flows.state === "forbidden") text = "네트워크 흐름은 이 파드의 ‘로그 보기’ 권한이 있어야 보입니다.";
+  else if (flows.state === "not_configured") text = "이 클러스터의 흐름은 읽지 않습니다.";
+  else {
+    const dropped = flows.items.filter((f) => f.verdict === "dropped").reduce((n, f) => n + f.count, 0);
+    const world = flows.items.filter((f) => f.direction === "out" && !f.peer.pod && !f.peer.namespace).length;
+    text = `Hubble: 격리 앞뒤 30분 흐름 ${flows.items.length}묶음${dropped ? `, 막힌 연결 ${dropped}번` : ""}${world ? `, 바깥 상대 ${world}곳` : ""}. 막힌 연결·바깥 연결·HTTP·DNS 를 경과에 넣었습니다.${flows.truncated ? " 흐름이 많아 앞부분만 읽었습니다." : ""}`;
+  }
+  return <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{text}</p>;
 }

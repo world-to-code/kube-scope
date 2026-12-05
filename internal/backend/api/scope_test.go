@@ -38,7 +38,7 @@ func scopeOf(t *testing.T, kinds ...string) *store.Scope {
 func TestEveryReadIsScoped(t *testing.T) {
 	scoped := []string{"CatalogKinds", "CatalogObjects", "Changes", "ConfigChanges", "Events", "History", "Observations", "PolicyObservations", "Owners", "PodUsage", "ProblemObservations", "ProblemSince", "Subtree",
 		"Quarantines", "Allowed", "ResourceAt", "StateAt", "Timeline", "UsagePods", "Warnings", "WarningsByNamespace"}
-	unscoped := []string{"Range"} // 저장된 기간만 준다
+	unscoped := []string{"Range", "TerminalCommands"} // Range: 저장된 기간만 준다. TerminalCommands: 부르는 쪽이 먼저 그 파드의 Allowed(Logs) 를 확인한다
 	want := slices.Sorted(slices.Values(append(scoped, unscoped...)))
 	var got []string
 	for i, r := 0, reflect.TypeFor[Reader](); i < r.NumMethod(); i++ {

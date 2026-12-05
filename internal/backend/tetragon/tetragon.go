@@ -50,11 +50,15 @@ func New(raw, sel string) (*Client, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("LOKI_URL 이 올바르지 않다: %q", raw)
 	}
-	if !selector.MatchString(sel) {
+	// 비우면 Tetragon 이벤트는 읽지 않고 런타임 판단기 로그(WithJudge)만 읽는다
+	if sel != "" && !selector.MatchString(sel) {
 		return nil, fmt.Errorf("TETRAGON_LOKI_SELECTOR 는 {레이블=\"값\", ...} 꼴이어야 한다: %q", sel)
 	}
 	return &Client{base: u, selector: sel, http: &http.Client{Timeout: 15 * time.Second}}, nil
 }
+
+// Configured 는 Tetragon 이벤트를 읽도록 설정됐는지 알려 준다.
+func (c *Client) Configured() bool { return c != nil && c.selector != "" }
 
 // Event 는 실행 시도 하나다. 같은 시도에 정책 여러 개가 걸리면 하나로 합친다.
 type Event struct {
@@ -67,6 +71,9 @@ type Event struct {
 	Target    string    `json:"target"`    // 실행·쓰기·권한 변경하려던 파일
 	Container string    `json:"container"` // 컨테이너 이름
 	UID       *int64    `json:"uid"`       // 프로세스의 사용자 ID
+	// Source 는 기록한 곳이다. 빈 값이면 tetragon, kubescope 면 KubeScope 터미널의 감사 기록 (Parent 는 "kubescope-terminal", User 는 친 사람)
+	Source string `json:"source,omitempty"`
+	User   string `json:"user,omitempty"`
 }
 
 // Result 는 파드 하나의 이벤트다. Truncated 면 읽는 줄 수 상한에 걸려 앞의 것이 빠졌을 수 있다.

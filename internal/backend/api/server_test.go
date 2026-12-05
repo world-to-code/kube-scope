@@ -40,6 +40,8 @@ type fakeReader struct {
 	subtree    []store.ResourceRow
 	usage      []store.PodUsage
 	noLogs     bool
+	commands   []store.TerminalCommand
+	kinds      []store.CatalogKind
 	err        error
 }
 
@@ -131,6 +133,9 @@ func (f *fakeReader) Subtree(_ context.Context, _ string, root string, _, _ time
 func (f *fakeReader) Warnings(context.Context, string, []string, time.Time, time.Time) ([]store.WarningSum, error) {
 	return f.warnings, f.err
 }
+func (f *fakeReader) TerminalCommands(context.Context, string, time.Time, time.Time, int) ([]store.TerminalCommand, error) {
+	return f.commands, nil
+}
 func (f *fakeReader) Allowed(context.Context, string, string, store.Action) (bool, error) {
 	return !f.noLogs, f.err
 }
@@ -173,7 +178,7 @@ func (f *fakeReader) UsagePods(_ context.Context, _ string, flt store.UsageFilte
 	return []store.PodUsage{{UID: "11111111-2222-3333-4444-555555555555", Namespace: "demo", Name: "web.1"}, {UID: "gone", Namespace: "demo", Name: "old", Deleted: true}}, false, f.err
 }
 func (f *fakeReader) CatalogKinds(context.Context, string) ([]store.CatalogKind, error) {
-	return nil, nil
+	return f.kinds, nil
 }
 
 func (f *fakeReader) CatalogObjects(_ context.Context, _ string, q store.CatalogFilter) ([]store.CatalogObject, error) {
