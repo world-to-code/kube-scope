@@ -87,13 +87,16 @@ func (s *Server) integrations(r *http.Request) (any, error) {
 	out := integrationList{
 		Builtin: []string{
 			"파드 로그·이벤트·변경 이력",
-			"KubeScope 터미널에서 친 명령과 터미널 이상 판단 (감사 기록)",
+			"KubeScope 터미널에서 친 명령과 터미널 이상 판단 (감사 기록). 격리 경과와 재연에도 들어갑니다",
 			"웹 서버 접근 로그에서 찾은 웹 요청 (파드 로그)",
 		},
 		Items: []integration{
 			{ID: "tetragon", Name: "Tetragon", State: state(tetragonOn, tetra), Detected: tetra,
 				Adds:  "터미널 밖(웹셸, 명령 주입, kubectl exec)의 실행과 정책이 막은 시도를 격리 경과·재연에 넣습니다",
 				Setup: "integrations.tetragon.enabled (Loki 에 Tetragon 이벤트가 쌓여야 합니다: loki.url, integrations.tetragon.lokiSelector)"},
+			{ID: "falco", Name: "Falco", State: state(s.tetragon.FalcoConfigured(), groups["falco.org"]), Detected: groups["falco.org"],
+				Adds:  "Falco 규칙에 걸린 실행·파일 접근(경보)을 격리 경과·재연에 넣습니다. Tetragon 대신이나 함께 씁니다",
+				Setup: "integrations.falco.enabled, integrations.falco.lokiSelector (json_output 으로 낸 Falco 경보가 Loki 에 쌓여야 합니다: loki.url)"},
 			{ID: "runtimeJudge", Name: "런타임 이상 판단기", State: state(judgeOn, false),
 				Adds:  "파드 안 세션을 점수 매긴 판단(보안 › 런타임 판단)",
 				Setup: "integrations.runtimeJudge.lokiSelector (판단기 로그 스트림, Tetragon 기록이 있어야 판단합니다)"},

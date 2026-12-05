@@ -5,8 +5,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -136,5 +138,32 @@ func TestNetworkFlowsFromExport(t *testing.T) {
 		if i.ID == "tetragon" && i.State != "off" {
 			t.Fatalf("Tetragon 선택자 없음: %+v", i)
 		}
+	}
+}
+
+// Tetragon 없이 Falco 만 켠 클러스터: 터미널 명령과 Falco 경보가 한 줄로 이어진다.
+func TestRuntimeEventsFalco(t *testing.T) {
+	loki := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Query().Get("query"), `{app="falco"}`) {
+			t.Errorf("질의: %s", r.URL.Query().Get("query"))
+		}
+		line := `{"priority":"Warning","rule":"Read sensitive file untrusted","time":"` + t0.Add(2*time.Second).Format(time.RFC3339) + `","output_fields":{"k8s.ns.name":"demo","k8s.pod.name":"web-1","proc.cmdline":"cat /etc/shadow","fd.name":"/etc/shadow"}}`
+		b, _ := json.Marshal(map[string]any{"data": map[string]any{"result": []any{map[string]any{"values": [][2]string{{"1", line}}}}}})
+		_, _ = w.Write(b)
+	}))
+	defer loki.Close()
+	f := &fakeReader{commands: []store.TerminalCommand{{At: t0.Add(time.Second), User: "kim", Command: "id"}}}
+	s, _ := newTestServer(f)
+	c, err := tetragon.New(loki.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.WithFalco(`{app="falco"}`); err != nil {
+		t.Fatal(err)
+	}
+	s.WithTetragon(c)
+	rt := s.runtimeEvents(t.Context(), "u1", "demo", "web-1", t0.Add(-time.Hour), t0.Add(time.Hour))
+	if rt.state != "ok" || !slices.Equal(rt.sources, []string{"kubescope", "falco"}) || len(rt.events) != 2 || rt.events[0].Process != "id" || rt.events[1].Source != "falco" {
+		t.Fatalf("%+v", rt)
 	}
 }

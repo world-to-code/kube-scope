@@ -143,6 +143,10 @@ func loadConfig(getenv func(string) string) (config, error) {
 		if err = c.tetragon.WithJudge(getenv("RUNTIME_JUDGE_LOKI_SELECTOR")); err != nil {
 			return c, err
 		}
+		// Falco 의 JSON 경보 (Tetragon 대신이나 함께)
+		if err = c.tetragon.WithFalco(getenv("FALCO_LOKI_SELECTOR")); err != nil {
+			return c, err
+		}
 	}
 	// 선택 연동: Hubble Relay (파드의 네트워크 흐름), Istio 사이드카 접근 로그 (웹 요청)
 	if v := getenv("HUBBLE_RELAY_ADDR"); v != "" {

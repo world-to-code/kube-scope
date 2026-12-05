@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -164,32 +165,55 @@ func (s *Server) securityOf(r *http.Request, q Quarantine, at time.Time) securit
 		out.State = securityForbidden
 		return out
 	}
-	// 기본 출처: KubeScope 터미널에서 친 명령 (어느 클러스터에서나, 보안 도구 없이)
-	if cmds, err := s.store.TerminalCommands(r.Context(), q.Pod.UID, from, to, maxTerminalCommands); err != nil {
+	rt := s.runtimeEvents(r.Context(), q.Pod.UID, q.Pod.Namespace, q.Pod.Name, from, to)
+	out.State, out.Sources, out.Events, out.Truncated = rt.state, rt.sources, rt.events, rt.truncated
+	return out
+}
+
+// runtimeResult 는 파드 하나의 런타임 기록을 모든 출처에서 모은 것이다.
+type runtimeResult struct {
+	state     string // Tetragon·Falco 의 상태: ok | not_configured | unavailable
+	sources   []string
+	events    []tetragon.Event
+	truncated bool
+}
+
+// runtimeEvents 는 파드 하나의 [from, to] 런타임 기록을 모은다. 부르는 쪽이 로그 권한을 먼저 확인한다.
+// 기본: KubeScope 터미널에서 친 명령 (어느 클러스터에서나). 선택: Tetragon(커널에서 본 실행과 차단), Falco(규칙 경보).
+func (s *Server) runtimeEvents(ctx context.Context, uid, namespace, pod string, from, to time.Time) runtimeResult {
+	out := runtimeResult{state: securityNotConfigured, sources: []string{}, events: []tetragon.Event{}}
+	if cmds, err := s.store.TerminalCommands(ctx, uid, from, to, maxTerminalCommands); err != nil {
 		s.log.Warn("터미널 명령 조회 실패", "err", err)
 	} else {
-		out.Sources = append(out.Sources, "kubescope")
+		out.sources = append(out.sources, "kubescope")
 		for _, c := range cmds {
-			out.Events = append(out.Events, tetragon.Event{At: c.At.UTC(), Action: "EXEC", Process: c.Command, Parent: "kubescope-terminal", Container: c.Container, Source: "kubescope", User: c.User})
+			out.events = append(out.events, tetragon.Event{At: c.At.UTC(), Action: "EXEC", Process: c.Command, Parent: "kubescope-terminal", Container: c.Container, Source: "kubescope", User: c.User})
 		}
 	}
-	// 선택 출처: Tetragon (커널에서 본 모든 실행과 차단)
-	if s.tetragon.Configured() {
-		res, err := s.tetragon.Pod(r.Context(), q.Pod.Namespace, q.Pod.Name, from, to)
-		switch {
-		case err == nil:
-			out.State, out.Truncated = securityOK, res.Truncated
-			out.Sources = append(out.Sources, "tetragon")
-			out.Events = append(out.Events, res.Events...)
-		case errors.Is(err, tetragon.ErrUnavailable):
-			s.log.Warn("Loki 를 읽지 못했다", "err", err)
-			out.State = securityUnavailable
-		default:
-			s.log.Warn("보안 이벤트 조회 실패", "err", err)
-			out.State = securityUnavailable
+	read := func(name string, on bool, get func() (tetragon.Result, error)) {
+		if !on {
+			return
 		}
+		res, err := get()
+		if err != nil {
+			if errors.Is(err, tetragon.ErrUnavailable) {
+				s.log.Warn("Loki 를 읽지 못했다", "source", name, "err", err)
+			} else {
+				s.log.Warn("런타임 기록 조회 실패", "source", name, "err", err)
+			}
+			out.state = securityUnavailable
+			return
+		}
+		if out.state != securityUnavailable {
+			out.state = securityOK
+		}
+		out.sources = append(out.sources, name)
+		out.events = append(out.events, res.Events...)
+		out.truncated = out.truncated || res.Truncated
 	}
-	slices.SortStableFunc(out.Events, func(a, b tetragon.Event) int { return a.At.Compare(b.At) })
+	read("tetragon", s.tetragon.Configured(), func() (tetragon.Result, error) { return s.tetragon.Pod(ctx, namespace, pod, from, to) })
+	read("falco", s.tetragon.FalcoConfigured(), func() (tetragon.Result, error) { return s.tetragon.Falco(ctx, namespace, pod, from, to) })
+	slices.SortStableFunc(out.events, func(a, b tetragon.Event) int { return a.At.Compare(b.At) })
 	return out
 }
 

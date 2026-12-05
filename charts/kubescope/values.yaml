@@ -75,6 +75,11 @@ integrations:
     enabled: false
     # Tetragon 이벤트(JSON) 줄이 있는 Loki 스트림
     lokiSelector: '{namespace="kube-system", container="export-stdout"}'
+  # Falco: 규칙에 걸린 실행·파일 접근 경보를 격리 경과·재연에 넣는다 (Tetragon 대신이나 함께). Falco 를 json_output: true 로 두고
+  # 그 경보가 Loki 에 쌓여야 한다 (loki.url). 경보 줄의 output_fields 에 k8s.ns.name, k8s.pod.name 이 있어야 파드와 잇는다.
+  falco:
+    enabled: false
+    lokiSelector: '{namespace="falco", container="falco"}'
   # 런타임 이상 판단기(예: kube-chatops runtime-judge)의 로그 스트림. 있으면 보안 › 런타임 판단에 보인다. loki.url 이 있어야 한다.
   runtimeJudge:
     lokiSelector: ""

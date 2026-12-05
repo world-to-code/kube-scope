@@ -1,3 +1,4 @@
+import { buildTimeline } from "./quarantineTimeline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -349,6 +350,16 @@ describe("SecurityPage", () => {
     expect(drop).toContain("정책 demo/quarantine");
     expect(within(card).getByText(/KubeScope 터미널에서 친 명령만 보입니다/)).toBeInTheDocument();
     expect(within(card).getByRole("region", { name: "한눈에 보기" })).toHaveTextContent("KubeScope 터미널 (kim)");
+  });
+
+  it("경과: Falco 경보는 규칙 이름과 명령·파일로 보인다", () => {
+    const at = "2026-12-05T13:00:00Z";
+    const ev = { at, policies: ["Read sensitive file untrusted"], action: "FALCO", hook: "openat", process: "cat /etc/shadow", parent: "sh", target: "/etc/shadow", container: "php", uid: 33, source: "falco", user: "Warning" };
+    const q: Quarantine = { pod: ref("Pod", "w"), workload: null, app: "w", reason: "", quarantinedAt: at, state: "held", stateAt: at, phase: "Running", node: "n" };
+    const [e] = buildTimeline({ quarantine: q, life: [], security: { state: "ok", sources: ["falco"], events: [ev], truncated: false, from: at, to: at } }, []);
+    expect(e?.title).toBe("Falco 경보 · Read sensitive file untrusted (Warning)");
+    expect(e?.code).toBe("cat /etc/shadow → /etc/shadow");
+    expect(e?.meta).toContain("부모 sh");
   });
 });
 

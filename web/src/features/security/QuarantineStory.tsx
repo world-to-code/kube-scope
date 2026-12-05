@@ -36,7 +36,7 @@ const FACT_TONE: Record<NonNullable<Fact["tone"]>, string> = {
 };
 
 const SECURITY_NOTE: Record<string, string> = {
-  not_configured: "KubeScope 터미널에서 친 명령만 보입니다. 터미널 밖(웹셸, 명령 주입, kubectl exec)의 실행은 Tetragon 연동을 켜면 보입니다 (integrations.tetragon).",
+  not_configured: "KubeScope 터미널에서 친 명령만 보입니다. 터미널 밖(웹셸, 명령 주입, kubectl exec)의 실행은 Tetragon 이나 Falco 연동을 켜면 보입니다 (integrations.tetragon, integrations.falco).",
   forbidden: "실행한 명령은 로그와 같이 다룹니다. 이 파드의 ‘로그 보기’ 권한이 있어야 보입니다.",
   unavailable: "Loki 에서 Tetragon 이벤트를 읽지 못했습니다. 잠시 후 다시 열어 보세요.",
 };

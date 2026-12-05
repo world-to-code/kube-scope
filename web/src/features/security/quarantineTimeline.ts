@@ -28,6 +28,7 @@ const ACTION: Record<string, { text: string; tone: Tone }> = {
   OVERRIDE: { text: "차단 (호출 거부)", tone: "blocked" },
   POST: { text: "기록 (막지는 않음)", tone: "attempt" },
   EXEC: { text: "명령 실행", tone: "attempt" },
+  FALCO: { text: "Falco 경보", tone: "attempt" },
 };
 
 // 알려진 정책 이름의 뜻 (kube-chatops 데모의 Tetragon 정책). 모르는 이름은 그대로 보인다.
@@ -114,7 +115,8 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
   for (const g of groupAttempts(story.security.events)) {
     const e = g.first;
     const a = ACTION[e.action] ?? { text: `Tetragon: ${e.action || "조치 모름"}`, tone: "attempt" as Tone };
-    const blocked = e.action !== "EXEC" && e.target;
+    const falco = e.source === "falco";
+    const blocked = e.action !== "EXEC" && !falco && e.target;
     out.push({
       key: `s-${g.from}-${e.process}-${e.target}`,
       at: g.from,
@@ -123,9 +125,11 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
       phase: "attack",
       title: blocked
         ? `${a.text} · ${base(e.target)} ${hookVerb(e.hook)}${g.count > 1 ? ` ${g.count}번` : ""}`
-        : `${fromTerminal(e) ? "터미널에서 친 명령" : isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
-      code: blocked && e.target !== e.process.split(" ")[0] ? `${e.process} → ${e.target}` : e.process || e.target,
-      meta: [e.action !== "EXEC" ? policyMeaning(e.policies) : "", parentText(e.parent, e.user), e.container ? `컨테이너 ${e.container}` : "", e.uid !== null ? `uid ${e.uid}` : ""].filter(Boolean).join(" · "),
+        : falco
+          ? `Falco 경보 · ${(e.policies ?? [])[0] ?? ""}${e.user ? ` (${e.user})` : ""}${g.count > 1 ? ` · ${g.count}번` : ""}`
+          : `${fromTerminal(e) ? "터미널에서 친 명령" : isBootstrap(e) ? "셸 접속" : a.text}${g.count > 1 ? ` · ${g.count}번` : ""}`,
+      code: (blocked || falco) && e.target && e.target !== e.process.split(" ")[0] ? `${e.process} → ${e.target}` : e.process || e.target,
+      meta: [e.action !== "EXEC" && !falco ? policyMeaning(e.policies) : "", parentText(e.parent, e.user), e.container ? `컨테이너 ${e.container}` : "", e.uid !== null ? `uid ${e.uid}` : ""].filter(Boolean).join(" · "),
     });
   }
   for (const m of messages) {

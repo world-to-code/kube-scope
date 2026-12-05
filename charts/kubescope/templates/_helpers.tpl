@@ -32,6 +32,9 @@
 {{- if $int.tetragon.enabled -}}
 {{- $env = append $env (dict "name" "TETRAGON_LOKI_SELECTOR" "value" $int.tetragon.lokiSelector) -}}
 {{- end -}}
+{{- if $int.falco.enabled -}}
+{{- $env = append $env (dict "name" "FALCO_LOKI_SELECTOR" "value" $int.falco.lokiSelector) -}}
+{{- end -}}
 {{- if $int.runtimeJudge.lokiSelector -}}
 {{- $env = append $env (dict "name" "RUNTIME_JUDGE_LOKI_SELECTOR" "value" $int.runtimeJudge.lokiSelector) -}}
 {{- end -}}
