@@ -4,6 +4,7 @@
  * - Common/Combined (nginx·apache): `1.2.3.4 - - [05/Dec/2026:13:06:57 +0000] "GET /a HTTP/1.1" 200 12 "ref" "ua"`
  * - uvicorn·gunicorn 계열: `INFO:     10.0.0.1:5000 - "GET /a?x=1 HTTP/1.1" 200 OK`
  * - Envoy·Istio 사이드카(istio-proxy) 기본 형식과 JSON(method, path, response_code, downstream_remote_address, user_agent)
+ * - Linkerd 프록시(linkerd-proxy) 접근 로그: apache 형식(`10.0.0.1:5000 - - [2026-12-05T13:06:57Z] "GET ..." 200 ...`)과 JSON(`client.addr`, uri, status)
  * - JSON: Caddy(`request.method`·`request.uri`·`status`) 와 흔한 키(method, path|uri|url, status|code, remote_addr|client_ip …)
  * 모르는 줄은 버린다. 요청 내용은 밖에서 온 글이다: 화면에 글로만 보인다.
  */
@@ -44,7 +45,7 @@ function fromJson(o: Record<string, unknown>): Omit<WebRequest, "at" | "raw"> | 
     method,
     path: clip(path),
     status: Number.isInteger(code) && code >= 100 && code < 600 ? code : null,
-    client: str(req.client_ip ?? req.remote_ip ?? o.client_ip ?? o.remote_addr ?? o.remote_ip ?? o.ip ?? o.x_forwarded_for ?? o.downstream_remote_address).replace(/:\d+$/, ""),
+    client: str(req.client_ip ?? req.remote_ip ?? o.client_ip ?? o.remote_addr ?? o.remote_ip ?? o.ip ?? o.x_forwarded_for ?? o.downstream_remote_address ?? o["client.addr"]).replace(/:\d+$/, ""),
     agent: clip(Array.isArray(ua) ? str(ua[0]) : str(ua ?? o.user_agent ?? o.http_user_agent)),
   };
 }
@@ -70,7 +71,7 @@ export function parseAccessLine(line: string): WebRequest | null {
   if (!m) return null;
   const envoy = ENVOY.exec(body);
   const xff = envoy?.[1] && envoy[1] !== "-" ? (envoy[1].split(",")[0] ?? "").trim() : "";
-  const client = COMBINED_IP.exec(body)?.[1] ?? UVICORN_IP.exec(body)?.[1] ?? xff;
+  const client = (COMBINED_IP.exec(body)?.[1]?.replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/, "$1") ?? UVICORN_IP.exec(body)?.[1] ?? xff);
   const agent = envoy ? (envoy[2] === "-" ? "" : (envoy[2] ?? "")) : (COMBINED_AGENT.exec(body)?.[1] ?? "");
   return { at, method: m[1] ?? "", path: clip(m[2] ?? ""), status: Number(m[3]), client, agent: clip(agent), raw: clip(body) };
 }

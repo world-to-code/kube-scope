@@ -217,9 +217,11 @@ function WebRequests({ q, from, to, found, onFound, istio }: { q: Quarantine; fr
   const detail = useQuery({ ...resourceDetailQuery(q.pod.uid, null), enabled: live && held });
   const [state, setState] = useState<"idle" | "reading" | "error">("idle");
   if (!live || !held) return null;
-  // 사이드카 프록시는 Istio 연동을 켰을 때만 읽는다 (켜면 먼저 읽는다)
+  // istio-proxy 는 Istio 연동을 켰을 때만, linkerd-proxy 는 있으면 읽는다 (접근 로그는 파드 어노테이션 config.linkerd.io/access-log 로 켜고,
+  // 꺼져 있으면 요청 줄이 없을 뿐이다). 프록시를 먼저 읽는다: 앱이 접근 로그를 안 남겨도 프록시에는 있다.
   const all = detail.data ? containerNames(detail.data.resource.kind, detail.data.resource.detail) : [];
-  const containers = istio ? [...all.filter((c) => c === "istio-proxy"), ...all.filter((c) => c !== "istio-proxy")] : all.filter((c) => !SIDECARS.has(c));
+  const proxies = all.filter((c) => c === "linkerd-proxy" || (istio && c === "istio-proxy"));
+  const containers = [...proxies, ...all.filter((c) => !SIDECARS.has(c))];
   const read = async () => {
     setState("reading");
     try {

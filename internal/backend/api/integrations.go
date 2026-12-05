@@ -88,7 +88,7 @@ func (s *Server) integrations(r *http.Request) (any, error) {
 		Builtin: []string{
 			"파드 로그·이벤트·변경 이력",
 			"KubeScope 터미널에서 친 명령과 터미널 이상 판단 (감사 기록). 격리 경과와 재연에도 들어갑니다",
-			"웹 서버 접근 로그에서 찾은 웹 요청 (파드 로그)",
+			"웹 서버 접근 로그에서 찾은 웹 요청 (파드 로그, Linkerd 프록시 접근 로그 포함)",
 		},
 		Items: []integration{
 			{ID: "tetragon", Name: "Tetragon", State: state(tetragonOn, tetra), Detected: tetra,

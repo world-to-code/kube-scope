@@ -39,4 +39,12 @@ describe("접근 로그", () => {
     const json = { start_time: "2026-12-05T13:06:57.100Z", method: "POST", path: "/login", response_code: 401, downstream_remote_address: "10.0.1.5:51234", user_agent: "hydra" };
     expect(parseAccessLine(`${T} ${JSON.stringify(json)}`)).toMatchObject({ method: "POST", path: "/login", status: 401, client: "10.0.1.5", agent: "hydra" });
   });
+
+  it("Linkerd 프록시: apache 형식과 JSON", () => {
+    const a = parseAccessLine('2026-12-05T13:06:57Z 10.244.1.9:43210 - - [2026-12-05T13:06:57.1Z] "GET http://web.demo:80/shell.php?c=id HTTP/1.1" 200 12 "-" "curl/8.5"');
+    expect(a).toMatchObject({ method: "GET", path: "http://web.demo:80/shell.php?c=id", status: 200, client: "10.244.1.9" });
+    const j = parseAccessLine('2026-12-05T13:06:58Z {"client.addr":"10.244.1.9:43211","client.id":"-","host":"web.demo:80","method":"POST","status":500,"uri":"/upload","user_agent":"python-requests/2.32","version":"HTTP/1.1"}');
+    expect(j).toMatchObject({ method: "POST", path: "/upload", status: 500, client: "10.244.1.9", agent: "python-requests/2.32" });
+  });
 });
+
