@@ -263,6 +263,31 @@ helm upgrade --install kubescope ./charts/kubescope -n kubescope \
 권한: Tetragon·판단기·Hubble 이 주는 명령줄, URL, DNS 이름은 로그와 같이 다뤄 그 파드의 **로그 보기** 권한이 있는 사람에게만 보입니다. Istio 사이드카 로그는 파드 로그와 같은 길(사용자 신원, 감사 기록)로 읽습니다.
 쿠버네티스 매니페스트로 설치할 때는 `deploy/components/loki`, `deploy/components/hubble` 를 넣고 backend 에 환경 변수(`LOKI_URL`, `TETRAGON_LOKI_SELECTOR`, `FALCO_LOKI_SELECTOR`, `HUBBLE_LOKI_SELECTOR`, `RUNTIME_JUDGE_LOKI_SELECTOR`, `HUBBLE_RELAY_ADDR`, `ISTIO_ACCESS_LOGS`)를 줍니다.
 
+Hubble 의 지난 흐름을 보려면 Cilium 에서 흐름 내보내기를 켜고 로그 수집기(Alloy·Promtail·Fluent Bit 등)가 그 줄을 Loki 로 보내게 합니다. 흐름이 많은 클러스터라면 집계로 줄이는 것이 좋습니다. 예 (Cilium 1.16 이상의 동적 내보내기, cilium-agent 의 표준 출력으로):
+
+```yaml
+# Cilium Helm 값
+hubble:
+  export:
+    dynamic:
+      enabled: true
+      config:
+        content:
+          - name: kubescope
+            filePath: stdout            # cilium-agent 로그로 → 수집기 → Loki
+            aggregationInterval: "60s"  # 같은 상대·포트·판정을 1분에 한 줄로 (줄마다 aggregate 개수)
+            fieldAggregate: [verdict, drop_reason_desc, traffic_direction, is_reply, IP.source, IP.destination,
+              l4.TCP.destination_port, l4.UDP.destination_port, source.namespace, source.pod_name, source.workloads,
+              destination.namespace, destination.pod_name, destination.workloads, destination_names,
+              l7.type, l7.http.method, l7.http.url, l7.http.code, l7.dns.query, egress_denied_by, ingress_denied_by]
+            includeFilters:             # 새 연결의 정책 판정, 막힘, L7 만
+              - event_type: [{ type: 5 }]
+              - event_type: [{ type: 1 }]
+              - event_type: [{ type: 129 }]
+```
+
+그리고 KubeScope 에 `integrations.hubble.lokiSelector: '{namespace="kube-system", container="cilium-agent"}'` 를 줍니다. 처음 켤 때 cilium-agent 가 한 번 다시 뜹니다. 그 뒤의 거르개·집계 변경은 ConfigMap `cilium-flowlog-config` 만 바뀌어 재시작이 없습니다.
+
 > 0.x 에서 올릴 때: 예전에는 `loki.url` 만 주면 Tetragon 을 읽었습니다. 이제는 `integrations.tetragon.enabled=true` 를 함께 줍니다 (`loki.tetragonSelector` 는 `integrations.tetragon.lokiSelector` 로 옮겼습니다).
 
 ## 수집 대상 고르기

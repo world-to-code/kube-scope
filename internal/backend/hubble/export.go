@@ -8,6 +8,7 @@ import (
 
 // Hubble 흐름 내보내기(Cilium 의 hubble.export, 줄마다 {"flow": {...}, "node_name": ..., "time": ...})를 Loki 등에서 읽은 줄을 푼다.
 // Relay 는 노드마다 최근 흐름만 메모리에 두므로(기본 4095개) 지난 사건은 내보낸 기록에서 본다.
+// 내보내기에 집계(fieldAggregate, aggregationInterval)를 켜면 줄마다 "aggregate": {"ingress_flow_count": N, ...} 가 붙고, 그 수만큼 센다.
 // 키는 proto 이름(pod_name)과 JSON 이름(podName) 둘 다, 열거값은 이름과 숫자 둘 다 받는다.
 
 type obj = map[string]any
@@ -157,6 +158,9 @@ func ParseExported(lines []string) []Flow {
 					}
 				}
 			}
+		}
+		if agg := sub(f, "aggregate"); agg != nil {
+			fl.Count = int(num(agg, "ingress_flow_count", "ingressFlowCount") + num(agg, "egress_flow_count", "egressFlowCount") + num(agg, "unknown_direction_flow_count", "unknownDirectionFlowCount"))
 		}
 		out = append(out, fl)
 	}

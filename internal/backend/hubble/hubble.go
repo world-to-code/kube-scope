@@ -117,6 +117,8 @@ type Flow struct {
 	DNS         *DNS      `json:"dns,omitempty"`
 	DeniedBy    []string  `json:"deniedBy,omitempty"` // 막은 정책 (ns/이름)
 	Node        string    `json:"node,omitempty"`
+	// Count 는 이 줄이 대표하는 흐름 수다. 내보내기의 집계(aggregate)면 그 개수, 아니면 1 (0 도 1 로 센다)
+	Count int `json:"count,omitempty"`
 }
 
 // Flows 는 [from, to] 에 namespace/pod 를 오가는 흐름을 오래된 것부터 돌려준다. 두 번째 값이 참이면 상한에 걸려 뒤가 빠졌다.
@@ -281,7 +283,7 @@ func Summarize(flows []Flow, namespace, pod string) []Summary {
 			by[key] = s
 			keys = append(keys, key)
 		}
-		s.Count++
+		s.Count += max(f.Count, 1)
 		if f.At.After(s.Last) {
 			s.Last = f.At
 		}
