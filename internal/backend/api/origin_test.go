@@ -98,7 +98,9 @@ func TestRolloutsOrigin(t *testing.T) {
 			"history": []map[string]any{{"revision": "abc1234", "deployedAt": t0.Add(-24 * time.Hour).Format(time.RFC3339)}}}}))
 	s, h := newTestServer(f)
 	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
-	s.Commits = commitsFunc(func(repo, sha string) *github.Commit { return &github.Commit{Repo: "me/deploy", SHA: sha, Title: "결제 재시도 고침"} })
+	s.Commits = commitsFunc(func(repo, sha string) *github.Commit {
+		return &github.Commit{Repo: "me/deploy", SHA: sha, Title: "결제 재시도 고침"}
+	})
 	var out struct {
 		Items []struct {
 			Origin *struct {
@@ -117,4 +119,3 @@ func TestRolloutsOrigin(t *testing.T) {
 		}
 	}
 }
-

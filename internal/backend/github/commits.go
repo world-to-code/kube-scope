@@ -48,8 +48,14 @@ type Issue struct {
 	Author string `json:"author"`
 }
 
-// Credentials 는 연결한 앱의 ID 와 개인 키(원문)를 준다. 연결하지 않았으면 false.
-type Credentials func(ctx context.Context) (appID int64, pemKey string, ok bool)
+// AppKey 는 연결한 앱 하나의 ID 와 개인 키(원문)다.
+type AppKey struct {
+	ID  int64
+	PEM string
+}
+
+// Credentials 는 연결한 앱들을 준다. 앱은 계정·조직마다 따로 만들 수 있다 (개인 계정의 앱은 조직 저장소에 설치할 수 없다).
+type Credentials func(ctx context.Context) []AppKey
 
 var (
 	shaShape  = regexp.MustCompile(`^[a-f0-9]{7,40}$`)
@@ -76,15 +82,16 @@ type Linker struct {
 	checked  map[string]time.Time // repo@sha → 확인한 때
 	installs map[string]install   // repo → 설치
 	tokens   map[int64]token
-	app      int64 // 캐시를 만든 앱. 앱이 바뀌면 다 버린다
+	app      string // 캐시를 만든 앱들(ID 를 이은 값). 앱이 바뀌면 다 버린다
 	repos    []string
 	reposAt  time.Time
 	hints    map[string]string // 배포 저장소 → 지난번에 원본 커밋을 찾은 저장소. 다음에는 거기부터 본다
 }
 
 type install struct {
-	id int64 // 0 이면 설치되지 않았다
-	at time.Time
+	id  int64 // 0 이면 설치되지 않았다
+	app int64 // 그 설치의 앱
+	at  time.Time
 }
 
 type token struct {
@@ -132,14 +139,18 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	if repo == "" || !shaShape.MatchString(sha) {
 		return nil
 	}
-	appID, pemKey, ok := l.creds(ctx)
-	if !ok {
+	apps := l.creds(ctx)
+	if len(apps) == 0 {
 		return nil
+	}
+	sig := ""
+	for _, a := range apps {
+		sig += strconv.FormatInt(a.ID, 10) + ","
 	}
 	key, now := repo+"@"+sha, l.client.Now()
 	l.mu.Lock()
-	if l.app != appID { // 다른 앱으로 다시 연결했다: 예전 앱의 설치와 토큰은 쓸 수 없다
-		l.app, l.commits, l.checked, l.installs, l.tokens = appID, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
+	if l.app != sig { // 앱을 더하거나 끊었다: 어느 저장소를 누가 읽는지가 달라진다
+		l.app, l.commits, l.checked, l.installs, l.tokens = sig, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
 		l.repos, l.reposAt, l.hints = nil, time.Time{}, nil
 	}
 	if at, seen := l.checked[key]; seen {
@@ -155,12 +166,12 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	}
 	l.mu.Unlock()
 
-	c, err := l.fetch(ctx, appID, pemKey, repo, sha)
+	c, err := l.fetch(ctx, apps, repo, sha)
 	if err != nil && !errors.Is(err, ErrRefused) {
 		return nil // GitHub 에 닿지 못했다: 기억하지 않고 다음에 다시 묻는다
 	}
 	if c != nil {
-		c.Source = l.source(ctx, appID, pemKey, c)
+		c.Source = l.source(ctx, apps, c)
 	}
 	if ctx.Err() != nil {
 		return c // 시간이 다 돼 끝까지 찾지 못했다: 찾은 만큼만 주고, 기억하지 않아 다음에 마저 찾는다
@@ -174,8 +185,8 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	return c
 }
 
-func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha string) (*Commit, error) {
-	tok, err := l.tokenFor(ctx, appID, pemKey, repo)
+func (l *Linker) fetch(ctx context.Context, apps []AppKey, repo, sha string) (*Commit, error) {
+	tok, err := l.tokenFor(ctx, apps, repo)
 	if err != nil || tok == "" {
 		return nil, err
 	}
@@ -267,7 +278,7 @@ func (l *Linker) fetch(ctx context.Context, appID int64, pemKey, repo, sha strin
 
 // source 는 커밋 제목에 적힌 다른 커밋을 찾는다. 같은 저장소를 먼저, 그다음 앱이 읽을 수 있는 다른 저장소를 본다 (다섯 곳까지).
 // 배포 저장소의 커밋은 CI 가 만들어 PR 이 없고, 사람이 올린 PR 은 그 커밋이 가리키는 앱 저장소에 있다.
-func (l *Linker) source(ctx context.Context, appID int64, pemKey string, c *Commit) *Commit {
+func (l *Linker) source(ctx context.Context, apps []AppKey, c *Commit) *Commit {
 	ref := ""
 	for _, m := range shaInText.FindAllString(c.Title, 4) {
 		if !strings.HasPrefix(c.SHA, m) {
@@ -287,7 +298,7 @@ func (l *Linker) source(ctx context.Context, appID int64, pemKey string, c *Comm
 			return nil
 		}
 		tried[repo] = true
-		src, err := l.fetch(ctx, appID, pemKey, repo, ref)
+		src, err := l.fetch(ctx, apps, repo, ref)
 		if err != nil || src == nil || src.SHA == c.SHA {
 			return nil
 		}
@@ -305,7 +316,7 @@ func (l *Linker) source(ctx context.Context, appID int64, pemKey string, c *Comm
 			return src
 		}
 	}
-	for _, repo := range l.readable(ctx, appID, pemKey) {
+	for _, repo := range l.readable(ctx, apps) {
 		if src := try(repo); src != nil {
 			return src
 		}
@@ -314,7 +325,7 @@ func (l *Linker) source(ctx context.Context, appID int64, pemKey string, c *Comm
 }
 
 // readable 은 앱이 읽을 수 있는 저장소들이다 (10분 기억).
-func (l *Linker) readable(ctx context.Context, appID int64, pemKey string) []string {
+func (l *Linker) readable(ctx context.Context, apps []AppKey) []string {
 	now := l.client.Now()
 	l.mu.Lock()
 	if now.Sub(l.reposAt) < 10*time.Minute {
@@ -322,13 +333,18 @@ func (l *Linker) readable(ctx context.Context, appID int64, pemKey string) []str
 		return l.repos
 	}
 	l.mu.Unlock()
-	list, err := l.client.Installations(ctx, appID, pemKey)
-	if err != nil {
-		return nil
-	}
 	var repos []string
-	for _, in := range list {
-		repos = append(repos, in.Repos...)
+	for _, a := range apps {
+		list, err := l.client.Installations(ctx, a.ID, a.PEM)
+		if err != nil {
+			continue // 한 앱이 막혀도 다른 앱의 저장소는 본다
+		}
+		for _, in := range list {
+			repos = append(repos, in.Repos...)
+		}
+	}
+	if len(repos) == 0 {
+		return nil
 	}
 	l.mu.Lock()
 	l.repos, l.reposAt = repos, now
@@ -336,25 +352,31 @@ func (l *Linker) readable(ctx context.Context, appID int64, pemKey string) []str
 	return repos
 }
 
-// tokenFor 는 저장소가 속한 설치의 토큰이다. 설치되지 않았으면 빈 문자열.
-func (l *Linker) tokenFor(ctx context.Context, appID int64, pemKey, repo string) (string, error) {
+// tokenFor 는 저장소가 속한 설치의 토큰이다. 어느 앱도 그 저장소에 설치되지 않았으면 빈 문자열.
+func (l *Linker) tokenFor(ctx context.Context, apps []AppKey, repo string) (string, error) {
 	now := l.client.Now()
 	l.mu.Lock()
 	in, known := l.installs[repo]
 	l.mu.Unlock()
 	if !known || now.Sub(in.at) > 10*time.Minute {
-		jwt, err := l.client.appJWT(appID, pemKey)
-		if err != nil {
-			return "", fmt.Errorf("%w: %v", ErrRefused, err)
+		in = install{at: now} // 모두 거절(404)하면 id 0: 설치되지 않았다
+		for _, a := range apps {
+			jwt, err := l.client.appJWT(a.ID, a.PEM)
+			if err != nil {
+				continue // 키가 깨진 앱: 다른 앱으로 본다
+			}
+			var raw struct {
+				ID int64 `json:"id"`
+			}
+			err = l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/installation", jwt, nil, &raw)
+			if err != nil && !errors.Is(err, ErrRefused) {
+				return "", err
+			}
+			if err == nil && raw.ID != 0 {
+				in.id, in.app = raw.ID, a.ID
+				break
+			}
 		}
-		var raw struct {
-			ID int64 `json:"id"`
-		}
-		err = l.client.do(ctx, http.MethodGet, "/repos/"+repo+"/installation", jwt, nil, &raw)
-		if err != nil && !errors.Is(err, ErrRefused) {
-			return "", err
-		}
-		in = install{id: raw.ID, at: now} // 거절(404)이면 id 0: 설치되지 않았다
 		l.mu.Lock()
 		l.installs[repo] = in
 		l.mu.Unlock()
@@ -368,14 +390,20 @@ func (l *Linker) tokenFor(ctx context.Context, appID int64, pemKey, repo string)
 	if ok && t.until.After(now) {
 		return t.value, nil
 	}
-	value, err := l.client.InstallationToken(ctx, appID, pemKey, in.id)
-	if err != nil {
-		return "", err
+	for _, a := range apps {
+		if a.ID != in.app {
+			continue
+		}
+		value, err := l.client.InstallationToken(ctx, a.ID, a.PEM, in.id)
+		if err != nil {
+			return "", err
+		}
+		l.mu.Lock()
+		l.tokens[in.id] = token{value: value, until: now.Add(50 * time.Minute)}
+		l.mu.Unlock()
+		return value, nil
 	}
-	l.mu.Lock()
-	l.tokens[in.id] = token{value: value, until: now.Add(50 * time.Minute)}
-	l.mu.Unlock()
-	return value, nil
+	return "", nil
 }
 
 func clip(s string, n int) string {

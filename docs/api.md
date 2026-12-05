@@ -814,3 +814,4 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 `commit.source` 는 커밋 제목에 적힌 다른 커밋이다 (같은 모양, 한 단계만). 같은 저장소를 먼저, 그다음 앱이 읽을 수 있는 다른 저장소 다섯 곳까지 찾고, 못 찾으면 필드가 없다.
 `commit.issues` 는 커밋 메시지의 `#번호` 와 PR 본문이 닫는다고 적은 번호 중 읽을 수 있는 이슈다 (`{number, title, url, state, author}`, 다섯 개까지). `GET /api/v1/access/github` 의 `installations[].permissions` 는 설치가 실제로 받은 권한, `missing` 은 아직 받지 못한 권한 이름, `app.permissionsUrl` 은 권한을 바꾸는 GitHub 화면이다.
 배포 기록(`GET /api/v1/rollouts`)의 각 줄에도 `origin` 이 붙는다 (최근 50건까지, 리소스 상세와 같은 모양).
+앱은 여럿 둘 수 있다. `GET /api/v1/access/github` 는 `{available, reason, permissions, apps: [{id, slug, name, owner, url, installUrl, permissionsUrl, createdAt, createdBy, problem?, installations, missing}]}` 를 준다 (예전의 최상위 `app`, `installations`, `missing`, `problem` 은 앱마다로 옮겼다). 끊기는 `DELETE /api/v1/access/github/{앱 ID}`. 연결된 앱이 있어도 `POST …/manifest` 로 더 만들 수 있다.

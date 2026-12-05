@@ -8,7 +8,7 @@ import (
 func TestGitHubAppAndState(t *testing.T) {
 	s, ctx := open(t)
 	root, other := Actor{ID: "r", Name: "root"}, Actor{ID: "o", Name: "other"}
-	if _, err := s.GitHubApp(ctx); !errors.Is(err, ErrNotFound) {
+	if list, err := s.GitHubApps(ctx); err != nil || len(list) != 0 {
 		t.Fatalf("처음: %v", err)
 	}
 	old, err := s.NewGitHubState(ctx, root)
@@ -45,22 +45,31 @@ func TestGitHubAppAndState(t *testing.T) {
 	if err := s.SaveGitHubApp(ctx, root, app); err != nil {
 		t.Fatal(err)
 	}
-	app.AppID, app.PrivateKey = 8, []byte{9}
+	// 같은 앱을 다시 저장하면 키가 바뀌고, 다른 앱은 나란히 놓인다 (조직마다 하나씩).
+	app.PrivateKey = []byte{9}
 	if err := s.SaveGitHubApp(ctx, root, app); err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.GitHubApp(ctx)
-	if err != nil || got.AppID != 8 || string(got.PrivateKey) != "\x09" || got.CreatedBy != "root" || got.CreatedAt.IsZero() {
-		t.Fatalf("%+v %v", got, err)
-	}
-	if err := s.DeleteGitHubApp(ctx, root); err != nil {
+	org := app
+	org.AppID, org.Slug, org.Owner = 8, "kubescope-org", "my-org"
+	if err := s.SaveGitHubApp(ctx, root, org); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteGitHubApp(ctx, root); !errors.Is(err, ErrNotFound) {
+	got, err := s.GitHubApps(ctx)
+	if err != nil || len(got) != 2 || got[0].AppID != 7 || string(got[0].PrivateKey) != "\x09" || got[0].CreatedBy != "root" || got[0].CreatedAt.IsZero() || got[1].Owner != "my-org" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if err := s.DeleteGitHubApp(ctx, root, 7); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteGitHubApp(ctx, root, 7); !errors.Is(err, ErrNotFound) {
 		t.Errorf("없는 것 지우기: %v", err)
 	}
+	if got, _ := s.GitHubApps(ctx); len(got) != 1 || got[0].AppID != 8 {
+		t.Errorf("남은 앱: %+v", got)
+	}
 	var n int
-	if err := s.pool.QueryRow(ctx, `select count(*) from audit_log where action like 'github.%'`).Scan(&n); err != nil || n != 6 {
+	if err := s.pool.QueryRow(ctx, `select count(*) from audit_log where action like 'github.%'`).Scan(&n); err != nil || n != 7 {
 		t.Errorf("감사 기록 %d건 %v", n, err)
 	}
 }

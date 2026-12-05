@@ -106,7 +106,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 
 		"GET /api/v1/access/github":           s.githubStatus,
 		"POST /api/v1/access/github/manifest": s.githubManifest,
-		"DELETE /api/v1/access/github":        s.githubDisconnect,
+		"DELETE /api/v1/access/github/{app}":  s.githubDisconnect,
 
 		"POST /api/v1/access/units":   s.create(s.store.CreateUnit),
 		"POST /api/v1/access/users":   s.create(s.store.CreateUser),
@@ -195,8 +195,6 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, out any, err err
 		reply(w, http.StatusForbidden, problem("forbidden", "이 작업을 할 권한이 없습니다"))
 	case errors.Is(err, errGitHubOff):
 		reply(w, http.StatusConflict, problem("unavailable", s.GitHub.unavailable()))
-	case errors.Is(err, errGitHubConnected):
-		reply(w, http.StatusConflict, problem("exists", "이미 연결된 GitHub App 이 있습니다. 먼저 연결을 끊으세요"))
 	case errors.Is(err, store.ErrClusterExists):
 		reply(w, http.StatusConflict, problem("exists", "같은 이름의 클러스터가 이미 있습니다"))
 	case errors.Is(err, access.ErrInvalid):

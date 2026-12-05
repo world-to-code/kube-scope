@@ -26,18 +26,22 @@ type GitHubApp struct {
 	CreatedBy  string
 }
 
-// GitHubApp 은 연결한 앱이다. 없으면 ErrNotFound.
-func (s *Store) GitHubApp(ctx context.Context) (GitHubApp, error) {
-	var a GitHubApp
-	err := s.pool.QueryRow(ctx, `select app_id, slug, name, owner, html_url, private_key, created_at, created_by from github_app`).
-		Scan(&a.AppID, &a.Slug, &a.Name, &a.Owner, &a.HTMLURL, &a.PrivateKey, &a.CreatedAt, &a.CreatedBy)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return a, ErrNotFound
-	}
+// GitHubApps 는 연결한 앱들이다 (먼저 연결한 것부터).
+func (s *Store) GitHubApps(ctx context.Context) ([]GitHubApp, error) {
+	rows, err := s.pool.Query(ctx, `select app_id, slug, name, owner, html_url, private_key, created_at, created_by from github_app order by created_at, app_id`)
 	if err != nil {
-		return a, fmt.Errorf("GitHub App 읽기: %w", err)
+		return nil, fmt.Errorf("GitHub App 읽기: %w", err)
 	}
-	return a, nil
+	defer rows.Close()
+	out := []GitHubApp{}
+	for rows.Next() {
+		var a GitHubApp
+		if err := rows.Scan(&a.AppID, &a.Slug, &a.Name, &a.Owner, &a.HTMLURL, &a.PrivateKey, &a.CreatedAt, &a.CreatedBy); err != nil {
+			return nil, fmt.Errorf("GitHub App 읽기: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // NewGitHubState 는 앱 만들기를 시작하는 사람의 일회용 값을 만든다. 그 사람의 이전 값과 오래된 값은 지운다.
@@ -75,13 +79,13 @@ func (s *Store) ClaimGitHubState(ctx context.Context, who Actor, state string) e
 	return nil
 }
 
-// SaveGitHubApp 은 연결한 앱을 둔다. 이미 있으면 바꾼다 (앱은 하나만 둔다).
+// SaveGitHubApp 은 연결한 앱을 둔다. 같은 앱이 이미 있으면 바꾼다 (키를 다시 받은 경우).
 func (s *Store) SaveGitHubApp(ctx context.Context, who Actor, a GitHubApp) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			insert into github_app (singleton, app_id, slug, name, owner, html_url, private_key, created_by)
-			values (true, $1, $2, $3, $4, $5, $6, $7)
-			on conflict (singleton) do update set app_id = excluded.app_id, slug = excluded.slug, name = excluded.name, owner = excluded.owner,
+			insert into github_app (app_id, slug, name, owner, html_url, private_key, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7)
+			on conflict (app_id) do update set slug = excluded.slug, name = excluded.name, owner = excluded.owner,
 			  html_url = excluded.html_url, private_key = excluded.private_key, created_by = excluded.created_by, created_at = now()`,
 			a.AppID, clean(a.Slug), clean(a.Name), clean(a.Owner), a.HTMLURL, a.PrivateKey, clean(who.Name))
 		if err != nil {
@@ -91,17 +95,17 @@ func (s *Store) SaveGitHubApp(ctx context.Context, who Actor, a GitHubApp) error
 	})
 }
 
-// DeleteGitHubApp 은 연결을 끊는다: 개인 키를 지운다. GitHub 에 있는 앱 자체는 그대로다.
-func (s *Store) DeleteGitHubApp(ctx context.Context, who Actor) error {
+// DeleteGitHubApp 은 앱 하나의 연결을 끊는다: 개인 키를 지운다. GitHub 에 있는 앱 자체는 그대로다.
+func (s *Store) DeleteGitHubApp(ctx context.Context, who Actor, appID int64) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var slug string
-		err := tx.QueryRow(ctx, `delete from github_app returning slug`).Scan(&slug)
+		err := tx.QueryRow(ctx, `delete from github_app where app_id = $1 returning slug`, appID).Scan(&slug)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("GitHub App 지우기: %w", err)
 		}
-		return audit(ctx, tx, who, change{action: "github.disconnect", target: slug}, "allowed")
+		return audit(ctx, tx, who, change{action: "github.disconnect", target: slug, detail: map[string]any{"appId": appID}}, "allowed")
 	})
 }

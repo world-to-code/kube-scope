@@ -2,6 +2,9 @@ package github
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -91,7 +94,12 @@ func TestLinkerCommit(t *testing.T) {
 	now := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)
 	c.Now = func() time.Time { return now }
 	connected := true
-	l := NewLinker(c, func(context.Context) (int64, string, bool) { return 7, pemKey, connected })
+	l := NewLinker(c, func(context.Context) []AppKey {
+		if !connected {
+			return nil
+		}
+		return []AppKey{{ID: 7, PEM: pemKey}}
+	})
 	ctx := context.Background()
 
 	got := l.Commit(ctx, "https://github.com/me/deploy.git", "abc1234")
@@ -154,7 +162,7 @@ func TestLinkerDoesNotRememberOutages(t *testing.T) {
 	hub := &fakeHub{pulls: `[]`, down: true}
 	c := New("", hub.serve(t).URL)
 	c.HTTP = &http.Client{Timeout: time.Second}
-	l := NewLinker(c, func(context.Context) (int64, string, bool) { return 7, pemKey, true })
+	l := NewLinker(c, func(context.Context) []AppKey { return []AppKey{{ID: 7, PEM: pemKey}} })
 	// GitHub 장애(5xx)는 "설치 없음" 으로 기억하지 않는다: 돌아오면 바로 다시 읽는다.
 	if l.Commit(context.Background(), "https://github.com/me/deploy", "abc1234") != nil {
 		t.Fatal("장애인데 값을 줬다")
@@ -200,7 +208,7 @@ func TestLinkerFollowsTheSourceCommit(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	l := NewLinker(New("", srv.URL), func(context.Context) (int64, string, bool) { return 7, pemKey, true })
+	l := NewLinker(New("", srv.URL), func(context.Context) []AppKey { return []AppKey{{ID: 7, PEM: pemKey}} })
 	ctx := context.Background()
 
 	c := l.Commit(ctx, "https://github.com/me/deploy", "dddd111")
@@ -245,9 +253,81 @@ func TestLinkerIssues(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	l := NewLinker(New("", srv.URL), func(context.Context) (int64, string, bool) { return 7, pemKey, true })
+	l := NewLinker(New("", srv.URL), func(context.Context) []AppKey { return []AppKey{{ID: 7, PEM: pemKey}} })
 	c := l.Commit(context.Background(), "https://github.com/me/app", "abc1234")
 	if c == nil || len(c.Pulls) != 1 || len(c.Issues) != 2 || c.Issues[0].Number != 7 || c.Issues[0].State != "closed" || c.Issues[1].Number != 9 {
 		t.Fatalf("%+v", c)
 	}
+}
+
+// 앱이 여럿이면 저장소마다 그 저장소에 설치된 앱으로 읽는다 (개인 계정의 앱과 조직의 앱).
+func TestLinkerPicksTheAppInstalledOnTheRepo(t *testing.T) {
+	_, pemKey := testKey(t)
+	var mu sync.Mutex
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.Method+" "+r.URL.Path]++
+		mu.Unlock()
+		switch r.Method + " " + r.URL.Path {
+		case "GET /repos/me/app/installation":
+			w.Write([]byte(`{"id":5}`)) // 첫 앱이 가진 설치
+		case "GET /repos/org/tool/installation":
+			// 첫 앱(iss 7)은 모른다. 둘째 앱(iss 8)의 것이다.
+			if issuerOf(r) == "8" {
+				w.Write([]byte(`{"id":9}`))
+				return
+			}
+			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		case "POST /app/installations/5/access_tokens":
+			w.Write([]byte(`{"token":"ghs_me"}`))
+		case "POST /app/installations/9/access_tokens":
+			if issuerOf(r) != "8" {
+				http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			w.Write([]byte(`{"token":"ghs_org"}`))
+		case "GET /repos/org/tool/commits/abc1234":
+			if r.Header.Get("Authorization") != "Bearer ghs_org" && r.Header.Get("Authorization") != "token ghs_org" {
+				http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+				return
+			}
+			w.Write([]byte(`{"sha":"abc1234000","html_url":"u","commit":{"message":"조직의 커밋","author":{"name":"dev","date":"2026-12-04T10:00:00Z"}}}`))
+		case "GET /repos/me/app/commits/abc1234":
+			w.Write([]byte(`{"sha":"abc1234000","html_url":"u","commit":{"message":"내 커밋","author":{"name":"dev","date":"2026-12-04T10:00:00Z"}}}`))
+		case "GET /repos/org/tool/commits/abc1234/pulls", "GET /repos/me/app/commits/abc1234/pulls":
+			w.Write([]byte(`[]`))
+		default:
+			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	l := NewLinker(New("", srv.URL), func(context.Context) []AppKey { return []AppKey{{ID: 7, PEM: pemKey}, {ID: 8, PEM: pemKey}} })
+	ctx := context.Background()
+	if c := l.Commit(ctx, "https://github.com/org/tool", "abc1234"); c == nil || c.Title != "조직의 커밋" {
+		t.Fatalf("조직 저장소: %+v", c)
+	}
+	if c := l.Commit(ctx, "https://github.com/me/app", "abc1234"); c == nil || c.Title != "내 커밋" {
+		t.Fatalf("내 저장소: %+v", c)
+	}
+	if c := l.Commit(ctx, "https://github.com/nobody/x", "abc1234"); c != nil {
+		t.Errorf("어느 앱도 설치되지 않은 저장소: %+v", c)
+	}
+}
+
+// issuerOf 는 App JWT 의 iss(앱 ID)다. 서명은 보지 않는다 (시험 서버).
+func issuerOf(r *http.Request) string {
+	parts := strings.Split(strings.TrimPrefix(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), "token "), ".")
+	if len(parts) != 3 {
+		return ""
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Iss any `json:"iss"`
+	}
+	json.Unmarshal(raw, &claims)
+	return fmt.Sprint(claims.Iss)
 }

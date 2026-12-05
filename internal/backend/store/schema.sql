@@ -495,10 +495,10 @@ create index if not exists access_role_assignment_role on access_role_assignment
 alter table access_grant add column if not exists assignment_id uuid references access_role_assignment (id) on delete cascade;
 create index if not exists access_grant_assignment on access_grant (assignment_id) where assignment_id is not null;
 
--- GitHub App 연결 (12-05). 화면에서 만든 앱 하나를 둔다. 개인 키는 secretbox 로 잠근 값이고 열쇠(SECRET_KEY)는 DB 밖에 있다.
+-- GitHub App 연결 (12-05). 화면에서 만든 앱들을 둔다: 계정·조직마다 하나씩 만들 수 있다 (개인 계정의 앱은 조직 저장소에 설치할 수 없다).
+-- 개인 키는 secretbox 로 잠근 값이고 열쇠(SECRET_KEY)는 DB 밖에 있다.
 create table if not exists github_app (
-  singleton   boolean     primary key default true check (singleton),
-  app_id      bigint      not null,
+  app_id      bigint      primary key,
   slug        text        not null,
   name        text        not null,
   owner       text        not null,
@@ -507,6 +507,14 @@ create table if not exists github_app (
   created_at  timestamptz not null default now(),
   created_by  text        not null
 );
+-- 처음에는 앱을 하나만 두었다 (singleton 이 기본 키). 그 표가 있으면 앱 ID 를 기본 키로 바꾼다.
+do $$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'github_app' and column_name = 'singleton') then
+    alter table github_app drop column singleton;
+    alter table github_app add primary key (app_id);
+  end if;
+end $$;
 -- 앱 만들기를 시작한 사람과 GitHub 에서 돌아온 사람이 같은지 보는 일회용 값. 해시만 두고 1시간 뒤에는 쓸 수 없다.
 create table if not exists github_state (
   state_hash bytea       primary key,

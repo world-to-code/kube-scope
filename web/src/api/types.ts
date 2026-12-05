@@ -139,18 +139,33 @@ export interface Meta {
 
 /** 등록한 클러스터. local 은 이 KubeScope 가 설치된 클러스터다. */
 /** GitHub App 연결 상태 (최고 관리자만). 개인 키는 오지 않는다. */
+/** 연결한 GitHub App 하나와 그 상태 */
+export interface GitHubApp {
+  id: number;
+  slug: string;
+  name: string;
+  owner: string;
+  url: string;
+  installUrl: string;
+  /** 앱의 권한을 바꾸는 GitHub 화면 */
+  permissionsUrl?: string;
+  createdAt: string;
+  createdBy: string;
+  /** 앱은 있는데 GitHub 에 물을 수 없다 (열쇠가 바뀜, 앱이 지워짐 등) */
+  problem?: string;
+  installations: Array<{ id: number; account: string; selection: "all" | "selected"; url: string; suspended: boolean; repos: string[]; permissions?: Record<string, string> }>;
+  /** 설치가 아직 받지 못한 권한 이름 (예전에 만든 앱에는 나중에 더해진 issues 가 없다) */
+  missing: string[];
+}
+
 export interface GitHubStatus {
   /** 연결할 수 있는가. 아니면 reason 에 이유(SECRET_KEY·PUBLIC_URL 미설정) */
   available: boolean;
   reason: string;
-  app: { id: number; slug: string; name: string; owner: string; url: string; installUrl: string; permissionsUrl?: string; createdAt: string; createdBy: string } | null;
-  /** 앱은 있는데 GitHub 에 물을 수 없다 (열쇠가 바뀜, 앱이 지워짐 등) */
-  problem?: string;
-  installations: Array<{ id: number; account: string; selection: "all" | "selected"; url: string; suspended: boolean; repos: string[]; permissions?: Record<string, string> }>;
+  /** 연결한 앱들. 계정·조직마다 하나씩 둘 수 있다 */
+  apps: GitHubApp[];
   /** 앱이 요청하는 권한 (이름 → read) */
   permissions: Record<string, string>;
-  /** 설치가 아직 받지 못한 권한 이름 (예전에 만든 앱에는 나중에 더해진 issues 가 없다) */
-  missing?: string[];
 }
 
 export interface ClusterEntry {

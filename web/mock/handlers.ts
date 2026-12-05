@@ -640,9 +640,12 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/access/clusters") return { items: [{ id: "default", local: true }, { id: "prod-east", local: false, createdAt: new Date(Date.now() - 86_400_000).toISOString(), createdBy: "root", lastSeen: new Date(Date.now() - 20_000).toISOString() }, { id: "staging", local: false, createdAt: new Date().toISOString(), createdBy: "root" }] };
     if (path === "/access/github")
       return {
-        available: true, reason: "", permissions: { contents: "read", metadata: "read", pull_requests: "read" },
-        app: { id: 123456, slug: "kubescope-demo", name: "KubeScope demo", owner: "example-org", url: "https://github.com/apps/kubescope-demo", installUrl: "https://github.com/apps/kubescope-demo/installations/new", createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), createdBy: "root" },
-        installations: [{ id: 1, account: "example-org", selection: "selected", url: "https://github.com/organizations/example-org/settings/installations/1", suspended: false, repos: ["example-org/shop", "example-org/shop-deploy"] }],
+        available: true, reason: "", permissions: { contents: "read", issues: "read", metadata: "read", pull_requests: "read" },
+        apps: [{
+          id: 123456, slug: "kubescope-demo", name: "KubeScope demo", owner: "example-org", url: "https://github.com/apps/kubescope-demo", installUrl: "https://github.com/apps/kubescope-demo/installations/new",
+          permissionsUrl: "https://github.com/organizations/example-org/settings/apps/kubescope-demo/permissions", createdAt: new Date(Date.now() - 3 * 86_400_000).toISOString(), createdBy: "root", missing: [],
+          installations: [{ id: 1, account: "example-org", selection: "selected", url: "https://github.com/organizations/example-org/settings/installations/1", suspended: false, repos: ["example-org/shop", "example-org/shop-deploy"], permissions: { contents: "read", issues: "read", metadata: "read", pull_requests: "read" } }],
+        }],
       };
     if (path === "/access/requests") return { items: [], ttlHours: 24 };
     // 노드 사용량: worker-1 은 메모리를 많이 쓰는 노드 (원형 그래프의 '높음' 을 보려고)

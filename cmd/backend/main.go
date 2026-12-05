@@ -478,32 +478,30 @@ func purgeLoop(ctx context.Context, st *store.Store, keep time.Duration, purged 
 // appCredentials 는 연결한 GitHub App 의 ID 와 개인 키를 준다. 연결하지 않았거나 키를 풀 수 없으면 false.
 func appCredentials(st *store.Store, box *secretbox.Box, log *slog.Logger) github.Credentials {
 	var (
-		mu    sync.Mutex
-		at    time.Time
-		id    int64
-		key   string
-		found bool
+		mu   sync.Mutex
+		at   time.Time
+		keys []github.AppKey
 	)
-	return func(ctx context.Context) (int64, string, bool) {
+	return func(ctx context.Context) []github.AppKey {
 		mu.Lock()
 		defer mu.Unlock()
 		if time.Since(at) < 30*time.Second {
-			return id, key, found
+			return keys
 		}
-		at, id, key, found = time.Now(), 0, "", false
-		app, err := st.GitHubApp(ctx)
+		at, keys = time.Now(), nil
+		apps, err := st.GitHubApps(ctx)
 		if err != nil {
-			if !errors.Is(err, store.ErrNotFound) {
-				log.Warn("GitHub App 읽기", "error", err)
+			log.Warn("GitHub App 읽기", "error", err)
+			return nil
+		}
+		for _, app := range apps {
+			plain, err := box.Open(app.PrivateKey, manage.GitHubKeyPurpose)
+			if err != nil {
+				log.Warn("GitHub App 의 개인 키를 풀 수 없다 (SECRET_KEY 가 바뀌었나)", "app", app.Slug)
+				continue
 			}
-			return 0, "", false
+			keys = append(keys, github.AppKey{ID: app.AppID, PEM: string(plain)})
 		}
-		plain, err := box.Open(app.PrivateKey, manage.GitHubKeyPurpose)
-		if err != nil {
-			log.Warn("GitHub App 의 개인 키를 풀 수 없다 (SECRET_KEY 가 바뀌었나)")
-			return 0, "", false
-		}
-		id, key, found = app.AppID, string(plain), true
-		return id, key, found
+		return keys
 	}
 }

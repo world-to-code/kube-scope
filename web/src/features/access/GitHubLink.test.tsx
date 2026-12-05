@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GitHubStatus } from "../../api/types";
@@ -7,8 +7,8 @@ import { GitHubLink } from "./GitHubLink";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const EMPTY: GitHubStatus = { available: true, reason: "", app: null, installations: [], permissions: { contents: "read", metadata: "read", pull_requests: "read" } };
-const APP = { id: 77, slug: "kubescope-t", name: "KubeScope t", owner: "me", url: "https://github.com/apps/kubescope-t", installUrl: "https://github.com/apps/kubescope-t/installations/new", createdAt: "2026-12-05T00:00:00Z", createdBy: "root" };
+const EMPTY: GitHubStatus = { available: true, reason: "", apps: [], permissions: { contents: "read", metadata: "read", pull_requests: "read" } };
+const APP = { id: 77, slug: "kubescope-t", name: "KubeScope t", owner: "me", url: "https://github.com/apps/kubescope-t", installUrl: "https://github.com/apps/kubescope-t/installations/new", createdAt: "2026-12-05T00:00:00Z", createdBy: "root", installations: [], missing: [] };
 
 function stub(status: GitHubStatus) {
   const sent: Array<{ method: string; path: string; body: unknown }> = [];
@@ -44,7 +44,7 @@ describe("저장소 연결", () => {
   });
 
   it("연결 뒤: 설치한 곳과 저장소를 보여 주고, 끊을 수 있다. 돌아온 결과는 닫으면 주소에서도 사라진다", async () => {
-    const sent = stub({ ...EMPTY, app: APP, installations: [{ id: 5, account: "me", selection: "selected", url: "https://github.com/settings/installations/5", suspended: false, repos: ["me/deploy", "me/app"] }] });
+    const sent = stub({ ...EMPTY, apps: [{ ...APP, installations: [{ id: 5, account: "me", selection: "selected", url: "https://github.com/settings/installations/5", suspended: false, repos: ["me/deploy", "me/app"] }] }] });
     const user = userEvent.setup();
     renderApp(<GitHubLink />, "/access?view=github&result=connected");
     expect(await screen.findByText(/GitHub App 을 만들어 연결했습니다/)).toBeInTheDocument();
@@ -57,7 +57,23 @@ describe("저장소 연결", () => {
     expect(screen.getByTestId("location").textContent).not.toContain("result");
     await user.click(screen.getByRole("button", { name: "KubeScope t 연결 끊기" }));
     await user.click(screen.getByRole("button", { name: "연결 끊기" }));
-    await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: "/access/github" }));
+    await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: "/access/github/77" }));
+  });
+
+  it("앱을 여럿 보여 주고, 다른 계정·조직의 앱을 더 연결할 수 있다", async () => {
+    const sent = stub({ ...EMPTY, apps: [APP, { ...APP, id: 88, slug: "kubescope-org", name: "KubeScope org", owner: "my-org" }] });
+    const submit = vi.fn();
+    const user = userEvent.setup();
+    renderApp(<GitHubLink submit={submit} />, "/access?view=github");
+    const list = await screen.findByRole("list", { name: "연결한 앱" });
+    expect(within(list).getByRole("listitem", { name: "KubeScope t" })).toHaveTextContent("me 소유 · 앱 ID 77");
+    expect(within(list).getByRole("listitem", { name: "KubeScope org" })).toHaveTextContent("my-org 소유 · 앱 ID 88");
+    expect(screen.queryByRole("button", { name: "GitHub App 만들어 연결" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "다른 계정·조직의 앱 더 연결" }));
+    await user.type(screen.getByPlaceholderText("예: my-org"), "other-org");
+    await user.click(screen.getByRole("button", { name: "GitHub App 만들어 연결" }));
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect(sent).toEqual([{ method: "POST", path: "/access/github/manifest", body: { name: "KubeScope", org: "other-org" } }]);
   });
 
   it("쓸 수 없으면 이유를, 앱에 물을 수 없으면 그 문제를 보여 준다", async () => {
@@ -66,15 +82,15 @@ describe("저장소 연결", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("SECRET_KEY");
     expect(screen.queryByRole("button", { name: "GitHub App 만들어 연결" })).toBeNull();
     first.unmount();
-    stub({ ...EMPTY, app: APP, problem: "저장된 개인 키를 풀 수 없습니다" });
+    stub({ ...EMPTY, apps: [{ ...APP, problem: "저장된 개인 키를 풀 수 없습니다" }] });
     renderApp(<GitHubLink />, "/access?view=github");
     expect(await screen.findByRole("alert")).toHaveTextContent("풀 수 없습니다");
     expect(screen.getByRole("link", { name: "저장소에 설치" })).toBeInTheDocument();
   });
 
   it("설치가 받지 못한 권한이 있으면 무엇이 빠졌는지와 더하는 곳을 알려 준다", async () => {
-    stub({ ...EMPTY, app: { ...APP, permissionsUrl: "https://github.com/settings/apps/kubescope-t/permissions" }, missing: ["issues"],
-      installations: [{ id: 5, account: "me", selection: "selected", url: "https://github.com/settings/installations/5", suspended: false, repos: ["me/app"], permissions: { contents: "read", metadata: "read" } }] });
+    stub({ ...EMPTY, apps: [{ ...APP, permissionsUrl: "https://github.com/settings/apps/kubescope-t/permissions", missing: ["issues"],
+      installations: [{ id: 5, account: "me", selection: "selected", url: "https://github.com/settings/installations/5", suspended: false, repos: ["me/app"], permissions: { contents: "read", metadata: "read" } }] }] });
     renderApp(<GitHubLink />, "/access?view=github");
     const note = await screen.findByTestId("github-missing");
     expect(note).toHaveTextContent("이슈 읽기(Issues) 권한이 없어");

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
@@ -34,11 +35,11 @@ const GitHubPage = "/access"
 
 // GitHubStore 는 연결이 쓰는 저장소다.
 type GitHubStore interface {
-	GitHubApp(ctx context.Context) (store.GitHubApp, error)
+	GitHubApps(ctx context.Context) ([]store.GitHubApp, error)
 	NewGitHubState(ctx context.Context, who store.Actor) (string, error)
 	ClaimGitHubState(ctx context.Context, who store.Actor, state string) error
 	SaveGitHubApp(ctx context.Context, who store.Actor, a store.GitHubApp) error
-	DeleteGitHubApp(ctx context.Context, who store.Actor) error
+	DeleteGitHubApp(ctx context.Context, who store.Actor, appID int64) error
 }
 
 // GitHubLink 는 GitHub 연결에 필요한 것들이다. Box 가 없으면(SECRET_KEY 미설정) 연결할 수 없고 화면이 그 이유를 보여 준다.
@@ -69,9 +70,14 @@ type githubAppJSON struct {
 	URL        string `json:"url"`
 	InstallURL string `json:"installUrl"`
 	// PermissionsURL 은 앱의 권한을 바꾸는 GitHub 화면이다. 예전에 만든 앱에 새 권한(이슈 읽기)을 더할 때 쓴다.
-	PermissionsURL string    `json:"permissionsUrl"`
-	CreatedAt      time.Time `json:"createdAt"`
-	CreatedBy      string    `json:"createdBy"`
+	PermissionsURL string `json:"permissionsUrl"`
+	// Problem 은 앱은 있는데 GitHub 에 물을 수 없는 이유다.
+	Problem       string                `json:"problem,omitempty"`
+	Installations []github.Installation `json:"installations"`
+	// Missing 은 설치가 아직 받지 못한 권한 이름이다.
+	Missing   []string  `json:"missing"`
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy string    `json:"createdBy"`
 }
 
 // githubStatus 는 연결 상태다: 앱, 설치된 계정, 읽을 수 있는 저장소. 개인 키는 어떤 모양으로도 내보내지 않는다.
@@ -80,57 +86,62 @@ func (s *Server) githubStatus(r *http.Request, who store.Actor) (any, error) {
 		return nil, err
 	}
 	g := s.GitHub
-	out := map[string]any{"available": g.unavailable() == "", "reason": g.unavailable(), "app": nil, "installations": []any{}, "permissions": github.Permissions}
+	out := map[string]any{"available": g.unavailable() == "", "reason": g.unavailable(), "apps": []any{}, "permissions": github.Permissions}
 	if g == nil || g.Store == nil {
 		return out, nil
 	}
-	app, err := g.Store.GitHubApp(r.Context())
-	if errors.Is(err, store.ErrNotFound) {
-		return out, nil
-	}
+	apps, err := g.Store.GitHubApps(r.Context())
 	if err != nil {
 		return nil, err
 	}
-	view := githubAppJSON{ID: app.AppID, Slug: app.Slug, Name: app.Name, Owner: app.Owner, URL: app.HTMLURL, CreatedAt: app.CreatedAt, CreatedBy: app.CreatedBy}
+	views := make([]githubAppJSON, len(apps))
+	for i, app := range apps {
+		views[i] = s.githubAppView(r.Context(), app)
+	}
+	out["apps"] = views
+	return out, nil
+}
+
+// githubAppView 는 앱 하나의 상태다: 설치된 곳, 읽을 수 있는 저장소, 빠진 권한.
+// 앱은 있는데 GitHub 에 물을 수 없는 경우(열쇠가 바뀜, 앱이 지워짐, GitHub 장애)는 오류가 아니라 상태다: 화면이 이유를 보여 주고 끊기를 권한다.
+func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp) githubAppJSON {
+	g := s.GitHub
+	view := githubAppJSON{ID: app.AppID, Slug: app.Slug, Name: app.Name, Owner: app.Owner, URL: app.HTMLURL, CreatedAt: app.CreatedAt, CreatedBy: app.CreatedBy,
+		Installations: []github.Installation{}, Missing: []string{}}
 	if g.Client != nil {
 		view.InstallURL = g.Client.InstallURL(app.Slug)
 	}
-	out["app"] = view
 	if g.unavailable() != "" {
-		return out, nil
+		return view
 	}
-	// 앱은 있는데 GitHub 에 물을 수 없는 경우(열쇠가 바뀜, 앱이 지워짐, GitHub 장애)는 오류가 아니라 상태다: 화면이 이유를 보여 주고 끊기를 권한다.
 	key, err := g.Box.Open(app.PrivateKey, githubPurpose)
 	if err != nil {
-		out["problem"] = "저장된 개인 키를 풀 수 없습니다. SECRET_KEY 가 바뀌었다면 연결을 끊고 다시 연결하세요"
-		return out, nil
+		view.Problem = "저장된 개인 키를 풀 수 없습니다. SECRET_KEY 가 바뀌었다면 연결을 끊고 다시 연결하세요"
+		return view
 	}
-	list, err := g.Client.Installations(r.Context(), app.AppID, string(key))
+	list, err := g.Client.Installations(ctx, app.AppID, string(key))
 	if err != nil {
-		s.log.Warn("GitHub 설치 목록", "error", err)
-		out["problem"] = "GitHub 에서 설치 목록을 읽지 못했습니다. 앱이 지워졌거나 키가 폐기됐거나 GitHub 에 닿지 못합니다"
-		return out, nil
+		s.log.Warn("GitHub 설치 목록", "app", app.Slug, "error", err)
+		view.Problem = "GitHub 에서 설치 목록을 읽지 못했습니다. 앱이 지워졌거나 키가 폐기됐거나 GitHub 에 닿지 못합니다"
+		return view
 	}
-	out["installations"] = list
+	view.Installations = list
 	// 예전에 만든 앱은 나중에 더해진 권한(이슈 읽기)이 없다. 무엇이 빠졌는지 알려 화면이 더하는 길을 안내한다.
-	missing := []string{}
 	for _, in := range list {
 		if in.Suspended {
 			continue
 		}
 		for name := range github.Permissions {
-			if in.Permissions[name] == "" && !slices.Contains(missing, name) {
-				missing = append(missing, name)
+			if in.Permissions[name] == "" && !slices.Contains(view.Missing, name) {
+				view.Missing = append(view.Missing, name)
 			}
 		}
 	}
-	slices.Sort(missing)
-	out["missing"] = missing
-	if len(list) > 0 {
-		view.PermissionsURL = g.Client.PermissionsURL(app.Owner, app.Slug, app.Owner != "" && slices.ContainsFunc(list, func(in github.Installation) bool { return in.Org && in.Account == app.Owner }))
-		out["app"] = view
-	}
-	return out, nil
+	slices.Sort(view.Missing)
+	// 앱의 설정 화면은 소유자가 조직이면 조직 아래에 있다. 소유자 자신에게 설치돼 있으면 거기서 종류를 안다.
+	org := slices.ContainsFunc(list, func(in github.Installation) bool { return in.Org && in.Account == app.Owner })
+	view.PermissionsURL = g.Client.PermissionsURL(app.Owner, app.Slug, org)
+	return view
 }
 
 // githubManifest 는 앱 만들기를 시작한다: 화면이 GitHub 로 보낼 주소와 매니페스트를 준다.
@@ -151,11 +162,6 @@ func (s *Server) githubManifest(r *http.Request, who store.Actor) (any, error) {
 	}
 	if !github.ValidName(in.Name) || (in.Org != "" && !github.ValidOrg(in.Org)) {
 		return nil, access.ErrInvalid
-	}
-	if _, err := g.Store.GitHubApp(r.Context()); err == nil {
-		return nil, errGitHubConnected
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return nil, err
 	}
 	state, err := g.Store.NewGitHubState(r.Context(), who)
 	if err != nil {
@@ -220,7 +226,11 @@ func (s *Server) githubDisconnect(r *http.Request, who store.Actor) (any, error)
 	if s.GitHub == nil || s.GitHub.Store == nil {
 		return nil, access.ErrNotFound
 	}
-	if err := s.GitHub.Store.DeleteGitHubApp(r.Context(), who); err != nil {
+	appID, err := strconv.ParseInt(r.PathValue("app"), 10, 64)
+	if err != nil || appID <= 0 {
+		return nil, access.ErrInvalid
+	}
+	if err := s.GitHub.Store.DeleteGitHubApp(r.Context(), who, appID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, access.ErrNotFound
 		}
@@ -229,7 +239,4 @@ func (s *Server) githubDisconnect(r *http.Request, who store.Actor) (any, error)
 	return nil, nil
 }
 
-var (
-	errGitHubOff       = errors.New("GitHub 연결을 쓸 수 없다")
-	errGitHubConnected = errors.New("이미 연결된 앱이 있다")
-)
+var errGitHubOff = errors.New("GitHub 연결을 쓸 수 없다")

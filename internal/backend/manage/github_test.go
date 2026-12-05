@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -74,12 +75,13 @@ func TestGitHubConnect(t *testing.T) {
 	// 최고 관리자만. 연결 전에는 앱이 없다.
 	c.want(403, "lead", "GET", "/github", "")
 	c.want(403, "lead", "POST", "/github/manifest", `{"name":"KubeScope t"}`)
-	c.want(403, "lead", "DELETE", "/github", "")
+	c.want(403, "lead", "DELETE", "/github/1", "")
 	st := c.want(200, "root", "GET", "/github", "")
-	if st["available"] != true || st["app"] != nil {
+	if st["available"] != true || len(st["apps"].([]any)) != 0 {
 		t.Fatalf("처음: %v", st)
 	}
-	c.want(404, "root", "DELETE", "/github", "")
+	c.want(404, "root", "DELETE", "/github/1", "")
+	c.want(400, "root", "DELETE", "/github/x", "")
 	for _, bad := range []string{`{"name":""}`, `{"name":"<b>"}`, `{"name":"ok","org":"a/b"}`, `{"name":"ok","x":1}`} {
 		c.want(400, "root", "POST", "/github/manifest", bad)
 	}
@@ -123,18 +125,23 @@ func TestGitHubConnect(t *testing.T) {
 	if strings.Contains(string(raw), "PRIVATE KEY") || strings.Contains(string(raw), "privateKey") {
 		t.Fatal("상태에 키가 나온다")
 	}
-	app := st["app"].(map[string]any)
+	apps := st["apps"].([]any)
+	if len(apps) != 1 {
+		t.Fatalf("apps: %v", apps)
+	}
+	app := apps[0].(map[string]any)
 	if app["slug"] != "kubescope-t" || app["owner"] != "me" || app["installUrl"] != "https://github.example/apps/kubescope-t/installations/new" || app["createdBy"] != "최고 관리자" {
 		t.Errorf("app: %v", app)
 	}
-	inst := st["installations"].([]any)
+	inst := app["installations"].([]any)
 	if len(inst) != 1 || inst[0].(map[string]any)["account"] != "me" || inst[0].(map[string]any)["repos"].([]any)[0] != "me/deploy" {
 		t.Errorf("installations: %v", inst)
 	}
 
-	// 연결된 동안에는 새로 시작할 수 없다. GitHub 가 코드를 거절하면 저장하지 않는다.
-	c.want(409, "root", "POST", "/github/manifest", `{"name":"again"}`)
-	c.want(204, "root", "DELETE", "/github", "")
+	// 연결된 동안에도 앱을 더 만들 수 있다 (조직마다 하나씩). 끊을 때는 앱을 짚는다. GitHub 가 코드를 거절하면 저장하지 않는다.
+	c.want(200, "root", "POST", "/github/manifest", `{"name":"another","org":"my-org"}`)
+	c.want(404, "root", "DELETE", "/github/999999", "")
+	c.want(204, "root", "DELETE", fmt.Sprintf("/github/%d", int64(app["id"].(float64))), "")
 	again := c.want(200, "root", "POST", "/github/manifest", `{"name":"again"}`)
 	u, _ := url.Parse(again["action"].(string))
 	if u.Path != "/settings/apps/new" {
@@ -143,7 +150,7 @@ func TestGitHubConnect(t *testing.T) {
 	if got := c.callback("root", "code=expiredcode&state="+u.Query().Get("state")); got != "refused" {
 		t.Errorf("거절된 코드: %s", got)
 	}
-	if st := c.want(200, "root", "GET", "/github", ""); st["app"] != nil {
+	if st := c.want(200, "root", "GET", "/github", ""); len(st["apps"].([]any)) != 0 {
 		t.Errorf("거절됐는데 저장됐다: %v", st)
 	}
 }
@@ -174,8 +181,9 @@ func TestGitHubUnavailableAndBrokenKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	st = c.want(200, "root", "GET", "/github", "")
-	if st["app"] == nil || !strings.Contains(st["problem"].(string), "SECRET_KEY") || len(st["installations"].([]any)) != 0 {
+	broken := st["apps"].([]any)[0].(map[string]any)
+	if !strings.Contains(broken["problem"].(string), "SECRET_KEY") || len(broken["installations"].([]any)) != 0 {
 		t.Errorf("%v", st)
 	}
-	c.want(204, "root", "DELETE", "/github", "")
+	c.want(204, "root", "DELETE", "/github/1", "")
 }
