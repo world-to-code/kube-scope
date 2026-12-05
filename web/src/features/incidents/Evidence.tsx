@@ -32,6 +32,74 @@ function Finding({ f, start }: { f: IncidentFinding; start: string }) {
   );
 }
 
+type Restart = IncidentEvidence["restarts"][number];
+
+/** 재시작: 컨테이너마다 한 줄로 묶고(횟수, 처음·마지막, 종료 이유별 횟수), 시각별 목록은 펼쳐 본다. 같은 줄 수십 개가 화면을 덮지 않게. */
+function Restarts({ restarts }: { restarts: Restart[] }) {
+  const groups = new Map<string, { pod: string; container: string; count: number; first: string; last: string; why: Map<string, number>; oom: boolean }>();
+  for (const r of restarts) {
+    const key = `${r.pod.uid}/${r.container}`;
+    const g = groups.get(key) ?? { pod: r.pod.name, container: r.container, count: 0, first: r.at, last: r.at, why: new Map<string, number>(), oom: false };
+    g.count += r.count;
+    if (r.at < g.first) g.first = r.at;
+    if (r.at > g.last) g.last = r.at;
+    const why = `${r.reason || "이유 모름"}${r.exitCode !== null ? ` (${r.exitCode})` : ""}`;
+    g.why.set(why, (g.why.get(why) ?? 0) + r.count);
+    g.oom ||= r.reason === "OOMKilled";
+    groups.set(key, g);
+  }
+  return (
+    <div className="overflow-x-auto rounded-md border border-line">
+      <table className="w-full min-w-[560px] text-sm">
+        <caption className="px-3 pt-2 text-left text-sm font-bold text-ink">재시작 {restarts.length}번</caption>
+        <thead className="text-xs text-ink-2">
+          <tr>
+            <th scope="col" className="px-3 py-1.5 text-left font-semibold">Pod / 컨테이너</th>
+            <th scope="col" className="px-3 py-1.5 text-right font-semibold">횟수</th>
+            <th scope="col" className="px-3 py-1.5 text-left font-semibold">처음 ~ 마지막</th>
+            <th scope="col" className="px-3 py-1.5 text-left font-semibold">직전 종료 (종료 코드)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {[...groups.entries()].map(([key, g]) => (
+            <tr key={key} className="border-t border-line">
+              <td className="truncate px-3 py-1.5 text-ink">
+                {g.pod} / {g.container}
+              </td>
+              <td className="tnum px-3 py-1.5 text-right font-semibold text-ink">{g.count}</td>
+              <td className="px-3 py-1.5 text-ink-2">
+                <TimeText iso={g.first} relative={false} />
+                {g.last !== g.first ? (
+                  <>
+                    {" ~ "}
+                    <TimeText iso={g.last} relative={false} />
+                  </>
+                ) : null}
+              </td>
+              <td className={`px-3 py-1.5 font-semibold ${g.oom ? "text-st-error" : "text-ink-2"}`}>
+                {[...g.why.entries()].map(([w, n]) => (g.why.size > 1 || n > 1 ? `${w} ×${n}` : w)).join(", ")}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {restarts.length > groups.size ? (
+        <details className="border-t border-line px-3 py-1.5">
+          <summary className="cursor-pointer text-xs font-semibold text-ink-2">시각별로 보기</summary>
+          <ul aria-label="재시작 시각" className="mt-1 columns-1 gap-6 text-xs text-ink-2 sm:columns-2 lg:columns-3">
+            {restarts.map((r, i) => (
+              <li key={`${r.at}-${r.pod.uid}-${r.container}-${i}`} className="tnum py-0.5">
+                <TimeText iso={r.at} relative={false} />
+                {` ${groups.size > 1 ? `${r.pod.name} / ${r.container} · ` : ""}${r.reason || "이유 모름"}${r.exitCode !== null ? ` (${r.exitCode})` : ""}`}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 /** 사용량을 그릴 Pod: 장애에 든 파드(재시작한 것 먼저), 많아야 둘. 장애와 상관없는 파드로 채우지 않는다. */
 function chartPods(ev: IncidentEvidence, it: Incident): string[] {
   const items = new Set((ev.usage?.items ?? []).map((p) => p.uid));
@@ -145,35 +213,7 @@ export function Evidence({ it }: { it: Incident }) {
           })}
         </div>
       ) : null}
-      {ev.restarts.length > 0 ? (
-        <div className="overflow-x-auto rounded-md border border-line">
-          <table className="w-full min-w-[560px] text-sm">
-            <caption className="px-3 pt-2 text-left text-sm font-bold text-ink">재시작 {ev.restarts.length}번</caption>
-            <thead className="text-xs text-ink-2">
-              <tr>
-                <th scope="col" className="px-3 py-1.5 text-left font-semibold">시각</th>
-                <th scope="col" className="px-3 py-1.5 text-left font-semibold">Pod / 컨테이너</th>
-                <th scope="col" className="px-3 py-1.5 text-left font-semibold">직전 종료</th>
-                <th scope="col" className="px-3 py-1.5 text-right font-semibold">종료 코드</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ev.restarts.map((r, i) => (
-                <tr key={`${r.at}-${r.pod.uid}-${r.container}-${i}`} className="border-t border-line">
-                  <td className="px-3 py-1.5">
-                    <TimeText iso={r.at} relative={false} />
-                  </td>
-                  <td className="truncate px-3 py-1.5 text-ink">
-                    {r.pod.name} / {r.container}
-                  </td>
-                  <td className={`px-3 py-1.5 font-semibold ${r.reason === "OOMKilled" ? "text-st-error" : "text-ink-2"}`}>{r.reason || "모름"}</td>
-                  <td className="tnum px-3 py-1.5 text-right">{r.exitCode ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+      {ev.restarts.length > 0 ? <Restarts restarts={ev.restarts} /> : null}
     </section>
   );
 }

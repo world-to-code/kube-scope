@@ -51,14 +51,14 @@ const EVIDENCE: IncidentEvidence = {
 };
 
 let asked: URL[] = [];
-function setup(body: IncidentsResponse, path = "/incidents") {
+function setup(body: IncidentsResponse, path = "/incidents", evidence: IncidentEvidence = EVIDENCE) {
   asked = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const u = new URL(String(input), "http://x");
       if (u.pathname.endsWith("/incidents/evidence")) {
-        return new Response(JSON.stringify(EVIDENCE));
+        return new Response(JSON.stringify(evidence));
       }
       if (u.pathname.endsWith("/quarantine")) {
         return new Response(JSON.stringify({ items: [] }));
@@ -115,6 +115,20 @@ describe("장애", () => {
     expect(heads[0]).toBe("보안 사건 경과");
     expect(heads).toContain("그 밖에 규칙으로 찾은 단서");
     expect(heads.join(" ")).not.toMatch(/무엇이 있었나/);
+  });
+
+  it("같은 컨테이너의 재시작은 한 줄로 묶고, 시각별 목록은 펼쳐 본다", async () => {
+    const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    const restarts = [3, 2, 1].map((m) => ({ at: at(m), pod, container: "app", reason: "Completed", exitCode: 0, count: 1 }));
+    const user = setup({ from: "", to: "", items: [OOM], more: false }, "/incidents", { ...EVIDENCE, restarts });
+    const row = within(await screen.findByRole("list", { name: "장애" })).getAllByRole("listitem")[0] as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: /근거와 관련 리소스/ }));
+    const table = await within(row).findByRole("table", { name: "재시작 3번" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("api-7d9-x / app");
+    expect(rows[0]).toHaveTextContent("Completed (0) ×3");
+    expect(within(row).getByRole("list", { name: "재시작 시각" }).children).toHaveLength(3);
   });
 
   it("기본은 지난 24시간, 구간을 바꾸면 다시 묻는다", async () => {
