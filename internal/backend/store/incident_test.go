@@ -88,6 +88,24 @@ func TestWarnings(t *testing.T) {
 	if err != nil || len(got) != 1 || got[0].Count != 4 || got[0].Message != "timed out waiting" || got[0].Reason != "FailedMount" {
 		t.Fatalf("이유별로 합치고 최근 메시지: %+v %v", got, err)
 	}
+	// Unhealthy 는 검사 종류별로 따로 센다.
+	u1 := event("u1", 4, t0.Add(3*time.Minute))
+	u1.Reason, u1.Message = "Unhealthy", "Readiness probe failed: HTTP probe failed with statuscode: 503"
+	u2 := event("u2", 2, t0.Add(4*time.Minute))
+	u2.Reason, u2.Message = "Unhealthy", "Liveness probe failed: timeout"
+	if _, err := s.Write(ctx, []normalizer.RuntimeEvent{u1, u2}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.Warnings(ctx, "default", []string{"pod-1"}, t0, t0.Add(10*time.Minute))
+	probes := map[string]int64{}
+	for _, w := range got {
+		if w.Reason == "Unhealthy" {
+			probes[w.Probe] = w.Count
+		}
+	}
+	if err != nil || probes["readiness"] != 4 || probes["liveness"] != 2 || len(probes) != 2 {
+		t.Fatalf("검사 종류별: %+v %v", got, err)
+	}
 }
 
 func TestSubtree(t *testing.T) {

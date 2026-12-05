@@ -429,7 +429,7 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 		refs[sr.ref.UID] = sr.ref
 	}
 	for _, w := range warns {
-		ev.Warnings = append(ev.Warnings, incidentWarning{Resource: refs[w.UID], Reason: w.Reason, Message: w.Message, Count: w.Count, Last: w.Last})
+		ev.Warnings = append(ev.Warnings, incidentWarning{Resource: refs[w.UID], Reason: w.Reason, Probe: w.Probe, Message: w.Message, Count: w.Count, Last: w.Last})
 	}
 	slices.SortFunc(ev.Warnings, func(a, b incidentWarning) int {
 		return cmp.Or(int(b.Count-a.Count), strings.Compare(a.Reason, b.Reason))
@@ -542,7 +542,7 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 				Data: map[string]any{"count": a.other, "first": a.first, "last": a.last, "exitCodes": a.codes}})
 		}
 	}
-	// 경고에서: 자원 부족, 볼륨, 이미지, 설정 오류, 쫓겨남, liveness.
+	// 경고에서: 자원 부족, 볼륨, 이미지, 설정 오류, 쫓겨남, 상태 검사(liveness·readiness·startup).
 	for _, w := range ev.Warnings {
 		w := w
 		d := map[string]any{"reason": w.Reason, "message": w.Message, "count": w.Count}
@@ -570,8 +570,13 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 				out = append(out, finding{Code: "config", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
 			}
 		case "Unhealthy":
-			if strings.HasPrefix(w.Message, "Liveness") {
-				out = append(out, finding{Code: "liveness", Level: "likely", At: at(w.Last), Resource: &w.Resource, Data: d})
+			// liveness·startup 실패는 kubelet 이 컨테이너를 다시 시작하고, readiness 실패는 서비스 엔드포인트에서 뺀다 (재시작 없음).
+			probe := w.Probe
+			if probe == "" && strings.HasPrefix(w.Message, "Liveness") { // 옛 저장소 응답
+				probe = "liveness"
+			}
+			if probe != "" {
+				out = append(out, finding{Code: probe, Level: "likely", At: at(w.Last), Resource: &w.Resource, Data: d})
 			}
 		case "Quarantined":
 			out = append(out, finding{Code: "security", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})

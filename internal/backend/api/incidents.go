@@ -35,6 +35,7 @@ type incidentMember struct {
 type incidentWarning struct {
 	Resource ResourceRef `json:"resource"`
 	Reason   string      `json:"reason"`
+	Probe    string      `json:"probe,omitempty"` // Unhealthy 의 검사 종류: liveness, readiness, startup
 	Message  string      `json:"message"`
 	Count    int64       `json:"count"`
 	Last     time.Time   `json:"last"`
@@ -270,7 +271,7 @@ func (s *Server) incidentItem(g incident.Incident, now time.Time, warns map[stri
 			if w.Last.Before(g.Start.Add(-2*time.Minute)) || w.Last.After(end) {
 				continue
 			}
-			it.Warnings = append(it.Warnings, incidentWarning{Resource: ref, Reason: w.Reason, Message: w.Message, Count: w.Count, Last: w.Last})
+			it.Warnings = append(it.Warnings, incidentWarning{Resource: ref, Reason: w.Reason, Probe: w.Probe, Message: w.Message, Count: w.Count, Last: w.Last})
 		}
 	}
 	slices.SortFunc(it.Warnings, func(a, b incidentWarning) int {

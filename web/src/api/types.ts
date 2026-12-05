@@ -1313,6 +1313,8 @@ export interface IncidentMember {
 export interface IncidentWarning {
   resource: ResourceRef;
   reason: string;
+  /** Unhealthy 의 검사 종류 */
+  probe?: "liveness" | "readiness" | "startup";
   message: string;
   count: number;
   last: string;
@@ -1344,7 +1346,7 @@ export interface IncidentsResponse {
 
 /** 장애의 근거. level: cause = 기록으로 확인됨, likely = 시간이 맞는 후보, context = 참고 */
 export interface IncidentFinding {
-  code: "oom" | "crash" | "capacity" | "scheduling" | "volume" | "image" | "config" | "evicted" | "liveness" | "security" | "node" | "cpu" | "spec" | "manual" | "rollout" | "deploy" | "configmap" | string;
+  code: "oom" | "crash" | "capacity" | "scheduling" | "volume" | "image" | "config" | "evicted" | "liveness" | "readiness" | "startup" | "security" | "node" | "cpu" | "spec" | "manual" | "rollout" | "deploy" | "configmap" | string;
   level: "cause" | "likely" | "context";
   at?: string;
   resource?: ResourceRef;

@@ -32,6 +32,15 @@ describe("장애 한 줄 결론", () => {
     };
     expect(headline(it2)).toBe("볼륨을 노드에 붙이지 못함 (FailedAttachVolume)");
   });
+  it("상태 검사 실패는 검사 종류에 따라 결과를 말한다 (readiness 는 재시작이 아니다)", () => {
+    const notReady = { ...base, reasons: [{ reason: "ContainersNotReady", resources: 1 }] };
+    const w = (probe?: "liveness" | "readiness" | "startup") => ({ ...notReady, warnings: [{ resource: base.root, reason: "Unhealthy", probe, message: "", count: 3, last: base.start }] });
+    expect(headline(w("readiness"))).toBe("readiness 검사에 실패해 서비스 트래픽에서 빠짐 (재시작은 안 함)");
+    expect(headline(w("liveness"))).toMatch(/다시 시작함$/);
+    expect(headline(w())).toBe("상태 검사(probe)에 실패함");
+    const f = findingText({ code: "readiness", level: "likely", resource: { uid: "p", kind: "Pod", namespace: "demo", name: "api-1" }, data: { count: 9, message: "HTTP 503" } }, base.start);
+    expect(f.title).toBe("api-1: readiness 검사 실패 9회 → 서비스 트래픽에서 빠짐 (재시작은 안 함)");
+  });
   it("원인이 이미 분명하면 경고로 덮지 않는다", () => {
     expect(headline({ ...base, warnings: [{ resource: base.root, reason: "FailedMount", message: "", count: 1, last: base.start }] })).toMatch(/OOMKilled/);
   });

@@ -175,8 +175,8 @@ function Row({ it, now, namespace }: { it: Incident; now: number; namespace: str
           {(it.warnings?.length ?? 0) > 0 ? (
             <ul aria-label="장애 동안의 경고" className="mt-3 space-y-1.5">
               {it.warnings?.map((w) => (
-                <li key={`${w.resource.uid}-${w.reason}`} className="min-w-0 text-sm text-ink-2">
-                  <span className="font-semibold text-ink">{w.reason}</span>
+                <li key={`${w.resource.uid}-${w.reason}-${w.probe ?? ""}`} className="min-w-0 text-sm text-ink-2">
+                  <span className="font-semibold text-ink">{w.probe ? `${w.reason} (${w.probe})` : w.reason}</span>
                   <span className="tnum text-ink-3"> ×{w.count} · {w.resource.name}</span>
                   <span className="block truncate text-xs text-ink-3" title={w.message}>
                     {w.message}

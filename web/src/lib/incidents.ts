@@ -53,7 +53,14 @@ export function reasonTitle(reason: string): string {
   return REASON_TITLE[reason] ?? reason;
 }
 
-export function warningTitle(reason: string): string {
+const PROBE_TITLE: Record<string, string> = {
+  liveness: "liveness 검사에 실패해 kubelet 이 컨테이너를 다시 시작함",
+  readiness: "readiness 검사에 실패해 서비스 트래픽에서 빠짐 (재시작은 안 함)",
+  startup: "startup 검사에 실패함 (계속 실패하면 다시 시작)",
+};
+
+export function warningTitle(reason: string, probe?: string): string {
+  if (reason === "Unhealthy" && probe && PROBE_TITLE[probe]) return PROBE_TITLE[probe];
   return WARNING_TITLE[reason] ?? reason;
 }
 
@@ -71,7 +78,7 @@ export function causeWarning(it: Pick<Incident, "reasons" | "warnings">): Incide
 /** 한 줄 결론: 무엇이 일어났나. */
 export function headline(it: Pick<Incident, "reasons" | "warnings" | "oomKills" | "restarts">): string {
   const cause = causeWarning(it);
-  if (cause) return warningTitle(cause.reason);
+  if (cause) return warningTitle(cause.reason, cause.probe);
   const lead = it.reasons[0]?.reason;
   if (!lead) return "상태가 나빴음";
   if (lead === "OOMKilled" && it.oomKills > 0) return `메모리 한도를 넘어 강제 종료됨 (OOMKilled ${it.oomKills}회)`;
@@ -181,6 +188,10 @@ export function findingText(f: IncidentFinding, start: string): { title: string;
     }
     case "liveness":
       return { title: `${who}: liveness 검사 실패 ${num(d.count)}회 → kubelet 이 컨테이너를 다시 시작함`, detail: str(d.message) };
+    case "readiness":
+      return { title: `${who}: readiness 검사 실패 ${num(d.count)}회 → 서비스 트래픽에서 빠짐 (재시작은 안 함)`, detail: str(d.message) };
+    case "startup":
+      return { title: `${who}: startup 검사 실패 ${num(d.count)}회 → 시작을 마치지 못함 (계속 실패하면 다시 시작)`, detail: str(d.message) };
     case "security":
       return { title: `${who}: 보안 탐지로 격리됨`, detail: str(d.message) };
     case "node":

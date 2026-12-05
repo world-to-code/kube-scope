@@ -84,11 +84,16 @@ select uid, kind, namespace, name, observed_at, derived_status, status_reason, d
 // WarningSum 은 리소스 하나의 경고 이벤트를 이유별로 모은 것이다.
 type WarningSum struct {
 	UID, Reason, Message string
+	Probe                string // Unhealthy 면 실패한 검사: liveness, readiness, startup (그 밖엔 빈 문자열)
 	Count                int64
 	Last                 time.Time
 }
 
-// Warnings 는 uids 의 [from, to] 경고 이벤트를 리소스·이유별로 센다. 메시지는 가장 최근 것. 배포 중의 정상적인 실패는 뺀다.
+// probeOf 는 Unhealthy 메시지("Liveness probe failed: …")의 검사 종류다.
+const probeOf = `(case when reason = 'Unhealthy' and lower(split_part(message, ' ', 1)) in ('liveness', 'readiness', 'startup')
+  then lower(split_part(message, ' ', 1)) else '' end)`
+
+// Warnings 는 uids 의 [from, to] 경고 이벤트를 리소스·이유별로 센다 (Unhealthy 는 검사 종류별로 따로: 재시작과 트래픽 제외는 결과가 다르다). 메시지는 가장 최근 것. 배포 중의 정상적인 실패는 뺀다.
 func (s *Store) Warnings(ctx context.Context, cluster string, uids []string, from, to time.Time) ([]WarningSum, error) {
 	if len(uids) == 0 {
 		return nil, nil
@@ -96,16 +101,16 @@ func (s *Store) Warnings(ctx context.Context, cluster string, uids []string, fro
 	args := []any{cluster, uids, from, to}
 	scope := scopeEvents(ctx, &args)
 	rows, err := s.pool.Query(ctx, `
-select uid, reason, (array_agg(message order by ts desc))[1], sum(count)::bigint, max(ts) from runtime_event
+select uid, reason, `+probeOf+`, (array_agg(message order by ts desc))[1], sum(count)::bigint, max(ts) from runtime_event
  where cluster_id = $1 and uid = any($2) and severity = 'WARN' and coalesce(last_ts, ts) >= $3 and coalesce(first_ts, ts) <= $4
    and `+eventExpected+` = ''`+scope+`
- group by uid, reason`, args...)
+ group by uid, reason, 3`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("경고 조회: %w", err)
 	}
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (WarningSum, error) {
 		var w WarningSum
-		err := row.Scan(&w.UID, &w.Reason, &w.Message, &w.Count, &w.Last)
+		err := row.Scan(&w.UID, &w.Reason, &w.Probe, &w.Message, &w.Count, &w.Last)
 		w.Last = w.Last.UTC()
 		return w, err
 	})

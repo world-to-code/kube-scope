@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -97,16 +98,16 @@ func TestJudgeWarnings(t *testing.T) {
 	ev := &evidence{Warnings: []incidentWarning{
 		{Resource: pod, Reason: "FailedScheduling", Message: "0/3 nodes are available: 2 Insufficient memory, 1 Insufficient cpu.", Count: 3},
 		{Resource: pod, Reason: "FailedAttachVolume", Message: "Multi-Attach error", Count: 2},
-		{Resource: pod, Reason: "Unhealthy", Message: "Readiness probe failed", Count: 9},
-		{Resource: pod, Reason: "Unhealthy", Message: "Liveness probe failed: timeout", Count: 3},
+		{Resource: pod, Reason: "Unhealthy", Probe: "readiness", Message: "Readiness probe failed", Count: 9},
+		{Resource: pod, Reason: "Unhealthy", Message: "Liveness probe failed: timeout", Count: 3}, // 검사 종류가 없는 옛 응답
+		{Resource: pod, Reason: "Unhealthy", Probe: "startup", Message: "Startup probe failed", Count: 30},
 	}}
 	got := judge(ev, t0, nil)
 	var codes []string
 	for _, f := range got {
 		codes = append(codes, f.Code+":"+f.Level)
 	}
-	want := []string{"capacity:cause", "volume:cause", "liveness:likely"}
-	if len(codes) != 3 || codes[0] != want[0] || codes[1] != want[1] || codes[2] != want[2] {
+	if strings.Join(codes, ",") != "capacity:cause,volume:cause,readiness:likely,liveness:likely,startup:likely" {
 		t.Fatalf("%v", codes)
 	}
 	if res := got[0].Data["resources"].([]string); len(res) != 2 || res[0] != "memory" {
