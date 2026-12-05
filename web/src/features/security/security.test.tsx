@@ -383,4 +383,17 @@ describe("SecurityPage", () => {
     expect(e?.title).toBe("파드에 exec · kubectl exec · 10.0.0.7");
     expect(e?.meta).toContain("쿠버네티스 API exec · lee (감사 로그)");
   });
+
+  it("들어온 길: 웹 앱이 셸을 띄우면 원격 명령 실행, 막은 파일은 경로로", async () => {
+    const { facts } = await import("./quarantineTimeline");
+    const base = { policies: [], hook: "", container: "python", uid: 10001, source: undefined, user: undefined };
+    const events = [
+      { ...base, at: "2026-12-06T01:00:01Z", action: "EXEC", process: "/bin/sh -c id", parent: "/usr/local/bin/python3 /code/app.py", target: "" },
+      { ...base, at: "2026-12-06T01:00:02Z", action: "OVERRIDE", process: "/usr/bin/chmod 4755 /tmp/y", parent: "/bin/sh", target: "/tmp/y", policies: ["privesc-block"] },
+    ];
+    const f = facts({ security: { state: "ok", events, truncated: false }, life: [], quarantine: {} } as never, [], () => "");
+    expect(f.find((x) => x.label === "들어온 길")?.value).toBe("웹 앱(python3 /code/app.py)이 셸을 띄움 · 원격 명령 실행으로 보임");
+    expect(f.find((x) => x.label === "Tetragon 이 막음")?.value).toMatch(/^\/tmp\/y 1번/);
+  });
 });
+

@@ -195,6 +195,20 @@ export interface Fact {
   code?: string[];
 }
 
+// 웹 앱·인터프리터: 이것이 셸을 띄우면 원격 명령 실행(웹셸, 명령 주입, 역직렬화)으로 본다
+const WEB_PARENT = /^(python[\d.]*|node|java|php(-fpm[\d.]*)?|php-cgi|apache2|httpd|nginx|ruby|perl|uwsgi|gunicorn|uvicorn|dotnet)$/;
+const SHELL = /^\/\S*\/(ba|da|z|a)?sh$/;
+
+/** 들어온 길 (터미널·감사 로그·kubectl exec 가 아닐 때): 첫 실행의 부모가 무엇이었나. */
+function entryText(e: SecurityEvent): string {
+  const exe = e.process.split(" ")[0] ?? "";
+  const parent = base(e.parent);
+  const args = e.parent.split(" ").slice(1).join(" ");
+  const who = `${parent}${args ? ` ${args.length > 30 ? `${args.slice(0, 30)}…` : args}` : ""}`;
+  if (WEB_PARENT.test(parent) && SHELL.test(exe)) return `웹 앱(${who})이 셸을 띄움 · 원격 명령 실행으로 보임`;
+  return `${parent} 가 프로그램을 실행`;
+}
+
 /** 무엇이 일어났는지 몇 줄로: 들어온 길, 막은 것, 안 막힌 명령, 대응 시간, 결과. */
 export function facts(story: QuarantineStory, messages: readonly PodMessage[], span: (ms: number) => string): Fact[] {
   const ev = story.security.events;
@@ -205,12 +219,14 @@ export function facts(story: QuarantineStory, messages: readonly PodMessage[], s
   if (term) out.push({ label: "들어온 길", value: `KubeScope 터미널${term.user ? ` (${term.user})` : ""}`, tone: "warn" });
   else if (audit) out.push({ label: "들어온 길", value: `${audit.target}${audit.user ? ` (${audit.user})` : ""}`, tone: "warn" });
   else if (execs.some((e) => fromOutside(e.parent))) out.push({ label: "들어온 길", value: "컨테이너 밖에서 셸 접속 (kubectl exec 등)", tone: "warn" });
-  else if (execs[0]?.parent) out.push({ label: "들어온 길", value: `${base(execs[0].parent)} 가 프로그램을 실행`, tone: "warn" });
+  else if (execs[0]?.parent) out.push({ label: "들어온 길", value: entryText(execs[0]), tone: "warn" });
 
   const blocked = ev.filter((e) => e.action === "SIGKILL" || e.action === "OVERRIDE");
   if (blocked.length > 0) {
     const byTarget = new Map<string, number>();
-    for (const e of blocked) byTarget.set(base(e.target || e.process), (byTarget.get(base(e.target || e.process)) ?? 0) + 1);
+    // 막은 대상: 파일이면 경로(짧으면 그대로, /tmp/y 처럼 이름만으로는 알 수 없다), 실행이면 실행 파일 이름
+    const what = (e: SecurityEvent) => (e.target ? (e.target.length <= 32 ? e.target : base(e.target)) : base(e.process));
+    for (const e of blocked) byTarget.set(what(e), (byTarget.get(what(e)) ?? 0) + 1);
     out.push({ label: "Tetragon 이 막음", value: [...byTarget].map(([b, n]) => `${b} ${n}번`).join(", ") + ` · ${policyMeaning(blocked[0]?.policies ?? null)}`, tone: "bad" });
   }
   const typed = execs.filter((e) => !isBootstrap(e) && !/^\/\S*\/(ba|da|z)?sh$/.test(e.process));
