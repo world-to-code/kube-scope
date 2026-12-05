@@ -13,8 +13,9 @@ import (
 // UsageFilter 는 Pod 사용량을 고르는 조건이다.
 type UsageFilter struct {
 	Namespace *string
-	Root      string // 이 리소스와, 이것이 (몇 단계를 거쳐서든) 만든 것만. 빈 문자열이면 모두
-	Alive     bool   // 지금 있는 Pod 만
+	Root      string   // 이 리소스와, 이것이 (몇 단계를 거쳐서든) 만든 것만. 빈 문자열이면 모두
+	UIDs      []string // 이 Pod 들만 (Root 보다 앞선다). 지금의 소유 관계에서 빠진 Pod(격리)도 짚을 수 있다
+	Alive     bool     // 지금 있는 Pod 만
 	From, To  time.Time
 	Step      time.Duration // 이 간격마다 가장 큰 값 하나로 줄인다
 	Pods      int           // 최대 Pod 수
@@ -73,7 +74,9 @@ func (s *Store) PodUsage(ctx context.Context, cluster string, f UsageFilter) (ou
 		return fmt.Sprintf("$%d", len(args))
 	}
 	only, where := "", ""
-	if f.Root != "" {
+	if len(f.UIDs) > 0 {
+		only = " and uid = any(" + arg(f.UIDs) + ")"
+	} else if f.Root != "" {
 		only = ` and uid in (with recursive made as (
       select ` + arg(f.Root) + `::text as u
       union
@@ -133,7 +136,9 @@ func (s *Store) UsagePods(ctx context.Context, cluster string, f UsageFilter) (o
 		return fmt.Sprintf("$%d", len(args))
 	}
 	only, where := "", ""
-	if f.Root != "" {
+	if len(f.UIDs) > 0 {
+		only = " and uid = any(" + arg(f.UIDs) + ")"
+	} else if f.Root != "" {
 		only = ` and uid in (with recursive made as (
       select ` + arg(f.Root) + `::text as u
       union

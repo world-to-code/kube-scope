@@ -436,6 +436,7 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 	})
 	// 사용량: 장애 30분 전부터. DB 에 남은 동안만 (Prometheus 는 3단계).
 	uf := store.UsageFilter{Root: root, From: start.Add(-usageBefore), To: to, Pods: usageDetailPods}
+	uf.UIDs = podUIDs // 근거가 찾은 Pod (구간 안에서 소유자를 잃은 격리 Pod 포함)
 	uf.Step = max(usageSample, (to.Sub(uf.From) / usagePoints).Truncate(usageSample))
 	if !uf.From.Before(now.Add(-s.usageKeep+usageSample)) || s.usageKeep == 0 {
 		pu, more, err := s.store.PodUsage(ctx, s.cl(ctx), uf)

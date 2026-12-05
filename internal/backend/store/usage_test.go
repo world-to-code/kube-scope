@@ -82,6 +82,11 @@ func TestPodUsage(t *testing.T) {
 	if err != nil || !more || len(rows) != 1 || rows[0].UID != "p1" {
 		t.Errorf("지금 있는 Pod 가 먼저다: %+v %v %v", rows, more, err)
 	}
+	// Pod 를 짚으면 소유 관계와 상관없이 그 Pod 만 (Root 는 무시).
+	rows, _, err = s.PodUsage(ctx, "default", UsageFilter{Root: "nothing", UIDs: []string{"p1"}, From: base, To: time.Now(), Step: time.Minute, Pods: 5})
+	if err != nil || len(rows) != 1 || rows[0].UID != "p1" {
+		t.Errorf("짚은 Pod: %+v %v", rows, err)
+	}
 
 	a := "a"
 	under := func(g ...access.Grant) context.Context { return WithScope(ctx, scopeFor(t, stateOf(g...), "u")) }
