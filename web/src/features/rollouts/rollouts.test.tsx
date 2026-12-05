@@ -29,8 +29,9 @@ describe("RolloutsPage", () => {
     const { calls } = stub([FRESH, OPEN, DONE]);
     renderApp(page, "/rollouts?namespace=demo");
     const list = await screen.findByRole("list", { name: "배포 기록" });
-    const rows = within(list).getAllByRole("link");
-    expect(rows).toHaveLength(3);
+    // 줄마다 재연으로 가는 링크 하나 (글은 줄 전체에서 읽는다)
+    expect(within(list).getAllByRole("link")).toHaveLength(3);
+    const rows = within(list).getAllByRole("listitem");
     expect(rows[2]).toHaveTextContent("load-gen");
     expect(rows[2]).toHaveTextContent("load-gen-787958f6cc");
     expect(rows[2]).toHaveTextContent("32초");
@@ -70,7 +71,7 @@ describe("RolloutsPage", () => {
 
   it("어느 커밋의 배포였나: 원본 커밋을 앞세우고 PR·이슈를 적는다. 커밋을 못 읽었으면 번호만, Argo CD 가 관리하지 않으면 ReplicaSet 이름만", async () => {
     const origin = { application: { uid: "app1", kind: "Application" as const, namespace: "cicd", name: "shop" }, revision: "dddd111000000000000000000000000000000000", deployedAt: iso(5), repoURL: "https://github.com/me/deploy", automated: true, anchoredAt: iso(5), anchor: ref("ReplicaSet", "web-5d9") };
-    const source = { repo: "me/app", sha: "a2b1ea0fff000000000000000000000000000000", title: "결제 재시도 고침", author: "dev", at: iso(6), url: "u", pulls: [{ number: 31, title: "결제", url: "p", author: "dev" }], issues: [{ number: 7, title: "재시도", url: "i", state: "closed", author: "ops" }] };
+    const source = { repo: "me/app", sha: "a2b1ea0fff000000000000000000000000000000", title: "결제 재시도 고침", author: "dev", at: iso(6), url: "https://github.com/me/app/commit/a2b1ea0", pulls: [{ number: 31, title: "결제", url: "https://github.com/me/app/pull/31", author: "dev" }], issues: [{ number: 7, title: "재시도", url: "https://github.com/me/app/issues/7", state: "closed", author: "ops" }] };
     stub([
       { ...FRESH, origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "chore: 이미지 갱신 a2b1ea0", author: "ci", at: iso(5), url: "u", pulls: [], source } } },
       { ...OPEN, origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "설정 고침", author: "me", at: iso(5), url: "u", pulls: [] } } },
@@ -78,11 +79,18 @@ describe("RolloutsPage", () => {
       { ...DONE, workload: ref("Deployment", "plain"), replicaSet: ref("ReplicaSet", "plain-1") },
     ]);
     renderApp(page, "/rollouts?namespace=demo");
-    const rows = within(await screen.findByRole("list", { name: "배포 기록" })).getAllByRole("link");
+    const rows = within(await screen.findByRole("list", { name: "배포 기록" })).getAllByRole("listitem");
     expect(within(rows[0] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent("a2b1ea0 결제 재시도 고침PR #31 · 이슈 #7 · web-5d9");
     expect(within(rows[1] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent("dddd111 설정 고침직접 커밋 · search-api-8v66r77pr");
     expect(within(rows[2] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent(/^dddd111load-gen-787958f6cc$/);
     expect(within(rows[3] as HTMLElement).queryByTestId("rollout-commit")).toBeNull();
+    // 커밋·PR·이슈는 GitHub 로 가는 링크다. 커밋을 못 읽었어도 저장소 주소로 커밋 링크를 만든다. 줄의 재연 링크는 그대로 하나.
+    const first = within(rows[0] as HTMLElement);
+    expect(first.getByRole("link", { name: "커밋 a2b1ea0" })).toHaveAttribute("href", "https://github.com/me/app/commit/a2b1ea0");
+    expect(first.getByRole("link", { name: "PR #31" })).toHaveAttribute("href", "https://github.com/me/app/pull/31");
+    expect(first.getByRole("link", { name: "이슈 #7" })).toHaveAttribute("href", "https://github.com/me/app/issues/7");
+    expect(first.getByRole("link", { name: "web 재연 보기" }).getAttribute("href")).toMatch(/^\/replay\/uid-web/);
+    expect(within(rows[2] as HTMLElement).getByRole("link", { name: "커밋 dddd111" }).getAttribute("href")).toContain("github.com/me/deploy/commit/dddd111");
     expect(rows[3]).toHaveTextContent("plain-1");
   });
 

@@ -27,15 +27,18 @@ function Row({ rollout, namespace, now }: { rollout: Rollout; namespace: string 
   const unfinished = rollout.finishedAt === null;
   return (
     <li className="border-b border-line">
-      <Link
-        to={{ pathname: `/replay/${encodeURIComponent(rollout.workload.uid)}`, search: replaySearch({ namespace, from: win.from, to: win.to }) }}
-        className={`group ${GRID} min-h-[52px] py-2 hover:bg-raised focus-visible:outline-offset-[-2px]`}
-      >
+      {/* 줄 전체가 재연으로 간다: 이름의 링크를 줄 크기로 늘린다. 커밋·PR 링크는 그 위에 따로 있다. */}
+      <div className={`group relative ${GRID} min-h-[52px] py-2 hover:bg-raised`}>
         <span className="flex min-w-0 items-center gap-2.5">
           <KindBadge kind={rollout.workload.kind} />
-          <span className="truncate text-base font-bold text-ink" title={rollout.workload.name}>
+          <Link
+            to={{ pathname: `/replay/${encodeURIComponent(rollout.workload.uid)}`, search: replaySearch({ namespace, from: win.from, to: win.to }) }}
+            aria-label={`${rollout.workload.name} 재연 보기`}
+            title={rollout.workload.name}
+            className="truncate text-base font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
+          >
             {rollout.workload.name}
-          </span>
+          </Link>
         </span>
         <span className="truncate text-sm text-ink-2">{namespaceLabel(rollout.workload.namespace)}</span>
         <RolloutCommit rollout={rollout} />
@@ -51,7 +54,7 @@ function Row({ rollout, namespace, now }: { rollout: Rollout; namespace: string 
           재연 보기
           <ChevronRightIcon width={14} height={14} />
         </span>
-      </Link>
+      </div>
     </li>
   );
 }

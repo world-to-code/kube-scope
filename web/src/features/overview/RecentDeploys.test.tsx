@@ -15,14 +15,16 @@ const stub = (items: Rollout[]) => stubFetch({ "/api/v1/rollouts": () => ({ from
 describe("개요의 최근 배포", () => {
   it("최근 다섯 건을 커밋과 함께 보여 주고, 줄은 그 배포의 재연으로, 머리의 링크는 배포 기록으로 간다", async () => {
     const origin = { application: { uid: "app1", kind: "Application" as const, namespace: "cicd", name: "shop" }, revision: "abc1234000000000000000000000000000000000", deployedAt: iso(3), repoURL: "https://github.com/me/deploy", automated: true, anchoredAt: iso(3), anchor: { uid: "rs-web", kind: "ReplicaSet" as const, namespace: "shop", name: "web-5d9" },
-      commit: { repo: "me/deploy", sha: "abc1234000000000000000000000000000000000", title: "결제 재시도 고침", author: "dev", at: iso(4), url: "u", pulls: [{ number: 12, title: "결제", url: "p", author: "dev" }] } };
+      commit: { repo: "me/deploy", sha: "abc1234000000000000000000000000000000000", title: "결제 재시도 고침", author: "dev", at: iso(4), url: "https://github.com/me/deploy/commit/abc1234", pulls: [{ number: 12, title: "결제", url: "https://github.com/me/deploy/pull/12", author: "dev" }] } };
     stub([one("web", 3, { origin }), ...["a", "b", "c", "d", "e"].map((n, i) => one(n, 10 + i))]);
     renderApp(<RecentDeploys />, "/?namespace=shop");
-    const rows = within(await screen.findByRole("list", { name: "최근 배포" })).getAllByRole("link");
+    const rows = within(await screen.findByRole("list", { name: "최근 배포" })).getAllByRole("listitem");
     expect(rows).toHaveLength(5);
-    expect(rows[0]).toHaveTextContent("web");
-    expect(within(rows[0] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent("abc1234 결제 재시도 고침PR #12 · web-5d9");
-    expect(rows[0]?.getAttribute("href")).toMatch(/^\/replay\/d-web\?namespace=shop&from=.*via=overview/);
+    const first = within(rows[0] as HTMLElement);
+    expect(first.getByTestId("rollout-commit")).toHaveTextContent("abc1234 결제 재시도 고침PR #12 · web-5d9");
+    expect(first.getByRole("link", { name: "web 재연 보기" }).getAttribute("href")).toMatch(/^\/replay\/d-web\?namespace=shop&from=.*via=overview/);
+    expect(first.getByRole("link", { name: "커밋 abc1234" })).toHaveAttribute("href", "https://github.com/me/deploy/commit/abc1234");
+    expect(first.getByRole("link", { name: "PR #12" })).toHaveAttribute("href", "https://github.com/me/deploy/pull/12");
     expect(screen.getByRole("link", { name: "6시간 동안 6건 모두 보기" })).toHaveAttribute("href", "/rollouts?namespace=shop");
   });
 

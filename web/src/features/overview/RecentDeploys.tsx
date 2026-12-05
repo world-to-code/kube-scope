@@ -39,22 +39,24 @@ export function RecentDeploys() {
           const win = rolloutWindow(r, now);
           return (
             <li key={`${r.replicaSet.uid}-${r.startedAt}`} className="border-t border-line">
-              <Link
-                to={{ pathname: `/replay/${encodeURIComponent(r.workload.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, via: "overview" }) }}
-                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] items-center gap-3 px-5 py-2 hover:bg-raised focus-visible:outline-offset-[-2px]"
-              >
+              <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] items-center gap-3 px-5 py-2 hover:bg-raised">
                 <span className="flex min-w-0 items-center gap-2">
                   <KindBadge kind={r.workload.kind} />
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-bold text-ink" title={r.workload.name}>
+                    <Link
+                      to={{ pathname: `/replay/${encodeURIComponent(r.workload.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, via: "overview" }) }}
+                      aria-label={`${r.workload.name} 재연 보기`}
+                      title={r.workload.name}
+                      className="truncate text-sm font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
+                    >
                       {r.workload.name}
-                    </span>
+                    </Link>
                     <span className="truncate text-xs text-ink-3">{namespaceLabel(r.workload.namespace)}</span>
                   </span>
                 </span>
                 <RolloutCommit rollout={r} />
                 <TimeText iso={r.startedAt} relative />
-              </Link>
+              </div>
             </li>
           );
         })}
