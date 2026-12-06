@@ -25,6 +25,24 @@ const TYPES = [
 /** 바꾼 기록은 시도와 결과가 따로 있다. */
 const PHASE_SHORT: Record<string, string> = { started: "시작함", done: "마침", failed: "실패", unknown: "결과 모름" };
 const BAD_PHASES: ReadonlySet<string> = new Set(["failed", "unknown"]);
+/**
+ * 터미널 세션은 시작(pod.exec started) → 명령(pod.exec.command) → 종료(pod.exec done) 로 남는다.
+ * 한 줄씩 같은 모양이면 구분이 안 되므로 시작·종료는 이름과 색을 따로, 명령은 세션 안의 줄로 들여 보인다.
+ */
+function terminalRow(e: AuditEntry): { text: string; badge: string; tone: string; inner: boolean } | null {
+  if (e.outcome === "denied") return null;
+  if (e.action === "pod.exec.command") return { text: "└ 명령", badge: "실행", tone: "bg-raised text-ink-2", inner: true };
+  if (e.action !== "pod.exec") return null;
+  switch (String(e.detail.phase)) {
+    case "started":
+      return { text: "▶ 터미널 시작", badge: "시작", tone: "bg-accent-soft text-accent", inner: false };
+    case "done":
+      return { text: "■ 터미널 종료", badge: "종료", tone: "bg-raised text-ink-2", inner: false };
+    default:
+      return null;
+  }
+}
+
 /** 터미널 세션 판단 단계 (backend internal/backend/judge) */
 const FLAG_LEVEL: Record<string, string> = { anomalous: "이상", critical: "심각" };
 const PERIODS = [
@@ -322,6 +340,7 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
             const target = id ? resolveName(e, directory, id) : null;
             const user = e.action.startsWith("group.member.") && typeof e.detail.user === "string" ? resolveName(e, directory, e.detail.user) : null;
             const label = target ? target.name || target.id : "";
+            const term = terminalRow(e);
             return (
               <li key={e.seq}>
                 <button
@@ -340,12 +359,14 @@ export function AuditLog({ me, directory }: { me: AccessMe; directory: AccessDir
                   </span>
                   <span className="tnum order-3 col-start-2 text-ink-3 md:order-none md:col-start-auto">{at === null ? e.at : formatFull(at)}</span>
                   <strong className="order-1 min-w-0 truncate text-ink md:order-none" title={`사용자 ID ${e.actorId}`}>{actorLabel(e)}</strong>
-                  <span className="order-4 col-start-2 min-w-0 truncate text-ink md:order-none md:col-start-auto">
-                    {actionText(e.action, me.catalog)}
+                  <span className={`order-4 col-start-2 min-w-0 truncate md:order-none md:col-start-auto ${term?.inner ? "pl-4 text-ink-2" : term ? "font-semibold text-ink" : "text-ink"}`}>
+                    {term ? term.text : actionText(e.action, me.catalog)}
                     {(e.action === "pod.exec.command" || e.action === "pod.exec.flagged") && typeof e.detail.command === "string" ? <code className="ml-2 font-mono text-xs text-ink-2">{e.detail.command}</code> : null}
                   </span>
                   <span className="order-5 col-start-2 min-w-0 truncate text-ink-2 md:order-none md:col-start-auto">{user ? `${user.name || user.id} → ${label}` : label}</span>
-                  {e.action === "pod.exec.flagged" ? (
+                  {term ? (
+                    <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${term.tone}`}>{term.badge}</span>
+                  ) : e.action === "pod.exec.flagged" ? (
                     <span className={`order-2 justify-self-end rounded-full px-2 py-px text-xs font-bold md:order-none ${e.detail.level === "critical" ? "bg-st-error-soft text-st-error" : "bg-st-degraded-soft text-st-degraded"}`}>
                       {FLAG_LEVEL[String(e.detail.level)] ?? "이상"}
                     </span>

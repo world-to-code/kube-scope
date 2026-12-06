@@ -58,6 +58,8 @@ function setup(me: AccessMe, path = "/access") {
     "/access/clusters": { items: [{ id: "default", local: true }, { id: "east", local: false, createdAt: "2026-12-01T00:00:00Z", createdBy: "root", lastSeen: "2026-12-02T00:00:00Z" }] },
     "/access/audit": {
       items: [
+        { seq: 5, at: "2026-12-01T00:03:00Z", actorId: "me", actor: "lead", action: "pod.exec", target: "shop/web-1", outcome: "allowed", detail: { kind: "Pod", namespace: "shop", name: "web-1", session: "abc123", phase: "done" } },
+        { seq: 4, at: "2026-12-01T00:00:30Z", actorId: "me", actor: "lead", action: "pod.exec", target: "shop/web-1", outcome: "allowed", detail: { kind: "Pod", namespace: "shop", name: "web-1", session: "abc123", phase: "started" } },
         { seq: 3, at: "2026-12-01T00:02:00Z", actorId: "me", actor: "lead", action: "pod.exec.flagged", target: "shop/web-1", outcome: "allowed",
           detail: { kind: "Pod", namespace: "shop", name: "web-1", container: "app", session: "abc123", level: "anomalous", score: 0.55, command: "kill -9 1",
             reasons: ["다른 프로세스에 시그널을 보냄 (kill) (kill)", "둘러보기 (ls)"] } },
@@ -499,8 +501,13 @@ describe("AccessPage", () => {
 
   it("터미널에서 입력한 명령이 감사 기록에 보인다", async () => {
     setup(ROOT, "/access?view=audit");
-    expect(await screen.findByText("터미널 명령")).toBeInTheDocument();
+    // 시작 → 명령(들여 씀) → 종료가 이름과 배지로 갈린다
+    expect(await screen.findByText("└ 명령")).toBeInTheDocument();
     expect(screen.getByText("ls -al /data")).toBeInTheDocument();
+    expect(screen.getByText("▶ 터미널 시작")).toBeInTheDocument();
+    expect(screen.getByText("■ 터미널 종료")).toBeInTheDocument();
+    expect(screen.getByText("시작")).toBeInTheDocument();
+    expect(screen.getByText("종료")).toBeInTheDocument();
   });
 
   it("최고 관리자: 클러스터를 등록하면 키를 한 번 보여 주고, 지울 수 있다", async () => {

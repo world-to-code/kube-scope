@@ -25,8 +25,11 @@ const (
 	actRepeatWait = time.Minute     // 같은 글의 같은 버튼을 다시 누를 수 있기까지
 )
 
-// 챗봇의 버튼 이름: 조치(act_), 보안(sec_), 학습(mlops_) 만 받는다.
-var actionID = regexp.MustCompile(`^(act|sec|mlops)_[a-z_]{1,40}$`)
+// 챗봇의 버튼 이름: 조치(act_), 보안(sec_), 학습(mlops_), 정책 제안(policy_) 만 받는다.
+var actionID = regexp.MustCompile(`^(act|sec|mlops|policy)_[a-z_]{1,40}$`)
+
+// 버튼 값의 최대 길이. 정책 제안 버튼은 id·틀·값을 JSON 으로 담는다 (챗봇이 누른 뒤 값을 다시 검사한다).
+const actionValueMax = 500
 
 // BotAction 은 챗봇 글의 버튼 하나다.
 type BotAction struct {
@@ -60,7 +63,7 @@ func (in *Incoming) cleanActions() {
 	}
 	var out []BotAction
 	for _, a := range in.Actions {
-		if len(out) == actionsMax || !actionID.MatchString(a.ID) || len(a.Value) > 200 {
+		if len(out) == actionsMax || !actionID.MatchString(a.ID) || len(a.Value) > actionValueMax {
 			continue
 		}
 		a.Label = clip(strings.TrimSpace(a.Label), 75)
