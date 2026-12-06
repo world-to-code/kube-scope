@@ -106,9 +106,10 @@ func toQuarantine(a store.Action, sc *store.Scope, r store.QuarantineRow) Quaran
 	switch _, still := last.Meta.Labels[store.QuarantineLabel]; {
 	case r.Last.Deleted:
 		q.State = quarantineGone
-		q.DeletedBy = shortText(last.Meta.Annotations[store.QuarantineDeletedBy()], 120)
+		// KubeScope 의 감사 기록(실제 사용자 이름)을 먼저, 없으면 지운 쪽이 남긴 어노테이션
+		q.DeletedBy = shortText(r.DeletedVia, 120)
 		if q.DeletedBy == "" {
-			q.DeletedBy = shortText(r.DeletedVia, 120)
+			q.DeletedBy = shortText(last.Meta.Annotations[store.QuarantineDeletedBy()], 120)
 		}
 	case !still:
 		q.State = quarantineReleased
