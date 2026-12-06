@@ -158,6 +158,16 @@ describe("채널", () => {
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c1/read", body: { lastId: 2 } }));
   });
 
+  it("알림이 멈췄어도 그 파드가 아직 격리 중이면 '해소됨' 이 아니라 '알림 멈춤'", async () => {
+    const stopped = msg(5, { status: "resolved", severity: "critical", title: "DemoWebshellRepeated", endsAt: "2026-12-03T00:10:00Z", labels: { namespace: "demo", alertname: "DemoWebshellRepeated", pod: "demo-app-x2" } });
+    extra = { "/channels/c1/messages": { items: [stopped, RESOLVED], next: 0 } };
+    setup("/channels/c1");
+    const c = await card("DemoWebshellRepeated");
+    expect(await within(c).findByText("알림 멈춤")).toBeTruthy();
+    expect(within(c).queryByText("해소됨")).toBeNull();
+    expect(within(await card("DemoHighErrorRate")).getByText("해소됨")).toBeTruthy();
+  });
+
   it("런타임 이상 판단 알림과 그 조사 결과에서 보안 화면의 판단 근거로 잇는다", async () => {
     const labels = { namespace: "demo", alertname: "RuntimeSessionCritical", pod: "attack-lab-python-1", category: "security" };
     extra = {

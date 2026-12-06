@@ -144,7 +144,7 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
     if (m.kind === "alert") {
       out.push({ key: `m-${m.id}`, at: parseTime(m.startsAt ?? m.createdAt) ?? 0, tone: "alert", phase: "response", title: `알림 · ${name}`, body: lines(m.body || m.title, 3), link: { label: `${m.channelName || "채널"}에서 보기`, to } });
       const end = parseTime(m.endsAt);
-      if (m.status === "resolved" && end !== null) out.push({ key: `m-${m.id}-end`, at: end, tone: "done", phase: "end", title: `알림 해소 · ${name}` });
+      if (m.status === "resolved" && end !== null) out.push({ key: `m-${m.id}-end`, at: end, tone: "done", phase: "end", title: `알림 멈춤 (조건이 그침) · ${name}` });
     } else {
       out.push({ key: `m-${m.id}`, at: parseTime(m.createdAt) ?? 0, tone: "bot", phase: "response", title: `챗봇 · ${m.title}`, body: lines(m.body ?? "", 8), link: { label: `${m.channelName || "채널"}에서 전체 보기`, to } });
     }

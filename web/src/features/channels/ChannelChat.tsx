@@ -36,9 +36,15 @@ const when = (m: ChannelMessage) => parseTime(m.kind === "alert" ? (m.startsAt ?
 
 const SEVERITY_TEXT: Record<string, string> = { info: "정보", none: "정보", low: "낮음", error: "오류", page: "긴급" };
 
-/** 알림의 상태 표시: 글자, 배지 색, 왼쪽 띠 색 */
-function tone(m: ChannelMessage): { text: string; badge: string; bar: string } {
-  if (m.status === "resolved") return { text: "해소됨", badge: "bg-st-healthy-soft text-st-healthy", bar: "border-l-st-healthy" };
+/**
+ * 알림의 상태 표시: 글자, 배지 색, 왼쪽 띠 색.
+ * Alertmanager 의 resolved 는 알림 조건이 멈췄다는 뜻(예: 5분 안 반복 시도가 그침)이지 사건이 끝났다는 뜻이 아니다.
+ * 그 알림으로 격리된 파드가 아직 격리 중이면 조사가 남은 것이라 '해소됨'(초록) 대신 '알림 멈춤'으로 보인다.
+ */
+function tone(m: ChannelMessage, open = false): { text: string; badge: string; bar: string; hint?: string } {
+  if (m.status === "resolved" && open)
+    return { text: "알림 멈춤", badge: "bg-st-degraded-soft text-st-degraded", bar: "border-l-st-degraded", hint: "알림 조건은 멈췄지만 파드가 아직 격리 중입니다. 조사를 마치고 격리 파드를 지우면 끝납니다." };
+  if (m.status === "resolved") return { text: "해소됨", badge: "bg-st-healthy-soft text-st-healthy", bar: "border-l-st-healthy", hint: "알림 조건이 더는 맞지 않습니다." };
   if (m.severity === "critical") return { text: "심각", badge: "bg-st-error-soft text-st-error", bar: "border-l-st-error" };
   if (m.severity === "warning") return { text: "경고", badge: "bg-st-degraded-soft text-st-degraded", bar: "border-l-st-degraded" };
   return { text: SEVERITY_TEXT[m.severity ?? ""] ?? (m.severity || "발생 중"), badge: "bg-st-unknown-soft text-st-unknown", bar: "border-l-st-unknown" };
@@ -256,11 +262,16 @@ function FiringBar({ items, now, targets, jailed }: { items: ChannelMessage[]; n
 
 type Jailed = ReadonlyMap<string, Quarantine>;
 
-/** 알림이 가리키는 파드가 격리됐으면 보이는 표시. 보안 화면의 격리 보기로 간다. */
-function Jail({ m, jailed }: { m: ChannelMessage; jailed: Jailed }) {
+/** 알림이 가리키는 파드의 격리. */
+function jailOf(m: ChannelMessage, jailed: Jailed): Quarantine | undefined {
   const ns = m.labels?.namespace;
   const pod = m.labels?.pod;
-  const q = ns && pod ? jailed.get(`${ns}/${pod}`) : undefined;
+  return ns && pod ? jailed.get(`${ns}/${pod}`) : undefined;
+}
+
+/** 알림이 가리키는 파드가 격리됐으면 보이는 표시. 보안 화면의 격리 보기로 간다. */
+function Jail({ m, jailed }: { m: ChannelMessage; jailed: Jailed }) {
+  const q = jailOf(m, jailed);
   if (!q) return null;
   const label = q.state === "held" ? "격리 중" : q.state === "gone" ? "격리 후 지워짐" : "격리 풀림";
   return (
@@ -296,7 +307,9 @@ function Judged({ m }: { m: ChannelMessage }) {
 
 function AlertCard({ m, now, targets, jailed }: { m: ChannelMessage; now: number; targets: Channel[]; jailed: Jailed }) {
   const [open, setOpen] = useState(false);
-  const t = tone(m);
+  const held = jailOf(m, jailed)?.state === "held";
+  const t = tone(m, held);
+  const ended = held ? "알림 멈춤" : "해소";
   const at = when(m);
   const labels = Object.entries(m.labels ?? {}).sort(([a], [b]) => a.localeCompare(b));
   const ns = m.labels?.namespace;
@@ -305,12 +318,12 @@ function AlertCard({ m, now, targets, jailed }: { m: ChannelMessage; now: number
     <article className={`rounded-md border border-l-4 border-line bg-surface ${t.bar}`}>
       <div className="flex items-center hover:bg-raised">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 py-2 pl-3.5 text-left">
-          <span className={`rounded-full px-2 py-px text-xs font-bold ${t.badge}`}>{t.text}</span>
+          <span title={t.hint} className={`rounded-full px-2 py-px text-xs font-bold ${t.badge}`}>{t.text}</span>
           <span className="min-w-0 flex-1 font-semibold break-all text-ink">{m.title}</span>
           {where ? <span className="font-mono text-xs text-ink-3">{where}</span> : null}
           <span className="tnum text-xs text-ink-3" title={formatFull(at)}>
             {hhmm(at)}
-            {m.status === "resolved" && m.endsAt ? ` · 해소 ${formatRelative(parseTime(m.endsAt) ?? now, now)}` : ""}
+            {m.status === "resolved" && m.endsAt ? ` · ${ended} ${formatRelative(parseTime(m.endsAt) ?? now, now)}` : ""}
           </span>
         </button>
         <span className="shrink-0 px-3.5">
@@ -323,7 +336,8 @@ function AlertCard({ m, now, targets, jailed }: { m: ChannelMessage; now: number
           {m.body ? <p className="whitespace-pre-wrap text-ink">{m.body}</p> : null}
           <p className="text-ink-2">
             {`시작 ${formatFull(at)}`}
-            {m.status === "resolved" && m.endsAt ? ` · 해소 ${formatFull(parseTime(m.endsAt) ?? now)}` : m.status === "firing" ? " · 아직 해소되지 않음" : ""}
+            {m.status === "resolved" && m.endsAt ? ` · ${ended} ${formatFull(parseTime(m.endsAt) ?? now)}` : m.status === "firing" ? " · 아직 해소되지 않음" : ""}
+            {held ? " · 파드는 아직 격리 중 (조사가 끝나면 격리 파드 삭제)" : ""}
           </p>
           {labels.length > 0 ? (
             <dl className="flex flex-wrap gap-1.5" aria-label="라벨">
