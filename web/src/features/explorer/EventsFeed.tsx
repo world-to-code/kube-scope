@@ -61,11 +61,13 @@ const JAIL_NOW: Record<JailState, { text: string; tone: string; title: string }>
   released: { text: "격리 풀림", tone: "bg-raised text-ink-2", title: "격리 라벨이 빠졌습니다." },
 };
 
-function JailNow({ state }: { state: JailState }) {
+function JailNow({ state, by }: { state: JailState; by?: string }) {
   const s = JAIL_NOW[state];
+  // 지운 쪽이 이름을 남겼으면 짧게 붙인다 (예: "attack-runner (시험 파드 …)" → attack-runner)
+  const who = state === "gone" && by ? by.split(" (")[0] : "";
   return (
-    <span title={s.title} className={`shrink-0 rounded px-1.5 text-xs font-bold ${s.tone}`}>
-      {s.text}
+    <span title={by && state === "gone" ? `${s.title}\n지운 쪽: ${by}` : s.title} className={`shrink-0 rounded px-1.5 text-xs font-bold ${s.tone}`}>
+      {who ? `${s.text} · ${who}` : s.text}
     </span>
   );
 }
@@ -81,7 +83,7 @@ const EventRow = memo(function EventRow({
   onJump,
 }: {
   event: KubeEvent;
-  jail?: JailState;
+  jail?: Pick<Quarantine, "state" | "deletedBy">;
   selected: boolean;
   showNamespace: boolean;
   narrow: boolean;
@@ -91,7 +93,7 @@ const EventRow = memo(function EventRow({
 }) {
   const isJail = isThreat(event);
   // 끝난 격리(지워짐·풀림)는 강조하지 않는다. 상태를 모르면(목록 기간 밖, 권한 없음) 예전처럼 강조한다.
-  const threat = isJail && (jail === undefined || jail === "held");
+  const threat = isJail && (jail === undefined || jail.state === "held");
   return (
     <div className={`flex h-full items-stretch border-b border-line ${threat ? "border-l-4 border-l-st-error" : ""} ${selected ? "bg-accent-soft" : threat ? "bg-st-error-soft/40 hover:bg-raised" : "hover:bg-raised"}`}>
       <button
@@ -104,7 +106,7 @@ const EventRow = memo(function EventRow({
         <span className="flex w-full min-w-0 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-3">
             {isJail ? <ThreatChip /> : null}
-            {isJail && jail ? <JailNow state={jail} /> : null}
+            {isJail && jail ? <JailNow state={jail.state} by={jail.deletedBy} /> : null}
             <SeverityReason event={event} />
             <ResourceName resource={event.object} showNamespace={showNamespace} className="ml-auto max-w-[55%] shrink-0" />
           </span>
@@ -142,7 +144,7 @@ export function EventsFeed() {
   const showNamespace = url.namespace === null;
   const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readEvent, query.hasNextPage);
   const jails = useQuery({ ...quarantineQuery(url.namespace, url.at), enabled: items.some(isThreat) });
-  const jailOf = useMemo(() => new Map((jails.data?.items ?? []).map((q) => [q.pod.uid, q.state] as const)), [jails.data]);
+  const jailOf = useMemo(() => new Map((jails.data?.items ?? []).map((q) => [q.pod.uid, q] as const)), [jails.data]);
   const now = useNow();
   const [feedRef, narrow] = useNarrow(NARROW_FEED);
   const rowHeight = narrow ? NARROW_ROW : ROW_HEIGHT;

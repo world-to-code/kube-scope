@@ -37,6 +37,7 @@ func TestQuarantines(t *testing.T) {
 	}
 	gone := pod("b")
 	gone.Deleted = true
+	gone.StatusJSON = []byte(strings.Replace(held, `"annotations":{`, `"annotations":{"security.kube-chatops/deleted-by":"attack-runner (시험 파드, 격리 3시간 뒤 자동 삭제)",`, 1))
 	released := pod("c")
 	released.StatusJSON = []byte(`{"meta":{"labels":{"app":"x"}},"status":{"phase":"Running"}}`)
 	f := &fakeReader{quarantine: []store.QuarantineRow{
@@ -54,7 +55,8 @@ func TestQuarantines(t *testing.T) {
 		a.QuarantinedAt == nil || !a.QuarantinedAt.Equal(time.Date(2026, 12, 4, 0, 10, 0, 0, time.UTC)) || a.Workload == nil || a.Workload.UID != "dep" {
 		t.Errorf("격리 중: %+v", a)
 	}
-	if got.Items[1].State != "gone" || got.Items[2].State != "released" || got.Items[1].Workload != nil {
+	if got.Items[1].State != "gone" || got.Items[2].State != "released" || got.Items[1].Workload != nil ||
+		got.Items[1].DeletedBy != "attack-runner (시험 파드, 격리 3시간 뒤 자동 삭제)" || got.Items[0].DeletedBy != "" {
 		t.Errorf("상태: %+v %+v", got.Items[1], got.Items[2])
 	}
 	if !got.To.After(got.From) || got.To.Sub(got.From) != quarantineWindow {

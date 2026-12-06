@@ -17,7 +17,7 @@ describe("이벤트: 격리 이벤트", () => {
     const quarantine = {
       from: "", to: "", items: [
         { pod: pod("web-held"), workload: null, app: "web", reason: "웹셸", quarantinedAt: null, state: "held", stateAt: "2026-12-06T06:00:00Z", phase: "Running", node: "" },
-        { pod: pod("web-gone"), workload: null, app: "web", reason: "웹셸", quarantinedAt: null, state: "gone", stateAt: "2026-12-06T05:30:00Z", phase: "", node: "" },
+        { pod: pod("web-gone"), workload: null, app: "web", reason: "웹셸", quarantinedAt: null, state: "gone", stateAt: "2026-12-06T05:30:00Z", phase: "", node: "", deletedBy: "attack-runner (시험 파드, 격리 3시간 뒤 자동 삭제)" },
       ],
     };
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -32,7 +32,8 @@ describe("이벤트: 격리 이벤트", () => {
     expect(await within(held).findByText("지금 격리 중")).toBeTruthy();
     expect(held.className).toContain("border-l-st-error");
     const gone = await row("web-gone");
-    expect(within(gone).getByText("격리 후 지워짐")).toBeTruthy();
+    // 지운 쪽이 이름을 남겼으면 붙인다
+    expect(within(gone).getByText("격리 후 지워짐 · attack-runner")).toBeTruthy();
     expect(within(gone).getByText("🔒 보안 위협")).toBeTruthy();
     expect(gone.className).not.toContain("border-l-st-error");
     // 목록 기간 밖이라 상태를 모르면 예전처럼 강조만

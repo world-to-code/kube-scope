@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 	"time"
+	"unicode/utf8"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
@@ -33,7 +34,8 @@ type Quarantine struct {
 	Reason        string       `json:"reason"`   // 챗봇이 적은 근거 (탐지 알림의 요약)
 	QuarantinedAt *time.Time   `json:"quarantinedAt"`
 	State         string       `json:"state"`
-	StateAt       time.Time    `json:"stateAt"` // 지워졌거나 풀린 시각, 격리 중이면 마지막 관측
+	StateAt       time.Time    `json:"stateAt"`             // 지워졌거나 풀린 시각, 격리 중이면 마지막 관측
+	DeletedBy     string       `json:"deletedBy,omitempty"` // 지운 쪽이 지우기 직전에 남긴 이름 (어노테이션 …/deleted-by). 없으면 모른다
 	Phase         string       `json:"phase"`
 	Node          string       `json:"node"`
 }
@@ -79,6 +81,17 @@ func originalApp(raw string) string {
 	return ""
 }
 
+// shortText 는 글을 n 바이트 안으로 줄인다 (글자 중간에서 자르지 않는다).
+func shortText(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
+}
+
 func toQuarantine(a store.Action, sc *store.Scope, r store.QuarantineRow) Quarantine {
 	annReason, annQuarantinedAt, annOriginal := store.QuarantineAnnotations()
 	var held, last quarantineFacts
@@ -93,6 +106,7 @@ func toQuarantine(a store.Action, sc *store.Scope, r store.QuarantineRow) Quaran
 	switch _, still := last.Meta.Labels[store.QuarantineLabel]; {
 	case r.Last.Deleted:
 		q.State = quarantineGone
+		q.DeletedBy = shortText(last.Meta.Annotations[store.QuarantineDeletedBy()], 120)
 	case !still:
 		q.State = quarantineReleased
 	default:

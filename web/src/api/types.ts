@@ -512,6 +512,8 @@ export interface Quarantine {
   stateAt: string;
   phase: string;
   node: string;
+  /** 지운 쪽이 지우기 직전에 남긴 이름 (어노테이션 …/deleted-by). 없으면 누가 지웠는지 모른다 */
+  deletedBy?: string;
 }
 
 /** Tetragon 이 그 파드에서 잡은 실행 시도 하나 (같은 시도에 걸린 정책은 합친다). */

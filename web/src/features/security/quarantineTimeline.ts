@@ -175,7 +175,7 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
         });
         break;
       case "deleted":
-        out.push({ key: "l-gone", at, tone: "done", phase: "end", title: "격리된 파드 삭제" });
+        out.push({ key: "l-gone", at, tone: "done", phase: "end", title: l.by ? `격리된 파드 삭제 · ${l.by}` : "격리된 파드 삭제", meta: l.by ? undefined : "누가 지웠는지는 기록에 없습니다" });
         break;
       case "released":
         out.push({ key: "l-free", at, tone: "done", phase: "end", title: "격리 풀림 (격리 라벨이 빠짐)" });

@@ -142,7 +142,7 @@ func (s *Server) podLife(r *http.Request, row store.QuarantineRow, q Quarantine,
 	slices.SortStableFunc(life, func(a, b lifeStep) int { return a.At.Compare(b.At) })
 	switch q.State {
 	case quarantineGone:
-		life = append(life, lifeStep{At: q.StateAt, Kind: "deleted"})
+		life = append(life, lifeStep{At: q.StateAt, Kind: "deleted", By: q.DeletedBy})
 	case quarantineReleased:
 		life = append(life, lifeStep{At: q.StateAt, Kind: "released"})
 	}

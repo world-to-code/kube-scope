@@ -46,6 +46,12 @@ func SetQuarantineLabel(label string) error {
 	return nil
 }
 
+// QuarantineDeletedBy 는 격리된 파드를 지우는 쪽이 지우기 직전에 남기는 어노테이션 이름이다 (예: 시험 파드를 정해진 시간 뒤 지우는 도구).
+// 지우기는 managedFields 에 남지 않으므로, 이것이 있어야 누가 지웠는지 보인다. 없으면 모른다.
+func QuarantineDeletedBy() string {
+	return QuarantineLabel[:strings.LastIndex(QuarantineLabel, "/")+1] + "deleted-by"
+}
+
 // QuarantineAnnotations 는 격리 도구가 남기는 어노테이션 이름이다: 근거, 격리 시각, 원래 라벨.
 func QuarantineAnnotations() (reason, at, original string) {
 	return quarantineReason, quarantineAt, quarantineOriginal
