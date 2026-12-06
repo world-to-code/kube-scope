@@ -52,14 +52,23 @@ export function hookVerb(hook: string): string {
   return "실행";
 }
 
+// 정책 제안 학습에서 사람이 승인해 올린 정책 (kube-chatops WF-06 이 runtime-guard-learned-<제안 번호>-block 으로 만든다)
+const LEARNED = /^runtime-guard-learned-([a-f0-9]{12})-block$/;
+
+/** 정책 이름의 뜻: 알려진 정책, 학습 제안으로 승인한 정책. 모르면 빈 글. */
+export function policyMeaningOf(p: string): string {
+  const m = LEARNED.exec(p);
+  return m ? `학습 제안 ${m[1]} 로 승인한 차단` : (POLICY[p] ?? "");
+}
+
 export function policyText(policies: readonly string[] | null): string {
-  return (policies ?? []).map((p) => (POLICY[p] ? `${p} (${POLICY[p]})` : p)).join(", ");
+  return (policies ?? []).map((p) => (policyMeaningOf(p) ? `${p} (${policyMeaningOf(p)})` : p)).join(", ");
 }
 
 /** 막은 정책의 뜻 하나 (기록용 정책보다 차단 정책을 먼저). */
 function policyMeaning(policies: readonly string[] | null): string {
   const ps = [...(policies ?? [])].sort((a, b) => Number(b.endsWith("-block")) - Number(a.endsWith("-block")));
-  for (const p of ps) if (POLICY[p]) return POLICY[p];
+  for (const p of ps) if (policyMeaningOf(p)) return policyMeaningOf(p);
   return ps[0] ?? "";
 }
 

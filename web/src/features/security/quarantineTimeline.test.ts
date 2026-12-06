@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QuarantineStory } from "../../api/types";
-import { after, buildTimeline, facts, hookVerb } from "./quarantineTimeline";
+import { after, buildTimeline, facts, hookVerb, policyText } from "./quarantineTimeline";
 
 const pod = { uid: "a", kind: "Pod" as const, namespace: "demo", name: "demo-app-958dm" };
 const story: QuarantineStory = {
@@ -39,4 +39,13 @@ it("커널 함수로 동작 이름", () => {
   expect(hookVerb("__x64_sys_execve")).toBe("실행");
   expect(hookVerb("security_file_open")).toBe("열기");
   expect(hookVerb("security_path_unlink")).toBe("지우기");
+});
+
+describe("학습 제안으로 승인한 정책", () => {
+  it("이름에서 제안 번호를 읽어 뜻을 붙인다", () => {
+    expect(policyText(["runtime-guard-learned-e3d669c0ab85-block", "dropper-block"])).toBe(
+      "runtime-guard-learned-e3d669c0ab85-block (학습 제안 e3d669c0ab85 로 승인한 차단), dropper-block (임시 경로·웹 루트에 내려받은 파일 실행)",
+    );
+    expect(policyText(["runtime-guard-learned-zz-block"])).toBe("runtime-guard-learned-zz-block");
+  });
 });
