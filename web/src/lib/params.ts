@@ -116,6 +116,23 @@ export function carrySearch(state: Pick<UrlState, "namespace" | "at" | "range"> 
   return s ? `?${s}` : "";
 }
 
+// 네임스페이스·시각이 없는 화면(채널·접근·설정·감사): 이 화면들을 거쳐 돌아가도 고른 범위가 풀리지 않도록,
+// 범위가 있는 화면에서 마지막으로 쓴 것을 탭마다(sessionStorage) 기억해 메뉴 링크에 다시 붙인다.
+const UNSCOPED = /^\/(channels|access|settings|audit)(\/|$)/;
+const CARRY_KEY = "kubescope.carry";
+
+export function scopedCarry(pathname: string, carry: string): string {
+  try {
+    if (!UNSCOPED.test(pathname)) {
+      sessionStorage.setItem(CARRY_KEY, carry);
+      return carry;
+    }
+    return sessionStorage.getItem(CARRY_KEY) ?? carry;
+  } catch {
+    return carry; // 저장소를 못 쓰는 브라우저: 지금처럼
+  }
+}
+
 /** 자세히 보기(/inspect)에서 처음 열 보기를 더한다. */
 export function withView(search: string, view: "logs"): string {
   const sp = new URLSearchParams(search);

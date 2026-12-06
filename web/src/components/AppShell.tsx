@@ -7,7 +7,7 @@ import { accessMeQuery, channelsQuery, kindCountsQuery, meQuery, metaQuery } fro
 import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
-import { carrySearch, patchSearchParams, useUrlState, type ExplorerTab } from "../lib/params";
+import { carrySearch, patchSearchParams, scopedCarry, useUrlState, type ExplorerTab } from "../lib/params";
 import { RESOURCE_GROUPS, findGroup, groupCountScopes, type GroupKey } from "../lib/resourceTable";
 import { useStoredFlag } from "../lib/storage";
 import { formatClock, formatFull, formatRelative, parseTime } from "../lib/time";
@@ -247,7 +247,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
   const onExplore = location.pathname.startsWith("/explore");
   const onReplay = location.pathname.startsWith("/replay/");
   const via = readVia(new URLSearchParams(location.search).get("via"));
-  const carry = carrySearch(url);
+  const carry = scopedCarry(location.pathname, carrySearch(url));
 
   // 탐색기 안에서 보기만 바꿀 때는 고른 리소스와 필터를 그대로 둔다.
   const exploreTo = (tab: ExplorerTab) => {
