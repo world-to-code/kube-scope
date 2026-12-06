@@ -104,6 +104,7 @@ function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: Chan
               change.mutate(async () => {
                 await api.channelAct(channel.id, m.id, action.id);
                 await client.invalidateQueries({ queryKey: ["channels", channel.id, "messages"] });
+                await client.invalidateQueries({ queryKey: ["channels", "proposals"] });
                 onClose();
               })
             }

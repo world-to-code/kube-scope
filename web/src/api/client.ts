@@ -58,6 +58,7 @@ import type {
   SchedulingResponse,
   AskAbout,
   PodMessage,
+  Proposal,
   QuarantineResponse,
   RuntimeResponse,
   QuarantineStory,
@@ -446,6 +447,8 @@ export const api = {
 
   podMessages: (p: { namespace: string; pod: string; from: string; to: string }, signal?: AbortSignal) =>
     getJson<{ items: PodMessage[] }>("/channel-messages", p, signal),
+
+  proposals: (signal?: AbortSignal) => getJson<{ items: Proposal[] }>("/proposals", {}, signal),
 
   rbac: (p: { namespace?: string; at?: string }, signal?: AbortSignal) => getJson<RbacResponse>("/security/rbac", { namespace: p.namespace, at: p.at }, signal),
 

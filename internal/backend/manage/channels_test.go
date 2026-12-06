@@ -124,6 +124,10 @@ func (f *fakeChannels) AboutPod(_ context.Context, _ store.Actor, ns, pod string
 	return []store.PodMessage{{Message: store.Message{ID: 1, Kind: "alert", Title: ns + "/" + pod}, Channel: "c1", ChannelName: "보안"}}, nil
 }
 
+func (f *fakeChannels) Proposals(_ context.Context, _ store.Actor, cluster string, _ time.Time, _ int) ([]store.Proposal, error) {
+	return []store.Proposal{{ID: "e3d669c0ab85", PodMessage: store.PodMessage{Message: store.Message{ID: 2, Kind: "bot", Title: cluster}}, Applied: []store.ProposalObject{}}}, nil
+}
+
 func (f *fakeChannels) TakeActions(_ context.Context, _ store.Hook, _ int) ([]store.ActionRequest, error) {
 	return nil, nil
 }

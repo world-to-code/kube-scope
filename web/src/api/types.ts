@@ -577,6 +577,21 @@ export interface PodMessage extends ChannelMessage {
   channelName: string;
 }
 
+/** 제안 번호를 이름에 담은, 지금 클러스터에 있는 오브젝트 (승인한 제안이 적용됐는지) */
+export interface ProposalObject {
+  group: string;
+  resource: string;
+  namespace?: string;
+  name: string;
+  uid?: string;
+}
+
+/** 챗봇이 올린 제안 글(라벨 proposal) 하나. 번호마다 최근 것. */
+export interface Proposal extends PodMessage {
+  proposal: string;
+  applied: ProposalObject[];
+}
+
 export interface QuarantineResponse {
   items: Quarantine[];
   /** 이 설치가 격리로 보는 라벨 (backend 의 QUARANTINE_LABEL). 예전 backend 는 주지 않는다 */

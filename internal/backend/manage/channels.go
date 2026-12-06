@@ -36,6 +36,7 @@ type Channels interface {
 	Act(ctx context.Context, who store.Actor, channel string, message int64, action string) error
 	TakeActions(ctx context.Context, h store.Hook, limit int) ([]store.ActionRequest, error)
 	AboutPod(ctx context.Context, who store.Actor, namespace, pod string, from, to time.Time, limit int) ([]store.PodMessage, error)
+	Proposals(ctx context.Context, who store.Actor, cluster string, since time.Time, limit int) ([]store.Proposal, error)
 	MayAsk(ctx context.Context, who store.Actor) (bool, error)
 	RoomFor(ctx context.Context, cluster, uid string) (store.RoomTarget, error)
 	Room(ctx context.Context, who store.Actor, t store.RoomTarget) (string, error)
@@ -55,6 +56,7 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 		"POST /api/v1/channels/{id}/ask":                    s.ask(c),
 		"POST /api/v1/channels/{id}/messages/{message}/act": s.act(c),
 		"GET /api/v1/channel-messages":                      s.aboutPod(c),
+		"GET /api/v1/proposals":                             s.proposals(c),
 		"GET /api/v1/rooms/access":                          s.roomAccess(c),
 		"POST /api/v1/rooms/ask":                            s.roomAsk(c),
 		"GET /api/v1/channels/{id}/hooks":                   s.hooks(c, true),
@@ -149,6 +151,21 @@ func (s *Server) aboutPod(c Channels) handler {
 			return nil, access.ErrInvalid
 		}
 		return list(c.AboutPod(r.Context(), who, ns, pod, from, to, 50))
+	}
+}
+
+// proposals 는 볼 수 있는 채널의 제안 글(정책 제안 등)을 번호마다 하나씩, 최근 days 일(기본 90, 최대 365).
+func (s *Server) proposals(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		days := 90
+		if v := r.URL.Query().Get("days"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 365 {
+				return nil, access.ErrInvalid
+			}
+			days = n
+		}
+		return list(c.Proposals(r.Context(), who, s.Cluster, time.Now().AddDate(0, 0, -days), 100))
 	}
 }
 

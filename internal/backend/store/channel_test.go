@@ -398,9 +398,34 @@ func TestChannels(t *testing.T) {
 	if len(about) != 2 || about[0].Title != "차단" || about[1].Kind != "bot" || about[0].ChannelName == "" {
 		t.Errorf("파드의 글: %+v", about)
 	}
+	// 제안 글: 번호마다 최근 것 하나, 번호를 이름 조각으로 담은 오브젝트가 있으면 적용됨 (비슷한 이름은 아님)
+	propLabels := func(id string) map[string]string {
+		return map[string]string{"namespace": "demo", "alertname": "PolicyProposal", "proposal": id}
+	}
+	_, err = s.Deliver(ctx, []Incoming{
+		{Source: "chatops", Kind: "bot", Fingerprint: "p1", Title: "정책 제안 · 예전 카드", Labels: propLabels("e3d669c0ab85")},
+		{Source: "chatops", Kind: "bot", Fingerprint: "p2", Title: "정책 제안 · 다른 것", Labels: propLabels("f96cb2ef592f")},
+		{Source: "chatops", Kind: "bot", Fingerprint: "p3", Title: "번호가 이상함", Labels: propLabels("a b")},
+	})
+	must(err)
+	_, err = s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Fingerprint: "p4", Title: "정책 제안 · PR #2 올림", Labels: propLabels("e3d669c0ab85")}})
+	must(err)
+	for _, name := range []string{"runtime-guard-learned-f96cb2ef592f-block", "xf96cb2ef592f"} {
+		_, err = s.pool.Exec(ctx, `insert into catalog_object (cluster_id, api_group, resource, namespace, name, uid, scan_at) values ('c-prop', 'cilium.io', 'tracingpolicies', '', $1, 'u-'||$1, now())`, name)
+		must(err)
+	}
+	props, err := s.Proposals(ctx, boss, "c-prop", time.Now().Add(-time.Hour), 10)
+	must(err)
+	if len(props) != 2 || props[0].ID != "e3d669c0ab85" || props[0].Title != "정책 제안 · PR #2 올림" || len(props[0].Applied) != 0 ||
+		props[1].ID != "f96cb2ef592f" || len(props[1].Applied) != 1 || props[1].Applied[0].Name != "runtime-guard-learned-f96cb2ef592f-block" {
+		t.Errorf("제안 목록: %+v", props)
+	}
 	nobody, err := s.CreateUser(ctx, boss, unit, "nobody")
 	must(err)
 	if about, err := s.AboutPod(ctx, Actor{ID: nobody, Name: "nobody"}, "demo", "web-x", time.Now().Add(-time.Hour), time.Now().Add(time.Minute), 10); err != nil || len(about) != 0 {
 		t.Errorf("채널 권한 없음: %+v %v", about, err)
+	}
+	if props, err := s.Proposals(ctx, Actor{ID: nobody, Name: "nobody"}, "c-prop", time.Now().Add(-time.Hour), 10); err != nil || len(props) != 0 {
+		t.Errorf("채널을 못 보는 사람의 제안 목록: %+v %v", props, err)
 	}
 }

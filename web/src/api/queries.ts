@@ -37,6 +37,10 @@ export const accessMeQuery = () =>
 export const channelsQuery = () =>
   queryOptions({ queryKey: ["channels"] as const, queryFn: ({ signal }) => api.channels(signal), staleTime: 10_000, refetchInterval: 30_000, retry: false });
 
+// 제안 목록: 키를 channels 아래에 두어 버튼을 누른 뒤 채널과 함께 새로 읽는다
+export const proposalsQuery = () =>
+  queryOptions({ queryKey: ["channels", "proposals"] as const, queryFn: ({ signal }) => api.proposals(signal), staleTime: 10_000, refetchInterval: 30_000, retry: false });
+
 export const roomAccessQuery = () =>
   queryOptions({ queryKey: ["channels", "room-access"] as const, queryFn: ({ signal }) => api.roomAccess(signal), staleTime: 60_000, retry: false });
 
