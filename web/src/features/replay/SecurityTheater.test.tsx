@@ -23,10 +23,10 @@ const held = (extra: Partial<QuarantineResponse>): QuarantineResponse => ({
   to: T(200),
   ...extra,
 });
-const show = (res: QuarantineResponse) => {
+const show = (res: QuarantineResponse, v: Partial<ReplayView> = {}) => {
   stubFetch({ "/api/v1/quarantine": () => res });
   renderApp(
-    <ReplayViewContext.Provider value={view}>
+    <ReplayViewContext.Provider value={{ ...view, ...v }}>
       <SecurityTheater />
     </ReplayViewContext.Provider>,
   );
@@ -48,5 +48,16 @@ describe("보안 장면의 격리 라벨", () => {
     const scene = await screen.findByRole("region", { name: "보안 장면" });
     expect(await screen.findByText(/app: demo-app/)).toBeInTheDocument();
     expect(scene).toHaveTextContent('security.kube-chatops/quarantine: "true"');
+  });
+
+  it("따로 도는 영상이 아니라 재연 커서를 따른다: 멈추면 도는 것도 멈추고, 단계마다 기록의 시각", async () => {
+    show(held({}), { playing: false });
+    const scene = await screen.findByRole("region", { name: "보안 장면" });
+    expect(scene.className).toContain("th-paused");
+    expect(screen.queryByRole("button", { name: "다시 보기" })).toBeNull();
+    // Tetragon 첫 경고(48초)와 격리(119초)의 시각이 단계에 붙는다
+    const flow = screen.getByRole("region", { name: "탐지 흐름" });
+    expect(flow).toHaveTextContent(/실행·차단 기록\d\d:37:48/);
+    expect(flow).toHaveTextContent(/Pod 라벨 패치\d\d:38:59/);
   });
 });

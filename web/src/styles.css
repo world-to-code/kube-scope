@@ -594,6 +594,8 @@
 .th-strike { text-decoration-line: line-through; animation: th-strike 500ms ease-out both; }
 @keyframes th-cut { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 .th-cut { transform-origin: left; animation: th-cut 500ms ease-in both; }
+/* 재연을 멈추면 계속 도는 것(웹 요청 점, 커서 깜빡임)도 멈춘다. 한 번 나타나는 것은 그대로 둔다 (멈춘 채 옮겨도 보이게). */
+.th-paused .th-packet, .th-paused .th-caret { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .th-zoom, .th-fade, .th-type, .th-caret, .th-flash, .th-shield, .th-packet, .th-light, .th-strike, .th-cut { animation: none; }
 }
