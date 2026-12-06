@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, within } from "@testing-library/react";
+import type { KubeEvent } from "../../api/types";
+import { renderApp } from "../../test/utils";
+import { EventsFeed } from "./EventsFeed";
+
+const pod = (name: string) => ({ uid: `uid-${name}`, kind: "Pod" as const, namespace: "demo", name });
+const ev = (name: string, ts: string): KubeEvent => ({
+  id: `e-${name}`, ts, firstTs: ts, count: 1, severity: "WARN", reason: "Quarantined", message: "보안 탐지로 격리됨", component: "n8n", object: pod(name),
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("이벤트: 격리 이벤트", () => {
+  it("줄마다 그 파드의 지금 격리 상태를 붙이고, 끝난 격리는 강조하지 않는다", async () => {
+    const items = [ev("web-held", "2026-12-06T06:00:00Z"), ev("web-gone", "2026-12-06T05:00:00Z"), ev("web-old", "2026-11-01T00:00:00Z")];
+    const quarantine = {
+      from: "", to: "", items: [
+        { pod: pod("web-held"), workload: null, app: "web", reason: "웹셸", quarantinedAt: null, state: "held", stateAt: "2026-12-06T06:00:00Z", phase: "Running", node: "" },
+        { pod: pod("web-gone"), workload: null, app: "web", reason: "웹셸", quarantinedAt: null, state: "gone", stateAt: "2026-12-06T05:30:00Z", phase: "", node: "" },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const p = new URL(String(input), "http://x").pathname.replace("/api/v1", "");
+      if (p === "/events") return new Response(JSON.stringify({ items, next: null }));
+      if (p === "/quarantine") return new Response(JSON.stringify(quarantine));
+      return new Response("{}", { status: 404 });
+    }));
+    renderApp(<EventsFeed />, "/explore?tab=events&namespace=demo");
+    const row = async (name: string) => (await screen.findByText(name)).closest("div.border-b") as HTMLElement;
+    const held = await row("web-held");
+    expect(await within(held).findByText("지금 격리 중")).toBeTruthy();
+    expect(held.className).toContain("border-l-st-error");
+    const gone = await row("web-gone");
+    expect(within(gone).getByText("격리 후 지워짐")).toBeTruthy();
+    expect(within(gone).getByText("🔒 보안 위협")).toBeTruthy();
+    expect(gone.className).not.toContain("border-l-st-error");
+    // 목록 기간 밖이라 상태를 모르면 예전처럼 강조만
+    const old = await row("web-old");
+    expect(within(old).queryByText(/격리 중|지워짐/)).toBeNull();
+    expect(old.className).toContain("border-l-st-error");
+  });
+});

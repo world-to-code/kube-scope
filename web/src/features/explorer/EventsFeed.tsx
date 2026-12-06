@@ -1,8 +1,8 @@
 import { memo, useCallback, useMemo } from "react";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { eventsQuery } from "../../api/queries";
-import type { KubeEvent } from "../../api/types";
+import { eventsQuery, quarantineQuery } from "../../api/queries";
+import type { KubeEvent, Quarantine } from "../../api/types";
 import { InfoIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { ResourceName } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
@@ -49,16 +49,39 @@ function ThreatChip() {
   return <span className="inline-flex shrink-0 items-center gap-1 rounded border border-st-error bg-st-error-soft px-1.5 text-xs font-bold text-st-error">🔒 보안 위협</span>;
 }
 
+type JailState = Quarantine["state"];
+
+/**
+ * 격리 이벤트는 지난 기록이라 조사 뒤 지운 파드의 것도 남는다. 그래서 이벤트 수는 지금 격리 중인 파드 수와 다르다.
+ * 줄마다 그 파드가 지금 어떤지(격리 중, 격리 후 지워짐, 격리 풀림)를 붙이고, 끝난 것은 빨간 강조를 뺀다.
+ */
+const JAIL_NOW: Record<JailState, { text: string; tone: string; title: string }> = {
+  held: { text: "지금 격리 중", tone: "bg-st-error-soft text-st-error", title: "이 파드는 지금도 격리돼 있습니다. 조사를 마치면 격리 파드를 지웁니다." },
+  gone: { text: "격리 후 지워짐", tone: "bg-raised text-ink-2", title: "조사를 마치고 격리된 파드를 지웠습니다. 이벤트는 기록으로 남습니다." },
+  released: { text: "격리 풀림", tone: "bg-raised text-ink-2", title: "격리 라벨이 빠졌습니다." },
+};
+
+function JailNow({ state }: { state: JailState }) {
+  const s = JAIL_NOW[state];
+  return (
+    <span title={s.title} className={`shrink-0 rounded px-1.5 text-xs font-bold ${s.tone}`}>
+      {s.text}
+    </span>
+  );
+}
+
 const EventRow = memo(function EventRow({
   event,
   selected,
   showNamespace,
   narrow,
   replayTo,
+  jail,
   onSelect,
   onJump,
 }: {
   event: KubeEvent;
+  jail?: JailState;
   selected: boolean;
   showNamespace: boolean;
   narrow: boolean;
@@ -66,7 +89,9 @@ const EventRow = memo(function EventRow({
   onSelect: (uid: string) => void;
   onJump: (iso: string) => void;
 }) {
-  const threat = isThreat(event);
+  const isJail = isThreat(event);
+  // 끝난 격리(지워짐·풀림)는 강조하지 않는다. 상태를 모르면(목록 기간 밖, 권한 없음) 예전처럼 강조한다.
+  const threat = isJail && (jail === undefined || jail === "held");
   return (
     <div className={`flex h-full items-stretch border-b border-line ${threat ? "border-l-4 border-l-st-error" : ""} ${selected ? "bg-accent-soft" : threat ? "bg-st-error-soft/40 hover:bg-raised" : "hover:bg-raised"}`}>
       <button
@@ -78,7 +103,8 @@ const EventRow = memo(function EventRow({
         <TimeText iso={event.ts} stacked={!narrow} />
         <span className="flex w-full min-w-0 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-3">
-            {threat ? <ThreatChip /> : null}
+            {isJail ? <ThreatChip /> : null}
+            {isJail && jail ? <JailNow state={jail} /> : null}
             <SeverityReason event={event} />
             <ResourceName resource={event.object} showNamespace={showNamespace} className="ml-auto max-w-[55%] shrink-0" />
           </span>
@@ -115,6 +141,8 @@ export function EventsFeed() {
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const showNamespace = url.namespace === null;
   const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readEvent, query.hasNextPage);
+  const jails = useQuery({ ...quarantineQuery(url.namespace, url.at), enabled: items.some(isThreat) });
+  const jailOf = useMemo(() => new Map((jails.data?.items ?? []).map((q) => [q.pod.uid, q.state] as const)), [jails.data]);
   const now = useNow();
   const [feedRef, narrow] = useNarrow(NARROW_FEED);
   const rowHeight = narrow ? NARROW_ROW : ROW_HEIGHT;
@@ -161,6 +189,7 @@ export function EventsFeed() {
                     showNamespace={showNamespace}
                     narrow={narrow}
                     replayTo={r.inner ? null : groupReplay(readEvent(r.item).root, readEvent(r.item).ts, readEvent(r.item).ts, now, url.namespace, "events")}
+                    jail={jailOf.get(r.item.object.uid)}
                     onSelect={onSelect}
                     onJump={onJump}
                   />
