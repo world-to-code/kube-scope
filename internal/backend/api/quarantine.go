@@ -107,6 +107,9 @@ func toQuarantine(a store.Action, sc *store.Scope, r store.QuarantineRow) Quaran
 	case r.Last.Deleted:
 		q.State = quarantineGone
 		q.DeletedBy = shortText(last.Meta.Annotations[store.QuarantineDeletedBy()], 120)
+		if q.DeletedBy == "" {
+			q.DeletedBy = shortText(r.DeletedVia, 120)
+		}
 	case !still:
 		q.State = quarantineReleased
 	default:

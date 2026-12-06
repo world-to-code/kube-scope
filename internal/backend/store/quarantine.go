@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha1" //nolint:gosec // 색인 이름을 짧게 만드는 데만 쓴다
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -75,6 +76,9 @@ type QuarantineRow struct {
 	Last     ResourceRow // 마지막 관측 (풀렸거나 지워졌는지 본다)
 	Owner    *OwnerRef   // 격리 전의 컨트롤러 (격리하면 ReplicaSet 이 놓아 준다)
 	Workload *OwnerRef   // 그 컨트롤러의 컨트롤러 (Deployment 등). 없으면 nil
+	// DeletedVia 는 지워졌을 때 KubeScope 감사 기록에서 찾은, 지운 사람과 방법이다 (KubeScope 에서 지웠거나 채널의 격리 파드 삭제 버튼).
+	// 밖에서 지웠으면 비어 있다 (지운 쪽이 남긴 어노테이션은 API 가 따로 읽는다).
+	DeletedVia string
 }
 
 // Quarantines 는 from~to 사이에 격리 라벨이 붙어 있던 파드다. 볼 수 있는 Pod 만, 최근 것부터.
@@ -134,7 +138,36 @@ select p.uid, p.namespace, p.name, p.derived_status, p.status_reason, p.observed
 	if err != nil {
 		return nil, fmt.Errorf("격리 조회: %w", err)
 	}
+	for i := range out {
+		if out[i].Last.Deleted {
+			if out[i].DeletedVia, err = s.deletedVia(ctx, out[i]); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return out, nil
+}
+
+// deletedVia 는 지워진 시각 앞뒤의 감사 기록에서 그 파드를 지운 요청을 찾는다: KubeScope 의 리소스 삭제(uid 로),
+// 채널의 격리 파드 삭제 버튼(네임스페이스/이름으로, 챗봇이 받아 지운다). 가장 가까운 것 하나.
+func (s *Store) deletedVia(ctx context.Context, r QuarantineRow) (string, error) {
+	var actor, action string
+	err := s.pool.QueryRow(ctx, `
+select actor, action from audit_log
+where outcome = 'allowed' and ts between $1::timestamptz - interval '10 minutes' and $1::timestamptz + interval '1 minute'
+  and ((action = 'resource.delete' and detail->>'uid' = $2 and coalesce(detail->>'phase', 'done') = 'done')
+    or (action = 'channel.act' and detail->>'action' = 'sec_delete_pod' and detail->>'value' = $3))
+order by abs(extract(epoch from ts - $1::timestamptz)) limit 1`, r.Last.ObservedAt, r.Pod.UID, r.Pod.Namespace+"/"+r.Pod.Name).Scan(&actor, &action)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("격리 파드를 지운 기록: %w", err)
+	}
+	if action == "channel.act" {
+		return actor + " (KubeScope 채널의 격리 파드 삭제 버튼)", nil
+	}
+	return actor + " (KubeScope 에서 삭제)", nil
 }
 
 // Allowed 는 리소스 하나에 그 동작(예: Logs)이 허용되는지 알려 준다. 워크로드로 준 권한까지 DB 에서 판정한다.

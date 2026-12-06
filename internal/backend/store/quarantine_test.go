@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -37,9 +38,23 @@ func TestQuarantines(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// 지운 사람: 지워진 시각 바로 앞의 KubeScope 리소스 삭제 기록 (다른 파드·거부된 것·한참 전 것은 아니다)
+	for _, a := range []struct {
+		m       int
+		uid     string
+		outcome string
+	}{{7, "q2", "allowed"}, {7, "q1", "allowed"}, {6, "q2", "denied"}, {-30, "q2", "allowed"}} {
+		if _, err := s.pool.Exec(ctx, `insert into audit_log (ts, actor_id, actor, action, target, outcome, detail) values ($1, 'u', $2, 'resource.delete', 'demo/x', $3, jsonb_build_object('uid', $4::text, 'phase', 'done'))`,
+			at(a.m), fmt.Sprintf("관리자-%d", a.m), a.outcome, a.uid); err != nil {
+			t.Fatal(err)
+		}
+	}
 	got, err := s.Quarantines(ctx, "default", nil, at(-60), at(10), 10)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got[0].DeletedVia != "관리자-7 (KubeScope 에서 삭제)" || got[1].DeletedVia != "" {
+		t.Errorf("지운 사람: %q / %q", got[0].DeletedVia, got[1].DeletedVia)
 	}
 	if len(got) != 3 || got[0].Pod.UID != "q2" || got[1].Pod.UID != "q1" || got[2].Pod.UID != "o1" {
 		t.Fatalf("순서·대상: %+v", got)
