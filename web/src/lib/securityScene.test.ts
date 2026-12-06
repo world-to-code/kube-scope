@@ -44,5 +44,8 @@ describe("보안 장면", () => {
   it("웹 서버가 셸을 띄우면 웹 경로 (명령 주입·웹셸)", () => {
     expect(entryOf([sec(0, "EXEC", "/bin/sh -c id", { parent: "/usr/local/bin/python3" })])).toEqual({ entry: "web", launcher: "python3" });
     expect(entryOf([sec(0, "EXEC", "/tmp/x", { parent: "/usr/bin/bash" })]).entry).toBe("dropper");
+    // attack-lab 시나리오: Java 는 jspawnhelper 를 거치고, PHP 는 apache2 가 올라온 /tmp 파일을 직접 실행하다 막힌다
+    expect(entryOf([sec(0, "EXEC", "/opt/java/openjdk/lib/jspawnhelper 21.0.13", { parent: "/opt/java/openjdk/bin/java -Xmx64m" })])).toEqual({ entry: "web", launcher: "java" });
+    expect(entryOf([sec(0, "SIGKILL", "/usr/sbin/apache2 -DFOREGROUND", { parent: "/usr/sbin/apache2 -DFOREGROUND", target: "/tmp/x" })])).toEqual({ entry: "web", launcher: "apache2" });
   });
 });

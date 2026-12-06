@@ -64,6 +64,8 @@ const base = (p: string) => (p.split(" ")[0] ?? "").split("/").pop() ?? "";
 const RUNTIME = /containerd-shim|runc|conmon|crio/;
 const WEB = /^(apache2|httpd|nginx|php-fpm.*|php|python[0-9.]*|node|java|ruby|perl|gunicorn|uwsgi|uvicorn|flask|tomcat.*)$/;
 const SHELL = /^(ba|da|z|a)?sh$/;
+// 웹 서버가 명령을 띄울 때 사이에 끼는 도우미 (Java Runtime.exec 는 jspawnhelper 가 대신 exec 한다)
+const SPAWN_HELPER = /^jspawnhelper$/;
 
 function verbOf(hook: string | undefined): string {
   const h = hook ?? "";
@@ -87,12 +89,13 @@ export function entryOf(sec: readonly StoryStep[]): { entry: Entry; launcher: st
       if (SHELL.test(bin) && fallback.entry === "unknown") fallback = { entry: "exec", launcher: "kubectl exec" };
       continue;
     }
-    if (WEB.test(parent) && SHELL.test(bin)) return { entry: "web", launcher: parent };
+    if (WEB.test(parent) && (SHELL.test(bin) || SPAWN_HELPER.test(bin))) return { entry: "web", launcher: parent };
     if (/^\/(tmp|dev\/shm|var\/tmp)\//.test(s.message ?? "")) return { entry: "dropper", launcher: parent || "?" };
   }
   for (const s of sec) {
     const t = s.target ?? "";
-    if (/^\/(tmp|dev\/shm|var\/tmp)\//.test(t)) return { entry: "dropper", launcher: base(s.message ?? "") };
+    // 웹 서버 프로세스가 직접 임시 경로의 파일을 실행: 웹으로 올린 파일을 웹 요청으로 실행한 것
+    if (/^\/(tmp|dev\/shm|var\/tmp)\//.test(t)) return { entry: WEB.test(base(s.message ?? "")) ? "web" : "dropper", launcher: base(s.message ?? "") };
     if (WEB.test(base(s.message ?? ""))) return { entry: "web", launcher: base(s.message ?? "") };
   }
   return fallback;

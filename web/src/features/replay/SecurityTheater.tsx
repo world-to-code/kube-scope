@@ -27,7 +27,7 @@ function policyOf(l: TheaterLine): string {
 const ENTRY_TITLE: Record<Episode["entry"], (ep: Episode) => string> = {
   terminal: (ep) => `kubectl exec -it ${ep.pod.name} -- sh`,
   exec: (ep) => `kubectl exec ${ep.pod.name} -- …`,
-  web: (ep) => `HTTP 요청 → ${ep.launcher} 가 셸을 띄움`,
+  web: (ep) => `HTTP 요청 → ${ep.launcher} 가 명령을 실행`,
   dropper: () => "내려받은 파일 실행",
   unknown: (ep) => `${ep.pod.name} 안의 실행`,
 };
@@ -35,7 +35,7 @@ const ENTRY_TITLE: Record<Episode["entry"], (ep: Episode) => string> = {
 const ENTRY_NOTE: Record<Episode["entry"], string> = {
   terminal: "컨테이너 밖에서 대화형 셸로 들어왔습니다 (kubectl exec -it 등).",
   exec: "컨테이너 밖에서 명령을 넣었습니다 (kubectl exec 등).",
-  web: "웹 서버 프로세스가 셸을 띄웠습니다. 웹셸 업로드나 명령 주입 같은 취약점을 탄 경로입니다.",
+  web: "웹 서버 프로세스가 셸이나 올라온 파일을 실행했습니다. 웹셸 업로드나 명령 주입 같은 취약점을 탄 경로입니다.",
   dropper: "임시 디렉터리에 내려받은 파일을 실행했습니다.",
   unknown: "어디서 들어왔는지는 기록에서 가르지 못했습니다.",
 };
