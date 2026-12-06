@@ -2,10 +2,9 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import { integrationsQuery, resourceDetailQuery } from "../../api/queries";
-import { webRequests, type WebRequest } from "../../lib/accessLog";
-import { containerNames } from "../../lib/containers";
-import { useLiveValues } from "../../lib/useLiveValues";
+import { integrationsQuery } from "../../api/queries";
+import type { WebRequest } from "../../lib/accessLog";
+import { useWebRequestReader, type WebFound } from "./webRequestReader";
 import type { FlowList, Quarantine } from "../../api/types";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceParam } from "../../lib/kinds";
@@ -185,11 +184,6 @@ function Body({ text }: { text: string }) {
   );
 }
 
-interface WebFound {
-  items: WebRequest[];
-  container: string;
-  truncated: boolean;
-}
 
 /** 같은 요청(방법·경로·상태)이 잇달아 오면 한 줄로. */
 function webEntries(items: readonly WebRequest[]): Entry[] {
@@ -212,32 +206,14 @@ function webEntries(items: readonly WebRequest[]): Entry[] {
  * 네트워크 플러그인 없이 된다. 로그 읽기는 감사 기록에 남으므로 누를 때만 읽는다.
  */
 function WebRequests({ q, from, to, found, onFound, istio }: { q: Quarantine; from: number; to: number; found: WebFound | null; onFound: (f: WebFound) => void; istio: boolean }) {
-  const live = useLiveValues();
-  const held = q.state === "held";
-  const detail = useQuery({ ...resourceDetailQuery(q.pod.uid, null), enabled: live && held });
+  const reader = useWebRequestReader(q.pod, q.state === "held", istio);
   const [state, setState] = useState<"idle" | "reading" | "error">("idle");
-  if (!live || !held) return null;
-  // istio-proxy 는 Istio 연동을 켰을 때만, linkerd-proxy 는 있으면 읽는다 (접근 로그는 파드 어노테이션 config.linkerd.io/access-log 로 켜고,
-  // 꺼져 있으면 요청 줄이 없을 뿐이다). 프록시를 먼저 읽는다: 앱이 접근 로그를 안 남겨도 프록시에는 있다.
-  const all = detail.data ? containerNames(detail.data.resource.kind, detail.data.resource.detail) : [];
-  const proxies = all.filter((c) => c === "linkerd-proxy" || (istio && c === "istio-proxy"));
-  const containers = [...proxies, ...all.filter((c) => !SIDECARS.has(c))];
+  if (!reader.usable) return null;
+  const { containers } = reader;
   const read = async () => {
     setState("reading");
     try {
-      let all: WebRequest[] = [];
-      let truncated = false;
-      let used = "";
-      for (const container of containers) {
-        const logs = await api.podLogs({ namespace: q.pod.namespace, name: q.pod.name, uid: q.pod.uid, container, previous: false, lines: 2000 }, new AbortController().signal);
-        const items = webRequests(logs.text, from, to);
-        if (items.length > all.length) {
-          all = items;
-          truncated = logs.truncated;
-          used = container;
-        }
-      }
-      onFound({ items: all, container: used, truncated });
+      onFound(await reader.read(from, to));
       setState("idle");
     } catch {
       setState("error");
@@ -273,7 +249,6 @@ function WebRequests({ q, from, to, found, onFound, istio }: { q: Quarantine; fr
   );
 }
 
-const SIDECARS: ReadonlySet<string> = new Set(["istio-proxy", "linkerd-proxy"]);
 
 /** Hubble 연동이 켜졌을 때 흐름을 읽은 결과 한 줄. */
 function FlowNote({ flows, pending, failed }: { flows: FlowList | undefined; pending: boolean; failed: boolean }) {

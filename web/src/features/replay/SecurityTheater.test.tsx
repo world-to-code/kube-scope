@@ -1,4 +1,5 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { QuarantineResponse, StoryMember, StoryResponse, StoryStep } from "../../api/types";
 import { renderApp, stubFetch } from "../../test/utils";
@@ -60,4 +61,40 @@ describe("보안 장면의 격리 라벨", () => {
     expect(flow).toHaveTextContent(/실행·차단 기록\d\d:37:48/);
     expect(flow).toHaveTextContent(/Pod 라벨 패치\d\d:38:59/);
   });
+
 });
+
+describe("보안 장면: 웹으로 들어온 사건", () => {
+  it("누르면 파드의 접근 로그를 읽어 실제 요청을 길과 터미널에 보인다 (누르기 전에는 읽지 않는다)", async () => {
+    const web = { uid: "w", kind: "Pod" as const, namespace: "demo", name: "attack-lab-php-1" };
+    const wsteps: StoryStep[] = [
+      { at: T(48), type: "security", source: "tetragon", object: web, reason: "EXEC", message: "/bin/sh -c id", parent: "/usr/sbin/apache2 -DFOREGROUND", userId: 33 },
+      { at: T(119), type: "event", source: "n8n (격리 라벨)", object: web, reason: "Quarantined", message: "보안 탐지로 격리됨 (DemoWebshellRepeated).", severity: "WARN" },
+    ];
+    const resource = { ...web, status: "error", reason: "Quarantined", observedAt: T(119), firstSeenAt: T(0), resourceVersion: "1", deleted: false, truncated: false, detail: { spec: { containers: [{ name: "php", image: "php" }] }, status: {} } };
+    const logs = [`${T(47)} 10.244.1.97 - - [x] "GET /shell.php?c=id HTTP/1.1" 200 9 "-" "Python-urllib/3.12"`, `${T(150)} 10.244.1.97 - - [x] "GET /later HTTP/1.1" 200 1 "-" "x"`].join("\n");
+    const { calls } = stubFetch({
+      "/api/v1/quarantine": () => ({ from: T(0), to: T(200), items: [{ pod: web, workload: null, app: "attack-lab-php", reason: "웹셸", quarantinedAt: T(119), state: "held", stateAt: T(119), phase: "Running", node: "n1" }] }),
+      "/api/v1/integrations": () => ({ items: [], builtin: [] }),
+      "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
+      "/api/v1/access/me": () => ({ id: "u", name: "u", root: true, grants: [], catalog: [], live: true }),
+      "/api/v1/resources/w": () => ({ at: T(119), resource, owners: [], children: [], related: [], history: [], events: [] }),
+      "/api/v1/live/pods/logs": () => ({ text: logs, truncated: false, readAt: T(200) }),
+    });
+    renderApp(
+      <ReplayViewContext.Provider value={{ ...view, story: { members: [] as StoryMember[], steps: wsteps } as unknown as StoryResponse, cursor: Date.parse(T(60)) }}>
+        <SecurityTheater />
+      </ReplayViewContext.Provider>,
+    );
+    const path = await screen.findByLabelText("웹 요청 경로");
+    expect(calls.some((c) => c.startsWith("/api/v1/live/pods/logs"))).toBe(false);
+    await userEvent.click(await within(path).findByRole("button", { name: "실제 요청 불러오기" }));
+    expect(await within(path).findByText(/GET \/shell\.php\?c=id → 200/)).toBeInTheDocument();
+    expect(path).toHaveTextContent("10.244.1.97");
+    // 터미널에도 그 요청이 명령 앞에, 커서 뒤의 요청은 아직 없다
+    const scene = screen.getByRole("region", { name: "보안 장면" });
+    expect(scene).toHaveTextContent("← GET /shell.php?c=id 200");
+    expect(scene).not.toHaveTextContent("/later");
+  });
+});
+
