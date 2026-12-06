@@ -58,3 +58,13 @@ describe("접근 로그", () => {
   });
 });
 
+describe("상태 검사 빼기", () => {
+  it("kube-probe 같은 헬스체크는 웹 요청에서 뺀다", () => {
+    const text = [
+      `2026-12-06T10:16:32Z 10.244.1.59 - - [06/Dec/2026:10:16:32 +0000] "GET /index.php HTTP/1.1" 200 195 "-" "kube-probe/1.35"`,
+      `2026-12-06T10:16:33Z 10.244.1.72 - - [06/Dec/2026:10:16:33 +0000] "POST /upload.php HTTP/1.1" 200 12 "-" "Python-urllib/3.12"`,
+    ].join("\n");
+    expect(webRequests(text, 0, Date.parse("2027-01-01T00:00:00Z")).map((r) => r.path)).toEqual(["/upload.php"]);
+  });
+});
+

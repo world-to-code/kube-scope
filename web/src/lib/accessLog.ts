@@ -104,12 +104,20 @@ export function parseAccessLine(line: string): WebRequest | null {
   return { at, method: m[1] ?? "", path: clip(m[2] ?? ""), status: Number(m[3]), client, agent: clip(agent), raw: clip(body) };
 }
 
-/** 로그 글 전체에서 [from, to] 의 요청. 오래된 것부터. */
+// 사람·공격자가 아닌 상태 검사 (쿠버네티스 프로브, 로드밸런서·모니터링 헬스체크): 10초마다 찍혀 공격 요청을 덮는다
+const HEALTH_AGENT = /^(kube-probe|ELB-HealthChecker|GoogleHC|Prometheus|Blackbox Exporter|Consul Health Check)\b/i;
+
+/** 상태 검사 요청인지 (프로브·헬스체크 User-Agent). */
+export function isHealthCheck(r: WebRequest): boolean {
+  return HEALTH_AGENT.test(r.agent);
+}
+
+/** 로그 글 전체에서 [from, to] 의 요청. 오래된 것부터. 상태 검사는 뺀다. */
 export function webRequests(text: string, from: number, to: number): WebRequest[] {
   const out: WebRequest[] = [];
   for (const line of text.split("\n")) {
     const r = parseAccessLine(line);
-    if (r && r.at >= from && r.at <= to) out.push(r);
+    if (r && r.at >= from && r.at <= to && !isHealthCheck(r)) out.push(r);
   }
   return out.sort((a, b) => a.at - b.at);
 }
