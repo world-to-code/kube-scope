@@ -279,13 +279,13 @@ func (s *State) Can(user string, p Permission, sc Scope) bool {
 	if _, ok := Catalog[p]; !ok {
 		return false
 	}
-	if s.root(user) {
+	if s.root(user) && RootHas(p) {
 		return true
 	}
 	return slices.ContainsFunc(s.held(user), func(g Grant) bool { return s.covers(g, p, sc) })
 }
 
-// Explain 은 user 가 (p, sc) 를 할 수 있게 해 주는 권한들이다 (직접 받았거나 그룹으로). 최고 관리자는 권한 없이도 된다.
+// Explain 은 user 가 (p, sc) 를 할 수 있게 해 주는 권한들이다 (직접 받았거나 그룹으로). 최고 관리자는 권한 없이도 된다 (Secret 은 빼고).
 func (s *State) Explain(user string, p Permission, sc Scope) []Grant {
 	var out []Grant
 	for _, g := range s.held(user) {
@@ -302,7 +302,7 @@ func (s *State) MaySee(user string, p Permission, namespace, group, resource str
 	if _, ok := Catalog[p]; !ok {
 		return false
 	}
-	if s.root(user) {
+	if s.root(user) && RootHas(p) {
 		return true
 	}
 	return slices.ContainsFunc(s.held(user), func(g Grant) bool {

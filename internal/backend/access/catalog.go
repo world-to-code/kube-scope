@@ -76,7 +76,12 @@ type Info struct {
 	Change bool
 	// Ready 가 아니면 줄 수 없다. 미리 준 권한이 기능을 배포하는 순간 살아나면 안 된다.
 	Ready bool
+	// Explicit 면 최고 관리자도 따로 받아야 한다 (Secret). 최고 관리자는 자기에게 줄 수 있다.
+	Explicit bool
 }
+
+// RootHas 는 최고 관리자가 받지 않아도 가진 권한인지다.
+func RootHas(p Permission) bool { return !Catalog[p].Explicit }
 
 var (
 	view    = []Permission{ResourceView}
@@ -103,8 +108,9 @@ var Catalog = map[Permission]Info{
 	ConfigValues:    {Label: "ConfigMap 값 보기", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Roles: []string{"kubescope-user-configmap-read"}, Ready: true},
 	ConfigEdit:      {Label: "ConfigMap 값 수정", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Roles: []string{"kubescope-user-configmap-edit"}, Change: true, Ready: true},
 	// Secret 은 수집하지 않는다. 보는 순간 live 가 사용자의 신원으로 읽고, 보호하는 네임스페이스에는 역할을 연결하지 않는다.
-	SecretView:   {Label: "Secret 목록 보기", Resources: secrets, Roles: []string{RoleSecretList}, Ready: true},
-	SecretValues: {Label: "Secret 값 보기", Keyed: true, Resources: secrets, Implies: []Permission{SecretView}, Roles: []string{RoleSecretRead}, Ready: true},
+	// 최고 관리자도 권한을 받아야 본다 (Explicit).
+	SecretView:   {Label: "Secret 목록 보기", Resources: secrets, Roles: []string{RoleSecretList}, Ready: true, Explicit: true},
+	SecretValues: {Label: "Secret 값 보기", Keyed: true, Resources: secrets, Implies: []Permission{SecretView}, Roles: []string{RoleSecretRead}, Ready: true, Explicit: true},
 
 	// 예전의 쿠버네티스 권한. 이제 위의 권한(Roles)에서 저절로 연결하므로 줄 수 없고(Ready 아님), 남은 것은 연결하지 않는다.
 	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.

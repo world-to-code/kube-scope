@@ -100,7 +100,7 @@ export function CheckPanel({ me, units, user }: { me: AccessMe; units: readonly 
 
       {result ? (
         <div className="flex flex-col gap-3" aria-label="확인 결과">
-          {result.root ? <p className="text-sm font-semibold text-ink">최고 관리자라서 모든 것을 할 수 있습니다.</p> : null}
+          {result.root ? <p className="text-sm font-semibold text-ink">최고 관리자라서 Secret 말고는 모든 것을 할 수 있습니다. Secret 은 받은 권한으로만 봅니다.</p> : null}
           <section>
             <h4 className="mb-1 text-sm font-bold text-st-healthy">{`할 수 있음 ${allowed.length}`}</h4>
             {allowed.length === 0 ? <p className="text-sm text-ink-3">없습니다.</p> : null}

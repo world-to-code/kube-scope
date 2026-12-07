@@ -986,6 +986,8 @@ export interface AccessPermission {
   change?: boolean;
   /** false 면 아직 없는 기능이라 줄 수 없다 */
   ready: boolean;
+  /** 최고 관리자도 따로 받아야 쓸 수 있다 (Secret) */
+  explicit?: boolean;
   /** 쓸 수 있는 "그룹/리소스". 비어 있으면 모두 */
   resources: string[];
   implies: string[];

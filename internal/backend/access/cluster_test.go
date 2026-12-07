@@ -130,14 +130,14 @@ func TestBindings(t *testing.T) {
 	if got := s.GrantBindings(s.grants["c"], existing); !slices.Equal(got, whole[2:]) {
 		t.Errorf("사용 중지한 그룹원: %v", got)
 	}
-	// 최고 관리자는 받지 않아도 보호하는 네임스페이스까지 모든 곳에 모든 역할이 있다. 표시 역할은 보호하는 곳에만 있다. 사용 중지하면 없다.
+	// 최고 관리자는 받지 않아도 보호하는 네임스페이스까지 모든 곳에 모든 역할이 있다 (Secret 역할은 빼고). 표시 역할은 보호하는 곳에만 있다. 사용 중지하면 없다.
 	root := func(disabled bool) []Binding {
 		return NewState(now, []Unit{{ID: "top"}}, []User{{ID: "r", Unit: "top", Root: true, Disabled: disabled}}, nil, nil, nil).Bindings(existing)
 	}
 	got := root(false)
 	for role := range RoleResources {
 		for _, ns := range existing {
-			expect := role != RoleRoot || slices.Contains(Protected, ns)
+			expect := (role != RoleRoot || slices.Contains(Protected, ns)) && role != RoleSecretList && role != RoleSecretRead
 			if slices.Contains(got, Binding{"r", ns, role}) != expect {
 				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, role, expect)
 			}
@@ -218,10 +218,23 @@ func TestSecretGrants(t *testing.T) {
 	if !s.MaySee("dev", SecretView, "shop", "", "secrets") || s.MaySee("dev", SecretView, "bank", "", "secrets") || s.MaySee("lead", SecretView, "shop", "", "secrets") {
 		t.Error("MaySee 가 틀렸다")
 	}
-	if !s.MaySee("root", SecretView, "kube-system", "", "secrets") {
-		t.Error("최고 관리자")
+	// 최고 관리자도 Secret 은 받아야 본다. 받으면 그 범위만 보고, 바인딩은 다른 사용자처럼 보호하는 네임스페이스 밖에만.
+	if s.MaySee("root", SecretView, "shop", "", "secrets") || s.Can("root", SecretValues, sec("shop", "app-db", "user")) || s.MaySee("root", SecretView, "kube-system", "", "secrets") {
+		t.Error("받지 않은 최고 관리자가 Secret 을 본다")
 	}
-	_, err := s.Issue("root", Grant{User: "dev", Permission: SecretValues, Scope: sec("shop", "x", "")})
+	if !s.Can("root", ResourceView, Scope{Namespace: "kube-system", Resource: "pods", Name: "x"}) {
+		t.Error("최고 관리자는 Secret 말고는 받지 않아도 된다")
+	}
+	self, err := s.Issue("root", Grant{ID: "self", User: "root", Permission: SecretValues, Scope: sec(Any, Any, Any)})
+	want(t, "최고 관리자가 자기에게 Secret 권한", err, nil)
+	given := state(nil, self)
+	if !given.Can("root", SecretValues, sec("shop", "app-db", "user")) || !given.MaySee("root", SecretView, "shop", "", "secrets") {
+		t.Error("받은 최고 관리자가 Secret 을 못 본다")
+	}
+	if b := given.Bindings(existing); slices.Contains(b, Binding{"root", "kube-system", RoleSecretRead}) || !slices.Contains(b, Binding{"root", "shop", RoleSecretRead}) {
+		t.Errorf("받은 최고 관리자의 Secret 바인딩: %v", b)
+	}
+	_, err = s.Issue("root", Grant{User: "dev", Permission: SecretValues, Scope: sec("shop", "x", "")})
 	want(t, "키 없이 값 권한", err, ErrInvalid)
 	if got := s.GrantBindings(s.grants["key"], existing); !slices.Equal(got, bound("dev", "shop", RoleSecretList, RoleSecretRead)) {
 		t.Errorf("바인딩: %v", got)

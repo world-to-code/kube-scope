@@ -48,7 +48,7 @@ function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
   if (me.root) {
     return (
       <div className="flex flex-col gap-3">
-        <EmptyState title="최고 관리자입니다" hint="권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다." />
+        <EmptyState title="최고 관리자입니다" hint="권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다. Secret 은 예외로, 최고 관리자도 권한을 받아야 봅니다." />
         {tokens}
       </div>
     );
@@ -243,7 +243,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
       ) : null}
 
       <Section
-        title={user?.root ? "모든 권한" : assignments.length > 0 ? `직접 받은 권한 ${grants.length}개` : `권한 ${grants.length}개`}
+        title={user?.root ? `모든 권한 (Secret 은 받은 것만${grants.length > 0 ? `, 받은 권한 ${grants.length}개` : ""})` : assignments.length > 0 ? `직접 받은 권한 ${grants.length}개` : `권한 ${grants.length}개`}
         action={
           <div className="flex flex-wrap items-center gap-2">
             {grants.length > 0 ? (
@@ -260,7 +260,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
                 ))}
               </div>
             ) : null}
-            {can("grant.create") && !user?.root ? (
+            {can("grant.create") ? (
               <button type="button" onClick={() => setGiving(true)} className={PRIMARY}>
                 권한 주기·고치기
               </button>
@@ -276,10 +276,11 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
         {user?.root ? (
           <p className="px-5 py-4 text-sm text-ink-2">
             최고 관리자는 권한을 따로 받지 않아도 시스템과 KubeScope의 네임스페이스를 포함해 모든 곳에서 모든 기능을 쓸 수 있습니다. 새 네임스페이스에도 자동으로 적용됩니다.
+            Secret 만은 예외로, 최고 관리자도 권한 주기로 받아야 봅니다. 시스템과 KubeScope의 네임스페이스의 Secret 은 받아도 볼 수 없습니다.
           </p>
         ) : null}
         {user?.root && grants.length > 0 ? (
-          <p className="px-5 pb-3 text-sm text-ink-3">아래는 최고 관리자가 되기 전에 받았거나 예전 방식으로 받은 권한입니다. 아무 효과가 없으니 거두어도 됩니다.</p>
+          <p className="px-5 pb-3 text-sm text-ink-3">아래 권한 가운데 Secret 권한만 효과가 있습니다. 나머지는 최고 관리자가 되기 전에 받았거나 예전 방식으로 받은 것이라 거두어도 됩니다.</p>
         ) : null}
         {grants.length === 0 && !user?.root ? <p className="px-5 py-4 text-sm text-ink-3">내가 볼 수 있는 권한이 없습니다. 권한 주기·고치기로 줄 수 있습니다.</p> : null}
         {view === "group" ? (

@@ -571,11 +571,12 @@ func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 		Ready      bool                `json:"ready"`
 		Resources  []string            `json:"resources"`
 		Implies    []access.Permission `json:"implies"`
+		Explicit   bool                `json:"explicit"` // 최고 관리자도 받아야 한다 (Secret)
 	}
 	catalog := []item{}
 	for id, v := range access.Catalog {
 		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Role != "", v.Change, v.Ready,
-			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...)})
+			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...), v.Explicit})
 	}
 	slices.SortFunc(catalog, func(a, b item) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	mine, err := s.withStates(r.Context(), st, st.Effective(who.ID), who.ID)
@@ -784,7 +785,8 @@ func (s *Server) check(r *http.Request, who store.Actor) (any, error) {
 				}
 			}
 		}
-		item.Allowed = st.Root(in.User) || len(via) > 0 && !item.Partial
+		rootHas := st.Root(in.User) && access.RootHas(p)
+		item.Allowed = rootHas || len(via) > 0 && !item.Partial
 		var shown []access.Grant
 		for _, g := range via {
 			if visible[g.ID] {
@@ -805,7 +807,7 @@ func (s *Server) check(r *http.Request, who store.Actor) (any, error) {
 					item.Kubernetes = g.Cluster
 				}
 			}
-			if st.Root(in.User) {
+			if rootHas {
 				item.Kubernetes = store.BindingApplied // 최고 관리자는 관리기가 모든 곳에 연결한다
 			}
 		}

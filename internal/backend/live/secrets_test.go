@@ -56,14 +56,17 @@ func TestSecrets(t *testing.T) {
 	}
 	view := grant(access.SecretView, sec("app-*", ""))
 	userKey := access.Grant{ID: "k", User: user1, Permission: access.SecretValues, Scope: sec("app-db", "user")}
+	// 최고 관리자도 Secret 은 받아야 본다
+	all := access.Grant{ID: "a", User: user1, Permission: access.SecretValues, Scope: sec(access.Any, access.Any)}
 	gr := schema.GroupResource{Resource: "secrets"}
 	const list, keys, value = "secrets/list", "secrets/keys", "secrets/value"
 	cases := []secretCase{
 		{name: "목록: 허락된 이름만", path: list, body: `{"namespace":"shop"}`, grants: []access.Grant{view}, status: 200, asked: true, has: []string{`"app-db"`, `"more":false`}, lacks: []string{`"other"`}, audit: ""},
-		{name: "목록: 최고 관리자는 모두", path: list, body: `{"namespace":"shop"}`, root: true, status: 200, asked: true, has: []string{`"app-db"`, `"other"`}, audit: ""},
+		{name: "목록: 최고 관리자도 받지 않으면 묻지 않는다", path: list, body: `{"namespace":"shop"}`, root: true, status: 403, audit: "forbidden"},
+		{name: "목록: 받은 최고 관리자는 모두", path: list, body: `{"namespace":"shop"}`, root: true, grants: []access.Grant{all}, status: 200, asked: true, has: []string{`"app-db"`, `"other"`}, audit: ""},
 		{name: "목록: 권한이 없으면 묻지 않는다", path: list, body: `{"namespace":"shop"}`, status: 403, audit: "forbidden"},
 		{name: "다른 클러스터를 고른 화면: 묻지도 기록하지도 않는다", path: list + "?cluster=east", body: `{"namespace":"shop"}`, root: true, status: 404, audit: "-"},
-		{name: "자기 클러스터 이름은 된다", path: list + "?cluster=default", body: `{"namespace":"shop"}`, root: true, status: 200, asked: true, has: []string{`"other"`}, audit: ""},
+		{name: "자기 클러스터 이름은 된다", path: list + "?cluster=default", body: `{"namespace":"shop"}`, root: true, grants: []access.Grant{all}, status: 200, asked: true, has: []string{`"other"`}, audit: ""},
 		{name: "목록: 다른 네임스페이스", path: list, body: `{"namespace":"bank"}`, grants: []access.Grant{view}, status: 403, audit: "forbidden"},
 		{name: "목록: RBAC 거부", path: list, body: `{"namespace":"shop"}`, grants: []access.Grant{view}, kube: apierrors.NewForbidden(gr, "", errors.New("SECRETVALUE")), status: 403, asked: true, audit: "kubernetes_forbidden"},
 		{name: "목록: API 서버 오류", path: list, body: `{"namespace":"shop"}`, grants: []access.Grant{view}, kube: errors.New("SECRETVALUE"), status: 502, asked: true, audit: "-"},
@@ -72,19 +75,19 @@ func TestSecrets(t *testing.T) {
 		{name: "키: 목록 권한만 있으면 묻지 않는다", path: keys, body: `{"namespace":"shop","name":"app-db"}`, grants: []access.Grant{view}, status: 403, audit: "forbidden"},
 		{name: "키: 볼 수 없는 Secret 은 없다고 한다", path: keys, body: `{"namespace":"shop","name":"other"}`, grants: []access.Grant{view, userKey}, status: 404, audit: "not_found"},
 		{name: "값: 허락된 키", path: value, body: `{"namespace":"shop","name":"app-db","key":"user"}`, grants: []access.Grant{userKey}, status: 200, asked: true, has: []string{`"value":"admin"`}, audit: ""},
-		{name: "값: 최고 관리자도 사용자 신원으로", path: value, body: `{"namespace":"shop","name":"app-db","key":"user"}`, root: true, status: 200, asked: true, has: []string{`"value":"admin"`, `"binary":false`}, audit: ""},
+		{name: "값: 최고 관리자도 사용자 신원으로", path: value, body: `{"namespace":"shop","name":"app-db","key":"user"}`, root: true, grants: []access.Grant{all}, status: 200, asked: true, has: []string{`"value":"admin"`, `"binary":false`}, audit: ""},
 		{name: "값: 다른 키는 거부", path: value, body: `{"namespace":"shop","name":"app-db","key":"password"}`, grants: []access.Grant{userKey}, status: 403, audit: "forbidden"},
 		{name: "값: 볼 수 없는 Secret", path: value, body: `{"namespace":"shop","name":"other","key":"user"}`, grants: []access.Grant{userKey}, status: 404, audit: "not_found"},
 		{name: "값: 키에 *", path: value, body: `{"namespace":"shop","name":"app-db","key":"*"}`, root: true, status: 400, audit: "-"},
 		{name: "값: 모르는 필드", path: value, body: `{"namespace":"shop","name":"app-db","key":"user","as":"x"}`, root: true, status: 400, audit: "-"},
-		{name: "값: RBAC 거부", path: value, body: `{"namespace":"shop","name":"app-db","key":"user"}`, root: true, kube: apierrors.NewForbidden(gr, "app-db", errors.New("SECRETVALUE")), status: 403, asked: true, audit: "kubernetes_forbidden"},
+		{name: "값: RBAC 거부", path: value, body: `{"namespace":"shop","name":"app-db","key":"user"}`, root: true, grants: []access.Grant{all}, kube: apierrors.NewForbidden(gr, "app-db", errors.New("SECRETVALUE")), status: 403, asked: true, audit: "kubernetes_forbidden"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) { runSecret(t, c, nil) })
 	}
 	// 기록하지 못하면 값을 주지 않는다.
 	t.Run("값: 감사 기록 실패", func(t *testing.T) {
-		runSecret(t, secretCase{path: value, body: `{"namespace":"shop","name":"app-db","key":"user"}`, root: true, status: 500, asked: true, audit: ""}, errors.New("db"))
+		runSecret(t, secretCase{path: value, body: `{"namespace":"shop","name":"app-db","key":"user"}`, root: true, grants: []access.Grant{all}, status: 500, asked: true, audit: ""}, errors.New("db"))
 	})
 }
 

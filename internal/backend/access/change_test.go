@@ -20,9 +20,9 @@ func TestChangePermissions(t *testing.T) {
 		return g
 	}
 	s := state(nil)
-	// root 는 받지 않아도 모두 할 수 있다. 다른 사람은 받은 것만 한다.
+	// root 는 받지 않아도 모두 할 수 있다 (Secret 은 빼고). 다른 사람은 받은 것만 한다.
 	for p := range Catalog {
-		if !s.Can("root", p, web) || s.Can("dev", p, web) {
+		if s.Can("root", p, web) != RootHas(p) || s.Can("dev", p, web) {
 			t.Errorf("%s: root %v, dev %v", p, s.Can("root", p, web), s.Can("dev", p, web))
 		}
 	}

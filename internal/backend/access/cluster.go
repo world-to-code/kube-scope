@@ -57,7 +57,7 @@ const RoleView = "kubescope-user-view"
 // 사용자 변경 정책(changes-policy.yaml)이 이 동사를 확인해야 보호하는 네임스페이스의 변경과 터미널을 허용한다.
 const RoleRoot = "kubescope-user-root"
 
-// Secret 을 읽는 역할. 클러스터를 바꾸지는 않지만 보호하는 네임스페이스에는 최고 관리자에게도 연결하지 않는다.
+// Secret 을 읽는 역할. 최고 관리자에게도 저절로 연결하지 않는다: 받은 권한으로만, 보호하는 네임스페이스에는 받아도 연결하지 않는다.
 const (
 	RoleSecretList = "kubescope-user-secret-list"
 	RoleSecretRead = "kubescope-user-secret-read"
@@ -137,12 +137,15 @@ func (s *State) Bindings(namespaces []string) []Binding {
 	return slices.Compact(out)
 }
 
-// rootBindings 는 최고 관리자의 바인딩이다: 모든 네임스페이스의 모든 역할이고, 표시 역할은 보호하는 네임스페이스에만 더한다.
+// rootBindings 는 최고 관리자의 바인딩이다: 모든 네임스페이스의 모든 역할이고(받아야 하는 권한의 역할은 빼고), 표시 역할은 보호하는 네임스페이스에만 더한다.
 // 보호하는 네임스페이스의 다른 역할은 정책이 표시를 먼저 확인한다 (binder 가 표시를 먼저 만든다).
 // 사용자 신원으로 확인하는 것은 최고 관리자도 같으므로, 확인을 건너뛰지 않고 실제 권한을 연결한다.
 func rootBindings(user string, namespaces []string) []Binding {
 	var out []Binding
 	for role := range RoleResources {
+		if explicitRole(role) {
+			continue
+		}
 		for _, ns := range namespaces {
 			if role != RoleRoot || slices.Contains(Protected, ns) {
 				out = append(out, Binding{User: user, Namespace: ns, Role: role})
@@ -150,6 +153,16 @@ func rootBindings(user string, namespaces []string) []Binding {
 		}
 	}
 	return out
+}
+
+// explicitRole 은 최고 관리자도 권한을 받아야 연결하는 역할이다.
+func explicitRole(role string) bool {
+	for _, info := range Catalog {
+		if info.Explicit && slices.Contains(info.Roles, role) {
+			return true
+		}
+	}
+	return false
 }
 
 // ProtectedRole 은 보호하는 네임스페이스에 연결하지 않는 역할이다: 클러스터를 바꾸거나 Secret 을 읽는다.

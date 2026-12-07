@@ -232,6 +232,8 @@ kubectl -n kubescope exec deploy/backend -- /app root-link
 
 최고 관리자는 모든 네임스페이스에서 모든 것을 할 수 있습니다. 따로 권한을 줄 필요가 없고, `binder` 가 최고 관리자의 신원에 역할을 자동으로 연결합니다.
 
+**Secret 만은 예외입니다.** 최고 관리자도 Secret 목록·값 권한을 받아야 봅니다 (**권한 → 사용자** 에서 자기에게 줄 수 있고, 주고 거둔 일이 감사 기록에 남습니다). 받아도 아래 보호하는 다섯 네임스페이스의 Secret 은 볼 수 없습니다.
+
 ## 선택 연동
 
 KubeScope 는 쿠버네티스 API 만으로 돕니다. 아래는 아무 도구 없이 늘 보입니다.
@@ -569,7 +571,7 @@ ConfigMap·Secret 값, 로그, YAML은 요청할 때 그 자리에서 읽어 보
 
 ### 보호하는 네임스페이스
 
-`kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 다섯 곳에는 **최고 관리자만** 권한이 연결됩니다. 일반 사용자에게 `*` 로 줘도 이 다섯은 빠집니다. 정책 `kubescope-users-changes` 는 이 다섯 곳에서의 변경과 터미널을 최고 관리자의 표시 역할(`kubescope-user-root`)이 있을 때만 허락합니다. 목록을 바꾸려면 `deploy/kubescope-access/policy.yaml`, `deploy/kubescope-live/changes-policy.yaml`, `internal/backend/access/cluster.go`, `web/src/lib/policy.ts` 를 함께 고쳐야 합니다 (시험이 서로 같은지 확인합니다).
+`kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 다섯 곳에는 **최고 관리자만** 권한이 연결됩니다 (Secret 역할은 최고 관리자에게도 연결하지 않습니다). 일반 사용자에게 `*` 로 줘도 이 다섯은 빠집니다. 정책 `kubescope-users-changes` 는 이 다섯 곳에서의 변경과 터미널을 최고 관리자의 표시 역할(`kubescope-user-root`)이 있을 때만 허락합니다. 목록을 바꾸려면 `deploy/kubescope-access/policy.yaml`, `deploy/kubescope-live/changes-policy.yaml`, `internal/backend/access/cluster.go`, `web/src/lib/policy.ts` 를 함께 고쳐야 합니다 (시험이 서로 같은지 확인합니다).
 
 ### 사용자 신원이 바꿀 수 있는 것
 
