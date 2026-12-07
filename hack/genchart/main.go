@@ -60,6 +60,8 @@ func main() {
 		{"zz-loki-read.yaml", ".Values.loki.url", func() ([]byte, error) { return files(main, "deploy/components/loki/loki-read.yaml") }},
 		{"zz-hubble-read.yaml", "and .Values.integrations.hubble.enabled .Values.integrations.hubble.relay", func() ([]byte, error) { return files(main, "deploy/components/hubble/hubble-read.yaml") }},
 		{"zz-mcp-clients.yaml", ".Values.mcp.clients", func() ([]byte, error) { return files(main, "deploy/components/mcp-clients/policies.yaml") }},
+		{"zz-github-portable.yaml", `eq .Values.github.egress "portable"`, func() ([]byte, error) { return files(main, "deploy/components/github/github-egress.yaml") }},
+		{"zz-github-cilium.yaml", `eq .Values.github.egress "cilium"`, func() ([]byte, error) { return files(main, "deploy/components/github-cilium/github-egress.yaml") }},
 	})
 	// 다른 클러스터의 agent: 운영과 같은 권한(deploy/kubescope-agent)과 같은 Deployment(deploy/base 의 agent 부분).
 	agent := opts{tags: map[string]string{}, agent: true}

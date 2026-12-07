@@ -115,6 +115,15 @@ mcp:
 hooks:
   from: []
 
+# 저장소 연결(GitHub App): backend 가 api.github.com:443 으로 나가는 길. 기본 네트워크 정책은 밖으로 나가는 길을 막는다.
+#   "": 만들지 않음 (저장소 연결을 쓰지 않거나 따로 연다), portable: 어느 CNI 나 (사설 대역만 빼고 443), cilium: 이름(api.github.com)으로만
+github:
+  egress: ""
+
+# 차트에 없는, 이 클러스터에만 있는 리소스를 그대로 더한다 (예: External Secrets Operator 의 ExternalSecret, 알림 규칙).
+# 값은 쿠버네티스 매니페스트 하나씩이고 템플릿으로 풀지 않는다 (Prometheus 의 {{ $labels }} 를 그대로 쓸 수 있다).
+extraObjects: []
+
 # 다른 클러스터의 agent 를 받는다 (charts/kubescope-agent). 받는 곳은 backend 의 gRPC 9090 이다.
 # backend 는 TLS 를 하지 않으므로, 바깥에는 TLS 를 끝내는 게이트웨이(GRPCRoute)나 인그레스로만 연다.
 ingest:

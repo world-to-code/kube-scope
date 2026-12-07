@@ -1,0 +1,5 @@
+{{- /* values 의 extraObjects: 이 클러스터에만 있는 리소스를 그대로 더한다 (템플릿으로 풀지 않는다) */ -}}
+{{- range .Values.extraObjects }}
+---
+{{ toYaml . }}
+{{- end }}

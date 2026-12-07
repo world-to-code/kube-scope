@@ -154,6 +154,8 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 | `integrations.*` | 모두 꺼짐 | 클러스터에 있는 보안·네트워크 도구를 골라 켭니다: `tetragon`, `runtimeJudge`, `hubble`, `istio`. [선택 연동](#선택-연동)을 봅니다 |
 | `mcp.clients` | `false` | 라벨 `kubescope.io/mcp-client: "true"` 인 Pod 가 `/mcp` 에 닿는 길을 엽니다. [AI 에이전트 잇기](#ai-에이전트-잇기-mcp) |
 | `hooks.from` | 없음 | Alertmanager 나 챗봇이 `/hooks/` 에 닿는 길을 엽니다 (NetworkPolicy 의 `from`). [채널](#채널-알림함) |
+| `github.egress` | 없음 | 저장소 연결(GitHub App)에서 backend 가 `api.github.com:443` 으로 나가는 길. `portable`(사설 대역만 빼고 443) 또는 `cilium`(이름으로만) |
+| `extraObjects` | 없음 | 차트에 없는, 그 클러스터에만 있는 매니페스트를 그대로 더합니다 (예: External Secrets 의 ExternalSecret, 알림 규칙). 템플릿으로 풀지 않습니다 |
 | `image.registry`, `image.tags.<부품>`, `image.postgres` | `ghcr.io/world-to-code/kube-scope`, 차트에 담긴 태그, `postgres:17-alpine` | 이미지를 사내 레지스트리로 옮겼을 때 바꿉니다. 태그는 부품(agent, backend, live, binder, web)마다 따로 줄 수 있습니다 |
 | `clientIpHeader` | 없음 | 감사 기록에 남길 접속 IP 의 헤더 ([설정](#설정)의 `CLIENT_IP_HEADER`) |
 | `extraEnv.<부품>` | 없음 | agent, backend, live 에 더할 환경 변수. OIDC 설정과 agent 의 수집 설정을 여기에 넣습니다. 예: `{ backend: [{ name: USAGE_RETENTION_HOURS, value: "72" }] }` |
@@ -397,7 +399,7 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
 준비할 것은 세 가지입니다.
 
 - 열쇠: `kubectl -n kubescope create secret generic kubescope-secret-key --from-literal=key="$(openssl rand -base64 32)"` (External Secrets 구성 요소를 쓰면 자동으로 만들어집니다). 없으면 이 기능만 꺼지고 화면이 이유를 알려 줍니다.
-- 나가는 길: backend 가 `api.github.com:443` 에 닿아야 합니다. `deploy/components/github` (어느 CNI 나) 또는 `github-cilium` (이름으로 좁힘) 을 켭니다.
+- 나가는 길: backend 가 `api.github.com:443` 에 닿아야 합니다. 차트는 `github.egress` 를 `portable`(어느 CNI 나) 또는 `cilium`(이름으로 좁힘)으로, kustomize 는 `deploy/components/github` 또는 `github-cilium` 을 켭니다.
 - `PUBLIC_URL`: GitHub 가 브라우저를 돌려보낼 주소입니다. 브라우저가 여는 주소면 되고, GitHub 가 이 주소에 직접 접속하지는 않으므로 사설망 안의 주소여도 됩니다.
 
 연결하면 **재연** 화면의 Argo CD 배포 줄에 커밋 제목, 작성자, 그 커밋을 넣은 PR 이 붙습니다. Argo CD Application 의 저장소 주소가 앱을 설치한 저장소일 때만 붙고, 아니면 전처럼 커밋 번호만 보입니다. 리소스 상세의 **배포 출처** 에는 그 리소스가 만들어질 때 적용돼 있던 배포가 나옵니다: 파드라면 그 ReplicaSet 이 생길 때의 커밋과 PR, 그것을 관리하는 Argo CD 앱. 워크로드는 지금 버전(가장 최근 ReplicaSet)이 나올 때의 배포입니다. Argo CD 는 저장소의 최신 커밋에 동기화하므로 배포 커밋이 그 앱과 상관없는 커밋일 수 있습니다. 그럴 때는 앱 경로(`source.path`)를 그 시점에 마지막으로 바꾼 커밋을 **이 앱을 바꾼 커밋** 으로 따로 보여 줍니다. 차트와 값 파일 저장소를 함께 쓰는 여러 소스 앱은 Git 저장소 쪽의 커밋을 읽습니다. Argo CD 가 관리하지 않거나 배포 이력(기본 10건)보다 오래된 리소스에는 나오지 않습니다. 배포 저장소와 앱 저장소가 따로면, 배포 커밋의 제목에 적힌 커밋 번호(예: `이미지 갱신 a2b1ea0`)를 앱이 읽을 수 있는 저장소에서 찾아 **원본 커밋**과 그 PR 까지 보여 줍니다. 그러려면 앱 저장소에도 앱을 설치해야 합니다. 커밋마다 넣은 PR, 메시지에 적힌 이슈(`#12`)와 PR 이 닫는 이슈가 붙고, PR 이 없으면 직접 들어간 커밋이라고 적습니다. 이슈는 앱에 Issues 읽기 권한이 있어야 보입니다: 예전에 만든 앱이면 저장소 연결 화면이 빠진 권한과 더하는 곳을 알려 줍니다. 읽은 내용은 backend 가 잠깐 기억합니다 (PR 까지 찾은 커밋 24시간, 그 밖은 5분).
