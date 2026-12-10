@@ -691,7 +691,7 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 
 기본값은 `deploy/base` 의 매니페스트(차트도 같습니다)에 적힌 값입니다. agent 의 수집 설정을 어떻게 고르는지는 [수집 대상 고르기](#수집-대상-고르기)에, 로그인 설정은 [OIDC로 로그인하기](#oidc로-로그인하기)에 있습니다.
 
-설정을 바꿀 때는 `deploy/base` 를 직접 고치기보다 `deploy/install/kustomization.yaml` 에 `patches` 를 더하는 편이 업그레이드할 때 편합니다. 이 저장소를 만든 사람의 설정(`deploy/kubescope`)이 그렇게 만든 예입니다.
+설정을 바꿀 때는 `deploy/base` 를 직접 고치기보다 `deploy/install/kustomization.yaml` 에 `patches` 를 더하는 편이 업그레이드할 때 편합니다. Helm 이라면 값 파일에 덮어쓸 값만 적습니다.
 
 **감사 기록은 자동으로 지우지 않습니다.** `RETENTION_DAYS` 는 이벤트와 변경 이력만 정리합니다. 감사 기록에는 터미널에서 입력한 명령도 들어 있으니, 오래 두고 싶지 않다면 DB에서 직접 정리하는 절차를 정해 두세요.
 
