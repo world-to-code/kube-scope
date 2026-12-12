@@ -24,7 +24,8 @@ sidebar:
 | backend, live | `CLIENT_IP_HEADER` | 없음 | 감사 기록에 남길 접속 IP의 헤더 (예: `X-Forwarded-For`). **믿을 수 있는 프록시가 덮어쓰는 헤더만** 쓰세요 |
 | agent | `KUBESCOPE_EXTRA_RESOURCES` | `all` | 기본 종류 말고 더 볼 종류. 쉼표로 이름을 적거나 `all`. 없는 CRD나 권한 없는 종류는 건너뜁니다 |
 | agent | `KUBESCOPE_EXCLUDE_NAMESPACES` | `kube-public,kube-node-lease` | 지켜보지 않을 네임스페이스 |
-| agent | `KUBESCOPE_QUARANTINE_LABELS` | `security.kube-chatops/quarantine` | 값이 `true` 면 격리로 보는 라벨 키 (쉼표로 여럿). 격리된 파드는 컨테이너가 멀쩡해도 오류(`Quarantined`)로 기록됩니다. `-` 면 끕니다 |
+| agent | `KUBESCOPE_QUARANTINE_LABELS` | `kubescope.io/quarantine` | 값이 `true` 면 격리로 보는 라벨 키 (쉼표로 여럿). 격리된 파드는 컨테이너가 멀쩡해도 오류(`Quarantined`)로 기록됩니다. `-` 면 끕니다. Helm 값 `quarantine.label` 이 채웁니다 |
+| backend | `QUARANTINE_LABEL` | `kubescope.io/quarantine` | 보안 › 격리된 파드가 찾는 라벨 하나. 근거·시각·원래 라벨은 같은 앞부분의 어노테이션에서 읽습니다. Helm 값 `quarantine.label` 이 agent 와 같은 값으로 채웁니다 |
 | agent | `KUBESCOPE_EXCLUDE_RESOURCES` | `secrets` | 지켜보지 않을 종류. `secrets` 는 빼지 마세요 |
 | agent | `KUBESCOPE_CATALOG` | `true` | 전체 종류 화면에 쓸, 모든 API 종류의 이름과 상태 열을 10분마다 읽습니다 |
 | agent | `KUBESCOPE_CATALOG_EXCLUDE` | `reports.kyverno.io` | 전체 종류 화면에서 뺄 것 (`그룹` 이나 `그룹/리소스`) |

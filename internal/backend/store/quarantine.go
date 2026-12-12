@@ -15,15 +15,15 @@ import (
 	"github.com/world-to-code/kube-scope/internal/agent/normalizer"
 )
 
-// DefaultQuarantineLabel 은 격리 라벨의 기본값이다 (kube-chatops 가 쓰는 이름).
-const DefaultQuarantineLabel = "security.kube-chatops/quarantine"
+// DefaultQuarantineLabel 은 격리 라벨의 기본값이다. 에이전트와 같은 값을 쓴다.
+const DefaultQuarantineLabel = normalizer.DefaultQuarantineLabel
 
 // QuarantineLabel 은 보안 도구가 격리한 파드에 붙이는 라벨이다. 도구는 이 라벨만 남기고 원래 라벨을 모두 떼므로
 // 서비스·컨트롤러에서 빠지고, 네트워크 정책이 모든 통신을 막는다. 근거는 어노테이션에 남는다.
 // 다른 도구를 쓰면 SetQuarantineLabel 로 바꾼다 (QUARANTINE_LABEL). 에이전트의 KUBESCOPE_QUARANTINE_LABELS 와 맞춘다.
 var QuarantineLabel = DefaultQuarantineLabel
 
-// 격리 도구가 남기는 근거·시각·원래 라벨 어노테이션. 라벨과 같은 앞부분(예: security.kube-chatops/)을 쓴다.
+// 격리 도구가 남기는 근거·시각·원래 라벨 어노테이션. 라벨과 같은 앞부분(예: kubescope.io/)을 쓴다.
 var quarantineReason, quarantineAt, quarantineOriginal = quarantineAnnotations(DefaultQuarantineLabel)
 
 // 라벨 이름은 SQL 문장에 그대로 들어간다. 쿠버네티스 라벨 키 모양(앞부분/이름)만 받는다.
@@ -60,11 +60,8 @@ func QuarantineAnnotations() (reason, at, original string) {
 
 func hasQuarantine() string { return "(status_json->'meta'->'labels') ? '" + QuarantineLabel + "'" }
 
-// quarantineIndex 는 기본값이 아닌 격리 라벨의 부분 색인을 만드는 문장이다 (기본 라벨의 색인은 스키마에 있다). 기본값이면 빈 글.
+// quarantineIndex 는 격리 라벨의 부분 색인을 만드는 문장이다. 색인 이름에 라벨의 해시를 넣어, 라벨을 바꾸면 새 색인이 생긴다.
 func quarantineIndex() string {
-	if QuarantineLabel == DefaultQuarantineLabel {
-		return ""
-	}
 	sum := sha1.Sum([]byte(QuarantineLabel))
 	return fmt.Sprintf(`create index if not exists resource_observation_quarantine_%x on resource_observation (cluster_id, observed_at)
   where kind = 'Pod' and (status_json->'meta'->'labels') ? '%s'`, sum[:4], QuarantineLabel)
@@ -88,7 +85,7 @@ func (s *Store) Quarantines(ctx context.Context, cluster string, namespace *stri
 	q.and("kind = 'Pod'")
 	q.and("observed_at >= ", from)
 	q.and("observed_at <= ", to)
-	q.and(hasQuarantine()) // 값을 문장에 그대로 써야 부분 색인(resource_observation_quarantine)을 탄다
+	q.and(hasQuarantine()) // 값을 문장에 그대로 써야 부분 색인(resource_observation_quarantine_<해시>)을 탄다
 	if namespace != nil {
 		q.and("namespace = ", *namespace)
 	}

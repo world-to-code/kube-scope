@@ -9,7 +9,7 @@
 //	RETENTION_DAYS   보존 일수 (기본 7, 0 이면 정리하지 않음)
 //	USAGE_RETENTION_HOURS  Pod 사용량을 두는 시간 (기본 48, 1 이상)
 //	CLUSTER_ID       조회 API 가 보여 줄 클러스터 (기본 default)
-//	QUARANTINE_LABEL 보안 도구가 격리한 파드에 붙이는 라벨 (기본 security.kube-chatops/quarantine). 근거·시각·원래 라벨
+//	QUARANTINE_LABEL 보안 도구가 격리한 파드에 붙이는 라벨 (기본 kubescope.io/quarantine). 근거·시각·원래 라벨
 //	                 어노테이션은 같은 앞부분의 reason, quarantined-at, original-labels. 에이전트의 KUBESCOPE_QUARANTINE_LABELS 와 맞춘다
 //
 // HTTP_ADDR 에는 API(/api/v1, docs/api.md)도 같이 뜬다. 로그인을 켜지 않으면 누구나 볼 수 있으므로, 밖에 내놓을 때는

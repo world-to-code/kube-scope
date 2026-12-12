@@ -61,8 +61,8 @@ KubeScope 는 조치를 실행하지 않습니다. 누른 것을 적어 두면(�
 
 ## 격리된 파드 (보기만)
 
-보안 탐지로 파드를 격리하는 도구가 파드에 `security.kube-chatops/quarantine: "true"` 라벨을 붙이면 (원래 라벨을 떼어 Service 와 ReplicaSet 에서 빼내는 방식의 격리), 보안 화면의 **격리된 파드** 탭에 최근 7일의 격리가 나옵니다.
-격리 근거(`security.kube-chatops/reason`), 시각(`…/quarantined-at`), 원래 앱(`…/original-labels`), 지금 상태(격리 중, 지워짐, 풀림)를 보이고, 격리 전 워크로드의 격리 앞뒤 재연과 격리 직후의 파드로 잇습니다.
+보안 탐지로 파드를 격리하는 도구가 파드에 격리 라벨(기본 `kubescope.io/quarantine: "true"`)을 붙이면 (원래 라벨을 떼어 Service 와 ReplicaSet 에서 빼내는 방식의 격리), 보안 화면의 **격리된 파드** 탭에 최근 7일의 격리가 나옵니다.
+격리 근거(`kubescope.io/reason`), 시각(`…/quarantined-at`), 원래 앱(`…/original-labels`), 지금 상태(격리 중, 지워짐, 풀림)를 보이고, 격리 전 워크로드의 격리 앞뒤 재연과 격리 직후의 파드로 잇습니다.
 라벨과 어노테이션은 이미 모으는 메타데이터라 따로 수집하지 않으며, 볼 수 있는 파드만 나옵니다 (`GET /api/v1/quarantine`). 채널의 알림·챗봇 글이 가리키는 파드(`namespace`·`pod` 라벨)가 격리됐으면 카드에 🔒 표시가 붙습니다.
 카드의 **사건 경과**는 한 격리의 흐름을 시각 순으로 잇습니다: 셸에서 실행한 명령(컨테이너 밖에서 들어온 `kubectl exec` 인지까지), Tetragon 이 막은 실행(대상, 정책, 프로세스 종료·호출 거부·기록만), 같은 파드를 가리키는 알림과 챗봇 조사·조치 글, 격리, ReplicaSet 이 띄운 새 파드, 삭제 (`GET /api/v1/quarantine/{uid}`, `GET /api/v1/channel-messages`).
 실행한 명령줄은 로그와 같이 다뤄 그 파드의 **로그 보기** 권한이 있어야 보이고, 알림·챗봇 글은 볼 수 있는 채널의 것만 나옵니다. Tetragon 이벤트는 `LOKI_URL` 을 설정해야 보입니다.
@@ -70,4 +70,4 @@ KubeScope 는 조치를 실행하지 않습니다. 누른 것을 적어 두면(�
 격리 도구는 쿠버네티스 Event 를 남기지 않으므로, backend 가 격리 라벨이 처음 보인 관측에서 파드마다 경고 이벤트(`Quarantined`, 보고자 `kubescope (격리 라벨)`)를 하나 만들어 이벤트 화면과 재연에 보입니다. 격리로 ReplicaSet 이 놓아 준 파드도 워크로드 재연에 남습니다. 또 격리된 파드는 수집기가 오류(`Quarantined`)로 기록하므로 개요·워크로드 목록·변경 이력에도 드러나고, 파드 목록 이름 옆에 🔒 격리 표시가, 개요 맨 위에 격리 중인 파드 안내가 붙습니다.
 이벤트 탭에서는 이 격리 이벤트에 **보안 위협** 표시가 붙어 일반 경고와 구분되고, 줄의 재연 단추로 그 무렵의 재연에 들어갑니다. 재연에서는 Tetragon 이 잡은 셸 접속, 차단(프로세스 종료·호출 거부), 막지 못한 실행이 단계 기록에 시각 순으로 들어가고(같은 시도는 묶음), 격리 단계에는 실제로 라벨을 붙인 도구가 적힙니다. 재생이 사건 구간에 들어서면 **보안 장면** 이 겹쳐, 들어온 길(대화형 터미널, 단발 exec, 웹 서버가 띄운 셸, 임시 디렉터리 실행)에 따라 친 명령과 차단을 보여 주고 격리 시각에 탐지 → 라벨 패치 → 통신 차단 → 새 Pod 로 넘어갑니다. 장애 화면의 근거에 보안 격리가 있으면 같은 사건 경과를 그 자리에서 펼쳐 봅니다.
 KubeScope 는 격리하거나 풀거나 지우지 않습니다. 지우기는 챗봇 글의 ‘격리 파드 삭제’ 버튼(`channel.act`)으로 합니다.
-격리로 볼 라벨은 바꿀 수 있습니다. 기본은 `security.kube-chatops/quarantine` 이고, 다른 격리 도구를 쓰면 agent 의 `KUBESCOPE_QUARANTINE_LABELS` 와 backend 의 `QUARANTINE_LABEL` 에 같은 라벨(`앞부분/이름` 모양)을 넣습니다. backend 는 같은 앞부분의 어노테이션 `reason`, `quarantined-at`, `original-labels` 에서 근거·시각·원래 라벨을 읽습니다. Helm 으로는 `extraEnv.backend` 에 넣습니다.
+격리로 볼 라벨은 바꿀 수 있습니다. 기본은 어느 도구에도 묶이지 않은 `kubescope.io/quarantine` 이고, 격리 도구가 자기 라벨을 쓰면 Helm 값 `quarantine.label` 에 그 키(`앞부분/이름` 모양, 예: `security.kube-chatops/quarantine`)를 넣습니다. 차트가 agent 의 `KUBESCOPE_QUARANTINE_LABELS` 와 backend 의 `QUARANTINE_LABEL` 에 같은 값을 넣습니다 (다른 클러스터의 `kubescope-agent` 차트에도 같은 값을 넣습니다). backend 는 같은 앞부분의 어노테이션 `reason`, `quarantined-at`, `original-labels`, `deleted-by` 에서 근거·시각·원래 라벨·지운 쪽을 읽습니다.

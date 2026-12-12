@@ -48,7 +48,7 @@ describe("보안 장면의 격리 라벨", () => {
     show(held({}));
     const scene = await screen.findByRole("region", { name: "보안 장면" });
     expect(await screen.findByText(/app: demo-app/)).toBeInTheDocument();
-    expect(scene).toHaveTextContent('security.kube-chatops/quarantine: "true"');
+    expect(scene).toHaveTextContent('kubescope.io/quarantine: "true"');
   });
 
   it("따로 도는 영상이 아니라 재연 커서를 따른다: 멈추면 도는 것도 멈추고, 단계마다 기록의 시각", async () => {

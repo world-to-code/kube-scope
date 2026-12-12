@@ -11,6 +11,10 @@
 {{/* 부품마다 더하는 환경 변수. (list . "agent") */}}
 {{- define "kubescope.extraEnv" -}}
 {{- $root := index . 0 -}}
-{{- $env := index $root.Values.extraEnv (index . 1) | default list -}}
+{{- $env := list -}}
+{{- with ($root.Values.quarantine | default dict).label -}}
+{{- $env = append $env (dict "name" "KUBESCOPE_QUARANTINE_LABELS" "value" .) -}}
+{{- end -}}
+{{- $env = concat $env (index $root.Values.extraEnv (index . 1) | default list) -}}
 {{- if $env }}{{ toYaml $env }}{{ end -}}
 {{- end -}}

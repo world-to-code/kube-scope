@@ -22,3 +22,8 @@ image:
 
 # agent 에 더할 환경 변수. 예: { agent: [{ name: KUBESCOPE_EXCLUDE_NAMESPACES, value: "kube-public" }] }
 extraEnv: {}
+
+# 격리 라벨: 보안 도구가 격리한 파드에 붙이는 라벨 (값 "true"). 그 파드는 오류(Quarantined)로 기록된다.
+# 본체 차트의 quarantine.label 과 같게 둔다. 비우면 kubescope.io/quarantine. 격리 도구가 자기 라벨을 쓰면 그 키를 넣는다 (예: security.kube-chatops/quarantine).
+quarantine:
+  label: ""

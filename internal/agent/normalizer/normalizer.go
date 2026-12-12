@@ -405,9 +405,13 @@ func extractManagers(obj *unstructured.Unstructured) []interface{} {
 	return out
 }
 
+// DefaultQuarantineLabel 은 격리 라벨의 기본값이다. 어느 도구에도 묶이지 않은 KubeScope 의 이름이고,
+// 격리 도구가 자기 라벨을 쓰면 차트 값 quarantine.label 로 바꾼다 (agent 와 backend 에 같은 값이 들어간다).
+const DefaultQuarantineLabel = "kubescope.io/quarantine"
+
 // QuarantineLabels 는 보안 도구가 격리한 파드에 붙이는 라벨이다 (값이 "true" 면 격리). 격리된 파드는 컨테이너가 멀쩡해도
 // 침해가 의심되어 서비스에서 뺀 것이므로 오류(Quarantined)로 본다. KUBESCOPE_QUARANTINE_LABELS 로 바꾼다.
-var QuarantineLabels = []string{"security.kube-chatops/quarantine"}
+var QuarantineLabels = []string{DefaultQuarantineLabel}
 
 // podDerivedStatus implements the Pod status mapping from BACKEND.md §4.2.
 func podDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {

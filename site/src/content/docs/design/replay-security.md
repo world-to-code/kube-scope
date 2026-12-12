@@ -54,7 +54,7 @@ flowchart LR
 
 **도구가 없어도 보이는 것부터.** 파드 로그, 이벤트, KubeScope 터미널의 명령은 쿠버네티스 API 만으로 늘 보입니다. 웹 요청도 Cilium 이나 로그 수집기 없이, 그 파드의 로그를 쿠버네티스 API 로 읽어 nginx·apache·uvicorn·Caddy 접근 로그 줄을 찾습니다. Tetragon·Falco·Hubble·Istio·감사 로그는 켠 것만 읽고, 켜지 않은 도구로는 NetworkPolicy 도 만들지 않습니다.
 
-**격리 라벨은 바꿀 수 있습니다.** 기본값은 `security.kube-chatops/quarantine` 이지만, 다른 도구를 쓰면 agent 와 backend 에 같은 라벨을 넣습니다. 근거·시각·원래 라벨은 같은 앞부분의 어노테이션에서 읽습니다. 특정 도구에 묶이지 않게 하려는 것입니다.
+**격리 라벨은 바꿀 수 있습니다.** 기본값은 `kubescope.io/quarantine` 이고, 격리 도구가 자기 라벨을 쓰면 Helm 값 `quarantine.label` 하나로 agent 와 backend 에 같은 라벨이 들어갑니다. 근거·시각·원래 라벨은 같은 앞부분의 어노테이션에서 읽습니다. 특정 도구에 묶이지 않게 하려는 것입니다.
 
 **격리 도구는 Event 를 남기지 않습니다.** 그래서 backend 가 격리 라벨이 처음 보인 관측에서 경고 이벤트(`Quarantined`)를 하나 만들어, 이벤트 화면과 재연에 보이게 했습니다. 이벤트 탭에서는 "보안 위협" 표시로 일반 경고와 구분합니다.
 
