@@ -26,9 +26,18 @@ jobs:
       - uses: actions/checkout@v4
       - name: 묶음마다 만들어 보기
         run: |
-          # 설치 묶음만 만든다. base·components 는 이 둘이 불러 쓰므로 함께 검사된다.
           for d in deploy/cluster deploy/install; do
             echo "== $d"
+            kubectl kustomize "$d" > /dev/null
+          done
+      - name: 골라 켜는 컴포넌트마다 base 위에 얹어 만들어 보기
+        run: |
+          # install 은 portable-network 하나만 켜므로, 나머지 컴포넌트는 여기서 하나씩 만든다.
+          for c in deploy/components/*/; do
+            c=$(basename "$c"); d="deploy/.ci/$c"
+            mkdir -p "$d"
+            printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [../../base]\ncomponents: [../../components/%s]\n' "$c" > "$d/kustomization.yaml"
+            echo "== components/$c"
             kubectl kustomize "$d" > /dev/null
           done
       - name: 설치 묶음에 이 저장소 주인의 환경이 섞이지 않았는지
@@ -113,14 +122,14 @@ jobs:
           before=$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')
           helm upgrade kubescope charts/kubescope -n kubescope --reuse-values --wait --timeout 5m
           [ "$before" = "$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')" ]
-      - name: README 의 빠른 시작 (ingress-nginx, http://localhost:8080)
+      - name: README 의 빠른 시작과 같은 값 (Traefik, http://localhost:8080)
         run: |
           set -e
-          helm install ingress-nginx ingress-nginx --repo https://kubernetes.github.io/ingress-nginx \
-            -n ingress-nginx --create-namespace --set controller.service.type=ClusterIP --wait --timeout 5m
+          helm install traefik traefik --repo https://traefik.github.io/charts \
+            -n traefik --create-namespace --set service.type=ClusterIP --wait --timeout 5m
           helm upgrade kubescope charts/kubescope -n kubescope --reuse-values \
-            --set expose=ingress --set ingress.className=nginx --set ingress.tlsSecret= --wait --timeout 5m
-          kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8080:80 > /dev/null 2>&1 & pf=$!
+            --set expose=ingress --set ingress.className=traefik --set ingress.tlsSecret= --wait --timeout 5m
+          kubectl -n traefik port-forward svc/traefik 8080:80 > /dev/null 2>&1 & pf=$!
           for i in $(seq 1 30); do curl -sf http://localhost:8080/healthz > /dev/null && break; sleep 2; done
           curl -sf http://localhost:8080/ | grep -qi '<html'
           # /api 는 web 이 아니라 backend 가 받아야 한다 (web 은 404, backend 는 로그인 전이라 401 또는 200)

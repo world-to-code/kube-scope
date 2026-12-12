@@ -26,22 +26,22 @@ KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났
 
 ## 빠르게 써 보기
 
-노트북의 [kind](https://kind.sigs.k8s.io/) 클러스터에서 5분 안에 띄워 보는 방법입니다. 이 순서는 CI(`.github/workflows/deploy.yml` 의 `helm-install`)가 커밋마다 그대로 돌려 확인합니다. 실제 클러스터에 설치할 때는 아래 [설치하기](#설치하기)를 따르세요.
+노트북의 [kind](https://kind.sigs.k8s.io/) 클러스터에서 5분 안에 띄워 보는 방법입니다. docker, kind, kubectl, Helm 3.8 이상이 필요합니다. CI(`.github/workflows/deploy.yml` 의 `helm-install`)가 `deploy/`·`charts/` 가 바뀔 때마다 같은 값으로 차트를 설치해 화면(`/`)과 API(`/api`) 경로를 확인합니다. 실제 클러스터에 설치할 때는 아래 [설치하기](#설치하기)를 따르세요.
 
 ```sh
 kind create cluster --name kubescope
 
-# 들어오는 길 (ingress-nginx). 시험이라 포트를 열지 않고 port-forward 로 씁니다.
-helm install ingress-nginx ingress-nginx --repo https://kubernetes.github.io/ingress-nginx \
-  -n ingress-nginx --create-namespace --set controller.service.type=ClusterIP --wait
+# 들어오는 길 (Traefik). 시험이라 포트를 열지 않고 port-forward 로 씁니다.
+helm install traefik traefik --repo https://traefik.github.io/charts \
+  -n traefik --create-namespace --set service.type=ClusterIP --wait
 
 # KubeScope. 시험할 때만 http://localhost 로 엽니다 (TLS 없음).
 helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.0 \
   -n kubescope --create-namespace --wait --timeout 10m \
   --set publicUrl=http://localhost:8080 \
-  --set ingress.className=nginx --set ingress.tlsSecret=
+  --set ingress.className=traefik --set ingress.tlsSecret=
 
-kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8080:80 &
+kubectl -n traefik port-forward svc/traefik 8080:80 &
 kubectl -n kubescope exec deploy/backend -- /app root-link   # 나온 링크를 브라우저로 엽니다
 ```
 
@@ -140,7 +140,7 @@ Secret 은 수집하지도 저장하지도 않습니다. 볼 권한이 있는 �
 - 쿠버네티스 1.30 이상 (ValidatingAdmissionPolicy를 씁니다)
 - 기본 StorageClass (PostgreSQL이 5Gi를 씁니다)
 - 인그레스 컨트롤러나 Gateway API, 그리고 TLS 인증서. 로그인 쿠키에 `Secure` 를 붙이므로 https로 열어야 합니다. 시험 삼아 쓸 때만 `http://localhost` 가 됩니다.
-- `kubectl` 1.27 이상 (`-k` 와 `--server-side` 를 씁니다)
+- `kubectl` 1.27 이상 (`-k` 와 `--server-side` 를 씁니다), Helm 으로 설치한다면 Helm 3.8 이상 (OCI 레지스트리)
 - 있으면 좋은 것: metrics-server (사용량), Prometheus Operator, External Secrets Operator, Cilium
 
 설치 방법은 둘입니다. 결과는 같습니다.
@@ -156,12 +156,12 @@ Secret 은 수집하지도 저장하지도 않습니다. 볼 권한이 있는 �
 
 ```sh
 CHART=oci://ghcr.io/world-to-code/kube-scope/charts/kubescope
-helm show values $CHART --version 0.2.0 > values.yaml        # 값과 설명을 받아 고칩니다
+helm show values $CHART --version 0.2.0 > values-default.yaml   # 값과 설명 (참고용)
 helm template kubescope $CHART --version 0.2.0 -n kubescope -f values.yaml | less   # 무엇이 깔리는지 먼저 읽어 보기
 helm install kubescope $CHART --version 0.2.0 -n kubescope --create-namespace -f values.yaml
 ```
 
-`values.yaml` 에서 최소한 고칠 것은 둘입니다.
+받은 파일은 참고용으로 두고, 기본값과 다르게 줄 값만 담은 `values.yaml` 을 따로 씁니다. 기본값 전체를 넘기면 업그레이드 때 새 차트의 기본값 변경을 옛 값이 덮습니다. 최소한 줄 것은 둘입니다.
 
 ```yaml
 publicUrl: https://kubescope.example.com   # 브라우저로 열 주소
@@ -188,7 +188,7 @@ Gateway API 를 쓴다면 `expose: gateway` 와 `gateway.parentRefs` 를, Cilium
 | `prometheus.url` | 없음 | 48시간보다 앞의 사용량과 노드 사용 추이 ([설정](#설정)의 `PROMETHEUS_URL`) |
 | `prometheus.serviceMonitors` | `false` | Prometheus Operator의 ServiceMonitor |
 | `loki.url` | 없음 | Tetragon 이벤트나 런타임 판단기 로그가 쌓이는 Loki ([설정](#설정)의 `LOKI_URL`) |
-| `integrations.*` | 모두 꺼짐 | 클러스터에 있는 보안·네트워크 도구를 골라 켭니다: `tetragon`, `runtimeJudge`, `hubble`, `istio`. [선택 연동](#선택-연동)을 봅니다 |
+| `integrations.*` | 모두 꺼짐 | 클러스터에 있는 보안·네트워크 도구를 골라 켭니다: `tetragon`, `falco`, `audit`, `runtimeJudge`, `hubble`, `istio`. [선택 연동](#선택-연동)을 봅니다 |
 | `mcp.clients` | `false` | 라벨 `kubescope.io/mcp-client: "true"` 인 Pod 가 `/mcp` 에 닿는 길을 엽니다. [AI 에이전트 잇기](#ai-에이전트-잇기-mcp) |
 | `hooks.from` | 없음 | Alertmanager 나 챗봇이 `/hooks/` 에 닿는 길을 엽니다 (NetworkPolicy 의 `from`). [채널](#채널-알림함) |
 | `github.egress` | 없음 | 저장소 연결(GitHub App)에서 backend 가 `api.github.com:443` 으로 나가는 길. `portable`(사설 대역만 빼고 443) 또는 `cilium`(이름으로만) |
@@ -257,7 +257,7 @@ kubectl -n kubescope get pods -w
 
 ```sh
 docker run --rm -v ~/.kube:/kube:ro -e KUBECONFIG=/kube/config \
-  ghcr.io/world-to-code/kube-scope/agent:<deploy/base/agent.yaml 의 태그> rbac > catalog-role.yaml
+  $(kubectl -n kubescope get deploy agent -o jsonpath='{.spec.template.spec.containers[0].image}') rbac > catalog-role.yaml   # 설치된 agent 와 같은 이미지
 # Go가 있다면: go run ./cmd/agent rbac > catalog-role.yaml
 less catalog-role.yaml        # 읽어 보고
 kubectl apply -f catalog-role.yaml
@@ -411,11 +411,11 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
    ```
    `GRPCRoute` 를 쓰지 않는 인그레스 컨트롤러라면 `backend-ingest` Service(9090, h2c)를 gRPC 로 넘기도록 직접 설정합니다. `ingest.remote.from` 으로 들어올 수 있는 출처(인그레스 컨트롤러의 네임스페이스 등)를 좁힐 수 있습니다.
 2. **등록하기.** 최고 관리자가 **권한 → 클러스터** 에서 이름(예: `prod-east`)을 넣고 **등록하고 키 받기** 를 누릅니다. 키는 이때 한 번만 보입니다. KubeScope 는 키의 SHA-256 만 둡니다.
-3. **agent 깔기 (다른 클러스터).** 화면에 나온 명령과 같습니다. 키는 명령줄이나 values 에 두지 않고 Secret 으로 넣습니다.
+3. **agent 깔기 (다른 클러스터).** 화면에 나온 명령에 차트 버전(본체와 같은 버전)을 붙입니다. 키는 명령줄이나 values 에 두지 않고 Secret 으로 넣습니다.
    ```sh
    kubectl create namespace kubescope
    read -rs KEY && kubectl -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$KEY"
-   helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.1.0 -n kubescope \
+   helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.2.0 -n kubescope \
      --set clusterId=prod-east --set backend.address=ingest.example.com:443
    ```
    agent 는 backend 에 연결돼야 Ready 가 됩니다. 전체 종류 화면의 읽기 권한은 그 클러스터에서도 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)처럼 따로 만듭니다.
@@ -741,11 +741,11 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 **Helm 업그레이드**: 새 버전의 값을 확인하고 올립니다. 비밀값은 그대로 남습니다.
 
 ```sh
-helm show values $CHART --version <새 버전> | diff values.yaml - | less   # 새로 생긴 값 확인
+helm show values $CHART --version <새 버전> | diff values-default.yaml - | less   # 기본값에서 바뀐 것 확인
 helm upgrade kubescope $CHART --version <새 버전> -n kubescope -f values.yaml
 ```
 
-**Helm 삭제**: `helm uninstall kubescope -n kubescope` 뒤, 아래 kustomize 삭제의 binder 바인딩 명령과 PVC 안내를 따릅니다. 비밀값 다섯 개는 다시 설치할 때를 위해 남으므로, 완전히 지우려면 네임스페이스를 지웁니다.
+**Helm 삭제**: `helm uninstall kubescope -n kubescope` 뒤, 아래 kustomize 삭제의 binder 바인딩 명령, 4단계에서 만든 `kubescope-agent-catalog` 역할 삭제, PVC 안내를 따릅니다. 비밀값 다섯 개는 다시 설치할 때를 위해 남으므로, 완전히 지우려면 네임스페이스를 지웁니다.
 
 **kustomize 업그레이드**: 저장소를 새로 받고 1단계와 3단계를 다시 적용합니다. 역할이나 정책이 바뀌는 업그레이드는 `deploy/cluster` 를 **먼저** 적용해야 합니다. 새 부품이 새 역할을 쓰기 때문입니다. DB 표는 backend가 시작하면서 맞춥니다.
 
