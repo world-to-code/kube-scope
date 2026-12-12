@@ -12,7 +12,7 @@ kind create cluster --name kubescope
 
 # 들어오는 길 (Traefik). 시험이라 포트를 열지 않고 port-forward 로 씁니다.
 helm install traefik traefik --repo https://traefik.github.io/charts \
-  -n traefik --create-namespace --set service.type=ClusterIP --wait
+  -n traefik --create-namespace --set service.spec.type=ClusterIP --wait
 
 # KubeScope. 시험할 때만 http://localhost 로 엽니다 (TLS 없음).
 helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.0 \
