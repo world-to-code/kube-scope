@@ -18,7 +18,7 @@ function demoDeepLinks(base: string): Plugin {
       {
         tag: "script",
         injectTo: "head-prepend",
-        children: `(function(){var q=new URLSearchParams(location.search),p=q.get("p");if(p!==null){history.replaceState(null,"",${JSON.stringify(base.replace(/\/$/, ""))}+p);}})();`,
+        children: `(function(){var q=new URLSearchParams(location.search),p=q.get("p");if(p!==null){history.replaceState(null,"",${JSON.stringify(base.replace(/\/$/, ""))}+p+location.hash);}})();`,
       },
     ],
   };

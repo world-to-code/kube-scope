@@ -1,0 +1,7 @@
+node_modules
+dist
+.astro
+# docs/ 에서 가져오는 문서 (scripts/sync-docs.mjs)
+src/content/docs/reference/api.md
+src/content/docs/reference/releasing.md
+src/content/docs/start/install-yaml.md

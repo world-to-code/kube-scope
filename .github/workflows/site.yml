@@ -1,0 +1,78 @@
+name: site
+# 소개 사이트(site/, Astro Starlight)와 데모(web 의 데모 빌드)를 GitHub Pages 에 올린다.
+# 주소: https://world-to-code.github.io/kube-scope/ (데모는 /kube-scope/demo/)
+# PR 에서는 빌드와 링크 검사만 하고, main 에서만 올린다.
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - web/**
+      - docs/**
+      - README.md
+      - .github/workflows/site.yml
+  pull_request:
+    paths:
+      - site/**
+      - web/**
+      - docs/**
+      - README.md
+      - .github/workflows/site.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 올리기는 한 번에 하나만. 이미 도는 배포는 끊지 않는다.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 } # 쪽마다 "마지막 수정" 날짜를 git 기록에서 읽는다
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: web/package.json }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # Astro 7 은 22.23.4 이상
+          cache: pnpm
+          cache-dependency-path: |
+            web/pnpm-lock.yaml
+            site/pnpm-lock.yaml
+      - name: 데모 빌드 (web, 가짜 클러스터)
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:demo
+      - name: 사이트 빌드 (안의 링크와 앵커 검사 포함)
+        working-directory: site
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: 데모를 사이트 안에 넣기
+        run: |
+          test ! -e site/dist/demo
+          cp -r web/dist-demo site/dist/demo
+          # 데모의 자산과 진입점이 하위 경로를 가리키는지
+          grep -q 'src="/kube-scope/demo/assets/' site/dist/demo/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with: { path: site/dist }
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
