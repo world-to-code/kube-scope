@@ -18,7 +18,7 @@ helm install traefik traefik --repo https://traefik.github.io/charts \
   -n traefik --create-namespace --set service.spec.type=ClusterIP --wait
 
 # KubeScope. 시험할 때만 http://localhost 로 엽니다 (TLS 없음).
-helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.1 \
+helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.3.0 \
   -n kubescope --create-namespace --wait --timeout 10m \
   --set publicUrl=http://localhost:8080 \
   --set ingress.className=traefik --set ingress.tlsSecret=
@@ -36,7 +36,7 @@ kubectl -n kubescope exec deploy/backend -- /app root-link   # 나온 링크를 
 쿠버네티스 1.30 이상, 기본 StorageClass, 인그레스 컨트롤러나 Gateway API 와 TLS 인증서가 필요합니다.
 
 ```sh
-helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.1 \
+helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.3.0 \
   -n kubescope --create-namespace --set publicUrl=https://kubescope.example.com
 ```
 
