@@ -26,9 +26,9 @@ sidebar:
 
 ```sh
 CHART=oci://ghcr.io/world-to-code/kube-scope/charts/kubescope
-helm show values $CHART --version 0.2.0 > values-default.yaml   # 값과 설명 (참고용)
-helm template kubescope $CHART --version 0.2.0 -n kubescope -f values.yaml | less   # 무엇이 깔리는지 먼저 읽어 보기
-helm install kubescope $CHART --version 0.2.0 -n kubescope --create-namespace -f values.yaml
+helm show values $CHART --version 0.2.1 > values-default.yaml   # 값과 설명 (참고용)
+helm template kubescope $CHART --version 0.2.1 -n kubescope -f values.yaml | less   # 무엇이 깔리는지 먼저 읽어 보기
+helm install kubescope $CHART --version 0.2.1 -n kubescope --create-namespace -f values.yaml
 ```
 
 받은 파일은 참고용으로 두고, 기본값과 다르게 줄 값만 담은 `values.yaml` 을 따로 씁니다. 기본값 전체를 넘기면 업그레이드 때 새 차트의 기본값 변경을 옛 값이 덮습니다. 최소한 줄 것은 둘입니다.

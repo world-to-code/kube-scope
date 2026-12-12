@@ -1,7 +1,6 @@
 package store
 
 import (
-	"crypto/sha1" //nolint:gosec // 색인 이름의 해시를 맞춰 본다
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -163,9 +162,12 @@ func TestSetQuarantineLabel(t *testing.T) {
 	if QuarantineLabel != DefaultQuarantineLabel {
 		t.Fatalf("틀린 값이 라벨을 바꿨다: %s", QuarantineLabel)
 	}
-	// 예전 판이 해시 없이 만든 색인을 schema.sql 이 이 이름으로 바꾼다
-	if old := "kubescope.io/quarantine"; fmt.Sprintf("%x", sha1.Sum([]byte(old)))[:8] != "8ffba2b8" {
-		t.Error("schema.sql 의 예전 색인 이름이 해시와 다르다")
+	// 예전 판이 해시 없이 만든 색인을 schema.sql 이 그 라벨의 해시 이름으로 바꾼다: Migrate 가 만들 이름과 같아야 한다
+	if err := SetQuarantineLabel("security.kube-chatops/quarantine"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(quarantineIndex(), "resource_observation_quarantine_8ffba2b8 ") || !strings.Contains(schemaSQL, "rename to resource_observation_quarantine_8ffba2b8;") {
+		t.Errorf("schema.sql 의 예전 색인 이름이 Migrate 의 이름과 다르다: %.80s", quarantineIndex())
 	}
 	if err := SetQuarantineLabel("sec.example.io/isolated"); err != nil {
 		t.Fatal(err)

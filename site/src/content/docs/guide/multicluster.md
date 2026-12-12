@@ -18,7 +18,7 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
    ```sh
    kubectl create namespace kubescope
    read -rs KEY && kubectl -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$KEY"
-   helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.2.0 -n kubescope \
+   helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.2.1 -n kubescope \
      --set clusterId=prod-east --set backend.address=ingest.example.com:443
    ```
    agent 는 backend 에 연결돼야 Ready 가 됩니다. 전체 종류 화면의 읽기 권한은 그 클러스터에서도 [4단계](/kube-scope/start/after-install/#4-전체-종류-화면의-읽기-권한-만들기-선택)처럼 따로 만듭니다.

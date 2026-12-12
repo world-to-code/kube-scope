@@ -15,7 +15,7 @@ helm install traefik traefik --repo https://traefik.github.io/charts \
   -n traefik --create-namespace --set service.spec.type=ClusterIP --wait
 
 # KubeScope. 시험할 때만 http://localhost 로 엽니다 (TLS 없음).
-helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.0 \
+helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.1 \
   -n kubescope --create-namespace --wait --timeout 10m \
   --set publicUrl=http://localhost:8080 \
   --set ingress.className=traefik --set ingress.tlsSecret=
