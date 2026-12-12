@@ -6,5 +6,5 @@ import { setCluster } from "./cluster";
  */
 export function switchCluster(id: string): void {
   setCluster(id);
-  window.location.assign("/");
+  window.location.assign(import.meta.env.BASE_URL);
 }

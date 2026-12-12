@@ -31,6 +31,9 @@ const queryClient: QueryClient = new QueryClient({
   },
 });
 
+// 데모 빌드에서만: 백엔드 대신 브라우저 안의 가짜 클러스터가 답한다. 일반 빌드에서는 이 줄이 통째로 빠진다.
+if (import.meta.env.MODE === "demo") (await import("./demo/install")).installDemo();
+
 captureInvite();
 captureCluster();
 

@@ -26,7 +26,7 @@ function Unregistered({ name }: { name: string }) {
     try {
       await work();
       clearInvite();
-      window.location.assign("/"); // 전에 거부된 응답이 남지 않게 새로 연다
+      window.location.assign(import.meta.env.BASE_URL); // 전에 거부된 응답이 남지 않게 새로 연다
     } catch (err) {
       setError(err instanceof ApiError && err.isNotFound ? "쓸 수 없는 초대입니다. 관리자에게 새 링크를 요청하세요." : errorMessage(err));
       setBusy(false);
@@ -51,7 +51,7 @@ function Unregistered({ name }: { name: string }) {
           setBusy(true);
           // 초대 값은 남겨 둔다. 다른 계정으로 다시 로그인해 이어서 연결할 수 있다.
           api.logout().then(
-            () => window.location.assign("/"),
+            () => window.location.assign(import.meta.env.BASE_URL),
             (err: unknown) => {
               setError(errorMessage(err));
               setBusy(false);

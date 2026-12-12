@@ -10,7 +10,8 @@
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "preview": "vite preview",
     "lint": "eslint . && tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:demo": "tsc --noEmit -p tsconfig.json && vite build --mode demo"
   },
   "dependencies": {
     "@codemirror/autocomplete": "6.20.4",
