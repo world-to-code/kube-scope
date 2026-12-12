@@ -1,0 +1,17 @@
+# GitHub Release 의 자동 변경 노트 분류 (release.yml 워크플로의 --generate-notes). PR 의 라벨로 나눈다.
+changelog:
+  exclude:
+    labels: [skip-changelog]
+  categories:
+    - title: 업그레이드 주의
+      labels: [breaking]
+    - title: 기능
+      labels: [feature, enhancement]
+    - title: 고침
+      labels: [fix, bug]
+    - title: 문서
+      labels: [docs, documentation]
+    - title: 의존성
+      labels: [dependencies]
+    - title: 그 밖
+      labels: ["*"]
