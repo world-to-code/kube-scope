@@ -190,7 +190,7 @@ func TestScope(t *testing.T) {
 		o := obs(uid, "1", normalizer.EventTypeCreated, t0)
 		o.Kind, o.Namespace, o.DerivedStatus = kind, ns, normalizer.DerivedStatusError
 		if kind == "Pod" { // 파드는 격리된 것으로 (Quarantines 도 범위를 따르는지)
-			o.StatusJSON = json.RawMessage(`{"meta":{"labels":{"security.kube-chatops/quarantine":"true"}},"status":{"phase":"Running"}}`)
+			o.StatusJSON = json.RawMessage(`{"meta":{"labels":{"kubescope.io/quarantine":"true"}},"status":{"phase":"Running"}}`)
 		}
 		return o
 	}

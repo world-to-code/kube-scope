@@ -1004,7 +1004,7 @@ func TestNormalizer_DerivedStatus_Pod(t *testing.T) {
 			name: "Quarantined",
 			obj: func() *unstructured.Unstructured {
 				u := makeObj("v1", "Pod", "default", "pod-1")
-				u.SetLabels(map[string]string{"security.kube-chatops/quarantine": "true"})
+				u.SetLabels(map[string]string{"kubescope.io/quarantine": "true"})
 				u.Object["status"] = map[string]interface{}{"phase": "Running"}
 				return u
 			}(),

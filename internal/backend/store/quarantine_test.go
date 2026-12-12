@@ -15,7 +15,7 @@ import (
 func TestQuarantines(t *testing.T) {
 	s, ctx := open(t)
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
-	const held = `{"meta":{"labels":{"security.kube-chatops/quarantine":"true"},"annotations":{"security.kube-chatops/reason":"웹셸"}},"status":{"phase":"Running"}}`
+	const held = `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{"kubescope.io/reason":"웹셸"}},"status":{"phase":"Running"}}`
 	pod := func(uid, ns, rv string, et normalizer.EventType, m int, status string, owner bool) normalizer.ResourceObservation {
 		o := obs(uid, rv, et, at(m))
 		o.Namespace, o.StatusJSON, o.OwnerReferences = ns, json.RawMessage(status), nil
@@ -159,8 +159,15 @@ func TestSetQuarantineLabel(t *testing.T) {
 			t.Errorf("%q 를 받았다", bad)
 		}
 	}
-	if QuarantineLabel != DefaultQuarantineLabel || quarantineIndex() != "" {
+	if QuarantineLabel != DefaultQuarantineLabel {
 		t.Fatalf("틀린 값이 라벨을 바꿨다: %s", QuarantineLabel)
+	}
+	// 예전 판이 해시 없이 만든 색인을 schema.sql 이 그 라벨의 해시 이름으로 바꾼다: Migrate 가 만들 이름과 같아야 한다
+	if err := SetQuarantineLabel("security.kube-chatops/quarantine"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(quarantineIndex(), "resource_observation_quarantine_8ffba2b8 ") || !strings.Contains(schemaSQL, "rename to resource_observation_quarantine_8ffba2b8;") {
+		t.Errorf("schema.sql 의 예전 색인 이름이 Migrate 의 이름과 다르다: %.80s", quarantineIndex())
 	}
 	if err := SetQuarantineLabel("sec.example.io/isolated"); err != nil {
 		t.Fatal(err)
@@ -170,7 +177,7 @@ func TestSetQuarantineLabel(t *testing.T) {
 		t.Errorf("어노테이션: %s %s %s", reason, at, original)
 	}
 	for _, q := range []string{hasQuarantine(), quarantineEvents(), quarantineStatusFix(), quarantineIndex()} {
-		if !strings.Contains(q, "sec.example.io/") || strings.Contains(q, "kube-chatops") {
+		if !strings.Contains(q, "sec.example.io/") || strings.Contains(q, DefaultQuarantineLabel) {
 			t.Errorf("바꾼 라벨이 문장에 반영되지 않았다: %.80s", q)
 		}
 	}

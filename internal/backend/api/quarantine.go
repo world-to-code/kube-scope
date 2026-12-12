@@ -10,7 +10,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
-// 격리 보기: 보안 도구(기본: kube-chatops)가 탐지로 격리한 파드. 읽기만 한다 (격리하거나 푸는 동작은 챗봇의 승인 버튼으로).
+// 격리 보기: 보안 도구가 탐지로 격리한 파드 (격리 라벨은 store.QuarantineLabel). 읽기만 한다 (격리하거나 푸는 동작은 챗봇의 승인 버튼으로).
 // 격리하면 파드의 원래 라벨을 모두 떼고 격리 라벨 하나만 남긴다. 그래서 원래 앱은 어노테이션(original-labels)으로,
 // 원래 워크로드는 격리 전 관측의 소유자로 찾는다.
 

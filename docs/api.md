@@ -580,7 +580,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 
 목록 응답에는 `label`(이 설치가 격리로 보는 라벨, backend 의 `QUARANTINE_LABEL`)과 `annotations`(`reason`, `quarantinedAt`, `originalLabels` 의 어노테이션 이름)가 함께 옵니다.
 
-보안 탐지 도구가 라벨 `security.kube-chatops/quarantine` 으로 격리한 파드. 읽기만 하고, 볼 수 있는 파드만 나온다. 목록은 최근 7일이다.
+보안 탐지 도구가 격리 라벨(기본 `kubescope.io/quarantine`, Helm 값 `quarantine.label`)로 격리한 파드. 읽기만 하고, 볼 수 있는 파드만 나온다. 목록은 최근 7일이다.
 
 ```ts
 { from: string; to: string;

@@ -412,9 +412,9 @@ interface JailNames {
   reason: string;
 }
 const DEFAULT_JAIL: JailNames = {
-  label: "security.kube-chatops/quarantine",
-  originalLabels: "security.kube-chatops/original-labels",
-  reason: "security.kube-chatops/reason",
+  label: "kubescope.io/quarantine",
+  originalLabels: "kubescope.io/original-labels",
+  reason: "kubescope.io/reason",
 };
 
 /**

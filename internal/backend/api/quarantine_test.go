@@ -29,15 +29,15 @@ func TestOriginalApp(t *testing.T) {
 
 func TestQuarantines(t *testing.T) {
 	at := time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC)
-	held := `{"meta":{"labels":{"security.kube-chatops/quarantine":"true"},"annotations":{` +
-		`"security.kube-chatops/quarantined-at":"2026-12-04T00:10:00.000Z","security.kube-chatops/reason":"웹셸 의심 (DemoWebshell)",` +
-		`"security.kube-chatops/original-labels":"{\"app.kubernetes.io/name\":\"demo-app\"}"}},"status":{"phase":"Running"},"spec":{"nodeName":"n1"}}`
+	held := `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{` +
+		`"kubescope.io/quarantined-at":"2026-12-04T00:10:00.000Z","kubescope.io/reason":"웹셸 의심 (DemoWebshell)",` +
+		`"kubescope.io/original-labels":"{\"app.kubernetes.io/name\":\"demo-app\"}"}},"status":{"phase":"Running"},"spec":{"nodeName":"n1"}}`
 	pod := func(uid string) store.ResourceRow {
 		return store.ResourceRow{UID: uid, Kind: "Pod", Namespace: "demo", Name: "demo-app-" + uid, ObservedAt: at, StatusJSON: []byte(held)}
 	}
 	gone := pod("b")
 	gone.Deleted = true
-	gone.StatusJSON = []byte(strings.Replace(held, `"annotations":{`, `"annotations":{"security.kube-chatops/deleted-by":"attack-runner (시험 파드, 격리 3시간 뒤 자동 삭제)",`, 1))
+	gone.StatusJSON = []byte(strings.Replace(held, `"annotations":{`, `"annotations":{"kubescope.io/deleted-by":"attack-runner (시험 파드, 격리 3시간 뒤 자동 삭제)",`, 1))
 	released := pod("c")
 	released.StatusJSON = []byte(`{"meta":{"labels":{"app":"x"}},"status":{"phase":"Running"}}`)
 	f := &fakeReader{quarantine: []store.QuarantineRow{
@@ -66,7 +66,7 @@ func TestQuarantines(t *testing.T) {
 
 func TestQuarantineStory(t *testing.T) {
 	q := time.Date(2026, 12, 4, 0, 10, 0, 0, time.UTC)
-	held := `{"meta":{"labels":{"security.kube-chatops/quarantine":"true"},"annotations":{"security.kube-chatops/quarantined-at":"2026-12-04T00:10:00Z"}}}`
+	held := `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{"kubescope.io/quarantined-at":"2026-12-04T00:10:00Z"}}}`
 	pod := store.ResourceRow{UID: "a", Kind: "Pod", Namespace: "demo", Name: "web-a", ObservedAt: q, StatusJSON: []byte(held)}
 	f := &fakeReader{quarantine: []store.QuarantineRow{{Pod: pod, Last: pod, Owner: &store.OwnerRef{UID: "rs", Kind: "ReplicaSet", Name: "web-7c9"}}},
 		obs: []store.ObservationRow{
@@ -119,7 +119,7 @@ func TestQuarantineStory(t *testing.T) {
 // 격리한 도구(n8n)와 격리 뒤 상태 검사 실패로 인한 재시작.
 func TestQuarantineStoryAfter(t *testing.T) {
 	q := time.Date(2026, 12, 4, 0, 10, 0, 0, time.UTC)
-	held := `{"meta":{"labels":{"security.kube-chatops/quarantine":"true"},"annotations":{"security.kube-chatops/quarantined-at":"2026-12-04T00:10:00Z"}}}`
+	held := `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{"kubescope.io/quarantined-at":"2026-12-04T00:10:00Z"}}}`
 	pod := store.ResourceRow{UID: "a", Kind: "Pod", Namespace: "demo", Name: "web-a", ObservedAt: q, StatusJSON: []byte(held)}
 	row := func(m int, restarts int, last, waiting string) store.ResourceRow {
 		cs := map[string]any{"name": "app", "restartCount": restarts, "state": map[string]any{"waiting": map[string]any{"reason": waiting}}}

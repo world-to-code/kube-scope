@@ -61,9 +61,13 @@ end $$;
 create index if not exists resource_observation_uid on resource_observation (cluster_id, uid, observed_at desc, seq desc);
 create index if not exists resource_observation_ns on resource_observation (cluster_id, namespace, observed_at);
 create index if not exists resource_observation_time on resource_observation (observed_at);
--- 격리된 파드 (kube-chatops 의 security.kube-chatops/quarantine 라벨). 보안 화면과 채널이 찾는다.
-create index if not exists resource_observation_quarantine on resource_observation (cluster_id, observed_at)
-  where kind = 'Pod' and (status_json->'meta'->'labels') ? 'security.kube-chatops/quarantine';
+-- 격리된 파드의 부분 색인은 설정한 격리 라벨로 Migrate 가 만든다 (resource_observation_quarantine_<라벨 해시>).
+-- 예전 판은 security.kube-chatops/quarantine 의 색인을 해시 없는 이름으로 만들었다. 그 라벨의 해시 이름으로 바꿔 다시 만들지 않게 한다.
+do $$ begin
+  if to_regclass('resource_observation_quarantine') is not null and to_regclass('resource_observation_quarantine_8ffba2b8') is null then
+    alter index resource_observation_quarantine rename to resource_observation_quarantine_8ffba2b8;
+  end if;
+end $$;
 
 -- 무엇이 만들었나: 리소스마다 마지막으로 알려진 컨트롤러 하나. 워크로드로 정한 권한이 쓴다.
 -- 트리거로 채워, 관측이 어떤 경로로 들어와도 (배포 중인 예전 버전이 써도) 같은 트랜잭션에서 맞춰진다.

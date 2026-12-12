@@ -26,6 +26,13 @@
 {{- if and (eq $name "backend") $root.Values.prometheus.url -}}
 {{- $env = append $env (dict "name" "PROMETHEUS_URL" "value" $root.Values.prometheus.url) -}}
 {{- end -}}
+{{- $q := ($root.Values.quarantine | default dict).label -}}
+{{- if and $q (eq $name "agent") -}}
+{{- $env = append $env (dict "name" "KUBESCOPE_QUARANTINE_LABELS" "value" $q) -}}
+{{- end -}}
+{{- if and $q (eq $name "backend") -}}
+{{- $env = append $env (dict "name" "QUARANTINE_LABEL" "value" $q) -}}
+{{- end -}}
 {{- $int := $root.Values.integrations -}}
 {{- if and (eq $name "backend") $root.Values.loki.url -}}
 {{- $env = append $env (dict "name" "LOKI_URL" "value" $root.Values.loki.url) -}}

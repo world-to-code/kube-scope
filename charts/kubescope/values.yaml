@@ -32,6 +32,12 @@ clientIpHeader: ""
 # 부품마다 더할 환경 변수. 예: { backend: [{ name: USAGE_RETENTION_HOURS, value: "72" }] }
 extraEnv: {}
 
+# 격리 라벨: 보안 도구가 격리한 파드에 붙이는 라벨 (값 "true"). 보안 › 격리된 파드에 보이고, 그 파드는 오류(Quarantined)로 기록된다.
+# 근거·시각·원래 라벨은 같은 앞부분의 어노테이션 reason, quarantined-at, original-labels 에서 읽는다.
+# 비우면 kubescope.io/quarantine. 격리 도구가 자기 라벨을 쓰면 그 키를 넣는다 (예: security.kube-chatops/quarantine).
+quarantine:
+  label: ""
+
 # 비밀값 다섯 개 (DB 비밀번호 넷과 agent 가 backend 에 보내는 키)를 만든다. 이미 있으면 그 값을 그대로 둔다.
 # 직접 만들었거나 External Secrets Operator 로 만든다면 false. 지워도(helm uninstall) 남는다.
 secrets:
