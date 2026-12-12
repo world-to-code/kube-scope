@@ -1,0 +1,70 @@
+---
+title: KubeScope
+description: 쿠버네티스 클러스터에서 무슨 일이 언제 일어났는지 시간 순서대로 되짚는 대시보드
+template: splash
+hero:
+  tagline: 쿠버네티스에서 <strong>무슨 일이 언제 일어났는지</strong> 시간 순서대로 되짚습니다. 배포가 어떻게 진행됐는지, 어느 Pod 가 왜 재시작했는지, 경고가 언제부터 쌓였는지를 한 화면에서 봅니다.
+  actions:
+    - text: 데모 열기
+      link: /kube-scope/demo/
+      icon: external
+      variant: primary
+      attrs:
+        target: _blank
+    - text: 빠르게 써 보기
+      link: /kube-scope/start/quickstart/
+      icon: right-arrow
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/world-to-code/kube-scope
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+import { Image } from "astro:assets";
+import overview from "../../assets/screens/overview.png";
+import incidents from "../../assets/screens/incidents.png";
+
+<Image src={overview} alt="개요 화면: 지금 문제가 있는 워크로드 넷, 문제 앞의 ConfigMap 변경, 격리된 파드 알림" />
+
+## 할 수 있는 일
+
+<CardGrid>
+  <Card title="시간 여행" icon="seti:clock">
+    보존 기간 안의 어느 시점으로든 돌아가 그때의 목록, 관계 그래프, 상세를 봅니다. 링크를 건네면 같은 시점의 같은 화면이 열립니다.
+  </Card>
+  <Card title="장애와 근거" icon="warning">
+    재시작·OOM·스케줄링 실패를 워크로드별로 묶고, 그때의 한도와 사용량, 앞서 있었던 배포·설정 변경을 "원인", "가능성 높음", "참고" 로 나눠 붙입니다.
+  </Card>
+  <Card title="배포 재연" icon="random">
+    ReplicaSet 이 생기고 Pod 가 바뀌는 과정을 다시 재생합니다. 누가 어떤 도구로 바꿨는지, 이어진 ConfigMap 변경, 격리된 파드의 공격 흐름도 같은 시간선에 놓입니다.
+  </Card>
+  <Card title="사용자 신원으로만" icon="approve-check">
+    로그, 재시작, YAML 수정, 터미널은 로그인한 사람의 쿠버네티스 신원으로 요청합니다. KubeScope 권한과 RBAC 을 둘 다 통과해야 하고, Secret 은 저장하지 않습니다.
+  </Card>
+</CardGrid>
+
+## 장애와 근거
+
+<Image src={incidents} alt="장애 화면: 지난 24시간의 장애를 워크로드별로 묶고 이유, 시작 시각, 경고를 보여 줍니다" />
+
+화면은 [데모](/kube-scope/demo/)의 가짜 클러스터입니다. 같은 화면을 설치 없이 눌러 볼 수 있습니다.
+
+## 설치 한 줄
+
+```sh
+helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.0 \
+  -n kubescope --create-namespace --set publicUrl=https://kubescope.example.com
+```
+
+쿠버네티스 1.30 이상, 기본 StorageClass, 인그레스나 Gateway API 가 필요합니다. 자세한 것은 [설치하기](/kube-scope/start/install/)를, 클러스터 없이 보고 싶다면 [데모](/kube-scope/demo/)를 엽니다.
+
+## 더 보기
+
+<CardGrid>
+  <LinkCard title="빠르게 써 보기" description="노트북의 kind 클러스터에서 5분 안에" href="/kube-scope/start/quickstart/" />
+  <LinkCard title="화면 둘러보기" description="메뉴별로 보는 것" href="/kube-scope/guide/screens/" />
+  <LinkCard title="권한 구조" description="두 겹 검사와 사용자 신원이 맞물리는 방식" href="/kube-scope/design/access-model/" />
+  <LinkCard title="AI 에이전트 잇기 (MCP)" description="읽기 전용 도구, 답마다 화면 링크" href="/kube-scope/guide/mcp/" />
+</CardGrid>

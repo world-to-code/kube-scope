@@ -49,6 +49,9 @@ const LogsRedirect = lazy(() => import("./features/inspect/Workspace").then((m) 
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
 const ChannelsPage = lazy(() => import("./features/channels/ChannelsPage"));
 
+// 하위 경로에 올릴 때(예: 데모의 /kube-scope/demo/) 빌드의 base 를 그대로 따른다. 보통은 "/".
+const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
+
 export const router = createBrowserRouter([
   {
     element: (
@@ -78,4 +81,4 @@ export const router = createBrowserRouter([
       { path: "*", element: <NotFound /> },
     ],
   },
-]);
+], { basename });

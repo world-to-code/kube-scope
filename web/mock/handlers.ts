@@ -5,6 +5,13 @@ import type {
   ChangesResponse,
   EventsResponse,
   GraphResponse,
+  Incident,
+  IncidentEvidence,
+  IncidentFinding,
+  IncidentMember,
+  IncidentWarning,
+  IncidentsResponse,
+  IntegrationList,
   Kind,
   KubeEvent,
   Meta,
@@ -558,6 +565,179 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       from: new Date(now - 7 * 24 * HOUR).toISOString(), to: new Date(now).toISOString() };
   }
 
+  // 장애: 구간 안에서 error·degraded 였던 Pod 를 워크로드(소유 사슬의 맨 위)별로 묶는다.
+  // 실제 판정(internal/backend/incident)보다 단순하다: 최소 시간 없이 상태가 나빴던 구간을 그대로 쓴다.
+  const SEVERE = new Set(["CrashLoopBackOff", "OOMKilled", "ImagePullBackOff", "ErrImagePull", "Error", "CreateContainerConfigError"]);
+  const REASON_FINDING: Record<string, IncidentFinding["code"]> = {
+    CrashLoopBackOff: "crash",
+    Error: "exit",
+    OOMKilled: "oom",
+    ImagePullBackOff: "image",
+    ErrImagePull: "image",
+    Unschedulable: "scheduling",
+    ProvisioningFailed: "volume",
+    CreateContainerConfigError: "config",
+  };
+
+  function podSpans(res: MockResource, from: number, to: number): IncidentMember[] {
+    const out: IncidentMember[] = [];
+    let open: Obs | null = null;
+    const reasons = new Set<string>();
+    const close = (end: number | null) => {
+      if (!open) return;
+      if ((end ?? to) >= from) {
+        const rs = [...reasons];
+        out.push({ resource: res.ref, start: iso(open.t), end: end === null ? null : iso(end), reasons: rs, restarts: rs.includes("CrashLoopBackOff") ? 6 : rs.includes("OOMKilled") ? 3 : 0, oomKills: rs.includes("OOMKilled") ? 3 : 0 });
+      }
+      open = null;
+      reasons.clear();
+    };
+    for (const o of res.obs) {
+      if (o.t > to) break;
+      const bad = o.change !== "Deleted" && (o.status === "error" || o.status === "degraded" || (o.status === "pending" && o.reason === "Unschedulable"));
+      if (bad) {
+        open ??= o;
+        if (o.reason) reasons.add(o.reason);
+      } else close(o.t);
+    }
+    close(null);
+    return out;
+  }
+
+  function podWarnings(pods: Set<string>, from: number, to: number): IncidentWarning[] {
+    return listEvents((e) => pods.has(e.object.uid) && e.severity !== "INFO", from, to)
+      .slice(0, 3)
+      .map((e) => ({ resource: e.object, reason: e.reason, message: e.message, count: e.count, last: e.ts }));
+  }
+
+  function incidentList(q: URLSearchParams): IncidentsResponse {
+    const { from, to } = span(q, 24 * HOUR);
+    const match = nsMatcher(q);
+    const groups = new Map<string, { root: ResourceRef; members: IncidentMember[] }>();
+    for (const r of w.list) {
+      if (r.ref.kind !== "Pod" || !match(r.ref.namespace)) continue;
+      for (const m of podSpans(r, from, to)) {
+        const root = rootOf(r.ref.uid).root ?? r.ref;
+        const g = groups.get(root.uid) ?? { root, members: [] };
+        g.members.push(m);
+        groups.set(root.uid, g);
+      }
+    }
+    const items: Incident[] = [...groups.values()].map(({ root, members }) => {
+      const start = members.map((m) => m.start).sort()[0] ?? iso(from);
+      const ends = members.map((m) => m.end);
+      const end = ends.includes(null) ? null : (ends as string[]).sort().at(-1) ?? null;
+      const count = new Map<string, number>();
+      for (const m of members) for (const r of m.reasons) count.set(r, (count.get(r) ?? 0) + 1);
+      const reasons = [...count].map(([reason, resources]) => ({ reason, resources })).sort((a, b) => Number(SEVERE.has(b.reason)) - Number(SEVERE.has(a.reason)) || b.resources - a.resources);
+      return {
+        id: `${root.uid}:${start}`,
+        root,
+        start,
+        end,
+        severe: reasons.some((r) => SEVERE.has(r.reason)),
+        reasons,
+        restarts: members.reduce((a, m) => a + m.restarts, 0),
+        oomKills: members.reduce((a, m) => a + m.oomKills, 0),
+        members,
+        memberCount: members.length,
+        warnings: podWarnings(new Set(members.map((m) => m.resource.uid)), Date.parse(start) - 10 * 60_000, end ? Date.parse(end) : to),
+      };
+    });
+    items.sort((a, b) => b.start.localeCompare(a.start));
+    return { from: iso(from), to: iso(to), items, more: false };
+  }
+
+  function incidentEvidence(q: URLSearchParams): IncidentEvidence {
+    const rootUid = q.get("root") ?? badRequest("root 가 필요합니다");
+    const start = parseTimeParam(q, "start") ?? badRequest("start 가 필요합니다");
+    const end = parseTimeParam(q, "end") ?? clock();
+    const it = incidentList(new URLSearchParams([["from", iso(start - 1000)], ["to", iso(end)]])).items.find((i) => i.root.uid === rootUid);
+    if (!it) throw new MockHttpError(404, "not_found", "그 구간에 장애가 없습니다");
+    const findings: IncidentFinding[] = [];
+    for (const m of it.members) {
+      for (const reason of m.reasons) {
+        const code = REASON_FINDING[reason];
+        if (!code) continue;
+        const warn = it.warnings?.find((x) => x.resource.uid === m.resource.uid);
+        const data: Record<string, unknown> =
+          code === "crash" ? { count: m.restarts, exitCodes: { "1": m.restarts } }
+          : code === "oom" ? { count: m.oomKills, limit: "256Mi", limitBytes: 256 * 2 ** 20, peakBytes: 251 * 2 ** 20 }
+          : code === "exit" ? { exitCode: 1, reason: "Error" }
+          : { reason, message: warn?.message ?? reason, count: warn?.count ?? 1 };
+        findings.push({ code, level: "cause", at: m.start, resource: m.resource, container: code === "scheduling" ? undefined : m.resource.name.replace(/-[a-z0-9]{5,10}(-[a-z0-9]{5})?$/, ""), data });
+      }
+    }
+    // 장애 앞에 바뀐 ConfigMap 이 있으면 참고로 붙인다 (개요의 "문제가 시작되기 전에 설정이 바뀌었습니다" 와 같은 것)
+    for (const c of changedConfigs(resources(new URLSearchParams([["limit", "500"]])).items)) {
+      if (c.affected.some((x) => x.root.uid === rootUid)) findings.push({ code: "configmap", level: "context", at: c.at, resource: c.resource, data: { keys: c.keys, hidden: c.keysHidden } });
+    }
+    const restarts = it.members
+      .filter((m) => m.restarts > 0)
+      .map((m) => ({ at: m.start, pod: m.resource, container: m.resource.name.replace(/-[a-z0-9]{5,10}(-[a-z0-9]{5})?$/, ""), reason: m.oomKills > 0 ? "OOMKilled" : "Error", exitCode: m.oomKills > 0 ? 137 : 1, count: m.restarts }));
+    return { from: iso(start), to: iso(end), findings, restarts, containers: [], usage: null, truncated: false };
+  }
+
+  /** 격리 목록의 그 파드 하나에 대한 사건 경과 (보안 → 격리된 파드 → 사건 경과) */
+  function quarantineStory(uid: string) {
+    const hit = incident();
+    const item = quarantine(new URLSearchParams()).items[0];
+    if (!hit || !item || hit.pod.uid !== uid) throw new MockHttpError(404, "not_found", "격리된 파드가 아닙니다");
+    const at = (sec: number) => new Date(hit.at + sec * 1000).toISOString();
+    const ev = (sec: number, action: string, process: string, parent: string, extra: Partial<Record<string, unknown>> = {}) => ({
+      at: at(sec), policies: null, action, hook: "", process, parent, target: "", container: "storefront", uid: 10001, ...extra,
+    });
+    return {
+      quarantine: item,
+      life: [
+        { at: new Date(hit.at - 6 * HOUR).toISOString(), kind: "created" as const, ref: hit.pod },
+        { at: at(0), kind: "quarantined" as const, ref: hit.pod, by: "responder" },
+        { at: at(35), kind: "replaced" as const },
+      ],
+      security: {
+        state: "ok" as const,
+        sources: ["kubescope", "tetragon"],
+        events: [
+          ev(-71, "POST", '/usr/bin/sh -c "echo; TERM=xterm-256color; exec bash"', "kubescope-terminal", { source: "kubescope", user: "dev-kim" }),
+          ev(-58, "POST", "/usr/bin/id", "/usr/bin/bash"),
+          ev(-50, "SIGKILL", "/usr/bin/bash", "/usr/bin/sh", { target: "/usr/bin/su", hook: "security_bprm_creds_for_exec", policies: ["privesc-block"] }),
+          ev(-41, "SIGKILL", "/usr/bin/bash", "/usr/bin/sh", { target: "/usr/bin/curl", hook: "security_bprm_creds_for_exec", policies: ["runtime-guard-recon-block"] }),
+          ev(-25, "POST", "/usr/bin/rm -rf /var/www", "/usr/bin/bash"),
+        ],
+        truncated: false,
+        from: new Date(hit.at - HOUR).toISOString(),
+        to: new Date(clock()).toISOString(),
+      },
+    };
+  }
+
+  /** 클러스터에 있는 도구와 켠 연동. 목 클러스터에는 Tetragon 만 있는 것으로 둔다. */
+  function integrations(): IntegrationList {
+    const mk = (id: string, name: string, state: "on" | "off" | "available", detected: boolean, adds: string) => ({ id, name, state, detected, adds, setup: "" });
+    return {
+      items: [
+        mk("tetragon", "Tetragon", "on", true, "막은 실행과 격리된 파드의 사건 경과"),
+        mk("prometheus", "Prometheus", "off", false, "48시간보다 앞의 사용량, 노드 사용 추이, CPU 스로틀링 근거"),
+        mk("runtimeJudge", "런타임 판단기", "off", false, "파드 안 세션의 위험도"),
+        mk("hubble", "Hubble", "off", false, "격리된 파드의 네트워크 흐름"),
+        mk("istio", "Istio", "off", false, "서비스 사이의 요청 흐름"),
+      ],
+      builtin: ["kubescope"],
+    };
+  }
+
+  /** 목에 없는 기능(채널, 감사, 런타임 판단, 네트워크 흐름, 정책 제안)은 "아직 없음" 으로 답한다. 화면이 빈 상태를 그린다. */
+  function empty(path: string, q: URLSearchParams): unknown {
+    const { from, to } = span(q, 24 * HOUR);
+    const window = { from: iso(from), to: iso(to) };
+    if (path === "/security/runtime") return { state: "not_configured", ...window, items: [], hidden: 0, truncated: false, more: false };
+    if (path === "/network/flows") return { state: "not_configured", ...window, items: [], truncated: false };
+    if (path === "/rooms/access") return { canAsk: false };
+    if (path === "/access/audit" || path === "/access/audit/questions" || /^\/channels\/[^/]+\/messages$/.test(path)) return { items: [], next: 0 };
+    if (["/channels", "/channel-messages", "/channel-hooks", "/proposals"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
+    return undefined;
+  }
+
   /** Pod 마다 다른 물결. 어떤 Pod 는 측정이 빠진 구간이 있고, 어떤 Pod 는 값이 치솟는다. */
   function usage(pods: readonly Resource[], to: number, minutes: number, step: number): UsageResponse {
     const from = to - minutes * 60_000;
@@ -607,6 +787,12 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     }
     if (path === "/security") return security(q);
     if (path === "/quarantine") return quarantine(q);
+    if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
+    if (path === "/integrations") return integrations();
+    const none = empty(path, q);
+    if (none !== undefined) return none;
+    if (path === "/incidents") return incidentList(q);
+    if (path === "/incidents/evidence") return incidentEvidence(q);
     if (path === "/cluster/info") {
       const app = (name: string, chart: string, version: string) => ({ uid: `app-${name}`, kind: "Application", namespace: "argocd", name, chart, version, sync: "Synced", health: "Healthy", syncedAt: new Date(clock() - 26 * 3600_000).toISOString() });
       const chart = (name: string, version: string, appVersion: string, namespace: string, by: ReturnType<typeof app> | null) => ({ chart: name, version, appVersion, namespace, release: name, workloads: version ? 1 : 0, oldest: version ? new Date(clock() - 40 * 86_400_000).toISOString() : null, app: by });

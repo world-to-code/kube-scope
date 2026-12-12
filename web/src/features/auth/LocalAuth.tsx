@@ -111,7 +111,7 @@ function Setup({ token, onCancel }: { token: string; onCancel: () => void }) {
     },
     () => {
       clearInvite();
-      window.location.assign("/");
+      window.location.assign(import.meta.env.BASE_URL);
     },
   );
   return (

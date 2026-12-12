@@ -71,7 +71,7 @@ function Account() {
     try {
       await api.logout();
       // 화면에 남아 있는 데이터까지 비우려고 페이지를 새로 연다.
-      window.location.assign("/");
+      window.location.assign(import.meta.env.BASE_URL);
     } catch {
       setFailed(true);
     }
