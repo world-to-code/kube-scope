@@ -112,7 +112,7 @@ jobs:
         run: |
           set -e
           helm install traefik traefik --repo https://traefik.github.io/charts \
-            -n traefik --create-namespace --set service.type=ClusterIP --wait --timeout 5m
+            -n traefik --create-namespace --set service.spec.type=ClusterIP --wait --timeout 5m
           helm upgrade kubescope charts/kubescope -n kubescope --reuse-values \
             --set expose=ingress --set ingress.className=traefik --set ingress.tlsSecret= --wait --timeout 5m
           kubectl -n traefik port-forward svc/traefik 8080:80 > /dev/null 2>&1 & pf=$!
