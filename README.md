@@ -4,6 +4,9 @@ KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났
 
 이 문서는 처음 설치하는 사람을 위한 안내서입니다. 무엇이 설치되는지, 어떤 권한이 왜 필요한지, 설치한 뒤 사람들에게 권한을 어떻게 나눠 주는지를 순서대로 설명합니다.
 
+> 📖 **[위키](https://github.com/world-to-code/kube-scope/wiki)** 에는 왜 이렇게 만들었는지(설계 배경), 화면별 사용 예, 운영하며 겪은 문제를 정리해 두었습니다.
+
+- [빠르게 써 보기](#빠르게-써-보기)
 - [할 수 있는 일](#할-수-있는-일)
 - [화면 둘러보기](#화면-둘러보기)
 - [어떻게 돌아가나](#어떻게-돌아가나)
@@ -20,6 +23,31 @@ KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났
 - [문제가 생기면](#문제가-생기면)
 - [알고 써야 할 것](#알고-써야-할-것)
 - [개발](#개발)
+
+## 빠르게 써 보기
+
+노트북의 [kind](https://kind.sigs.k8s.io/) 클러스터에서 5분 안에 띄워 보는 방법입니다. docker, kind, kubectl, Helm 3.8 이상이 필요합니다. CI(`.github/workflows/deploy.yml` 의 `helm-install`)가 `deploy/`·`charts/` 가 바뀔 때마다 같은 값으로 차트를 설치해 화면(`/`)과 API(`/api`) 경로를 확인합니다. 실제 클러스터에 설치할 때는 아래 [설치하기](#설치하기)를 따르세요.
+
+```sh
+kind create cluster --name kubescope
+
+# 들어오는 길 (Traefik). 시험이라 포트를 열지 않고 port-forward 로 씁니다.
+helm install traefik traefik --repo https://traefik.github.io/charts \
+  -n traefik --create-namespace --set service.spec.type=ClusterIP --wait
+
+# KubeScope. 시험할 때만 http://localhost 로 엽니다 (TLS 없음).
+helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.2.0 \
+  -n kubescope --create-namespace --wait --timeout 10m \
+  --set publicUrl=http://localhost:8080 \
+  --set ingress.className=traefik --set ingress.tlsSecret=
+
+kubectl -n traefik port-forward svc/traefik 8080:80 &
+kubectl -n kubescope exec deploy/backend -- /app root-link   # 나온 링크를 브라우저로 엽니다
+```
+
+링크에서 아이디와 비밀번호를 정하면 최고 관리자로 들어갑니다. 다 봤으면 `kind delete cluster --name kubescope` 로 지웁니다.
+
+클러스터 없이 화면만 보고 싶다면 [개발](#개발)의 "화면만 띄워 보기" 로 가짜 데이터를 띄울 수 있습니다.
 
 ## 할 수 있는 일
 
@@ -112,28 +140,37 @@ Secret 은 수집하지도 저장하지도 않습니다. 볼 권한이 있는 �
 - 쿠버네티스 1.30 이상 (ValidatingAdmissionPolicy를 씁니다)
 - 기본 StorageClass (PostgreSQL이 5Gi를 씁니다)
 - 인그레스 컨트롤러나 Gateway API, 그리고 TLS 인증서. 로그인 쿠키에 `Secure` 를 붙이므로 https로 열어야 합니다. 시험 삼아 쓸 때만 `http://localhost` 가 됩니다.
-- `kubectl` 1.27 이상 (`-k` 와 `--server-side` 를 씁니다)
+- `kubectl` 1.27 이상 (`-k` 와 `--server-side` 를 씁니다), Helm 으로 설치한다면 Helm 3.8 이상 (OCI 레지스트리)
 - 있으면 좋은 것: metrics-server (사용량), Prometheus Operator, External Secrets Operator, Cilium
+
+설치 방법은 둘입니다. 결과는 같습니다.
+
+- **Helm (권장)**: 차트 하나로 클러스터 범위의 권한·정책, 비밀값, 부품을 한 번에 설치합니다.
+- **kustomize**: 클러스터 관리자와 앱 설치자가 나뉘어 있거나, 매니페스트를 직접 고쳐 쓰고 싶을 때. 아래 [kustomize로 설치하기](#kustomize로-설치하기)의 1~3단계.
+
+어느 쪽이든 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)(선택)와 [5단계](#5-최고-관리자로-처음-로그인하기)는 같습니다.
 
 ### Helm으로 설치하기
 
-kustomize 대신 Helm 차트 `charts/kubescope` 로 한 번에 설치할 수 있습니다. 차트의 내용은 `deploy/` 의 kustomize 묶음에서 만들어지므로(`go run ./hack/genchart`, CI가 같은지 확인합니다) 아래 1~3단계와 결과가 같습니다.
+차트는 OCI 레지스트리 `oci://ghcr.io/world-to-code/kube-scope/charts/kubescope` 에 있습니다. 차트의 버전마다 그때의 이미지 태그가 담겨 있어, 버전을 고정하면 같은 것이 깔립니다. 버전 목록은 [패키지 화면](https://github.com/world-to-code/kube-scope/pkgs/container/kube-scope%2Fcharts%2Fkubescope)에서 봅니다.
 
 ```sh
-git clone https://github.com/world-to-code/kube-scope.git && cd kube-scope
-helm template kubescope charts/kubescope -n kubescope --set publicUrl=https://kubescope.example.com | less   # 먼저 읽어 보기
-helm install kubescope charts/kubescope -n kubescope --create-namespace \
-  --set publicUrl=https://kubescope.example.com \
-  --set ingress.className=nginx --set ingress.tlsSecret=kubescope-tls
+CHART=oci://ghcr.io/world-to-code/kube-scope/charts/kubescope
+helm show values $CHART --version 0.2.0 > values-default.yaml   # 값과 설명 (참고용)
+helm template kubescope $CHART --version 0.2.0 -n kubescope -f values.yaml | less   # 무엇이 깔리는지 먼저 읽어 보기
+helm install kubescope $CHART --version 0.2.0 -n kubescope --create-namespace -f values.yaml
 ```
 
-저장소를 받지 않고 OCI 레지스트리에서 바로 깔 수도 있습니다. 차트의 버전마다 그때의 이미지 태그가 담겨 있습니다.
+받은 파일은 참고용으로 두고, 기본값과 다르게 줄 값만 담은 `values.yaml` 을 따로 씁니다. 기본값 전체를 넘기면 업그레이드 때 새 차트의 기본값 변경을 옛 값이 덮습니다. 최소한 줄 것은 둘입니다.
 
-```sh
-helm show values oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.1.0
-helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.1.0 -n kubescope --create-namespace \
-  --set publicUrl=https://kubescope.example.com
+```yaml
+publicUrl: https://kubescope.example.com   # 브라우저로 열 주소
+ingress:
+  className: nginx                         # 클러스터의 IngressClass
+  tlsSecret: kubescope-tls                 # 인증서 Secret (cert-manager 라면 annotations 에 cluster-issuer)
 ```
+
+Gateway API 를 쓴다면 `expose: gateway` 와 `gateway.parentRefs` 를, Cilium 이라면 `networkPolicy: cilium` 을 함께 줍니다. 저장소를 받아 `charts/kubescope` 로 설치해도 같습니다. 차트의 내용은 `deploy/` 의 kustomize 묶음에서 만들어지므로(`go run ./hack/genchart`, CI가 같은지 확인합니다) kustomize 설치와 결과가 같습니다.
 
 | 값 | 기본값 | 뜻 |
 |---|---|---|
@@ -151,7 +188,7 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 | `prometheus.url` | 없음 | 48시간보다 앞의 사용량과 노드 사용 추이 ([설정](#설정)의 `PROMETHEUS_URL`) |
 | `prometheus.serviceMonitors` | `false` | Prometheus Operator의 ServiceMonitor |
 | `loki.url` | 없음 | Tetragon 이벤트나 런타임 판단기 로그가 쌓이는 Loki ([설정](#설정)의 `LOKI_URL`) |
-| `integrations.*` | 모두 꺼짐 | 클러스터에 있는 보안·네트워크 도구를 골라 켭니다: `tetragon`, `runtimeJudge`, `hubble`, `istio`. [선택 연동](#선택-연동)을 봅니다 |
+| `integrations.*` | 모두 꺼짐 | 클러스터에 있는 보안·네트워크 도구를 골라 켭니다: `tetragon`, `falco`, `audit`, `runtimeJudge`, `hubble`, `istio`. [선택 연동](#선택-연동)을 봅니다 |
 | `mcp.clients` | `false` | 라벨 `kubescope.io/mcp-client: "true"` 인 Pod 가 `/mcp` 에 닿는 길을 엽니다. [AI 에이전트 잇기](#ai-에이전트-잇기-mcp) |
 | `hooks.from` | 없음 | Alertmanager 나 챗봇이 `/hooks/` 에 닿는 길을 엽니다 (NetworkPolicy 의 `from`). [채널](#채널-알림함) |
 | `github.egress` | 없음 | 저장소 연결(GitHub App)에서 backend 가 `api.github.com:443` 으로 나가는 길. `portable`(사설 대역만 빼고 443) 또는 `cilium`(이름으로만) |
@@ -164,7 +201,11 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 
 - 릴리스 네임스페이스는 `kubescope` 여야 합니다 (권한과 정책이 이 이름을 씁니다). 다른 이름이면 설치가 거절됩니다.
 - 네임스페이스는 Helm이 만들므로 Pod 보안 레이블은 설치 뒤 붙입니다 (`helm install` 이 끝나면 명령이 나옵니다).
-- 4단계(전체 종류 화면의 읽기 권한)와 5단계(처음 로그인)는 같습니다. 업그레이드는 `helm upgrade`, 삭제는 `helm uninstall` 뒤 아래 [업그레이드와 삭제](#업그레이드와-삭제)의 binder 바인딩과 PVC 안내를 따릅니다.
+- 설치가 끝나면 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)(선택)와 [5단계](#5-최고-관리자로-처음-로그인하기)로 갑니다. 업그레이드와 삭제는 [업그레이드와 삭제](#업그레이드와-삭제)를 봅니다.
+
+### kustomize로 설치하기
+
+Helm 을 쓰지 않을 때의 순서입니다. 1단계는 클러스터 관리자가, 2~3단계는 앱 설치자가 해도 됩니다.
 
 ### 1. 클러스터 범위의 것 적용하기 (클러스터 관리자)
 
@@ -216,7 +257,7 @@ kubectl -n kubescope get pods -w
 
 ```sh
 docker run --rm -v ~/.kube:/kube:ro -e KUBECONFIG=/kube/config \
-  ghcr.io/world-to-code/kube-scope/agent:<deploy/base/agent.yaml 의 태그> rbac > catalog-role.yaml
+  $(kubectl -n kubescope get deploy agent -o jsonpath='{.spec.template.spec.containers[0].image}') rbac > catalog-role.yaml   # 설치된 agent 와 같은 이미지
 # Go가 있다면: go run ./cmd/agent rbac > catalog-role.yaml
 less catalog-role.yaml        # 읽어 보고
 kubectl apply -f catalog-role.yaml
@@ -370,11 +411,11 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
    ```
    `GRPCRoute` 를 쓰지 않는 인그레스 컨트롤러라면 `backend-ingest` Service(9090, h2c)를 gRPC 로 넘기도록 직접 설정합니다. `ingest.remote.from` 으로 들어올 수 있는 출처(인그레스 컨트롤러의 네임스페이스 등)를 좁힐 수 있습니다.
 2. **등록하기.** 최고 관리자가 **권한 → 클러스터** 에서 이름(예: `prod-east`)을 넣고 **등록하고 키 받기** 를 누릅니다. 키는 이때 한 번만 보입니다. KubeScope 는 키의 SHA-256 만 둡니다.
-3. **agent 깔기 (다른 클러스터).** 화면에 나온 명령과 같습니다. 키는 명령줄이나 values 에 두지 않고 Secret 으로 넣습니다.
+3. **agent 깔기 (다른 클러스터).** 화면에 나온 명령에 차트 버전(본체와 같은 버전)을 붙입니다. 키는 명령줄이나 values 에 두지 않고 Secret 으로 넣습니다.
    ```sh
    kubectl create namespace kubescope
    read -rs KEY && kubectl -n kubescope create secret generic kubescope-agent-key --from-literal=api-key="$KEY"
-   helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.1.0 -n kubescope \
+   helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.2.0 -n kubescope \
      --set clusterId=prod-east --set backend.address=ingest.example.com:443
    ```
    agent 는 backend 에 연결돼야 Ready 가 됩니다. 전체 종류 화면의 읽기 권한은 그 클러스터에서도 [4단계](#4-전체-종류-화면의-읽기-권한-만들기-선택)처럼 따로 만듭니다.
@@ -697,9 +738,18 @@ OIDC에서도 KubeScope 사용자와 로그인 계정은 초대 링크로 연결
 
 ## 업그레이드와 삭제
 
-**업그레이드**: 저장소를 새로 받고 1단계와 3단계를 다시 적용합니다. 역할이나 정책이 바뀌는 업그레이드는 `deploy/cluster` 를 **먼저** 적용해야 합니다. 새 부품이 새 역할을 쓰기 때문입니다. DB 표는 backend가 시작하면서 맞춥니다.
+**Helm 업그레이드**: 새 버전의 값을 확인하고 올립니다. 비밀값은 그대로 남습니다.
 
-**삭제**:
+```sh
+helm show values $CHART --version <새 버전> | diff values-default.yaml - | less   # 기본값에서 바뀐 것 확인
+helm upgrade kubescope $CHART --version <새 버전> -n kubescope -f values.yaml
+```
+
+**Helm 삭제**: `helm uninstall kubescope -n kubescope` 뒤, 아래 kustomize 삭제의 binder 바인딩 명령, 4단계에서 만든 `kubescope-agent-catalog` 역할 삭제, PVC 안내를 따릅니다. 비밀값 다섯 개는 다시 설치할 때를 위해 남으므로, 완전히 지우려면 네임스페이스를 지웁니다.
+
+**kustomize 업그레이드**: 저장소를 새로 받고 1단계와 3단계를 다시 적용합니다. 역할이나 정책이 바뀌는 업그레이드는 `deploy/cluster` 를 **먼저** 적용해야 합니다. 새 부품이 새 역할을 쓰기 때문입니다. DB 표는 backend가 시작하면서 맞춥니다.
+
+**kustomize 삭제**:
 ```sh
 kubectl delete -k deploy/install
 # binder가 만든 사용자 바인딩 (모든 네임스페이스)
@@ -772,6 +822,8 @@ go test ./...                           # PostgreSQL 시험은 KUBESCOPE_TEST_DS
 cd web && pnpm lint && pnpm test
 go run ./hack/genchart -check           # deploy/ 를 고쳤다면: 차트가 같은지 확인 (다시 만들려면 -check 없이, kubectl 필요)
 ```
+
+**차트 내기.** `charts/` 가 바뀌면(이미지 태그를 올리는 배포 커밋 포함) `Chart.yaml` 의 `version` 도 함께 올립니다. 이미 올라간 버전과 내용이 다른데 버전이 같으면 CI 가 실패합니다. main 에 들어가면 CI 가 새 버전을 `oci://ghcr.io/world-to-code/kube-scope/charts` 에 올립니다. 이미지 태그만 바뀌면 patch, 값이나 리소스가 바뀌면 minor 를 올리고, README 의 `--version` 도 맞춥니다.
 
 이미지는 부품 넷이 `Dockerfile` 하나를 `--build-arg CMD=agent|backend|live|binder` 로 나눠 쓰고, 화면은 `web/Dockerfile` 입니다.
 
