@@ -823,7 +823,7 @@ cd web && pnpm lint && pnpm test
 go run ./hack/genchart -check           # deploy/ 를 고쳤다면: 차트가 같은지 확인 (다시 만들려면 -check 없이, kubectl 필요)
 ```
 
-**차트 내기.** `charts/` 가 바뀌면(이미지 태그를 올리는 배포 커밋 포함) `Chart.yaml` 의 `version` 도 함께 올립니다. 이미 올라간 버전과 내용이 다른데 버전이 같으면 CI 가 실패합니다. main 에 들어가면 CI 가 새 버전을 `oci://ghcr.io/world-to-code/kube-scope/charts` 에 올립니다. 이미지 태그만 바뀌면 patch, 값이나 리소스가 바뀌면 minor 를 올리고, README 의 `--version` 도 맞춥니다.
+**릴리스.** main 의 커밋에 `v0.3.0` 같은 태그를 찍으면 릴리스 워크플로가 이미지 버전 태그·서명·SBOM, 같은 버전의 차트 게시, `install.yaml`, GitHub Release 를 만듭니다. main 에서는 차트를 게시하지 않습니다. 절차와 서명 확인은 [`docs/releasing.md`](docs/releasing.md) 에 있습니다.
 
 이미지는 부품 넷이 `Dockerfile` 하나를 `--build-arg CMD=agent|backend|live|binder` 로 나눠 쓰고, 화면은 `web/Dockerfile` 입니다.
 

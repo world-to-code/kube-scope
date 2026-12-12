@@ -1,6 +1,7 @@
 name: deploy
 # 배포 묶음이 kustomize 로 만들어지는지, Helm 차트가 deploy/ 와 같은지 본다. 운영 클러스터에는 닿지 않는다.
 # helm-install 은 러너 안의 일회용 kind 클러스터에 차트를 설치해 모두 Ready 가 되는지 본다.
+# 차트와 이미지의 버전 게시는 태그에서만 한다 (release.yml).
 on:
   push:
     branches: [main]
@@ -54,21 +55,6 @@ jobs:
         with: { go-version-file: go.mod }
       - name: 차트가 deploy/ 에서 만든 것과 같은지
         run: go run ./hack/genchart -check
-      - name: 차트를 바꿨다면 version 도 올렸는지 (같은 버전이 이미 올라가 있고 내용이 다르면 실패)
-        run: |
-          set -e
-          repo="oci://ghcr.io/${GITHUB_REPOSITORY}/charts"
-          for c in kubescope kubescope-agent; do
-            v=$(sed -n 's/^version: *//p' "charts/$c/Chart.yaml")
-            rm -rf /tmp/pub /tmp/new && mkdir -p /tmp/pub /tmp/new
-            if ! helm pull "$repo/$c" --version "$v" --untar -d /tmp/pub > /dev/null 2>&1; then
-              echo "$c $v: 새 버전 (main 에 들어가면 올라간다)"; continue
-            fi
-            helm package "charts/$c" -d /tmp/new > /dev/null && tar -xzf /tmp/new/*.tgz -C /tmp/new
-            if ! diff -r --exclude=Chart.yaml "/tmp/pub/$c" "/tmp/new/$c"; then
-              echo "::error::charts/$c 가 이미 올라간 $v 와 다르다. charts/$c/Chart.yaml 의 version 을 올린다."; exit 1
-            fi
-          done
       - run: helm lint charts/kubescope -n kubescope
       - run: helm lint charts/kubescope-agent -n kubescope --set clusterId=east --set backend.address=ingest.example.com:443
       - name: 값 조합마다 만들어 보기
@@ -177,32 +163,3 @@ jobs:
           kubectl -n kubescope get pods,jobs -o wide || true
           kubectl -n kubescope describe pods | tail -80 || true
           for d in backend agent live binder web; do echo "== $d"; kubectl -n kubescope logs deploy/$d --tail=40 || true; done
-
-  # 차트를 OCI 로 올린다. 버전은 바꿀 수 없으므로 Chart.yaml 의 version 을 올렸을 때만 올라간다.
-  # 차트에는 그때의 이미지 태그(zz-image-tags.yaml)가 담긴다.
-  publish:
-    needs: helm-install
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: 버전이 새 차트만 올리기
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          set -e
-          echo "$TOKEN" | helm registry login ghcr.io -u "$ACTOR" --password-stdin
-          repo="oci://ghcr.io/${GITHUB_REPOSITORY}/charts"
-          for c in kubescope kubescope-agent; do
-            v=$(sed -n 's/^version: *//p' "charts/$c/Chart.yaml")
-            if helm show chart "$repo/$c" --version "$v" > /dev/null 2>&1; then
-              echo "$c $v 는 이미 올라가 있다"; continue
-            fi
-            helm package "charts/$c" --app-version "${GITHUB_SHA::12}" -d dist
-            helm push "dist/$c-$v.tgz" "$repo"
-            echo "$c $v 를 올렸다" >> "$GITHUB_STEP_SUMMARY"
-          done
