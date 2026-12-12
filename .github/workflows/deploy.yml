@@ -26,7 +26,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: 묶음마다 만들어 보기
         run: |
-          for d in deploy/cluster deploy/install deploy/kubescope; do
+          # 설치 묶음만 만든다. base·components 는 이 둘이 불러 쓰므로 함께 검사된다.
+          for d in deploy/cluster deploy/install; do
             echo "== $d"
             kubectl kustomize "$d" > /dev/null
           done
@@ -44,6 +45,21 @@ jobs:
         with: { go-version-file: go.mod }
       - name: 차트가 deploy/ 에서 만든 것과 같은지
         run: go run ./hack/genchart -check
+      - name: 차트를 바꿨다면 version 도 올렸는지 (같은 버전이 이미 올라가 있고 내용이 다르면 실패)
+        run: |
+          set -e
+          repo="oci://ghcr.io/${GITHUB_REPOSITORY}/charts"
+          for c in kubescope kubescope-agent; do
+            v=$(sed -n 's/^version: *//p' "charts/$c/Chart.yaml")
+            rm -rf /tmp/pub /tmp/new && mkdir -p /tmp/pub /tmp/new
+            if ! helm pull "$repo/$c" --version "$v" --untar -d /tmp/pub > /dev/null 2>&1; then
+              echo "$c $v: 새 버전 (main 에 들어가면 올라간다)"; continue
+            fi
+            helm package "charts/$c" -d /tmp/new > /dev/null && tar -xzf /tmp/new/*.tgz -C /tmp/new
+            if ! diff -r --exclude=Chart.yaml "/tmp/pub/$c" "/tmp/new/$c"; then
+              echo "::error::charts/$c 가 이미 올라간 $v 와 다르다. charts/$c/Chart.yaml 의 version 을 올린다."; exit 1
+            fi
+          done
       - run: helm lint charts/kubescope -n kubescope
       - run: helm lint charts/kubescope-agent -n kubescope --set clusterId=east --set backend.address=ingest.example.com:443
       - name: 값 조합마다 만들어 보기
@@ -97,6 +113,20 @@ jobs:
           before=$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')
           helm upgrade kubescope charts/kubescope -n kubescope --reuse-values --wait --timeout 5m
           [ "$before" = "$(kubectl -n kubescope get secret kubescope-postgres -o jsonpath='{.data.password}')" ]
+      - name: README 의 빠른 시작 (ingress-nginx, http://localhost:8080)
+        run: |
+          set -e
+          helm install ingress-nginx ingress-nginx --repo https://kubernetes.github.io/ingress-nginx \
+            -n ingress-nginx --create-namespace --set controller.service.type=ClusterIP --wait --timeout 5m
+          helm upgrade kubescope charts/kubescope -n kubescope --reuse-values \
+            --set expose=ingress --set ingress.className=nginx --set ingress.tlsSecret= --wait --timeout 5m
+          kubectl -n ingress-nginx port-forward svc/ingress-nginx-controller 8080:80 > /dev/null 2>&1 & pf=$!
+          for i in $(seq 1 30); do curl -sf http://localhost:8080/healthz > /dev/null && break; sleep 2; done
+          curl -sf http://localhost:8080/ | grep -qi '<html'
+          # /api 는 web 이 아니라 backend 가 받아야 한다 (web 은 404, backend 는 로그인 전이라 401 또는 200)
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/v1/meta)
+          echo "/api/v1/meta → $code"; [ "$code" = 200 ] || [ "$code" = 401 ]
+          kill $pf
       - name: 다른 클러스터의 agent (두 번째 kind 클러스터, 키마다 클러스터)
         run: |
           set -e
