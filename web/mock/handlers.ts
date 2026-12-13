@@ -734,7 +734,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/network/flows") return { state: "not_configured", ...window, items: [], truncated: false };
     if (path === "/rooms/access") return { canAsk: false };
     if (path === "/access/audit" || path === "/access/audit/questions" || /^\/channels\/[^/]+\/messages$/.test(path)) return { items: [], next: 0 };
-    if (["/channels", "/channel-messages", "/channel-hooks", "/proposals"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
+    if (["/channels", "/channel-messages", "/channel-hooks", "/proposals", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
     return undefined;
   }
 

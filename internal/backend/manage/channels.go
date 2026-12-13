@@ -318,8 +318,13 @@ const hookBodyMax = 1 << 20
 
 type parser func(raw []byte) ([]store.Incoming, error)
 
+// hookStore 는 받는 토큰을 확인하는 저장소다.
+type hookStore interface {
+	HookFor(ctx context.Context, token string, now time.Time) (store.Hook, error)
+}
+
 // hookFor 는 받는 토큰을 확인한다. 실패하면 답을 쓰고 false.
-func (s *Server) hookFor(ctx context.Context, w http.ResponseWriter, r *http.Request, c Channels) (store.Hook, bool) {
+func (s *Server) hookFor(ctx context.Context, w http.ResponseWriter, r *http.Request, c hookStore) (store.Hook, bool) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		reply(w, http.StatusUnauthorized, problem("unauthenticated", "받는 토큰이 필요합니다"))

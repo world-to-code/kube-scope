@@ -977,8 +977,11 @@ delete from channel_message m where (m.updated_at < $1 and not (m.kind = 'alert'
 	if err != nil {
 		return 0, fmt.Errorf("채널 기록 정리: %w", err)
 	}
-	if _, err := s.pool.Exec(ctx, `delete from api_token where question is not null and expires_at < $1`, now); err != nil {
+	if _, err := s.pool.Exec(ctx, `delete from api_token where (question is not null or chat_actor is not null) and expires_at < $1`, now); err != nil {
 		return 0, fmt.Errorf("질문 토큰 정리: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, `delete from chat_link_code where expires_at < $1`, now); err != nil {
+		return 0, fmt.Errorf("계정 연결 링크 정리: %w", err)
 	}
 	return tag.RowsAffected(), nil
 }

@@ -18,6 +18,7 @@ import { BinderStatus } from "./BinderStatus";
 import { CheckPanel } from "./CheckPanel";
 import { EditorSheet } from "./EditorSheet";
 import { Tokens } from "./Tokens";
+import { ChatLinks } from "./ChatLinks";
 import { GrantGroups } from "./GrantGroups";
 import { Requests } from "./Requests";
 import { Directory, PresenceDot } from "./Directory";
@@ -44,7 +45,12 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
   const now = useNow();
-  const tokens = <Tokens user={me.id} name="내" canCreate canRevoke now={now} />;
+  const tokens = (
+    <>
+      <Tokens user={me.id} name="내" canCreate canRevoke now={now} />
+      <ChatLinks />
+    </>
+  );
   if (me.root) {
     return (
       <div className="flex flex-col gap-3">

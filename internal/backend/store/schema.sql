@@ -531,3 +531,28 @@ create table if not exists github_state (
 );
 -- 어느 조직에 만들려 했나 (비면 본인 계정). GitHub 는 모르는 조직이면 말없이 본인 계정에 만들므로, 돌아왔을 때 견줘 본다.
 alter table github_state add column if not exists org text not null default '';
+
+-- 대화 도구 계정 연결 (12-13). Slack 같은 대화 도구의 사용자를 KubeScope 사용자에 잇는다. 그 사람이 대화 도구에서 물으면
+-- 챗봇이 그 사람의 권한으로 조회한다. 이름이나 메일로 저절로 잇지 않고, 본인이 한 번만 쓰는 링크를 열어 확인해야 이어진다.
+-- 대화 도구의 계정 하나는 KubeScope 사용자 하나에만 이어진다.
+create table if not exists chat_link (
+  id         uuid        primary key default gen_random_uuid(),
+  provider   text        not null,
+  team       text        not null,
+  chat_user  text        not null,
+  user_id    uuid        not null references access_user (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (provider, team, chat_user)
+);
+create index if not exists chat_link_user on chat_link (user_id);
+-- 연결 링크의 일회용 값. 해시만 두고 10분 뒤에는 쓸 수 없다. 대화 도구의 계정마다 하나만 (새로 만들면 전의 것은 지운다).
+create table if not exists chat_link_code (
+  hash       bytea       primary key,
+  provider   text        not null,
+  team       text        not null,
+  chat_user  text        not null,
+  expires_at timestamptz not null,
+  unique (provider, team, chat_user)
+);
+-- 연결된 대화 도구 사용자의 질문 하나를 위해 만든 토큰이면 그 계정("<provider>/<team>/<user>"). 토큰 목록에 보이지 않고, 만료되면 지운다.
+alter table api_token add column if not exists chat_actor text;
