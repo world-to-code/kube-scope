@@ -88,7 +88,7 @@ func TestChatHooks(t *testing.T) {
 	account := `{"provider":"slack","team":"T123","user":"U456"}`
 
 	// 받는 토큰이 없거나 채널에 묶였으면 못 쓴다
-	for _, path := range []string{"/hooks/chat-links", "/hooks/chat-links/remove", "/hooks/delegations"} {
+	for _, path := range []string{"/hooks/chat-links", "/hooks/chat-links/remove", "/hooks/chat-links/status", "/hooks/delegations"} {
 		if c, _ := call(path, "", account); c != http.StatusUnauthorized {
 			t.Errorf("%s 토큰 없음: %d", path, c)
 		}
@@ -135,6 +135,19 @@ func TestChatHooks(t *testing.T) {
 		t.Fatalf("토큰 실패: %d %s", c, b)
 	}
 	f.tokenErr = nil
+	// 상태: 토큰도 감사 기록도 만들지 않고 이어진 사람과 범위만
+	tokens, audited := len(f.tokens), len(f.audited)
+	c, b = call("/hooks/chat-links/status", "ksh_free", account)
+	if c != http.StatusOK || b != `{"linked":true,"user":"김개발","scope":{"namespaces":["demo"],"logs":[],"metrics":[],"cluster":false}}` ||
+		len(f.tokens) != tokens || len(f.audited) != audited {
+		t.Fatalf("상태: %d %s", c, b)
+	}
+	if c, _ := call("/hooks/chat-links/status", "ksh_free", ask); c != http.StatusBadRequest {
+		t.Errorf("질문이 붙은 상태: %d", c)
+	}
+	if c, b := call("/hooks/chat-links/status", "ksh_free", `{"provider":"slack","team":"T123","user":"U999"}`); c != http.StatusOK || b != `{"linked":false}` {
+		t.Errorf("이어지지 않은 계정 상태: %d %s", c, b)
+	}
 	// 질문이 없으면 받지 않는다
 	if c, _ := call("/hooks/delegations", "ksh_free", account); c != http.StatusBadRequest {
 		t.Errorf("질문 없는 위임: %d", c)

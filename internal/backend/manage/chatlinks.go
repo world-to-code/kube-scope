@@ -45,6 +45,7 @@ func (s *Server) ChatRoutes(mux *http.ServeMux, c ChatLinks) {
 	}
 	mux.Handle("POST "+auth.HookPath+"chat-links", s.chatHook(c, s.chatLinkCode))
 	mux.Handle("POST "+auth.HookPath+"chat-links/remove", s.chatHook(c, s.chatUnlink))
+	mux.Handle("POST "+auth.HookPath+"chat-links/status", s.chatHook(c, s.chatStatus))
 	mux.Handle("POST "+auth.HookPath+"delegations", s.chatHook(c, s.chatDelegate))
 }
 
@@ -161,6 +162,26 @@ func (s *Server) chatUnlink(ctx context.Context, c ChatLinks, h store.Hook, in c
 		return nil, err
 	}
 	return map[string]bool{"removed": removed}, nil
+}
+
+// chatStatus 는 대화 도구 계정이 누구에게 이어져 있고 어느 범위를 보는지 알려 준다 (챗봇의 권한 확인 명령).
+// 토큰을 만들지 않고 감사 기록도 남기지 않는다. 범위를 정하지 못하면 scope 없이 linked·user 만 준다.
+func (s *Server) chatStatus(ctx context.Context, c ChatLinks, _ store.Hook, in chatRequest) (any, error) {
+	if in.Question != nil {
+		return nil, access.ErrInvalid
+	}
+	who, err := c.ChatUser(ctx, in.account())
+	if errors.Is(err, store.ErrNotFound) {
+		return chatDelegation{Linked: false}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := chatDelegation{Linked: true, User: who.Name}
+	if scope, ok := s.chatScope(ctx, c, who.ID); ok {
+		out.Scope = &scope
+	}
+	return out, nil
 }
 
 // chatDelegation 은 /hooks/delegations 의 답이다. 이어져 있지 않으면 linked 만 false.
