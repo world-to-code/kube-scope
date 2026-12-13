@@ -34,6 +34,8 @@ type lifeStep struct {
 	Ref  *ResourceRef `json:"ref,omitempty"`
 	// quarantined: 격리 라벨을 붙인 도구 (managedFields 의 manager, 예: n8n)
 	By string `json:"by,omitempty"`
+	// quarantined: 사람이 격리했으면 그 사람 (어노테이션 …/quarantined-by). 자동 격리면 비어 있다
+	Person string `json:"person,omitempty"`
 	// restarted: 격리 뒤 재시작 수, 마지막 종료 이유·코드, 지금 기다리는 이유, 상태 검사 실패 경고 수
 	Count     int64  `json:"count,omitempty"`
 	Reason    string `json:"reason,omitempty"`
@@ -120,7 +122,7 @@ func (s *Server) podLife(r *http.Request, row store.QuarantineRow, q Quarantine,
 			}
 		}
 	}
-	jail.By = jailer(rows, at)
+	jail.By, jail.Person = jailer(rows, at), q.QuarantinedBy
 	life = append(life, jail)
 	after := s.restartsAfter(r, q, rows, at, end)
 	// 격리하면 ReplicaSet 이 파드를 놓아 주고 새 파드를 띄운다

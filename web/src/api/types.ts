@@ -514,6 +514,8 @@ export interface Quarantine {
   node: string;
   /** 지운 쪽이 지우기 직전에 남긴 이름 (어노테이션 …/deleted-by). 없으면 누가 지웠는지 모른다 */
   deletedBy?: string;
+  /** 사람이 격리했으면 그 사람 (어노테이션 …/quarantined-by, 격리 도구가 남김). 자동 격리면 없다 */
+  quarantinedBy?: string;
 }
 
 /** Tetragon 이 그 파드에서 잡은 실행 시도 하나 (같은 시도에 걸린 정책은 합친다). */
@@ -542,6 +544,8 @@ export interface QuarantineStory {
     ref?: ResourceRef;
     /** quarantined: 격리 라벨을 붙인 도구 (managedFields 의 manager, 예: n8n) */
     by?: string;
+    /** quarantined: 사람이 격리했으면 그 사람 (어노테이션 …/quarantined-by). 자동 격리면 없다 */
+    person?: string;
     /** restarted: 격리 뒤 재시작 수와 마지막 종료, 지금 기다리는 이유, 상태 검사 실패 경고 수와 그 첫 줄 */
     count?: number;
     reason?: string;

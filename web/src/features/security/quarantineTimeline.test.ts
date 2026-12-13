@@ -28,6 +28,15 @@ describe("격리 경과", () => {
     expect(e[3]?.meta).toBe("직전 종료 Completed (0) · 상태 검사 실패 경고 174회");
     expect(e[3]?.code).toMatch(/^Liveness/);
   });
+  it("사람이 격리 버튼으로 격리했으면 그 사람 (도구는 meta)", () => {
+    const human: QuarantineStory = { ...story, life: [{ at: "2026-12-04T08:39:00Z", kind: "quarantined", by: "n8n", person: "U0TESTUSER1" }] };
+    const jail = buildTimeline(human, []).find((x) => x.key === "l-jail");
+    expect(jail?.title).toBe("사람이 격리 (@U0TESTUSER1)");
+    expect(jail?.meta).toMatch(/n8n/);
+    expect(facts(human, [], after).find((x) => x.label === "격리한 쪽")?.value).toBe("사람이 격리 (@U0TESTUSER1)");
+    const viaScope: QuarantineStory = { ...story, life: [{ at: "2026-12-04T08:39:00Z", kind: "quarantined", person: "kubescope:00000000-0000-0000-0000-000000000001" }] };
+    expect(buildTimeline(viaScope, []).find((x) => x.key === "l-jail")?.title).toBe("사람이 격리 (KubeScope 사용자)");
+  });
   it("한눈에 보기에 격리한 쪽과 격리 뒤", () => {
     const f = facts(story, [], after);
     expect(f.find((x) => x.label === "격리한 쪽")?.value).toMatch(/n8n/);

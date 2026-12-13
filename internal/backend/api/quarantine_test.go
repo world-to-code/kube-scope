@@ -56,7 +56,7 @@ func TestQuarantines(t *testing.T) {
 		t.Errorf("격리 중: %+v", a)
 	}
 	if got.Items[1].State != "gone" || got.Items[2].State != "released" || got.Items[1].Workload != nil ||
-		got.Items[1].DeletedBy != "attack-runner (시험 파드, 격리 3시간 뒤 자동 삭제)" || got.Items[0].DeletedBy != "" {
+		got.Items[1].DeletedBy != "attack-runner (시험 파드, 격리 3시간 뒤 자동 삭제)" || got.Items[0].DeletedBy != "" || got.Items[0].QuarantinedBy != "" {
 		t.Errorf("상태: %+v %+v", got.Items[1], got.Items[2])
 	}
 	if !got.To.After(got.From) || got.To.Sub(got.From) != quarantineWindow {
@@ -66,7 +66,8 @@ func TestQuarantines(t *testing.T) {
 
 func TestQuarantineStory(t *testing.T) {
 	q := time.Date(2026, 12, 4, 0, 10, 0, 0, time.UTC)
-	held := `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{"kubescope.io/quarantined-at":"2026-12-04T00:10:00Z"}}}`
+	// 사람이 알림 카드의 격리 버튼으로 격리했다 (격리 도구가 누른 사람을 어노테이션으로 남김)
+	held := `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{"kubescope.io/quarantined-at":"2026-12-04T00:10:00Z","kubescope.io/quarantined-by":"U0TESTUSER1"}}}`
 	pod := store.ResourceRow{UID: "a", Kind: "Pod", Namespace: "demo", Name: "web-a", ObservedAt: q, StatusJSON: []byte(held)}
 	f := &fakeReader{quarantine: []store.QuarantineRow{{Pod: pod, Last: pod, Owner: &store.OwnerRef{UID: "rs", Kind: "ReplicaSet", Name: "web-7c9"}}},
 		obs: []store.ObservationRow{
@@ -95,6 +96,9 @@ func TestQuarantineStory(t *testing.T) {
 	if len(kinds) != 2 || kinds[0] != "quarantined" || kinds[1] != "replaced" || got.Life[1].Ref.UID != "b" {
 		t.Errorf("경과: %+v", got.Life)
 	}
+	if got.Life[0].Person != "U0TESTUSER1" || got.Quarantine.QuarantinedBy != "U0TESTUSER1" {
+		t.Errorf("사람이 격리: %+v %+v", got.Life[0], got.Quarantine)
+	}
 	c, err := tetragon.New(loki.URL, `{job="tetragon"}`)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +123,8 @@ func TestQuarantineStory(t *testing.T) {
 // 격리한 도구(n8n)와 격리 뒤 상태 검사 실패로 인한 재시작.
 func TestQuarantineStoryAfter(t *testing.T) {
 	q := time.Date(2026, 12, 4, 0, 10, 0, 0, time.UTC)
-	held := `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{"kubescope.io/quarantined-at":"2026-12-04T00:10:00Z"}}}`
+	// 사람이 알림 카드의 격리 버튼으로 격리했다 (격리 도구가 누른 사람을 어노테이션으로 남김)
+	held := `{"meta":{"labels":{"kubescope.io/quarantine":"true"},"annotations":{"kubescope.io/quarantined-at":"2026-12-04T00:10:00Z","kubescope.io/quarantined-by":"U0TESTUSER1"}}}`
 	pod := store.ResourceRow{UID: "a", Kind: "Pod", Namespace: "demo", Name: "web-a", ObservedAt: q, StatusJSON: []byte(held)}
 	row := func(m int, restarts int, last, waiting string) store.ResourceRow {
 		cs := map[string]any{"name": "app", "restartCount": restarts, "state": map[string]any{"waiting": map[string]any{"reason": waiting}}}
