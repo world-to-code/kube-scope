@@ -53,6 +53,12 @@ func QuarantineDeletedBy() string {
 	return QuarantineLabel[:strings.LastIndex(QuarantineLabel, "/")+1] + "deleted-by"
 }
 
+// QuarantineQuarantinedBy 는 사람이 격리했을 때 격리 도구가 남기는 어노테이션 이름이다 (누른 사람, 예: 알림 카드의 격리 버튼).
+// 자동 격리에는 없다. 라벨을 붙인 도구(managedFields)만으로는 사람이 누른 것인지 알 수 없어 따로 둔다.
+func QuarantineQuarantinedBy() string {
+	return QuarantineLabel[:strings.LastIndex(QuarantineLabel, "/")+1] + "quarantined-by"
+}
+
 // QuarantineAnnotations 는 격리 도구가 남기는 어노테이션 이름이다: 근거, 격리 시각, 원래 라벨.
 func QuarantineAnnotations() (reason, at, original string) {
 	return quarantineReason, quarantineAt, quarantineOriginal

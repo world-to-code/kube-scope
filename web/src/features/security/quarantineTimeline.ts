@@ -81,6 +81,12 @@ export function jailerText(by: string | undefined): string {
   return by;
 }
 
+/** 격리 버튼을 누른 사람을 짧게: 대화 도구 사용자 ID 는 @ID, KubeScope 채널에서 누른 것은 "KubeScope 사용자". */
+export function personText(p: string): string {
+  if (p.startsWith("kubescope:")) return "KubeScope 사용자";
+  return p.startsWith("@") ? p : `@${p}`;
+}
+
 export const base = (s: string) => (s.split(" ")[0] ?? "").split("/").pop() ?? "";
 
 /** 부모가 컨테이너 런타임이면 컨테이너 밖(kubectl exec 등)에서 들어온 실행이다. */
@@ -166,7 +172,8 @@ export function buildTimeline(story: QuarantineStory, messages: readonly PodMess
         out.push({ key: "l-created", at, tone: "pod", phase: "before", title: "파드 생성" });
         break;
       case "quarantined":
-        out.push({ key: "l-jail", at, tone: "jail", phase: "response", title: l.by ? `파드 격리 · ${jailerText(l.by)}` : "파드 격리", meta: l.by ? `격리 라벨을 붙인 도구: ${l.by} (파드의 managedFields)` : undefined, body: `원래 라벨을 떼어 서비스·ReplicaSet 에서 빠지고, 네트워크 정책이 모든 통신을 막습니다. 파드는 증거로 남깁니다.${q.reason ? `\n근거: ${q.reason}` : ""}` });
+        // 사람이 격리 버튼으로 격리했으면 그 사람을 앞에 (도구는 meta 로)
+        out.push({ key: "l-jail", at, tone: "jail", phase: "response", title: l.person ? `사람이 격리 (${personText(l.person)})` : l.by ? `파드 격리 · ${jailerText(l.by)}` : "파드 격리", meta: l.by ? `격리 라벨을 붙인 도구: ${l.by} (파드의 managedFields)` : undefined, body: `원래 라벨을 떼어 서비스·ReplicaSet 에서 빠지고, 네트워크 정책이 모든 통신을 막습니다. 파드는 증거로 남깁니다.${q.reason ? `\n근거: ${q.reason}` : ""}` });
         break;
       case "replaced":
         out.push({ key: "l-new", at, tone: "pod", phase: "response", title: `새 파드 기동${l.ref ? ` · ${l.ref.name}` : ""}`, meta: "ReplicaSet 이 격리된 파드 대신 띄움", ref: l.ref });
@@ -250,7 +257,8 @@ export function facts(story: QuarantineStory, messages: readonly PodMessage[], s
   if (jail && start !== null) steps.push(`격리 ${span((parseTime(jail.at) ?? start) - start)}`);
   if (steps.length > 0) out.push({ label: "대응 시간", value: `첫 실행부터 ${steps.join(", ")}` });
 
-  if (jail?.by) out.push({ label: "격리한 쪽", value: jailerText(jail.by) });
+  if (jail?.person) out.push({ label: "격리한 쪽", value: `사람이 격리 (${personText(jail.person)})` });
+  else if (jail?.by) out.push({ label: "격리한 쪽", value: jailerText(jail.by) });
   const again = story.life.find((l) => l.kind === "restarted");
   if (again) out.push({ label: "격리 뒤", value: `재시작 ${again.count ?? 0}번 — 메모리 속 증거가 사라졌습니다${again.unhealthy ? ` (상태 검사 실패 ${again.unhealthy}회)` : ""}`, tone: "bad" });
 

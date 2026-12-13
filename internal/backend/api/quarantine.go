@@ -38,6 +38,8 @@ type Quarantine struct {
 	DeletedBy     string       `json:"deletedBy,omitempty"` // 지운 쪽이 지우기 직전에 남긴 이름 (어노테이션 …/deleted-by). 없으면 모른다
 	Phase         string       `json:"phase"`
 	Node          string       `json:"node"`
+	// 사람이 격리했으면 그 사람 (어노테이션 …/quarantined-by, 격리 도구가 남김). 자동 격리면 비어 있다
+	QuarantinedBy string `json:"quarantinedBy,omitempty"`
 }
 
 type quarantineList struct {
@@ -98,7 +100,8 @@ func toQuarantine(a store.Action, sc *store.Scope, r store.QuarantineRow) Quaran
 	_ = json.Unmarshal(r.Pod.StatusJSON, &held)
 	_ = json.Unmarshal(r.Last.StatusJSON, &last)
 	q := Quarantine{Pod: refOf(r.Pod), App: originalApp(held.Meta.Annotations[annOriginal]), Reason: held.Meta.Annotations[annReason],
-		Phase: held.Status.Phase, Node: held.Spec.NodeName, State: quarantineHeld, StateAt: r.Last.ObservedAt.UTC()}
+		Phase: held.Status.Phase, Node: held.Spec.NodeName, State: quarantineHeld, StateAt: r.Last.ObservedAt.UTC(),
+		QuarantinedBy: shortText(held.Meta.Annotations[store.QuarantineQuarantinedBy()], 120)}
 	if t, err := time.Parse(time.RFC3339, held.Meta.Annotations[annQuarantinedAt]); err == nil {
 		t = t.UTC()
 		q.QuarantinedAt = &t
