@@ -55,7 +55,7 @@ Slack 같은 대화 도구에서 챗봇에게 물을 때도 묻는 사람의 권
 
 1. 대화 도구에서 챗봇에게 계정 연결을 요청하면, 챗봇이 `POST /hooks/chat-links` 로 링크를 받아 **그 사람에게만**(DM) 보냅니다. 링크는 `PUBLIC_URL` 의 `/link/chat` 화면이고 10분 동안 한 번만 쓸 수 있습니다.
 2. 링크를 연 사람이 KubeScope 에 로그인해 확인 화면에서 **연결** 을 누르면 이어집니다(감사 기록 `chat.link`). 이름이나 메일로 저절로 잇지 않습니다.
-3. 그 뒤 질문마다 챗봇이 `POST /hooks/delegations` 로 토큰과 `scope` 를 받습니다(감사 기록 `chat.delegate`, 행위자 `chatbot:<도구>/<사용자 ID>`). 사용 중지된 사용자는 이어져 있어도 받지 못합니다.
+3. 그 뒤 질문마다 챗봇이 `POST /hooks/delegations` 로 토큰과 `scope` 를 받습니다(감사 기록 `chat.delegate`, 행위자 `chatbot:<도구>/<사용자 ID>`). 사용 중지된 사용자는 이어져 있어도 받지 못합니다. 지금 누구로 이어져 어느 범위를 보는지는 `POST /hooks/chat-links/status` 로 토큰 없이 확인합니다.
 4. 연결은 **권한 → 내 권한** 의 "대화 도구 계정" 에서 끊거나, 챗봇이 `POST /hooks/chat-links/remove` 로 끊습니다(감사 기록 `chat.unlink`).
 
 세 경로 모두 채널에 묶이지 않은 받는 토큰만 쓸 수 있습니다. 본문과 응답은 `docs/api.md` 의 "대화 도구 계정 연결" 에 있습니다.
