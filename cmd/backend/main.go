@@ -343,6 +343,7 @@ func run(log *slog.Logger) error {
 		ms := manage.New(st, cfg.auth.Local(), log)
 		ms.Live = cfg.live
 		ms.Cluster = cfg.clusterID
+		ms.PublicURL = cfg.auth.PublicURL
 		ms.Scopes = az
 		ms.GitHub = &manage.GitHubLink{Store: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
 		if cfg.box != nil {
@@ -351,6 +352,7 @@ func run(log *slog.Logger) error {
 		}
 		ms.Routes(mux)
 		ms.ChannelRoutes(mux, st)
+		ms.ChatRoutes(mux, st)
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)

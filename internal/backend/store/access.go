@@ -606,10 +606,10 @@ var AuditTypes = map[string][]string{
 	"yaml":   {"resource.yaml.%"},
 	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec", "pod.exec.%"},
 	// 채널: 질문, 챗봇의 답, 버튼, 채널 관리. 토큰과 MCP 도구 호출.
-	"chatbot": {"channel.ask", "chatbot.answer"},
+	"chatbot": {"channel.ask", "chatbot.answer", "chat.delegate"},
 	"button":  {"channel.act"},
 	"channel": {"channel.create", "channel.update", "channel.delete", "channel.hook.%"},
-	"token":   {"token.%"},
+	"token":   {"token.%", "chat.link", "chat.unlink"},
 	"mcp":     {"mcp.tool"},
 	"cluster": {"cluster.%"},
 }

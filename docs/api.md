@@ -789,6 +789,24 @@ interface Member extends ResourceRef {
 - `POST /hooks/messages`: 챗봇 같은 프로그램의 글. `reply_to` 가 있으면 질문의 답, 같은 `key` 면 한 줄을 고친다.
 - `GET /hooks/questions?wait=`: 챗봇이 아직 가져가지 않은 질문과 눌린 버튼(`actions`)을 가져간다. 최대 20초 기다린다.
 
+## 대화 도구 계정 연결 /api/v1/chat-links/* 와 /hooks/chat-links, /hooks/delegations
+
+로그인을 켰을 때만 있다. Slack 같은 대화 도구의 계정(`provider`, `team`, `user`)을 KubeScope 사용자에 잇는다. 이어진 사람이 대화 도구에서 물으면 챗봇은 채널 질문과 같은 규칙으로 그 사람의 권한(15분 토큰과 `scope`)을 받아 조회한다. 이름이나 메일로 저절로 잇지 않는다. 챗봇이 그 사람에게만 보낸 일회용 링크를, KubeScope 에 로그인한 본인이 열어 확인해야 이어진다. 대화 도구의 계정 하나는 KubeScope 사용자 하나에만 이어진다.
+
+`provider`, `team`, `user` 는 1~64자의 영문·숫자·`_.-` 다 (예: `slack`, `T123`, `U456`).
+
+챗봇이 부르는 곳 (채널에 묶이지 않은 받는 토큰만. 채널에 묶인 토큰이면 403 `forbidden`):
+
+- `POST /hooks/chat-links` `{"provider","team","user"}` → `{"url":"<PUBLIC_URL>/link/chat?code=…","expiresIn":600}`. 링크는 10분 동안 한 번만 쓸 수 있고 계정마다 하나다 (새로 만들면 전의 것은 쓸 수 없다). 챗봇은 이 링크를 요청한 사람에게만(DM) 보낸다. `PUBLIC_URL` 이 없으면 503.
+- `POST /hooks/chat-links/remove` `{"provider","team","user"}` → `{"removed":true|false}`. 대화 도구에서 연결을 끊는다. 감사 기록 `chat.unlink`.
+- `POST /hooks/delegations` `{"provider","team","user","question"}` → 이어져 있고 사용 중지되지 않았으면 `{"linked":true,"user":"<표시 이름>","token":"kst_…","scope":{…}}`, 아니면 `{"linked":false}`. `scope` 는 `/hooks/questions` 의 질문에 붙는 것과 같은 모양이고 네임스페이스로 줄이지 않는다. 범위를 정하지 못하면 `token` 없이 빈 `scope` 만 준다. 토큰은 15분 뒤 만료되고 토큰 목록에 보이지 않으며, 그 토큰으로 한 일의 행위자는 `chatbot:<provider>/<user>` 다. 감사 기록 `chat.delegate` (질문은 앞 200자).
+
+화면 (로그인 세션):
+
+- `GET /chat-links/code?code=` → `{"provider","team","user","expiresAt"}`. 링크를 쓰지 않고 확인 화면에 보인다. 없거나 만료면 404.
+- `POST /chat-links/claim` `{"code"}` → `{"id","provider","team","user","createdAt"}`. 링크의 계정을 내 계정에 잇고 링크를 쓴다. 다른 사용자에 이어져 있었으면 옮긴다. 감사 기록 `chat.link`.
+- `GET /chat-links` → `{"items":[{"id","provider","team","user","createdAt"}]}`: 내 연결. `DELETE /chat-links/{id}` → 204: 내 연결만 끊는다. 감사 기록 `chat.unlink`.
+
 ## POST /mcp
 
 [MCP](https://modelcontextprotocol.io) 서버다 (Streamable HTTP, 상태 없이 JSON 으로 답함). API 토큰(`Authorization: Bearer`)만 받고 로그인 세션은 받지 않는다. 공개 주소로는 나가지 않는다.

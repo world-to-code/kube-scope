@@ -54,6 +54,7 @@ function setup(me: AccessMe, path = "/access") {
     "/access/directory": dir,
     "/access/users/me/tokens": { items: [{ id: "t1", user: "me", name: "old-bot", createdAt: "2026-11-01T00:00:00Z", createdBy: "me", expiresAt: "2026-11-02T00:00:00Z" }] },
     "/access/users/dev/tokens": { items: [] },
+    "/chat-links": { items: [{ id: "c1", provider: "slack", team: "T123", user: "U456", createdAt: "2026-12-13T00:00:00Z" }] },
     ...(binder ? { "/access/binder": binder } : {}),
     "/access/clusters": { items: [{ id: "default", local: true }, { id: "east", local: false, createdAt: "2026-12-01T00:00:00Z", createdBy: "root", lastSeen: "2026-12-02T00:00:00Z" }] },
     "/access/audit": {
@@ -543,6 +544,15 @@ describe("AccessPage", () => {
     await user.click(screen.getByRole("button", { name: "토큰 old-bot 지우기" }));
     await user.click(screen.getByRole("button", { name: "지우기" }));
     await waitFor(() => expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/access/tokens/t1", body: undefined }));
+  });
+
+  it("내 권한에서 이어진 대화 도구 계정을 보고 끊는다", async () => {
+    const user = setup(ME, "/access?view=mine");
+    expect(await screen.findByRole("heading", { name: "대화 도구 계정 1개" })).toBeInTheDocument();
+    expect(screen.getByText("Slack 사용자 U456 (T123)")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Slack 사용자 U456 (T123) 연결 끊기" }));
+    await user.click(screen.getByRole("button", { name: "연결 끊기" }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/chat-links/c1", body: undefined }));
   });
 
   it("관리자는 다른 사람의 토큰을 지울 수 있지만 만들지는 못한다 (그 사람의 권한을 얻게 된다)", async () => {

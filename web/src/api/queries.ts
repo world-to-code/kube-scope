@@ -59,6 +59,9 @@ export const channelHooksQuery = (channel: string) =>
 export const apiTokensQuery = (user: string) =>
   queryOptions({ queryKey: ["access", "tokens", user] as const, queryFn: ({ signal }) => api.apiTokens(user, signal), staleTime: 10_000, retry: false });
 
+export const chatLinksQuery = () =>
+  queryOptions({ queryKey: ["access", "chat-links"] as const, queryFn: ({ signal }) => api.chatLinks(signal), staleTime: 10_000, retry: false });
+
 export const accessDirectoryQuery = () =>
   queryOptions({ queryKey: ["access", "directory"] as const, queryFn: ({ signal }) => api.accessDirectory(signal), staleTime: 10_000, retry: false });
 

@@ -3,6 +3,8 @@ import type {
   IntegrationList,
   FlowList,
   ApiToken,
+  ChatLink,
+  ChatLinkCode,
   RoleCheck,
   Channel,
   ChannelHook,
@@ -283,6 +285,21 @@ export const api = {
   createApiToken: async (user: string, name: string, days: number) => {
     const res = await send("POST", `/access/users/${encodeURIComponent(user)}/tokens`, { name, days });
     return (await res.json()) as { token: string; info: ApiToken };
+  },
+
+  chatLinks: (signal?: AbortSignal) => getJson<{ items: ChatLink[] }>("/chat-links", {}, signal),
+
+  /** 연결 링크가 가리키는 계정. 링크를 쓰지는 않는다. */
+  chatLinkCode: (code: string, signal?: AbortSignal) => getJson<ChatLinkCode>("/chat-links/code", { code }, signal),
+
+  /** 연결 링크의 계정을 내 계정에 잇는다. 링크는 이것으로 쓴 것이 된다. */
+  claimChatLink: async (code: string) => {
+    const res = await send("POST", "/chat-links/claim", { code });
+    return (await res.json()) as ChatLink;
+  },
+
+  removeChatLink: async (id: string) => {
+    await send("DELETE", `/chat-links/${encodeURIComponent(id)}`);
   },
 
   /** 정책을 주기 전에 하나씩 줄 수 있는지 확인한다. 아무것도 바꾸지 않는다. */

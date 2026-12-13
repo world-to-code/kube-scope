@@ -96,7 +96,7 @@ func (s *Store) Tokens(ctx context.Context, who Actor, user string) ([]APIToken,
 	}
 	rows, err := s.pool.Query(ctx, `
 select id::text, user_id::text, name, created_at, created_by, expires_at, last_used_at
-from api_token where user_id::text = $1 and question is null order by created_at desc`, user)
+from api_token where user_id::text = $1 and question is null and chat_actor is null order by created_at desc`, user)
 	if err != nil {
 		return nil, fmt.Errorf("토큰 조회: %w", err)
 	}
@@ -139,11 +139,12 @@ func (s *Store) TokenActor(ctx context.Context, token string, now time.Time) (Ac
 	}
 	var id string
 	var question *int64
+	var chat *string
 	err := s.pool.QueryRow(ctx, `
-select t.id::text, u.id::text, u.name, coalesce(p.login, ''), coalesce(t.namespace, ''), t.question
+select t.id::text, u.id::text, u.name, coalesce(p.login, ''), coalesce(t.namespace, ''), t.question, t.chat_actor
 from api_token t join access_user u on u.id = t.user_id
 left join access_password p on p.user_id = u.id
-where t.hash = $1 and t.expires_at > $2 and not u.disabled`, HashToken(token), now).Scan(&id, &a.ID, &a.Name, &a.Login, &a.Namespace, &question)
+where t.hash = $1 and t.expires_at > $2 and not u.disabled`, HashToken(token), now).Scan(&id, &a.ID, &a.Name, &a.Login, &a.Namespace, &question, &chat)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Actor{}, ErrNotFound
 	}
@@ -157,6 +158,9 @@ where id::text = $1 and (last_used_at is null or last_used_at < $2::timestamptz 
 	}
 	if question != nil { // 감사 기록에서 사람이 직접 부른 것과 구분한다
 		a.Login = fmt.Sprintf("chatbot:question/%d", *question)
+	}
+	if chat != nil { // 대화 도구에서 연결된 사람이 물은 것 (chatbot:slack/U123)
+		a.Login = chatLogin(*chat)
 	}
 	if a.Login == "" {
 		a.Login = "token:" + id

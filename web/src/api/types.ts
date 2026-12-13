@@ -1212,6 +1212,24 @@ export interface ApiToken {
   lastUsedAt?: string;
 }
 
+/** 대화 도구(Slack 등)의 계정. provider 는 도구 이름(slack), team·user 는 그 도구 안의 ID 다. */
+export interface ChatAccount {
+  provider: string;
+  team: string;
+  user: string;
+}
+
+/** 내 KubeScope 계정에 이어진 대화 도구 계정. 그 계정으로 물으면 챗봇이 내 권한으로 조회한다. */
+export interface ChatLink extends ChatAccount {
+  id: string;
+  createdAt: string;
+}
+
+/** 연결 링크가 가리키는 계정 (확인 화면). */
+export interface ChatLinkCode extends ChatAccount {
+  expiresAt: string;
+}
+
 /** 채널의 라벨 조건. Alertmanager 와 같은 뜻 (=~ 는 값 전체가 맞아야 한다). */
 export interface ChannelMatcher {
   label: string;

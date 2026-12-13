@@ -77,6 +77,8 @@ type Server struct {
 	GitHub *GitHubLink
 	// Cluster 는 자기 클러스터의 이름이다 (CLUSTER_ID).
 	Cluster string
+	// PublicURL 은 브라우저가 여는 이 KubeScope 의 주소다 (PUBLIC_URL). 대화 도구 계정 연결 링크에 쓴다.
+	PublicURL string
 	// Scopes 는 사용자가 볼 수 있는 범위다. 챗봇이 묻는 사람 대신 읽을 범위와 질문방의 대상 확인에 쓴다.
 	// 없으면 챗봇은 질문에 아무것도 조회하지 않는다.
 	Scopes interface {
