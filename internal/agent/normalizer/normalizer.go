@@ -15,7 +15,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/agent/metrics"
 )
 
-// maxStatusJSONBytes caps status_json at ~8 KB per observation (AGENT.md §3).
+// maxStatusJSONBytes caps status_json at ~8 KB per observation (docs/early-design/AGENT.md §3).
 // When exceeded, the byte slice is truncated and Truncated=true is set.
 const maxStatusJSONBytes = 32 * 1024
 
@@ -30,7 +30,7 @@ type ObservationSink interface {
 //
 // It implements informer.ResourceHandler and is safe for concurrent use.
 //
-// Emission rules (per AGENT.md §2):
+// Emission rules (per docs/early-design/AGENT.md §2):
 //   - OnAdd:    always emits (EventTypeCreated). Snapshot=true when isInInitialList.
 //   - OnUpdate: emits (EventTypeUpdated) only when whitelisted fields differ,
 //     or when ConfigMap values differ (rate limited; only key names are sent).

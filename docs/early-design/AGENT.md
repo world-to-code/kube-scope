@@ -3,7 +3,7 @@
 > 인클러스터 read-only 수집 에이전트의 구현 명세. 처음 확정한 결정을 적어 둔 문서다.
 > 상위 설계는 [SPEC.md](./SPEC.md) · [BACKEND.md](./BACKEND.md) 참고. 언어 **Go**, 단일 클러스터(데이터에 `cluster_id` 시드).
 >
-> **이 문서는 처음의 설계(MVP)다. 지금 구현과 다른 곳이 있다.** 설치와 설정은 [README.md](./README.md), 수집 필드와 API 는 [docs/api.md](./docs/api.md) 가 기준이다. 달라진 것:
+> **이 문서는 처음의 설계(MVP)다. 지금 구현과 다른 곳이 있다.** 설치와 설정은 [README.md](../../README.md), 수집 필드와 API 는 [docs/api.md](../api.md) 가 기준이다. 달라진 것:
 > - **Secret 은 수집하지 않는다.** 아래 표의 `Secret(meta)` 와 달리 agent 의 ClusterRole 에 `secrets` 가 없고 배포 설정(`KUBESCOPE_EXCLUDE_RESOURCES=secrets`)에서도 뺀다. Secret 은 볼 때 `live` 가 사용자의 신원으로 읽는다.
 > - 16개 기본 종류 말고도 `KUBESCOPE_EXTRA_RESOURCES` 로 HPA, Gateway API, NetworkPolicy, RBAC, 오퍼레이터 리소스 등을 켜고, 전체 종류 목록(`KUBESCOPE_CATALOG`)과 노드·Pod 사용량(`KUBESCOPE_NODE_METRICS`, `KUBESCOPE_POD_METRICS`)도 보낸다. 라벨·어노테이션·스케줄링 조건 등 수집 필드도 늘었다.
 > - 설정은 Helm 값(`excludeNamespaces`, `clusterSize` 프로파일 등)이 아니라 **환경 변수**(`internal/agent/config`)로 받는다. 차트는 `charts/kubescope`(본체에 포함)와 `charts/kubescope-agent`(다른 클러스터용)이고, 값은 `extraEnv.agent` 로 넘긴다.

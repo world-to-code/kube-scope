@@ -839,7 +839,7 @@ func extractConfigMap(obj *unstructured.Unstructured) map[string]interface{} {
 }
 
 // extractSecret stores ONLY the secret type — no .data, no .stringData.
-// This is the OSS trust boundary enforced at the code level (AGENT.md §8).
+// This is the OSS trust boundary enforced at the code level (docs/early-design/AGENT.md §8).
 func extractSecret(obj *unstructured.Unstructured) map[string]interface{} {
 	raw := obj.Object
 	result := make(map[string]interface{})

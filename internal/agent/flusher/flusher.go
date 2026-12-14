@@ -199,7 +199,7 @@ type Sink interface {
 // Config holds the three flush-trigger thresholds.
 type Config struct {
 	// Interval is the maximum time between flushes (timer trigger).
-	// Default: 5 s (AGENT.md §9 "small" profile).
+	// Default: 5 s (docs/early-design/AGENT.md §9 "small" profile).
 	Interval time.Duration
 
 	// MaxRecords is the buffered record count at which an immediate flush is
@@ -213,7 +213,7 @@ type Config struct {
 	MaxBytes int
 }
 
-// DefaultConfig returns sensible flush defaults matching AGENT.md §9 "small"
+// DefaultConfig returns sensible flush defaults matching docs/early-design/AGENT.md §9 "small"
 // clusterSize profile.
 func DefaultConfig() Config {
 	return Config{

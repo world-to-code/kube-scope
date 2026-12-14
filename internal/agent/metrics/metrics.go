@@ -1,7 +1,7 @@
 // Package metrics defines and registers all Prometheus counters and gauges for
 // the KubeScope agent, and exposes the /metrics HTTP handler.
 //
-// # Metrics exposed (AGENT.md §10)
+// # Metrics exposed (docs/early-design/AGENT.md §10)
 //
 //   - observations_produced_total   — Counter: ResourceObservation records emitted by the
 //     diff-gate normalizer (OnAdd/OnUpdate/OnDelete paths that pass the gate).
