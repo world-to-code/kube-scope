@@ -1,0 +1,59 @@
+---
+title: "빠르게 써 보기"
+description: "kind 클러스터에서 5분 안에 띄워 봅니다"
+sidebar:
+  order: 1
+---
+
+import { Steps, Aside } from "@astrojs/starlight/components";
+
+노트북의 [kind](https://kind.sigs.k8s.io/) 클러스터에 띄워 보는 방법입니다. 5분쯤 걸립니다. 실제 클러스터에 설치할 때는 [설치하기](/kube-scope/start/install/)를 따릅니다.
+
+필요한 것: docker, kind, kubectl, Helm 3.8 이상.
+
+<Steps>
+
+1. **클러스터를 만듭니다.**
+
+   ```sh
+   kind create cluster --name kubescope
+   ```
+
+2. **들어오는 길(Traefik)을 깝니다.** 시험용이라 포트를 열지 않고 뒤에서 port-forward 로 씁니다.
+
+   ```sh
+   helm install traefik traefik --repo https://traefik.github.io/charts \
+     -n traefik --create-namespace --set service.spec.type=ClusterIP --wait
+   ```
+
+3. **KubeScope 를 깝니다.** 이미지를 받느라 몇 분 걸립니다.
+
+   ```sh
+   helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.3.0 \
+     -n kubescope --create-namespace --wait --timeout 10m \
+     --set publicUrl=http://localhost:8080 \
+     --set ingress.className=traefik --set ingress.tlsSecret=
+   ```
+
+4. **브라우저로 엽니다.** 마지막 명령이 한 번 쓰는 로그인 링크를 줍니다. 링크에서 아이디와 비밀번호를 정하면 최고 관리자로 들어갑니다.
+
+   ```sh
+   kubectl -n traefik port-forward svc/traefik 8080:80 &
+   kubectl -n kubescope exec deploy/backend -- /app root-link
+   ```
+
+5. **다 봤으면 지웁니다.**
+
+   ```sh
+   kind delete cluster --name kubescope
+   ```
+
+</Steps>
+
+<Aside type="caution">
+TLS 없이 `http://localhost` 로 여는 것은 시험할 때만 됩니다. 로그인 쿠키에 `Secure` 를 붙이므로 실제 설치는 https 주소로 엽니다.
+</Aside>
+
+<Aside type="tip">
+이 순서는 CI 가 `deploy/`·`charts/` 를 바꿀 때마다 그대로 돌려 봅니다. 클러스터 없이 화면만 보고 싶다면 [데모](/kube-scope/demo/)를 엽니다.
+</Aside>

@@ -7,6 +7,19 @@ sidebar:
 
 backend 의 `/mcp` 는 [MCP](https://modelcontextprotocol.io) 서버입니다 (Streamable HTTP, 상태 없이 JSON 으로 답함). 에이전트는 사람처럼 로그인하지 않고 **API 토큰**으로 부릅니다.
 
+```mermaid
+sequenceDiagram
+  participant A as AI 에이전트
+  participant B as backend /mcp
+  participant D as 기록 (PostgreSQL)
+  participant L as 감사 기록
+  A->>B: 도구 호출 + API 토큰
+  B->>B: 토큰 → 사용자, 그 사용자의 resource.view 범위
+  B->>L: mcp.tool (도구 이름, 인자)
+  B->>D: 범위 안의 기록만 읽기
+  B-->>A: 답 + 화면 링크 (60KiB 까지)
+```
+
 ## 도구
 
 여덟 개이고 모두 읽기만 합니다. 답마다 같은 것을 여는 화면 링크가 붙습니다.
@@ -26,7 +39,9 @@ backend 의 `/mcp` 는 [MCP](https://modelcontextprotocol.io) 서버입니다 (S
 
 1. **에이전트용 사용자 만들기.** 권한 화면에서 사용자(예: `ops-agent`)를 만들고, 에이전트가 봐도 되는 곳에만 `resource.view` 를 줍니다. 에이전트는 이 사용자가 볼 수 있는 것만 봅니다. 보이지 않는 리소스는 "없다" 고만 답합니다.
 2. **토큰 만들기.** 그 사용자의 상세에서 **API 토큰 → 토큰 만들기** 를 누릅니다 (최고 관리자만. 사람은 **내 권한** 에서 자기 토큰을 만듭니다). 토큰은 이때 한 번만 보이고 KubeScope 는 SHA-256 만 둡니다. 유효 기간은 최대 1년이고, 만료가 없는 토큰은 만들 수 없습니다.
-   > 사용자 관리 권한만 있는 관리자는 다른 사람의 토큰을 만들 수 없습니다. 토큰은 주인의 권한을 그대로 쓰므로, 만들 수 있으면 자기보다 큰 권한을 얻게 됩니다. 지우기는 그 사용자를 사용 중지할 수 있는 관리자도 할 수 있습니다.
+   :::note
+   사용자 관리 권한만 있는 관리자는 다른 사람의 토큰을 만들 수 없습니다. 토큰은 주인의 권한을 그대로 쓰므로, 만들 수 있으면 자기보다 큰 권한을 얻게 됩니다. 지우기는 그 사용자를 사용 중지할 수 있는 관리자도 할 수 있습니다.
+   :::
 3. **길 열기.** `/mcp` 는 공개 주소로 나가지 않습니다 (인그레스와 HTTPRoute 는 `/api/` 만 backend 로 넘기고 나머지는 web 으로 보냅니다). 클러스터 안의 에이전트 Pod 에 라벨 `kubescope.io/mcp-client: "true"` 를 붙이고 다음으로 설치합니다.
    ```sh
    helm upgrade kubescope charts/kubescope -n kubescope --reuse-values --set mcp.clients=true
