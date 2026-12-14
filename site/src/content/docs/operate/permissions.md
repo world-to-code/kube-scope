@@ -7,6 +7,17 @@ sidebar:
 
 KubeScope 를 설치하는 것은 클러스터에 꽤 강한 권한을 들이는 일입니다. 무엇이 어디까지 할 수 있는지 숨김없이 적습니다.
 
+```mermaid
+flowchart LR
+  AG[agent] -->|"get, list, watch<br/>Secret 없음"| API[("API 서버")]
+  LV[live] -->|"impersonate<br/>kubescope-users:u-*"| API
+  BD[binder] -->|"RoleBinding<br/>kubescope-user-* 만"| API
+  P1{{"정책<br/>kubescope-access-manager"}} -.->|binder 를 좁힘| BD
+  P2{{"정책<br/>kubescope-users-changes"}} -.->|사용자 신원의 변경을 좁힘| LV
+```
+
+backend 와 web, postgres 는 쿠버네티스 권한이 없습니다.
+
 ## agent: 읽기만
 
 `deploy/kubescope-agent/rbac.yaml` 에 적힌 종류를 get, list, watch 합니다. **Secret 은 목록에도 없고, agent 설정으로도 수집하지 않습니다.** ConfigMap 은 이름과 소유자만 보내고 값은 버립니다. 그 밖에도 비밀이 섞일 수 있는 곳(어노테이션의 last-applied, StorageClass 의 parameters, ServiceAccount 의 Secret 이름 등)은 agent 가 보내기 전에 버립니다. RBAC 객체는 모으지만 최고 관리자에게만 보여 줍니다. 다른 사람의 권한이 드러나기 때문입니다.

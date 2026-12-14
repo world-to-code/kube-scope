@@ -5,9 +5,30 @@ sidebar:
   order: 3
 ---
 
-Helm 없이 kustomize 로 설치하는 순서입니다. 1단계는 클러스터 관리자가 하고, 2~3단계는 `kubescope` 네임스페이스만 다룰 수 있는 앱 설치자가 해도 됩니다.
+import { Steps, Aside, FileTree } from "@astrojs/starlight/components";
 
-## 1. 클러스터 범위의 것 적용하기 (클러스터 관리자)
+Helm 없이 kustomize 로 설치하는 순서입니다. 첫 단계는 클러스터 관리자가 하고, 나머지는 `kubescope` 네임스페이스만 다룰 수 있는 앱 설치자가 해도 됩니다.
+
+```mermaid
+flowchart LR
+  A["deploy/cluster<br/>클러스터 관리자"] --> B["비밀값 다섯 개<br/>앱 설치자"] --> C["deploy/install<br/>앱 설치자"] --> D[설치한 뒤]
+```
+
+쓰는 폴더는 둘입니다.
+
+<FileTree>
+- deploy/
+  - cluster/ 네임스페이스, ClusterRole, admission 정책
+  - install/ 부품, 주소, 인그레스
+    - kustomization.yaml PUBLIC_URL 을 여기서 정합니다
+    - ingress.yaml
+    - gateway.yaml
+  - components/ 골라 켜는 묶음 (portable-network, cilium, external-secrets, github 등)
+</FileTree>
+
+## 클러스터 범위의 것 적용하기
+
+클러스터 관리자가 합니다.
 
 ```sh
 git clone https://github.com/world-to-code/kube-scope.git && cd kube-scope
@@ -16,7 +37,7 @@ kubectl apply --server-side -k deploy/cluster
 
 네임스페이스 두 개(`kubescope`, `kubescope-users`), 부품들의 ClusterRole 과 바인딩, 사용자에게 줄 역할, admission 정책 세 개가 만들어집니다. 무엇이 왜 들어가는지는 [부품별 권한](/kube-scope/operate/permissions/)에 있습니다. 적용하기 전에 `kubectl kustomize deploy/cluster` 로 내용을 먼저 읽어 보기를 권합니다.
 
-## 2. 비밀값 만들기
+## 비밀값 만들기
 
 DB 비밀번호 네 개와 agent 가 backend 에 보내는 키 하나입니다. 영문과 숫자만 씁니다 (DB 연결 문자열에 그대로 들어갑니다).
 
@@ -27,9 +48,11 @@ done
 kubectl -n kubescope create secret generic kubescope-ingest --from-literal=api-key="$(openssl rand -hex 32)"
 ```
 
-External Secrets Operator 가 있다면 이 단계 대신 `deploy/install/kustomization.yaml` 에서 `../components/external-secrets` 를 켭니다. 값을 클러스터 안에서 만들기 때문에 사람도 저장소도 값을 모르게 됩니다.
+<Aside type="tip" title="External Secrets Operator 가 있다면">
+이 단계 대신 `deploy/install/kustomization.yaml` 에서 `../components/external-secrets` 를 켭니다. 값을 클러스터 안에서 만들기 때문에 사람도 저장소도 값을 모르게 됩니다.
+</Aside>
 
-## 3. 주소 정하고 설치하기
+## 주소 정하고 설치하기
 
 `deploy/install/kustomization.yaml` 에서 `PUBLIC_URL` 을 브라우저로 열 주소로 바꿉니다. 이 값 하나가 backend 와 live 의 설정, 인그레스의 호스트 이름에 모두 들어갑니다.
 
@@ -47,7 +70,9 @@ kubectl apply -k deploy/install
 kubectl -n kubescope get pods -w
 ```
 
-처음에는 `app-db-role-*`, `live-db-role-*`, `binder-db-role-*` Job 이 몇 번 실패할 수 있습니다. backend 가 표를 만들 때까지 다시 시도하는 것이라 정상입니다. 모든 Deployment 가 Ready 가 되고 Job 이 `Completed` 가 되면 끝입니다.
+<Aside type="note" title="Job 이 몇 번 실패해도 정상입니다">
+처음에는 `app-db-role-*`, `live-db-role-*`, `binder-db-role-*` Job 이 몇 번 실패할 수 있습니다. backend 가 표를 만들 때까지 다시 시도하는 것입니다. 모든 Deployment 가 Ready 가 되고 Job 이 `Completed` 가 되면 끝입니다.
+</Aside>
 
 ### 네트워크 정책
 

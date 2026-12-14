@@ -7,6 +7,18 @@ sidebar:
 
 Alertmanager 알림과 챗봇의 알림을 KubeScope 안에서 받아 봅니다. 왼쪽 메뉴의 "채널" 아래에 볼 수 있는 채널마다 항목이 생기고, 읽지 않은 수가 붙습니다.
 
+```mermaid
+flowchart LR
+  AM[Alertmanager] -->|"/hooks/alertmanager<br/>받는 토큰"| BE[backend]
+  BOT[챗봇] -->|"/hooks/messages"| BE
+  BE --> R{채널마다<br/>라벨 조건}
+  R -->|맞음| C1[채널 A]
+  R -->|맞음| C2[채널 B]
+  R -->|어디에도 없음| ETC[기타 알림<br/>최고 관리자만]
+  U([사람]) -->|"channel.ask"| C1
+  C1 -->|질문 + 그 질문만의 토큰| BOT
+```
+
 ## 권한
 
 채널은 관리 영역 하나에 속하고, 권한은 그 영역과 하위 영역까지 내려갑니다.

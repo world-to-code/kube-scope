@@ -7,6 +7,28 @@ sidebar:
 
 KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 agent 만 깔고, 기록과 화면은 본체가 있는 클러스터에 모입니다.
 
+```mermaid
+flowchart TB
+  subgraph east["다른 클러스터 prod-east"]
+    AG1["agent<br/>(클러스터 키)"]
+  end
+  subgraph west["다른 클러스터 prod-west"]
+    AG2["agent<br/>(클러스터 키)"]
+  end
+  subgraph main["본체 클러스터"]
+    GW["TLS 게이트웨이"] -->|"gRPC 9090"| BE[backend]
+    AG0[agent] --> BE
+    BE --> DB[(PostgreSQL)]
+    LV[live] --> API0[("API 서버")]
+  end
+  AG1 -->|443| GW
+  AG2 -->|443| GW
+  U([브라우저]) --> BE
+  U --> LV
+```
+
+다른 클러스터에서는 agent 만 돌고, 지금 값과 바꾸기를 맡는 live 는 본체 클러스터에만 있습니다.
+
 ## 붙이는 순서
 
 1. **받는 길 열기 (본체 클러스터).** agent 는 backend 의 gRPC(9090)로 보냅니다. backend 는 TLS 를 하지 않으므로 TLS 를 끝내는 게이트웨이 뒤에 둡니다.

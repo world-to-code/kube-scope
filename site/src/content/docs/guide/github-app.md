@@ -21,6 +21,20 @@ GitHub Enterprise 라면 `GITHUB_URL`, `GITHUB_API_URL` 로 주소를 바꿉니�
 
 ## 연결하기
 
+```mermaid
+sequenceDiagram
+  actor A as 최고 관리자
+  participant K as KubeScope
+  participant G as GitHub
+  A->>K: GitHub App 만들어 연결
+  K->>K: 조직이 있는지 확인
+  K->>G: 앱 매니페스트 (읽기 권한 4개, 웹훅 없음)
+  G-->>K: 앱 ID와 개인 키
+  K->>K: 소유자 확인, 개인 키를 AES-256-GCM 으로 잠가 저장
+  A->>G: 저장소에 설치
+  K->>G: 설치마다 1시간짜리 토큰으로 커밋·PR·이슈 읽기
+```
+
 최고 관리자가 왼쪽 메뉴 **관리 › 연결 › 저장소 (GitHub)** 에서 합니다.
 
 1. **GitHub App 만들어 연결** 을 누르면 GitHub 로 넘어갑니다. 앱 이름만 확인하면 권한이 정해진 비공개 앱이 만들어집니다. 권한은 Contents, Pull requests, Issues, Metadata **읽기**뿐이고 웹훅은 없습니다.

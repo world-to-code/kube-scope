@@ -1,0 +1,25 @@
+/* 사이트 전체에 더하는 모양. Starlight 기본값 위에 조금만 얹는다. */
+
+/* 화면 캡처: 테두리와 둥근 모서리로 본문과 나눈다 */
+.sl-markdown-content img {
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.5rem;
+}
+
+/* 캡처 밑의 설명 줄 */
+.ks-caption {
+  text-align: center;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+}
+
+/* 첫 화면 제목을 조금 줄여 두 줄 안에 들게 한다 */
+.hero h1 {
+  font-size: clamp(var(--sl-text-3xl), calc(0.25rem + 4.5vw), var(--sl-text-5xl));
+}
+
+/* 한국어는 낱말 중간에서 줄을 바꾸지 않는다 */
+:root {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}

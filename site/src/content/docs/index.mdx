@@ -3,7 +3,8 @@ title: KubeScope
 description: 쿠버네티스 클러스터에서 무슨 일이 언제 일어났는지 시간 순서대로 되짚는 대시보드
 template: splash
 hero:
-  tagline: 쿠버네티스에서 <strong>무슨 일이 언제 일어났는지</strong> 시간 순서대로 되짚습니다. 배포가 어떻게 진행됐는지, 어느 Pod 가 왜 재시작했는지, 경고가 언제부터 쌓였는지를 한 화면에서 봅니다.
+  title: 클러스터의 지난 일을 시간 순서로 되짚습니다
+  tagline: 배포가 어떻게 진행됐는지, 어느 Pod 가 왜 재시작했는지, 경고가 언제부터 쌓였는지를 한 화면에서 봅니다. 이미 사라진 Pod 와 Event 도 보존 기간 안이면 남아 있습니다.
   actions:
     - text: 데모 열기
       link: /kube-scope/demo/
@@ -11,7 +12,7 @@ hero:
       variant: primary
       attrs:
         target: _blank
-    - text: 빠르게 써 보기
+    - text: 5분 만에 띄워 보기
       link: /kube-scope/start/quickstart/
       icon: right-arrow
       variant: secondary
@@ -21,50 +22,118 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+import { Card, CardGrid, LinkCard, Tabs, TabItem } from "@astrojs/starlight/components";
 import { Image } from "astro:assets";
 import overview from "../../assets/screens/overview.png";
 import incidents from "../../assets/screens/incidents.png";
+import replay from "../../assets/screens/replay.png";
+import graph from "../../assets/screens/graph.png";
+import quarantine from "../../assets/screens/security-quarantine.png";
 
-<Image src={overview} alt="개요 화면: 지금 문제가 있는 워크로드 넷, 문제 앞의 ConfigMap 변경, 격리된 파드 알림" />
+<Image src={overview} alt="개요 화면: 지금 문제가 있는 워크로드, 문제가 시작되기 전에 바뀐 ConfigMap, 격리된 파드 알림" />
 
-## 할 수 있는 일
+<p class="ks-caption">데모의 가짜 클러스터입니다. 같은 화면을 설치 없이 <a href="/kube-scope/demo/" target="_blank">데모</a>에서 눌러 볼 수 있습니다.</p>
+
+## 이런 때 씁니다
 
 <CardGrid>
-  <Card title="시간 여행" icon="seti:clock">
-    보존 기간 안의 어느 시점으로든 돌아가 그때의 목록, 관계 그래프, 상세를 봅니다. 링크를 건네면 같은 시점의 같은 화면이 열립니다.
+  <Card title="배포한 뒤 오류가 늘었다" icon="rocket">
+    배포 기록에서 그 배포를 고르면 새 ReplicaSet 이 생기고 Pod 가 바뀐 과정을 다시 재생합니다. 같은 시간선에 커밋과 PR, 함께 바뀐 ConfigMap, 첫 경고가 놓입니다.
   </Card>
-  <Card title="장애와 근거" icon="warning">
-    재시작·OOM·스케줄링 실패를 워크로드별로 묶고, 그때의 한도와 사용량, 앞서 있었던 배포·설정 변경을 "원인", "가능성 높음", "참고" 로 나눠 붙입니다.
+  <Card title="밤새 Pod 가 재시작했다" icon="warning">
+    장애 화면이 재시작·OOM·크래시 루프를 워크로드별로 묶고, 그때의 메모리 한도와 사용량, 종료 코드, 앞서 있었던 변경을 근거로 붙입니다.
   </Card>
-  <Card title="배포 재연" icon="random">
-    ReplicaSet 이 생기고 Pod 가 바뀌는 과정을 다시 재생합니다. 누가 어떤 도구로 바꿨는지, 이어진 ConfigMap 변경, 격리된 파드의 공격 흐름도 같은 시간선에 놓입니다.
+  <Card title="누가 무엇을 바꿨는지 모른다" icon="magnifier">
+    리소스마다 상태와 설정이 언제 어떻게 바뀌었는지 남습니다. kubectl, Helm, Argo CD 가운데 어느 도구가 바꿨는지도 함께 봅니다.
   </Card>
-  <Card title="사용자 신원으로만" icon="approve-check">
-    로그, 재시작, YAML 수정, 터미널은 로그인한 사람의 쿠버네티스 신원으로 요청합니다. KubeScope 권한과 RBAC 을 둘 다 통과해야 하고, Secret 은 저장하지 않습니다.
+  <Card title="파드가 공격받았다" icon="error">
+    보안 도구가 파드를 격리하면 셸에서 실행한 명령, 막힌 실행, 알림, 격리, 새 Pod 를 시각 순으로 잇습니다.
   </Card>
 </CardGrid>
 
-## 장애와 근거
+## 화면 둘러보기
 
-<Image src={incidents} alt="장애 화면: 지난 24시간의 장애를 워크로드별로 묶고 이유, 시작 시각, 경고를 보여 줍니다" />
+<Tabs>
+  <TabItem label="장애와 근거">
+    <Image src={incidents} alt="장애 화면: 지난 24시간의 장애를 워크로드별로 묶고 이유, 시작 시각, 경고를 보여 줍니다" />
+    지난 기간의 장애를 워크로드별로 묶습니다. 장애마다 그때의 한도와 사용량, 앞서 있었던 배포·설정 변경을 "원인", "가능성 높음", "참고" 로 나눠 붙입니다. 원인이라고 단정하지는 않습니다.
+  </TabItem>
+  <TabItem label="배포 재연">
+    <Image src={replay} alt="재연 화면: 관계 그림에서 문제가 난 Pod 가 빨갛게 표시되고, 오른쪽에 단계 기록이 시간 순으로 쌓입니다" />
+    워크로드 하나에 구간 동안 일어난 일을 관계 그림, Pod 별 생애, 단계 기록으로 다시 재생합니다. 재생 위치를 옮기면 그 시각의 상태가 그림에 그려집니다.
+  </TabItem>
+  <TabItem label="관계 그래프">
+    <Image src={graph} alt="관계 그래프: 네임스페이스 상자 안에 워크로드, ReplicaSet, Pod, Service, 노드가 이어져 있습니다" />
+    네임스페이스 상자 안에 워크로드, Pod, Service, 경로, 볼륨, 노드가 어떻게 이어져 있는지 봅니다. 아래의 시점 이동으로 과거 어느 때의 모습도 그립니다.
+  </TabItem>
+  <TabItem label="격리된 파드">
+    <Image src={quarantine} alt="보안 화면의 격리된 파드 탭: 터미널 접속, 권한 상승 시도, 차단, 격리까지 실행 기록이 시간 순으로 놓입니다" />
+    격리된 파드마다 근거, 공격 흐름, 대응 시간을 한 화면에 놓습니다. 실행한 명령은 그 파드의 로그를 볼 권한이 있는 사람에게만 보입니다.
+  </TabItem>
+</Tabs>
 
-화면은 [데모](/kube-scope/demo/)의 가짜 클러스터입니다. 같은 화면을 설치 없이 눌러 볼 수 있습니다.
+메뉴마다 보는 것은 [화면 둘러보기](/kube-scope/guide/screens/)에 있습니다.
 
-## 설치 한 줄
+## 다른 도구와 다른 점
 
-```sh
-helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.3.0 \
-  -n kubescope --create-namespace --set publicUrl=https://kubescope.example.com
+| | 지금 상태 | 지난 상태 | 바뀐 과정과 근거 |
+|---|---|---|---|
+| `kubectl`, k9s, Lens | 봅니다 | 볼 수 없습니다 | Event 는 API 서버의 보존 시간(기본 1시간)이 지나면 사라집니다 |
+| Prometheus, Grafana | 지표로 봅니다 | 지표로 봅니다 | 리소스가 어떻게 바뀌었는지, 누가 바꿨는지는 담지 않습니다 |
+| **KubeScope** | 봅니다 | 어느 시점이든 그때의 목록, 그래프, 상세 | 상태 변화, Event, 배포와 커밋, 바꾼 도구를 시간선 하나에 놓습니다 |
+
+KubeScope 는 이 도구들을 대신하지 않습니다. Prometheus 를 이으면 더 오래된 사용량을 함께 보고, 지금 값과 로그는 로그인한 사람의 쿠버네티스 신원으로 API 서버에서 바로 읽습니다.
+
+## 동작 방식
+
+```mermaid
+flowchart LR
+  API[("쿠버네티스<br/>API 서버")] -->|watch, 읽기만| AG[agent]
+  AG -->|바뀐 것만| BE[backend]
+  BE --> DB[("PostgreSQL<br/>기록 7일")]
+  U([브라우저]) -->|기록| BE
+  U -->|지금 값, 바꾸기| LV[live]
+  LV -->|로그인한 사람의 신원으로| API
 ```
 
-쿠버네티스 1.30 이상, 기본 StorageClass, 인그레스나 Gateway API 가 필요합니다. 자세한 것은 [설치하기](/kube-scope/start/install/)를, 클러스터 없이 보고 싶다면 [데모](/kube-scope/demo/)를 엽니다.
+- **agent** 가 클러스터를 지켜보다가 바뀐 것만 보냅니다. 읽기 권한만 갖고, Secret 은 읽지 않습니다.
+- **backend** 가 기록을 쌓고 화면이 쓰는 API 를 맡습니다. 쿠버네티스 권한이 없습니다.
+- **live** 가 로그, ConfigMap·Secret 값, 재시작, YAML 수정, 터미널을 맡습니다. 로그인한 사람의 쿠버네티스 신원으로 요청하므로 KubeScope 권한과 RBAC 을 둘 다 통과해야 합니다.
+
+부품 여섯 개의 권한은 [동작 구조](/kube-scope/guide/architecture/)에, 그렇게 나눈 이유는 [권한 구조](/kube-scope/design/access-model/)에 있습니다.
+
+## 설치
+
+<Tabs syncKey="install">
+  <TabItem label="Helm">
+    ```sh
+    helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.3.0 \
+      -n kubescope --create-namespace --set publicUrl=https://kubescope.example.com
+    ```
+    인그레스와 TLS 값은 [설치하기 (Helm)](/kube-scope/start/install/)를 봅니다.
+  </TabItem>
+  <TabItem label="kind 로 써 보기">
+    ```sh
+    kind create cluster --name kubescope
+    ```
+    노트북에서 5분 안에 띄우는 전체 순서는 [빠르게 써 보기](/kube-scope/start/quickstart/)에 있습니다.
+  </TabItem>
+  <TabItem label="kustomize">
+    ```sh
+    kubectl apply --server-side -k deploy/cluster   # 클러스터 관리자
+    kubectl apply -k deploy/install                 # 앱 설치자
+    ```
+    비밀값과 주소를 정하는 순서는 [설치하기 (kustomize)](/kube-scope/start/kustomize/)에 있습니다.
+  </TabItem>
+</Tabs>
+
+쿠버네티스 1.30 이상, 기본 StorageClass, 인그레스나 Gateway API 가 필요합니다.
 
 ## 더 보기
 
 <CardGrid>
   <LinkCard title="빠르게 써 보기" description="노트북의 kind 클러스터에서 5분 안에" href="/kube-scope/start/quickstart/" />
-  <LinkCard title="화면 둘러보기" description="메뉴별로 보는 것" href="/kube-scope/guide/screens/" />
+  <LinkCard title="할 수 있는 일" description="기록 보기, 화면에서 바로 하기, 알림, 권한 관리" href="/kube-scope/guide/features/" />
   <LinkCard title="권한 구조" description="두 겹 검사와 사용자 신원이 맞물리는 방식" href="/kube-scope/design/access-model/" />
-  <LinkCard title="AI 에이전트 잇기 (MCP)" description="읽기 전용 도구, 답마다 화면 링크" href="/kube-scope/guide/mcp/" />
+  <LinkCard title="AI 에이전트 잇기 (MCP)" description="읽기 전용 도구 여덟 개, 답마다 화면 링크" href="/kube-scope/guide/mcp/" />
 </CardGrid>
