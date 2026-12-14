@@ -49,4 +49,4 @@ go run ./hack/genchart -check           # deploy/ 를 고쳤다면: 차트가 �
 
 이미지는 부품 넷이 `Dockerfile` 하나를 `--build-arg CMD=agent|backend|live|binder` 로 나눠 쓰고, 화면은 `web/Dockerfile` 입니다.
 
-API는 `docs/api.md`, 권한 설계는 `deploy/kubescope-live/README.md` 와 `deploy/kubescope-access/README.md` 에 있습니다. 맨 위의 `SPEC.md`, `BACKEND.md`, `AGENT.md` 는 처음의 설계 문서라 지금 구현과 다른 곳이 있습니다. 지금의 동작은 이 사이트를 기준으로 봅니다.
+API 는 `docs/api.md`, 권한 설계는 `deploy/kubescope-live/README.md` 와 `deploy/kubescope-access/README.md` 에 있습니다. 맨 위의 `SPEC.md`, `BACKEND.md`, `AGENT.md` 는 처음의 설계 문서라 지금 구현과 다른 곳이 있습니다. 지금의 동작은 이 사이트를 기준으로 봅니다.

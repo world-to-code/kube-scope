@@ -7,6 +7,8 @@ sidebar:
 
 KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 agent 만 깔고, 기록과 화면은 본체가 있는 클러스터에 모입니다.
 
+## 붙이는 순서
+
 1. **받는 길 열기 (본체 클러스터).** agent 는 backend 의 gRPC(9090)로 보냅니다. backend 는 TLS 를 하지 않으므로 TLS 를 끝내는 게이트웨이 뒤에 둡니다.
    ```sh
    helm upgrade kubescope charts/kubescope -n kubescope --reuse-values \
@@ -21,10 +23,10 @@ KubeScope 하나로 여러 클러스터를 봅니다. 다른 클러스터에는 
    helm install kubescope-agent oci://ghcr.io/world-to-code/kube-scope/charts/kubescope-agent --version 0.3.0 -n kubescope \
      --set clusterId=prod-east --set backend.address=ingest.example.com:443
    ```
-   agent 는 backend 에 연결돼야 Ready 가 됩니다. 전체 종류 화면의 읽기 권한은 그 클러스터에서도 [4단계](/kube-scope/start/after-install/#4-전체-종류-화면의-읽기-권한-만들기-선택)처럼 따로 만듭니다.
+   agent 는 backend 에 연결돼야 Ready 가 됩니다. 전체 종류 화면의 읽기 권한은 그 클러스터에서도 [본체와 같은 방법](/kube-scope/start/after-install/#전체-종류-화면의-읽기-권한-만들기)으로 따로 만듭니다.
 4. **보기.** 클러스터가 둘 이상이면 상단 바에 **클러스터** 고르기가 나옵니다.
 
-알고 쓸 것:
+## 알고 쓸 것
 
 - **클러스터는 키로 정해집니다.** agent 가 보낸 클러스터 이름은 믿지 않습니다. 키를 지우면(권한 → 클러스터 → 지우기) 그 agent 는 1분 안에 끊기고, 받은 기록은 보존 기간 동안 남습니다.
 - **다른 클러스터는 지금 최고 관리자만 봅니다.** 권한(네임스페이스, 종류, 이름)에 아직 클러스터가 없어서, 그대로 넓히면 `shop` 의 권한이 모든 클러스터의 `shop` 을 열게 됩니다.
