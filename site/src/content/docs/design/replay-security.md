@@ -8,7 +8,7 @@ sidebar:
 > 워크로드 하나에 일어난 일을 시간 순서대로 다시 돌려 보고, 보안 도구가 격리한 파드는 "접속 → 차단 → 격리 → 새 Pod" 의 사건 경과로 잇는 부분.
 > 코드: `web/src/features` (재연·보안 장면), `internal/backend/tetragon`, `internal/backend/hubble`, `internal/backend/judge` · API: `GET /api/v1/quarantine`, `/api/v1/quarantine/{uid}`
 
-연동 값(Tetragon, Falco, Hubble, Istio, 감사 로그)을 켜는 방법은 [선택 연동](/kube-scope/guide/integrations/)과 [격리된 파드](/kube-scope/guide/channels/#격리된-파드-보기만)에 있습니다.
+연동 값(Tetragon, Falco, Hubble, Istio, 감사 로그)을 켜는 방법은 [선택 연동](/kube-scope/guide/integrations/)과 [격리된 파드](/kube-scope/guide/channels/#격리된-파드)에 있습니다.
 
 ## 재연
 

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 > 클러스터의 변화와 이벤트를 쌓아 두고, 장애가 났을 때 "언제부터, 얼마나, 그동안 무슨 일이" 를 시간 순서로 되짚게 해 주는 오픈소스 대시보드. 화면에서의 조회·변경은 모두 로그인한 사람의 쿠버네티스 권한으로만 한다.
-> 2026-11-30 ~ · Go (agent, backend, live, binder) · React + TypeScript (web) · PostgreSQL · Helm/kustomize · 저장소 [`world-to-code/kube-scope`](https://github.com/world-to-code/kube-scope)
+> Go (agent, backend, live, binder) · React + TypeScript (web) · PostgreSQL · Helm/kustomize
 
 설치 방법과 설정 값은 [설치하기](/kube-scope/start/install/)에 있습니다. 설계 묶음은 각 부분이 어떻게 돌아가는지, 왜 그렇게 만들었는지, 만들면서 겪은 문제를 적습니다.
 

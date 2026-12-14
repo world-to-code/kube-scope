@@ -1,23 +1,26 @@
 # KubeScope
 
-KubeScope는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났는지** 시간 순서대로 보여 주는 도구입니다. 배포가 어떻게 진행됐는지, 어느 Pod가 왜 재시작했는지, 경고가 언제부터 쌓였는지를 한 화면에서 되짚어 볼 수 있습니다. 권한을 받은 사람은 화면에서 바로 로그를 보고, 재시작하고, YAML을 고치고, 터미널에 접속할 수도 있습니다. 이 모든 동작은 로그인한 사람의 쿠버네티스 신원으로 요청하므로 KubeScope 권한과 RBAC 을 둘 다 통과해야 합니다.
+KubeScope 는 쿠버네티스 클러스터에서 **무슨 일이 언제 일어났는지** 시간 순서대로 보여 주는 대시보드입니다. 배포가 어떻게 진행됐는지, 어느 Pod 가 왜 재시작했는지, 경고가 언제부터 쌓였는지를 한 화면에서 되짚어 봅니다.
 
-**📖 문서: <https://world-to-code.github.io/kube-scope/>** · **▶ 데모 (설치 없이 브라우저에서): <https://world-to-code.github.io/kube-scope/demo/>**
+권한을 받은 사람은 화면에서 바로 로그를 보고, 재시작하고, YAML 을 고치고, 터미널에 접속합니다. 이 요청은 모두 로그인한 사람의 쿠버네티스 신원으로 API 서버에 가므로, KubeScope 권한과 쿠버네티스 RBAC 을 둘 다 통과해야 합니다.
+
+- 문서: <https://world-to-code.github.io/kube-scope/>
+- 데모 (설치 없이 브라우저에서): <https://world-to-code.github.io/kube-scope/demo/>
 
 ![개요 화면: 지금 문제가 있는 워크로드, 문제 앞의 ConfigMap 변경, 격리된 파드 알림](site/src/assets/screens/overview.png)
 
 ## 빠르게 써 보기
 
-노트북의 [kind](https://kind.sigs.k8s.io/) 클러스터에서 5분 안에 띄워 보는 방법입니다. docker, kind, kubectl, Helm 3.8 이상이 필요합니다. CI(`.github/workflows/deploy.yml` 의 `helm-install`)가 `deploy/`·`charts/` 가 바뀔 때마다 같은 값으로 차트를 설치해 화면(`/`)과 API(`/api`) 경로를 확인합니다. 실제 클러스터에 설치할 때는 아래 [설치하기](#설치하기)를 봅니다.
+노트북의 [kind](https://kind.sigs.k8s.io/) 클러스터에 띄워 보는 방법입니다. 5분쯤 걸리고, docker, kind, kubectl, Helm 3.8 이상이 필요합니다. 실제 클러스터에 설치할 때는 아래 [설치하기](#설치하기)를 봅니다.
 
 ```sh
 kind create cluster --name kubescope
 
-# 들어오는 길 (Traefik). 시험이라 포트를 열지 않고 port-forward 로 씁니다.
+# 들어오는 길(Traefik). 시험용이라 포트를 열지 않고 port-forward 로 씁니다.
 helm install traefik traefik --repo https://traefik.github.io/charts \
   -n traefik --create-namespace --set service.spec.type=ClusterIP --wait
 
-# KubeScope. 시험할 때만 http://localhost 로 엽니다 (TLS 없음).
+# KubeScope. TLS 없이 http://localhost 로 여는 것은 시험할 때만 됩니다.
 helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.3.0 \
   -n kubescope --create-namespace --wait --timeout 10m \
   --set publicUrl=http://localhost:8080 \
@@ -33,7 +36,7 @@ kubectl -n kubescope exec deploy/backend -- /app root-link   # 나온 링크를 
 
 ## 설치하기
 
-쿠버네티스 1.30 이상, 기본 StorageClass, 인그레스 컨트롤러나 Gateway API 와 TLS 인증서가 필요합니다.
+쿠버네티스 1.30 이상, 기본 StorageClass, 인그레스 컨트롤러나 Gateway API, 그리고 TLS 인증서가 필요합니다.
 
 ```sh
 helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope --version 0.3.0 \
@@ -42,7 +45,7 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 
 - [Helm 으로 설치하기](https://world-to-code.github.io/kube-scope/start/install/): 값 고르기, Gateway API, Cilium
 - [kustomize 로 설치하기](https://world-to-code.github.io/kube-scope/start/kustomize/), [Helm 없이 install.yaml 로](https://world-to-code.github.io/kube-scope/start/install-yaml/)
-- [설치한 뒤](https://world-to-code.github.io/kube-scope/start/after-install/): 전체 종류 화면의 읽기 권한, 최고 관리자로 처음 로그인
+- [설치한 뒤](https://world-to-code.github.io/kube-scope/start/after-install/): 최고 관리자로 처음 로그인, 전체 종류 화면의 읽기 권한
 - [업그레이드와 삭제](https://world-to-code.github.io/kube-scope/operate/upgrade/), [문제가 생기면](https://world-to-code.github.io/kube-scope/operate/troubleshooting/)
 
 ## 문서
@@ -54,7 +57,7 @@ helm install kubescope oci://ghcr.io/world-to-code/kube-scope/charts/kubescope -
 | [설계](https://world-to-code.github.io/kube-scope/design/overview/) | 권한 구조, 수집과 기록, 장애 판정, 재연과 보안 사건, 배포 방식, 겪은 문제 |
 | [참고](https://world-to-code.github.io/kube-scope/reference/api/) | HTTP API, 개발, 릴리스 |
 
-문서의 원본은 이 저장소의 `site/` 에 있습니다 (API 와 릴리스 절차는 `docs/`). 고칠 곳이 보이면 문서 쪽 아래의 "페이지 편집" 으로 PR 을 올릴 수 있습니다.
+문서의 원본은 이 저장소의 `site/` 에 있습니다 (API 와 릴리스 절차는 `docs/`). 고칠 곳이 보이면 문서 페이지 아래의 "페이지 편집" 으로 PR 을 올릴 수 있습니다.
 
 ## 개발
 

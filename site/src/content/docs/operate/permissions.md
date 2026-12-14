@@ -5,17 +5,17 @@ sidebar:
   order: 2
 ---
 
-KubeScope를 설치하는 것은 클러스터에 꽤 강한 권한을 들이는 일입니다. 무엇이 어디까지 할 수 있는지 숨김없이 적습니다.
+KubeScope 를 설치하는 것은 클러스터에 꽤 강한 권한을 들이는 일입니다. 무엇이 어디까지 할 수 있는지 숨김없이 적습니다.
 
 ## agent: 읽기만
 
-`deploy/kubescope-agent/rbac.yaml` 에 적힌 종류를 get, list, watch 합니다. **Secret은 목록에도 없고, agent 설정으로도 수집하지 않습니다.** ConfigMap은 이름과 소유자만 보내고 값은 버립니다. 그 밖에도 비밀이 섞일 수 있는 곳(어노테이션의 last-applied, StorageClass의 parameters, ServiceAccount의 Secret 이름 등)은 agent가 보내기 전에 버립니다. RBAC 객체는 모으지만 최고 관리자에게만 보여 줍니다. 다른 사람의 권한이 드러나기 때문입니다.
+`deploy/kubescope-agent/rbac.yaml` 에 적힌 종류를 get, list, watch 합니다. **Secret 은 목록에도 없고, agent 설정으로도 수집하지 않습니다.** ConfigMap 은 이름과 소유자만 보내고 값은 버립니다. 그 밖에도 비밀이 섞일 수 있는 곳(어노테이션의 last-applied, StorageClass 의 parameters, ServiceAccount 의 Secret 이름 등)은 agent 가 보내기 전에 버립니다. RBAC 객체는 모으지만 최고 관리자에게만 보여 줍니다. 다른 사람의 권한이 드러나기 때문입니다.
 
 ## live: 사용자 신원으로만
 
-`live` 는 사람마다 `system:serviceaccount:kubescope-users:u-<사용자 ID>` 라는 신원으로 API 서버에 요청합니다. 실제 ServiceAccount나 토큰은 만들지 않고 이름만 대신(impersonate)합니다. `live` 자신에게는 이 대신하기 권한 말고는 아무 권한이 없습니다. 그래서 어떤 사람이 무엇을 할 수 있는지는 **그 신원에 연결된 RoleBinding** 이 정합니다.
+`live` 는 사람마다 `system:serviceaccount:kubescope-users:u-<사용자 ID>` 라는 신원으로 API 서버에 요청합니다. 실제 ServiceAccount 나 토큰은 만들지 않고 이름만 대신(impersonate)합니다. `live` 자신에게는 이 대신하기 권한 말고는 아무 권한이 없습니다. 그래서 어떤 사람이 무엇을 할 수 있는지는 **그 신원에 연결된 RoleBinding** 이 정합니다.
 
-ConfigMap·Secret 값, 로그, YAML은 요청할 때 그 자리에서 읽어 보여 주고, 저장하거나 로그에 남기지 않습니다. 감사 기록에는 누가 어느 것의 어떤 키를 봤는지만 남습니다.
+ConfigMap·Secret 값, 로그, YAML 은 요청할 때 그 자리에서 읽어 보여 주고, 저장하거나 로그에 남기지 않습니다. 감사 기록에는 누가 어느 것의 어떤 키를 봤는지만 남습니다.
 
 ## Secret 값 다루기
 
@@ -27,7 +27,7 @@ ConfigMap·Secret 값, 로그, YAML은 요청할 때 그 자리에서 읽어 보
 
 ## binder: 정해진 역할만, 정해진 곳에만
 
-화면에서 "dev 그룹에게 team-a 네임스페이스의 재시작" 을 주면, `binder` 가 그 그룹 사람들의 신원에 `kubescope-user-workload-restart` 를 연결하는 RoleBinding을 만듭니다. 권한을 거두거나 기한이 지나면 지웁니다. `*` 나 `team-*` 로 주면 나중에 생긴 네임스페이스에도 따라 붙습니다. ClusterRoleBinding은 만들지 않습니다.
+화면에서 "dev 그룹에게 team-a 네임스페이스의 재시작" 을 주면, `binder` 가 그 그룹 사람들의 신원에 `kubescope-user-workload-restart` 를 연결하는 RoleBinding 을 만듭니다. 권한을 거두거나 기한이 지나면 지웁니다. `*` 나 `team-*` 로 주면 나중에 생긴 네임스페이스에도 따라 붙습니다. ClusterRoleBinding 은 만들지 않습니다.
 
 `binder` 가 뚫렸을 때를 생각해 admission 정책 `kubescope-access-manager` 가 다음만 허락합니다.
 - `kubescope-user-` 로 시작하는 정해진 역할만
@@ -40,4 +40,4 @@ ConfigMap·Secret 값, 로그, YAML은 요청할 때 그 자리에서 읽어 보
 
 ## 사용자 신원이 바꿀 수 있는 것
 
-RBAC만으로는 "재시작은 되고 이미지 변경은 안 되는" 식의 구분을 할 수 없습니다. 둘 다 `patch` 이기 때문입니다. 그래서 `kubescope-users-changes` 정책이 사용자 신원의 변경을 한 번 더 봅니다. 재시작은 재시작 어노테이션만, 크기 조정은 replicas만 바꿀 수 있습니다. 호스트에 닿는 Pod(hostPath, hostNetwork, privileged 등)는 만들거나 그렇게 고칠 수 없습니다. attach, port-forward, proxy는 막혀 있습니다. 자세한 규칙은 `deploy/kubescope-live/changes-policy.yaml` 에 주석과 함께 있습니다.
+RBAC만으로는 "재시작은 되고 이미지 변경은 안 되는" 식의 구분을 할 수 없습니다. 둘 다 `patch` 이기 때문입니다. 그래서 `kubescope-users-changes` 정책이 사용자 신원의 변경을 한 번 더 봅니다. 재시작은 재시작 어노테이션만, 크기 조정은 replicas 만 바꿀 수 있습니다. 호스트에 닿는 Pod(hostPath, hostNetwork, privileged 등)는 만들거나 그렇게 고칠 수 없습니다. attach, port-forward, proxy 는 막혀 있습니다. 자세한 규칙은 `deploy/kubescope-live/changes-policy.yaml` 에 주석과 함께 있습니다.
