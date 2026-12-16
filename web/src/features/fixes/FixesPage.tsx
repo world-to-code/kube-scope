@@ -27,8 +27,16 @@ function tone(f: Pick<Fix, "state" | "terminal">): string {
   return "bg-accent-soft text-accent";
 }
 
-export function StateBadge({ fix }: { fix: Pick<Fix, "state" | "label" | "terminal"> }) {
-  return <span className={`inline-flex h-6 shrink-0 items-center rounded px-2 text-xs font-bold whitespace-nowrap ${tone(fix)}`}>{fix.label || fix.state}</span>;
+export function StateBadge({ fix, fit = false }: { fix: Pick<Fix, "state" | "label" | "terminal">; fit?: boolean }) {
+  const text = fix.label || fix.state;
+  // fit: 좁은 칸에서는 칸 너비에서 자르고 전체는 title 로
+  return fit ? (
+    <span title={text} className={`inline-block h-6 max-w-full truncate rounded px-2 text-xs leading-6 font-bold ${tone(fix)}`}>
+      {text}
+    </span>
+  ) : (
+    <span className={`inline-flex h-6 shrink-0 items-center rounded px-2 text-xs font-bold whitespace-nowrap ${tone(fix)}`}>{text}</span>
+  );
 }
 
 const KIND_TEXT: Record<string, string> = { config: "설정", code: "코드" };
@@ -47,7 +55,7 @@ function prURL(f: Fix): string | null {
   return f.repo && f.pr ? `https://github.com/${f.repo}/pull/${f.pr}` : null;
 }
 
-const GRID = "grid grid-cols-[minmax(0,2fr)_170px_minmax(0,1.2fr)_minmax(0,1fr)_110px_64px] items-center gap-4 px-5";
+const GRID = "grid grid-cols-[minmax(0,2fr)_220px_minmax(0,1.2fr)_minmax(0,1fr)_110px_64px] items-center gap-4 px-5";
 
 /** 단계 막대: 지나온 단계는 채우고, 멈춘 단계는 붉게. 모르는 상태면 그리지 않는다. */
 export function StageBar({ progress, compact = false }: { progress: Progress; compact?: boolean }) {
@@ -88,11 +96,11 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
           </span>
         </span>
         <span className="flex min-w-0 flex-col items-start gap-1.5">
-          <span className="flex items-center gap-1.5">
-            <StateBadge fix={fix} />
-            {fix.acting ? <span className="text-xs font-semibold text-accent">처리 중</span> : turn ? <span className="text-xs font-semibold text-st-degraded">내 차례</span> : null}
+          <StateBadge fix={fix} fit />
+          <span className="flex items-center gap-2">
+            <StageBar progress={progressOf(fix)} compact />
+            {fix.acting ? <span className="text-xs font-semibold whitespace-nowrap text-accent">처리 중</span> : turn ? <span className="text-xs font-semibold whitespace-nowrap text-st-degraded">내 차례</span> : null}
           </span>
-          <StageBar progress={progressOf(fix)} compact />
         </span>
         <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
           {t ? (
@@ -232,7 +240,7 @@ function FixList() {
         )
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="min-w-[920px]">
+          <div className="min-w-[980px]">
             <div className={`${GRID} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}>
               <span>수정안</span>
               <span>상태</span>
