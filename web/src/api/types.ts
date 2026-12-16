@@ -1314,6 +1314,15 @@ export interface FixTarget {
   namespace: string;
   name: string;
 }
+/** GET /manifest-hints: YAML 추천이 쓰는 지금 클러스터의 값 (보는 사람이 볼 수 있는 노드·Pod 에서 모은 것) */
+export interface ManifestFacts {
+  nodeLabels: Record<string, string[]>;
+  taints: { key: string; value?: string; effect: string }[];
+  /** namespace 를 줬을 때 그 네임스페이스 Pod 의 라벨 */
+  podLabels: Record<string, string[]>;
+  images: string[];
+}
+
 /** 수정안 PR 의 지금 상태 (연결한 GitHub App 으로 읽는다). */
 export interface PullStatus {
   repo: string;

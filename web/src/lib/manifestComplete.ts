@@ -1,3 +1,4 @@
+import type { ManifestFacts } from "../api/types";
 /**
  * 리소스를 만들 때(YAML), 커서가 있는 자리에 올 수 있는 키와 값을 추천한다.
  * 정책 글의 추천(policyComplete)처럼 문서 전체를 해석하지 않고 줄과 들여쓰기로 자리를 짐작한다. 덜 쓴 글에서도 동작해야 한다.
@@ -14,6 +15,10 @@ interface Field {
   v?: readonly string[];
   /** 값을 찾을 때 쓰는 이름 목록 */
   names?: NameSource;
+  /** 키·값을 지금 클러스터의 라벨에서 추천하는 map (node: 노드 라벨, pod: 이 네임스페이스 Pod 라벨) */
+  lab?: "node" | "pod";
+  /** 값을 지금 클러스터에서 추천하는 칸 */
+  hint?: "taintKey" | "taintValue" | "image" | "podKey";
 }
 
 /** 이름을 찾는 곳: 카탈로그의 그룹·리소스. cluster 면 네임스페이스 없이 클러스터 범위에서 찾는다. Secret 은 이름만 (값은 읽지 않음) */
@@ -30,6 +35,8 @@ export type NameSource = keyof typeof NAME_SOURCES;
 
 export interface ManifestHints {
   namespaces: readonly string[];
+  /** 라벨·taint·이미지를 찾는다 (namespace 는 Pod 라벨을 모을 곳). 쓸 때만 부른다 */
+  facts?: (namespace: string) => Promise<ManifestFacts>;
   /** 이름을 찾는다 (클러스터 범위 출처는 namespace 가 ""). 쓸 때만 부른다 */
   names?: (namespace: string, resource: NameSource, prefix: string) => Promise<string[]>;
   /** 이름을 찾을 네임스페이스. 없으면 글의 metadata.namespace 를 쓴다 */
@@ -53,7 +60,7 @@ const l = (d: string, v?: readonly string[]): Field => (v ? { t: "l", d, v } : {
 const map = (d: string): Field => ({ t: "o", d });
 
 const labels = map("라벨 (키: 값)");
-const selector = o("고를 Pod 의 라벨", { matchLabels: map("이 라벨이 모두 있는 것"), matchExpressions: a("조건 목록", { key: s("라벨 키"), operator: s("비교", ["In", "NotIn", "Exists", "DoesNotExist"]), values: l("값 목록") }) });
+const selector = o("고를 Pod 의 라벨", { matchLabels: { ...map("이 라벨이 모두 있는 것"), lab: "pod" }, matchExpressions: a("조건 목록", { key: { ...s("라벨 키"), hint: "podKey" }, operator: s("비교", ["In", "NotIn", "Exists", "DoesNotExist"]), values: l("값 목록") }) });
 const metadata = o("이름, 네임스페이스, 라벨", { name: s("이름"), namespace: s("네임스페이스"), labels, annotations: map("주석 (키: 값)") });
 const quantity = (what: string) => o(what, { cpu: s("CPU (예: 100m)"), memory: s("메모리 (예: 128Mi)"), "ephemeral-storage": s("임시 저장 공간") });
 const probe = (d: string) =>
@@ -81,7 +88,7 @@ const containerSecurity = o("컨테이너 보안 설정", {
 const container = (d: string) =>
   a(d, {
     name: s("컨테이너 이름"),
-    image: s("이미지"),
+    image: { ...s("이미지"), hint: "image" },
     imagePullPolicy: s("이미지 받는 때", ["IfNotPresent", "Always", "Never"]),
     command: l("실행할 명령 (ENTRYPOINT 대신)"),
     args: l("인자 (CMD 대신)"),
@@ -131,8 +138,8 @@ const podSpec = (restart?: readonly string[]) =>
       fsGroup: n("볼륨 파일의 그룹 ID"),
       seccompProfile: o("시스템 콜 제한", { type: s("종류", ["RuntimeDefault", "Localhost", "Unconfined"]) }),
     }),
-    nodeSelector: map("이 라벨이 있는 노드에만"),
-    tolerations: a("견딜 taint", { key: s("키"), operator: s("비교", ["Equal", "Exists"]), value: s("값"), effect: s("효과", ["NoSchedule", "PreferNoSchedule", "NoExecute"]), tolerationSeconds: n("NoExecute 일 때 버틸 초") }),
+    nodeSelector: { ...map("이 라벨이 있는 노드에만"), lab: "node" },
+    tolerations: a("견딜 taint", { key: { ...s("키"), hint: "taintKey" }, operator: s("비교", ["Equal", "Exists"]), value: { ...s("값"), hint: "taintValue" }, effect: s("효과", ["NoSchedule", "PreferNoSchedule", "NoExecute"]), tolerationSeconds: n("NoExecute 일 때 버틸 초") }),
     affinity: o("배치 선호", { nodeAffinity: map("노드 조건"), podAffinity: map("함께 둘 Pod"), podAntiAffinity: map("떨어뜨릴 Pod") }),
     topologySpreadConstraints: a("고르게 퍼뜨리기", { maxSkew: n("허용할 차이"), topologyKey: s("기준 라벨", ["kubernetes.io/hostname", "topology.kubernetes.io/zone"]), whenUnsatisfiable: s("못 지킬 때", ["DoNotSchedule", "ScheduleAnyway"]), labelSelector: selector }),
     imagePullSecrets: a("이미지 받을 때 쓸 Secret", { name: { ...s("Secret 이름"), names: "secrets" } }),
@@ -200,7 +207,7 @@ const SPEC: Record<string, Field> = {
   Pod: podSpec(),
   Service: o("Service 의 내용", {
     type: s("종류", ["ClusterIP", "NodePort", "LoadBalancer", "ExternalName"]),
-    selector: map("보낼 Pod 의 라벨 (키: 값)"),
+    selector: { ...map("보낼 Pod 의 라벨 (키: 값)"), lab: "pod" },
     ports: a("포트", { name: s("이름"), port: n("Service 의 포트"), targetPort: s("Pod 의 포트 번호나 이름"), protocol: s("프로토콜", ["TCP", "UDP", "SCTP"]), nodePort: n("노드 포트 (30000-32767)"), appProtocol: s("앱 프로토콜", ["http", "https", "h2c", "grpc"]) }),
     clusterIP: s("클러스터 IP (None 이면 headless)", ["None"]),
     sessionAffinity: s("같은 Pod 로 보내기", ["None", "ClientIP"]),
@@ -345,6 +352,7 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
   const lineStart = pos - before.length;
   const kind = /^kind:\s*["']?(\w+)/m.exec(text)?.[1] ?? "";
   const root = rootOf(kind);
+  const nsOf = () => hints.namespace || (/^\s+namespace:\s*["']?([\w.-]+)/m.exec(text)?.[1] ?? "");
 
   // 키: 값
   const kv = /^(\s*)(-\s+)?([\w./-]+):\s+(["']?)([^"'#]*)$/.exec(before);
@@ -360,14 +368,38 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
       return opts.length ? { from, options: opts.map((v) => ({ label: v, apply: quoted ? v : quote(v), ...(detail ? { detail } : {}) })) } : null;
     };
     if (nsMatch(base) && key === NS_LABEL) return wrap(hints.namespaces, "네임스페이스");
+    const parent = lookup(root, base);
+    if (parent?.lab && !parent.f && hints.facts && !nsMatch(base)) {
+      const lab = parent.lab;
+      const ns = nsOf();
+      if (lab === "pod" && !ns) return null;
+      return hints.facts(ns).then((f) => wrap((lab === "node" ? f.nodeLabels : f.podLabels)[key] ?? [], lab === "node" ? "노드에 있는 값" : "이 네임스페이스 Pod 에 있는 값"), () => null);
+    }
     const field = lookup(root, [...base, key]);
     if (!field) return null;
     if (base.length === 1 && base[0] === "metadata" && key === "namespace") return hints.edit ? null : wrap(hints.namespaces, "네임스페이스");
     if (field.names && hints.names) {
       if (NAME_SOURCES[field.names].cluster) return hints.names("", field.names, prefix).then((names) => wrap(names, "클러스터에 있는 것"), () => null);
-      const ns = hints.namespace || (/^\s+namespace:\s*["']?([\w.-]+)/m.exec(text)?.[1] ?? "");
+      const ns = nsOf();
       if (!ns) return null;
       return hints.names(ns, field.names, prefix).then((names) => wrap(names, "이 네임스페이스에 있는 것"), () => null);
+    }
+    if (field.hint && hints.facts) {
+      const hint = field.hint;
+      const ns = nsOf();
+      if (hint === "podKey" && !ns) return null;
+      return hints.facts(ns).then((f) => {
+        switch (hint) {
+          case "taintKey":
+            return wrap([...new Set(f.taints.map((t) => t.key))], "노드의 taint");
+          case "taintValue":
+            return wrap([...new Set(f.taints.flatMap((t) => (t.value ? [t.value] : [])))], "노드의 taint 값");
+          case "image":
+            return wrap(f.images, "돌고 있는 이미지");
+          case "podKey":
+            return wrap(Object.keys(f.podLabels), "이 네임스페이스 Pod 의 라벨");
+        }
+      }, () => null);
     }
     return field.v ? wrap(field.v) : null;
   }
@@ -400,6 +432,16 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
       return NS_LABEL.startsWith(prefix) && !siblings(all, row, indent).has(NS_LABEL) ? { from, options: [{ label: NS_LABEL, detail: "네임스페이스 이름으로 고르기", apply: `${NS_LABEL}: ` }] } : null;
     }
     const field = lookup(root, path);
+    if (field?.lab && !field.f && hints.facts) {
+      const lab = field.lab;
+      const ns = nsOf();
+      if (lab === "pod" && !ns) return null;
+      const used = siblings(all, row, indent);
+      return hints.facts(ns).then((f) => {
+        const keys = Object.keys(lab === "node" ? f.nodeLabels : f.podLabels).filter((k) => !used.has(k) && k.toLowerCase().startsWith(prefix.toLowerCase()));
+        return keys.length ? { from, options: keys.map((k) => ({ label: k, detail: lab === "node" ? "노드 라벨" : "이 네임스페이스 Pod 의 라벨", apply: `${k}: ` })) } : null;
+      }, () => null);
+    }
     if (!field?.f) return null;
     const fields = hints.edit && path.length === 1 && path[0] === "metadata" ? Object.fromEntries(Object.entries(field.f).filter(([k]) => EDIT_METADATA.has(k))) : field.f;
     return { from, options: keyOptions(fields, siblings(all, row, indent), indent, prefix) };

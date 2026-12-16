@@ -2,7 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { CompleteResult } from "./policyComplete";
 import { pathAt, suggestManifest, type ManifestHints } from "./manifestComplete";
 
-const hints: ManifestHints = { namespaces: ["demo", "shop"], names: async (ns, resource, prefix) => [`${ns}-${resource}-a`, `${ns}-${resource}-b`].filter((n) => n.includes(prefix)) };
+const asked: string[] = [];
+const hints: ManifestHints = {
+  namespaces: ["demo", "shop"],
+  names: async (ns, resource, prefix) => [`${ns}-${resource}-a`, `${ns}-${resource}-b`].filter((n) => n.includes(prefix)),
+  facts: async (ns) => {
+    asked.push(ns);
+    return {
+      nodeLabels: { "kubernetes.io/hostname": ["n1", "n2"], disk: ["ssd", "hdd"] },
+      taints: [{ key: "gpu", value: "yes", effect: "NoSchedule" }, { key: "node-role.kubernetes.io/control-plane", effect: "NoSchedule" }],
+      podLabels: ns === "demo" ? { app: ["web", "api"], tier: ["front"] } : {},
+      images: ["ghcr.io/me/web:1.2", "ghcr.io/me/web:1.3", "nginx:1.27"],
+    };
+  },
+};
 
 /** | 가 커서 자리다 */
 async function at(doc: string): Promise<CompleteResult | null> {
@@ -121,3 +134,40 @@ describe("suggestManifest (있는 리소스 고치기)", () => {
     expect(labels(await atEdit(deploy + "          imagePullPolicy: |"))).toEqual(["IfNotPresent", "Always", "Never"]);
   });
 });
+
+describe("지금 클러스터의 값", () => {
+  const pod = deploy + "      nodeSelector:\n";
+  it("nodeSelector 는 노드 라벨의 키와 그 키의 값", async () => {
+    expect(labels(await at(pod + "        |"))).toEqual(["kubernetes.io/hostname", "disk"]);
+    expect(labels(await at(pod + "        disk: ssd\n        d|"))).toEqual([]);
+    expect(labels(await at(pod + "        disk: |"))).toEqual(["ssd", "hdd"]);
+    expect((await at(pod + "        kubernetes.io/hostname: |"))?.options[0]?.detail).toBe("노드에 있는 값");
+  });
+
+  it("셀렉터는 그 네임스페이스 Pod 의 라벨", async () => {
+    expect(labels(await at(deploy.replace("spec:\n  template:", "spec:\n  selector:\n    matchLabels:\n      |\n  template:")))).toEqual(["app", "tier"]);
+    expect(labels(await at("kind: Service\nmetadata:\n  namespace: demo\nspec:\n  selector:\n    app: a|"))).toEqual(["api"]);
+    expect(labels(await at("kind: Deployment\nmetadata:\n  namespace: demo\nspec:\n  selector:\n    matchExpressions:\n      - key: t|"))).toEqual(["tier"]);
+    // 네임스페이스를 모르면 Pod 라벨은 묻지 않는다
+    asked.length = 0;
+    expect(await at("kind: Service\nspec:\n  selector:\n    |")).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("namespaceSelector 는 Pod 라벨이 아니라 네임스페이스 이름 라벨", async () => {
+    expect(labels(await at("kind: NetworkPolicy\nmetadata:\n  namespace: demo\nspec:\n  ingress:\n    - from:\n        - namespaceSelector:\n            matchLabels:\n              |"))).toEqual(["kubernetes.io/metadata.name"]);
+  });
+
+  it("toleration 은 노드의 taint 키와 값", async () => {
+    const tol = deploy + "      tolerations:\n        - ";
+    expect(labels(await at(tol + "key: |"))).toEqual(["gpu", "node-role.kubernetes.io/control-plane"]);
+    expect(labels(await at(tol + "key: gpu\n          value: |"))).toEqual(["yes"]);
+  });
+
+  it("image 는 돌고 있는 이미지, 같은 저장소의 다른 태그", async () => {
+    const r = await at(deploy.replace("image: nginx", "image: ghcr.io/me/web:|"));
+    expect(labels(r)).toEqual(["ghcr.io/me/web:1.2", "ghcr.io/me/web:1.3"]);
+    expect(r?.options[0]?.apply).toBe("ghcr.io/me/web:1.2");
+  });
+});
+
