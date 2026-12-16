@@ -11,6 +11,7 @@ import type {
   ChannelMessage,
   Fix,
   FixPull,
+  ManifestFacts,
   ChannelRoute,
   ClusterEntry,
   GitHubStatus,
@@ -245,6 +246,7 @@ export const api = {
   fixes: (p: { open?: boolean; namespace?: string; kind?: string; name?: string }, signal?: AbortSignal) =>
     getJson<{ items: Fix[] }>("/fixes", { open: p.open ? "true" : undefined, namespace: p.namespace || undefined, kind: p.kind || undefined, name: p.name || undefined }, signal),
   fix: (id: string, signal?: AbortSignal) => getJson<Fix>(`/fixes/${encodeURIComponent(id)}`, {}, signal),
+  manifestHints: (namespace: string, signal?: AbortSignal) => getJson<ManifestFacts>("/manifest-hints", { namespace: namespace || undefined }, signal),
   fixPull: (id: string, signal?: AbortSignal) => getJson<FixPull>(`/fixes/${encodeURIComponent(id)}/pull`, {}, signal),
 
   channelAct: async (id: string, message: number, action: string) => {
