@@ -158,6 +158,15 @@ interface KubeEvent {
 - Application(Argo CD) — `spec.source{repoURL,path,targetRevision,chart}`, `status{sync,revision,health,operation,history[],resources[]}`.
 - ConfigMap 은 키 이름만, Secret 은 수집하지 않는다. ConfigMap 의 값이 바뀌면 그 관측에만 바뀌거나 생기거나 없어진 키의 이름이 `changedKeys` 로 실린다 (50개까지, 더 있으면 `changedKeysMore: true`). 값과 해시는 싣지 않는다. 값만 바뀐 것은 ConfigMap 하나마다 잇따라 10번까지, 그 뒤로는 1분에 한 번만 남는다.
 
+## YAML 추천의 값 GET /api/v1/manifest-hints?namespace=
+
+YAML 편집기의 추천이 쓰는 지금 클러스터의 값이다. 보는 사람이 볼 수 있는 노드와 Pod 에서만 모은다.
+
+- `nodeLabels`: 노드 라벨의 키 → 값 목록. 많이 쓰인 순으로 키 100개, 키마다 값 20개까지.
+- `taints`: 노드의 taint (`key`, `value`, `effect`), 50개까지.
+- `podLabels`: `namespace` 를 줬을 때 그 네임스페이스 Pod 의 라벨 (셀렉터 추천). 주지 않으면 비어 있다.
+- `images`: 돌고 있는 Pod 의 이미지(저장소:태그), 200개까지.
+
 ## 배정 설명 GET /api/v1/resources/{uid}/scheduling
 
 `?at=`. Pod 만 (아니면 400). 그 시각의 상태로 노드마다 조건을 **다시 계산한다**. 스케줄러의 판단 기록이 아니고 점수는 없다. 이미 배정된 Pod 는 자기 요청량을 빼고 계산한다.
