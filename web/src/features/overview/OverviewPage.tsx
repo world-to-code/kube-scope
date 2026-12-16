@@ -25,6 +25,7 @@ import { groupSize, niceMax, warnBars, warningTakeaway } from "../../lib/warning
 import { ProblemChain } from "./ProblemChain";
 import { RecentDeploys } from "./RecentDeploys";
 import { SharedProblems } from "./SharedProblems";
+import { OpenFixes } from "../fixes/OpenFixes";
 
 const section = "min-w-0 rounded-xl border border-line bg-surface";
 const openBtn =
@@ -718,6 +719,7 @@ export default function OverviewPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1560px] flex-col gap-6 px-6 pt-6 pb-8">
         <Quarantined />
+        <OpenFixes />
         <Problems />
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
           <NamespaceTable />
