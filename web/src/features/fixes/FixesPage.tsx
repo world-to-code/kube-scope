@@ -11,6 +11,7 @@ import { CLUSTER_NAMESPACE_PARAM, isKind, namespaceLabel } from "../../lib/kinds
 import { useUrlState } from "../../lib/params";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { ActionBar } from "../channels/ChannelActions";
+import { FixPullPanel } from "./FixPullPanel";
 
 // 상태 색: 끝나고 잘 된 것, 실패·막힌 것, 사람을 기다리는 것, 진행 중인 것
 const GOOD = new Set(["merged", "applied", "pr_open"]);
@@ -239,6 +240,7 @@ function History({ steps, now }: { steps: FixStep[]; now: number }) {
 const TABS = [
   { key: "changes", label: "바뀌는 것" },
   { key: "diff", label: "Diff" },
+  { key: "pr", label: "PR" },
   { key: "history", label: "기록" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
@@ -384,6 +386,8 @@ function FixDetail({ id }: { id: string }) {
           </>
         ) : tab === "diff" ? (
           f.diff ? <DiffLines diff={f.diff} /> : <p className="text-sm text-ink-3">아직 바뀌는 줄이 없습니다. 챗봇이 고칠 곳을 찾으면 생깁니다.</p>
+        ) : tab === "pr" ? (
+          <FixPullPanel id={f.id} />
         ) : (
           <History steps={f.history} now={now} />
         )}

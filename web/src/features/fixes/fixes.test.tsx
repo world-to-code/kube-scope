@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import type { Channel, Fix } from "../../api/types";
+import type { Channel, Fix, FixPull } from "../../api/types";
 import { renderApp } from "../../test/utils";
 import FixesPage from "./FixesPage";
 
@@ -22,6 +22,7 @@ const DETAIL: Fix = {
 const DONE: Fix = { ...FIX, id: "aaaabbbbcccc", state: "merged", label: "병합됨", terminal: true, pr: 57, title: "데모 앱 재시도 줄이기", createdBy: "Slack 사용자", createdVia: "slack" };
 
 let asked: string[] = [];
+let pull: FixPull = { pull: null, reason: "no_pr" };
 function setup(path: string) {
   asked = [];
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
@@ -30,6 +31,7 @@ function setup(path: string) {
     asked.push(p + u.search);
     if (p === "/fixes") return new Response(JSON.stringify({ items: u.searchParams.get("open") === "true" ? [FIX] : [FIX, DONE] }));
     if (p === `/fixes/${FIX.id}`) return new Response(JSON.stringify(DETAIL));
+    if (p === `/fixes/${FIX.id}/pull`) return new Response(JSON.stringify(pull));
     if (p === "/channels") return new Response(JSON.stringify({ items: [DEMO] }));
     return new Response("{}", { status: 404 });
   }));
@@ -76,6 +78,40 @@ describe("수정안", () => {
     expect(within(history).getByText("dry-run 통과")).toBeInTheDocument();
     expect(within(history).getByText("PR 올리기 · boss 님")).toBeInTheDocument();
     expect(within(history).getByText("dev 님")).toBeInTheDocument();
+  });
+
+  it("PR 탭은 GitHub 의 상태, 리뷰, 검사를 보여 준다", async () => {
+    pull = {
+      pull: {
+        repo: "world-to-code/homelab", number: 57, title: "loki 메모리 한도 올리기", url: "https://github.com/world-to-code/homelab/pull/57", state: "open", draft: false, author: "kube-bot",
+        reviews: [{ author: "boss", state: "APPROVED" }, { author: "dev", state: "CHANGES_REQUESTED" }],
+        checks: [
+          { name: "lint", status: "completed", conclusion: "success", url: "https://github.com/x/runs/1" },
+          { name: "test", status: "in_progress", conclusion: "", url: "" },
+          { name: "build", status: "completed", conclusion: "failure", url: "" },
+        ],
+        readAt: now,
+      },
+    };
+    const user = setup(`/fixes/${FIX.id}`);
+    await user.click(await screen.findByRole("tab", { name: "PR" }));
+    expect(await screen.findByRole("link", { name: /homelab#57 loki 메모리 한도 올리기/ })).toHaveAttribute("href", "https://github.com/world-to-code/homelab/pull/57");
+    expect(screen.getByText("열림")).toBeInTheDocument();
+    const reviews = screen.getByRole("region", { name: "리뷰" });
+    expect(within(reviews).getByText("승인")).toBeInTheDocument();
+    expect(within(reviews).getByText("수정 요청")).toBeInTheDocument();
+    const checks = screen.getByRole("region", { name: "검사" });
+    expect(within(checks).getByText("3개 중 1개 통과")).toBeInTheDocument();
+    expect(within(checks).getByText("진행 중")).toBeInTheDocument();
+    expect(within(checks).getByText("실패")).toBeInTheDocument();
+    expect(within(checks).getByRole("link", { name: "lint" })).toHaveAttribute("href", "https://github.com/x/runs/1");
+  });
+
+  it("PR 이 없거나 앱이 못 읽으면 까닭을 알려 준다", async () => {
+    pull = { pull: null, reason: "not_linked" };
+    const user = setup(`/fixes/${FIX.id}`);
+    await user.click(await screen.findByRole("tab", { name: "PR" }));
+    expect(await screen.findByText(/GitHub App 을 연결하지 않아/)).toBeInTheDocument();
   });
 
   it("볼 수 없는 수정안은 목록으로 돌아갈 길을 준다", async () => {

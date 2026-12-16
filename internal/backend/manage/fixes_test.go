@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
+	"github.com/world-to-code/kube-scope/internal/backend/github"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -68,5 +70,29 @@ func TestFixHook(t *testing.T) {
 	}
 	if c := call("ksh_free", ok); c != http.StatusOK || len(f.saved) != 1 || f.saved[0].Place != "200.5" {
 		t.Errorf("넣기: %d %+v", c, f.saved)
+	}
+}
+
+type fakePulls map[string]*github.PullStatus
+
+func (f fakePulls) Pull(_ context.Context, repo string, n int) *github.PullStatus {
+	return f[repo+"#"+strconv.Itoa(n)]
+}
+
+func TestFixPull(t *testing.T) {
+	s := New(nil, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, seven := context.Background(), 7
+	if got := s.pullOf(ctx, store.Fix{Repo: "me/deploy"}); got.Reason != "no_pr" {
+		t.Errorf("PR 없음: %+v", got)
+	}
+	if got := s.pullOf(ctx, store.Fix{Repo: "me/deploy", PR: &seven}); got.Reason != "not_linked" {
+		t.Errorf("앱 없음: %+v", got)
+	}
+	s.Pulls = fakePulls{"me/deploy#7": {Number: 7, State: "open"}}
+	if got := s.pullOf(ctx, store.Fix{Repo: "me/deploy", PR: &seven}); got.Pull == nil || got.Pull.Number != 7 || got.Reason != "" {
+		t.Errorf("읽음: %+v", got)
+	}
+	if got := s.pullOf(ctx, store.Fix{Repo: "other/repo", PR: &seven}); got.Reason != "unreadable" {
+		t.Errorf("못 읽음: %+v", got)
 	}
 }

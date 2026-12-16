@@ -75,6 +75,8 @@ type Server struct {
 	Live bool
 	// GitHub 는 GitHub App 연결이다 (github.go). 없으면 화면이 꺼져 있다고 보여 준다.
 	GitHub *GitHubLink
+	// Pulls 는 수정안의 PR 을 연결한 GitHub App 으로 읽는다 (상태, 리뷰, 검사). nil 이면 PR 링크만 보인다.
+	Pulls PullSource
 	// Cluster 는 자기 클러스터의 이름이다 (CLUSTER_ID).
 	Cluster string
 	// PublicURL 은 브라우저가 여는 이 KubeScope 의 주소다 (PUBLIC_URL). 대화 도구 계정 연결 링크에 쓴다.

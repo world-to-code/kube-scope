@@ -90,8 +90,9 @@ type Linker struct {
 	app      string // 캐시를 만든 앱들(ID 를 이은 값). 앱이 바뀌면 다 버린다
 	repos    []string
 	reposAt  time.Time
-	hints    map[string]string // 배포 저장소 → 지난번에 원본 커밋을 찾은 저장소. 다음에는 거기부터 본다
-	changes  map[string]string // repo@sha:path → 그 시점에 그 경로를 마지막으로 바꾼 커밋 (바뀌지 않는 값이라 오래 둔다)
+	hints    map[string]string   // 배포 저장소 → 지난번에 원본 커밋을 찾은 저장소. 다음에는 거기부터 본다
+	changes  map[string]string   // repo@sha:path → 그 시점에 그 경로를 마지막으로 바꾼 커밋 (바뀌지 않는 값이라 오래 둔다)
+	pulls    map[string]pullSeen // repo#n → PR 상태 (짧게 기억한다)
 }
 
 type install struct {
@@ -107,7 +108,7 @@ type token struct {
 
 // NewLinker 는 Linker 를 만든다.
 func NewLinker(c *Client, creds Credentials) *Linker {
-	return &Linker{client: c, creds: creds, commits: map[string]*Commit{}, checked: map[string]time.Time{}, installs: map[string]install{}, tokens: map[int64]token{}, changes: map[string]string{}}
+	return &Linker{client: c, creds: creds, commits: map[string]*Commit{}, checked: map[string]time.Time{}, installs: map[string]install{}, tokens: map[int64]token{}, changes: map[string]string{}, pulls: map[string]pullSeen{}}
 }
 
 // RepoOf 는 git 주소에서 owner/name 을 뽑는다. 이 GitHub 의 주소가 아니면 빈 문자열.
@@ -149,16 +150,9 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	if len(apps) == 0 {
 		return nil
 	}
-	sig := ""
-	for _, a := range apps {
-		sig += strconv.FormatInt(a.ID, 10) + ","
-	}
 	key, now := repo+"@"+sha, l.client.Now()
 	l.mu.Lock()
-	if l.app != sig { // 앱을 더하거나 끊었다: 어느 저장소를 누가 읽는지가 달라진다
-		l.app, l.commits, l.checked, l.installs, l.tokens = sig, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
-		l.repos, l.reposAt, l.hints = nil, time.Time{}, nil
-	}
+	l.resetFor(apps)
 	if at, seen := l.checked[key]; seen {
 		c := l.commits[key]
 		keep := pendingKeep
@@ -189,6 +183,18 @@ func (l *Linker) Commit(ctx context.Context, repoURL, sha string) *Commit {
 	}
 	l.commits[key], l.checked[key] = c, now
 	return c
+}
+
+// resetFor 는 앱을 더하거나 끊었으면 기억한 것을 모두 버린다: 어느 저장소를 누가 읽는지가 달라진다. l.mu 를 쥐고 부른다.
+func (l *Linker) resetFor(apps []AppKey) {
+	sig := ""
+	for _, a := range apps {
+		sig += strconv.FormatInt(a.ID, 10) + ","
+	}
+	if l.app != sig {
+		l.app, l.commits, l.checked, l.installs, l.tokens = sig, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
+		l.repos, l.reposAt, l.hints, l.pulls = nil, time.Time{}, nil, map[string]pullSeen{}
+	}
 }
 
 // Changed 는 그 커밋 시점에 path 를 마지막으로 바꾼 커밋이다. 모르면 빈 문자열.

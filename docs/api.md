@@ -782,6 +782,7 @@ interface Member extends ResourceRef {
 - `POST /channels/{id}/ask`: 챗봇에게 묻기 (`channel.ask`, 한 사람이 1분에 5번). `GET /rooms/access`, `POST /rooms/ask` 는 리소스 상세에서 묻는 "나만 보는 질문방" 이다.
 - `POST /channels/{id}/messages/{message}/act`: 챗봇 글의 버튼 누르기 (`channel.act`). KubeScope 는 누른 것을 적어 둘 뿐 조치를 실행하지 않는다.
 - `GET /fixes?open=true&namespace=&kind=&name=`, `GET /fixes/{id}`: 챗봇이 낸 수정안. 진행 글이 들어간 채널을 볼 수 있으면 보인다. `namespace`·`kind`·`name` 은 대상 하나가 모두 맞는 것만. 상세에만 `diff` 와 진행 글(`message`, 버튼)이 있다.
+- `GET /fixes/{id}/pull`: 수정안 PR 의 지금 상태(열림·병합·닫힘, 리뷰한 사람마다 마지막 판정, head 커밋의 검사). 연결한 GitHub App 으로 읽고 1분 기억한다. 읽지 못하면 `pull: null` 과 `reason`(`no_pr`, `not_linked`, `unreadable`).
 - `GET|POST /channels/{id}/hooks`, `GET|POST /channel-hooks`, `DELETE /channel-hooks/{id}`: 받는 토큰. 채널에 묶인 것과 묶이지 않은 것(최고 관리자)이 있다.
 
 `/hooks/*` 는 `/api` 밖이라 공개 주소(web)로는 나가지 않고, 받는 토큰(`Authorization: Bearer`)으로만 부른다.

@@ -61,6 +61,9 @@ export const targetFixesQuery = (kind: string, namespace: string, name: string) 
   queryOptions({ queryKey: ["channels", "fixes", "target", kind, namespace, name] as const, queryFn: ({ signal }) => api.fixes({ kind, namespace, name }, signal), staleTime: 15_000, retry: false });
 export const fixQuery = (id: string) =>
   queryOptions({ queryKey: ["channels", "fix", id] as const, queryFn: ({ signal }) => api.fix(id, signal), staleTime: 2_000, refetchInterval: 5_000, retry: false });
+// PR 상태는 GitHub 를 읽으므로 드물게 (서버도 1분 기억한다)
+export const fixPullQuery = (id: string) =>
+  queryOptions({ queryKey: ["channels", "fix-pull", id] as const, queryFn: ({ signal }) => api.fixPull(id, signal), staleTime: 30_000, refetchInterval: 60_000, retry: false });
 
 export const channelHooksQuery = (channel: string) =>
   queryOptions({ queryKey: ["channels", "hooks", channel] as const, queryFn: ({ signal }) => api.channelHooks(channel, signal), staleTime: 10_000, retry: false });
