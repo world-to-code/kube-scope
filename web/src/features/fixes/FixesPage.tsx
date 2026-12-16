@@ -7,7 +7,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useNow } from "../../lib/clock";
-import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../../lib/kinds";
+import { CLUSTER_NAMESPACE_PARAM, isKind, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { ActionBar } from "../channels/ChannelActions";
@@ -30,6 +30,11 @@ export function StateBadge({ fix }: { fix: Pick<Fix, "state" | "label" | "termin
 }
 
 const KIND_TEXT: Record<string, string> = { config: "설정", code: "코드" };
+
+/** 대상 종류: 아는 종류면 배지, 모르는 종류(CRD 등)는 글자로 */
+function TargetKind({ kind }: { kind: string }) {
+  return isKind(kind) ? <KindBadge kind={kind} /> : <span className="shrink-0 rounded bg-raised px-1.5 text-xs font-semibold text-ink-2">{kind}</span>;
+}
 
 function by(f: Fix): string {
   if (!f.createdBy) return "만든 사람 기록 없음";
@@ -64,7 +69,7 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
         <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
           {t ? (
             <>
-              <KindBadge kind={t.kind} />
+              <TargetKind kind={t.kind} />
               <span className="truncate" title={`${t.namespace}/${t.name}`}>
                 {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
                 {t.name}
@@ -346,7 +351,7 @@ function FixDetail({ id }: { id: string }) {
                 <ul className="flex flex-col gap-1.5">
                   {f.targets.map((t) => (
                     <li key={`${t.kind}/${t.namespace}/${t.name}`} className="flex items-center gap-2 text-sm text-ink">
-                      <KindBadge kind={t.kind} />
+                      <TargetKind kind={t.kind} />
                       {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
                       {t.name}
                     </li>
