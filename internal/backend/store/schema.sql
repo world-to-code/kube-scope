@@ -312,6 +312,9 @@ alter table channel_message add column if not exists origin  jsonb not null defa
 -- 챗봇 글: 같은 채널의 같은 key(Slack 글) 면 한 줄을 고친다 (버튼을 누른 뒤 카드가 바뀜)
 create unique index if not exists channel_message_bot on channel_message
   (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'bot' and fingerprint <> '';
+-- 챗봇 글의 스레드 답글 (Slack 스레드에 단 글: 상세 조사, 수정안 진행, 바뀌는 줄). parent 는 위 글의 key(fingerprint)
+alter table channel_message add column if not exists parent text not null default '';
+create index if not exists channel_message_bot_key on channel_message (fingerprint) where kind = 'bot' and fingerprint <> '';
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,

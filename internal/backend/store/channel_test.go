@@ -353,6 +353,35 @@ func TestChannels(t *testing.T) {
 	if kept != "171.1" {
 		t.Errorf("고친 뒤 스레드: %q", kept)
 	}
+	// 스레드 답글: 위 글이 있는 채널에만, 같은 key 면 한 줄을 고치고, 버튼(fix_)도 붙는다. 위 글이 없으면 버린다
+	fixOrigin := json.RawMessage(`{"channel":"C1","ts":"171.5","thread":"171.2"}`)
+	fixBtn := []BotAction{{ID: "fix_make", Value: "812", Label: "수정안 만들기"}, {ID: "act_fix_pr", Value: "f3a9c1aa00bb", Label: "PR 올리기"}}
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Parent: "171.2", Fingerprint: "171.5", Title: "수정안", Body: "검사 중", Actions: fixBtn, Origin: fixOrigin}}); err != nil || n != 1 {
+		t.Fatalf("스레드 답글: %d %v", n, err)
+	}
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Parent: "171.2", Fingerprint: "171.5", Title: "수정안", Body: "준비됨", Actions: fixBtn[1:], Origin: fixOrigin}}); err != nil || n != 1 {
+		t.Fatalf("스레드 답글 고치기: %d %v", n, err)
+	}
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Parent: "999.9", Fingerprint: "999.10", Title: "x", Body: "y"}}); err != nil || n != 0 {
+		t.Errorf("위 글이 없는 답글: %d %v", n, err)
+	}
+	conv, _ = s.Messages(ctx, boss, demo, 0, 50, false)
+	replies := 0
+	for _, m := range conv {
+		if m.Parent == "171.2" {
+			replies++
+			if m.Body != "준비됨" || len(m.Actions) != 1 || m.Actions[0].ID != "act_fix_pr" {
+				t.Errorf("스레드 답글: %+v", m)
+			}
+		}
+	}
+	if replies != 1 {
+		t.Errorf("스레드 답글 수: %d", replies)
+	}
+	// 답글의 진행 글도 고치기(update_only)로 바뀐다
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Fingerprint: "171.5", UpdateOnly: true, Title: "-", Body: "PR 올림", Origin: fixOrigin}}); err != nil || n != 1 {
+		t.Errorf("답글 고치기(update_only): %d %v", n, err)
+	}
 	got, err = s.Audit(ctx, AuditFilter{Limit: 300})
 	must(err)
 	acted := map[string]int{}

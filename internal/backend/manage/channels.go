@@ -367,7 +367,7 @@ func (s *Server) hook(c Channels, parse parser) http.Handler {
 			if h.Channel != "" { // 버튼·답·고치기는 챗봇(조건 토큰)만
 				items[i].Channel = h.Channel
 				items[i].ReplyTo = 0
-				items[i].Actions, items[i].Origin, items[i].UpdateOnly = nil, nil, false
+				items[i].Actions, items[i].Origin, items[i].UpdateOnly, items[i].Parent = nil, nil, false, ""
 				if items[i].Kind == "bot" {
 					items[i].Fingerprint = ""
 				}
@@ -498,12 +498,14 @@ func chatops(raw []byte) ([]store.Incoming, error) {
 		Actions    []store.BotAction `json:"actions"`
 		Origin     json.RawMessage   `json:"origin"`
 		UpdateOnly bool              `json:"update_only"`
-		Thread     string            `json:"thread"`
-		Severity   string            `json:"severity"`
-		Title      string            `json:"title"`
-		Text       string            `json:"text"`
-		Labels     map[string]string `json:"labels"`
-		Links      []store.Link      `json:"links"`
+		// Parent 는 챗봇 글의 스레드 답글일 때 위 글의 key (Slack 스레드)
+		Parent   string            `json:"parent"`
+		Thread   string            `json:"thread"`
+		Severity string            `json:"severity"`
+		Title    string            `json:"title"`
+		Text     string            `json:"text"`
+		Labels   map[string]string `json:"labels"`
+		Links    []store.Link      `json:"links"`
 		// Run 은 질문에 대한 마지막 답에만: 챗봇이 이 답을 위해 한 일 (비용, 호출, 시간, 도구). 감사 기록에 남긴다.
 		Run json.RawMessage `json:"run"`
 	}
@@ -515,11 +517,14 @@ func chatops(raw []byte) ([]store.Incoming, error) {
 	if in.Kind == "" {
 		in.Kind = "bot"
 	}
-	if in.Kind != "bot" && in.Kind != "answer" || in.ReplyTo < 0 || len(in.Key) > 100 {
+	if in.Kind != "bot" && in.Kind != "answer" || in.ReplyTo < 0 || len(in.Key) > 100 || len(in.Parent) > 100 {
+		return nil, access.ErrInvalid
+	}
+	if in.Parent != "" && (in.Kind != "bot" || in.Key == "" || in.ReplyTo != 0 || in.UpdateOnly) {
 		return nil, access.ErrInvalid
 	}
 	item := store.Incoming{Source: "chatops", Kind: in.Kind, Thread: in.Thread, Severity: in.Severity, Title: in.Title, Body: in.Text, Labels: in.Labels, Links: in.Links,
-		Fingerprint: in.Key, Actions: in.Actions, Origin: in.Origin, UpdateOnly: in.UpdateOnly}
+		Fingerprint: in.Key, Parent: in.Parent, Actions: in.Actions, Origin: in.Origin, UpdateOnly: in.UpdateOnly}
 	if in.ReplyTo > 0 {
 		item.Kind, item.ReplyTo, item.Actions, item.Origin, item.UpdateOnly = "answer", in.ReplyTo, nil, nil, false
 		if len(in.Run) > 0 && string(in.Run) != "null" {

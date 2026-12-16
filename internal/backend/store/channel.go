@@ -406,6 +406,9 @@ type Incoming struct {
 	// 챗봇 글의 버튼과 원래 글(Slack). 버튼은 Origin 이 있어야 쓸 수 있다.
 	Actions []BotAction
 	Origin  json.RawMessage
+	// Parent 가 있으면 그 key 의 챗봇 글(스레드 답글이 아닌 것)이 있는 채널마다 그 글의 답글로 넣는다. 위 글이 없으면 버린다.
+	// 같은 채널의 같은 Fingerprint 면 한 줄을 고친다 (Slack 의 같은 답글).
+	Parent string
 	// UpdateOnly 면 새로 넣지 않고, 같은 Fingerprint 의 챗봇 글(모든 채널)의 본문·링크·버튼만 고친다 (Slack 카드가 바뀜).
 	UpdateOnly bool
 	// Run 은 질문에 대한 마지막 답과 함께 오는 챗봇의 실행 내역이다 (ReplyTo 가 있을 때만).
@@ -458,6 +461,7 @@ func (in *Incoming) clean() {
 	in.cleanActions()
 	in.Fingerprint = clip(in.Fingerprint, 100)
 	in.Thread = clip(in.Thread, 100)
+	in.Parent = clip(in.Parent, 100)
 	in.Severity = clip(in.Severity, 30)
 }
 
@@ -477,6 +481,17 @@ func (s *Store) Deliver(ctx context.Context, items []Incoming) (int, error) {
 					continue
 				}
 				m, err := updateBot(ctx, tx, in)
+				if err != nil {
+					return err
+				}
+				n += m
+				continue
+			}
+			if in.Parent != "" {
+				if in.Kind != "bot" || in.Fingerprint == "" {
+					continue
+				}
+				m, err := replyBot(ctx, tx, in)
 				if err != nil {
 					return err
 				}
@@ -847,20 +862,22 @@ from channel_message where channel_id is null`, who.ID).Scan(&c.Unread, &c.Firin
 
 // Message 는 채널 기록 하나다.
 type Message struct {
-	ID          int64             `json:"id"`
-	Source      string            `json:"source"`
-	Kind        string            `json:"kind"`
-	Thread      string            `json:"thread,omitempty"`
-	Fingerprint string            `json:"fingerprint,omitempty"`
-	Status      string            `json:"status,omitempty"`
-	Severity    string            `json:"severity,omitempty"`
-	Title       string            `json:"title"`
-	Body        string            `json:"body,omitempty"`
-	Labels      map[string]string `json:"labels"`
-	Links       []Link            `json:"links"`
-	Author      string            `json:"author,omitempty"`
-	AuthorName  string            `json:"authorName,omitempty"`
-	Actions     []BotAction       `json:"actions"`
+	ID          int64  `json:"id"`
+	Source      string `json:"source"`
+	Kind        string `json:"kind"`
+	Thread      string `json:"thread,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// Parent 는 챗봇 글의 스레드 답글일 때 위 글의 fingerprint 다
+	Parent     string            `json:"parent,omitempty"`
+	Status     string            `json:"status,omitempty"`
+	Severity   string            `json:"severity,omitempty"`
+	Title      string            `json:"title"`
+	Body       string            `json:"body,omitempty"`
+	Labels     map[string]string `json:"labels"`
+	Links      []Link            `json:"links"`
+	Author     string            `json:"author,omitempty"`
+	AuthorName string            `json:"authorName,omitempty"`
+	Actions    []BotAction       `json:"actions"`
 	// Acting 은 이 글의 버튼을 누른 뒤 아직 카드가 바뀌지 않은 것 (가장 최근 하나)
 	Acting    *Acting    `json:"acting,omitempty"`
 	StartsAt  *time.Time `json:"startsAt,omitempty"`
@@ -874,13 +891,13 @@ const messageCols = `id, source, kind, thread, fingerprint, status, severity, ti
   (select jsonb_build_object('action', a.action_id, 'by', coalesce(u.name, ''), 'status', a.status, 'at', a.created_at)
    from channel_action a left join access_user u on u.id = a.user_id
    where a.message_id = channel_message.id and a.created_at > channel_message.updated_at order by a.id desc limit 1),
-  starts_at, ends_at, created_at, updated_at`
+  starts_at, ends_at, created_at, updated_at, parent`
 
 func scanMessage(r pgx.Row, more ...any) (Message, error) {
 	var m Message
 	var labels, links, actions, acting []byte
 	err := r.Scan(append([]any{&m.ID, &m.Source, &m.Kind, &m.Thread, &m.Fingerprint, &m.Status, &m.Severity, &m.Title, &m.Body, &labels, &links,
-		&m.Author, &m.AuthorName, &actions, &acting, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt}, more...)...)
+		&m.Author, &m.AuthorName, &actions, &acting, &m.StartsAt, &m.EndsAt, &m.CreatedAt, &m.UpdatedAt, &m.Parent}, more...)...)
 	_ = json.Unmarshal(labels, &m.Labels)
 	_ = json.Unmarshal(links, &m.Links)
 	if m.Links == nil {

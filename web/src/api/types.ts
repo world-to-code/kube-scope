@@ -1288,6 +1288,8 @@ export interface ChannelMessage {
   kind: "alert" | "bot" | "question" | "answer" | string;
   thread?: string;
   fingerprint?: string;
+  /** 챗봇 글의 스레드 답글이면 위 글의 fingerprint (Slack 스레드에 단 상세 조사, 수정안 진행, 바뀌는 줄) */
+  parent?: string;
   status?: "firing" | "resolved" | string;
   severity?: string;
   title: string;

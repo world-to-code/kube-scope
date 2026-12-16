@@ -112,6 +112,15 @@ export function ChannelChat({ channel }: { channel: Channel }) {
   // 스레드의 첫 질문 (답이 무엇에 대한 것인지, 이어서 묻기의 대상)
   const questions = useMemo(() => new Map(timeline.filter((m) => m.kind === "question" && (m.thread || String(m.id)) === String(m.id)).map((m) => [String(m.id), m])), [timeline]);
   const last = timeline[timeline.length - 1]?.id ?? 0;
+  // 챗봇 글의 스레드 답글은 위 글 아래에 모은다. 위 글이 아직 불러온 범위에 없으면 따로 보인다.
+  const { shown, replies } = useMemo(() => {
+    const cards = new Set(timeline.filter((m) => m.kind === "bot" && !m.parent && m.fingerprint).map((m) => m.fingerprint ?? ""));
+    const replies = new Map<string, ChannelMessage[]>();
+    for (const m of timeline) {
+      if (m.parent && cards.has(m.parent)) replies.set(m.parent, [...(replies.get(m.parent) ?? []), m]);
+    }
+    return { shown: timeline.filter((m) => !(m.parent && cards.has(m.parent))), replies };
+  }, [timeline]);
 
   // 처음과, 맨 아래를 보고 있을 때 새 글이 오면 맨 아래로. 이전 글을 불러왔으면 보던 자리를 지킨다.
   useLayoutEffect(() => {
@@ -184,8 +193,8 @@ export function ChannelChat({ channel }: { channel: Channel }) {
               </p>
             </div>
           ) : null}
-          {timeline.map((m, i) => {
-            const prev = i > 0 ? timeline[i - 1] : undefined;
+          {shown.map((m, i) => {
+            const prev = i > 0 ? shown[i - 1] : undefined;
             const d = dayLabel(when(m), now);
             const sep = !prev || dayLabel(when(prev), now) !== d;
             const q = m.kind === "answer" ? questions.get(m.thread ?? "") : undefined;
@@ -208,7 +217,15 @@ export function ChannelChat({ channel }: { channel: Channel }) {
                     {waits.has(m.id) ? <Waiting text={waits.get(m.id) ?? ""} since={parseTime(m.createdAt)} /> : null}
                   </>
                 ) : (
-                  <BotMessage m={m} quote={quote} channel={channel} now={now} jailed={jailed} onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined} />
+                  <BotMessage
+                    m={m}
+                    quote={quote}
+                    channel={channel}
+                    now={now}
+                    jailed={jailed}
+                    replies={m.fingerprint ? replies.get(m.fingerprint) : undefined}
+                    onReply={channel.canAsk && m.kind === "answer" && q ? () => setReply(q) : undefined}
+                  />
                 )}
               </div>
             );
@@ -457,21 +474,63 @@ const Avatar = ({ top = true }: { top?: boolean }) => (
 );
 
 /** 챗봇의 글: 질문의 답, 또는 알림 조사 결과·조치 같은 챗봇 알림. 긴 글은 접어 둔다. */
-function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: ChannelMessage; quote?: ChannelMessage; channel: Channel; now: number; jailed: Jailed; onReply?: () => void }) {
+/** 챗봇 글의 스레드 답글 (Slack 스레드와 같은 내용). 누를 버튼이 있으면 처음부터 펼친다. */
+function Thread({ items, channel, now, jailed }: { items: ChannelMessage[]; channel: Channel; now: number; jailed: Jailed }) {
+  const pending = items.some((r) => (r.actions?.length ?? 0) > 0);
+  const [open, setOpen] = useState(pending);
+  return (
+    <div className="flex flex-col gap-2">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="self-start text-xs font-bold text-accent hover:underline">
+        {open ? "스레드 접기" : `스레드 답글 ${items.length}개`}
+      </button>
+      {open ? (
+        <div className="flex flex-col gap-2 border-l-2 border-line pl-3" role="list" aria-label="스레드 답글">
+          {items.map((r) => (
+            <div key={r.id} role="listitem">
+              <BotMessage m={r} channel={channel} now={now} jailed={jailed} nested />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function BotMessage({
+  m,
+  quote,
+  channel,
+  now,
+  jailed,
+  onReply,
+  replies,
+  nested = false,
+}: {
+  m: ChannelMessage;
+  quote?: ChannelMessage;
+  channel: Channel;
+  now: number;
+  jailed: Jailed;
+  onReply?: () => void;
+  replies?: ChannelMessage[] | undefined;
+  nested?: boolean;
+}) {
   const at = parseTime(m.createdAt) ?? 0;
-  const notice = m.kind !== "answer";
+  // 스레드 답글은 Slack 스레드의 글처럼 제목 없이 본문만 보인다
+  const notice = m.kind !== "answer" && !m.parent;
   // 답은 한 줄짜리라도 본문을 보인다 (알림은 제목을 굵게 따로 보이므로 같은 글을 두 번 보이지 않는다)
   const full = m.body || (notice ? "" : m.title);
   const body = useReveal(full, m.updatedAt);
   const long = full.split("\n").length > 8 || full.length > 600;
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex items-start gap-2.5 pr-10 sm:pr-24">
-      <Avatar />
+    <div className={`flex items-start gap-2.5 ${nested ? "" : "pr-10 sm:pr-24"}`}>
+      {nested ? null : <Avatar />}
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-xs text-ink-3">
           <span className="font-bold text-ink-2">챗봇</span>
           {notice ? <span className="ml-2 rounded-full bg-accent-soft px-1.5 py-px font-bold text-accent">알림</span> : null}
+          {m.parent && !nested ? <span className="ml-2 rounded-full bg-raised px-1.5 py-px font-bold text-ink-2">스레드 답글</span> : null}
           <span className="tnum ml-2" title={formatFull(at)}>{hhmm(at)}</span>
           <span className="ml-2">
             <Jail m={m} jailed={jailed} />
@@ -511,6 +570,7 @@ function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: ChannelMes
             </button>
           </div>
         ) : null}
+        {replies?.length ? <Thread items={replies} channel={channel} now={now} jailed={jailed} /> : null}
       </div>
     </div>
   );
