@@ -16,11 +16,21 @@ interface Field {
   names?: NameSource;
 }
 
-export type NameSource = "configmaps" | "persistentvolumeclaims" | "serviceaccounts";
+/** 이름을 찾는 곳: 카탈로그의 그룹·리소스. cluster 면 네임스페이스 없이 클러스터 범위에서 찾는다. Secret 은 이름만 (값은 읽지 않음) */
+export const NAME_SOURCES = {
+  configmaps: { group: "", cluster: false },
+  persistentvolumeclaims: { group: "", cluster: false },
+  serviceaccounts: { group: "", cluster: false },
+  secrets: { group: "", cluster: false },
+  storageclasses: { group: "storage.k8s.io", cluster: true },
+  priorityclasses: { group: "scheduling.k8s.io", cluster: true },
+  runtimeclasses: { group: "node.k8s.io", cluster: true },
+} as const;
+export type NameSource = keyof typeof NAME_SOURCES;
 
 export interface ManifestHints {
   namespaces: readonly string[];
-  /** 네임스페이스 안의 이름을 찾는다. 쓸 때만 부른다 */
+  /** 이름을 찾는다 (클러스터 범위 출처는 namespace 가 ""). 쓸 때만 부른다 */
   names?: (namespace: string, resource: NameSource, prefix: string) => Promise<string[]>;
   /** 이름을 찾을 네임스페이스. 없으면 글의 metadata.namespace 를 쓴다 */
   namespace?: string;
@@ -82,13 +92,13 @@ const container = (d: string) =>
       value: s("값"),
       valueFrom: o("다른 곳에서 읽은 값", {
         configMapKeyRef: o("ConfigMap 의 키", { name: { ...s("ConfigMap 이름"), names: "configmaps" }, key: s("키"), optional: b("없어도 됨") }),
-        secretKeyRef: o("Secret 의 키", { name: s("Secret 이름"), key: s("키"), optional: b("없어도 됨") }),
+        secretKeyRef: o("Secret 의 키", { name: { ...s("Secret 이름"), names: "secrets" }, key: s("키"), optional: b("없어도 됨") }),
         fieldRef: o("Pod 의 필드", { fieldPath: s("필드", ["metadata.name", "metadata.namespace", "status.podIP", "spec.nodeName", "spec.serviceAccountName"]) }),
       }),
     }),
     envFrom: a("모든 키를 환경 변수로", {
       configMapRef: o("ConfigMap", { name: { ...s("ConfigMap 이름"), names: "configmaps" }, optional: b("없어도 됨") }),
-      secretRef: o("Secret", { name: s("Secret 이름"), optional: b("없어도 됨") }),
+      secretRef: o("Secret", { name: { ...s("Secret 이름"), names: "secrets" }, optional: b("없어도 됨") }),
       prefix: s("이름 앞에 붙일 글"),
     }),
     resources: o("자원", { requests: quantity("보장받을 양"), limits: quantity("넘지 못할 양") }),
@@ -106,10 +116,10 @@ const podSpec = (restart?: readonly string[]) =>
     volumes: a("볼륨", {
       name: s("볼륨 이름"),
       configMap: o("ConfigMap", { name: { ...s("ConfigMap 이름"), names: "configmaps" }, items: a("고를 키", { key: s("키"), path: s("파일 이름") }), defaultMode: n("파일 권한") }),
-      secret: o("Secret", { secretName: s("Secret 이름"), defaultMode: n("파일 권한") }),
+      secret: o("Secret", { secretName: { ...s("Secret 이름"), names: "secrets" }, defaultMode: n("파일 권한") }),
       emptyDir: o("빈 폴더", { medium: s("Memory 면 메모리에", ["Memory"]), sizeLimit: s("크기 제한") }),
       persistentVolumeClaim: o("PVC", { claimName: { ...s("PVC 이름"), names: "persistentvolumeclaims" }, readOnly: b("읽기 전용") }),
-      projected: o("여러 출처를 한 폴더로", { sources: a("출처", { configMap: o("ConfigMap", { name: { ...s("이름"), names: "configmaps" } }), secret: o("Secret", { name: s("이름") }) }) }),
+      projected: o("여러 출처를 한 폴더로", { sources: a("출처", { configMap: o("ConfigMap", { name: { ...s("이름"), names: "configmaps" } }), secret: o("Secret", { name: { ...s("이름"), names: "secrets" } }) }) }),
     }),
     serviceAccountName: { ...s("서비스 계정"), names: "serviceaccounts" },
     automountServiceAccountToken: b("API 토큰을 붙일지 (false 권장)"),
@@ -125,8 +135,9 @@ const podSpec = (restart?: readonly string[]) =>
     tolerations: a("견딜 taint", { key: s("키"), operator: s("비교", ["Equal", "Exists"]), value: s("값"), effect: s("효과", ["NoSchedule", "PreferNoSchedule", "NoExecute"]), tolerationSeconds: n("NoExecute 일 때 버틸 초") }),
     affinity: o("배치 선호", { nodeAffinity: map("노드 조건"), podAffinity: map("함께 둘 Pod"), podAntiAffinity: map("떨어뜨릴 Pod") }),
     topologySpreadConstraints: a("고르게 퍼뜨리기", { maxSkew: n("허용할 차이"), topologyKey: s("기준 라벨", ["kubernetes.io/hostname", "topology.kubernetes.io/zone"]), whenUnsatisfiable: s("못 지킬 때", ["DoNotSchedule", "ScheduleAnyway"]), labelSelector: selector }),
-    imagePullSecrets: a("이미지 받을 때 쓸 Secret", { name: s("Secret 이름") }),
-    priorityClassName: s("우선순위 클래스"),
+    imagePullSecrets: a("이미지 받을 때 쓸 Secret", { name: { ...s("Secret 이름"), names: "secrets" } }),
+    priorityClassName: { ...s("우선순위 클래스"), names: "priorityclasses" },
+    runtimeClassName: { ...s("런타임 클래스 (gVisor, Kata 등)"), names: "runtimeclasses" },
     terminationGracePeriodSeconds: n("멈출 때 기다릴 초"),
     hostNetwork: b("노드 네트워크 (만들 수 없음)"),
     dnsPolicy: s("DNS", ["ClusterFirst", "Default", "None", "ClusterFirstWithHostNet"]),
@@ -160,7 +171,7 @@ const SPEC: Record<string, Field> = {
     template: template(["Always"]),
     volumeClaimTemplates: a("Pod 마다 만들 PVC", {
       metadata: o("PVC 이름", { name: s("이름") }),
-      spec: o("PVC 의 내용", { accessModes: l("접근 방식", ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"]), storageClassName: s("스토리지 클래스"), resources: o("크기", { requests: o("요청", { storage: s("크기 (예: 1Gi)") }) }) }),
+      spec: o("PVC 의 내용", { accessModes: l("접근 방식", ["ReadWriteOnce", "ReadOnlyMany", "ReadWriteMany", "ReadWriteOncePod"]), storageClassName: { ...s("스토리지 클래스"), names: "storageclasses" }, resources: o("크기", { requests: o("요청", { storage: s("크기 (예: 1Gi)") }) }) }),
     }),
     podManagementPolicy: s("Pod 를 만드는 순서", ["OrderedReady", "Parallel"]),
     updateStrategy: o("바꾸는 방식", { type: s("방식", ["RollingUpdate", "OnDelete"]), rollingUpdate: o("하나씩", { partition: n("이 번호 이상만 바꿈"), maxUnavailable: s("멈춰도 될 수") }) }),
@@ -353,6 +364,7 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
     if (!field) return null;
     if (base.length === 1 && base[0] === "metadata" && key === "namespace") return hints.edit ? null : wrap(hints.namespaces, "네임스페이스");
     if (field.names && hints.names) {
+      if (NAME_SOURCES[field.names].cluster) return hints.names("", field.names, prefix).then((names) => wrap(names, "클러스터에 있는 것"), () => null);
       const ns = hints.namespace || (/^\s+namespace:\s*["']?([\w.-]+)/m.exec(text)?.[1] ?? "");
       if (!ns) return null;
       return hints.names(ns, field.names, prefix).then((names) => wrap(names, "이 네임스페이스에 있는 것"), () => null);

@@ -6,6 +6,7 @@ import type { EditResult, ResourceRef } from "../../api/types";
 import { useUnsaved } from "../../lib/unsaved";
 import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
+import { catalogNames } from "../../lib/manifestNames";
 import { YamlEditor } from "../../components/YamlEditor";
 import { ImpactList } from "./ImpactList";
 
@@ -46,7 +47,7 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
     edit: true,
     namespace,
     namespaces: (namespaces.data?.items ?? []).map((n) => n.namespace).filter((n) => n !== "" && n !== CLUSTER_NAMESPACE_PARAM),
-    names: async (ns, resource, prefix) => (await api.catalogObjects({ namespace: ns, group: "", resource, limit: 30, ...(prefix ? { q: prefix } : {}) })).items.map((o) => o.name),
+    names: catalogNames,
   };
   const check = async () => {
     const mine = new AbortController();
