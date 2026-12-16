@@ -63,6 +63,32 @@ describe("자세히 보기", () => {
     expect(await screen.findByText("hello log")).toBeInTheDocument();
   });
 
+  it("이 리소스를 대상으로 한 수정안이 있으면 머리에 한 줄로 보이고 수정안 화면으로 간다", async () => {
+    const now = new Date().toISOString();
+    const fix = { id: "f3a9c1aa00bb", state: "ready", label: "PR 을 올릴 수 있음", terminal: false, kind: "config", title: "web 설정 수정안", attempts: 1,
+      targets: [{ kind: "Pod", namespace: "shop", name: "web-1" }], changes: [], impact: [], history: [], createdBy: "dev", createdVia: "kubescope", createdAt: now, updatedAt: now };
+    const { calls } = stubFetch({
+      "/api/v1/resources/p1": () => detail,
+      "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
+      "/api/v1/access/me": () => ({ id: "u", name: "u", root: true, grants: [], catalog: [], live: false }),
+      "/api/v1/fixes": () => ({ items: [fix, { ...fix, id: "aaaabbbbcccc", title: "다른 것" }] }),
+    });
+    page("/inspect/p1");
+    const strip = await screen.findByLabelText("이 리소스의 수정안");
+    expect(within(strip).getByRole("link", { name: /web 설정 수정안/ })).toHaveAttribute("href", "/fixes/f3a9c1aa00bb");
+    expect(within(strip).getByText("PR 을 올릴 수 있음")).toBeInTheDocument();
+    expect(within(strip).getByRole("link", { name: "외 1개" })).toBeInTheDocument();
+    expect(calls.find((c) => c.startsWith("/api/v1/fixes"))).toMatch(/kind=Pod/);
+    expect(calls.find((c) => c.startsWith("/api/v1/fixes"))).toMatch(/name=web-1/);
+  });
+
+  it("수정안이 없으면 머리에 아무것도 더하지 않는다", async () => {
+    stub(false);
+    page("/inspect/p1");
+    await screen.findByRole("region", { name: "기본 정보" });
+    expect(screen.queryByLabelText("이 리소스의 수정안")).toBeNull();
+  });
+
   it("실시간 조회를 켜지 않은 설치에서는 로그 주소로 와도 정보만 보인다", async () => {
     stub(false);
     page("/inspect/p1?view=logs");
