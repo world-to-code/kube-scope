@@ -523,6 +523,7 @@ function BotMessage({
   const body = useReveal(full, m.updatedAt);
   const long = full.split("\n").length > 8 || full.length > 600;
   const [open, setOpen] = useState(false);
+  const fix = m.kind === "bot" ? fixIdOf(m) : null;
   return (
     <div className={`flex items-start gap-2.5 ${nested ? "" : "pr-10 sm:pr-24"}`}>
       {nested ? null : <Avatar />}
@@ -553,6 +554,12 @@ function BotMessage({
               <ActionBar channel={channel} m={m} now={now} />
             </div>
           ) : null}
+          {fix ? (
+            <Link to={`/fixes/${fix}`} className="mt-2 inline-flex items-center gap-1 text-sm font-bold text-accent hover:underline">
+              수정안 화면에서 보기 (바뀌는 줄, 기록)
+              <ChevronRightIcon width={13} height={13} />
+            </Link>
+          ) : null}
           {m.links.length > 0 ? (
             <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
               {m.links.map((l) => (
@@ -574,6 +581,14 @@ function BotMessage({
       </div>
     </div>
   );
+}
+
+/** 챗봇의 수정안 진행 글이면 그 수정안 id. 버튼 값(act_fix_*)이나 꼬리의 "수정안 `id`" 에서 찾는다 (버튼은 끝나면 빠진다). */
+function fixIdOf(m: ChannelMessage): string | null {
+  const a = m.actions?.find((x) => x.id.startsWith("act_fix_") && /^[0-9a-f]{12}$/.test(x.value));
+  if (a) return a.value;
+  const hit = /수정안 `?([0-9a-f]{12})`?/.exec(m.body ?? "");
+  return hit ? hit[1] : null;
 }
 
 /** 화면 아래에 붙은 입력창. Enter 로 보내고 Shift+Enter 로 줄을 바꾼다 (한글 조합 중에는 보내지 않는다). */
