@@ -406,7 +406,8 @@ type Incoming struct {
 	// 챗봇 글의 버튼과 원래 글(Slack). 버튼은 Origin 이 있어야 쓸 수 있다.
 	Actions []BotAction
 	Origin  json.RawMessage
-	// Parent 가 있으면 그 key 의 챗봇 글(스레드 답글이 아닌 것)이 있는 채널마다 그 글의 답글로 넣는다. 위 글이 없으면 버린다.
+	// Parent 가 있으면 그 key 의 챗봇 글(스레드 답글이 아닌 것)이 있는 채널마다 그 글의 답글로 넣는다. 그 key 의 글이 없으면
+	// 그 key 를 스레드로 가진 글(같은 Slack 스레드의 보고서 카드)을 위 글로 삼는다. 둘 다 없으면 버린다.
 	// 같은 채널의 같은 Fingerprint 면 한 줄을 고친다 (Slack 의 같은 답글).
 	Parent string
 	// UpdateOnly 면 새로 넣지 않고, 같은 Fingerprint 의 챗봇 글(모든 채널)의 본문·링크·버튼만 고친다 (Slack 카드가 바뀜).

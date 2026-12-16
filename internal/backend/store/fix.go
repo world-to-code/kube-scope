@@ -19,6 +19,7 @@ import (
 // 받은 것을 보여 주기만 한다. 상태가 바뀔 때마다 받는 곳(/hooks/fixes)으로 통째로 오고, 같은 id 는 한 줄을 고친다.
 //
 // 보는 권한은 따로 두지 않는다: 그 수정안의 진행 글(place = 채널 글의 key)이 들어간 채널을 볼 수 있으면 본다.
+// 진행 글이 채널에 없으면 (KubeScope 에 스레드 첫 글이 없어 답글이 버려진 옛 수정안) 같은 Slack 스레드의 보고서 카드가 있는 채널로 본다.
 // 그 채널의 스레드 답글에서 이미 같은 바뀌는 줄을 보는 사람과 같은 범위다. 버튼도 그 진행 글의 버튼(channel.act)을 쓴다.
 
 const (
@@ -76,7 +77,8 @@ type FixIncoming struct {
 	Impact     []string    `json:"impact"`
 	Diff       string      `json:"diff"`
 	History    []FixStep   `json:"history"`
-	Place      string      `json:"place"` // 진행 글의 key (채널 글 fingerprint)
+	Place      string      `json:"place"`  // 진행 글의 key (채널 글 fingerprint)
+	Thread     string      `json:"thread"` // 진행 글이 달린 Slack 스레드 (그 스레드의 보고서 카드가 있는 채널에서도 보인다)
 	CreatedBy  string      `json:"created_by"`
 	CreatedAt  *time.Time  `json:"created_at"`
 }
@@ -117,7 +119,7 @@ func (f *FixIncoming) Clean() error {
 	if !fixID.MatchString(f.ID) || !fixState.MatchString(f.State) || (f.Kind != "config" && f.Kind != "code") {
 		return access.ErrInvalid
 	}
-	if f.Repo != "" && (!fixRepo.MatchString(f.Repo) || dotPart(f.Repo)) || f.Branch != "" && (!fixBranch.MatchString(f.Branch) || strings.Contains(f.Branch, "..")) || len(f.Place) > 100 {
+	if f.Repo != "" && (!fixRepo.MatchString(f.Repo) || dotPart(f.Repo)) || f.Branch != "" && (!fixBranch.MatchString(f.Branch) || strings.Contains(f.Branch, "..")) || len(f.Place) > 100 || len(f.Thread) > 100 {
 		return access.ErrInvalid
 	}
 	if f.PR != nil && *f.PR <= 0 || f.Attempts < 0 || f.Attempts > 100 {
@@ -181,17 +183,18 @@ func (s *Store) SaveFix(ctx context.Context, h Hook, f FixIncoming) error {
 	}
 	_, err := s.pool.Exec(ctx, `
 insert into fix_proposal (id, state, label, terminal, kind, incident, title, reason, hypothesis, repo, path, branch, pr, attempts, error,
-  targets, changes, impact, diff, history, place, created_by, created_at)
-values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23)
+  targets, changes, impact, diff, history, place, created_by, created_at, thread)
+values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23,$24)
 on conflict (id) do update set state = excluded.state, label = excluded.label, terminal = excluded.terminal, kind = excluded.kind,
   incident = excluded.incident, title = excluded.title, reason = excluded.reason, hypothesis = excluded.hypothesis, repo = excluded.repo,
   path = excluded.path, branch = excluded.branch, pr = excluded.pr, attempts = excluded.attempts, error = excluded.error,
   targets = excluded.targets, changes = excluded.changes, impact = excluded.impact,
   diff = case when excluded.diff = '' then fix_proposal.diff else excluded.diff end, history = excluded.history,
   place = case when excluded.place = '' then fix_proposal.place else excluded.place end,
+  thread = case when excluded.thread = '' then fix_proposal.thread else excluded.thread end,
   created_by = case when fix_proposal.created_by = '' then excluded.created_by else fix_proposal.created_by end, updated_at = now()`,
 		f.ID, f.State, f.Label, f.Terminal, f.Kind, f.Incident, f.Title, f.Reason, f.Hypothesis, f.Repo, f.Path, f.Branch, f.PR, f.Attempts, f.Error,
-		j(targets), j(changes), j(impact), f.Diff, j(history), f.Place, f.CreatedBy, created)
+		j(targets), j(changes), j(impact), f.Diff, j(history), f.Place, f.CreatedBy, created, f.Thread)
 	if err != nil {
 		return fmt.Errorf("수정안 저장: %w", err)
 	}
@@ -343,9 +346,10 @@ const fixVisible = `
 from fix_proposal f
 left join access_user u on f.created_by = 'kubescope:' || u.id::text
 join lateral (
-  select coalesce(m.channel_id::text, '` + UnsortedChannel + `') ch, m.id mid from channel_message m
-  where m.kind = 'bot' and m.fingerprint = f.place and f.place <> '' and (m.channel_id::text = any($1) or ($2 and m.channel_id is null))
-  order by m.channel_id nulls last limit 1) v on true`
+  select coalesce(m.channel_id::text, '` + UnsortedChannel + `') ch, case when m.fingerprint = f.place then m.id else 0 end mid from channel_message m
+  where m.kind = 'bot' and (m.fingerprint = f.place and f.place <> '' or m.thread = f.thread and f.thread <> '' and m.parent = '')
+    and (m.channel_id::text = any($1) or ($2 and m.channel_id is null))
+  order by m.fingerprint = f.place desc, m.channel_id nulls last, m.id limit 1) v on true`
 
 // Fixes 는 볼 수 있는 수정안을 최근에 바뀐 것부터 준다 (diff 는 빼고).
 func (s *Store) Fixes(ctx context.Context, who Actor, filter FixFilter) ([]Fix, error) {
