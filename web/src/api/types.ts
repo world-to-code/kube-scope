@@ -1319,6 +1319,8 @@ export interface FixStep {
   from: string;
   to: string;
   note?: string;
+  /** 누른 사람 (사람이 읽는 이름) */
+  by?: string;
 }
 export interface Fix {
   id: string;

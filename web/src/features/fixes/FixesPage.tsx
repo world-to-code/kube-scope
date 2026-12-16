@@ -217,7 +217,13 @@ function History({ steps, now }: { steps: FixStep[]; now: number }) {
                 {formatRelative(at, now)}
               </span>
             </p>
-            {s.note ? <p className="mt-0.5 text-sm text-ink-2">{s.note}</p> : null}
+            {s.note || s.by ? (
+              <p className="mt-0.5 text-sm text-ink-2">
+                {s.note}
+                {s.note && s.by ? " · " : ""}
+                {s.by ? `${s.by} 님` : ""}
+              </p>
+            ) : null}
           </li>
         );
       })}

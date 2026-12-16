@@ -12,7 +12,7 @@ const FIX: Fix = {
   id: "f3a9c1aa00bb", state: "ready", label: "PR 을 올릴 수 있음", terminal: false, kind: "config", incident: 812, title: "loki 메모리 한도 1Gi → 2Gi",
   reason: "OOMKilled 가 6번 났습니다", hypothesis: "메모리 한도가 작다", repo: "world-to-code/homelab", path: "apps/loki/values.yaml", branch: "fix/f3a9c1aa00bb", attempts: 1,
   targets: [{ kind: "StatefulSet", namespace: "demo", name: "loki" }], changes: ["StatefulSet demo/loki · limits.memory 1Gi → 2Gi"], impact: ["Pod 가 하나씩 다시 뜹니다"],
-  history: [{ at: now, from: "", to: "queued", note: "dev 가 만듦" }, { at: now, from: "checking", to: "ready", note: "dry-run 통과" }],
+  history: [{ at: now, from: "", to: "queued", by: "dev" }, { at: now, from: "checking", to: "ready", note: "dry-run 통과" }, { at: now, from: "ready", to: "pr_open", note: "PR 올리기", by: "boss" }],
   createdBy: "dev", createdVia: "kubescope", createdAt: now, updatedAt: now, channel: "c1", channelName: "demo 알림",
 };
 const DETAIL: Fix = {
@@ -74,6 +74,8 @@ describe("수정안", () => {
     await user.click(screen.getByRole("tab", { name: "기록" }));
     const history = screen.getByRole("list", { name: "수정안 기록" });
     expect(within(history).getByText("dry-run 통과")).toBeInTheDocument();
+    expect(within(history).getByText("PR 올리기 · boss 님")).toBeInTheDocument();
+    expect(within(history).getByText("dev 님")).toBeInTheDocument();
   });
 
   it("볼 수 없는 수정안은 목록으로 돌아갈 길을 준다", async () => {

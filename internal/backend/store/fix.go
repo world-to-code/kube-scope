@@ -34,7 +34,7 @@ var (
 	fixKindRe  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,62}$`)
 	fixNameRe  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
 	fixBranch  = regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`)
-	fixCreator = regexp.MustCompile(`^(U[A-Z0-9]{4,20}|kubescope:[0-9a-f-]{36})$`)
+	fixCreator = regexp.MustCompile(`^([UW][A-Z0-9]{4,20}|kubescope:[0-9a-f-]{36})$`)
 )
 
 // FixTarget 은 수정안이 고치려는 리소스다 (조사가 본 것).
@@ -44,12 +44,14 @@ type FixTarget struct {
 	Name      string `json:"name"`
 }
 
-// FixStep 은 수정안의 상태가 바뀐 기록 하나다.
+// FixStep 은 수정안의 상태가 바뀐 기록 하나다. By 는 받을 때 `kubescope:<사용자 ID>` 나 Slack 사용자 ID 이고,
+// 내보낼 때는 사람이 읽는 이름("dev", "Slack 사용자")으로 바꾼다.
 type FixStep struct {
 	At   time.Time `json:"at"`
 	From string    `json:"from"`
 	To   string    `json:"to"`
 	Note string    `json:"note,omitempty"`
+	By   string    `json:"by,omitempty"`
 }
 
 // FixIncoming 은 받는 곳에 들어오는 수정안이다.
@@ -147,6 +149,9 @@ func (f *FixIncoming) Clean() error {
 	for i := range f.History {
 		h := &f.History[i]
 		h.Note = clipRunes(h.Note, 300)
+		if !fixCreator.MatchString(h.By) {
+			h.By = ""
+		}
 		if !fixState.MatchString(h.To) || h.From != "" && !fixState.MatchString(h.From) {
 			h.From, h.To = "", ""
 		}
@@ -268,6 +273,51 @@ func scanFix(r pgx.Row, more ...any) (Fix, error) {
 	return f, err
 }
 
+// nameSteps 는 기록의 누른 사람 ID 를 사람이 읽는 이름으로 바꾼다 (ID 는 내보내지 않는다).
+func (s *Store) nameSteps(ctx context.Context, fixes []Fix) error {
+	ids := []string{}
+	for _, f := range fixes {
+		for _, h := range f.History {
+			if id, ok := strings.CutPrefix(h.By, "kubescope:"); ok {
+				ids = append(ids, id)
+			}
+		}
+	}
+	names := map[string]string{}
+	if len(ids) > 0 {
+		rows, err := s.pool.Query(ctx, `select id::text, name from access_user where id::text = any($1)`, ids)
+		if err != nil {
+			return fmt.Errorf("기록의 이름: %w", err)
+		}
+		for rows.Next() {
+			var id, name string
+			if err := rows.Scan(&id, &name); err != nil {
+				rows.Close()
+				return fmt.Errorf("기록의 이름: %w", err)
+			}
+			names[id] = name
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("기록의 이름: %w", err)
+		}
+	}
+	for i := range fixes {
+		for j := range fixes[i].History {
+			h := &fixes[i].History[j]
+			switch id, ok := strings.CutPrefix(h.By, "kubescope:"); {
+			case ok && names[id] != "":
+				h.By = names[id]
+			case ok:
+				h.By = "KubeScope 사용자"
+			case h.By != "":
+				h.By = "Slack 사용자"
+			}
+		}
+	}
+	return nil
+}
+
 // visibleChannels 는 볼 수 있는 채널 ID 와 이름, "기타 알림" 을 볼 수 있는지다.
 func (s *Store) visibleChannels(ctx context.Context, who Actor) ([]string, map[string]string, bool, error) {
 	chans, err := s.Channels(ctx, who)
@@ -319,6 +369,9 @@ order by f.updated_at desc limit $5`, ids, unsorted, filter.Namespace, filter.Op
 	if err != nil {
 		return nil, fmt.Errorf("수정안 목록: %w", err)
 	}
+	if err := s.nameSteps(ctx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -342,6 +395,11 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 		return Fix{}, fmt.Errorf("수정안 조회: %w", err)
 	}
 	f.Channel, f.ChannelName, f.Diff = ch, names[ch], diff
+	one := []Fix{f}
+	if err := s.nameSteps(ctx, one); err != nil {
+		return Fix{}, err
+	}
+	f = one[0]
 	m, err := scanMessage(s.pool.QueryRow(ctx, `select `+messageCols+` from channel_message where id = $1`, mid))
 	if err == nil {
 		f.Message = &m

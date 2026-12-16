@@ -161,7 +161,10 @@ flowchart LR
   "targets": [{ "kind": "StatefulSet", "namespace": "demo", "name": "loki" }],
   "changes": ["StatefulSet demo/loki · limits.memory 1Gi → 2Gi"],
   "diff": "-  memory: 1Gi\n+  memory: 2Gi",
-  "history": [{ "at": "2026-12-16T08:00:00Z", "from": "checking", "to": "ready", "note": "dry-run 통과" }],
+  "history": [
+    { "at": "2026-12-16T07:58:00Z", "to": "queued", "by": "kubescope:<사용자 ID>" },
+    { "at": "2026-12-16T08:00:00Z", "from": "checking", "to": "ready", "note": "dry-run 통과" }
+  ],
   "place": "1765872000.000500",
   "created_by": "kubescope:<사용자 ID>"
 }
@@ -170,7 +173,7 @@ flowchart LR
 - `id` 는 8~40자의 소문자 16진수, `state` 는 영문 소문자와 `_`, `kind` 는 `config` 나 `code` 입니다.
 - `place` 는 진행 글의 `key`(스레드 답글로 넣은 그 글)입니다. 보는 권한과 버튼이 여기서 옵니다.
 - `diff` 는 64KiB 까지 담고 넘으면 자릅니다. 비워 보내면 앞의 것을 그대로 둡니다. 값이 들어갈 수 있는 줄은 챗봇이 가려서 보내야 합니다.
-- `created_by` 는 `kubescope:<사용자 ID>`(채널에서 누른 사람) 이나 Slack 사용자 ID 입니다. 처음 들어온 값을 바꾸지 않습니다.
+- `created_by` 와 기록의 `by` 는 `kubescope:<사용자 ID>`(채널에서 누른 사람) 이나 Slack 사용자 ID 입니다. 화면에는 KubeScope 사용자 이름이나 "Slack 사용자" 로만 보이고 ID 는 내보내지 않습니다. `created_by` 는 처음 들어온 값을 바꾸지 않습니다.
 
 ## 격리된 파드
 

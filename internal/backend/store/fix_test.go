@@ -48,7 +48,7 @@ func TestFixProposals(t *testing.T) {
 		Targets:   []FixTarget{{Kind: "StatefulSet", Namespace: "demo", Name: "loki"}, {Kind: "Bad Kind", Namespace: "demo", Name: "x"}},
 		Changes:   []string{"StatefulSet demo/loki · limits.memory 1Gi → 2Gi"},
 		Diff:      "-  memory: 1Gi\n+  memory: 2Gi",
-		History:   []FixStep{{At: at, From: "", To: "queued", Note: "dev 가 만듦"}, {At: at.Add(time.Minute), From: "checking", To: "ready", Note: "dry-run 통과"}},
+		History:   []FixStep{{At: at, To: "queued", By: "kubescope:" + dev}, {At: at.Add(time.Minute), From: "checking", To: "ready", Note: "dry-run 통과"}, {At: at.Add(2 * time.Minute), From: "ready", To: "pr_open", Note: "PR 올리기", By: "U0123ABCD"}, {At: at, To: "x", By: "<script>"}},
 		Place:     "200.5",
 		CreatedBy: "kubescope:" + dev,
 		CreatedAt: &at,
@@ -82,8 +82,12 @@ func TestFixProposals(t *testing.T) {
 	must(err)
 	d, err := s.FixDetail(ctx, devActor, fix.ID)
 	must(err)
-	if d.Diff != fix.Diff || d.Message == nil || d.Message.Fingerprint != "200.5" || len(d.Message.Actions) != 1 || len(d.History) != 2 {
+	if d.Diff != fix.Diff || d.Message == nil || d.Message.Fingerprint != "200.5" || len(d.Message.Actions) != 1 || len(d.History) != 4 {
 		t.Fatalf("상세: %+v %+v", d, d.Message)
+	}
+	// 누른 사람은 이름으로만 나간다 (ID 를 내보내지 않음, 모르는 모양은 버림)
+	if d.History[0].By != "dev" || d.History[1].By != "" || d.History[2].By != "Slack 사용자" || d.History[3].By != "" {
+		t.Errorf("기록의 누른 사람: %+v", d.History)
 	}
 
 	// 다음 상태: diff 를 다시 보내지 않아도 남고, PR 번호가 붙는다. 끝난 것은 "진행 중" 에서 빠진다
@@ -93,7 +97,7 @@ func TestFixProposals(t *testing.T) {
 	must(s.SaveFix(ctx, Hook{ID: "h"}, next))
 	d, err = s.FixDetail(ctx, boss, fix.ID)
 	must(err)
-	if d.Diff != fix.Diff || d.PR == nil || *d.PR != 57 || d.State != "merged" || len(d.History) != 3 {
+	if d.Diff != fix.Diff || d.PR == nil || *d.PR != 57 || d.State != "merged" || len(d.History) != 5 {
 		t.Errorf("고친 뒤: %+v", d)
 	}
 	if open, _ := s.Fixes(ctx, boss, FixFilter{Open: true}); len(open) != 0 {
