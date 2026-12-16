@@ -781,12 +781,14 @@ interface Member extends ResourceRef {
 - `GET /channels/{id}/messages`, `POST /channels/{id}/read`: 글 읽기와 읽음 표시. `GET /channel-messages` 는 파드 하나를 가리키는 글을 볼 수 있는 채널에서 모은다.
 - `POST /channels/{id}/ask`: 챗봇에게 묻기 (`channel.ask`, 한 사람이 1분에 5번). `GET /rooms/access`, `POST /rooms/ask` 는 리소스 상세에서 묻는 "나만 보는 질문방" 이다.
 - `POST /channels/{id}/messages/{message}/act`: 챗봇 글의 버튼 누르기 (`channel.act`). KubeScope 는 누른 것을 적어 둘 뿐 조치를 실행하지 않는다.
+- `GET /fixes?open=true&namespace=`, `GET /fixes/{id}`: 챗봇이 낸 수정안. 진행 글이 들어간 채널을 볼 수 있으면 보인다. 상세에만 `diff` 와 진행 글(`message`, 버튼)이 있다.
 - `GET|POST /channels/{id}/hooks`, `GET|POST /channel-hooks`, `DELETE /channel-hooks/{id}`: 받는 토큰. 채널에 묶인 것과 묶이지 않은 것(최고 관리자)이 있다.
 
 `/hooks/*` 는 `/api` 밖이라 공개 주소(web)로는 나가지 않고, 받는 토큰(`Authorization: Bearer`)으로만 부른다.
 
 - `POST /hooks/alertmanager`: Alertmanager 의 webhook 본문 그대로.
 - `POST /hooks/messages`: 챗봇 같은 프로그램의 글. `reply_to` 가 있으면 질문의 답, 같은 `key` 면 한 줄을 고친다.
+- `POST /hooks/fixes`: 챗봇이 낸 수정안 하나를 통째로 (채널에 묶이지 않은 토큰만). 같은 `id` 면 한 줄을 고친다. 본문 256KiB 까지.
 - `GET /hooks/questions?wait=`: 챗봇이 아직 가져가지 않은 질문과 눌린 버튼(`actions`)을 가져간다. 최대 20초 기다린다.
 
 ## 대화 도구 계정 연결 /api/v1/chat-links/* 와 /hooks/chat-links/*, /hooks/delegations

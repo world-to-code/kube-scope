@@ -53,6 +53,12 @@ export const channelMessagesQuery = (id: string, firing = false) =>
     retry: false,
   });
 
+// 수정안: 키를 channels 아래에 두어 진행 글의 버튼을 누른 뒤 함께 새로 읽는다
+export const fixesQuery = (open: boolean, namespace = "") =>
+  queryOptions({ queryKey: ["channels", "fixes", open, namespace] as const, queryFn: ({ signal }) => api.fixes({ open, namespace }, signal), staleTime: 5_000, refetchInterval: 15_000, retry: false });
+export const fixQuery = (id: string) =>
+  queryOptions({ queryKey: ["channels", "fix", id] as const, queryFn: ({ signal }) => api.fix(id, signal), staleTime: 2_000, refetchInterval: 5_000, retry: false });
+
 export const channelHooksQuery = (channel: string) =>
   queryOptions({ queryKey: ["channels", "hooks", channel] as const, queryFn: ({ signal }) => api.channelHooks(channel, signal), staleTime: 10_000, retry: false });
 

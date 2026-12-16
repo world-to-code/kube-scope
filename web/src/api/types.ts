@@ -1308,6 +1308,50 @@ export interface ChannelMessage {
   updatedAt: string;
 }
 
+/** 챗봇이 낸 수정안 (설정·코드). 진행 글이 들어간 채널을 볼 수 있으면 보인다. */
+export interface FixTarget {
+  kind: string;
+  namespace: string;
+  name: string;
+}
+export interface FixStep {
+  at: string;
+  from: string;
+  to: string;
+  note?: string;
+}
+export interface Fix {
+  id: string;
+  state: string;
+  label: string;
+  terminal: boolean;
+  kind: "config" | "code" | string;
+  incident?: number;
+  title: string;
+  reason?: string;
+  hypothesis?: string;
+  repo?: string;
+  path?: string;
+  branch?: string;
+  pr?: number;
+  attempts: number;
+  error?: string;
+  targets: FixTarget[];
+  changes: string[];
+  impact: string[];
+  /** 상세에만 */
+  diff?: string;
+  history: FixStep[];
+  createdBy: string;
+  createdVia: "kubescope" | "slack" | "";
+  createdAt: string;
+  updatedAt: string;
+  channel?: string;
+  channelName?: string;
+  /** 상세에만: 진행 글 (버튼은 여기에) */
+  message?: ChannelMessage;
+}
+
 /** 채널에 글을 넣는 받는 토큰. 토큰 값은 만들 때만 받는다. channel 이 비면 연결 조건으로 나눈다. */
 export interface ChannelHook {
   id: string;

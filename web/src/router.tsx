@@ -48,6 +48,7 @@ const Workspace = lazy(() => import("./features/inspect/Workspace"));
 const LogsRedirect = lazy(() => import("./features/inspect/Workspace").then((m) => ({ default: m.LogsRedirect })));
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
 const ChannelsPage = lazy(() => import("./features/channels/ChannelsPage"));
+const FixesPage = lazy(() => import("./features/fixes/FixesPage"));
 const ChatLinkPage = lazy(() => import("./features/access/ChatLinkPage"));
 
 // 하위 경로에 올릴 때(예: 데모의 /kube-scope/demo/) 빌드의 base 를 그대로 따른다. 보통은 "/".
@@ -76,6 +77,7 @@ export const router = createBrowserRouter([
       { path: "logs", element: <LogsRedirect /> },
       { path: "security", element: <SecurityPage /> },
       { path: "channels/:id?", element: <ChannelsPage /> },
+      { path: "fixes/:id?", element: <FixesPage /> },
       { path: "access", element: <AccessPage /> },
       { path: "settings", element: <SettingsPage /> },
       { path: "audit", element: <AuditPage /> },

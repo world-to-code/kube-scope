@@ -353,6 +353,7 @@ func run(log *slog.Logger) error {
 		ms.Routes(mux)
 		ms.ChannelRoutes(mux, st)
 		ms.ChatRoutes(mux, st)
+		ms.FixRoutes(mux, st)
 	}
 	srv.OnNodeUsage = apiSrv.SetNodeUsage
 	apiSrv.Routes(mux)
