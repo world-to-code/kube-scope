@@ -588,7 +588,7 @@ function fixIdOf(m: ChannelMessage): string | null {
   const a = m.actions?.find((x) => x.id.startsWith("act_fix_") && /^[0-9a-f]{12}$/.test(x.value));
   if (a) return a.value;
   const hit = /수정안 `?([0-9a-f]{12})`?/.exec(m.body ?? "");
-  return hit ? hit[1] : null;
+  return hit?.[1] ?? null;
 }
 
 /** 화면 아래에 붙은 입력창. Enter 로 보내고 Shift+Enter 로 줄을 바꾼다 (한글 조합 중에는 보내지 않는다). */
