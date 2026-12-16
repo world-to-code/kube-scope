@@ -131,11 +131,56 @@ func TestFixProposals(t *testing.T) {
 	// 진행 글이 버려진 옛 수정안도 같은 스레드의 보고서 카드가 있는 채널로 보인다 (버튼이 있는 진행 글은 없음)
 	old := fix
 	old.ID, old.Place, old.Thread = "ddddeeeeffff", "300.9", "300.1"
+	bad := old
+	bad.Slack = "c1;drop"
+	if err := s.SaveFix(ctx, Hook{ID: "h"}, bad); !errors.Is(err, access.ErrInvalid) {
+		t.Errorf("틀린 Slack 채널: %v", err)
+	}
+	// 버튼은 수정안이 직접 갖는다: 수정안 버튼 이름이고 값이 그 수정안 id 인 것만
+	old.Slack = "C0123ABCD"
+	old.Actions = []BotAction{{ID: "act_fix_pr", Value: old.ID, Label: "PR 올리기", Style: "primary", Confirm: &Confirm{Title: "PR 올리기", Text: "PR 로 올립니다.", OK: "확인"}},
+		{ID: "act_fix_discard", Value: "f3a9c1aa00bb", Label: "다른 수정안"}, {ID: "sec_delete_pod", Value: old.ID, Label: "파드 삭제"}, {ID: "act_fix_discard", Value: old.ID, Label: "버리기"}}
 	must(s.SaveFix(ctx, Hook{ID: "h"}, old))
 	od, err := s.FixDetail(ctx, boss, old.ID)
 	must(err)
-	if od.Channel != demo || od.Message != nil {
-		t.Errorf("스레드로 본 수정안: %+v %+v", od, od.Message)
+	if od.Channel != demo || od.Message != nil || len(od.Actions) != 2 || od.Actions[0].Confirm == nil || od.Acting != nil {
+		t.Fatalf("스레드로 본 수정안: %+v %+v", od, od.Message)
+	}
+	// 누르기: 볼 수만 있는 사람은 못 누르고, 없는 버튼은 안 되고, 같은 버튼을 바로 다시 누를 수 없다
+	if err := s.ActFix(ctx, devActor, old.ID, "act_fix_pr"); !errors.Is(err, access.ErrDenied) {
+		t.Errorf("볼 수만 있는데 눌렀다: %v", err)
+	}
+	if err := s.ActFix(ctx, boss, old.ID, "act_fix_revert"); !errors.Is(err, access.ErrInvalid) {
+		t.Errorf("없는 버튼: %v", err)
+	}
+	must(s.ActFix(ctx, boss, old.ID, "act_fix_pr"))
+	if err := s.ActFix(ctx, boss, old.ID, "act_fix_pr"); !errors.Is(err, ErrTooMany) {
+		t.Errorf("두 번 누름: %v", err)
+	}
+	od, err = s.FixDetail(ctx, boss, old.ID)
+	must(err)
+	if od.Acting == nil || od.Acting.Action != "act_fix_pr" || od.Acting.Status != "asked" || od.Acting.By == "" {
+		t.Errorf("처리 중 표시: %+v", od.Acting)
+	}
+	// 챗봇은 진행 글이 채널에 없어도 수정안이 기억하는 Slack 글로 받는다
+	taken, err := s.TakeActions(ctx, Hook{ID: "h"}, 10)
+	must(err)
+	if len(taken) != 1 || taken[0].Action != "act_fix_pr" || taken[0].Value != old.ID ||
+		string(taken[0].Origin) != `{"ts": "300.9", "thread": "300.1", "channel": "C0123ABCD"}` {
+		t.Fatalf("가져간 버튼: %+v %s", taken, taken[0].Origin)
+	}
+	// 챗봇이 처리하고 새 상태를 보내면 버튼과 처리 중 표시가 바뀐다 (Slack 채널은 비워 보내도 남는다)
+	old.State, old.Slack, old.Actions = "pr_open", "", nil
+	must(s.SaveFix(ctx, Hook{ID: "h"}, old))
+	od, err = s.FixDetail(ctx, boss, old.ID)
+	must(err)
+	if len(od.Actions) != 0 || od.Acting != nil {
+		t.Errorf("처리 뒤: %+v %+v", od.Actions, od.Acting)
+	}
+	var kept string
+	must(s.pool.QueryRow(ctx, `select slack from fix_proposal where id = $1`, old.ID).Scan(&kept))
+	if kept != "C0123ABCD" {
+		t.Errorf("Slack 채널이 지워졌다: %q", kept)
 	}
 	_, err = s.pool.Exec(ctx, `delete from fix_proposal where id = $1`, old.ID)
 	must(err)

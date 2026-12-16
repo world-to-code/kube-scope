@@ -16,21 +16,36 @@ const FIX: Fix = {
   createdBy: "dev", createdVia: "kubescope", createdAt: now, updatedAt: now, channel: "c1", channelName: "demo 알림",
 };
 const DETAIL: Fix = {
-  ...FIX, diff: "--- a/values.yaml\n+++ b/values.yaml\n-  memory: 1Gi\n+  memory: 2Gi",
-  message: { id: 7, source: "chatops", kind: "bot", title: "수정안", labels: {}, links: [], createdAt: now, updatedAt: now, actions: [{ id: "act_fix_pr", value: FIX.id, label: "PR 올리기" }] },
+  ...FIX, diff: "--- a/values.yaml\n+++ b/values.yaml\n@@ -10,2 +10,2 @@\n resources:\n-  memory: 1Gi\n+  memory: 2Gi",
+  actions: [
+    { id: "act_fix_pr", value: FIX.id, label: "PR 올리기", style: "primary", confirm: { title: "PR 올리기", text: "이 수정안을 PR 로 올립니다.", ok: "확인" } },
+    { id: "act_fix_discard", value: FIX.id, label: "버리기" },
+  ],
+};
+/** 옛 챗봇: 수정안에 버튼이 없고 진행 글에만 있다 */
+const LEGACY: Fix = {
+  ...FIX, id: "111122223333", diff: "+a",
+  message: { id: 7, source: "chatops", kind: "bot", title: "수정안", labels: {}, links: [], createdAt: now, updatedAt: now, actions: [{ id: "act_fix_pr", value: "111122223333", label: "PR 올리기" }] },
 };
 const DONE: Fix = { ...FIX, id: "aaaabbbbcccc", state: "merged", label: "병합됨", terminal: true, pr: 57, title: "데모 앱 재시도 줄이기", createdBy: "Slack 사용자", createdVia: "slack" };
 
 let asked: string[] = [];
+let posted: { path: string; body: unknown }[] = [];
 let pull: FixPull = { pull: null, reason: "no_pr" };
 function setup(path: string) {
   asked = [];
-  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+  posted = [];
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const u = new URL(String(input), "http://x");
     const p = u.pathname.replace("/api/v1", "");
     asked.push(p + u.search);
+    if (init?.method === "POST") {
+      posted.push({ path: p, body: JSON.parse(String(init.body ?? "{}")) });
+      return new Response(null, { status: 204 });
+    }
     if (p === "/fixes") return new Response(JSON.stringify({ items: u.searchParams.get("open") === "true" ? [FIX] : [FIX, DONE] }));
     if (p === `/fixes/${FIX.id}`) return new Response(JSON.stringify(DETAIL));
+    if (p === `/fixes/${LEGACY.id}`) return new Response(JSON.stringify(LEGACY));
     if (p === `/fixes/${FIX.id}/pull`) return new Response(JSON.stringify(pull));
     if (p === "/channels") return new Response(JSON.stringify({ items: [DEMO] }));
     return new Response("{}", { status: 404 });
@@ -47,33 +62,73 @@ function setup(path: string) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("수정안", () => {
-  it("목록은 진행 중인 것부터, 전체로 넓히면 끝난 것과 PR 번호도 보인다", async () => {
+  it("목록은 진행 중인 것부터, 보기마다 개수를 보이고, 전체로 넓히면 끝난 것과 PR 번호도 보인다", async () => {
     const user = setup("/fixes");
     const list = await screen.findByRole("list", { name: "수정안 목록" });
     expect(within(list).getByText(FIX.title)).toBeInTheDocument();
     expect(within(list).getByText("dev · KubeScope")).toBeInTheDocument();
+    expect(within(list).getByText("내 차례")).toBeInTheDocument();
+    expect(within(list).getByRole("img", { name: "6단계 중 3단계 결정" })).toBeInTheDocument();
     expect(within(list).queryByText(DONE.title)).not.toBeInTheDocument();
-    expect(asked).toContain("/fixes?open=true");
-    await user.click(screen.getByRole("button", { name: "전체" }));
+    expect(screen.getByRole("button", { name: "내 차례 1" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "끝남 1" }));
     expect(await screen.findByText(DONE.title)).toBeInTheDocument();
+    expect(screen.queryByText(FIX.title)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "전체 2" }));
+    expect(screen.getByText(FIX.title)).toBeInTheDocument();
     expect(screen.getByText("#57")).toBeInTheDocument();
     expect(screen.getByText("Slack 사용자")).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "수정안 찾기" }), "재시도");
+    expect(screen.queryByText(FIX.title)).not.toBeInTheDocument();
+    expect(screen.getByText(DONE.title)).toBeInTheDocument();
   });
 
-  it("상세는 누가 언제 만들었는지, 바뀌는 줄, 기록, 진행 글의 버튼을 보여 준다", async () => {
+  it("상세에서 할 일과 버튼을 보이고, 확인 창을 거쳐 수정안 버튼을 누른다", async () => {
+    const user = setup(`/fixes/${FIX.id}`);
+    const todo = await screen.findByRole("region", { name: "할 일" });
+    expect(within(todo).getByText(/PR 을 올릴지 정해 주세요/)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "진행 단계" })).toBeInTheDocument();
+    await user.click(await within(todo).findByRole("button", { name: "PR 올리기" }));
+    const dialog = screen.getByRole("dialog", { name: "PR 올리기" });
+    expect(within(dialog).getByText("이 수정안을 PR 로 올립니다.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "확인" }));
+    expect(posted).toEqual([{ path: `/fixes/${FIX.id}/act`, body: { action: "act_fix_pr" } }]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("채널의 챗봇 조치 승인이 없으면 버튼을 잠그고 까닭을 알려 준다", async () => {
+    DEMO.canAct = false;
+    try {
+      setup(`/fixes/${FIX.id}`);
+      const todo = await screen.findByRole("region", { name: "할 일" });
+      expect(await within(todo).findByText(/‘demo 알림’ 채널의 ‘챗봇 조치 승인’ 권한이 있어야/)).toBeInTheDocument();
+      expect(within(todo).getByRole("button", { name: "버리기" })).toBeDisabled();
+    } finally {
+      DEMO.canAct = true;
+    }
+  });
+
+  it("옛 챗봇의 수정안은 진행 글의 버튼을 쓴다", async () => {
+    setup(`/fixes/${LEGACY.id}`);
+    const todo = await screen.findByRole("region", { name: "할 일" });
+    expect(await within(todo).findByRole("button", { name: "PR 올리기" })).toBeEnabled();
+  });
+
+  it("상세는 누가 언제 만들었는지, 바뀌는 줄, 기록을 보여 준다", async () => {
     const user = setup(`/fixes/${FIX.id}`);
     expect(await screen.findByRole("heading", { name: FIX.title })).toBeInTheDocument();
-    expect(screen.getByText("dev · KubeScope")).toBeInTheDocument();
+    expect(screen.getByText(/dev · KubeScope/)).toBeInTheDocument();
     expect(screen.getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /demo 알림 에서 보기/ })).toHaveAttribute("href", "/channels/c1");
     expect(await screen.findByRole("button", { name: "PR 올리기" })).toBeEnabled();
 
-    await user.click(screen.getByRole("tab", { name: "Diff" }));
+    await user.click(screen.getByRole("tab", { name: "Diff +1 −1" }));
     const diff = screen.getByLabelText("바뀌는 줄");
+    expect(screen.getByText("apps/loki/values.yaml")).toBeInTheDocument();
     expect(within(diff).getByText("+  memory: 2Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "add");
     expect(within(diff).getByText("-  memory: 1Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "del");
 
-    await user.click(screen.getByRole("tab", { name: "기록" }));
+    await user.click(screen.getByRole("tab", { name: "기록 3" }));
     const history = screen.getByRole("list", { name: "수정안 기록" });
     expect(within(history).getByText("dry-run 통과")).toBeInTheDocument();
     expect(within(history).getByText("PR 올리기 · boss 님")).toBeInTheDocument();

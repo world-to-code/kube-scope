@@ -248,6 +248,10 @@ export const api = {
   fix: (id: string, signal?: AbortSignal) => getJson<Fix>(`/fixes/${encodeURIComponent(id)}`, {}, signal),
   manifestHints: (namespace: string, signal?: AbortSignal) => getJson<ManifestFacts>("/manifest-hints", { namespace: namespace || undefined }, signal),
   fixPull: (id: string, signal?: AbortSignal) => getJson<FixPull>(`/fixes/${encodeURIComponent(id)}/pull`, {}, signal),
+  /** 수정안 버튼을 누른다 (그 채널의 channel.act). 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리한다. */
+  fixAct: async (id: string, action: string) => {
+    await send("POST", `/fixes/${encodeURIComponent(id)}/act`, { action });
+  },
 
   channelAct: async (id: string, message: number, action: string) => {
     await send("POST", `/channels/${encodeURIComponent(id)}/messages/${message}/act`, { action });

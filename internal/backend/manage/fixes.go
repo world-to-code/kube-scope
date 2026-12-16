@@ -23,6 +23,7 @@ type Fixes interface {
 	SaveFix(ctx context.Context, h store.Hook, f store.FixIncoming) error
 	Fixes(ctx context.Context, who store.Actor, filter store.FixFilter) ([]store.Fix, error)
 	FixDetail(ctx context.Context, who store.Actor, id string) (store.Fix, error)
+	ActFix(ctx context.Context, who store.Actor, id, action string) error
 }
 
 // PullSource 는 저장소의 PR 하나를 읽는다. 읽을 수 없으면 nil.
@@ -53,6 +54,17 @@ func (s *Server) FixRoutes(mux *http.ServeMux, c Fixes) {
 			return nil, err
 		}
 		return s.pullOf(r.Context(), f), nil
+	}))
+	// 수정안 버튼 ([PR 올리기]·[버리기] 등): 챗봇에게 넘기고 바로 돌아온다. 결과는 수정안이 새 상태로 다시 올 때 보인다.
+	mux.Handle("POST /api/v1/fixes/{id}/act", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Action string }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		if in.Action == "" {
+			return nil, access.ErrInvalid
+		}
+		return nil, c.ActFix(r.Context(), who, r.PathValue("id"), in.Action)
 	}))
 	mux.Handle("POST "+auth.HookPath+"fixes", s.fixHook(c))
 }

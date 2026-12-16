@@ -203,6 +203,7 @@ type ActionRequest struct {
 }
 
 // TakeActions 는 아직 가져가지 않은 눌린 버튼을 가져간다 (채널에 묶이지 않은 받는 토큰만). actPickup 보다 오래된 것은 넘기지 않는다.
+// 수정안 화면에서 누른 것은 진행 글이 채널에 없으면 수정안이 기억하는 Slack 글(채널·ts·스레드)로 넘긴다.
 func (s *Store) TakeActions(ctx context.Context, h Hook, limit int) ([]ActionRequest, error) {
 	if h.Channel != "" {
 		return nil, access.ErrDenied
@@ -211,9 +212,13 @@ func (s *Store) TakeActions(ctx context.Context, h Hook, limit int) ([]ActionReq
 with taken as (
   update channel_action set status = 'taken' where id in (
     select id from channel_action where status = 'asked' and created_at > $1 order by id limit $2 for update skip locked)
-  returning id, message_id, action_id, value, user_id)
-select t.id, t.user_id::text, coalesce(u.name, ''), t.action_id, t.value, m.origin
-from taken t join channel_message m on m.id = t.message_id left join access_user u on u.id = t.user_id
+  returning id, message_id, fix_id, action_id, value, user_id)
+select t.id, t.user_id::text, coalesce(u.name, ''), t.action_id, t.value,
+  case when m.origin ? 'channel' then m.origin
+       when f.slack <> '' and f.place <> '' then jsonb_build_object('channel', f.slack, 'ts', f.place, 'thread', f.thread)
+       else '{}' end
+from taken t left join channel_message m on m.id = t.message_id left join fix_proposal f on f.id = t.fix_id
+left join access_user u on u.id = t.user_id
 order by t.id`, time.Now().Add(-actPickup), limit)
 	if err != nil {
 		return nil, fmt.Errorf("버튼 가져가기: %w", err)

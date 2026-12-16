@@ -1274,6 +1274,14 @@ export interface RoomTarget {
 }
 
 /** 챗봇 글의 버튼. 누르면 챗봇이 Slack 에서 누른 것처럼 처리한다. */
+/** 누른 버튼을 챗봇이 처리하는 중이라는 표시 (asked: 챗봇에게 보내는 중, taken: 챗봇이 받음) */
+export interface ChannelActing {
+  action: string;
+  by: string;
+  status: "asked" | "taken" | string;
+  at: string;
+}
+
 export interface ChannelAction {
   id: string;
   value: string;
@@ -1301,7 +1309,7 @@ export interface ChannelMessage {
   authorName?: string;
   actions?: ChannelAction[];
   /** 버튼을 누른 뒤 챗봇이 카드를 고치기 전까지 */
-  acting?: { action: string; by: string; status: "asked" | "taken" | string; at: string };
+  acting?: ChannelActing;
   startsAt?: string;
   endsAt?: string;
   createdAt: string;
@@ -1380,7 +1388,11 @@ export interface Fix {
   updatedAt: string;
   channel?: string;
   channelName?: string;
-  /** 상세에만: 진행 글 (버튼은 여기에) */
+  /** 지금 누를 수 있는 버튼 (챗봇이 상태마다 정한다). 수정안이 보이는 채널의 ‘챗봇 조치 승인’ 이 있으면 누른다. */
+  actions?: ChannelAction[];
+  /** 버튼을 누른 뒤 챗봇이 새 상태를 보내기 전까지 */
+  acting?: ChannelActing;
+  /** 상세에만: 진행 글 (볼 수 있는 채널에 있을 때) */
   message?: ChannelMessage;
 }
 

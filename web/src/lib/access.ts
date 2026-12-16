@@ -101,6 +101,7 @@ const ACTIONS: Record<string, string> = {
   "channel.ask": "챗봇에게 질문",
   "chatbot.answer": "챗봇의 답",
   "channel.act": "챗봇 글의 버튼 누름",
+  "fix.act": "수정안 버튼 누름",
   "channel.create": "채널 만듦",
   "channel.update": "채널 고침",
   "channel.delete": "채널 지움",
