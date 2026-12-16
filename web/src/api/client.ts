@@ -10,6 +10,7 @@ import type {
   ChannelHook,
   ChannelMessage,
   Fix,
+  FixPull,
   ChannelRoute,
   ClusterEntry,
   GitHubStatus,
@@ -244,6 +245,7 @@ export const api = {
   fixes: (p: { open?: boolean; namespace?: string; kind?: string; name?: string }, signal?: AbortSignal) =>
     getJson<{ items: Fix[] }>("/fixes", { open: p.open ? "true" : undefined, namespace: p.namespace || undefined, kind: p.kind || undefined, name: p.name || undefined }, signal),
   fix: (id: string, signal?: AbortSignal) => getJson<Fix>(`/fixes/${encodeURIComponent(id)}`, {}, signal),
+  fixPull: (id: string, signal?: AbortSignal) => getJson<FixPull>(`/fixes/${encodeURIComponent(id)}/pull`, {}, signal),
 
   channelAct: async (id: string, message: number, action: string) => {
     await send("POST", `/channels/${encodeURIComponent(id)}/messages/${message}/act`, { action });

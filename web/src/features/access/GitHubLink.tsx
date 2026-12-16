@@ -35,7 +35,7 @@ function submitManifest(action: string, manifest: string) {
   form.submit();
 }
 
-const PERMISSION_LABEL: Record<string, string> = { issues: "이슈 읽기(Issues)", pull_requests: "PR 읽기(Pull requests)", contents: "코드 읽기(Contents)", metadata: "Metadata" };
+const PERMISSION_LABEL: Record<string, string> = { issues: "이슈 읽기(Issues)", pull_requests: "PR 읽기(Pull requests)", contents: "코드 읽기(Contents)", metadata: "Metadata", checks: "검사 읽기(Checks)" };
 
 /** 연결한 앱 하나: 설치된 곳, 읽을 수 있는 저장소, 빠진 권한, 끊기. */
 function AppCard({ app, wanted }: { app: GitHubApp; wanted: Record<string, string> }) {

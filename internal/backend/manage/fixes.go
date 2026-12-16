@@ -10,6 +10,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
+	"github.com/world-to-code/kube-scope/internal/backend/github"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
@@ -24,6 +25,18 @@ type Fixes interface {
 	FixDetail(ctx context.Context, who store.Actor, id string) (store.Fix, error)
 }
 
+// PullSource 는 저장소의 PR 하나를 읽는다. 읽을 수 없으면 nil.
+type PullSource interface {
+	Pull(ctx context.Context, repo string, number int) *github.PullStatus
+}
+
+// fixPull 은 수정안 PR 의 지금 상태다. Reason 은 Pull 이 없을 때의 까닭이다:
+// no_pr(아직 PR 이 없다), not_linked(GitHub App 을 연결하지 않았다), unreadable(앱이 그 저장소에 설치되지 않았거나 GitHub 에 닿지 못했다).
+type fixPull struct {
+	Pull   *github.PullStatus `json:"pull"`
+	Reason string             `json:"reason,omitempty"`
+}
+
 // FixRoutes 는 수정안 엔드포인트를 단다. 화면용은 로그인 세션, /hooks/fixes 는 채널에 묶이지 않은 받는 토큰(챗봇)으로 들어온다.
 func (s *Server) FixRoutes(mux *http.ServeMux, c Fixes) {
 	mux.Handle("GET /api/v1/fixes", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
@@ -34,7 +47,29 @@ func (s *Server) FixRoutes(mux *http.ServeMux, c Fixes) {
 	mux.Handle("GET /api/v1/fixes/{id}", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
 		return c.FixDetail(r.Context(), who, r.PathValue("id"))
 	}))
+	mux.Handle("GET /api/v1/fixes/{id}/pull", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
+		f, err := c.FixDetail(r.Context(), who, r.PathValue("id")) // 볼 수 있는 수정안의 PR 만 읽는다
+		if err != nil {
+			return nil, err
+		}
+		return s.pullOf(r.Context(), f), nil
+	}))
 	mux.Handle("POST "+auth.HookPath+"fixes", s.fixHook(c))
+}
+
+func (s *Server) pullOf(ctx context.Context, f store.Fix) fixPull {
+	switch {
+	case f.PR == nil || f.Repo == "":
+		return fixPull{Reason: "no_pr"}
+	case s.Pulls == nil:
+		return fixPull{Reason: "not_linked"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if p := s.Pulls.Pull(ctx, f.Repo, *f.PR); p != nil {
+		return fixPull{Pull: p}
+	}
+	return fixPull{Reason: "unreadable"}
 }
 
 func (s *Server) fixHook(c Fixes) http.Handler {

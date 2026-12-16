@@ -26,7 +26,7 @@ import (
 )
 
 // Permissions 는 앱이 요청하는 권한이다. 커밋, PR, 이슈를 읽어 배포와 잇는 데 필요한 만큼만.
-var Permissions = map[string]string{"contents": "read", "pull_requests": "read", "issues": "read", "metadata": "read"}
+var Permissions = map[string]string{"contents": "read", "pull_requests": "read", "issues": "read", "metadata": "read", "checks": "read"}
 
 var (
 	// ErrRefused 는 GitHub 가 요청을 받지 않았다는 뜻이다 (코드 만료, 앱 삭제, 키 폐기 등).

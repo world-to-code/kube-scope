@@ -1314,6 +1314,27 @@ export interface FixTarget {
   namespace: string;
   name: string;
 }
+/** 수정안 PR 의 지금 상태 (연결한 GitHub App 으로 읽는다). */
+export interface PullStatus {
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  state: "open" | "merged" | "closed";
+  draft: boolean;
+  author: string;
+  mergedAt?: string;
+  mergedBy?: string;
+  reviews: { author: string; state: string }[];
+  checks: { name: string; status: string; conclusion: string; url: string }[];
+  noChecks?: boolean;
+  readAt: string;
+}
+/** pull 이 없으면 reason: no_pr(아직 PR 없음), not_linked(GitHub App 미연결), unreadable(앱이 그 저장소를 못 읽음). */
+export interface FixPull {
+  pull: PullStatus | null;
+  reason?: "no_pr" | "not_linked" | "unreadable";
+}
 export interface FixStep {
   at: string;
   from: string;

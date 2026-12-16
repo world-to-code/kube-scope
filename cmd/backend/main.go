@@ -348,7 +348,9 @@ func run(log *slog.Logger) error {
 		ms.GitHub = &manage.GitHubLink{Store: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
 		if cfg.box != nil {
 			// 배포 기록의 커밋을 연결한 GitHub App 으로 읽어 설명한다. 키는 쓸 때만 풀고 30초만 들고 있는다.
-			apiSrv.Commits = github.NewLinker(cfg.github, appCredentials(st, cfg.box, log))
+			// 수정안의 PR 상태(리뷰, 검사)도 같은 연결기로 읽는다 (토큰·설치를 나눠 쓴다).
+			linker := github.NewLinker(cfg.github, appCredentials(st, cfg.box, log))
+			apiSrv.Commits, ms.Pulls = linker, linker
 		}
 		ms.Routes(mux)
 		ms.ChannelRoutes(mux, st)
