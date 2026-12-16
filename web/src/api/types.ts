@@ -1394,6 +1394,8 @@ export interface Fix {
   acting?: ChannelActing;
   /** 상세에만: 진행 글 (볼 수 있는 채널에 있을 때) */
   message?: ChannelMessage;
+  /** 상세에만: 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 달린 답글(상세 조사) */
+  investigation?: ChannelMessage[];
 }
 
 /** 채널에 글을 넣는 받는 토큰. 토큰 값은 만들 때만 받는다. channel 이 비면 연결 조건으로 나눈다. */

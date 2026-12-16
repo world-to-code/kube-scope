@@ -21,6 +21,10 @@ const DETAIL: Fix = {
     { id: "act_fix_pr", value: FIX.id, label: "PR 올리기", style: "primary", confirm: { title: "PR 올리기", text: "이 수정안을 PR 로 올립니다.", ok: "확인" } },
     { id: "act_fix_discard", value: FIX.id, label: "버리기" },
   ],
+  investigation: [
+    { id: 3, source: "chatops", kind: "bot", title: "demo/loki 메모리 부족", body: "loki 가 OOMKilled 로 6번 다시 떴습니다", labels: {}, links: [], createdAt: now, updatedAt: now },
+    { id: 4, source: "chatops", kind: "bot", title: "-", body: "상세 조사: 한도 1Gi 에서 최고 사용 990Mi", labels: {}, links: [], createdAt: now, updatedAt: now, parent: "200.1" },
+  ],
 };
 /** 옛 챗봇: 수정안에 버튼이 없고 진행 글에만 있다 */
 const LEGACY: Fix = {
@@ -127,6 +131,11 @@ describe("수정안", () => {
     expect(screen.getByText("apps/loki/values.yaml")).toBeInTheDocument();
     expect(within(diff).getByText("+  memory: 2Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "add");
     expect(within(diff).getByText("-  memory: 1Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "del");
+
+    await user.click(screen.getByRole("tab", { name: "조사 2" }));
+    expect(screen.getByRole("heading", { name: "demo/loki 메모리 부족" })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "상세 조사" })).getByText("상세 조사: 한도 1Gi 에서 최고 사용 990Mi")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /스레드 전체 보기/ })).toHaveAttribute("href", "/channels/c1");
 
     await user.click(screen.getByRole("tab", { name: "기록 3" }));
     const history = screen.getByRole("list", { name: "수정안 기록" });

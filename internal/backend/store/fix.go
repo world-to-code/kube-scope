@@ -277,6 +277,8 @@ type Fix struct {
 	Actions     []BotAction `json:"actions"`
 	Acting      *Acting     `json:"acting,omitempty"`
 	Message     *Message    `json:"message,omitempty"`
+	// 상세에만: 이 수정안의 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 그 아래 달린 답글(상세 조사).
+	Investigation []Message `json:"investigation,omitempty"`
 }
 
 // FixFilter 는 목록 거르기다. Namespace·Kind·Name 은 대상 하나가 모두 맞아야 한다. Open 이면 끝나지 않은 것만.
@@ -453,8 +455,8 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 	}
 	var ch string
 	var mid int64
-	var diff string
-	f, err := scanFix(s.pool.QueryRow(ctx, `select `+fixCols+`, v.ch, v.mid, f.diff `+fixVisible+` where f.id = $3`, ids, unsorted, id), &ch, &mid, &diff)
+	var diff, thread string
+	f, err := scanFix(s.pool.QueryRow(ctx, `select `+fixCols+`, v.ch, v.mid, f.diff, f.thread `+fixVisible+` where f.id = $3`, ids, unsorted, id), &ch, &mid, &diff, &thread)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Fix{}, access.ErrNotFound
 	}
@@ -473,7 +475,46 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return Fix{}, fmt.Errorf("수정안 진행 글: %w", err)
 	}
+	if f.Investigation, err = s.fixInvestigation(ctx, f, thread); err != nil {
+		return Fix{}, err
+	}
 	return f, nil
+}
+
+const investigationMax = 20
+
+// fixInvestigation 은 수정안이 보이는 채널에서 진행 글이 달린 스레드의 첫 글과, 수정안을 만들기 전에 달린 답글이다.
+// 다른 수정안의 진행 글은 뺀다. 첫 글은 진행 글의 위 글(parent), 진행 글이 이 채널에 없으면 같은 Slack 스레드의 첫 글이다.
+func (s *Store) fixInvestigation(ctx context.Context, f Fix, thread string) ([]Message, error) {
+	var channel *string
+	if f.Channel != UnsortedChannel {
+		channel = &f.Channel
+	}
+	parent := ""
+	if f.Message != nil {
+		parent = f.Message.Parent
+	}
+	rows, err := s.pool.Query(ctx, `
+with root as (
+  select id, fingerprint, channel_id from channel_message
+  where kind = 'bot' and parent = '' and channel_id is not distinct from $1::uuid
+    and (fingerprint = $2 and $2 <> '' or thread = $3 and $3 <> '')
+  order by fingerprint = $2 desc, id limit 1)
+select `+messageCols+` from channel_message where id in (
+  select id from root
+  union all
+  select m.id from channel_message m join root r on m.parent = r.fingerprint and m.channel_id is not distinct from r.channel_id
+  where m.kind = 'bot' and m.created_at < $4 and r.fingerprint <> ''
+    and not exists (select 1 from fix_proposal p where p.place = m.fingerprint and p.place <> ''))
+order by id limit $5`, channel, parent, thread, f.CreatedAt, investigationMax)
+	if err != nil {
+		return nil, fmt.Errorf("수정안 조사: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Message, error) { return scanMessage(r) })
+	if err != nil {
+		return nil, fmt.Errorf("수정안 조사: %w", err)
+	}
+	return out, nil
 }
 
 // ActFix 는 수정안 화면에서 버튼을 누른다. 수정안이 보이는 채널의 챗봇 조치 승인(channel.act, "기타 알림" 은 최고 관리자)이 있어야 한다.
