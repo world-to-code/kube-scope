@@ -344,6 +344,7 @@ create table if not exists fix_proposal (
   updated_at  timestamptz not null default now()
 );
 create index if not exists fix_proposal_updated on fix_proposal (updated_at desc);
+alter table fix_proposal add column if not exists thread text not null default '';
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,

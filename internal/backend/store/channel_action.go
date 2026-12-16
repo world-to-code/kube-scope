@@ -114,6 +114,8 @@ where kind = 'bot' and fingerprint = $1`,
 }
 
 // replyBot 은 챗봇 글의 스레드 답글을 위 글이 있는 채널마다 넣는다. 스레드와 등급은 위 글을 따른다.
+// 위 글은 key 가 Parent 인 글, 없으면 Parent 를 스레드로 가진 글 중 처음 것이다 (Slack 은 스레드 첫 글의 답글로 주지만,
+// KubeScope 에는 첫 글인 알림 없이 같은 스레드의 보고서 카드만 있을 때가 많다).
 func replyBot(ctx context.Context, tx pgx.Tx, in Incoming) (int, error) {
 	links, _ := json.Marshal(in.Links)
 	if in.Links == nil {
@@ -121,8 +123,9 @@ func replyBot(ctx context.Context, tx pgx.Tx, in Incoming) (int, error) {
 	}
 	tag, err := tx.Exec(ctx, `
 insert into channel_message (channel_id, source, kind, thread, fingerprint, parent, severity, title, body, links, actions, origin)
-select p.channel_id, $1, 'bot', p.thread, $2, $3, p.severity, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb
-from channel_message p where p.kind = 'bot' and p.fingerprint = $3 and p.parent = ''
+select p.channel_id, $1, 'bot', p.thread, $2, p.fingerprint, p.severity, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb
+from (select distinct on (channel_id) channel_id, thread, fingerprint, severity from channel_message
+  where kind = 'bot' and (fingerprint = $3 or thread = $3) and parent = '' order by channel_id, fingerprint = $3 desc, id) p
 on conflict (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'bot' and fingerprint <> ''
 do update set title = excluded.title, body = excluded.body, links = excluded.links, actions = excluded.actions, origin = excluded.origin, updated_at = now()`,
 		in.Source, in.Fingerprint, in.Parent, in.Title, in.Body, string(links), actionsJSON(in.Actions), originJSON(in.Origin))

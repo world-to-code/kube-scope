@@ -117,6 +117,29 @@ func TestFixProposals(t *testing.T) {
 		t.Errorf("다른 종류로 걸렀는데: %+v", other)
 	}
 
+	// Slack 은 진행 글을 스레드 첫 글(알림)의 답글로 준다. KubeScope 에 그 알림이 없으면 같은 스레드의 보고서 카드 아래에 붙인다
+	_, err = s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Fingerprint: "300.2", Thread: "300.1", Title: "조사 결과", Labels: map[string]string{"namespace": "demo"}}})
+	must(err)
+	if n, err := s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Parent: "300.1", Fingerprint: "300.5", Title: "수정안", Body: "검사 중"}}); err != nil || n != 1 {
+		t.Fatalf("스레드 첫 글의 답글: %d %v", n, err)
+	}
+	var parent string
+	must(s.pool.QueryRow(ctx, `select parent from channel_message where fingerprint = '300.5'`).Scan(&parent))
+	if parent != "300.2" {
+		t.Errorf("답글의 위 글: %q", parent)
+	}
+	// 진행 글이 버려진 옛 수정안도 같은 스레드의 보고서 카드가 있는 채널로 보인다 (버튼이 있는 진행 글은 없음)
+	old := fix
+	old.ID, old.Place, old.Thread = "ddddeeeeffff", "300.9", "300.1"
+	must(s.SaveFix(ctx, Hook{ID: "h"}, old))
+	od, err := s.FixDetail(ctx, boss, old.ID)
+	must(err)
+	if od.Channel != demo || od.Message != nil {
+		t.Errorf("스레드로 본 수정안: %+v %+v", od, od.Message)
+	}
+	_, err = s.pool.Exec(ctx, `delete from fix_proposal where id = $1`, old.ID)
+	must(err)
+
 	// 진행 글이 어느 채널에도 없으면 아무도 못 본다
 	lost := fix
 	lost.ID, lost.Place = "aaaabbbbcccc", "999.1"
