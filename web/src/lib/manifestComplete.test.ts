@@ -72,6 +72,17 @@ describe("suggestManifest", () => {
     expect(labels(await at(env))).toEqual(["demo-configmaps-a", "demo-configmaps-b"]);
   });
 
+  it("Secret 이름은 그 네임스페이스에서, 우선순위·런타임 클래스는 클러스터에서 찾는다", async () => {
+    const secret = deploy + "          env:\n            - name: TOKEN\n              valueFrom:\n                secretKeyRef:\n                  name: |";
+    expect(labels(await at(secret))).toEqual(["demo-secrets-a", "demo-secrets-b"]);
+    const pull = deploy + "      imagePullSecrets:\n        - name: |";
+    expect(labels(await at(pull))).toEqual(["demo-secrets-a", "demo-secrets-b"]);
+    const prio = await at(deploy + "      priorityClassName: |");
+    expect(labels(prio)).toEqual(["-priorityclasses-a", "-priorityclasses-b"]);
+    expect(prio?.options[0]?.detail).toBe("클러스터에 있는 것");
+    expect(labels(await at(deploy + "      runtimeClassName: |"))).toEqual(["-runtimeclasses-a", "-runtimeclasses-b"]);
+  });
+
   it("apiVersion 은 종류에 맞는 것", async () => {
     expect(labels(await at("kind: CronJob\napiVersion: |"))).toEqual(["batch/v1"]);
   });
