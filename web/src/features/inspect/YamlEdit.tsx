@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
+import { namespacesQuery } from "../../api/queries";
 import type { EditResult, ResourceRef } from "../../api/types";
 import { useUnsaved } from "../../lib/unsaved";
+import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
+import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
 import { YamlEditor } from "../../components/YamlEditor";
 import { ImpactList } from "./ImpactList";
 
@@ -36,6 +40,14 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
   useUnsaved(text !== initial && state.at !== "done");
 
   const { kind, namespace, name, uid } = target;
+  // 만들기 화면과 같은 추천. 이름은 고치는 리소스의 네임스페이스에서, 로그인한 사람이 볼 수 있는 것만 찾는다.
+  const namespaces = useQuery(namespacesQuery(null));
+  const hints: ManifestHints = {
+    edit: true,
+    namespace,
+    namespaces: (namespaces.data?.items ?? []).map((n) => n.namespace).filter((n) => n !== "" && n !== CLUSTER_NAMESPACE_PARAM),
+    names: async (ns, resource, prefix) => (await api.catalogObjects({ namespace: ns, group: "", resource, limit: 30, ...(prefix ? { q: prefix } : {}) })).items.map((o) => o.name),
+  };
   const check = async () => {
     const mine = new AbortController();
     request.current = mine;
@@ -123,6 +135,7 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
             label={`${name} YAML 수정`}
             value={text}
             readOnly={state.at !== "edit"}
+            complete={(doc, pos) => suggestManifest(doc, pos, hints)}
             onChange={(v) => {
               setText(v);
               setState({ at: "edit" });

@@ -80,4 +80,33 @@ describe("suggestManifest", () => {
     expect(await at("kind: Deployment\nspec:\n  template:\n    metadata:\n      labels:\n        |")).toBeNull();
     expect(await at("kind: Deployment\nspec:\n  nothing:\n    |")).toBeNull();
   });
+
+  it("NetworkPolicy 의 namespaceSelector 에서 네임스페이스 이름 라벨과 네임스페이스", async () => {
+    const np = "kind: NetworkPolicy\nspec:\n  ingress:\n    - from:\n        - namespaceSelector:\n            matchLabels:\n";
+    const key = await at(np + "              kub|");
+    expect(labels(key)).toEqual(["kubernetes.io/metadata.name"]);
+    expect(key?.options[0]?.apply).toBe("kubernetes.io/metadata.name: ");
+    expect(labels(await at(np + "              kubernetes.io/metadata.name: |"))).toEqual(["demo", "shop"]);
+    expect(labels(await at(np + "              kubernetes.io/metadata.name: sh|"))).toEqual(["shop"]);
+  });
+});
+
+describe("suggestManifest (있는 리소스 고치기)", () => {
+  const edit: ManifestHints = { ...hints, edit: true, namespace: "shop" };
+  const atEdit = async (doc: string) => await suggestManifest(doc.replace("|", ""), doc.indexOf("|"), edit);
+
+  it("바꿀 수 없는 맨 위 키와 metadata 의 이름·네임스페이스는 추천하지 않는다", async () => {
+    expect(await atEdit("apiVersion: v1\nkind: Pod\n|")).toBeNull();
+    expect(await atEdit("kind: Deployment\nmetadata:\n  namespace: |")).toBeNull();
+    expect(labels(await atEdit("kind: Deployment\nmetadata:\n  name: web\n  |"))).toEqual(["labels", "annotations"]);
+  });
+
+  it("이름은 고치는 리소스의 네임스페이스에서 찾는다", async () => {
+    const env = deploy + "          envFrom:\n            - configMapRef:\n                name: |";
+    expect(labels(await atEdit(env))).toEqual(["shop-configmaps-a", "shop-configmaps-b"]);
+  });
+
+  it("spec 안은 만들 때와 같다", async () => {
+    expect(labels(await atEdit(deploy + "          imagePullPolicy: |"))).toEqual(["IfNotPresent", "Always", "Never"]);
+  });
 });
