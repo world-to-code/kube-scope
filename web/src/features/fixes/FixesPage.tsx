@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { channelsQuery, fixesQuery, fixQuery } from "../../api/queries";
-import type { Fix, FixStep } from "../../api/types";
+import type { ChannelMessage, Fix, FixStep } from "../../api/types";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -337,7 +337,7 @@ function History({ steps, now }: { steps: FixStep[]; now: number }) {
   );
 }
 
-type Tab = "changes" | "diff" | "pr" | "history";
+type Tab = "changes" | "diff" | "pr" | "investigation" | "history";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -373,6 +373,61 @@ function Stages({ progress }: { progress: Progress }) {
   );
 }
 
+/** 조사: 보고서 카드(첫 글)와 그 아래 상세 조사. 챗봇이 Slack 스레드에 단 글 그대로 (긴 글은 접어 둔다). */
+function Investigation({ items, channel, channelName, now }: { items: ChannelMessage[]; channel?: string; channelName?: string; now: number }) {
+  const [card, ...replies] = items;
+  if (!card)
+    return (
+      <p className="text-sm text-ink-3">
+        이 수정안의 조사 글을 볼 수 없습니다. 조사 보고서가 KubeScope 채널에 오지 않았거나, 진행 글만 있는 채널입니다.
+      </p>
+    );
+  return (
+    <div className="flex flex-col gap-3">
+      <InvestigationPost m={card} now={now} head />
+      {replies.length ? (
+        <ol aria-label="상세 조사" className="flex flex-col gap-3 border-l-2 border-line pl-4">
+          {replies.map((m) => (
+            <li key={m.id}>
+              <InvestigationPost m={m} now={now} />
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {channel ? (
+        <Link to={`/channels/${encodeURIComponent(channel)}`} className="inline-flex items-center gap-1 self-start text-sm font-bold text-accent hover:underline">
+          {channelName || "채널"} 에서 스레드 전체 보기
+          <ChevronRightIcon width={13} height={13} />
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+function InvestigationPost({ m, now, head = false }: { m: ChannelMessage; now: number; head?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const at = parseTime(m.createdAt) ?? now;
+  const text = m.body || (head ? "" : m.title);
+  const long = text.split("\n").length > 12 || text.length > 900;
+  return (
+    <article className="flex flex-col gap-1 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm">
+      <p className="text-xs text-ink-3">
+        <span className="font-bold text-ink-2">{head ? "조사 보고서" : "상세 조사"}</span>
+        <span className="tnum ml-2" title={formatFull(at)}>
+          {formatRelative(at, now)}
+        </span>
+      </p>
+      {head && m.title ? <h3 className="font-bold break-words text-ink">{m.title}</h3> : null}
+      {text && text !== m.title ? <p className={`whitespace-pre-wrap break-words text-ink ${long && !open ? "line-clamp-12" : ""}`}>{text}</p> : null}
+      {long ? (
+        <button type="button" onClick={() => setOpen(!open)} className="self-start text-xs font-bold text-accent hover:underline">
+          {open ? "접기" : "전체 보기"}
+        </button>
+      ) : null}
+    </article>
+  );
+}
+
 function FixDetail({ id }: { id: string }) {
   const now = useNow();
   const query = useQuery(fixQuery(id));
@@ -402,6 +457,7 @@ function FixDetail({ id }: { id: string }) {
     { key: "changes", label: "바뀌는 것" },
     { key: "diff", label: "Diff", extra: stat ? `+${stat.add} −${stat.del}` : undefined },
     { key: "pr", label: "PR", extra: f.pr ? `#${f.pr}` : undefined },
+    { key: "investigation", label: "조사", extra: f.investigation?.length ? String(f.investigation.length) : undefined },
     { key: "history", label: "기록", extra: f.history.length ? String(f.history.length) : undefined },
   ];
   return (
@@ -520,6 +576,8 @@ function FixDetail({ id }: { id: string }) {
           f.diff ? <DiffLines diff={f.diff} path={f.path} /> : <p className="text-sm text-ink-3">아직 바뀌는 줄이 없습니다. 챗봇이 고칠 곳을 찾으면 생깁니다.</p>
         ) : tab === "pr" ? (
           <FixPullPanel id={f.id} />
+        ) : tab === "investigation" ? (
+          <Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />
         ) : (
           <History steps={f.history} now={now} />
         )}

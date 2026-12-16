@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Incident } from "../api/types";
-import { durationText, findingText, headline, incidentReplay } from "./incidents";
+import type { Fix, Incident } from "../api/types";
+import { durationText, findingText, headline, incidentFixes, incidentReplay } from "./incidents";
 
 const base: Incident = {
   id: "d@t",
@@ -84,5 +84,20 @@ describe("근거 문장", () => {
   it("크래시: 종료 코드의 뜻", () => {
     const t = findingText({ code: "crash", level: "cause", resource: { uid: "p", kind: "Pod", namespace: "d", name: "api-1" }, container: "app", data: { count: 3, exitCodes: { "1": 3 } } }, start);
     expect(t.detail).toContain("1 앱 오류 3회");
+  });
+});
+
+describe("장애와 이어지는 수정안", () => {
+  const fix = (id: string, createdAt: string, name = "api"): Fix => ({
+    id, state: "ready", label: "", terminal: false, kind: "config", title: id, attempts: 1, targets: [{ kind: "Deployment", namespace: "demo", name }],
+    changes: [], impact: [], history: [], createdBy: "", createdVia: "", createdAt, updatedAt: createdAt,
+  });
+  it("대상과 시간이 맞는 것만", () => {
+    const fixes = [fix("in", "2026-12-04T10:20:00Z"), fix("early", "2026-12-04T09:00:00Z"), fix("other", "2026-12-04T10:20:00Z", "web"), fix("pod", "2026-12-04T10:30:00Z", "api-7f-x")];
+    const it = { ...base, members: [{ resource: { uid: "p", kind: "Pod" as const, namespace: "demo", name: "api-7f-x" }, start: base.start, end: null, reasons: [], restarts: 0, oomKills: 0 }] };
+    expect(incidentFixes(it, fixes, now).map((f) => f.id)).toEqual(["in", "pod"]);
+    // 끝난 장애는 끝난 뒤 하루까지
+    const ended = { ...base, end: "2026-12-04T10:30:00Z" };
+    expect(incidentFixes(ended, [fix("late", "2026-12-05T11:00:00Z"), fix("next", "2026-12-05T09:00:00Z")], now).map((f) => f.id)).toEqual(["next"]);
   });
 });

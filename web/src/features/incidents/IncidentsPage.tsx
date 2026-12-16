@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { incidentsQuery } from "../../api/queries";
-import type { Incident } from "../../api/types";
+import { fixesQuery, incidentsQuery, meQuery } from "../../api/queries";
+import type { Fix, Incident } from "../../api/types";
 import { ChevronDownIcon, ChevronRightIcon, ReplayIcon, RewindIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { Evidence } from "./Evidence";
 import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
-import { causeWarning, durationText, headline, incidentReplay, reasonTitle } from "../../lib/incidents";
-import { namespaceLabel, namespaceParam } from "../../lib/kinds";
+import { useCluster } from "../../lib/cluster";
+import { causeWarning, durationText, headline, incidentFixes, incidentReplay, reasonTitle } from "../../lib/incidents";
+import { CLUSTER_NAMESPACE_PARAM, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { explainReason } from "../../lib/problems";
 import { formatElapsed } from "../../lib/replay";
@@ -24,6 +25,7 @@ const SPANS = [
   { key: "7d", ms: 168 * HOUR, label: "7일" },
 ] as const;
 const DEFAULT_SPAN = "24h";
+const NO_FIXES: Fix[] = [];
 
 const BUTTON = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-accent";
 
@@ -92,7 +94,27 @@ function Members({ it }: { it: Incident }) {
   );
 }
 
-function Row({ it, now, namespace }: { it: Incident; now: number; namespace: string | null }) {
+/** 이 장애와 이어지는 챗봇 수정안 (대상과 시간으로 잇는다). 두 개까지 이름을 보이고 나머지는 수로. */
+function RelatedFixes({ fixes, namespace }: { fixes: Fix[]; namespace: string }) {
+  if (fixes.length === 0) return null;
+  return (
+    <p className="mt-2 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
+      <span className="font-semibold text-ink">수정안</span>
+      {fixes.slice(0, 2).map((f) => (
+        <Link key={f.id} to={`/fixes/${f.id}`} className="min-w-0 truncate font-semibold text-accent hover:underline">
+          {f.title || `수정안 ${f.id.slice(0, 8)}`} <span className="font-normal text-ink-3">({f.label || f.state})</span>
+        </Link>
+      ))}
+      {fixes.length > 2 ? (
+        <Link to={{ pathname: "/fixes", search: `?view=all${namespace ? `&namespace=${encodeURIComponent(namespace)}` : ""}` }} className="text-ink-3 hover:underline">
+          외 {fixes.length - 2}개
+        </Link>
+      ) : null}
+    </p>
+  );
+}
+
+function Row({ it, now, namespace, fixes }: { it: Incident; now: number; namespace: string | null; fixes: Fix[] }) {
   const [url] = useUrlState();
   const [open, setOpen] = useState(false);
   const replay = incidentReplay(it, now, namespace);
@@ -158,6 +180,7 @@ function Row({ it, now, namespace }: { it: Incident; now: number; namespace: str
           </span>
         </p>
       ) : null}
+      <RelatedFixes fixes={incidentFixes(it, fixes, now)} namespace={it.root.namespace} />
       <button
         type="button"
         aria-expanded={open}
@@ -197,6 +220,11 @@ export default function IncidentsPage() {
   const now = useNow();
   const span = SPANS.find((s) => s.key === sp.get("span")) ?? SPANS[1];
   const query = useQuery(incidentsQuery({ namespace: url.namespace, spanMs: span.ms, at: url.at }));
+  // 챗봇 수정안 (로그인했고 이 KubeScope 의 클러스터일 때만. 못 보면 없는 것처럼)
+  const signedIn = Boolean(useQuery(meQuery()).data?.user);
+  const cluster = useCluster();
+  const fixNamespace = url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM ? url.namespace : "";
+  const fixes = useQuery({ ...fixesQuery(false, fixNamespace), enabled: signedIn && cluster === "" }).data?.items ?? NO_FIXES;
   const items = query.data?.items ?? [];
   const ongoing = items.filter((i) => i.end === null).length;
   const scope = url.namespace ? `${namespaceLabel(url.namespace)} 네임스페이스, ` : "";
@@ -259,7 +287,7 @@ export default function IncidentsPage() {
         <div className="min-h-0 flex-1 overflow-auto">
           <ul aria-label="장애">
             {items.map((it) => (
-              <Row key={it.id} it={it} now={now} namespace={url.namespace} />
+              <Row key={it.id} it={it} now={now} namespace={url.namespace} fixes={fixes} />
             ))}
           </ul>
           {query.data?.more ? <p className="px-5 py-3 text-sm text-ink-3">장애가 많아 앞의 200건만 보여 줍니다. 구간을 줄이거나 네임스페이스를 고르세요.</p> : null}

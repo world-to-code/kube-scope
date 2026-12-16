@@ -1,5 +1,5 @@
 // 장애 화면의 계산: 한 줄 결론, 걸린 시간, 재연 주소. 화면과 떼어 두어 따로 시험한다.
-import type { Incident, IncidentFinding, IncidentWarning } from "../api/types";
+import type { Fix, Incident, IncidentFinding, IncidentWarning } from "../api/types";
 import { formatElapsed, replaySearch, canReplay } from "./replay";
 import { formatUsage } from "./usage";
 import { parseTime } from "./time";
@@ -229,4 +229,18 @@ export function findingText(f: IncidentFinding, start: string): { title: string;
     }
   }
   return { title: `${who} ${f.code}`, detail: "" };
+}
+
+/**
+ * 이 장애와 이어지는 챗봇 수정안. 수정안의 사건 번호는 챗봇의 것이라 KubeScope 장애와 바로 잇지 못해 대상과 시간으로 잇는다:
+ * 대상 하나가 장애의 리소스(뿌리나 구성원)와 같은 네임스페이스·이름이고, 장애 시작 10분 전부터 끝난 뒤 하루 안에 만든 것.
+ */
+export function incidentFixes(it: Pick<Incident, "root" | "members" | "start" | "end">, fixes: readonly Fix[], now: number): Fix[] {
+  const from = (parseTime(it.start) ?? now) - 10 * MIN;
+  const to = (it.end ? (parseTime(it.end) ?? now) : now) + 24 * 60 * MIN;
+  const keys = new Set([it.root, ...it.members.map((m) => m.resource)].map((r) => `${r.namespace}/${r.name}`));
+  return fixes.filter((f) => {
+    const at = parseTime(f.createdAt) ?? 0;
+    return at >= from && at <= to && f.targets.some((t) => keys.has(`${t.namespace}/${t.name}`));
+  });
 }

@@ -85,6 +85,18 @@ func TestFixProposals(t *testing.T) {
 	if d.Diff != fix.Diff || d.Message == nil || d.Message.Fingerprint != "200.5" || len(d.Message.Actions) != 1 || len(d.History) != 4 {
 		t.Fatalf("상세: %+v %+v", d, d.Message)
 	}
+	// 조사: 보고서 카드와 수정안을 만들기 전에 달린 상세 조사. 진행 글과 만든 뒤의 답글은 빠진다
+	_, err = s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Parent: "200.1", Fingerprint: "200.3", Title: "-", Body: "상세 조사: OOMKilled"}})
+	must(err)
+	_, err = s.Deliver(ctx, []Incoming{{Source: "chatops", Kind: "bot", Parent: "200.1", Fingerprint: "200.7", Title: "-", Body: "바뀌는 줄"}})
+	must(err)
+	_, err = s.pool.Exec(ctx, `update channel_message set created_at = now() - interval '20 minutes' where fingerprint in ('200.1', '200.3', '200.5')`)
+	must(err)
+	d, err = s.FixDetail(ctx, devActor, fix.ID)
+	must(err)
+	if len(d.Investigation) != 2 || d.Investigation[0].Fingerprint != "200.1" || d.Investigation[1].Body != "상세 조사: OOMKilled" {
+		t.Errorf("조사: %+v", d.Investigation)
+	}
 	// 누른 사람은 이름으로만 나간다 (ID 를 내보내지 않음, 모르는 모양은 버림)
 	if d.History[0].By != "dev" || d.History[1].By != "" || d.History[2].By != "Slack 사용자" || d.History[3].By != "" {
 		t.Errorf("기록의 누른 사람: %+v", d.History)
