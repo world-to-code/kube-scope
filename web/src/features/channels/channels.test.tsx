@@ -333,6 +333,39 @@ describe("채널", () => {
     expect(screen.getByText(/boss 님이 ‘격리 파드 삭제 \(조사 끝\)’ 을 승인했습니다 · 챗봇이 처리하고 있습니다/)).toBeTruthy();
   });
 
+  it("챗봇 글의 스레드 답글은 위 글 아래에 모이고, 누를 버튼이 있으면 펼쳐져 수정안 버튼을 누를 수 있다", async () => {
+    channels = [{ ...DEMO, id: "c5", name: "운영", canAct: true, unread: 0, firing: 0 }];
+    extra = {
+      "/channels/c5/messages": {
+        items: [
+          msg(53, { source: "chatops", kind: "bot", parent: "999.1", fingerprint: "999.2", title: "-", body: "위 글이 지난 답글" }),
+          msg(52, { source: "chatops", kind: "bot", parent: "171.2", fingerprint: "171.5", title: "-", body: "수정안 · PR 을 올릴 수 있음",
+            actions: [{ id: "act_fix_pr", value: "f3a9c1aa00bb", label: "PR 올리기", style: "primary" }] }),
+          msg(51, { source: "chatops", kind: "bot", parent: "171.2", fingerprint: "171.3", title: "-", body: "상세 조사: 메모리 한도 1Gi 에서 OOMKilled" }),
+          msg(50, { source: "chatops", kind: "bot", fingerprint: "171.2", title: "조사 결과 · loki", body: "원인: 메모리 한도",
+            actions: [{ id: "fix_make", value: "812", label: "수정안 만들기" }] }),
+        ],
+        next: 0,
+      },
+    };
+    const user = setup("/channels/c5");
+    const thread = await screen.findByRole("list", { name: "스레드 답글" });
+    expect(within(thread).getByText("상세 조사: 메모리 한도 1Gi 에서 OOMKilled")).toBeTruthy();
+    expect(within(thread).getByText("수정안 · PR 을 올릴 수 있음")).toBeTruthy();
+    // 위 글이 불러온 범위에 없으면 따로, 표시를 달고
+    expect(screen.getByText("위 글이 지난 답글")).toBeTruthy();
+    expect(screen.getAllByText("스레드 답글").length).toBe(1);
+    await user.click(screen.getByRole("button", { name: "수정안 만들기" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c5/messages/50/act", body: { action: "fix_make" } }));
+    await user.click(within(thread).getByRole("button", { name: "PR 올리기" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c5/messages/52/act", body: { action: "act_fix_pr" } }));
+    await user.click(screen.getByRole("button", { name: "스레드 접기" }));
+    expect(screen.queryByText("상세 조사: 메모리 한도 1Gi 에서 OOMKilled")).toBeNull();
+    expect(screen.getByRole("button", { name: "스레드 답글 2개" })).toBeTruthy();
+  });
+
   it("버튼: 조치 승인 권한이 없으면 잠그고 안내한다", async () => {
     channels = [{ ...DEMO, id: "c4", name: "운영", canAct: false, unread: 0, firing: 0 }];
     setup("/channels/c4");

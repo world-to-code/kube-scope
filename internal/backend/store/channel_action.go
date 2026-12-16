@@ -25,8 +25,8 @@ const (
 	actRepeatWait = time.Minute     // 같은 글의 같은 버튼을 다시 누를 수 있기까지
 )
 
-// 챗봇의 버튼 이름: 조치(act_), 보안(sec_), 학습(mlops_), 정책 제안(policy_) 만 받는다.
-var actionID = regexp.MustCompile(`^(act|sec|mlops|policy)_[a-z_]{1,40}$`)
+// 챗봇의 버튼 이름: 조치(act_), 보안(sec_), 학습(mlops_), 정책 제안(policy_), 수정안(fix_) 만 받는다.
+var actionID = regexp.MustCompile(`^(act|sec|mlops|policy|fix)_[a-z_]{1,40}$`)
 
 // 버튼 값의 최대 길이. 정책 제안 버튼은 id·틀·값을 JSON 으로 담는다 (챗봇이 누른 뒤 값을 다시 검사한다).
 const actionValueMax = 500
@@ -109,6 +109,25 @@ where kind = 'bot' and fingerprint = $1`,
 		in.Fingerprint, in.Body, string(links), actionsJSON(in.Actions), originJSON(in.Origin))
 	if err != nil {
 		return 0, fmt.Errorf("챗봇 글 고치기: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// replyBot 은 챗봇 글의 스레드 답글을 위 글이 있는 채널마다 넣는다. 스레드와 등급은 위 글을 따른다.
+func replyBot(ctx context.Context, tx pgx.Tx, in Incoming) (int, error) {
+	links, _ := json.Marshal(in.Links)
+	if in.Links == nil {
+		links = []byte("[]")
+	}
+	tag, err := tx.Exec(ctx, `
+insert into channel_message (channel_id, source, kind, thread, fingerprint, parent, severity, title, body, links, actions, origin)
+select p.channel_id, $1, 'bot', p.thread, $2, $3, p.severity, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb
+from channel_message p where p.kind = 'bot' and p.fingerprint = $3 and p.parent = ''
+on conflict (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid), fingerprint) where kind = 'bot' and fingerprint <> ''
+do update set title = excluded.title, body = excluded.body, links = excluded.links, actions = excluded.actions, origin = excluded.origin, updated_at = now()`,
+		in.Source, in.Fingerprint, in.Parent, in.Title, in.Body, string(links), actionsJSON(in.Actions), originJSON(in.Origin))
+	if err != nil {
+		return 0, fmt.Errorf("챗봇 답글 저장: %w", err)
 	}
 	return int(tag.RowsAffected()), nil
 }

@@ -55,7 +55,13 @@ func TestChatopsPayload(t *testing.T) {
 	if got, err = chatops([]byte(`{"title":"x","run":{"llm_calls":1}}`)); err != nil || got[0].Run != nil {
 		t.Fatalf("답이 아닌 글의 실행 내역: %+v %v", got, err)
 	}
-	for _, bad := range []string{`{"text":"제목 없음"}`, `{"title":"x","kind":"question"}`, `{"title":"x","extra":1}`, `{"title":"x","reply_to":-1}`, `{"title":"x","reply_to":3,"run":"문자열"}`} {
+	// 챗봇 글의 스레드 답글: 위 글의 key 와 자기 key 가 함께 있어야 한다
+	got, err = chatops([]byte(`{"title":"수정안","text":"검사 중","key":"171.5","parent":"171.2"}`))
+	if err != nil || got[0].Kind != "bot" || got[0].Parent != "171.2" || got[0].Fingerprint != "171.5" {
+		t.Fatalf("스레드 답글: %+v %v", got, err)
+	}
+	for _, bad := range []string{`{"text":"제목 없음"}`, `{"title":"x","kind":"question"}`, `{"title":"x","extra":1}`, `{"title":"x","reply_to":-1}`, `{"title":"x","reply_to":3,"run":"문자열"}`,
+		`{"title":"x","parent":"171.2"}`, `{"title":"x","key":"1","parent":"171.2","update_only":true}`, `{"title":"x","key":"1","parent":"171.2","reply_to":3}`} {
 		if _, err := chatops([]byte(bad)); err == nil {
 			t.Errorf("받았다: %s", bad)
 		}
