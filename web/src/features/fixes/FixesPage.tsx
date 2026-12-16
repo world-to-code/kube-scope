@@ -375,13 +375,13 @@ function Stages({ progress }: { progress: Progress }) {
 
 /** 조사: 보고서 카드(첫 글)와 그 아래 상세 조사. 챗봇이 Slack 스레드에 단 글 그대로 (긴 글은 접어 둔다). */
 function Investigation({ items, channel, channelName, now }: { items: ChannelMessage[]; channel?: string; channelName?: string; now: number }) {
-  if (!items.length)
+  const [card, ...replies] = items;
+  if (!card)
     return (
       <p className="text-sm text-ink-3">
         이 수정안의 조사 글을 볼 수 없습니다. 조사 보고서가 KubeScope 채널에 오지 않았거나, 진행 글만 있는 채널입니다.
       </p>
     );
-  const [card, ...replies] = items;
   return (
     <div className="flex flex-col gap-3">
       <InvestigationPost m={card} now={now} head />
