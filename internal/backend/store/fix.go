@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,7 +21,10 @@ import (
 //
 // 보는 권한은 따로 두지 않는다: 그 수정안의 진행 글(place = 채널 글의 key)이 들어간 채널을 볼 수 있으면 본다.
 // 진행 글이 채널에 없으면 (KubeScope 에 스레드 첫 글이 없어 답글이 버려진 옛 수정안) 같은 Slack 스레드의 보고서 카드가 있는 채널로 본다.
-// 그 채널의 스레드 답글에서 이미 같은 바뀌는 줄을 보는 사람과 같은 범위다. 버튼도 그 진행 글의 버튼(channel.act)을 쓴다.
+// 그 채널의 스레드 답글에서 이미 같은 바뀌는 줄을 보는 사람과 같은 범위다.
+//
+// 버튼은 수정안이 직접 갖는다 (챗봇이 상태마다 보내는 [PR 올리기]·[버리기] 같은 것). 그 채널의 챗봇 조치 승인(channel.act)이 있으면
+// 수정안 화면에서 누른다. 누른 것은 채널 버튼과 같은 길(channel_action)로 챗봇에게 가고, 챗봇은 Slack 진행 글에서 누른 것처럼 처리한다.
 
 const (
 	fixDiffMax    = 64 << 10
@@ -36,7 +40,13 @@ var (
 	fixNameRe  = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
 	fixBranch  = regexp.MustCompile(`^[A-Za-z0-9_./-]{1,200}$`)
 	fixCreator = regexp.MustCompile(`^([UW][A-Z0-9]{4,20}|kubescope:[0-9a-f-]{36})$`)
+	fixSlack   = regexp.MustCompile(`^[CDG][A-Z0-9]{4,20}$`)
 )
+
+// 수정안 버튼은 4개까지, 수정안 버튼 이름(act_fix_ 로 시작)만 받는다.
+const fixActionsMax = 4
+
+var fixActionID = regexp.MustCompile(`^act_fix_[a-z_]{1,30}$`)
 
 // FixTarget 은 수정안이 고치려는 리소스다 (조사가 본 것).
 type FixTarget struct {
@@ -79,6 +89,8 @@ type FixIncoming struct {
 	History    []FixStep   `json:"history"`
 	Place      string      `json:"place"`  // 진행 글의 key (채널 글 fingerprint)
 	Thread     string      `json:"thread"` // 진행 글이 달린 Slack 스레드 (그 스레드의 보고서 카드가 있는 채널에서도 보인다)
+	Slack      string      `json:"slack"`  // 진행 글이 있는 Slack 채널 ID (수정안 화면의 버튼을 그 글에서 누른 것처럼 넘긴다)
+	Actions    []BotAction `json:"actions"`
 	CreatedBy  string      `json:"created_by"`
 	CreatedAt  *time.Time  `json:"created_at"`
 }
@@ -125,6 +137,10 @@ func (f *FixIncoming) Clean() error {
 	if f.PR != nil && *f.PR <= 0 || f.Attempts < 0 || f.Attempts > 100 {
 		return access.ErrInvalid
 	}
+	if f.Slack != "" && !fixSlack.MatchString(f.Slack) {
+		return access.ErrInvalid
+	}
+	f.Actions = cleanFixActions(f.Actions, f.ID)
 	if f.CreatedBy != "" && !fixCreator.MatchString(f.CreatedBy) {
 		f.CreatedBy = ""
 	}
@@ -161,6 +177,33 @@ func (f *FixIncoming) Clean() error {
 	return nil
 }
 
+// cleanFixActions 는 수정안 버튼만 남긴다: 이름이 맞고, 값이 그 수정안 id 이고, 같은 이름은 한 번. 문구는 줄인다.
+func cleanFixActions(in []BotAction, id string) []BotAction {
+	out := []BotAction{}
+	seen := map[string]bool{}
+	for _, a := range in {
+		if len(out) == fixActionsMax || !fixActionID.MatchString(a.ID) || a.Value != id || seen[a.ID] {
+			continue
+		}
+		seen[a.ID] = true
+		a.Label = clipRunes(a.Label, 30)
+		if a.Label == "" {
+			continue
+		}
+		if a.Style != "primary" && a.Style != "danger" {
+			a.Style = ""
+		}
+		if c := a.Confirm; c != nil {
+			c.Title, c.Text, c.OK = clipRunes(c.Title, 60), clipRunes(c.Text, 300), clipRunes(c.OK, 20)
+			if c.Text == "" {
+				a.Confirm = nil
+			}
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 // SaveFix 는 받은 수정안을 저장한다. 같은 id 면 고친다. 채널에 묶인 받는 토큰은 넣지 못한다 (챗봇만).
 func (s *Store) SaveFix(ctx context.Context, h Hook, f FixIncoming) error {
 	if h.Channel != "" {
@@ -183,8 +226,8 @@ func (s *Store) SaveFix(ctx context.Context, h Hook, f FixIncoming) error {
 	}
 	_, err := s.pool.Exec(ctx, `
 insert into fix_proposal (id, state, label, terminal, kind, incident, title, reason, hypothesis, repo, path, branch, pr, attempts, error,
-  targets, changes, impact, diff, history, place, created_by, created_at, thread)
-values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23,$24)
+  targets, changes, impact, diff, history, place, created_by, created_at, thread, slack, actions)
+values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23,$24,$25,$26::jsonb)
 on conflict (id) do update set state = excluded.state, label = excluded.label, terminal = excluded.terminal, kind = excluded.kind,
   incident = excluded.incident, title = excluded.title, reason = excluded.reason, hypothesis = excluded.hypothesis, repo = excluded.repo,
   path = excluded.path, branch = excluded.branch, pr = excluded.pr, attempts = excluded.attempts, error = excluded.error,
@@ -192,16 +235,18 @@ on conflict (id) do update set state = excluded.state, label = excluded.label, t
   diff = case when excluded.diff = '' then fix_proposal.diff else excluded.diff end, history = excluded.history,
   place = case when excluded.place = '' then fix_proposal.place else excluded.place end,
   thread = case when excluded.thread = '' then fix_proposal.thread else excluded.thread end,
+  slack = case when excluded.slack = '' then fix_proposal.slack else excluded.slack end, actions = excluded.actions,
   created_by = case when fix_proposal.created_by = '' then excluded.created_by else fix_proposal.created_by end, updated_at = now()`,
 		f.ID, f.State, f.Label, f.Terminal, f.Kind, f.Incident, f.Title, f.Reason, f.Hypothesis, f.Repo, f.Path, f.Branch, f.PR, f.Attempts, f.Error,
-		j(targets), j(changes), j(impact), f.Diff, j(history), f.Place, f.CreatedBy, created, f.Thread)
+		j(targets), j(changes), j(impact), f.Diff, j(history), f.Place, f.CreatedBy, created, f.Thread, f.Slack, j(f.Actions))
 	if err != nil {
 		return fmt.Errorf("수정안 저장: %w", err)
 	}
 	return nil
 }
 
-// Fix 는 화면에 보이는 수정안이다. Message 는 진행 글 (볼 수 있는 채널의 것, 버튼과 누른 표시가 여기에 있다).
+// Fix 는 화면에 보이는 수정안이다. Actions 는 지금 누를 수 있는 버튼, Acting 은 누른 뒤 챗봇이 처리하는 중인 것이다.
+// Message 는 진행 글 (볼 수 있는 채널에 있을 때).
 type Fix struct {
 	ID          string      `json:"id"`
 	State       string      `json:"state"`
@@ -229,6 +274,8 @@ type Fix struct {
 	UpdatedAt   time.Time   `json:"updatedAt"`
 	Channel     string      `json:"channel,omitempty"`
 	ChannelName string      `json:"channelName,omitempty"`
+	Actions     []BotAction `json:"actions"`
+	Acting      *Acting     `json:"acting,omitempty"`
 	Message     *Message    `json:"message,omitempty"`
 }
 
@@ -242,14 +289,26 @@ type FixFilter struct {
 }
 
 const fixCols = `f.id, f.state, f.label, f.terminal, f.kind, f.incident, f.title, f.reason, f.hypothesis, f.repo, f.path, f.branch, f.pr, f.attempts,
-  f.error, f.targets, f.changes, f.impact, f.history, f.created_by, coalesce(u.name, ''), f.created_at, f.updated_at`
+  f.error, f.targets, f.changes, f.impact, f.history, f.created_by, coalesce(u.name, ''), f.created_at, f.updated_at,
+  case when f.slack <> '' and f.place <> '' or v.mid <> 0 then f.actions else '[]' end,
+  (select jsonb_build_object('action', a.action_id, 'by', coalesce(au.name, ''), 'status', a.status, 'at', a.created_at)
+   from channel_action a left join access_user au on au.id = a.user_id
+   where a.fix_id = f.id and a.created_at > f.updated_at order by a.id desc limit 1)`
 
 func scanFix(r pgx.Row, more ...any) (Fix, error) {
 	var f Fix
-	var targets, changes, impact, history []byte
+	var targets, changes, impact, history, actions, acting []byte
 	var by, name string
 	err := r.Scan(append([]any{&f.ID, &f.State, &f.Label, &f.Terminal, &f.Kind, &f.Incident, &f.Title, &f.Reason, &f.Hypothesis, &f.Repo, &f.Path,
-		&f.Branch, &f.PR, &f.Attempts, &f.Error, &targets, &changes, &impact, &history, &by, &name, &f.CreatedAt, &f.UpdatedAt}, more...)...)
+		&f.Branch, &f.PR, &f.Attempts, &f.Error, &targets, &changes, &impact, &history, &by, &name, &f.CreatedAt, &f.UpdatedAt, &actions, &acting}, more...)...)
+	_ = json.Unmarshal(actions, &f.Actions)
+	if f.Actions == nil {
+		f.Actions = []BotAction{}
+	}
+	if len(acting) > 0 {
+		f.Acting = &Acting{}
+		_ = json.Unmarshal(acting, f.Acting)
+	}
 	_ = json.Unmarshal(targets, &f.Targets)
 	_ = json.Unmarshal(changes, &f.Changes)
 	_ = json.Unmarshal(impact, &f.Impact)
@@ -415,4 +474,66 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 		return Fix{}, fmt.Errorf("수정안 진행 글: %w", err)
 	}
 	return f, nil
+}
+
+// ActFix 는 수정안 화면에서 버튼을 누른다. 수정안이 보이는 채널의 챗봇 조치 승인(channel.act, "기타 알림" 은 최고 관리자)이 있어야 한다.
+// 채널 버튼과 같이 감사 기록에 남고, 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리한다. 처리하면 수정안이 새 상태로 다시 온다.
+func (s *Store) ActFix(ctx context.Context, who Actor, id, action string) error {
+	f, err := s.FixDetail(ctx, who, id) // 볼 수 없으면 ErrNotFound
+	if err != nil {
+		return err
+	}
+	c := change{action: "fix.act", target: f.Channel, detail: map[string]any{"fix": id, "action": action}}
+	_, err = s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
+		if !access.Catalog[access.ChannelAct].Ready {
+			return "", access.ErrDenied
+		}
+		if f.Channel == UnsortedChannel {
+			if !st.Root(who.ID) {
+				return "", access.ErrDenied
+			}
+		} else if _, err := channelUnit(ctx, tx, st, who.ID, f.Channel, access.ChannelAct); err != nil {
+			return "", err
+		}
+		var raw []byte
+		var slack, place string
+		err := tx.QueryRow(ctx, `select actions, slack, place from fix_proposal where id = $1 for update`, id).Scan(&raw, &slack, &place)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", access.ErrNotFound
+		}
+		if err != nil {
+			return "", fmt.Errorf("수정안 조회: %w", err)
+		}
+		var actions []BotAction
+		_ = json.Unmarshal(raw, &actions)
+		var picked *BotAction
+		for i := range actions {
+			if actions[i].ID == action {
+				picked = &actions[i]
+			}
+		}
+		var message *int64
+		if f.Message != nil {
+			message = &f.Message.ID
+		}
+		if picked == nil || (slack == "" || place == "") && message == nil {
+			return "", access.ErrInvalid // 버튼이 없어졌다 (이미 처리되어 상태가 바뀜), 또는 넘길 Slack 글을 모른다
+		}
+		c.detail["label"] = picked.Label
+		var recent bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from channel_action where (fix_id = $1 or message_id = $2) and action_id = $3 and created_at > $4)`,
+			id, message, action, time.Now().Add(-actRepeatWait)).Scan(&recent); err != nil {
+			return "", fmt.Errorf("버튼 기록 조회: %w", err)
+		}
+		if recent {
+			return "", ErrTooMany // 두 번 누름, 또는 다른 사람이 방금 누름 (채널 글에서 누른 것도 센다)
+		}
+		var aid int64
+		if err := tx.QueryRow(ctx, `insert into channel_action (message_id, fix_id, action_id, value, user_id) values ($1, $2, $3, $4, $5) returning id`,
+			message, id, action, picked.Value, who.ID).Scan(&aid); err != nil {
+			return "", fmt.Errorf("버튼 기록 저장: %w", err)
+		}
+		return strconv.FormatInt(aid, 10), nil
+	})
+	return err
 }

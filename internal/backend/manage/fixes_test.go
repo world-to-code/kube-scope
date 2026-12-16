@@ -71,6 +71,13 @@ func TestFixHook(t *testing.T) {
 	if c := call("ksh_free", ok); c != http.StatusOK || len(f.saved) != 1 || f.saved[0].Place != "200.5" {
 		t.Errorf("넣기: %d %+v", c, f.saved)
 	}
+	// 수정안 버튼과 진행 글의 Slack 채널: 이 수정안의 버튼만 남는다
+	withActions := `{"id":"f3a9c1aa00bb","state":"ready","kind":"config","place":"200.5","slack":"C0123ABCD",` +
+		`"actions":[{"id":"act_fix_pr","value":"f3a9c1aa00bb","label":"PR 올리기","style":"primary","confirm":{"title":"PR 올리기","text":"PR 로 올립니다.","ok":"확인"}},` +
+		`{"id":"act_fix_pr","value":"000000000000","label":"남의 것"}]}`
+	if c := call("ksh_free", withActions); c != http.StatusOK || len(f.saved) != 2 || f.saved[1].Slack != "C0123ABCD" || len(f.saved[1].Actions) != 1 {
+		t.Errorf("버튼과 넣기: %d %+v", c, f.saved)
+	}
 }
 
 type fakePulls map[string]*github.PullStatus

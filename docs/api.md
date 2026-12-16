@@ -790,15 +790,16 @@ interface Member extends ResourceRef {
 - `GET /channels/{id}/messages`, `POST /channels/{id}/read`: 글 읽기와 읽음 표시. `GET /channel-messages` 는 파드 하나를 가리키는 글을 볼 수 있는 채널에서 모은다.
 - `POST /channels/{id}/ask`: 챗봇에게 묻기 (`channel.ask`, 한 사람이 1분에 5번). `GET /rooms/access`, `POST /rooms/ask` 는 리소스 상세에서 묻는 "나만 보는 질문방" 이다.
 - `POST /channels/{id}/messages/{message}/act`: 챗봇 글의 버튼 누르기 (`channel.act`). KubeScope 는 누른 것을 적어 둘 뿐 조치를 실행하지 않는다.
-- `GET /fixes?open=true&namespace=&kind=&name=`, `GET /fixes/{id}`: 챗봇이 낸 수정안. 진행 글이 들어간 채널을 볼 수 있으면 보인다. 진행 글이 채널에 없으면 같은 Slack 스레드(`thread`)의 보고서 카드가 있는 채널로 본다. `namespace`·`kind`·`name` 은 대상 하나가 모두 맞는 것만. 상세에만 `diff` 와 진행 글(`message`, 버튼)이 있다.
+- `GET /fixes?open=true&namespace=&kind=&name=`, `GET /fixes/{id}`: 챗봇이 낸 수정안. 진행 글이 들어간 채널을 볼 수 있으면 보인다. 진행 글이 채널에 없으면 같은 Slack 스레드(`thread`)의 보고서 카드가 있는 채널로 본다. `namespace`·`kind`·`name` 은 대상 하나가 모두 맞는 것만. `actions` 는 지금 누를 수 있는 버튼, `acting` 은 누른 뒤 챗봇이 처리하는 중인 것이다. 상세에만 `diff` 와 진행 글(`message`)이 있다.
 - `GET /fixes/{id}/pull`: 수정안 PR 의 지금 상태(열림·병합·닫힘, 리뷰한 사람마다 마지막 판정, head 커밋의 검사). 연결한 GitHub App 으로 읽고 1분 기억한다. 읽지 못하면 `pull: null` 과 `reason`(`no_pr`, `not_linked`, `unreadable`).
+- `POST /fixes/{id}/act` `{"action": "act_fix_pr"}`: 수정안 버튼을 누른다. 수정안이 보이는 채널의 `channel.act` 가 있어야 한다("기타 알림" 은 최고 관리자). 지금 `actions` 에 있는 버튼만 되고, 같은 버튼은 1분 안에 다시 누를 수 없다(429). 누른 것은 채널 버튼과 같이 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리하고, 감사 기록에 `fix.act` 로 남는다.
 - `GET|POST /channels/{id}/hooks`, `GET|POST /channel-hooks`, `DELETE /channel-hooks/{id}`: 받는 토큰. 채널에 묶인 것과 묶이지 않은 것(최고 관리자)이 있다.
 
 `/hooks/*` 는 `/api` 밖이라 공개 주소(web)로는 나가지 않고, 받는 토큰(`Authorization: Bearer`)으로만 부른다.
 
 - `POST /hooks/alertmanager`: Alertmanager 의 webhook 본문 그대로.
 - `POST /hooks/messages`: 챗봇 같은 프로그램의 글. `reply_to` 가 있으면 질문의 답, 같은 `key` 면 한 줄을 고친다.
-- `POST /hooks/fixes`: 챗봇이 낸 수정안 하나를 통째로 (채널에 묶이지 않은 토큰만). 같은 `id` 면 한 줄을 고친다. `place` 는 진행 글의 key, `thread` 는 진행 글이 달린 Slack 스레드다. 본문 256KiB 까지.
+- `POST /hooks/fixes`: 챗봇이 낸 수정안 하나를 통째로 (채널에 묶이지 않은 토큰만). 같은 `id` 면 한 줄을 고친다. `place` 는 진행 글의 key, `thread` 는 진행 글이 달린 Slack 스레드, `slack` 은 진행 글이 있는 Slack 채널 ID 다. `actions` 는 지금 누를 수 있는 버튼(`act_fix_` 로 시작하고 값이 그 수정안 `id` 인 것, 4개까지)이다. 본문 256KiB 까지.
 - `GET /hooks/questions?wait=`: 챗봇이 아직 가져가지 않은 질문과 눌린 버튼(`actions`)을 가져간다. 최대 20초 기다린다.
 
 ## 대화 도구 계정 연결 /api/v1/chat-links/* 와 /hooks/chat-links/*, /hooks/delegations

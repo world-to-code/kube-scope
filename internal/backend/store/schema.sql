@@ -345,6 +345,9 @@ create table if not exists fix_proposal (
 );
 create index if not exists fix_proposal_updated on fix_proposal (updated_at desc);
 alter table fix_proposal add column if not exists thread text not null default '';
+-- 수정안의 Slack 진행 글이 있는 채널 ID 와 지금 누를 수 있는 버튼. 진행 글이 KubeScope 채널에 없어도 수정안 화면에서 누른다.
+alter table fix_proposal add column if not exists slack   text  not null default '';
+alter table fix_proposal add column if not exists actions jsonb not null default '[]';
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,
@@ -357,6 +360,10 @@ create table if not exists channel_action (
 );
 create index if not exists channel_action_asked on channel_action (id) where status = 'asked';
 create index if not exists channel_action_message on channel_action (message_id, created_at desc);
+-- 수정안 화면에서 누른 버튼: 진행 글이 채널에 없을 수 있어 수정안에 묶는다 (가져갈 때 수정안의 Slack 글로 넘긴다)
+alter table channel_action alter column message_id drop not null;
+alter table channel_action add column if not exists fix_id text references fix_proposal (id) on delete cascade;
+create index if not exists channel_action_fix on channel_action (fix_id, created_at desc) where fix_id is not null;
 -- 챗봇이 아직 가져가지 않은 질문 (status: asked → taken)
 create index if not exists channel_message_asked on channel_message (id) where kind = 'question' and status = 'asked';
 create table if not exists channel_read (

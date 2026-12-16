@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { channelsQuery, fixesQuery, fixQuery } from "../../api/queries";
@@ -10,7 +10,8 @@ import { useNow } from "../../lib/clock";
 import { CLUSTER_NAMESPACE_PARAM, isKind, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
-import { ActionBar } from "../channels/ChannelActions";
+import { FixActions } from "./FixActions";
+import { diffRows, diffStat, HUMAN_TURN, progressOf, STAGES, type Progress } from "./fixFlow";
 import { FixPullPanel } from "./FixPullPanel";
 
 // 상태 색: 끝나고 잘 된 것, 실패·막힌 것, 사람을 기다리는 것, 진행 중인 것
@@ -46,15 +47,37 @@ function prURL(f: Fix): string | null {
   return f.repo && f.pr ? `https://github.com/${f.repo}/pull/${f.pr}` : null;
 }
 
-const GRID = "grid grid-cols-[minmax(0,2fr)_150px_minmax(0,1.2fr)_minmax(0,1fr)_120px_72px] items-center gap-4 px-5";
+const GRID = "grid grid-cols-[minmax(0,2fr)_170px_minmax(0,1.2fr)_minmax(0,1fr)_110px_64px] items-center gap-4 px-5";
+
+/** 단계 막대: 지나온 단계는 채우고, 멈춘 단계는 붉게. 모르는 상태면 그리지 않는다. */
+export function StageBar({ progress, compact = false }: { progress: Progress; compact?: boolean }) {
+  if (!progress) return null;
+  const { at, stopped, done } = progress;
+  const name = STAGES[at]?.label ?? "";
+  return (
+    <span
+      role="img"
+      aria-label={stopped ? `${name} 단계에서 멈춤` : done ? "모든 단계를 마침" : `${STAGES.length}단계 중 ${at + 1}단계 ${name}`}
+      className={`flex items-center gap-0.5 ${compact ? "w-[120px]" : "w-full"}`}
+    >
+      {STAGES.map((st, i) => {
+        const cls =
+          i < at || done ? "bg-st-healthy" : i === at ? (stopped ? "bg-st-error" : "bg-accent") : "bg-line";
+        return <span key={st.key} className={`h-1 flex-1 rounded-full ${cls}`} />;
+      })}
+    </span>
+  );
+}
 
 function Row({ fix, now }: { fix: Fix; now: number }) {
   const at = parseTime(fix.updatedAt) ?? now;
   const t = fix.targets[0];
+  const turn = HUMAN_TURN.has(fix.state) && !fix.acting;
   return (
     <li className="border-b border-line">
-      <div className={`group relative ${GRID} min-h-[56px] py-2 hover:bg-raised`}>
-        <span className="flex min-w-0 flex-col">
+      <div className={`group relative ${GRID} min-h-[60px] py-2 hover:bg-raised`}>
+        {turn ? <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-st-degraded" /> : null}
+        <span className="flex min-w-0 flex-col gap-0.5">
           <Link to={`/fixes/${encodeURIComponent(fix.id)}`} className="truncate text-base font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2" title={fix.title}>
             {fix.title || `수정안 ${fix.id.slice(0, 8)}`}
           </Link>
@@ -64,8 +87,12 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
             {fix.channelName ? ` · ${fix.channelName}` : ""}
           </span>
         </span>
-        <span>
-          <StateBadge fix={fix} />
+        <span className="flex min-w-0 flex-col items-start gap-1.5">
+          <span className="flex items-center gap-1.5">
+            <StateBadge fix={fix} />
+            {fix.acting ? <span className="text-xs font-semibold text-accent">처리 중</span> : turn ? <span className="text-xs font-semibold text-st-degraded">내 차례</span> : null}
+          </span>
+          <StageBar progress={progressOf(fix)} compact />
         </span>
         <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
           {t ? (
@@ -91,20 +118,49 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
   );
 }
 
+// 목록 보기: 사람 차례(정할 것) · 진행 중 · 끝남 · 전체
+const VIEWS = [
+  { key: "turn", label: "내 차례", pick: (f: Fix) => HUMAN_TURN.has(f.state) && !f.terminal },
+  { key: "open", label: "진행 중", pick: (f: Fix) => !f.terminal },
+  { key: "done", label: "끝남", pick: (f: Fix) => f.terminal },
+  { key: "all", label: "전체", pick: () => true },
+] as const;
+type View = (typeof VIEWS)[number]["key"];
+
+function viewOf(sp: URLSearchParams): View {
+  const v = sp.get("view");
+  if (VIEWS.some((x) => x.key === v)) return v as View;
+  return sp.get("all") === "1" ? "all" : "open";
+}
+
+function matches(f: Fix, q: string): boolean {
+  if (!q) return true;
+  const hay = [f.title, f.id, f.repo, f.path, f.label, f.channelName, ...f.targets.map((t) => `${t.kind} ${t.namespace}/${t.name}`)].join(" ").toLowerCase();
+  return q
+    .toLowerCase()
+    .split(/\s+/)
+    .every((w) => hay.includes(w));
+}
+
 function FixList() {
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
+  const [text, setText] = useState("");
   const now = useNow();
-  const open = sp.get("all") !== "1";
+  const view = viewOf(sp);
   const namespace = url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM ? url.namespace : "";
-  const query = useQuery(fixesQuery(open, namespace));
-  const items = query.data?.items ?? [];
-  const setOpen = (v: boolean) =>
+  const query = useQuery(fixesQuery(false, namespace));
+  const all = useMemo(() => query.data?.items ?? [], [query.data]);
+  const counts = useMemo(() => Object.fromEntries(VIEWS.map((v) => [v.key, all.filter(v.pick).length])) as Record<View, number>, [all]);
+  const pick = (VIEWS.find((v) => v.key === view) ?? VIEWS[1]).pick;
+  const items = all.filter((f) => pick(f) && matches(f, text.trim()));
+  const setView = (v: View) =>
     setSp(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (v) next.delete("all");
-        else next.set("all", "1");
+        next.delete("all");
+        if (v === "open") next.delete("view");
+        else next.set("view", v);
         return next;
       },
       { replace: true },
@@ -112,56 +168,71 @@ function FixList() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3">
-        <p className="min-w-0 text-sm text-ink-2">
-          <span className="font-bold text-ink">
-            {namespace ? `${namespaceLabel(namespace)} 네임스페이스의 ` : ""}
-            {open ? "진행 중인 수정안" : "수정안"}
-            {query.data ? ` ${items.length}건` : ""}
-          </span>
-          <span className="ml-2">챗봇이 조사 끝에 낸 설정·코드 변경입니다. 진행 글이 들어간 채널을 볼 수 있으면 보입니다. 줄을 누르면 바뀌는 줄과 기록을 봅니다.</span>
-        </p>
-        <div role="group" aria-label="보기" className="ml-auto inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong">
-          {[
-            { v: true, label: "진행 중" },
-            { v: false, label: "전체" },
-          ].map((o) => (
-            <button
-              key={o.label}
-              type="button"
-              aria-pressed={open === o.v}
-              onClick={() => setOpen(o.v)}
-              className={`h-8 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${open === o.v ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
-            >
-              {o.label}
-            </button>
-          ))}
+      <div className="flex shrink-0 flex-col gap-3 border-b border-line px-5 py-4">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-lg font-bold text-ink">{namespace ? `${namespaceLabel(namespace)} 네임스페이스의 수정안` : "수정안"}</h2>
+          <p className="min-w-0 text-sm text-ink-2">챗봇이 조사 끝에 낸 설정·코드 변경입니다. 줄을 누르면 바뀌는 줄을 보고 PR 을 올리거나 버릴 수 있습니다.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="보기" className="inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong">
+            {VIEWS.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                aria-pressed={view === o.key}
+                onClick={() => setView(o.key)}
+                className={`inline-flex h-8 items-center gap-1.5 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${view === o.key ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
+              >
+                {o.label}{" "}
+                {query.data ? (
+                  <span
+                    className={`tnum rounded px-1 text-xs ${o.key === "turn" && counts.turn > 0 ? "bg-st-degraded text-white" : view === o.key ? "bg-surface/20" : "bg-raised"}`}
+                  >
+                    {counts[o.key]}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <input
+            type="search"
+            aria-label="수정안 찾기"
+            placeholder="제목, 대상, 저장소로 찾기"
+            maxLength={80}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="ml-auto h-8 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 sm:w-72"
+          />
         </div>
       </div>
       {query.isPending ? (
-        <SkeletonRows rows={6} height={56} />
+        <SkeletonRows rows={6} height={60} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
-        <EmptyState
-          title={open ? "진행 중인 수정안이 없습니다" : "보이는 수정안이 없습니다"}
-          hint={
-            <>
-              채널의 조사 결과 카드에서 <strong>수정안 만들기</strong>를 누르면 챗봇이 고칠 곳을 찾아 여기에 올립니다. 수정안은 진행 글이 들어간 채널을 볼 수 있어야 보이고, 30일 동안 바뀌지 않으면
-              지웁니다.
-            </>
-          }
-          action={
-            open ? (
-              <button type="button" onClick={() => setOpen(false)} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold hover:bg-raised">
-                끝난 것도 보기
-              </button>
-            ) : undefined
-          }
-        />
+        text.trim() ? (
+          <EmptyState title="찾는 수정안이 없습니다" hint="다른 낱말로 찾거나 보기를 ‘전체’ 로 넓혀 보세요." />
+        ) : (
+          <EmptyState
+            title={view === "turn" ? "정할 수정안이 없습니다" : view === "open" ? "진행 중인 수정안이 없습니다" : view === "done" ? "끝난 수정안이 없습니다" : "보이는 수정안이 없습니다"}
+            hint={
+              <>
+                채널의 조사 결과 카드에서 <strong>수정안 만들기</strong>를 누르면 챗봇이 고칠 곳을 찾아 여기에 올립니다. 수정안은 그 Slack 스레드의 글이 들어간 채널을 볼 수 있어야 보이고, 30일 동안
+                바뀌지 않으면 지웁니다.
+              </>
+            }
+            action={
+              view !== "all" && counts.all > 0 ? (
+                <button type="button" onClick={() => setView("all")} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold hover:bg-raised">
+                  전체 보기
+                </button>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="min-w-[900px]">
+          <div className="min-w-[920px]">
             <div className={`${GRID} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}>
               <span>수정안</span>
               <span>상태</span>
@@ -182,23 +253,44 @@ function FixList() {
   );
 }
 
-/** 사람이 읽는 diff: 줄 머리의 +, - 로 색을 나눈다. */
-export function DiffLines({ diff }: { diff: string }) {
-  const lines = diff.split("\n");
+/** 사람이 읽는 diff: 줄 머리의 +, - 로 색을 나누고, @@ 머리가 있으면 원래·새 줄 번호를 붙인다. */
+export function DiffLines({ diff, path }: { diff: string; path?: string }) {
+  const { add, del } = diffStat(diff);
+  const rows = diffRows(diff);
+  const numbered = rows.some((r) => r.o || r.n);
   return (
-    <pre aria-label="바뀌는 줄" className="overflow-auto rounded-md border border-line bg-raised py-2 font-mono text-xs leading-5">
-      {lines.map((l, i) => {
-        const add = l.startsWith("+") && !l.startsWith("+++");
-        const del = l.startsWith("-") && !l.startsWith("---");
-        const head = l.startsWith("@@") || l.startsWith("+++") || l.startsWith("---");
-        const cls = add ? "bg-st-healthy-soft text-st-healthy" : del ? "bg-st-error-soft text-st-error" : head ? "text-ink-3" : "text-ink";
-        return (
-          <span key={i} className={`block px-3 whitespace-pre ${cls}`} data-diff={add ? "add" : del ? "del" : undefined}>
-            {l || " "}
-          </span>
-        );
-      })}
-    </pre>
+    <div className="overflow-hidden rounded-md border border-line">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-raised px-3 py-2 text-xs">
+        <span className="min-w-0 flex-1 truncate font-mono font-semibold text-ink">{path || "바뀌는 줄"}</span>
+        <span className="tnum font-bold text-st-healthy">+{add}</span>
+        <span className="tnum font-bold text-st-error">−{del}</span>
+        <button
+          type="button"
+          onClick={() => void navigator.clipboard?.writeText(diff)}
+          className="rounded border border-line-strong bg-surface px-2 py-0.5 font-semibold text-ink-2 hover:text-ink"
+        >
+          복사
+        </button>
+      </div>
+      <pre aria-label="바뀌는 줄" className="overflow-auto bg-surface py-1 font-mono text-xs leading-5">
+        {rows.map((r, i) => {
+          const cls = r.kind === "add" ? "bg-st-healthy-soft text-st-healthy" : r.kind === "del" ? "bg-st-error-soft text-st-error" : r.kind === "head" ? "text-ink-3" : "text-ink";
+          return (
+            <span key={i} className={`flex ${cls}`}>
+              {numbered ? (
+                <span aria-hidden className="tnum w-20 shrink-0 pr-2 text-right text-ink-3 select-none">
+                  <span className="inline-block w-8">{r.o}</span>
+                  <span className="inline-block w-8">{r.n}</span>
+                </span>
+              ) : null}
+              <span className="block px-3 whitespace-pre" data-diff={r.kind === "add" ? "add" : r.kind === "del" ? "del" : undefined}>
+                {r.l || " "}
+              </span>
+            </span>
+          );
+        })}
+      </pre>
+    </div>
   );
 }
 
@@ -237,13 +329,7 @@ function History({ steps, now }: { steps: FixStep[]; now: number }) {
   );
 }
 
-const TABS = [
-  { key: "changes", label: "바뀌는 것" },
-  { key: "diff", label: "Diff" },
-  { key: "pr", label: "PR" },
-  { key: "history", label: "기록" },
-] as const;
-type Tab = (typeof TABS)[number]["key"];
+type Tab = "changes" | "diff" | "pr" | "history";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -251,6 +337,31 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h3 className="text-sm font-bold text-ink">{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** 단계 표시: 이름과 막대. 지금 단계는 굵게, 멈춘 단계는 붉게. */
+function Stages({ progress }: { progress: Progress }) {
+  if (!progress) return null;
+  const { at, stopped, done } = progress;
+  return (
+    <ol aria-label="진행 단계" className="grid grid-cols-6 gap-1.5">
+      {STAGES.map((st, i) => {
+        const passed = i < at || done;
+        const here = i === at && !done;
+        const bar = passed ? "bg-st-healthy" : here ? (stopped ? "bg-st-error" : "bg-accent") : "bg-line";
+        const text = here ? (stopped ? "font-bold text-st-error" : "font-bold text-ink") : passed ? "text-ink-2" : "text-ink-3";
+        return (
+          <li key={st.key} aria-current={here ? "step" : undefined} className="flex min-w-0 flex-col gap-1">
+            <span className={`h-1.5 rounded-full ${bar}`} />
+            <span className={`truncate text-xs ${text}`}>
+              {st.label}
+              {here && stopped ? " · 멈춤" : ""}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -276,28 +387,35 @@ function FixDetail({ id }: { id: string }) {
     );
   const channel = channels.data?.items.find((c) => c.id === f.channel);
   const created = parseTime(f.createdAt) ?? now;
+  const updated = parseTime(f.updatedAt) ?? now;
   const pr = prURL(f);
+  const stat = f.diff ? diffStat(f.diff) : null;
+  const tabs: { key: Tab; label: string; extra?: string }[] = [
+    { key: "changes", label: "바뀌는 것" },
+    { key: "diff", label: "Diff", extra: stat ? `+${stat.add} −${stat.del}` : undefined },
+    { key: "pr", label: "PR", extra: f.pr ? `#${f.pr}` : undefined },
+    { key: "history", label: "기록", extra: f.history.length ? String(f.history.length) : undefined },
+  ];
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto bg-surface">
-      <div className="flex flex-col gap-3 border-b border-line px-5 py-4">
+      <div className="flex flex-col gap-4 border-b border-line px-5 py-4">
         {back}
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="min-w-0 text-lg font-bold text-ink">{f.title || `수정안 ${f.id.slice(0, 8)}`}</h2>
-          <StateBadge fix={f} />
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="min-w-0 text-lg font-bold text-ink">{f.title || `수정안 ${f.id.slice(0, 8)}`}</h2>
+            <StateBadge fix={f} />
+          </div>
+          <p className="text-sm text-ink-2">
+            {KIND_TEXT[f.kind] ?? f.kind} 수정안{f.incident ? ` · 장애 #${f.incident}` : ""} · {by(f)} ·{" "}
+            <span title={formatFull(created)}>{formatRelative(created, now)} 만듦</span> ·{" "}
+            <span title={formatFull(updated)}>{formatRelative(updated, now)} 바뀜</span>
+          </p>
         </div>
+        <Stages progress={progressOf(f)} />
+        <FixActions fix={f} channel={channel} now={now} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
-          <dt className="text-ink-3">만든 사람</dt>
-          <dd className="text-ink">{by(f)}</dd>
-          <dt className="text-ink-3">만든 때</dt>
-          <dd className="text-ink" title={formatFull(created)}>
-            {formatRelative(created, now)}
-          </dd>
-          <dt className="text-ink-3">종류</dt>
-          <dd className="text-ink">
-            {KIND_TEXT[f.kind] ?? f.kind} 수정안 · 시도 {f.attempts}번{f.incident ? ` · 장애 #${f.incident}` : ""}
-          </dd>
           <dt className="text-ink-3">고칠 곳</dt>
-          <dd className="min-w-0 truncate font-mono text-xs text-ink" title={f.repo ? `${f.repo} ${f.path ?? ""}` : undefined}>
+          <dd className="min-w-0 truncate font-mono text-xs leading-5 text-ink" title={f.repo ? `${f.repo} ${f.path ?? ""}` : undefined}>
             {f.repo ? `${f.repo}${f.path ? ` · ${f.path}` : ""}` : "—"}
           </dd>
           <dt className="text-ink-3">PR</dt>
@@ -310,6 +428,8 @@ function FixDetail({ id }: { id: string }) {
               <span className="text-ink-3">{f.branch ? `아직 없음 · 브랜치 ${f.branch}` : "아직 없음"}</span>
             )}
           </dd>
+          <dt className="text-ink-3">시도</dt>
+          <dd className="text-ink">{f.attempts}번</dd>
           <dt className="text-ink-3">진행 글</dt>
           <dd>
             {f.channel ? (
@@ -322,20 +442,19 @@ function FixDetail({ id }: { id: string }) {
             )}
           </dd>
         </dl>
-        {f.error ? <p className="rounded-md bg-st-error-soft px-3 py-2 text-sm text-st-error">{f.error}</p> : null}
-        {channel && f.message ? <ActionBar channel={channel} m={f.message} now={now} /> : null}
       </div>
       <div role="tablist" aria-label="수정안 보기" className="flex shrink-0 gap-1 border-b border-line px-5">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.key}
             type="button"
             role="tab"
             aria-selected={tab === t.key}
             onClick={() => setTab(t.key)}
-            className={`-mb-px h-10 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+            className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
           >
-            {t.label}
+            {t.label}{" "}
+            {t.extra ? <span className="tnum text-xs font-normal text-ink-3">{t.extra}</span> : null}
           </button>
         ))}
       </div>
@@ -373,6 +492,11 @@ function FixDetail({ id }: { id: string }) {
               ) : (
                 <p className="text-sm text-ink-3">아직 정해지지 않았습니다.</p>
               )}
+              {f.diff ? (
+                <button type="button" onClick={() => setTab("diff")} className="self-start text-sm font-semibold text-accent hover:underline">
+                  바뀌는 줄 보기{stat ? ` (+${stat.add} −${stat.del})` : ""}
+                </button>
+              ) : null}
             </Section>
             {f.impact.length ? (
               <Section title="영향">
@@ -385,7 +509,7 @@ function FixDetail({ id }: { id: string }) {
             ) : null}
           </>
         ) : tab === "diff" ? (
-          f.diff ? <DiffLines diff={f.diff} /> : <p className="text-sm text-ink-3">아직 바뀌는 줄이 없습니다. 챗봇이 고칠 곳을 찾으면 생깁니다.</p>
+          f.diff ? <DiffLines diff={f.diff} path={f.path} /> : <p className="text-sm text-ink-3">아직 바뀌는 줄이 없습니다. 챗봇이 고칠 곳을 찾으면 생깁니다.</p>
         ) : tab === "pr" ? (
           <FixPullPanel id={f.id} />
         ) : (

@@ -1,0 +1,101 @@
+import type { Fix } from "../../api/types";
+
+// 수정안이 지나는 단계. 상태 이름은 챗봇(kube-chatops)이 보내는 것이다. 모르는 상태면 단계를 그리지 않는다.
+export const STAGES = [
+  { key: "make", label: "만들기", states: ["queued", "locating", "writing"] },
+  { key: "check", label: "검사", states: ["checking", "waiting_ci"] },
+  { key: "decide", label: "결정", states: ["ready", "file_changed"] },
+  { key: "review", label: "PR 검토", states: ["pr_open"] },
+  { key: "ship", label: "반영", states: ["merged", "building", "deploying", "rolling_out"] },
+  { key: "verify", label: "확인", states: ["verifying", "not_improved", "reverting", "verified", "reverted"] },
+] as const;
+
+/** 단계 밖에서 끝난 상태 (그 전까지 간 단계에서 멈췄다) */
+const STOPPED = new Set(["failed", "discarded", "not_target", "stopped", "expired"]);
+
+export function stageOf(state: string): number {
+  return STAGES.findIndex((s) => (s.states as readonly string[]).includes(state));
+}
+
+export type Progress = { at: number; stopped: boolean; done: boolean } | null;
+
+/** 지금 단계. 단계 밖에서 끝났으면 기록에서 마지막으로 간 단계에서 멈춘 것으로 본다. */
+export function progressOf(f: Pick<Fix, "state" | "history">): Progress {
+  const i = stageOf(f.state);
+  if (i >= 0) return { at: i, stopped: false, done: f.state === "verified" || f.state === "reverted" };
+  if (!STOPPED.has(f.state)) return null;
+  let last = 0;
+  for (const h of f.history) last = Math.max(last, stageOf(h.from ?? ""), stageOf(h.to ?? ""));
+  return { at: last, stopped: true, done: false };
+}
+
+/** 사람이 정할 차례인 상태: PR 을 올릴지, 다시 만들지, PR 을 병합할지, 되돌릴지 */
+export const HUMAN_TURN = new Set(["ready", "file_changed", "pr_open", "not_improved"]);
+
+/** 지금 할 일 한 문장. 버튼이 있는 상태는 버튼이 무엇을 하는지까지. */
+export function nextStep(f: Pick<Fix, "state" | "terminal" | "pr">): string {
+  switch (f.state) {
+    case "queued":
+    case "locating":
+    case "writing":
+      return "챗봇이 고칠 파일을 찾아 수정안을 쓰고 있습니다. 끝나면 바뀌는 줄이 보입니다.";
+    case "checking":
+    case "waiting_ci":
+      return "수정안을 검사하고 있습니다. 통과하면 PR 을 올릴 수 있고, 그 전에 버릴 수도 있습니다.";
+    case "ready":
+      return "PR 을 올릴지 정해 주세요. 올리면 그 파일이 그 사이 바뀌지 않았는지 다시 보고 PR 을 엽니다. 병합은 저장소에서 사람이 합니다.";
+    case "file_changed":
+      return "수정안을 만든 뒤 그 파일이 바뀌었습니다. 바뀐 파일로 다시 만들거나 버리세요.";
+    case "pr_open":
+      return f.pr ? `PR #${f.pr} 을 저장소에서 검토하고 병합하세요. 병합하면 반영과 확인을 이어서 봅니다.` : "PR 을 올리고 있습니다.";
+    case "merged":
+    case "building":
+    case "deploying":
+    case "rolling_out":
+      return "병합한 변경이 클러스터에 반영되기를 기다리고 있습니다.";
+    case "verifying":
+      return "반영한 뒤 문제가 나아졌는지 지켜보고 있습니다.";
+    case "not_improved":
+      return "반영했지만 나아지지 않았습니다. 되돌리기 PR 을 올리거나 그대로 둘 수 있습니다.";
+    case "reverting":
+      return "되돌리기 PR 의 병합을 기다리고 있습니다.";
+    case "verified":
+      return "반영한 뒤 나아진 것을 확인했습니다.";
+    default:
+      return f.terminal ? "끝난 수정안입니다." : "챗봇이 진행하고 있습니다.";
+  }
+}
+
+/** diff 의 더한 줄·뺀 줄 수 */
+export function diffStat(diff: string): { add: number; del: number } {
+  let add = 0;
+  let del = 0;
+  for (const l of diff.split("\n")) {
+    if (l.startsWith("+") && !l.startsWith("+++")) add++;
+    else if (l.startsWith("-") && !l.startsWith("---")) del++;
+  }
+  return { add, del };
+}
+
+const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+export type DiffRow = { l: string; kind: "head" | "add" | "del" | "same"; o: string; n: string };
+
+/** diff 를 줄로 나눈다. @@ 머리가 있으면 원래(o)·새(n) 줄 번호를 붙인다. */
+export function diffRows(diff: string): DiffRow[] {
+  let oldNo = 0;
+  let newNo = 0;
+  return diff.split("\n").map((l): DiffRow => {
+    const h = HUNK.exec(l);
+    if (h) {
+      oldNo = Number(h[1]);
+      newNo = Number(h[2]);
+      return { l, kind: "head", o: "", n: "" };
+    }
+    if (l.startsWith("+++") || l.startsWith("---")) return { l, kind: "head", o: "", n: "" };
+    const on = oldNo > 0 || newNo > 0;
+    if (l.startsWith("+")) return { l, kind: "add", o: "", n: on ? String(newNo++) : "" };
+    if (l.startsWith("-")) return { l, kind: "del", o: on ? String(oldNo++) : "", n: "" };
+    return { l, kind: "same", o: on ? String(oldNo++) : "", n: on ? String(newNo++) : "" };
+  });
+}
