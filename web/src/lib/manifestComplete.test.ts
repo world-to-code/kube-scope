@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { ManifestFacts } from "../api/types";
 import type { CompleteResult } from "./policyComplete";
 import { pathAt, suggestManifest, type ManifestHints } from "./manifestComplete";
 
@@ -6,7 +7,7 @@ const asked: string[] = [];
 const hints: ManifestHints = {
   namespaces: ["demo", "shop"],
   names: async (ns, resource, prefix) => [`${ns}-${resource}-a`, `${ns}-${resource}-b`].filter((n) => n.includes(prefix)),
-  facts: async (ns) => {
+  facts: async (ns): Promise<ManifestFacts> => {
     asked.push(ns);
     return {
       nodeLabels: { "kubernetes.io/hostname": ["n1", "n2"], disk: ["ssd", "hdd"] },
