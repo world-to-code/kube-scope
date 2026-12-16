@@ -315,6 +315,35 @@ create unique index if not exists channel_message_bot on channel_message
 -- 챗봇 글의 스레드 답글 (Slack 스레드에 단 글: 상세 조사, 수정안 진행, 바뀌는 줄). parent 는 위 글의 key(fingerprint)
 alter table channel_message add column if not exists parent text not null default '';
 create index if not exists channel_message_bot_key on channel_message (fingerprint) where kind = 'bot' and fingerprint <> '';
+-- 챗봇이 낸 수정안 (설정·코드). 받는 곳 /hooks/fixes 가 상태가 바뀔 때마다 통째로 보낸다. place 는 진행 글의 key(채널 글 fingerprint):
+-- 그 글이 들어간 채널을 볼 수 있는 사람이 본다. 보관은 채널 기록과 같다.
+create table if not exists fix_proposal (
+  id          text        primary key,
+  state       text        not null,
+  label       text        not null default '',
+  terminal    boolean     not null default false,
+  kind        text        not null,
+  incident    bigint,
+  title       text        not null default '',
+  reason      text        not null default '',
+  hypothesis  text        not null default '',
+  repo        text        not null default '',
+  path        text        not null default '',
+  branch      text        not null default '',
+  pr          int,
+  attempts    int         not null default 0,
+  error       text        not null default '',
+  targets     jsonb       not null default '[]',
+  changes     jsonb       not null default '[]',
+  impact      jsonb       not null default '[]',
+  diff        text        not null default '',
+  history     jsonb       not null default '[]',
+  place       text        not null default '',
+  created_by  text        not null default '',
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists fix_proposal_updated on fix_proposal (updated_at desc);
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,

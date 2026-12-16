@@ -210,6 +210,14 @@ export const RolloutIcon = (p: P) => (
     <path d="M8 13V3.5M4.5 6.5 8 3l3.5 3.5M3 13h10" />
   </svg>
 );
+export const PullRequestIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="4.5" cy="3.5" r="1.5" />
+    <circle cx="4.5" cy="12.5" r="1.5" />
+    <circle cx="11.5" cy="12.5" r="1.5" />
+    <path d="M4.5 5v6M11.5 11V6.5a2 2 0 0 0-2-2H7M8.5 3 7 4.5 8.5 6" />
+  </svg>
+);
 export const IncidentIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M9 2 4 9h4l-1 5 5-7H8l1-5Z" />

@@ -9,6 +9,7 @@ import type {
   Channel,
   ChannelHook,
   ChannelMessage,
+  Fix,
   ChannelRoute,
   ClusterEntry,
   GitHubStatus,
@@ -240,6 +241,10 @@ export const api = {
     return (await res.json()) as { id: number };
   },
   /** 챗봇 글의 버튼을 누른다 (channel.act). 챗봇이 가져가 처리한다. */
+  fixes: (p: { open?: boolean; namespace?: string }, signal?: AbortSignal) =>
+    getJson<{ items: Fix[] }>("/fixes", { open: p.open ? "true" : undefined, namespace: p.namespace || undefined }, signal),
+  fix: (id: string, signal?: AbortSignal) => getJson<Fix>(`/fixes/${encodeURIComponent(id)}`, {}, signal),
+
   channelAct: async (id: string, message: number, action: string) => {
     await send("POST", `/channels/${encodeURIComponent(id)}/messages/${message}/act`, { action });
   },

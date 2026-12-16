@@ -34,6 +34,7 @@ import {
   OverviewIcon,
   RewindIcon,
   IncidentIcon,
+  PullRequestIcon,
   RolloutIcon,
   SearchIcon,
   ShieldIcon,
@@ -273,6 +274,11 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || (onReplay && via === "rollouts")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
         </RailLink>
+        {me.data?.user ? (
+          <RailLink to={{ pathname: "/fixes", search: carry }} active={/^\/fixes(\/|$)/.test(location.pathname)} compact={compact} icon={<PullRequestIcon {...iconSize} />}>
+            수정안
+          </RailLink>
+        ) : null}
         <RailLink to={exploreTo("changes")} active={(onExplore && url.tab === "changes") || (onReplay && via === "changes")} compact={compact} icon={<ChangesIcon {...iconSize} />}>
           변화 기록
         </RailLink>
@@ -364,6 +370,8 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
                 : "권한"
             : location.pathname.startsWith("/channels")
               ? "채널"
+            : /^\/fixes(\/|$)/.test(location.pathname)
+              ? "수정안"
             : location.pathname === "/create"
               ? "리소스 만들기"
             : /^\/inspect(\/|$)/.test(location.pathname)

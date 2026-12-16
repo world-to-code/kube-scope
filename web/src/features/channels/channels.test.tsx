@@ -342,6 +342,7 @@ describe("채널", () => {
           msg(52, { source: "chatops", kind: "bot", parent: "171.2", fingerprint: "171.5", title: "-", body: "수정안 · PR 을 올릴 수 있음",
             actions: [{ id: "act_fix_pr", value: "f3a9c1aa00bb", label: "PR 올리기", style: "primary" }] }),
           msg(51, { source: "chatops", kind: "bot", parent: "171.2", fingerprint: "171.3", title: "-", body: "상세 조사: 메모리 한도 1Gi 에서 OOMKilled" }),
+          msg(49, { source: "chatops", kind: "bot", fingerprint: "160.1", title: "수정안 · 병합됨", body: "수정안 · 병합됨\n사건 #700 · 수정안 `aaaabbbbcccc` · 시도 1번" }),
           msg(50, { source: "chatops", kind: "bot", fingerprint: "171.2", title: "조사 결과 · loki", body: "원인: 메모리 한도",
             actions: [{ id: "fix_make", value: "812", label: "수정안 만들기" }] }),
         ],
@@ -352,6 +353,9 @@ describe("채널", () => {
     const thread = await screen.findByRole("list", { name: "스레드 답글" });
     expect(within(thread).getByText("상세 조사: 메모리 한도 1Gi 에서 OOMKilled")).toBeTruthy();
     expect(within(thread).getByText("수정안 · PR 을 올릴 수 있음")).toBeTruthy();
+    // 수정안 진행 글에서 수정안 화면으로 (버튼 값의 id). 버튼이 빠진 뒤에는 꼬리의 "수정안 `id`" 로
+    expect(within(thread).getByRole("link", { name: /수정안 화면에서 보기/ })).toHaveAttribute("href", "/fixes/f3a9c1aa00bb");
+    expect(within(thread).getAllByRole("link", { name: /수정안 화면에서 보기/ })).toHaveLength(1);
     // 위 글이 불러온 범위에 없으면 따로, 표시를 달고
     expect(screen.getByText("위 글이 지난 답글")).toBeTruthy();
     expect(screen.getAllByText("스레드 답글").length).toBe(1);
@@ -361,6 +365,7 @@ describe("채널", () => {
     await user.click(within(thread).getByRole("button", { name: "PR 올리기" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c5/messages/52/act", body: { action: "act_fix_pr" } }));
+    expect(screen.getAllByRole("link", { name: /수정안 화면에서 보기/ }).map((l) => l.getAttribute("href"))).toContain("/fixes/aaaabbbbcccc");
     await user.click(screen.getByRole("button", { name: "스레드 접기" }));
     expect(screen.queryByText("상세 조사: 메모리 한도 1Gi 에서 OOMKilled")).toBeNull();
     expect(screen.getByRole("button", { name: "스레드 답글 2개" })).toBeTruthy();
