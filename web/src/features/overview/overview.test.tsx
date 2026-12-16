@@ -52,6 +52,29 @@ const page = (
 );
 
 describe("OverviewPage", () => {
+  it("진행 중인 수정안이 있으면 맨 위에 수와 사람을 기다리는 수를 알린다", async () => {
+    const now = new Date().toISOString();
+    const fix = (id: string, state: string, title: string) => ({ id, state, label: state === "ready" ? "PR 을 올릴 수 있음" : "검사 중", terminal: false, kind: "config", title, attempts: 1,
+      targets: [], changes: [], impact: [], history: [], createdBy: "dev", createdVia: "kubescope", createdAt: now, updatedAt: now });
+    stub([], [], [], {
+      "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
+      "/api/v1/fixes": () => ({ items: [fix("f3a9c1aa00bb", "ready", "loki 설정 수정안"), fix("aaaabbbbcccc", "checking", "web 설정 수정안")] }),
+    });
+    renderApp(page, "/");
+    const strip = await screen.findByRole("region", { name: "진행 중인 수정안" });
+    expect(within(strip).getByText("진행 중인 수정안 2개")).toBeInTheDocument();
+    expect(within(strip).getByText("사람을 기다림 1")).toBeInTheDocument();
+    expect(within(strip).getByRole("link", { name: "수정안 보기" })).toHaveAttribute("href", "/fixes");
+  });
+
+  it("로그인하지 않았으면 수정안을 묻지 않는다", async () => {
+    const { calls } = stub([]);
+    renderApp(page, "/");
+    await screen.findByRole("heading", { name: "모든 리소스가 정상입니다" });
+    expect(calls.some((c) => c.startsWith("/api/v1/fixes"))).toBe(false);
+    expect(screen.queryByRole("region", { name: "진행 중인 수정안" })).toBeNull();
+  });
+
   it("문제를 최상위 워크로드로 묶어 한 문장과 목록으로 말한다", async () => {
     const { calls } = stub([pod("cart-7d9-a"), pod("cart-7d9-b")]);
     renderApp(page, "/");
