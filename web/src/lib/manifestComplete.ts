@@ -22,7 +22,17 @@ export interface ManifestHints {
   namespaces: readonly string[];
   /** 네임스페이스 안의 이름을 찾는다. 쓸 때만 부른다 */
   names?: (namespace: string, resource: NameSource, prefix: string) => Promise<string[]>;
+  /** 이름을 찾을 네임스페이스. 없으면 글의 metadata.namespace 를 쓴다 */
+  namespace?: string;
+  /** 있는 리소스를 고친다: 종류·이름·네임스페이스는 바꿀 수 없으므로 그 자리는 추천하지 않는다 */
+  edit?: boolean;
 }
+
+/** 네임스페이스를 이름으로 고르는 라벨 (쿠버네티스가 네임스페이스마다 붙인다) */
+const NS_LABEL = "kubernetes.io/metadata.name";
+const nsMatch = (path: readonly string[]) => path.length >= 2 && path[path.length - 2] === "namespaceSelector" && path[path.length - 1] === "matchLabels";
+/** 고칠 때 metadata 에서 바꿀 수 있는 칸 */
+const EDIT_METADATA: ReadonlySet<string> = new Set(["labels", "annotations"]);
 
 const s = (d: string, v?: readonly string[]): Field => (v ? { t: "s", d, v } : { t: "s", d });
 const n = (d: string): Field => ({ t: "n", d });
@@ -334,15 +344,16 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
     const prefix = kv[5] ?? "";
     const quoted = (kv[4] ?? "") !== "";
     const from = pos - prefix.length;
-    const field = lookup(root, [...base, key]);
-    if (!field) return null;
     const wrap = (values: readonly string[], detail?: string): CompleteResult | null => {
       const opts = values.filter((v) => v.toLowerCase().startsWith(prefix.toLowerCase()) && v !== prefix);
       return opts.length ? { from, options: opts.map((v) => ({ label: v, apply: quoted ? v : quote(v), ...(detail ? { detail } : {}) })) } : null;
     };
-    if (base.length === 1 && base[0] === "metadata" && key === "namespace") return wrap(hints.namespaces, "네임스페이스");
+    if (nsMatch(base) && key === NS_LABEL) return wrap(hints.namespaces, "네임스페이스");
+    const field = lookup(root, [...base, key]);
+    if (!field) return null;
+    if (base.length === 1 && base[0] === "metadata" && key === "namespace") return hints.edit ? null : wrap(hints.namespaces, "네임스페이스");
     if (field.names && hints.names) {
-      const ns = /^\s+namespace:\s*["']?([\w.-]+)/m.exec(text)?.[1] ?? "";
+      const ns = hints.namespace || (/^\s+namespace:\s*["']?([\w.-]+)/m.exec(text)?.[1] ?? "");
       if (!ns) return null;
       return hints.names(ns, field.names, prefix).then((names) => wrap(names, "이 네임스페이스에 있는 것"), () => null);
     }
@@ -371,9 +382,15 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
     const prefix = key[2] ?? "";
     const path = pathAt(all, row, indent);
     if (indent > 0 && path.length === 0) return null;
+    if (hints.edit && path.length === 0) return null;
+    const from = lineStart + indent;
+    if (nsMatch(path)) {
+      return NS_LABEL.startsWith(prefix) && !siblings(all, row, indent).has(NS_LABEL) ? { from, options: [{ label: NS_LABEL, detail: "네임스페이스 이름으로 고르기", apply: `${NS_LABEL}: ` }] } : null;
+    }
     const field = lookup(root, path);
     if (!field?.f) return null;
-    return { from: lineStart + indent, options: keyOptions(field.f, siblings(all, row, indent), indent, prefix) };
+    const fields = hints.edit && path.length === 1 && path[0] === "metadata" ? Object.fromEntries(Object.entries(field.f).filter(([k]) => EDIT_METADATA.has(k))) : field.f;
+    return { from, options: keyOptions(fields, siblings(all, row, indent), indent, prefix) };
   }
   return null;
 }
