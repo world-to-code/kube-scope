@@ -241,8 +241,8 @@ export const api = {
     return (await res.json()) as { id: number };
   },
   /** 챗봇 글의 버튼을 누른다 (channel.act). 챗봇이 가져가 처리한다. */
-  fixes: (p: { open?: boolean; namespace?: string }, signal?: AbortSignal) =>
-    getJson<{ items: Fix[] }>("/fixes", { open: p.open ? "true" : undefined, namespace: p.namespace || undefined }, signal),
+  fixes: (p: { open?: boolean; namespace?: string; kind?: string; name?: string }, signal?: AbortSignal) =>
+    getJson<{ items: Fix[] }>("/fixes", { open: p.open ? "true" : undefined, namespace: p.namespace || undefined, kind: p.kind || undefined, name: p.name || undefined }, signal),
   fix: (id: string, signal?: AbortSignal) => getJson<Fix>(`/fixes/${encodeURIComponent(id)}`, {}, signal),
 
   channelAct: async (id: string, message: number, action: string) => {

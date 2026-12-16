@@ -109,6 +109,13 @@ func TestFixProposals(t *testing.T) {
 	if same, _ := s.Fixes(ctx, boss, FixFilter{Namespace: "demo"}); len(same) != 1 {
 		t.Errorf("같은 네임스페이스로 걸렀는데: %+v", same)
 	}
+	// 리소스 상세: 대상 하나가 종류·네임스페이스·이름 모두 맞아야
+	if mine, _ := s.Fixes(ctx, boss, FixFilter{Namespace: "demo", Kind: "StatefulSet", Name: "loki"}); len(mine) != 1 {
+		t.Errorf("대상으로 걸렀는데: %+v", mine)
+	}
+	if other, _ := s.Fixes(ctx, boss, FixFilter{Namespace: "demo", Kind: "Deployment", Name: "loki"}); len(other) != 0 {
+		t.Errorf("다른 종류로 걸렀는데: %+v", other)
+	}
 
 	// 진행 글이 어느 채널에도 없으면 아무도 못 본다
 	lost := fix

@@ -229,9 +229,11 @@ type Fix struct {
 	Message     *Message    `json:"message,omitempty"`
 }
 
-// FixFilter 는 목록 거르기다. Open 이면 끝나지 않은 것만.
+// FixFilter 는 목록 거르기다. Namespace·Kind·Name 은 대상 하나가 모두 맞아야 한다. Open 이면 끝나지 않은 것만.
 type FixFilter struct {
 	Namespace string
+	Kind      string
+	Name      string
 	Open      bool
 	Limit     int
 }
@@ -355,8 +357,10 @@ func (s *Store) Fixes(ctx context.Context, who Actor, filter FixFilter) ([]Fix, 
 		filter.Limit = fixListMax
 	}
 	rows, err := s.pool.Query(ctx, `select `+fixCols+`, v.ch `+fixVisible+`
-where ($3 = '' or exists (select 1 from jsonb_array_elements(f.targets) t where t->>'namespace' = $3)) and (not $4 or not f.terminal)
-order by f.updated_at desc limit $5`, ids, unsorted, filter.Namespace, filter.Open, filter.Limit)
+where (($3 = '' and $6 = '' and $7 = '') or exists (select 1 from jsonb_array_elements(f.targets) t
+  where ($3 = '' or t->>'namespace' = $3) and ($6 = '' or t->>'kind' = $6) and ($7 = '' or t->>'name' = $7)))
+  and (not $4 or not f.terminal)
+order by f.updated_at desc limit $5`, ids, unsorted, filter.Namespace, filter.Open, filter.Limit, filter.Kind, filter.Name)
 	if err != nil {
 		return nil, fmt.Errorf("수정안 목록: %w", err)
 	}

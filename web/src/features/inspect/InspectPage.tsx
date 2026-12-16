@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { resourceDetailQuery } from "../../api/queries";
+import { meQuery, resourceDetailQuery } from "../../api/queries";
 import type { ResourceRef } from "../../api/types";
 import { ChevronLeftIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -10,7 +10,9 @@ import { containerNames } from "../../lib/containers";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { groupOfKind } from "../../lib/resourceTable";
+import { useCluster } from "../../lib/cluster";
 import { useLiveValues } from "../../lib/useLiveValues";
+import { TargetFixes } from "../fixes/TargetFixes";
 import { PodLogsView } from "../explorer/PodLogs";
 import { YAML_KINDS } from "../../lib/yamlKinds";
 import { DescribeView } from "./DescribeView";
@@ -38,6 +40,9 @@ export default function InspectPage() {
     else void navigate(-1);
   };
   const live = useLiveValues();
+  // 수정안은 챗봇이 보는 (이 KubeScope 의) 클러스터의 것만 있다
+  const signedIn = Boolean(useQuery(meQuery()).data?.user);
+  const cluster = useCluster();
   const query = useQuery({ ...resourceDetailQuery(uid, url.at), enabled: uid !== "" });
   const data = query.data;
 
@@ -89,6 +94,7 @@ export default function InspectPage() {
             <DeleteAction key={`delete-${r.uid}`} target={r} />
           </div>
         ) : null}
+        {signedIn && cluster === "" ? <TargetFixes kind={r.kind} namespace={r.namespace} name={r.name} /> : null}
         <nav aria-label="보기" className="mt-1 -mb-px flex gap-1">
           {views.map((v) => {
             const on = v === view;

@@ -29,7 +29,7 @@ func (s *Server) FixRoutes(mux *http.ServeMux, c Fixes) {
 	mux.Handle("GET /api/v1/fixes", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		return list(c.Fixes(r.Context(), who, store.FixFilter{Namespace: q.Get("namespace"), Open: q.Get("open") == "true", Limit: limit}))
+		return list(c.Fixes(r.Context(), who, store.FixFilter{Namespace: q.Get("namespace"), Kind: q.Get("kind"), Name: q.Get("name"), Open: q.Get("open") == "true", Limit: limit}))
 	}))
 	mux.Handle("GET /api/v1/fixes/{id}", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
 		return c.FixDetail(r.Context(), who, r.PathValue("id"))
