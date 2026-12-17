@@ -197,6 +197,14 @@ describe("채널", () => {
     expect(screen.queryByRole("heading", { name: /받는 토큰/ })).toBeNull();
   });
 
+  it("관리자가 보는 빈 채널: 연결 조건도 받는 토큰도 없으면 글이 들어올 길이 없다고 알린다", async () => {
+    channels = [DEMO, { ...VIEW, canManage: true, routes: [] }];
+    extra = { "/channels/c2/hooks": { items: [] } };
+    setup("/channels/c2");
+    expect(await screen.findByText(/글이 들어올 길이 없습니다/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "설정 열기" }).getAttribute("href")).toBe("/channels/c2?tab=settings");
+  });
+
   it("설정: 연결 조건을 고쳐 저장하고, 받는 토큰은 한 번만 보인다", async () => {
     const user = setup("/channels/c1?tab=settings");
     const value = await screen.findByLabelText("조건 1 라벨 1 값");

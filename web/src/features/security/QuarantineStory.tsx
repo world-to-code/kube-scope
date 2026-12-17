@@ -256,7 +256,7 @@ function FlowNote({ flows, pending, failed }: { flows: FlowList | undefined; pen
   if (pending) text = "Hubble 에서 네트워크 흐름을 읽는 중…";
   else if (failed || !flows || flows.state === "unavailable") text = "Hubble Relay 에서 흐름을 읽지 못했습니다.";
   else if (flows.state === "forbidden") text = "네트워크 흐름은 이 파드의 ‘로그 보기’ 권한이 있어야 보입니다.";
-  else if (flows.state === "not_configured") text = "이 클러스터의 흐름은 읽지 않습니다.";
+  else if (flows.state === "not_configured") text = "이 클러스터의 흐름은 읽지 않습니다. Cilium Hubble 을 쓰면 연동(integrations.hubble)을 켜서 파드가 주고받은 연결을 볼 수 있습니다.";
   else {
     const dropped = flows.items.filter((f) => f.verdict === "dropped").reduce((n, f) => n + f.count, 0);
     const world = flows.items.filter((f) => f.direction === "out" && isWorld(f.peer)).length;
