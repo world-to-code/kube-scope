@@ -24,6 +24,7 @@ type Fixes interface {
 	Fixes(ctx context.Context, who store.Actor, filter store.FixFilter) ([]store.Fix, error)
 	FixDetail(ctx context.Context, who store.Actor, id string) (store.Fix, error)
 	ActFix(ctx context.Context, who store.Actor, id, action string) error
+	AuditFixReview(ctx context.Context, who store.Actor, fix string, detail map[string]any, reason string) error
 }
 
 // PullSource 는 저장소의 PR 하나를 읽는다. 읽을 수 없으면 nil.
@@ -84,6 +85,8 @@ func (s *Server) FixRoutes(mux *http.ServeMux, c Fixes) {
 		}
 		return nil, c.ActFix(r.Context(), who, r.PathValue("id"), in.Action)
 	}))
+	// 수정안 PR 에 내 GitHub 계정으로 쓰기 (줄 댓글, 답글, 해결, 리뷰 마치기, 전체 댓글). 리뷰는 줄 댓글을 여럿 담아 크다.
+	mux.Handle("POST /api/v1/fixes/{id}/review/{action}", s.wrapLimit(s.fixReviewWrite(c), 1<<20))
 	mux.Handle("POST "+auth.HookPath+"fixes", s.fixHook(c))
 }
 

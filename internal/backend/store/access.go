@@ -1093,3 +1093,13 @@ func (s *Store) AuditLogin(ctx context.Context, v Session, action string, allowe
 	}
 	return audit(ctx, s.pool, who, change{action: action}, outcome)
 }
+
+// AuditFixReview 는 수정안 PR 에 사람이 자기 GitHub 계정으로 쓴 것(줄 댓글, 답글, 리뷰, 해결)을 남긴다. 글 내용은 남기지 않는다.
+// reason 이 있으면 GitHub 가 받지 않은 것이다.
+func (s *Store) AuditFixReview(ctx context.Context, who Actor, fix string, detail map[string]any, reason string) error {
+	outcome := "allowed"
+	if reason != "" {
+		outcome = "denied"
+	}
+	return audit(ctx, s.pool, who, change{action: "fix.review", target: fix, detail: detail, reason: reason}, outcome)
+}
