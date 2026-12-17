@@ -19,6 +19,17 @@ interface Field {
   lab?: "node" | "pod";
   /** 값을 지금 클러스터에서 추천하는 칸 */
   hint?: "taintKey" | "taintValue" | "image" | "podKey";
+  /** 꼭 써야 하는 하위 키 (API 서버 스키마) */
+  r?: readonly string[];
+}
+
+/** API 서버 OpenAPI 에서 만든 필드 표 (backend `GET /live/schema`). 손으로 쓴 표와 같은 모양이고 설명은 영어 첫 문장이다. */
+export interface SchemaField {
+  t: Field["t"];
+  d?: string;
+  f?: Record<string, SchemaField>;
+  v?: readonly string[];
+  r?: readonly string[];
 }
 
 /** 이름을 찾는 곳: 카탈로그의 그룹·리소스. cluster 면 네임스페이스 없이 클러스터 범위에서 찾는다. Secret 은 이름만 (값은 읽지 않음) */
@@ -43,6 +54,8 @@ export interface ManifestHints {
   namespace?: string;
   /** 있는 리소스를 고친다: 종류·이름·네임스페이스는 바꿀 수 없으므로 그 자리는 추천하지 않는다 */
   edit?: boolean;
+  /** API 서버의 스키마 (없거나 못 읽으면 null). 있으면 손으로 쓴 표에 없는 칸과 모르는 종류도 추천한다 */
+  schema?: (apiVersion: string, kind: string) => Promise<SchemaField | null>;
 }
 
 /** 네임스페이스를 이름으로 고르는 라벨 (쿠버네티스가 네임스페이스마다 붙인다) */
@@ -249,6 +262,27 @@ function rootOf(kind: string): Field {
   return o("", f);
 }
 
+/**
+ * 손으로 쓴 표에 스키마를 더한다. 같은 칸은 손으로 쓴 것(한국어 설명, 이름·라벨 추천)을 쓰고,
+ * 표에 없는 칸은 스키마의 것을 뒤에 붙인다. 아무 키나 쓰는 map(라벨 추천 칸 등)은 스키마로 키를 정하지 않는다.
+ */
+export function mergeSchema(hand: Field | undefined, sch: SchemaField | undefined): Field {
+  if (!sch) return hand ?? { t: "o", d: "" };
+  if (!hand) {
+    const f = sch.f ? Object.fromEntries(Object.entries(sch.f).map(([k, v]) => [k, mergeSchema(undefined, v)])) : undefined;
+    return { t: sch.t, d: sch.d ?? "", ...(f ? { f } : {}), ...(sch.v?.length ? { v: sch.v } : {}), ...(sch.r?.length ? { r: sch.r } : {}) };
+  }
+  const out: Field = { ...hand };
+  if (!out.v && sch.v?.length) out.v = sch.v;
+  if (sch.r?.length) out.r = sch.r;
+  const mapLike = hand.t === "o" && !hand.f && (hand.lab !== undefined || sch.f === undefined);
+  if (!mapLike && (hand.f || sch.f) && (hand.t === sch.t || (hand.t === "o" && sch.t === "a") || (hand.t === "a" && sch.t === "o"))) {
+    const keys = [...Object.keys(hand.f ?? {}), ...Object.keys(sch.f ?? {}).filter((k) => !hand.f?.[k])];
+    out.f = Object.fromEntries(keys.map((k) => [k, mergeSchema(hand.f?.[k], sch.f?.[k])]));
+  }
+  return out;
+}
+
 const indentOf = (line: string) => line.length - line.trimStart().length;
 const KEY = /^(\s*)(?:-\s+)?([\w./-]+):\s*(.*)$/;
 const DASH = /^(\s*)-(?:\s+|$)/;
@@ -343,15 +377,24 @@ function quote(v: string): string {
   return /^[*&!|>%@`{[]|: |^(yes|no|on|off|null|~)$/i.test(v) || /^\d+(\.\d+)?$/.test(v) ? `"${v}"` : v;
 }
 
-/** 만들 리소스의 YAML 에서 커서 자리의 추천 */
+/** 만들 리소스의 YAML 에서 커서 자리의 추천. 스키마를 쓸 수 있으면 손으로 쓴 표에 더해서 찾는다. */
 export function suggestManifest(text: string, pos: number, hints: ManifestHints): CompleteResult | Promise<CompleteResult | null> | null {
+  const kind = /^kind:\s*["']?(\w+)/m.exec(text)?.[1] ?? "";
+  const apiVersion = /^apiVersion:\s*["']?([\w./-]+)/m.exec(text)?.[1] ?? "";
+  const hand = rootOf(kind);
+  if (!hints.schema || !kind || !apiVersion) return suggestIn(text, pos, hints, hand);
+  return hints.schema(apiVersion, kind).then(
+    (sch) => suggestIn(text, pos, hints, sch ? mergeSchema(hand, sch) : hand),
+    () => suggestIn(text, pos, hints, hand),
+  );
+}
+
+function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field): CompleteResult | Promise<CompleteResult | null> | null {
   const all = text.split("\n");
   const lines = text.slice(0, pos).split("\n");
   const row = lines.length - 1;
   const before = lines[row] ?? "";
   const lineStart = pos - before.length;
-  const kind = /^kind:\s*["']?(\w+)/m.exec(text)?.[1] ?? "";
-  const root = rootOf(kind);
   const nsOf = () => hints.namespace || (/^\s+namespace:\s*["']?([\w.-]+)/m.exec(text)?.[1] ?? "");
 
   // 키: 값
@@ -414,7 +457,7 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
     if (field?.t === "l" && field.v) return { from, options: field.v.filter((v) => v.startsWith(prefix)).map((v) => ({ label: v })) };
     if (field?.t === "a" && field.f) {
       const indent = (item[1] ?? "").length + 2;
-      return { from, options: keyOptions(field.f, new Set(), indent, prefix) };
+      return { from, options: keyOptions(field.f, new Set(), indent, prefix, field.r) };
     }
     return null;
   }
@@ -444,13 +487,14 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
     }
     if (!field?.f) return null;
     const fields = hints.edit && path.length === 1 && path[0] === "metadata" ? Object.fromEntries(Object.entries(field.f).filter(([k]) => EDIT_METADATA.has(k))) : field.f;
-    return { from, options: keyOptions(fields, siblings(all, row, indent), indent, prefix) };
+    return { from, options: keyOptions(fields, siblings(all, row, indent), indent, prefix, field.r) };
   }
   return null;
 }
 
-function keyOptions(fields: Record<string, Field>, used: ReadonlySet<string>, indent: number, prefix: string): Suggestion[] {
+function keyOptions(fields: Record<string, Field>, used: ReadonlySet<string>, indent: number, prefix: string, required?: readonly string[]): Suggestion[] {
+  const must = new Set(required ?? []);
   return Object.entries(fields)
     .filter(([name]) => !used.has(name) && name.toLowerCase().startsWith(prefix.toLowerCase()))
-    .map(([name, f]) => ({ label: name, detail: [f.d, TYPE[f.t]].filter(Boolean).join(" · "), apply: keyApply(name, f, indent) }));
+    .map(([name, f]) => ({ label: name, detail: [must.has(name) ? "필수" : "", f.d, TYPE[f.t]].filter(Boolean).join(" · "), apply: keyApply(name, f, indent) }));
 }
