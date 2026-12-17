@@ -51,6 +51,7 @@ export function FixPullPanel({ id, compact = false }: { id: string; compact?: bo
   const state = PR_STATE[p.state];
   const merged = parseTime(p.mergedAt);
   const passed = p.checks.filter((c) => checkLabel(c).label === "통과").length;
+  const failed = p.checks.filter((c) => checkLabel(c).label === "실패").length;
   return (
     <div className={`flex flex-col ${compact ? "gap-3" : "gap-5"}`}>
       <section aria-label="PR 상태" className="flex flex-col gap-1">
@@ -70,6 +71,7 @@ export function FixPullPanel({ id, compact = false }: { id: string; compact?: bo
         </p>
       </section>
 
+      <div className={compact ? "flex flex-col gap-3" : "grid gap-4 sm:grid-cols-2"}>
       <section aria-label="리뷰" className="flex flex-col gap-2">
         <h3 className="text-sm font-bold text-ink">리뷰</h3>
         {p.reviews.length === 0 ? (
@@ -79,9 +81,9 @@ export function FixPullPanel({ id, compact = false }: { id: string; compact?: bo
             {p.reviews.map((r) => {
               const v = REVIEW[r.state] ?? { label: r.state, tone: "text-ink-2" };
               return (
-                <li key={r.author} className="flex gap-2 text-sm">
-                  <span className="text-ink">{r.author}</span>
-                  <span className={`font-semibold ${v.tone}`}>{v.label}</span>
+                <li key={r.author} className="flex items-center gap-2 text-sm">
+                  <span className="font-semibold text-ink">{r.author}</span>
+                  <span className={`rounded bg-raised px-1.5 py-px text-xs font-bold ${v.tone}`}>{v.label}</span>
                 </li>
               );
             })}
@@ -91,7 +93,12 @@ export function FixPullPanel({ id, compact = false }: { id: string; compact?: bo
 
       <section aria-label="검사" className="flex flex-col gap-2">
         <h3 className="text-sm font-bold text-ink">
-          검사{p.checks.length > 0 ? <span className="ml-2 font-normal text-ink-2">{`${p.checks.length}개 중 ${passed}개 통과`}</span> : null}
+          검사
+          {p.checks.length > 0 ? (
+            <span className={`ml-2 rounded px-1.5 py-px text-xs font-bold ${failed > 0 ? "bg-st-error-soft text-st-error" : passed === p.checks.length ? "bg-st-healthy-soft text-st-healthy" : "bg-raised text-ink-2"}`}>
+              {failed > 0 ? `${failed}개 실패` : passed === p.checks.length ? "모두 통과" : `${p.checks.length}개 중 ${passed}개 통과`}
+            </span>
+          ) : null}
         </h3>
         {p.noChecks ? (
           <p className="text-sm text-ink-3">GitHub App 에 검사 읽기(Checks) 권한이 없어 검사 결과를 읽지 못했습니다. 접근 관리의 GitHub 연결에서 권한을 더하세요.</p>
@@ -117,6 +124,7 @@ export function FixPullPanel({ id, compact = false }: { id: string; compact?: bo
           </ul>
         )}
       </section>
+      </div>
     </div>
   );
 }

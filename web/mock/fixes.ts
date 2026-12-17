@@ -59,7 +59,7 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
     history: [
       step(300, "", "queued", "장애에서 수정안 만들기", "admin"), step(296, "checking", "ready", "dry-run 통과"), step(290, "ready", "pr_open", "PR 올리기", "admin"),
       step(260, "pr_open", "merged", "병합", "lee"), step(250, "merged", "deploying"), step(246, "deploying", "rolling_out"), step(240, "rolling_out", "verifying"),
-      step(60, "verifying", "analyzing", "3시간 동안 같은 경고"), step(58, "analyzing", "not_improved"),
+      step(60, "verifying", "analyzing", "15분 동안 최댓값 3 (기준 < 1)"), step(58, "analyzing", "not_improved"),
     ],
     retro: {
       cause: "hypothesis_wrong", causeLabel: "원인 가설이 틀림",
@@ -73,6 +73,12 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
       nextHypothesis: "ConfigMap 의 INDEX_NAME 이 아직 만들지 않은 색인을 가리킨다",
       before: "준비 실패 시간당 70회", after: "준비 실패 시간당 71회", canRework: true, reworkLeft: 1,
     },
+    actions: [
+      { id: "act_fix_reverify", value: "d3m0reco0003", label: "다시 확인", style: "primary", confirm: { title: "다시 확인", text: "지금 자료로 반영 결과를 다시 봅니다. 기준을 지키면 ‘나아짐’ 으로 바뀝니다. 저장소는 바꾸지 않습니다.", ok: "다시 확인" } },
+      { id: "act_fix_rework", value: "d3m0reco0003", label: "다시 고치기" },
+      { id: "act_fix_revert", value: "d3m0reco0003", label: "되돌리기", style: "danger" },
+      { id: "act_fix_discard", value: "d3m0reco0003", label: "그대로 두기" },
+    ],
     createdAt: at(300), updatedAt: at(58), channel: "demo", channelName: "shop 알림",
   };
 
@@ -84,7 +90,7 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
     targets: [{ kind: "Deployment", namespace: "monitoring", name: "grafana" }],
     changes: ["Deployment monitoring/grafana · volumes.dashboards.configMap.name grafana-dashboard → grafana-dashboards"],
     impact: ["Pod 가 다시 뜹니다"],
-    history: [step(2900, "", "queued", "Slack 에서 수정안 만들기"), step(2880, "ready", "pr_open", "PR 올리기"), step(2820, "pr_open", "merged", "병합", "kim"), step(2700, "verifying", "verified", "30분 동안 경고 0건")],
+    history: [step(2900, "", "queued", "Slack 에서 수정안 만들기"), step(2880, "ready", "pr_open", "PR 올리기"), step(2820, "pr_open", "merged", "병합", "kim"), step(2760, "rolling_out", "verifying"), step(2700, "verifying", "verified", "30분 동안 최댓값 0 (기준 < 1)")],
     createdAt: at(2900), updatedAt: at(2700), channel: "demo", channelName: "monitoring 알림",
   };
 

@@ -98,7 +98,7 @@ export function nextStep(f: Pick<Fix, "state" | "terminal" | "pr">): string {
     case "analyzing":
       return "반영했지만 나아지지 않아, 지표 전후와 이벤트·로그로 원인을 분석하고 있습니다.";
     case "not_improved":
-      return "반영했지만 나아지지 않았습니다. 원인 분석을 보고 다시 고칠지, 되돌릴지, 그대로 둘지 정해 주세요. 다시 고쳐도 PR 전에 한 번 더 묻습니다.";
+      return "반영했지만 나아지지 않았습니다. 그 뒤로 나아졌다면 다시 확인하고, 아니면 원인 분석을 보고 다시 고칠지, 되돌릴지, 버릴지 정해 주세요. 다시 고쳐도 PR 전에 한 번 더 묻습니다.";
     case "reworked":
       return "원인 분석을 바탕으로 새 수정안을 만들어 이어 갑니다.";
     case "reverting":
@@ -195,4 +195,87 @@ export function appForRepo<T extends { owner: string; ready: boolean }>(
   if (same) return same;
   const ready = apps.filter((a) => a.ready);
   return ready.length === 1 ? ready[0] : undefined;
+}
+
+/** 챗봇이 보내는 상태 이름을 사람이 읽는 말로. 모르는 이름은 그대로. */
+export const STATE_TEXT: Record<string, string> = {
+  queued: "만들기 시작",
+  locating: "고칠 곳 찾기",
+  writing: "수정안 쓰기",
+  checking: "검사",
+  waiting_ci: "저장소 CI 기다림",
+  ready: "준비됨",
+  file_changed: "그 사이 파일이 바뀜",
+  pr_open: "PR 올림",
+  merged: "병합됨",
+  building: "이미지 만들기",
+  deploying: "배포 반영 기다림",
+  rolling_out: "파드 바꿔 띄우기",
+  verifying: "반영 확인 시작",
+  analyzing: "원인 분석",
+  not_improved: "나아지지 않음",
+  reverting: "되돌리기 PR 올림",
+  verified: "나아짐",
+  reverted: "되돌림",
+  reworked: "다시 고침",
+  failed: "실패",
+  discarded: "버림",
+  not_target: "고칠 대상 아님",
+  stopped: "멈춤",
+  expired: "시간이 지나 끝냄",
+};
+
+export const stateText = (s: string): string => STATE_TEXT[s] ?? s;
+
+/** 기록에서 따로 보일 단계 (사람이 누른 것과 결과). 나머지는 저절로 지나간 단계로 접는다. */
+const KEY_STATES = new Set([
+  "ready",
+  "file_changed",
+  "pr_open",
+  "merged",
+  "verified",
+  "not_improved",
+  "reverting",
+  "reverted",
+  "reworked",
+  "failed",
+  "discarded",
+  "not_target",
+  "stopped",
+  "expired",
+]);
+
+export function isKeyStep(s: { to: string; by?: string }): boolean {
+  return Boolean(s.by) || KEY_STATES.has(s.to);
+}
+
+export type Outcome =
+  | { verdict: "pending"; since: number | null }
+  | { verdict: "ok" | "bad"; at: number | null; line?: string }
+  | null;
+
+/**
+ * 반영 확인 결과. 판정 줄(예: "15분 동안 최댓값 0 (기준 < 1)")은 확인이 끝난 단계(→ verified, → analyzing)의 메모에 있다.
+ * 반영 전이면 null.
+ */
+export function outcomeOf(
+  f: Pick<Fix, "state" | "history">,
+  parse: (s: string) => number | null,
+): Outcome {
+  const steps = f.history;
+  let judged: { verdict: "ok" | "bad"; at: number | null; line?: string } | null = null;
+  let since: { at: number | null } | null = null;
+  for (const s of steps) {
+    if (s.to === "verifying") {
+      since = { at: parse(s.at) };
+      judged = null;
+    } else if (s.from === "verifying" && (s.to === "verified" || s.to === "analyzing")) {
+      judged = { verdict: s.to === "verified" ? "ok" : "bad", at: parse(s.at), line: s.note };
+    }
+  }
+  if (f.state === "verifying") return { verdict: "pending", since: since?.at ?? null };
+  if (judged) return judged;
+  if (f.state === "verified") return { verdict: "ok", at: null };
+  if (f.state === "not_improved" || f.state === "analyzing") return { verdict: "bad", at: null };
+  return null;
 }
