@@ -345,7 +345,7 @@ func run(log *slog.Logger) error {
 		ms.Cluster = cfg.clusterID
 		ms.PublicURL = cfg.auth.PublicURL
 		ms.Scopes = az
-		ms.GitHub = &manage.GitHubLink{Store: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
+		ms.GitHub = &manage.GitHubLink{Store: st, Users: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
 		if cfg.box != nil {
 			// 배포 기록의 커밋을 연결한 GitHub App 으로 읽어 설명한다. 키는 쓸 때만 풀고 30초만 들고 있는다.
 			// 수정안의 PR 상태(리뷰, 검사)도 같은 연결기로 읽는다 (토큰·설치를 나눠 쓴다).

@@ -22,13 +22,16 @@ type GitHubApp struct {
 	Owner      string
 	HTMLURL    string
 	PrivateKey []byte
-	CreatedAt  time.Time
-	CreatedBy  string
+	// ClientID 와 잠근 ClientSecret 은 사용자 연결(사람마다 GitHub 계정)에 쓴다. 비어 있으면 사용자 연결을 쓸 수 없다.
+	ClientID     string
+	ClientSecret []byte
+	CreatedAt    time.Time
+	CreatedBy    string
 }
 
 // GitHubApps 는 연결한 앱들이다 (먼저 연결한 것부터).
 func (s *Store) GitHubApps(ctx context.Context) ([]GitHubApp, error) {
-	rows, err := s.pool.Query(ctx, `select app_id, slug, name, owner, html_url, private_key, created_at, created_by from github_app order by created_at, app_id`)
+	rows, err := s.pool.Query(ctx, `select app_id, slug, name, owner, html_url, private_key, client_id, client_secret, created_at, created_by from github_app order by created_at, app_id`)
 	if err != nil {
 		return nil, fmt.Errorf("GitHub App 읽기: %w", err)
 	}
@@ -36,7 +39,7 @@ func (s *Store) GitHubApps(ctx context.Context) ([]GitHubApp, error) {
 	out := []GitHubApp{}
 	for rows.Next() {
 		var a GitHubApp
-		if err := rows.Scan(&a.AppID, &a.Slug, &a.Name, &a.Owner, &a.HTMLURL, &a.PrivateKey, &a.CreatedAt, &a.CreatedBy); err != nil {
+		if err := rows.Scan(&a.AppID, &a.Slug, &a.Name, &a.Owner, &a.HTMLURL, &a.PrivateKey, &a.ClientID, &a.ClientSecret, &a.CreatedAt, &a.CreatedBy); err != nil {
 			return nil, fmt.Errorf("GitHub App 읽기: %w", err)
 		}
 		out = append(out, a)
@@ -85,11 +88,13 @@ func (s *Store) ClaimGitHubState(ctx context.Context, who Actor, state string) (
 func (s *Store) SaveGitHubApp(ctx context.Context, who Actor, a GitHubApp) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			insert into github_app (app_id, slug, name, owner, html_url, private_key, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7)
+			insert into github_app (app_id, slug, name, owner, html_url, private_key, client_id, client_secret, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			on conflict (app_id) do update set slug = excluded.slug, name = excluded.name, owner = excluded.owner,
-			  html_url = excluded.html_url, private_key = excluded.private_key, created_by = excluded.created_by, created_at = now()`,
-			a.AppID, clean(a.Slug), clean(a.Name), clean(a.Owner), a.HTMLURL, a.PrivateKey, clean(who.Name))
+			  html_url = excluded.html_url, private_key = excluded.private_key, created_by = excluded.created_by, created_at = now(),
+			  client_id = case when excluded.client_id <> '' then excluded.client_id else github_app.client_id end,
+			  client_secret = coalesce(excluded.client_secret, github_app.client_secret)`,
+			a.AppID, clean(a.Slug), clean(a.Name), clean(a.Owner), a.HTMLURL, a.PrivateKey, clean(a.ClientID), a.ClientSecret, clean(who.Name))
 		if err != nil {
 			return fmt.Errorf("GitHub App 저장: %w", err)
 		}

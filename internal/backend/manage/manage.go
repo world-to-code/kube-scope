@@ -160,6 +160,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	// 자체 로그인은 초대받은 사람이 비밀번호를 정한다 (auth 패키지). 이 경로를 열면 자체 계정 하나로
 	// 다른 사람의 초대를 받아 두 사람의 권한을 쓸 수 있게 된다.
 	mux.HandleFunc("GET /api/v1/access/github/callback", s.githubCallback)
+	s.githubUserRoutes(mux)
 	if !s.local {
 		mux.HandleFunc("POST /api/v1/access/accept", s.accept)
 	}

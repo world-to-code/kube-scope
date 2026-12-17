@@ -572,6 +572,31 @@ create table if not exists github_state (
 -- 어느 조직에 만들려 했나 (비면 본인 계정). GitHub 는 모르는 조직이면 말없이 본인 계정에 만들므로, 돌아왔을 때 견줘 본다.
 alter table github_state add column if not exists org text not null default '';
 
+-- GitHub 사용자 연결 (12-17). 사람이 자기 GitHub 계정을 이으면 그 사람 이름으로 PR 에 리뷰·댓글을 단다 (앱의 사용자 인증, user-to-server 토큰).
+-- 토큰과 client secret 은 secretbox 로 잠근 값이다. 사용자 토큰의 권한은 앱의 권한과 그 사람의 저장소 권한의 교집합이다.
+alter table github_app add column if not exists client_id text not null default '';
+alter table github_app add column if not exists client_secret bytea;
+create table if not exists github_user (
+  user_id         text        not null,
+  app_id          bigint      not null references github_app (app_id) on delete cascade,
+  login           text        not null,
+  access_token    bytea       not null,
+  access_expires  timestamptz,
+  refresh_token   bytea,
+  refresh_expires timestamptz,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  primary key (user_id, app_id)
+);
+-- 연결을 시작한 사람과 GitHub 에서 돌아온 사람이 같은지 보는 일회용 값. 해시만 두고 10분 뒤에는 쓸 수 없다.
+create table if not exists github_user_state (
+  state_hash bytea       primary key,
+  user_id    text        not null,
+  app_id     bigint      not null,
+  return_to  text        not null default '',
+  created_at timestamptz not null default now()
+);
+
 -- 대화 도구 계정 연결 (12-13). Slack 같은 대화 도구의 사용자를 KubeScope 사용자에 잇는다. 그 사람이 대화 도구에서 물으면
 -- 챗봇이 그 사람의 권한으로 조회한다. 이름이나 메일로 저절로 잇지 않고, 본인이 한 번만 쓰는 링크를 열어 확인해야 이어진다.
 -- 대화 도구의 계정 하나는 KubeScope 사용자 하나에만 이어진다.
