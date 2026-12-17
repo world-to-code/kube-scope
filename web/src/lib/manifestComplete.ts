@@ -30,6 +30,8 @@ export interface SchemaField {
   f?: Record<string, SchemaField>;
   v?: readonly string[];
   r?: readonly string[];
+  /** 적힌 칸 말고 다른 키도 받는다 (CRD 의 x-kubernetes-preserve-unknown-fields 등). 검사가 모르는 키에 밑줄을 긋지 않는다 */
+  u?: boolean;
 }
 
 /** 이름을 찾는 곳: 카탈로그의 그룹·리소스. cluster 면 네임스페이스 없이 클러스터 범위에서 찾는다. Secret 은 이름만 (값은 읽지 않음) */

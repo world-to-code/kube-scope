@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { acceptCompletion, autocompletion, completionStatus, selectedCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
 import { codeFolding, foldAll, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from "@codemirror/language";
+import { linter, lintGutter, openLintPanel, type Diagnostic } from "@codemirror/lint";
 import { search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
@@ -40,6 +41,11 @@ const theme = EditorView.theme({
   ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--ink)" },
   ".cm-completionDetail": { color: "var(--ink-3)", fontStyle: "normal", marginLeft: "1em" },
   ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "700", color: "var(--accent)" },
+  ".cm-diagnostic": { padding: "4px 8px", fontFamily: '"Wanted Sans Variable", sans-serif' },
+  ".cm-diagnostic-error": { borderLeft: "4px solid var(--st-error)" },
+  ".cm-diagnostic-warning": { borderLeft: "4px solid var(--st-degraded)" },
+  ".cm-diagnostic-info": { borderLeft: "4px solid var(--accent)" },
+  ".cm-panel.cm-panel-lint ul [aria-selected]": { backgroundColor: "var(--accent-soft)", color: "var(--ink)" },
 });
 
 class Ghost extends WidgetType {
@@ -106,28 +112,59 @@ function completion(get: () => Complete | undefined): Extension {
   ];
 }
 
+type Lint = NonNullable<EditorProps["lint"]>;
+type Found = { error: number; warning: number; info: number };
+
+/** 검사: 멈추고 0.5초 뒤 밑줄과 줄 옆 표시. 검사 함수는 바뀔 수 있어 ref 로 부른다. 찾은 수는 막대에 알린다. */
+function lintWith(get: () => Lint | undefined, report: (f: Found) => void): Extension {
+  return [
+    linter(
+      async (view): Promise<Diagnostic[]> => {
+        const fn = get();
+        if (!fn) return [];
+        const len = view.state.doc.length;
+        const found = await fn(view.state.doc.toString());
+        const out = found.map((i) => ({ from: Math.min(i.from, len), to: Math.min(i.to, len), severity: i.severity, message: i.message }));
+        report({
+          error: out.filter((d) => d.severity === "error").length,
+          warning: out.filter((d) => d.severity === "warning").length,
+          info: out.filter((d) => d.severity === "info").length,
+        });
+        return out;
+      },
+      { delay: 500 },
+    ),
+    lintGutter(),
+  ];
+}
+
 const korean = EditorState.phrases.of({
   Find: "찾기", Replace: "바꾸기", next: "다음", previous: "이전", all: "모두", "match case": "대소문자 구분", "by word": "단어 단위", regexp: "정규식",
-  replace: "바꾸기", "replace all": "모두 바꾸기", close: "닫기", "Fold line": "접기", "Unfold line": "펼치기", "folded code": "접은 내용", unfold: "펼치기",
+  replace: "바꾸기", "replace all": "모두 바꾸기", close: "닫기", Diagnostics: "검사 결과", "No diagnostics": "문제 없음", "Fold line": "접기", "Unfold line": "펼치기", "folded code": "접은 내용", unfold: "펼치기",
 });
 
 const access = (readOnly: boolean) => [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
 const BUTTON = "inline-flex h-7 items-center rounded-md border border-line-strong bg-surface px-2 text-xs font-bold text-ink hover:bg-raised";
 
 /** 접기, 들여쓰기 선, 줄 번호, 찾기(Ctrl+F)가 있는 YAML 편집기. YamlEditor 로 불러서 쓴다. */
-export default function CodeEditor({ label, value, onChange, readOnly = false, format = "yaml", complete }: EditorProps) {
+export default function CodeEditor({ label, value, onChange, readOnly = false, format = "yaml", complete, lint }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const changed = useRef(onChange);
   const mode = useRef(new Compartment());
-  const first = useRef({ label, value, readOnly, format, completes: complete !== undefined });
+  const first = useRef({ label, value, readOnly, format, completes: complete !== undefined, lints: lint !== undefined });
   const completeRef = useRef(complete);
+  const lintRef = useRef(lint);
+  const [found, setFound] = useState<Found | null>(null);
   useEffect(() => {
     changed.current = onChange;
   }, [onChange]);
   useEffect(() => {
     completeRef.current = complete;
   }, [complete]);
+  useEffect(() => {
+    lintRef.current = lint;
+  }, [lint]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -150,6 +187,7 @@ export default function CodeEditor({ label, value, onChange, readOnly = false, f
           start.format === "yaml" ? yaml() : [],
           syntaxHighlighting(colors),
           start.completes ? completion(() => completeRef.current) : [],
+          start.lints ? lintWith(() => lintRef.current, setFound) : [],
           indentationMarkers({ thickness: 1, activeThickness: 2, colors: { light: "var(--line-strong)", dark: "var(--line-strong)", activeLight: "var(--accent)", activeDark: "var(--accent)" } }),
           search({ top: true }),
           keymap.of([...searchKeymap, ...foldKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
@@ -193,6 +231,21 @@ export default function CodeEditor({ label, value, onChange, readOnly = false, f
           찾기 Ctrl+F{readOnly ? "" : ", 편집기에서 나가기 Esc 누르고 Tab"}
           {complete && !readOnly ? ", 추천 받기 Ctrl+Space, 넣기 Tab" : ""}
         </span>
+        {lint ? (
+          <span aria-live="polite" className="ml-auto text-xs">
+            {found && found.error + found.warning + found.info > 0 ? (
+              <button
+                type="button"
+                className={`${BUTTON} ${found.error ? "text-st-error" : found.warning ? "text-st-degraded" : ""}`}
+                onClick={() => view.current && openLintPanel(view.current)}
+              >
+                {[found.error ? `문법 ${found.error}` : "", found.warning ? `확인할 곳 ${found.warning}` : "", found.info ? `빠진 칸 ${found.info}` : ""].filter(Boolean).join(" · ")}
+              </button>
+            ) : found ? (
+              <span className="text-st-healthy">문제 없음</span>
+            ) : null}
+          </span>
+        ) : null}
       </div>
       <div ref={host} className="min-h-0 flex-1 overflow-hidden" />
     </div>

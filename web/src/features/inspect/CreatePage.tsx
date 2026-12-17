@@ -17,6 +17,7 @@ import { useUnsaved } from "../../lib/unsaved";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
 import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
+import { lintManifest } from "../../lib/manifestLint";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: CreateResult } | { at: "running" } | { at: "done"; result: CreateResult };
 
@@ -162,6 +163,7 @@ export default function CreatePage() {
           value={text}
           readOnly={!editing}
           complete={(doc, pos) => suggestManifest(doc, pos, hints)}
+          lint={(doc) => lintManifest(doc, manifestSchema)}
           onChange={(v) => {
             setText(v);
             setState({ at: "edit" });

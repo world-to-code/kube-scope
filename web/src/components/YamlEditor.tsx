@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 
 import type { CompleteResult } from "../lib/policyComplete";
+import type { LintIssue } from "../lib/manifestLint";
 
 export interface EditorProps {
   label: string;
@@ -11,6 +12,8 @@ export interface EditorProps {
   format?: "yaml" | "json";
   /** 커서 자리의 추천. 있으면 목록과 흐린 글씨로 보여 주고 Tab 이나 Enter 로 넣는다 */
   complete?: (text: string, pos: number) => CompleteResult | Promise<CompleteResult | null> | null;
+  /** 글 검사. 있으면 문제 자리에 밑줄을 긋고 줄 옆에 표시한다 (쓰는 동안 잠깐 멈추면) */
+  lint?: (text: string) => LintIssue[] | Promise<LintIssue[]>;
 }
 
 function PlainEditor({ label, value, onChange, readOnly = false }: Pick<EditorProps, "label" | "value" | "onChange" | "readOnly">) {

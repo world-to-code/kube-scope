@@ -41,6 +41,18 @@ KubeScope 가 쌓아 둔 기록으로 봅니다. 클러스터에서 이미 사�
 
 YAML 을 만들거나 고칠 때 편집기가 커서 자리에 올 수 있는 키와 값을 추천합니다. `imagePullPolicy:` 에서는 쓸 수 있는 값을, ConfigMap·Secret·PVC·ServiceAccount 를 가리키는 자리(`configMapRef.name`, `secretKeyRef.name`, `imagePullSecrets`, `claimName`, `serviceAccountName` 등)에서는 그 네임스페이스에 실제로 있는 이름을, `storageClassName`·`priorityClassName`·`runtimeClassName` 에서는 클러스터에 있는 이름을, NetworkPolicy 의 `namespaceSelector` 에서는 네임스페이스 목록을 보여 줍니다. `nodeSelector` 에서는 노드에 있는 라벨 키와 그 값을, 셀렉터(`matchLabels`, Service `selector`, `matchExpressions` 의 키)에서는 그 네임스페이스 Pod 의 라벨을, `tolerations` 에서는 노드의 taint 키와 값을, `image` 에서는 지금 돌고 있는 이미지(같은 저장소의 다른 태그)를 보여 줍니다. Secret 은 이름만 보이고 값은 읽지 않습니다. 흐린 글씨로 보이는 첫 후보는 Tab 으로 넣습니다. 이름은 로그인한 사람이 볼 수 있는 것만 나옵니다.
 
+쓰는 동안 잠깐 멈추면 편집기가 글을 그 종류의 API 서버 스키마로 봅니다 (CRD 포함). 문제가 있는 자리에 밑줄이 생기고, 마우스를 올리면 까닭이 나옵니다. 편집기 위 막대에는 문제 수가 보이고, 누르면 목록이 열립니다.
+
+| 보는 것 | 예 |
+|---|---|
+| YAML 문법 | 들여쓰기, 같은 키 두 번 |
+| 그 자리에 없는 칸 | `imagePullPolice` → "혹시 `imagePullPolicy`?" |
+| 형식 | `replicas: "2"` (따옴표 없는 숫자여야 함), `paused: yes` |
+| 쓸 수 없는 값 | `strategy.type: Rolling` → 쓸 수 있는 값 `Recreate, RollingUpdate` |
+| 빠진 필수 칸 | Deployment `spec` 에 `selector` 가 없음 |
+
+라벨·주석처럼 아무 키나 쓰는 칸, 숫자와 글자를 모두 받는 칸(`targetPort`, `maxSurge`, 메모리 수량), 다른 키도 받는다고 적힌 CRD 칸은 키와 형식을 따지지 않습니다. 이 검사는 먼저 알려 주는 것이고, 적용 전 미리보기의 dry-run 이 API 서버의 최종 판단입니다.
+
 Secret 은 수집하지도 저장하지도 않습니다. 볼 권한이 있는 사람이 누른 그 순간에만 API 서버에서 읽어 보여 줍니다.
 
 ## 알림 받고 챗봇에게 묻기

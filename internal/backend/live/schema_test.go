@@ -37,7 +37,8 @@ const appsDoc = `{"components":{"schemas":{
         "args":{"type":"array","items":{"type":"string"}}}}}},
      "strategy":{"type":"object","properties":{"type":{"type":"string","enum":["Recreate","RollingUpdate"]},
         "rollingUpdate":{"type":"object","properties":{"maxSurge":{"x-kubernetes-int-or-string":true,"allOf":[{"$ref":"#/components/schemas/io.k8s.apimachinery.pkg.util.intstr.IntOrString"}]}}}}},
-     "loop":{"$ref":"#/components/schemas/Loop"}}},
+     "loop":{"$ref":"#/components/schemas/Loop"},
+     "extra":{"type":"object","x-kubernetes-preserve-unknown-fields":true,"properties":{"known":{"type":"string"}}}}},
  "io.k8s.api.core.v1.Container":{"type":"object","required":["name"],"properties":{"name":{"type":"string"},"image":{"type":"string"}}},
  "io.k8s.apimachinery.pkg.util.intstr.IntOrString":{"type":"string","format":"int-or-string"},
  "Loop":{"type":"object","properties":{"next":{"$ref":"#/components/schemas/Loop"},"v":{"type":"string"}}}
@@ -94,6 +95,15 @@ func TestBuildSchema(t *testing.T) {
 	}
 	if m := get("spec", "strategy", "rollingUpdate", "maxSurge"); m.T != "s" {
 		t.Errorf("int-or-string 은 문자열로: %+v", m)
+	}
+	if e := get("spec", "extra"); !e.U || e.F["known"] == nil {
+		t.Errorf("다른 키도 받는 객체는 u: %+v", e)
+	}
+	if spec.U || get("metadata").U {
+		t.Errorf("적힌 키만 받는 객체는 u 가 아니다")
+	}
+	if l := get("metadata", "labels"); !l.U {
+		t.Errorf("map 은 u: %+v", l)
 	}
 	// 자기를 품는 스키마는 두 번째부터 내용 없는 객체
 	if n := get("spec", "loop", "next"); n.T != "o" || n.F != nil {
