@@ -156,6 +156,28 @@ export interface GitHubApp {
   installations: Array<{ id: number; account: string; selection: "all" | "selected"; url: string; suspended: boolean; repos: string[]; permissions?: Record<string, string> }>;
   /** 설치가 아직 받지 못한 권한 이름 (예전에 만든 앱에는 나중에 더해진 issues 가 없다) */
   missing: string[];
+  /** 사람마다 GitHub 계정을 이을 수 있는가 (client secret 이 있다) */
+  userLink: boolean;
+}
+
+/** 내가 이을 수 있는 GitHub App 과 이은 계정. 토큰은 오지 않는다. */
+export interface GitHubMeApp {
+  id: number;
+  slug: string;
+  owner: string;
+  /** 관리자가 client secret 을 넣어 이을 수 있다 */
+  ready: boolean;
+  login?: string;
+  linkedAt?: string;
+  /** 갱신 토큰이 끝나는 때. 지나면 다시 이어야 한다 */
+  expiresAt?: string;
+}
+
+export interface GitHubMe {
+  available: boolean;
+  apps: GitHubMeApp[];
+  /** 앱 설정의 Callback URL 에 넣을 주소 */
+  callback: string;
 }
 
 export interface GitHubStatus {

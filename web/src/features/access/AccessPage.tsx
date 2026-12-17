@@ -19,6 +19,7 @@ import { CheckPanel } from "./CheckPanel";
 import { EditorSheet } from "./EditorSheet";
 import { Tokens } from "./Tokens";
 import { ChatLinks } from "./ChatLinks";
+import { GitHubAccounts } from "./GitHubAccounts";
 import { GrantGroups } from "./GrantGroups";
 import { Requests } from "./Requests";
 import { Directory, PresenceDot } from "./Directory";
@@ -49,6 +50,7 @@ function Mine({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
     <>
       <Tokens user={me.id} name="내" canCreate canRevoke now={now} />
       <ChatLinks />
+      <GitHubAccounts />
     </>
   );
   if (me.root) {

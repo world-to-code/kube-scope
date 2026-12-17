@@ -35,7 +35,7 @@ function submitManifest(action: string, manifest: string) {
   form.submit();
 }
 
-const PERMISSION_LABEL: Record<string, string> = { issues: "이슈 읽기(Issues)", pull_requests: "PR 읽기(Pull requests)", contents: "코드 읽기(Contents)", metadata: "Metadata", checks: "검사 읽기(Checks)" };
+const PERMISSION_LABEL: Record<string, string> = { issues: "이슈 읽기(Issues)", pull_requests: "PR 읽기·쓰기(Pull requests: Read and write)", contents: "코드 읽기(Contents)", metadata: "Metadata", checks: "검사 읽기(Checks)" };
 
 /** 연결한 앱 하나: 설치된 곳, 읽을 수 있는 저장소, 빠진 권한, 끊기. */
 function AppCard({ app, wanted }: { app: GitHubApp; wanted: Record<string, string> }) {
@@ -97,10 +97,66 @@ function AppCard({ app, wanted }: { app: GitHubApp; wanted: Record<string, strin
           ) : (
             "GitHub 의 앱 권한 화면"
           )}
-          {" 에서 읽기(Read-only)로 더하고 저장한 뒤, 설치한 계정에서 권한 요청을 받아들이면 됩니다."}
+          {" 에서 그 수준으로 더하고 저장한 뒤, 설치한 계정에서 권한 요청을 받아들이면 됩니다. PR 쓰기는 사람이 자기 GitHub 계정으로 리뷰를 달 때만 쓰고, KubeScope 가 앱 이름으로 쓰지는 않습니다."}
         </p>
       ) : null}
+      <UserLinkSetup app={app} />
     </li>
+  );
+}
+
+/**
+ * 사람마다 GitHub 계정을 잇게 하는 설정. 앱의 Callback URL 과 client secret 이 있어야 한다.
+ * 화면에서 만든 앱은 둘 다 갖고 오지만, 그 전에 만든 앱은 관리자가 GitHub 에서 더해 준다.
+ */
+function UserLinkSetup({ app }: { app: GitHubApp }) {
+  const [secret, setSecret] = useState("");
+  const change = useChange();
+  const callback = `${window.location.origin}/api/v1/access/me/github/callback`;
+  const settings = app.permissionsUrl?.replace(/\/permissions$/, "");
+  if (app.userLink) {
+    return <p className="text-sm text-ink-3">사람마다 GitHub 계정을 이어 수정안 화면에서 PR 에 리뷰를 달 수 있습니다 (내 권한 → GitHub 계정).</p>;
+  }
+  return (
+    <div data-testid="github-user-link" className="flex flex-col gap-2 rounded-md border border-line bg-raised px-3 py-3 text-sm text-ink-2">
+      <p className="font-semibold text-ink">사람마다 GitHub 계정 잇기가 꺼져 있습니다</p>
+      <ol className="list-decimal pl-5">
+        <li>
+          {settings ? (
+            <a href={settings} target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2">
+              GitHub 의 앱 설정
+            </a>
+          ) : (
+            "GitHub 의 앱 설정"
+          )}
+          {" 의 Callback URL 에 "}
+          <code className="font-mono text-xs break-all text-ink">{callback}</code>
+          {" 를 더합니다."}
+        </li>
+        <li>같은 화면의 Client secrets 에서 Generate a new client secret 을 눌러 나온 값을 아래에 넣습니다.</li>
+      </ol>
+      <form
+        className="flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          change.mutate(() => api.accessChange("PUT", `/github/${app.id}/client`, { secret: secret.trim() }), { onSuccess: () => setSecret("") });
+        }}
+      >
+        <input
+          type="password"
+          autoComplete="off"
+          aria-label={`${app.name} client secret`}
+          placeholder="client secret"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          className={`${FIELD} max-w-sm font-mono`}
+        />
+        <button type="submit" className={PRIMARY} disabled={change.isPending || secret.trim().length < 20}>
+          저장
+        </button>
+      </form>
+      <Failure error={change.error} />
+    </div>
   );
 }
 

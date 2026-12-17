@@ -133,7 +133,7 @@ func TestGitHubUserLink(t *testing.T) {
 	if au.Path != "/login/oauth/authorize" || au.Query().Get("client_id") != "Iv23liCLIENT" || au.Query().Get("redirect_uri") != site+github.UserCallbackPath {
 		t.Fatalf("허락 주소: %s", au)
 	}
-	if path, got := c.userCallback("lead", "code=usercode&state="+au.Query().Get("state")); path != "/settings" || got != "linked" {
+	if path, got := c.userCallback("lead", "code=usercode&state="+au.Query().Get("state")); path != "/access" || got != "linked" {
 		t.Fatalf("잇기: %s %s", path, got)
 	}
 	link = c.want(200, "lead", "POST", "/me/github/77/link", `{"returnTo":"/fixes/abc?tab=files"}`)
@@ -211,8 +211,8 @@ func TestGitHubUserLink(t *testing.T) {
 
 func TestSafeReturn(t *testing.T) {
 	for in, want := range map[string]string{
-		"/fixes/a?tab=files": "/fixes/a?tab=files", "": "/settings", "//evil.example": "/settings",
-		"https://evil.example": "/settings", "/a\\b": "/settings", "/a\r\nLocation: x": "/settings",
+		"/fixes/a?tab=files": "/fixes/a?tab=files", "": "/access?view=mine", "//evil.example": "/access?view=mine",
+		"https://evil.example": "/access?view=mine", "/a\\b": "/access?view=mine", "/a\r\nLocation: x": "/access?view=mine",
 	} {
 		if got := safeReturn(in); got != want {
 			t.Errorf("%q → %q", in, got)

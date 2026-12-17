@@ -115,3 +115,15 @@ export function filesBadge(fix: Pick<Fix, "diff">, review: PullReview | null): s
   const s = diffStat(fix.diff);
   return `+${s.add} −${s.del}`;
 }
+
+/**
+ * 저장소에 쓸 GitHub App: 저장소 주인의 앱을 먼저 고른다 (개인 계정의 앱은 조직 저장소에 설치할 수 없다).
+ * 주인이 같은 앱이 없으면 이을 수 있는 앱이 하나뿐일 때만 그 앱을 쓴다.
+ */
+export function appForRepo<T extends { owner: string; ready: boolean }>(apps: readonly T[], repo: string): T | undefined {
+  const owner = repo.split("/")[0]?.toLowerCase() ?? "";
+  const same = apps.find((a) => a.owner.toLowerCase() === owner);
+  if (same) return same;
+  const ready = apps.filter((a) => a.ready);
+  return ready.length === 1 ? ready[0] : undefined;
+}

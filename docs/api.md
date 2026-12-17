@@ -851,6 +851,16 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 - `DELETE /api/v1/access/github` → 204. 저장한 개인 키를 지운다. GitHub 의 앱은 남는다.
 
 감사 기록: `github.connect.start`, `github.connect`, `github.disconnect`.
+
+사람마다 GitHub 계정 잇기 (누구나, 자기 것만). 토큰은 어떤 응답에도 나오지 않는다.
+
+- `GET /api/v1/access/me/github` → `{available, callback, apps: [{id, slug, owner, ready, login?, linkedAt?, expiresAt?}]}`. `ready` 는 관리자가 그 앱의 client secret 을 넣었나, `expiresAt` 은 갱신 토큰이 끝나는 때.
+- `POST /api/v1/access/me/github/{앱 ID}/link` `{returnTo?}` → `{url}`. 화면이 `url`(GitHub 의 허락 화면)로 간다. `returnTo` 는 이 사이트 안의 경로만 받고, 아니면 `/access?view=mine`. 앱에 client secret 이 없으면 400.
+- `GET /api/v1/access/me/github/callback?code=&state=`: GitHub 가 돌려보내는 곳. state 는 시작한 사람의 것만, 한 번만, 10분 안에 받는다. 항상 `returnTo?github=<linked|denied|expired|refused|forbidden|unavailable|failed>` 로 303.
+- `DELETE /api/v1/access/me/github/{앱 ID}` → 204. 저장한 토큰을 지우고 GitHub 에서도 허락을 거둔다(거두지 못해도 지운다).
+- `PUT /api/v1/access/github/{앱 ID}/client` `{secret}` (최고 관리자) → `{clientId}`. 예전에 만든 앱의 client secret 을 넣는다. client id 는 앱 키로 GitHub 에 묻는다.
+
+`GET /api/v1/access/github` 의 앱마다 `userLink`(사람마다 계정을 이을 수 있나)가 붙는다. 앱의 요구 권한에서 `pull_requests` 는 `write` 다.
 재연(`GET /api/v1/resources/{uid}/story`)의 `deploys[]` 에는 연결한 앱이 그 저장소를 읽을 수 있으면 `commit` 이 붙는다: `{repo, sha, title, author, at, url, pulls: [{number, title, url, author, mergedAt?}]}`. 못 읽으면 필드가 없다. GitHub 조회에는 요청마다 3초까지만 쓴다.
 리소스 상세(`GET /api/v1/resources/{uid}`)에는 `origin` 이 붙을 수 있다: 만들어질 때 적용돼 있던 Argo CD 배포. `deploys[]` 와 같은 모양(`commit` 포함)에 `via`(Application 이 직접 관리하는 리소스, 자기 자신이면 없음), `anchor`·`anchoredAt`(배포를 고른 기준: ReplicaSet 아래의 파드면 그 ReplicaSet 을 처음 본 때, 그 밖은 자신을 처음 본 때)이 더해진다. 관리하는 Application 이 없거나 이력이 거기까지 닿지 않으면 필드가 없다.
 `commit.source` 는 커밋 제목에 적힌 다른 커밋이다 (같은 모양, 한 단계만). 같은 저장소를 먼저, 그다음 앱이 읽을 수 있는 다른 저장소 다섯 곳까지 찾고, 못 찾으면 필드가 없다.

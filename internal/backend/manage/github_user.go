@@ -99,7 +99,7 @@ func (s *Server) githubMe(r *http.Request, who store.Actor) (any, error) {
 // safeReturn 은 돌아갈 곳으로 이 사이트 안의 경로만 받는다.
 func safeReturn(p string) string {
 	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsAny(p, "\\\r\n") || len(p) > 300 {
-		return "/settings"
+		return GitHubPage + "?view=mine"
 	}
 	return p
 }
@@ -165,18 +165,18 @@ func (s *Server) githubUserCallback(w http.ResponseWriter, r *http.Request) {
 	g := s.GitHub
 	session, ok := auth.UserFrom(ctx)
 	if !ok || g.unavailable() != "" {
-		back("/settings", "unavailable")
+		back(GitHubPage+"?view=mine", "unavailable")
 		return
 	}
 	who, err := s.store.ActorFor(ctx, session.Issuer, session.Subject)
 	if err != nil {
-		back("/settings", "forbidden")
+		back(GitHubPage+"?view=mine", "forbidden")
 		return
 	}
 	q := r.URL.Query()
 	appID, to, err := g.Users.ClaimGitHubUserState(ctx, who, q.Get("state"))
 	if err != nil {
-		back("/settings", "expired")
+		back(GitHubPage+"?view=mine", "expired")
 		return
 	}
 	to = safeReturn(to)
