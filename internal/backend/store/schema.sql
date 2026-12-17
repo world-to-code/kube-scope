@@ -348,6 +348,10 @@ alter table fix_proposal add column if not exists thread text not null default '
 -- 수정안의 Slack 진행 글이 있는 채널 ID 와 지금 누를 수 있는 버튼. 진행 글이 KubeScope 채널에 없어도 수정안 화면에서 누른다.
 alter table fix_proposal add column if not exists slack   text  not null default '';
 alter table fix_proposal add column if not exists actions jsonb not null default '[]';
+-- 반영했는데 나아지지 않은 수정안의 원인 분석과, 다시 고치기로 이어진 앞뒤 수정안 (12-17)
+alter table fix_proposal add column if not exists retro    jsonb;
+alter table fix_proposal add column if not exists previous jsonb not null default '[]';
+alter table fix_proposal add column if not exists next_fix text  not null default '';
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,

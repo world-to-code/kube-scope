@@ -57,6 +57,18 @@ const REVIEW: FixReview = {
   },
 };
 
+/** 반영했는데 나아지지 않은 두 번째 시도: 원인 분석과 다시 고치기·되돌리기·버리기 */
+const RETRO: Fix = {
+  ...DETAIL, id: "rrrr11112222", state: "not_improved", label: "반영했지만 나아지지 않음", pr: 58, previous: ["f3a9c1aa00bb"],
+  retro: { cause: "hypothesis_wrong", causeLabel: "원인 가설이 틀림", summary: "한도를 두 배로 올렸지만 사용량도 함께 늘어 비율이 0.95 그대로입니다.",
+    evidence: [{ source: "metric", summary: "0.97 → 0.95" }], recommend: "undo", recommendLabel: "지금 변경을 물리고 다르게 고치기",
+    nextHypothesis: "누수가 있어 한도를 올려도 찬다", before: "최댓값 0.97", after: "최댓값 0.95", canRework: true, reworkLeft: 1 },
+  actions: [
+    { id: "act_fix_rework", value: "rrrr11112222", label: "다시 고치기", style: "primary", confirm: { title: "다시 고치기", text: "원인 분석을 바탕으로 새 수정안을 만듭니다.", ok: "확인" } },
+    { id: "act_fix_revert", value: "rrrr11112222", label: "되돌리기" },
+    { id: "act_fix_discard", value: "rrrr11112222", label: "버리기" },
+  ],
+};
 const DONE: Fix = { ...FIX, id: "aaaabbbbcccc", state: "merged", label: "병합됨", terminal: true, pr: 57, title: "데모 앱 재시도 줄이기", createdBy: "Slack 사용자", createdVia: "slack" };
 
 let asked: string[] = [];
@@ -79,6 +91,7 @@ function setup(path: string) {
     if (p === `/fixes/${FIX.id}`) return new Response(JSON.stringify(DETAIL));
     if (p === `/fixes/${LEGACY.id}`) return new Response(JSON.stringify(LEGACY));
     if (p === `/fixes/${PRFIX.id}`) return new Response(JSON.stringify(PRFIX));
+    if (p === `/fixes/${RETRO.id}`) return new Response(JSON.stringify(RETRO));
     if (p.endsWith("/pull")) return new Response(JSON.stringify(pull));
     if (p === `/fixes/${PRFIX.id}/review`) return new Response(JSON.stringify(review));
     if (p === "/channels") return new Response(JSON.stringify({ items: [DEMO] }));
@@ -129,6 +142,23 @@ describe("수정안", () => {
     await user.click(within(dialog).getByRole("button", { name: "확인" }));
     expect(posted).toEqual([{ path: `/fixes/${FIX.id}/act`, body: { action: "act_fix_pr" } }]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("나아지지 않았으면 원인 분석과 이어진 시도를 보이고, 확인 창을 거쳐 다시 고친다", async () => {
+    const user = setup(`/fixes/${RETRO.id}`);
+    const box = await screen.findByRole("region", { name: "원인 분석" });
+    expect(within(box).getByText("원인 가설이 틀림")).toBeInTheDocument();
+    expect(within(box).getByText("최댓값 0.97")).toBeInTheDocument();
+    expect(within(box).getByText(/누수가 있어/)).toBeInTheDocument();
+    expect(within(box).getByText(/남은 횟수 1/)).toBeInTheDocument();
+    const chain = screen.getByRole("list", { name: "이어진 시도" });
+    expect(within(chain).getByRole("link", { name: "f3a9c1aa" })).toHaveAttribute("href", "/fixes/f3a9c1aa00bb");
+    expect(within(chain).getByText(/2번째 시도 · 이 수정안/)).toBeInTheDocument();
+    const todo = screen.getByRole("region", { name: "할 일" });
+    expect(within(todo).getByText(/다시 고칠지, 되돌릴지/)).toBeInTheDocument();
+    await user.click(await within(todo).findByRole("button", { name: "다시 고치기" }));
+    await user.click(within(screen.getByRole("dialog", { name: "다시 고치기" })).getByRole("button", { name: "확인" }));
+    expect(posted).toEqual([{ path: `/fixes/${RETRO.id}/act`, body: { action: "act_fix_rework" } }]);
   });
 
   it("채널의 챗봇 조치 승인이 없으면 버튼을 잠그고 까닭을 알려 준다", async () => {

@@ -93,6 +93,82 @@ type FixIncoming struct {
 	Actions    []BotAction `json:"actions"`
 	CreatedBy  string      `json:"created_by"`
 	CreatedAt  *time.Time  `json:"created_at"`
+	// 반영했는데 나아지지 않았을 때의 원인 분석, 다시 고치기로 이어진 앞(previous, 처음부터 차례로)과 뒤(next) 수정안
+	Retro    *FixRetro `json:"retro"`
+	Previous []string  `json:"previous"`
+	Next     string    `json:"next"`
+}
+
+// FixRetro 는 반영했는데 나아지지 않은 수정안의 원인 분석이다 (챗봇이 지표 전후·이벤트·로그로 쓴 것).
+type FixRetro struct {
+	Cause          string        `json:"cause"`
+	CauseLabel     string        `json:"causeLabel"`
+	Summary        string        `json:"summary"`
+	Evidence       []FixEvidence `json:"evidence"`
+	Recommend      string        `json:"recommend"`
+	RecommendLabel string        `json:"recommendLabel"`
+	NextHypothesis string        `json:"nextHypothesis,omitempty"`
+	Before         string        `json:"before,omitempty"`
+	After          string        `json:"after,omitempty"`
+	CanRework      bool          `json:"canRework"`
+	ReworkLeft     int           `json:"reworkLeft"`
+}
+
+// FixEvidence 는 원인 분석의 근거 하나다.
+type FixEvidence struct {
+	Source  string `json:"source"`
+	Summary string `json:"summary"`
+}
+
+// UnmarshalJSON 은 챗봇이 보내는 snake_case 를 받는다 (화면에는 camelCase 로 낸다).
+func (r *FixRetro) UnmarshalJSON(b []byte) error {
+	var in struct {
+		Cause          string        `json:"cause"`
+		CauseLabel     string        `json:"cause_label"`
+		Summary        string        `json:"summary"`
+		Evidence       []FixEvidence `json:"evidence"`
+		Recommend      string        `json:"recommend"`
+		RecommendLabel string        `json:"recommend_label"`
+		NextHypothesis string        `json:"next_hypothesis"`
+		Before         string        `json:"before"`
+		After          string        `json:"after"`
+		CanRework      bool          `json:"can_rework"`
+		ReworkLeft     int           `json:"rework_left"`
+		// 저장해 둔 것을 다시 읽을 때 (camelCase)
+		CauseLabel2     string `json:"causeLabel"`
+		RecommendLabel2 string `json:"recommendLabel"`
+		NextHypothesis2 string `json:"nextHypothesis"`
+		CanRework2      bool   `json:"canRework"`
+		ReworkLeft2     int    `json:"reworkLeft"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	*r = FixRetro{Cause: in.Cause, CauseLabel: in.CauseLabel + in.CauseLabel2, Summary: in.Summary, Evidence: in.Evidence, Recommend: in.Recommend,
+		RecommendLabel: in.RecommendLabel + in.RecommendLabel2, NextHypothesis: in.NextHypothesis + in.NextHypothesis2, Before: in.Before, After: in.After,
+		CanRework: in.CanRework || in.CanRework2, ReworkLeft: in.ReworkLeft + in.ReworkLeft2}
+	return nil
+}
+
+var fixCauses = map[string]bool{"hypothesis_wrong": true, "change_too_small": true, "not_effective": true, "measure_wrong": true, "other": true}
+var fixRecommends = map[string]bool{"build_on": true, "undo": true, "revert": true}
+
+// clean 은 모르는 갈래면 nil, 아니면 길이를 줄인 분석이다.
+func (r *FixRetro) clean() *FixRetro {
+	if r == nil || !fixCauses[r.Cause] || r.Recommend != "" && !fixRecommends[r.Recommend] {
+		return nil
+	}
+	out := *r
+	out.CauseLabel, out.Summary, out.RecommendLabel = clipRunes(r.CauseLabel, 40), clipRunes(r.Summary, 500), clipRunes(r.RecommendLabel, 60)
+	out.NextHypothesis, out.Before, out.After = clipRunes(r.NextHypothesis, 300), clipRunes(r.Before, 200), clipRunes(r.After, 200)
+	out.Evidence = []FixEvidence{}
+	for _, e := range r.Evidence {
+		if len(out.Evidence) < 5 && strings.TrimSpace(e.Summary) != "" {
+			out.Evidence = append(out.Evidence, FixEvidence{Source: clipRunes(e.Source, 40), Summary: clipRunes(e.Summary, 300)})
+		}
+	}
+	out.ReworkLeft = max(0, min(out.ReworkLeft, 10))
+	return &out
 }
 
 func clipRunes(s string, n int) string {
@@ -141,6 +217,17 @@ func (f *FixIncoming) Clean() error {
 		return access.ErrInvalid
 	}
 	f.Actions = cleanFixActions(f.Actions, f.ID)
+	f.Retro = f.Retro.clean()
+	if f.Next != "" && !fixID.MatchString(f.Next) {
+		f.Next = ""
+	}
+	prev := []string{}
+	for _, p := range f.Previous {
+		if len(prev) < 10 && fixID.MatchString(p) && p != f.ID {
+			prev = append(prev, p)
+		}
+	}
+	f.Previous = prev
 	if f.CreatedBy != "" && !fixCreator.MatchString(f.CreatedBy) {
 		f.CreatedBy = ""
 	}
@@ -226,8 +313,8 @@ func (s *Store) SaveFix(ctx context.Context, h Hook, f FixIncoming) error {
 	}
 	_, err := s.pool.Exec(ctx, `
 insert into fix_proposal (id, state, label, terminal, kind, incident, title, reason, hypothesis, repo, path, branch, pr, attempts, error,
-  targets, changes, impact, diff, history, place, created_by, created_at, thread, slack, actions)
-values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23,$24,$25,$26::jsonb)
+  targets, changes, impact, diff, history, place, created_by, created_at, thread, slack, actions, retro, previous, next_fix)
+values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23,$24,$25,$26::jsonb,$27::jsonb,$28::jsonb,$29)
 on conflict (id) do update set state = excluded.state, label = excluded.label, terminal = excluded.terminal, kind = excluded.kind,
   incident = excluded.incident, title = excluded.title, reason = excluded.reason, hypothesis = excluded.hypothesis, repo = excluded.repo,
   path = excluded.path, branch = excluded.branch, pr = excluded.pr, attempts = excluded.attempts, error = excluded.error,
@@ -236,13 +323,24 @@ on conflict (id) do update set state = excluded.state, label = excluded.label, t
   place = case when excluded.place = '' then fix_proposal.place else excluded.place end,
   thread = case when excluded.thread = '' then fix_proposal.thread else excluded.thread end,
   slack = case when excluded.slack = '' then fix_proposal.slack else excluded.slack end, actions = excluded.actions,
+  retro = coalesce(excluded.retro, fix_proposal.retro), previous = excluded.previous,
+  next_fix = case when excluded.next_fix = '' then fix_proposal.next_fix else excluded.next_fix end,
   created_by = case when fix_proposal.created_by = '' then excluded.created_by else fix_proposal.created_by end, updated_at = now()`,
 		f.ID, f.State, f.Label, f.Terminal, f.Kind, f.Incident, f.Title, f.Reason, f.Hypothesis, f.Repo, f.Path, f.Branch, f.PR, f.Attempts, f.Error,
-		j(targets), j(changes), j(impact), f.Diff, j(history), f.Place, f.CreatedBy, created, f.Thread, f.Slack, j(f.Actions))
+		j(targets), j(changes), j(impact), f.Diff, j(history), f.Place, f.CreatedBy, created, f.Thread, f.Slack, j(f.Actions), retroJSON(f.Retro), j(f.Previous), f.Next)
 	if err != nil {
 		return fmt.Errorf("수정안 저장: %w", err)
 	}
 	return nil
+}
+
+func retroJSON(r *FixRetro) *string {
+	if r == nil {
+		return nil
+	}
+	raw, _ := json.Marshal(r)
+	s := string(raw)
+	return &s
 }
 
 // Fix 는 화면에 보이는 수정안이다. Actions 는 지금 누를 수 있는 버튼, Acting 은 누른 뒤 챗봇이 처리하는 중인 것이다.
@@ -276,6 +374,9 @@ type Fix struct {
 	ChannelName string      `json:"channelName,omitempty"`
 	Actions     []BotAction `json:"actions"`
 	Acting      *Acting     `json:"acting,omitempty"`
+	Retro       *FixRetro   `json:"retro,omitempty"`
+	Previous    []string    `json:"previous"`
+	Next        string      `json:"next,omitempty"`
 	Message     *Message    `json:"message,omitempty"`
 	// 상세에만: 이 수정안의 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 그 아래 달린 답글(상세 조사).
 	Investigation []Message `json:"investigation,omitempty"`
@@ -295,14 +396,26 @@ const fixCols = `f.id, f.state, f.label, f.terminal, f.kind, f.incident, f.title
   case when f.slack <> '' and f.place <> '' or v.mid <> 0 then f.actions else '[]' end,
   (select jsonb_build_object('action', a.action_id, 'by', coalesce(au.name, ''), 'status', a.status, 'at', a.created_at)
    from channel_action a left join access_user au on au.id = a.user_id
-   where a.fix_id = f.id and a.created_at > f.updated_at order by a.id desc limit 1)`
+   where a.fix_id = f.id and a.created_at > f.updated_at order by a.id desc limit 1),
+  f.retro, f.previous, f.next_fix`
 
 func scanFix(r pgx.Row, more ...any) (Fix, error) {
 	var f Fix
-	var targets, changes, impact, history, actions, acting []byte
+	var targets, changes, impact, history, actions, acting, retro, previous []byte
 	var by, name string
 	err := r.Scan(append([]any{&f.ID, &f.State, &f.Label, &f.Terminal, &f.Kind, &f.Incident, &f.Title, &f.Reason, &f.Hypothesis, &f.Repo, &f.Path,
-		&f.Branch, &f.PR, &f.Attempts, &f.Error, &targets, &changes, &impact, &history, &by, &name, &f.CreatedAt, &f.UpdatedAt, &actions, &acting}, more...)...)
+		&f.Branch, &f.PR, &f.Attempts, &f.Error, &targets, &changes, &impact, &history, &by, &name, &f.CreatedAt, &f.UpdatedAt, &actions, &acting,
+		&retro, &previous, &f.Next}, more...)...)
+	if len(retro) > 0 {
+		f.Retro = &FixRetro{}
+		if json.Unmarshal(retro, f.Retro) != nil {
+			f.Retro = nil
+		}
+	}
+	_ = json.Unmarshal(previous, &f.Previous)
+	if f.Previous == nil {
+		f.Previous = []string{}
+	}
 	_ = json.Unmarshal(actions, &f.Actions)
 	if f.Actions == nil {
 		f.Actions = []BotAction{}
