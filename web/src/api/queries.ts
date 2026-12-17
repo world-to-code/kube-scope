@@ -62,6 +62,10 @@ export const targetFixesQuery = (kind: string, namespace: string, name: string) 
 export const fixQuery = (id: string) =>
   queryOptions({ queryKey: ["channels", "fix", id] as const, queryFn: ({ signal }) => api.fix(id, signal), staleTime: 2_000, refetchInterval: 5_000, retry: false });
 // PR 상태는 GitHub 를 읽으므로 드물게 (서버도 1분 기억한다)
+/** PR 의 바뀐 파일·줄 댓글·차례. 화면을 보는 동안 30초마다 새로 읽는다 (backend 가 1분 기억). */
+export const fixReviewQuery = (id: string) =>
+  queryOptions({ queryKey: ["channels", "fix-review", id] as const, queryFn: ({ signal }) => api.fixReview(id, signal), staleTime: 20_000, refetchInterval: 30_000, retry: false });
+
 export const fixPullQuery = (id: string) =>
   queryOptions({ queryKey: ["channels", "fix-pull", id] as const, queryFn: ({ signal }) => api.fixPull(id, signal), staleTime: 30_000, refetchInterval: 60_000, retry: false });
 

@@ -77,6 +77,8 @@ type Server struct {
 	GitHub *GitHubLink
 	// Pulls 는 수정안의 PR 을 연결한 GitHub App 으로 읽는다 (상태, 리뷰, 검사). nil 이면 PR 링크만 보인다.
 	Pulls PullSource
+	// Reviews 는 수정안 PR 의 바뀐 파일·스레드·차례를 읽는다. nil 이면 읽지 않는다.
+	Reviews ReviewSource
 	// Cluster 는 자기 클러스터의 이름이다 (CLUSTER_ID).
 	Cluster string
 	// PublicURL 은 브라우저가 여는 이 KubeScope 의 주소다 (PUBLIC_URL). 대화 도구 계정 연결 링크에 쓴다.

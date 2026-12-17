@@ -1,4 +1,4 @@
-import type { Fix } from "../../api/types";
+import type { Fix, PullFile, PullReview } from "../../api/types";
 
 // 수정안이 지나는 단계. 상태 이름은 챗봇(kube-chatops)이 보내는 것이다. 모르는 상태면 단계를 그리지 않는다.
 export const STAGES = [
@@ -98,4 +98,20 @@ export function diffRows(diff: string): DiffRow[] {
     if (l.startsWith("-")) return { l, kind: "del", o: on ? String(oldNo++) : "", n: "" };
     return { l, kind: "same", o: on ? String(oldNo++) : "", n: on ? String(newNo++) : "" };
   });
+}
+
+/** PR 의 바뀐 줄 합 */
+export function filesStat(files: readonly PullFile[]): { add: number; del: number } {
+  return files.reduce((a, f) => ({ add: a.add + f.additions, del: a.del + f.deletions }), { add: 0, del: 0 });
+}
+
+/** 바뀐 파일 탭의 숫자: PR 이 있으면 PR 의 것(파일 수와 줄), 없으면 초안의 것. */
+export function filesBadge(fix: Pick<Fix, "diff">, review: PullReview | null): string | undefined {
+  if (review) {
+    const s = filesStat(review.files);
+    return `${review.files.length} · +${s.add} −${s.del}`;
+  }
+  if (!fix.diff) return undefined;
+  const s = diffStat(fix.diff);
+  return `+${s.add} −${s.del}`;
 }

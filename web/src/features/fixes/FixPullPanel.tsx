@@ -41,7 +41,7 @@ const REASON: Record<string, string> = {
 };
 
 /** 수정안 PR 의 지금 상태: 열림·병합, 리뷰한 사람마다 마지막 판정, head 커밋의 검사. */
-export function FixPullPanel({ id }: { id: string }) {
+export function FixPullPanel({ id, compact = false }: { id: string; compact?: boolean }) {
   const now = useNow();
   const query = useQuery(fixPullQuery(id));
   if (query.isPending) return <SkeletonRows rows={3} />;
@@ -52,7 +52,7 @@ export function FixPullPanel({ id }: { id: string }) {
   const merged = parseTime(p.mergedAt);
   const passed = p.checks.filter((c) => checkLabel(c).label === "통과").length;
   return (
-    <div className="flex flex-col gap-5">
+    <div className={`flex flex-col ${compact ? "gap-3" : "gap-5"}`}>
       <section aria-label="PR 상태" className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`inline-flex h-6 items-center rounded px-2 text-xs font-bold ${state.tone}`}>{p.draft && p.state === "open" ? "초안" : state.label}</span>

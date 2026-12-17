@@ -103,3 +103,27 @@ func TestFixPull(t *testing.T) {
 		t.Errorf("못 읽음: %+v", got)
 	}
 }
+
+type fakeReviews map[string]*github.PullReview
+
+func (f fakeReviews) Review(_ context.Context, repo string, n int) *github.PullReview {
+	return f[repo+"#"+strconv.Itoa(n)]
+}
+
+func TestFixReview(t *testing.T) {
+	s := New(nil, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, seven := context.Background(), 7
+	if got := s.reviewOf(ctx, store.Fix{Repo: "me/deploy"}); got.Reason != "no_pr" {
+		t.Errorf("PR 없음: %+v", got)
+	}
+	if got := s.reviewOf(ctx, store.Fix{Repo: "me/deploy", PR: &seven}); got.Reason != "not_linked" {
+		t.Errorf("앱 없음: %+v", got)
+	}
+	s.Reviews = fakeReviews{"me/deploy#7": {Number: 7, HeadSHA: "abc1234"}}
+	if got := s.reviewOf(ctx, store.Fix{Repo: "me/deploy", PR: &seven}); got.Review == nil || got.Review.HeadSHA != "abc1234" || got.Reason != "" {
+		t.Errorf("읽음: %+v", got)
+	}
+	if got := s.reviewOf(ctx, store.Fix{Repo: "other/repo", PR: &seven}); got.Reason != "unreadable" {
+		t.Errorf("못 읽음: %+v", got)
+	}
+}

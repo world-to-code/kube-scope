@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import type { Channel, Fix, FixPull } from "../../api/types";
+import type { Channel, Fix, FixPull, FixReview } from "../../api/types";
 import { renderApp } from "../../test/utils";
 import FixesPage from "./FixesPage";
 
@@ -31,11 +31,38 @@ const LEGACY: Fix = {
   ...FIX, id: "111122223333", diff: "+a",
   message: { id: 7, source: "chatops", kind: "bot", title: "수정안", labels: {}, links: [], createdAt: now, updatedAt: now, actions: [{ id: "act_fix_pr", value: "111122223333", label: "PR 올리기" }] },
 };
+/** PR 을 올린 수정안: GitHub 의 실제 diff 와 줄 댓글, 차례를 읽는다 */
+const PRFIX: Fix = { ...DETAIL, id: "pppp11112222", state: "pr_open", label: "PR 검토 중", pr: 57, actions: [] };
+const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+const REVIEW: FixReview = {
+  review: {
+    repo: "world-to-code/homelab", number: 57, headSha: "abc1234def", readAt: now,
+    files: [
+      { path: "apps/loki/values.yaml", status: "modified", additions: 2, deletions: 1, patch: "@@ -10,3 +10,4 @@\n resources:\n-  memory: 1Gi\n+  memory: 2Gi\n+  cpu: 500m\n limits: {}" },
+      { path: "apps/loki/big.json", status: "added", additions: 900, deletions: 0, truncated: true },
+    ],
+    threads: [
+      { id: "T1", path: "apps/loki/values.yaml", line: 11, side: "RIGHT", resolved: false, outdated: false,
+        comments: [{ id: 1, author: "kim", body: "limits 도 같이 올려 주세요", at: at(30), url: "https://github.com/c/1" }, { id: 2, author: "kube-bot", body: "올렸습니다", at: at(20), url: "" }] },
+      { id: "T2", path: "apps/loki/values.yaml", line: 11, side: "LEFT", resolved: true, outdated: false, comments: [{ id: 3, author: "lee", body: "지운 줄 의견", at: at(25), url: "" }] },
+      { id: "T3", path: "apps/loki/values.yaml", line: 0, side: "RIGHT", resolved: false, outdated: true, comments: [{ id: 4, author: "park", body: "예전 줄 의견", at: at(40), url: "" }] },
+    ],
+    events: [
+      { kind: "opened", actor: "kube-bot", at: at(60), text: "본문" },
+      { kind: "committed", actor: "kube-chatops", at: at(61), sha: "abc1234def", text: "memory 올리기" },
+      { kind: "reviewed", actor: "kim", at: at(30), state: "COMMENTED", text: "" },
+      { kind: "reviewed", actor: "kim", at: at(10), state: "CHANGES_REQUESTED", text: "cpu 도 봐 주세요", url: "https://github.com/r/1" },
+      { kind: "merged", actor: "boss", at: at(1) },
+    ],
+  },
+};
+
 const DONE: Fix = { ...FIX, id: "aaaabbbbcccc", state: "merged", label: "병합됨", terminal: true, pr: 57, title: "데모 앱 재시도 줄이기", createdBy: "Slack 사용자", createdVia: "slack" };
 
 let asked: string[] = [];
 let posted: { path: string; body: unknown }[] = [];
 let pull: FixPull = { pull: null, reason: "no_pr" };
+let review: FixReview = REVIEW;
 function setup(path: string) {
   asked = [];
   posted = [];
@@ -50,7 +77,9 @@ function setup(path: string) {
     if (p === "/fixes") return new Response(JSON.stringify({ items: u.searchParams.get("open") === "true" ? [FIX] : [FIX, DONE] }));
     if (p === `/fixes/${FIX.id}`) return new Response(JSON.stringify(DETAIL));
     if (p === `/fixes/${LEGACY.id}`) return new Response(JSON.stringify(LEGACY));
-    if (p === `/fixes/${FIX.id}/pull`) return new Response(JSON.stringify(pull));
+    if (p === `/fixes/${PRFIX.id}`) return new Response(JSON.stringify(PRFIX));
+    if (p.endsWith("/pull")) return new Response(JSON.stringify(pull));
+    if (p === `/fixes/${PRFIX.id}/review`) return new Response(JSON.stringify(review));
     if (p === "/channels") return new Response(JSON.stringify({ items: [DEMO] }));
     return new Response("{}", { status: 404 });
   }));
@@ -118,33 +147,73 @@ describe("수정안", () => {
     expect(await within(todo).findByRole("button", { name: "PR 올리기" })).toBeEnabled();
   });
 
-  it("상세는 누가 언제 만들었는지, 바뀌는 줄, 기록을 보여 준다", async () => {
+  it("대화 탭: 요약, 근거가 된 조사, 수정안 기록을 한 타임라인으로. 바뀐 파일 탭은 PR 전 초안", async () => {
     const user = setup(`/fixes/${FIX.id}`);
     expect(await screen.findByRole("heading", { name: FIX.title })).toBeInTheDocument();
     expect(screen.getByText(/dev · KubeScope/)).toBeInTheDocument();
-    expect(screen.getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["대화", "바뀐 파일 +1 −1"]);
+    const summary = screen.getByRole("region", { name: "요약" });
+    expect(within(summary).getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
+    expect(within(summary).getByText("Pod 가 하나씩 다시 뜹니다")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /demo 알림 에서 보기/ })).toHaveAttribute("href", "/channels/c1");
-    expect(await screen.findByRole("button", { name: "PR 올리기" })).toBeEnabled();
+    const side = screen.getByRole("complementary", { name: "수정안 정보" });
+    expect(within(side).getByText("demo/loki")).toBeInTheDocument();
+    expect(await within(side).findByText(/아직 PR 이 없습니다/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "Diff +1 −1" }));
-    const diff = screen.getByLabelText("바뀌는 줄");
-    expect(screen.getByText("apps/loki/values.yaml")).toBeInTheDocument();
-    expect(within(diff).getByText("+  memory: 2Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "add");
-    expect(within(diff).getByText("-  memory: 1Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "del");
-
-    await user.click(screen.getByRole("tab", { name: "조사 2" }));
+    await user.click(within(summary).getByText("근거가 된 조사 (2)"));
     expect(screen.getByRole("heading", { name: "demo/loki 메모리 부족" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "상세 조사" })).getByText("상세 조사: 한도 1Gi 에서 최고 사용 990Mi")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /스레드 전체 보기/ })).toHaveAttribute("href", "/channels/c1");
 
-    await user.click(screen.getByRole("tab", { name: "기록 3" }));
-    const history = screen.getByRole("list", { name: "수정안 기록" });
-    expect(within(history).getByText("dry-run 통과")).toBeInTheDocument();
-    expect(within(history).getByText("PR 올리기 · boss 님")).toBeInTheDocument();
-    expect(within(history).getByText("dev 님")).toBeInTheDocument();
+    const log = screen.getByRole("list", { name: "진행 기록" });
+    expect(within(log).getByText("dry-run 통과")).toBeInTheDocument();
+    expect(within(log).getByText("boss")).toBeInTheDocument();
+    expect(asked.some((a) => a.endsWith("/review"))).toBe(false); // PR 이 없으면 읽지 않는다
+
+    await user.click(screen.getByRole("tab", { name: "바뀐 파일 +1 −1" }));
+    expect(screen.getByText(/PR 을 올리기 전 챗봇이 만든 초안입니다/)).toBeInTheDocument();
+    const diff = screen.getByLabelText("바뀌는 줄");
+    expect(within(diff).getByText("+  memory: 2Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "add");
   });
 
-  it("PR 탭은 GitHub 의 상태, 리뷰, 검사를 보여 준다", async () => {
+  it("PR 을 올린 뒤: GitHub 의 실제 diff 에 줄 댓글 스레드, 타임라인에 PR 의 일. 스레드를 누르면 그 줄로", async () => {
+    const user = setup(`/fixes/${PRFIX.id}`);
+    const log = await screen.findByRole("list", { name: "진행 기록" });
+    expect(await within(log).findByText("님이 수정을 요청했습니다")).toBeInTheDocument();
+    expect(within(log).getByText("cpu 도 봐 주세요")).toBeInTheDocument();
+    expect(within(log).getByText("님이 병합했습니다")).toBeInTheDocument();
+    expect(within(log).getByText("memory 올리기")).toBeInTheDocument();
+    // 줄 댓글만 단 빈 리뷰는 스레드로 보이므로 따로 두지 않는다
+    expect(within(log).queryByText("님이 리뷰 의견을 남겼습니다")).not.toBeInTheDocument();
+    expect(within(log).getAllByText("님이 줄 댓글을 달았습니다")).toHaveLength(3);
+    expect(screen.getByRole("tab", { name: "바뀐 파일 2 · +902 −1" })).toBeInTheDocument();
+
+    const [jump] = within(log).getAllByRole("button", { name: "apps/loki/values.yaml:11" });
+    if (!jump) throw new Error("스레드 단추 없음");
+    await user.click(jump);
+    expect(screen.getByRole("tab", { name: /바뀐 파일/ })).toHaveAttribute("aria-selected", "true");
+    const table = screen.getByRole("table", { name: "apps/loki/values.yaml 바뀐 줄" });
+    // 새 쪽 11줄(memory: 2Gi) 아래에 kim 의 스레드, 지운 쪽 11줄(memory: 1Gi) 아래에 해결된 스레드
+    const rows = within(table).getAllByRole("row");
+    const added = rows.findIndex((r) => r.textContent?.includes("memory: 2Gi"));
+    expect(rows[added + 1]?.textContent).toContain("limits 도 같이 올려 주세요");
+    expect(rows[added + 1]?.textContent).toContain("올렸습니다");
+    const removed = rows.findIndex((r) => r.textContent?.includes("memory: 1Gi"));
+    expect(rows[removed + 1]?.textContent).toContain("해결됨");
+    expect(rows[removed + 1]?.querySelector("ol")).toBeNull(); // 해결된 것은 접는다 (한 줄 요약만)
+    expect(screen.getByText("지금 diff 에 없는 줄의 댓글")).toBeInTheDocument();
+    expect(screen.getByText("예전 줄 의견")).toBeInTheDocument();
+    expect(screen.getByText(/GitHub 이 이 파일의 바뀐 줄을 주지 않았습니다/)).toBeInTheDocument();
+
+    // 봤음으로 표시하면 접고, 기억한다
+    const file = screen.getByRole("region", { name: "apps/loki/values.yaml" });
+    await user.click(within(file).getByRole("checkbox", { name: "봤음" }));
+    expect(within(file).queryByRole("table")).not.toBeInTheDocument();
+    expect(localStorage.getItem(`kubescope.fix.viewed.${PRFIX.id}`)).toContain("apps/loki/values.yaml@abc1234def");
+    expect(screen.getByText("봤음 1/2")).toBeInTheDocument();
+    localStorage.clear();
+  });
+
+  it("옆 칸의 PR 은 GitHub 의 상태, 리뷰, 검사를 보여 준다", async () => {
     pull = {
       pull: {
         repo: "world-to-code/homelab", number: 57, title: "loki 메모리 한도 올리기", url: "https://github.com/world-to-code/homelab/pull/57", state: "open", draft: false, author: "kube-bot",
@@ -157,8 +226,7 @@ describe("수정안", () => {
         readAt: now,
       },
     };
-    const user = setup(`/fixes/${FIX.id}`);
-    await user.click(await screen.findByRole("tab", { name: "PR" }));
+    setup(`/fixes/${PRFIX.id}`);
     expect(await screen.findByRole("link", { name: /homelab#57 loki 메모리 한도 올리기/ })).toHaveAttribute("href", "https://github.com/world-to-code/homelab/pull/57");
     expect(screen.getByText("열림")).toBeInTheDocument();
     const reviews = screen.getByRole("region", { name: "리뷰" });
@@ -171,11 +239,18 @@ describe("수정안", () => {
     expect(within(checks).getByRole("link", { name: "lint" })).toHaveAttribute("href", "https://github.com/x/runs/1");
   });
 
-  it("PR 이 없거나 앱이 못 읽으면 까닭을 알려 준다", async () => {
+  it("PR 을 읽지 못하면 까닭을 알리고 초안을 보인다", async () => {
     pull = { pull: null, reason: "not_linked" };
-    const user = setup(`/fixes/${FIX.id}`);
-    await user.click(await screen.findByRole("tab", { name: "PR" }));
-    expect(await screen.findByText(/GitHub App 을 연결하지 않아/)).toBeInTheDocument();
+    review = { review: null, reason: "not_linked" };
+    try {
+      const user = setup(`/fixes/${PRFIX.id}`);
+      expect(await screen.findByText(/GitHub App 을 연결하지 않아 PR 상태를/)).toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: "바뀐 파일 +1 −1" }));
+      expect(await screen.findByText(/PR 의 바뀐 줄과 리뷰를 읽지 못했습니다/)).toBeInTheDocument();
+      expect(screen.getByLabelText("바뀌는 줄")).toBeInTheDocument();
+    } finally {
+      review = REVIEW;
+    }
   });
 
   it("볼 수 없는 수정안은 목록으로 돌아갈 길을 준다", async () => {
