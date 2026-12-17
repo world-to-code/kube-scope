@@ -1,7 +1,8 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { securityQuery } from "../../api/queries";
-import type { ResourceRef } from "../../api/types";
+import type { NetworkPolicyInfo, ResourceRef } from "../../api/types";
+import { describePolicy } from "../../lib/security";
 import { namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { FindingList, CoverageTag } from "./parts";
@@ -25,13 +26,15 @@ export function PodSecuritySection({ pod }: { pod: ResourceRef }) {
         <dd>
           <CoverageTag value={found.egress} />
         </dd>
-        {found.policies.length > 0 ? (
-          <>
-            <dt className="self-start text-ink-3">적용되는 정책</dt>
-            <dd className="min-w-0 break-words text-ink">{found.policies.map((p) => p.name).join(", ")}</dd>
-          </>
-        ) : null}
       </dl>
+      {found.policies.length > 0 ? (
+        <section aria-label="적용되는 정책" className="flex flex-col gap-2">
+          <h4 className="text-sm text-ink-3">적용되는 정책</h4>
+          {found.policies.map((ref) => (
+            <PolicyRules key={ref.uid || ref.name} name={ref.name} policy={query.data.policies.find((p) => p.uid === ref.uid)} />
+          ))}
+        </section>
+      ) : null}
       {!found.settings ? (
         <p className="text-sm text-ink-3">이 시점에는 권한 설정이 수집되지 않았습니다.</p>
       ) : found.findings.length === 0 ? (
@@ -44,5 +47,46 @@ export function PodSecuritySection({ pod }: { pod: ResourceRef }) {
         이 네임스페이스의 보안 보기
       </Link>
     </div>
+  );
+}
+
+/** 정책 하나가 허용·차단하는 상대와 포트. 규칙이 여럿이면(Cilium) 대상도 적는다. */
+function PolicyRules({ name, policy }: { name: string; policy: NetworkPolicyInfo | undefined }) {
+  const rules = policy?.readable ? describePolicy(policy) : [];
+  return (
+    <details className="group rounded border border-line">
+      <summary className="flex min-h-[40px] cursor-pointer list-none items-center gap-2 px-3 py-1.5 hover:bg-raised [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 truncate text-sm font-bold text-ink">{name}</span>
+        {policy ? <span className="shrink-0 text-xs text-ink-3">{policy.kind}</span> : null}
+      </summary>
+      <div className="flex flex-col gap-3 border-t border-line px-3 py-2 text-sm">
+        {!policy ? <p className="text-ink-3">정책 내용을 찾지 못했습니다.</p> : !policy.readable ? <p className="text-ink-3">정책이 너무 커서 내용을 저장하지 못했습니다.</p> : null}
+        {rules.map((rule, i) => (
+          <div key={i} className="flex flex-col gap-1.5">
+            {rules.length > 1 ? (
+              <p className="break-words text-ink-2">
+                <span className="text-ink-3">대상 </span>
+                {rule.select}
+              </p>
+            ) : null}
+            {rule.sections.length === 0 ? <p className="text-ink-3">통신 규칙이 없습니다.</p> : null}
+            {rule.sections.map((s) => (
+              <div key={s.title}>
+                <p className={`font-bold ${s.deny ? "text-st-error" : "text-ink"}`}>{s.title}</p>
+                {s.lines.length === 0 ? <p className="text-ink-2">{s.empty}</p> : null}
+                <ul>
+                  {s.lines.map((l, j) => (
+                    <li key={j} className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-3 border-b border-line py-1 text-ink-2 last:border-b-0">
+                      <span className="break-words">{l.peer}</span>
+                      <span className="tnum break-words">{l.ports}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
