@@ -48,7 +48,7 @@ import { TimeBar } from "./TimeBar";
 import { ChatDock } from "../features/channels/ChatDock";
 import { dockHiddenAt, useChatDock } from "../lib/chatDock";
 
-/** 데모 빌드: 로그인이 없어도 수정안 메뉴를 보인다 (가짜 수정안을 읽기만 한다) */
+/** 데모 빌드: 로그인이 없어도 수정안·채널 메뉴를 보인다 (가짜 자료를 읽기만 한다) */
 const DEMO = import.meta.env.MODE === "demo";
 
 
@@ -304,7 +304,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         </RailLink>
 
         {/* 채널은 날마다 드나드는 곳이라 긴 리소스 목록 아래에 두지 않는다 */}
-        {me.data?.user ? <RailChannels compact={compact} iconSize={iconSize} /> : null}
+        {me.data?.user || DEMO ? <RailChannels compact={compact} iconSize={iconSize} /> : null}
         <RailSection compact={compact}>리소스</RailSection>
         {RESOURCE_GROUPS.map((g) => (
           <RailLink

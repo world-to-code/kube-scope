@@ -28,6 +28,7 @@ import { useChange } from "../../lib/useChange";
 import { BUTTON, FIELD, Failure } from "../access/parts";
 import { ActionBar } from "./ChannelActions";
 import { SlackText } from "../../components/SlackText";
+import { BotBody } from "./BotBody";
 import { cardHead, plainOf, repeatOf } from "../../lib/slackText";
 
 /** 챗봇이 가져가지 않은 질문을 "받지 못함" 으로 보는 시간. 서버(askPickup)와 같다. */
@@ -956,7 +957,7 @@ function BotMessage({
   const head = notice ? cardHead(m.title, m.body ?? "") : null;
   const full = head ? head.rest : raw;
   const body = useReveal(full, m.updatedAt);
-  const long = full.split("\n").length > 8 || full.length > 600;
+  const long = full.split("\n").length > 18 || full.length > 1100;
   const [open, setOpen] = useState(false);
   const fix = m.kind === "bot" ? fixIdOf(m) : null;
   const repeat = notice ? repeatOf(m.body ?? "") : null;
@@ -996,9 +997,10 @@ function BotMessage({
             <SlackText text={head.headline} className="font-bold text-ink" />
           ) : null}
           {body ? (
-            <SlackText
+            <BotBody
               text={body}
-              className={`text-ink ${long && !open ? "line-clamp-8" : ""} ${head?.headline ? "mt-1" : ""}`}
+              answered={!!replies?.length}
+              className={`text-ink ${long && !open ? "max-h-96 overflow-hidden [mask-image:linear-gradient(to_bottom,black_75%,transparent)]" : ""} ${head?.headline ? "mt-1" : ""}`}
             />
           ) : null}
           {long ? (

@@ -207,6 +207,16 @@ describe("배포 기록과 재연", () => {
     expect(() => get("/resources/nope/story")).toThrow(MockHttpError);
   });
 
+  it("channels: 알림 → 챗봇 카드 → 스레드 답글 → 질문과 답, 발생 중만 거르기", () => {
+    const chans = get<{ items: { id: string }[] }>("/channels").items;
+    expect(chans.map((c) => c.id)).toEqual(["demo", "security"]);
+    const msgs = get<{ items: { kind: string; parent?: string; fingerprint?: string }[] }>("/channels/demo/messages").items;
+    const card = msgs.filter((m) => m.kind === "bot" && !m.parent && m.fingerprint).pop(); // 새 글이 앞이라 맨 뒤가 첫 카드
+    expect(msgs.filter((m) => m.parent === card?.fingerprint)).toHaveLength(3);
+    expect(msgs.some((m) => m.kind === "answer")).toBe(true);
+    expect(get<{ items: unknown[] }>("/channels/demo/messages", "firing=true").items).toHaveLength(2);
+  });
+
   it("fixes: 단계가 다른 수정안 넷, 거르기, PR 검토와 원인 분석", () => {
     const all = get<{ items: Fix[] }>("/fixes").items;
     expect(all.map((f) => f.state)).toEqual(["ready", "pr_open", "not_improved", "verified"]);

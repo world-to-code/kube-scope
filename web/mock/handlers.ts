@@ -25,6 +25,7 @@ import type {
   UsageResponse,
 } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
+import { buildChannels } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
@@ -734,8 +735,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/security/runtime") return { state: "not_configured", ...window, items: [], hidden: 0, truncated: false, more: false };
     if (path === "/network/flows") return { state: "not_configured", ...window, items: [], truncated: false };
     if (path === "/rooms/access") return { canAsk: false };
-    if (path === "/access/audit" || path === "/access/audit/questions" || /^\/channels\/[^/]+\/messages$/.test(path)) return { items: [], next: 0 };
-    if (["/channels", "/channel-messages", "/channel-hooks", "/proposals", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
+    if (path === "/access/audit" || path === "/access/audit/questions") return { items: [], next: 0 };
+    if (["/channel-messages", "/channel-hooks", "/proposals", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
     return undefined;
   }
 
@@ -809,6 +810,16 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/quarantine") return quarantine(q);
     if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
     if (path === "/integrations") return integrations();
+    if (path === "/channels" || path.startsWith("/channels/")) {
+      const { channels, messages } = buildChannels(clock());
+      if (path === "/channels") return { items: channels };
+      const m = /^\/channels\/([^/]+)\/messages$/.exec(path);
+      if (m) {
+        const list = messages[decodeURIComponent(m[1] ?? "")] ?? [];
+        return { items: q.get("firing") === "true" ? list.filter((x) => x.kind === "alert" && x.status === "firing") : list, next: 0 };
+      }
+      if (/^\/channels\/[^/]+\/hooks$/.test(path)) return { items: [] };
+    }
     const fix = fixes(path, q);
     if (fix !== undefined) return fix;
     const none = empty(path, q);
