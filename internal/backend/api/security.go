@@ -542,12 +542,18 @@ func (s *Server) security(r *http.Request) (any, error) {
 		return nil, err
 	}
 	// 정책을 일부만 볼 수 있으면 보호된 Pod 가 "정책 없음" 으로 나온다. 틀린 답 대신 거절한다.
-	if !store.ScopeFrom(r.Context()).SeesAll(store.StateAction(at), append([]string{"Pod"}, store.SecurityKinds...)...) {
+	scope := store.ScopeFrom(r.Context())
+	if !scope.SeesAll(store.StateAction(at), append([]string{"Pod"}, store.SecurityGateKinds...)...) {
 		return nil, &apiError{http.StatusForbidden, "forbidden", "보안 화면은 Pod와 모든 정책을 클러스터 전체에서 볼 수 있어야 열립니다"}
 	}
 	st, err := s.state(r.Context(), at)
 	if err != nil {
 		return nil, err
 	}
-	return st.Security(parseNamespace(r)), nil
+	out := st.Security(parseNamespace(r))
+	// 조건에 없는 Kyverno 정책은 하나씩 볼 수 있는지 본다
+	out.Admission = slices.DeleteFunc(out.Admission, func(a AdmissionPolicy) bool {
+		return !slices.Contains(store.SecurityGateKinds, a.Kind) && !scope.Sees(store.StateAction(at), a.Kind, a.Namespace, a.Name)
+	})
+	return out, nil
 }

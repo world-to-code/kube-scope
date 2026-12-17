@@ -88,6 +88,11 @@ func TestExtractKyvernoPolicy(t *testing.T) {
 	if got := asJSON(t, extractKyvernoPolicy(parseObj(t, `{"spec":{"rules":[{"generate":{}}]}}`))); got != `{"spec":{}}` {
 		t.Fatalf("만들기만: %s", got)
 	}
+	for in, want := range map[string]string{"Pod": "Pod", "v1/Pod": "Pod", "apps/v1/Deployment": "Deployment", "Pod/exec": "Pod/exec", "v1/Pod/exec": "Pod/exec", "*": "*", "*/Pod": "Pod"} {
+		if got := kyvernoKind(in); got != want {
+			t.Errorf("kyvernoKind(%q) = %q, 원하는 것 %q", in, got, want)
+		}
+	}
 }
 
 func TestExtractPodSecurity(t *testing.T) {

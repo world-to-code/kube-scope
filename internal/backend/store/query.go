@@ -239,6 +239,12 @@ type ChangeRow struct {
 var SecurityKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy",
 	"ValidatingPolicy", "ImageValidatingPolicy", "NamespacedValidatingPolicy", "NamespacedImageValidatingPolicy", "ClusterPolicy", "Policy", "PolicyReport"}
 
+// SecurityGateKinds 는 보안 화면을 열려면 클러스터 전체에서 볼 수 있어야 하는 종류다. 네트워크 정책을 일부만 보면
+// 보호된 Pod 가 "정책 없음" 으로 나오므로 모두 봐야 한다. 나중에 더한 Kyverno 정책(ClusterPolicy 등)은 판단에 쓰지 않으므로
+// 조건에 넣지 않고, 볼 수 있는 것만 싣는다 (예전에 화면을 보던 사람이 막히지 않게).
+var SecurityGateKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy",
+	"ValidatingPolicy", "ImageValidatingPolicy", "PolicyReport"}
+
 // PolicyKinds 는 SecurityKinds 가운데 사람이 배포하는 정책이다 (검사 보고서 PolicyReport 는 빠진다). 배포 기록의 동기화에 쓴다.
 var PolicyKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy", "ValidatingPolicy", "ImageValidatingPolicy",
 	"NamespacedValidatingPolicy", "NamespacedImageValidatingPolicy", "ClusterPolicy", "Policy"}

@@ -17,7 +17,7 @@ const SMALL = "inline-flex h-7 items-center rounded-md border border-line-strong
 export function AdvicePanel({
   text,
   namespace,
-  names,
+  exists,
   usage,
   readOnly,
   onJump,
@@ -25,20 +25,22 @@ export function AdvicePanel({
 }: {
   text: string;
   namespace?: string;
-  names?: AdviceHints["names"];
+  exists?: AdviceHints["exists"];
   usage?: UsageStat | null;
   readOnly?: boolean;
   onJump: (at: number) => void;
   onApply: (apply: (text: string) => string) => void;
 }) {
-  const [items, setItems] = useState<Advice[] | null>(null);
+  // 어느 글로 만든 추천인지 함께 둔다: 글이 바뀐 뒤의 옛 추천은 자리(컨테이너 순서)가 틀릴 수 있어 넣지 않는다
+  const [result, setResult] = useState<{ text: string; items: Advice[] } | null>(null);
+  const [failed, setFailed] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     let live = true;
     const t = setTimeout(() => {
-      adviseManifest(text, { ...(namespace ? { namespace } : {}), ...(names ? { names } : {}), usage: usage ?? null }).then(
+      adviseManifest(text, { ...(namespace ? { namespace } : {}), ...(exists ? { exists } : {}), usage: usage ?? null }).then(
         (a) => {
-          if (live) setItems(a);
+          if (live) setResult({ text, items: a });
         },
         () => {
           // 추천을 못 만들면 지난 것을 둔다
@@ -49,9 +51,20 @@ export function AdvicePanel({
       live = false;
       clearTimeout(t);
     };
-  }, [text, namespace, names, usage]);
+  }, [text, namespace, exists, usage]);
 
+  const items = result?.items ?? null;
+  const stale = result !== null && result.text !== text;
   const shown = (items ?? []).filter((a) => !hidden.has(a.id));
+  const apply = (fix: (text: string) => string) => {
+    try {
+      const next = fix(text);
+      setFailed(false);
+      onApply(() => next);
+    } catch {
+      setFailed(true);
+    }
+  };
   return (
     <section aria-label="추천" className="flex flex-col gap-2 rounded-md border border-line bg-surface p-3">
       <h3 className="flex items-center gap-2 text-sm font-bold text-ink">
@@ -78,7 +91,7 @@ export function AdvicePanel({
                   그 줄로
                 </button>
                 {a.fix ? (
-                  <button type="button" className={SMALL} disabled={readOnly} onClick={() => a.fix && onApply(a.fix.apply)}>
+                  <button type="button" className={SMALL} disabled={readOnly || stale} title={stale ? "글이 바뀌어 다시 살펴보는 중입니다" : undefined} onClick={() => a.fix && apply(a.fix.apply)}>
                     {a.fix.label}
                   </button>
                 ) : null}
@@ -90,6 +103,7 @@ export function AdvicePanel({
           ))}
         </ul>
       )}
+      {failed ? <p role="alert" className="text-xs text-st-error">이 글에는 넣지 못했습니다. 그 줄로 가서 직접 고쳐 주세요.</p> : null}
       {usage === null ? <p className="text-xs text-ink-3">사용량 기록이 하루가 안 되어 요청량은 추천하지 않습니다.</p> : null}
     </section>
   );
