@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../test/utils";
 import CreatePage from "./CreatePage";
@@ -80,4 +80,22 @@ it("실시간 조회를 켜지 않은 설치에서는 쓸 수 없다", async () 
   stub([], false);
   renderApp(<CreatePage />, "/create");
   expect(await screen.findByText("리소스를 만들 수 없습니다")).toBeInTheDocument();
+});
+
+it("추천: 예시는 추천할 것이 없고, 빠진 보안 설정은 골라서 넣는다", async () => {
+  stub([]);
+  const user = userEvent.setup();
+  renderApp(<CreatePage />, "/create?namespace=shop&kind=Deployment");
+  const box = await editor();
+  const panel = await screen.findByRole("region", { name: "추천" });
+  expect(await within(panel).findByText("추천할 것이 없습니다.")).toBeInTheDocument();
+  fireEvent.change(box, {
+    target: {
+      value: "apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: a, namespace: shop }\nspec:\n  template:\n    spec:\n      securityContext: { runAsNonRoot: true }\n      containers:\n        - name: a\n          image: nginx:1.27\n          securityContext:\n            capabilities: { drop: [ALL] }\n",
+    },
+  });
+  expect(await within(panel).findByText("권한 상승을 막지 않음", {}, { timeout: 3000 })).toBeInTheDocument();
+  await user.click(within(panel).getByRole("button", { name: "막기" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("만들 YAML").value).toContain("allowPrivilegeEscalation: false"));
+  await waitFor(() => expect(within(panel).getByText("추천할 것이 없습니다.")).toBeInTheDocument(), { timeout: 3000 });
 });
