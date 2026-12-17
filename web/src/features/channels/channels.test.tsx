@@ -390,4 +390,27 @@ describe("채널", () => {
     setup("/channels/zz");
     expect(await screen.findByText("찾을 수 없는 채널입니다")).toBeTruthy();
   });
+  it("채널 밖 네임스페이스가 나온 질문은 묻는 사람이 고를 때까지 넘기지 않고, 내 권한으로 넓히기를 고른다", async () => {
+    const now = new Date().toISOString();
+    channels = [{ ...DEMO, canAsk: true }];
+    extra = {
+      "/channels/c1/messages": {
+        items: [
+          msg(60, { source: "kubescope", kind: "question", thread: "60", status: "confirm", title: "aiops 파드", body: "aiops ns 에 있는 파드들 뭐뭐있나", author: "u-me", authorName: "나", labels: { outside: "aiops" }, createdAt: now, updatedAt: now }),
+          msg(61, { source: "kubescope", kind: "question", thread: "61", status: "confirm", title: "남의 질문", body: "kube-system 은?", author: "u-other", authorName: "남", labels: { outside: "kube-system" }, createdAt: now, updatedAt: now }),
+        ],
+        next: 0,
+      },
+      "/access/me": { id: "u-me", name: "나", root: false, grants: [], catalog: [] },
+    };
+    const user = setup("/channels/c1");
+    const [mine, other] = await screen.findAllByRole("group", { name: "조회 범위 확인" });
+    const widen = await within(mine as HTMLElement).findByRole("button", { name: "내 권한으로 묻기" });
+    expect(within(mine as HTMLElement).getByText(/이 채널은/).textContent).toContain("demo");
+    expect(within(mine as HTMLElement).getByText("aiops")).toBeTruthy();
+    expect(within(other as HTMLElement).queryByRole("button")).toBeNull();
+    expect(within(other as HTMLElement).getByText(/묻는 사람이 고르기를 기다리고/)).toBeTruthy();
+    await user.click(widen);
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: "POST", path: "/channels/c1/questions/60/scope", body: { wide: true } }));
+  });
 });

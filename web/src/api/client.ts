@@ -252,7 +252,11 @@ export const api = {
   /** 채널에서 챗봇에게 묻는다. thread 가 있으면 그 질문에 이어서. 질문 ID 를 돌려준다. */
   channelAsk: async (id: string, text: string, thread: string, about?: AskAbout) => {
     const res = await send("POST", `/channels/${encodeURIComponent(id)}/ask`, about ? { text, thread, about } : { text, thread });
-    return (await res.json()) as { id: number };
+    return (await res.json()) as { id: number; outside?: string[] | null };
+  },
+  /** 채널 밖 네임스페이스가 나와 확인을 기다리는 질문을 넘긴다: wide 면 내 권한으로, 아니면 채널 안에서만. 묻는 사람만. */
+  channelQuestionScope: async (id: string, question: number, wide: boolean) => {
+    await send("POST", `/channels/${encodeURIComponent(id)}/questions/${question}/scope`, { wide });
   },
   /** 챗봇 글의 버튼을 누른다 (channel.act). 챗봇이 가져가 처리한다. */
   fixes: (p: { open?: boolean; namespace?: string; kind?: string; name?: string }, signal?: AbortSignal) =>

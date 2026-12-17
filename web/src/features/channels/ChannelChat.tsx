@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import {
+  accessMeQuery,
   channelMessagesQuery,
   channelsQuery,
   quarantineQuery,
@@ -379,7 +380,9 @@ export function ChannelChat({ channel }: { channel: Channel }) {
                 ) : m.kind === "question" ? (
                   <>
                     <Question m={m} />
-                    {waits.has(m.id) ? (
+                    {m.status === "confirm" ? (
+                      <ScopeConfirm m={m} channel={channel} now={now} />
+                    ) : waits.has(m.id) ? (
                       <Waiting
                         text={waits.get(m.id) ?? ""}
                         since={parseTime(m.createdAt)}
@@ -674,6 +677,93 @@ function Question({ m }: { m: ChannelMessage }) {
         {m.body || m.title}
       </p>
       {m.labels?.about_uid ? <AboutChip labels={m.labels} /> : null}
+    </div>
+  );
+}
+
+/**
+ * 채널 밖 네임스페이스가 나온 질문: 이 채널은 정한 네임스페이스만 보므로, 내 권한으로 넓힐지 묻는다.
+ * 묻는 사람만 고른다. 고를 때까지 챗봇에 넘기지 않는다.
+ */
+function ScopeConfirm({
+  m,
+  channel,
+  now,
+}: {
+  m: ChannelMessage;
+  channel: Channel;
+  now: number;
+}) {
+  const me = useQuery(accessMeQuery());
+  const change = useChange();
+  const client = useQueryClient();
+  const outside = (m.labels?.outside ?? "").split(",").filter(Boolean);
+  const inside = [
+    ...new Set(
+      (channel.routes ?? []).flatMap((r) =>
+        r.matchers
+          .filter((x) => x.label === "namespace" && x.op === "=")
+          .map((x) => x.value),
+      ),
+    ),
+  ];
+  const expired = now - (parseTime(m.createdAt) ?? now) > PICKUP_MS;
+  const mine = me.data?.id === m.author;
+  const pick = (wide: boolean) =>
+    change.mutate(async () => {
+      await api.channelQuestionScope(channel.id, m.id, wide);
+      await client.invalidateQueries({ queryKey: ["channels"] });
+    });
+  return (
+    <div
+      role="group"
+      aria-label="조회 범위 확인"
+      className="ml-10 flex max-w-[640px] flex-col gap-2 self-end rounded-xl border border-st-degraded bg-surface px-3.5 py-3 text-sm sm:ml-24"
+    >
+      <p className="text-ink">
+        {inside.length ? (
+          <>
+            이 채널은 <b>{inside.join(", ")}</b> 만 봅니다.{" "}
+          </>
+        ) : (
+          "이 채널은 정한 네임스페이스만 봅니다. "
+        )}
+        질문에 나온 <b>{outside.join(", ")}</b> 는 채널 밖이라, 답하려면 묻는
+        사람의 권한으로 봐야 합니다.
+      </p>
+      {expired ? (
+        <p className="text-ink-3">
+          고르지 않아 넘기지 않았습니다. 다시 물어 주세요.
+        </p>
+      ) : mine ? (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={change.isPending}
+              onClick={() => pick(true)}
+              className="h-8 rounded-md bg-accent px-3 font-bold text-accent-ink hover:opacity-90 disabled:opacity-50"
+            >
+              내 권한으로 묻기
+            </button>
+            <button
+              type="button"
+              disabled={change.isPending}
+              onClick={() => pick(false)}
+              className="h-8 rounded-md border border-line-strong bg-surface px-3 font-bold text-ink hover:bg-raised disabled:opacity-50"
+            >
+              채널 안에서만 묻기
+            </button>
+          </div>
+          <p className="text-xs text-ink-3">
+            내 권한으로 물으면 이 질문 하나만 챗봇이 내 권한으로 조회하고, 감사
+            기록에 남습니다.
+          </p>
+          <Failure error={change.error} />
+        </>
+      ) : (
+        <p className="text-ink-3">묻는 사람이 고르기를 기다리고 있습니다.</p>
+      )}
     </div>
   );
 }
