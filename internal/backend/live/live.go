@@ -80,7 +80,8 @@ type Server struct {
 	now        func() time.Time
 	follow     followLimits
 	slots      slots
-	terminals  Terminals // 없으면 터미널을 쓰지 않는다
+	terminals  Terminals    // 없으면 터미널을 쓰지 않는다
+	schemas    *schemaCache // 없으면 스키마 API 를 두지 않는다
 	origin     string
 	exec       execLimits
 	// 터미널과 이어보기는 따로 센다.
@@ -125,6 +126,9 @@ func (s *Server) Routes(outer *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"resources/delete", s.deleteResource)
 	mux.HandleFunc("POST "+Path+"resources/edit", s.editResource)
 	mux.HandleFunc("POST "+Path+"resources/create", s.createResource)
+	if s.schemas != nil {
+		mux.HandleFunc("GET "+Path+"schema", s.schema)
+	}
 	if s.terminals != nil {
 		mux.HandleFunc("GET "+Path+"pods/exec", s.execPod) // WebSocket. 대상은 주소가 아니라 첫 메시지로 받는다
 	}
