@@ -1,5 +1,5 @@
 import { getCluster } from "../lib/cluster";
-import type {
+import type { ResourceSchema,
   IntegrationList,
   FlowList,
   ApiToken,
@@ -246,6 +246,8 @@ export const api = {
   fixes: (p: { open?: boolean; namespace?: string; kind?: string; name?: string }, signal?: AbortSignal) =>
     getJson<{ items: Fix[] }>("/fixes", { open: p.open ? "true" : undefined, namespace: p.namespace || undefined, kind: p.kind || undefined, name: p.name || undefined }, signal),
   fix: (id: string, signal?: AbortSignal) => getJson<Fix>(`/fixes/${encodeURIComponent(id)}`, {}, signal),
+  /** API 서버 OpenAPI 로 만든 종류의 필드 표 (YAML 추천). 이 클러스터에만 닿는다 */
+  resourceSchema: (apiVersion: string, kind: string, signal?: AbortSignal) => getJson<ResourceSchema>("/live/schema", { apiVersion, kind }, signal),
   manifestHints: (namespace: string, signal?: AbortSignal) => getJson<ManifestFacts>("/manifest-hints", { namespace: namespace || undefined }, signal),
   fixPull: (id: string, signal?: AbortSignal) => getJson<FixPull>(`/fixes/${encodeURIComponent(id)}/pull`, {}, signal),
   /** 수정안 버튼을 누른다 (그 채널의 channel.act). 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리한다. */

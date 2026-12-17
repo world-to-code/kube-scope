@@ -429,6 +429,15 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 답: `{ "changes": [{ "path": "spec.template.spec.containers[app].image", "before": "app:1", "after": "app:2" }], "more": 0, "rolls": true, "argocd": false, "applied": true, "at": "…" }`. `changes` 는 화면이 보낸 두 객체를 비교한 것이다. `rolls` 는 Deployment, StatefulSet, DaemonSet 의 Pod 템플릿이 바뀐다는 뜻이다. 미리보기(`preview`)에는 `impact` 가 붙을 수 있다 (아래).
 - API 서버가 거부하면 422 `rejected` 이고, 값 대신 필드의 이름만 알린다. 감사 기록은 `resource.patch` 이고 YAML 과 바뀐 내용은 남기지 않는다. 단계는 `workloads/change` 와 같다.
 
+## GET /api/v1/live/schema
+
+YAML 추천에 쓰는 종류의 필드 표. 질의 `apiVersion`(`v1`, `apps/v1`, CRD 의 `<group>/<version>`)과 `kind`.
+
+- API 서버의 OpenAPI v3(`/openapi/v3/api/v1`, `/openapi/v3/apis/<group>/<version>`)를 묻는 사람의 신원으로 읽는다. 로그인한 누구나 읽는 `system:discovery` 범위라 새 권한은 없다.
+- 그룹·판마다 10분 기억한다. CRD 를 새로 깔거나 고치면 그 뒤 10분 안에 반영된다.
+- 응답 `{"apiVersion", "kind", "fields"}`. `fields` 는 `{t, d, f, v, r}`: `t` 는 o(객체, `f` 가 없으면 아무 키나 쓰는 map)·a(객체 목록)·l(값 목록)·s·n·b, `d` 는 설명의 첫 문장, `v` 는 정해진 값, `r` 은 꼭 써야 하는 하위 키. `status` 는 뺀다.
+- 그 판에 없는 종류는 404, API 서버 오류는 502.
+
 ## POST /api/v1/live/resources/create
 
 로그인한 사용자의 쿠버네티스 신원으로 리소스 하나를 만든다. 요청은 `{ "object": {…}, "preview": false }` 이고 512KiB 까지다. 있는 것은 바꾸지 않는다 (409 `exists`).

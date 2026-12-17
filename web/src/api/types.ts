@@ -1323,6 +1323,21 @@ export interface FixTarget {
   name: string;
 }
 /** GET /manifest-hints: YAML 추천이 쓰는 지금 클러스터의 값 (보는 사람이 볼 수 있는 노드·Pod 에서 모은 것) */
+/** API 서버 스키마로 만든 필드 표 (`GET /live/schema`). t: o 객체, a 객체 목록, l 값 목록, s 문자열, n 숫자, b 참/거짓 */
+export interface ResourceSchemaField {
+  t: "o" | "a" | "l" | "s" | "n" | "b";
+  d?: string;
+  f?: Record<string, ResourceSchemaField>;
+  v?: string[];
+  r?: string[];
+}
+
+export interface ResourceSchema {
+  apiVersion: string;
+  kind: string;
+  fields: ResourceSchemaField;
+}
+
 export interface ManifestFacts {
   nodeLabels: Record<string, string[]>;
   taints: { key: string; value?: string; effect: string }[];

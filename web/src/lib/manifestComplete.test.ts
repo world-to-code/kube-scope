@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ManifestFacts } from "../api/types";
 import type { CompleteResult } from "./policyComplete";
-import { pathAt, suggestManifest, type ManifestHints } from "./manifestComplete";
+import { pathAt, suggestManifest, type ManifestHints, type SchemaField } from "./manifestComplete";
 
 const asked: string[] = [];
 const hints: ManifestHints = {
@@ -172,3 +172,68 @@ describe("지금 클러스터의 값", () => {
   });
 });
 
+
+describe("API 서버 스키마", () => {
+  const sch: SchemaField = {
+    t: "o",
+    f: {
+      apiVersion: { t: "s" },
+      kind: { t: "s" },
+      metadata: { t: "o", f: { labels: { t: "o", d: "Map of string keys and values." }, name: { t: "s" } } },
+      spec: {
+        t: "o",
+        r: ["selector", "template"],
+        f: {
+          replicas: { t: "n", d: "Number of desired pods." },
+          paused: { t: "b", d: "Indicates that the deployment is paused." },
+          selector: { t: "o", f: { matchLabels: { t: "o" } } },
+          template: { t: "o", f: { spec: { t: "o", f: { containers: { t: "a", r: ["name"], f: { name: { t: "s" }, stdin: { t: "b", v: ["true", "false"] } } } } } } },
+          strategy: { t: "o", f: { type: { t: "s", v: ["Recreate", "RollingUpdate"] } } },
+        },
+      },
+    },
+  };
+  const asks: string[] = [];
+  const withSchema: ManifestHints = {
+    ...hints,
+    schema: async (apiVersion, kind) => {
+      asks.push(`${apiVersion} ${kind}`);
+      return kind === "Deployment" || kind === "HorizontalPodAutoscaler" ? sch : null;
+    },
+  };
+  const on = async (doc: string, h = withSchema) => {
+    const pos = doc.indexOf("|");
+    return await suggestManifest(doc.replace("|", ""), pos, h);
+  };
+
+  it("손으로 쓴 표의 칸이 먼저, 표에 없는 칸은 스키마의 영어 설명으로 뒤에. 필수 칸을 적는다", async () => {
+    const r = await on("apiVersion: apps/v1\nkind: Deployment\nspec:\n  |");
+    const names = labels(r);
+    expect(names).toContain("paused");
+    expect(names.indexOf("replicas")).toBeLessThan(names.indexOf("paused"));
+    const opt = (n: string) => r?.options.find((o) => o.label === n);
+    expect(opt("paused")?.detail).toBe("Indicates that the deployment is paused. · 참/거짓");
+    expect(opt("selector")?.detail?.startsWith("필수 · ")).toBe(true);
+    expect(opt("replicas")?.detail).not.toContain("Number of desired pods");
+    expect(asks).toContain("apps/v1 Deployment");
+  });
+
+  it("목록 항목 안에서도 스키마의 칸과 값", async () => {
+    expect(labels(await on(deploy + "          st|"))).toEqual(["startupProbe", "stdin"]);
+    expect(labels(await on(deploy + "          stdin: |"))).toEqual(["true", "false"]);
+  });
+
+  it("손으로 쓴 표에 없는 종류도 스키마로 추천한다", async () => {
+    expect(labels(await on("apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nspec:\n  pau|"))).toEqual(["paused"]);
+  });
+
+  it("라벨 칸은 스키마가 아니라 지금 클러스터의 라벨로", async () => {
+    expect(labels(await on("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  namespace: demo\nspec:\n  selector:\n    matchLabels:\n      |"))).toEqual(["app", "tier"]);
+  });
+
+  it("스키마를 못 읽으면 손으로 쓴 표만", async () => {
+    const failing: ManifestHints = { ...hints, schema: () => Promise.reject(new Error("x")) };
+    expect(labels(await on("apiVersion: apps/v1\nkind: Deployment\nspec:\n  pau|", failing))).toEqual([]);
+    expect(labels(await on("apiVersion: apps/v1\nkind: Deployment\nspec:\n  repl|", failing))).toEqual(["replicas"]);
+  });
+});

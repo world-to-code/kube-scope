@@ -16,7 +16,7 @@ import { PROTECTED } from "../../lib/policy";
 import { useUnsaved } from "../../lib/unsaved";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
-import { catalogNames, manifestFacts } from "../../lib/manifestNames";
+import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: CreateResult } | { at: "running" } | { at: "done"; result: CreateResult };
 
@@ -53,6 +53,7 @@ export default function CreatePage() {
     namespaces: (namespaces.data?.items ?? []).map((n) => n.namespace).filter(usable),
     names: catalogNames,
     facts: manifestFacts,
+    schema: manifestSchema,
   };
 
   if (!live) return <EmptyState title="리소스를 만들 수 없습니다" hint="로그인하고 실시간 조회를 켠 설치에서만 만들 수 있습니다." />;
