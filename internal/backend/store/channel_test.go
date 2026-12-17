@@ -457,4 +457,36 @@ func TestChannels(t *testing.T) {
 	if props, err := s.Proposals(ctx, Actor{ID: nobody, Name: "nobody"}, "c-prop", time.Now().Add(-time.Hour), 10); err != nil || len(props) != 0 {
 		t.Errorf("채널을 못 보는 사람의 제안 목록: %+v %v", props, err)
 	}
+	// 채널 밖 네임스페이스가 나온 질문 (12-17): 묻는 사람이 고를 때까지 챗봇에 넘기지 않는다
+	_, err = s.pool.Exec(ctx, `update channel_message set created_at = created_at - interval '2 minutes' where kind = 'question'`) // 1분에 5번 제한을 비운다
+	must(err)
+	held, err := s.AskHeld(ctx, devActor, demo, "", "aiops 파드 뭐 있어?", nil, []string{"aiops"})
+	must(err)
+	if got, _ := s.TakeQuestions(ctx, Hook{ID: "x"}, 5); len(got) != 0 {
+		t.Fatalf("확인 전에 넘겼다: %+v", got)
+	}
+	if err := s.WidenQuestion(ctx, boss, demo, held, true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("남이 넓혔다: %v", err)
+	}
+	must(s.WidenQuestion(ctx, devActor, demo, held, true))
+	if err := s.WidenQuestion(ctx, devActor, demo, held, false); !errors.Is(err, ErrNotFound) {
+		t.Errorf("두 번 골랐다: %v", err)
+	}
+	if got, _ := s.TakeQuestions(ctx, Hook{ID: "x"}, 5); len(got) != 1 || got[0].ID != held || !got[0].Wide {
+		t.Fatalf("넓힌 질문: %+v", got)
+	}
+	narrow, err := s.AskHeld(ctx, devActor, demo, "", "aiops 는?", nil, []string{"aiops"})
+	must(err)
+	must(s.WidenQuestion(ctx, devActor, demo, narrow, false))
+	if got, _ := s.TakeQuestions(ctx, Hook{ID: "x"}, 5); len(got) != 1 || got[0].Wide {
+		t.Fatalf("채널 안에서만: %+v", got)
+	}
+	var widened int
+	must(s.pool.QueryRow(ctx, `select count(*) from audit_log where action in ('channel.ask.widen', 'channel.ask.narrow')`).Scan(&widened))
+	if widened != 2 {
+		t.Errorf("감사 기록 %d", widened)
+	}
+	if routes, err := s.ChannelRoutesOf(ctx, demo); err != nil || len(routes) != 1 || routes[0].Matchers[0].Value != "demo" {
+		t.Errorf("연결 조건: %+v %v", routes, err)
+	}
 }

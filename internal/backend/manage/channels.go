@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,6 +33,9 @@ type Channels interface {
 	HookFor(ctx context.Context, token string, now time.Time) (store.Hook, error)
 	Deliver(ctx context.Context, items []store.Incoming) (int, error)
 	Ask(ctx context.Context, who store.Actor, channel, thread, text string, about *store.About) (int64, error)
+	AskHeld(ctx context.Context, who store.Actor, channel, thread, text string, about *store.About, outside []string) (int64, error)
+	ChannelRoutesOf(ctx context.Context, channel string) ([]store.ChannelRoute, error)
+	WidenQuestion(ctx context.Context, who store.Actor, channel string, id int64, wide bool) error
 	TakeQuestions(ctx context.Context, h store.Hook, limit int) ([]store.Question, error)
 	Act(ctx context.Context, who store.Actor, channel string, message int64, action string) error
 	TakeActions(ctx context.Context, h store.Hook, limit int) ([]store.ActionRequest, error)
@@ -54,6 +58,7 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 		"GET /api/v1/channels/{id}/messages":                s.messages(c),
 		"POST /api/v1/channels/{id}/read":                   s.markRead(c),
 		"POST /api/v1/channels/{id}/ask":                    s.ask(c),
+		"POST /api/v1/channels/{id}/questions/{qid}/scope":  s.questionScope(c),
 		"POST /api/v1/channels/{id}/messages/{message}/act": s.act(c),
 		"GET /api/v1/channel-messages":                      s.aboutPod(c),
 		"GET /api/v1/proposals":                             s.proposals(c),
@@ -188,11 +193,85 @@ func (s *Server) ask(c Channels) handler {
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		id, err := c.Ask(r.Context(), who, r.PathValue("id"), in.Thread, in.Text, in.About)
+		outside := s.outsideOf(r.Context(), c, who, r.PathValue("id"), in.Text)
+		id, err := c.AskHeld(r.Context(), who, r.PathValue("id"), in.Thread, in.Text, in.About, outside)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]int64{"id": id}, nil
+		return map[string]any{"id": id, "outside": outside}, nil
+	}
+}
+
+// channelLimit 은 네임스페이스에 묶인 채널의 네임스페이스들이다. 묶이지 않았거나 알 수 없으면 bound=false.
+func (s *Server) channelLimit(ctx context.Context, c Channels, channel string, names []string) ([]string, bool) {
+	if channel == "" || channel == store.UnsortedChannel {
+		return nil, false
+	}
+	routes, err := c.ChannelRoutesOf(ctx, channel)
+	if err != nil {
+		s.log.Warn("채널 연결 조건을 읽지 못했다", "channel", channel, "error", err)
+		return nil, false
+	}
+	return store.ChannelNamespaces(routes, names)
+}
+
+// nsWord 는 글 속의 네임스페이스 이름 자리다 (앞뒤가 이름 글자가 아니어야 한다).
+var nsWord = regexp.MustCompile(`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`)
+
+// outsideOf 는 질문 글에 낱말로 나온 네임스페이스 가운데, 네임스페이스에 묶인 채널의 밖이면서 묻는 사람이 볼 수 있는 것이다.
+// 있으면 그 질문은 묻는 사람이 고를 때까지 챗봇에 넘기지 않는다. 볼 수 없는 곳은 넓혀도 못 보므로 묻지 않는다.
+func (s *Server) outsideOf(ctx context.Context, c Channels, who store.Actor, channel, text string) []string {
+	if s.Scopes == nil {
+		return nil
+	}
+	names, err := c.NamespaceNames(ctx, s.Cluster)
+	if err != nil {
+		return nil
+	}
+	limit, bound := s.channelLimit(ctx, c, channel, names)
+	if !bound {
+		return nil
+	}
+	var mentioned []string
+	for _, w := range nsWord.FindAllString(strings.ToLower(text), -1) {
+		if slices.Contains(names, w) && !slices.Contains(limit, w) && !slices.Contains(mentioned, w) {
+			mentioned = append(mentioned, w)
+		}
+	}
+	if len(mentioned) == 0 {
+		return nil
+	}
+	sc, err := s.Scopes.ScopeFor(ctx, who.ID, "")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, ns := range mentioned {
+		if sc.Sees(store.View, "Pod", ns, "") {
+			out = append(out, ns)
+		}
+	}
+	return out
+}
+
+// questionScope 는 확인을 기다리는 질문을 넘긴다: wide 면 내 권한으로, 아니면 채널 안에서만.
+func (s *Server) questionScope(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Wide bool }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		id, err := strconv.ParseInt(r.PathValue("qid"), 10, 64)
+		if err != nil || id <= 0 {
+			return nil, access.ErrInvalid
+		}
+		if err := c.WidenQuestion(r.Context(), who, r.PathValue("id"), id, in.Wide); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, access.ErrNotFound
+			}
+			return nil, err
+		}
+		return nil, nil
 	}
 }
 
@@ -242,15 +321,11 @@ func (s *Server) roomAsk(c Channels) handler {
 
 // delegate 는 챗봇이 이 질문에 답하는 동안 쓸 권한을 붙인다: 묻는 사람 이름의 짧은 토큰과, 다른 도구에서 지킬 범위.
 // 무엇이든 실패하면 빈 범위만 붙인다 (챗봇은 묻는 사람의 권한을 넘어서 읽지 않는다).
+// 질문방은 그 네임스페이스, 네임스페이스에 묶인 채널은 그 채널의 네임스페이스들로 줄인다 (묻는 사람이 넓히기를 고른 질문은 빼고).
 func (s *Server) delegate(ctx context.Context, c Channels, q *store.Question) {
 	empty := store.AgentScope{Namespaces: []string{}, Logs: []string{}, Metrics: []string{}, Limit: q.Namespace}
 	q.Scope = &empty
 	if s.Scopes == nil || q.User == "" {
-		return
-	}
-	sc, err := s.Scopes.ScopeFor(ctx, q.User, q.Namespace)
-	if err != nil {
-		s.log.Warn("질문한 사람의 범위를 정하지 못했다", "question", q.ID, "error", err)
 		return
 	}
 	names, err := c.NamespaceNames(ctx, s.Cluster)
@@ -258,12 +333,27 @@ func (s *Server) delegate(ctx context.Context, c Channels, q *store.Question) {
 		s.log.Warn("네임스페이스를 읽지 못했다", "question", q.ID, "error", err)
 		return
 	}
-	token, err := c.QuestionToken(ctx, q.User, q.Namespace, q.ID, time.Now())
+	limit := q.Namespace
+	if limit == "" && !q.Wide {
+		if only, bound := s.channelLimit(ctx, c, q.Channel, names); bound {
+			if len(only) == 0 {
+				return // 채널이 가리키는 네임스페이스가 지금 클러스터에 없다: 아무것도 보지 않는다
+			}
+			limit = strings.Join(only, ",")
+			empty.Limit = limit
+		}
+	}
+	sc, err := s.Scopes.ScopeFor(ctx, q.User, limit)
+	if err != nil {
+		s.log.Warn("질문한 사람의 범위를 정하지 못했다", "question", q.ID, "error", err)
+		return
+	}
+	token, err := c.QuestionToken(ctx, q.User, limit, q.ID, time.Now())
 	if err != nil {
 		s.log.Warn("질문 토큰을 만들지 못했다", "question", q.ID, "error", err)
 		return
 	}
-	scope := store.NewAgentScope(sc, names, q.Namespace)
+	scope := store.NewAgentScope(sc, names, limit)
 	q.Scope, q.Token = &scope, token
 }
 

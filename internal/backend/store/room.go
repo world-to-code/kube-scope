@@ -6,34 +6,48 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 )
 
 // ── 네임스페이스 하나로 줄이는 범위 (질문방의 챗봇 질문 토큰) ─────────────────────────
 
-// namespaceFilter 는 한 네임스페이스 안만 보이게 한다. 클러스터 범위 리소스(Node 등)는 보이지 않는다.
-type namespaceFilter struct{ ns string }
+// namespaceFilter 는 정한 네임스페이스들 안만 보이게 한다. 클러스터 범위 리소스(Node 등)는 보이지 않는다.
+// 질문방은 하나, 네임스페이스에 묶인 채널의 질문은 그 채널의 네임스페이스들이다.
+type namespaceFilter struct{ ns []string }
 
 func (n namespaceFilter) cond(column string, args *[]any) string {
 	*args = append(*args, n.ns)
-	return fmt.Sprintf("%s = $%d", column, len(*args))
+	return fmt.Sprintf("%s = any($%d::text[])", column, len(*args))
 }
 
 func (n namespaceFilter) kinds(_ Action, args *[]any) string  { return n.cond("namespace", args) }
 func (n namespaceFilter) catalog(args *[]any) string          { return n.cond("namespace", args) }
 func (n namespaceFilter) events(args *[]any) string           { return n.cond("namespace", args) }
-func (n namespaceFilter) sees(_ Action, _, ns, _ string) bool { return ns == n.ns }
+func (n namespaceFilter) sees(_ Action, _, ns, _ string) bool { return slices.Contains(n.ns, ns) }
 func (namespaceFilter) seesAll(Action, string) bool           { return false }
 func (namespaceFilter) partial(string) bool                   { return true }
-func (n namespaceFilter) configKey(ns, _, _ string) bool      { return ns == n.ns }
+func (n namespaceFilter) configKey(ns, _, _ string) bool      { return slices.Contains(n.ns, ns) }
 
-// NamespaceScope 는 네임스페이스 하나만 보는 범위다. 다른 범위와 Intersect 해서 쓴다.
+// SplitNamespaces 는 쉼표로 이은 네임스페이스 제한을 나눈다 (토큰의 namespace 열, AgentScope.Limit).
+func SplitNamespaces(limit string) []string {
+	out := []string{}
+	for _, ns := range strings.Split(limit, ",") {
+		if ns = strings.TrimSpace(ns); ns != "" && !slices.Contains(out, ns) {
+			out = append(out, ns)
+		}
+	}
+	return out
+}
+
+// NamespaceScope 는 그 네임스페이스들 안으로 줄이는 범위다. namespace 는 하나이거나 쉼표로 이은 여럿이다.
 func NamespaceScope(namespace string) (*Scope, error) {
-	if namespace == "" {
+	list := SplitNamespaces(namespace)
+	if len(list) == 0 {
 		return nil, errors.New("네임스페이스가 비었다")
 	}
-	return newScope(namespaceFilter{namespace}, namespace)
+	return newScope(namespaceFilter{list}, list)
 }
 
 // ── 챗봇이 받는 권한 요약 ───────────────────────────────────────────────────
@@ -55,8 +69,9 @@ var agentKinds = []string{"Pod", "Deployment", "ReplicaSet", "StatefulSet", "Dae
 // NewAgentScope 는 sc(묻는 사람의 범위)로 namespaces 가운데 챗봇이 볼 수 있는 곳을 고른다. limit 이 있으면 그 안만.
 func NewAgentScope(sc *Scope, namespaces []string, limit string) AgentScope {
 	out := AgentScope{Namespaces: []string{}, Logs: []string{}, Metrics: []string{}, Limit: limit}
+	only := SplitNamespaces(limit)
 	for _, ns := range namespaces {
-		if ns == "" || limit != "" && ns != limit {
+		if ns == "" || limit != "" && !slices.Contains(only, ns) {
 			continue
 		}
 		if !slices.ContainsFunc(agentKinds, func(k string) bool { return !sc.Sees(View, k, ns, "") }) && sc.Sees(Events, "Pod", ns, "") {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -640,10 +641,22 @@ func (a *About) labels() (map[string]string, error) {
 }
 
 func (s *Store) Ask(ctx context.Context, who Actor, channel, thread, text string, about *About) (int64, error) {
+	return s.AskHeld(ctx, who, channel, thread, text, about, nil)
+}
+
+// AskHeld 는 Ask 와 같고, outside(질문에 나온 채널 밖 네임스페이스)가 있으면 챗봇에 넘기지 않고 묻는 사람의 확인을 기다린다 (status confirm).
+func (s *Store) AskHeld(ctx context.Context, who Actor, channel, thread, text string, about *About, outside []string) (int64, error) {
 	text = strings.TrimSpace(text)
 	labels, err := about.labels()
 	if err != nil {
 		return 0, err
+	}
+	status := "asked"
+	if len(outside) > 0 {
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels["outside"], status = strings.Join(outside, ","), "confirm"
 	}
 	labelsJSON, _ := json.Marshal(labels)
 	c := change{action: "channel.ask", target: channel, detail: map[string]any{"thread": thread, "text": clip(text, askMax*4), "about": labels}}
@@ -688,8 +701,8 @@ select exists (select 1 from channel_message where id::text = $1 and thread = $1
 		var id int64
 		err := tx.QueryRow(ctx, `
 insert into channel_message (channel_id, source, kind, thread, status, title, body, author, labels)
-values ($1, 'kubescope', 'question', $2, 'asked', $3, $4, $5, $6::jsonb) returning id`,
-			ch, thread, clip(strings.Join(strings.Fields(text), " "), 120), text, who.ID, string(labelsJSON)).Scan(&id)
+values ($1, 'kubescope', 'question', $2, $7, $3, $4, $5, $6::jsonb) returning id`,
+			ch, thread, clip(strings.Join(strings.Fields(text), " "), 120), text, who.ID, string(labelsJSON), status).Scan(&id)
 		if err != nil {
 			return "", fmt.Errorf("질문 저장: %w", err)
 		}
@@ -720,6 +733,8 @@ type Question struct {
 	// 만들지 못하면 Token 은 비고 Scope 는 빈 범위다 (챗봇은 아무것도 조회하지 않는다).
 	Token string      `json:"token,omitempty"`
 	Scope *AgentScope `json:"scope,omitempty"`
+	// Wide 는 묻는 사람이 채널 밖까지 자기 권한으로 보라고 고른 질문이다 (네임스페이스에 묶인 채널에서만 뜻이 있다).
+	Wide bool `json:"-"`
 }
 
 // TakeQuestions 는 아직 가져가지 않은 질문을 가져간다고 표시하고 돌려준다. 채널에 묶이지 않은 받는 토큰만 (최고 관리자가 만든 것).
@@ -731,7 +746,8 @@ func (s *Store) TakeQuestions(ctx context.Context, h Hook, limit int) ([]Questio
 	rows, err := s.pool.Query(ctx, `
 with taken as (
   update channel_message set status = 'taken', updated_at = now() where id in (
-    select id from channel_message where kind = 'question' and status = 'asked' and created_at > $1
+    select id from channel_message where kind = 'question' and status = 'asked'
+      and coalesce((labels->>'scope_at')::timestamptz, created_at) > $1
     order by id limit $2 for update skip locked)
   returning id, channel_id, thread, body, author, labels)
 select t.id, coalesce(t.channel_id::text, ''), t.thread, t.body, t.author, t.labels, coalesce(c.room->>'namespace', '')
@@ -746,6 +762,7 @@ from taken t left join channel c on c.id = t.channel_id order by t.id`, time.Now
 			return q, err
 		}
 		q.Text = withAbout(q.Text, labels)
+		q.Wide = labels["scope"] == "mine"
 		return q, nil
 	})
 	if err != nil {
@@ -1021,4 +1038,86 @@ func withAbout(text string, l map[string]string) string {
 		when = l["about_at"] + " 시점"
 	}
 	return "[KubeScope 에서 보던 것: " + what + " (uid " + l["about_uid"] + "), " + when + "]\n" + text
+}
+
+// ── 채널 질문의 조회 범위 ─────────────────────────────────────────────────────
+
+// ChannelNamespaces 는 채널이 받는 알림의 네임스페이스다. 연결 조건마다 namespace 라벨을 = 나 =~ 로 정했으면
+// names(클러스터의 네임스페이스) 가운데 그 조건에 맞는 것을 모은다. 조건 하나라도 네임스페이스를 정하지 않았으면
+// (모든 네임스페이스의 알림을 받는다) 묶이지 않은 채널이다 (bound=false).
+func ChannelNamespaces(routes []ChannelRoute, names []string) (list []string, bound bool) {
+	if len(routes) == 0 {
+		return nil, false
+	}
+	list = []string{}
+	for _, r := range routes {
+		var only []Matcher
+		positive := false
+		for _, m := range r.Matchers {
+			if m.Label != "namespace" {
+				continue
+			}
+			if m.compile() != nil {
+				return nil, false
+			}
+			only = append(only, m)
+			positive = positive || m.Op == "=" || m.Op == "=~"
+		}
+		if !positive {
+			return nil, false
+		}
+		for _, ns := range names {
+			ok := true
+			for i := range only {
+				ok = ok && only[i].matches(map[string]string{"namespace": ns})
+			}
+			if ok && !slices.Contains(list, ns) {
+				list = append(list, ns)
+			}
+		}
+	}
+	slices.Sort(list)
+	return list, true
+}
+
+// ChannelRoutesOf 는 채널의 연결 조건이다 (권한을 보지 않는다: 챗봇에 넘길 질문의 범위를 정할 때만 쓴다). 질문방이나 없는 채널이면 빈 목록.
+func (s *Store) ChannelRoutesOf(ctx context.Context, channel string) ([]ChannelRoute, error) {
+	rows, err := s.pool.Query(ctx, `select r.source, r.matchers from channel_route r join channel c on c.id = r.channel_id
+where c.id::text = $1 and c.room is null order by r.id`, channel)
+	if err != nil {
+		return nil, fmt.Errorf("채널 연결 조건: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (ChannelRoute, error) {
+		var cr ChannelRoute
+		err := r.Scan(&cr.Source, &cr.Matchers)
+		return cr, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("채널 연결 조건: %w", err)
+	}
+	return out, nil
+}
+
+// WidenQuestion 은 확인을 기다리는 질문(채널 밖 네임스페이스가 나온 질문)을 챗봇에 넘긴다. 묻는 사람만, 질문하고 askPickup 안에.
+// wide 면 그 질문 하나만 묻는 사람의 권한 전체로, 아니면 채널 범위로 답하게 한다.
+func (s *Store) WidenQuestion(ctx context.Context, who Actor, channel string, id int64, wide bool) error {
+	scope, action := "channel", "channel.ask.narrow"
+	if wide {
+		scope, action = "mine", "channel.ask.widen"
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var outside string
+		err := tx.QueryRow(ctx, `
+update channel_message set status = 'asked', updated_at = now(),
+  labels = coalesce(labels, '{}'::jsonb) || jsonb_build_object('scope', $4::text, 'scope_at', now()::text)
+where id = $1 and channel_id::text = $2 and kind = 'question' and status = 'confirm' and author = $3 and created_at > $5
+returning coalesce(labels->>'outside', '')`, id, channel, who.ID, scope, time.Now().Add(-askPickup)).Scan(&outside)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("질문 범위 정하기: %w", err)
+		}
+		return audit(ctx, tx, who, change{action: action, target: channel, detail: map[string]any{"question": id, "outside": SplitNamespaces(outside)}}, "allowed")
+	})
 }
