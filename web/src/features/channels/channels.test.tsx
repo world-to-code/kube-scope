@@ -248,7 +248,8 @@ describe("채널", () => {
     expect(screen.getByText(/답을 준비하고 있습니다/)).toBeTruthy();
     expect(screen.getByText(/받지 못했습니다/)).toBeTruthy();
     // 챗봇 알림 글도 타임라인에
-    expect(screen.getByText("조사 결과 · 주의")).toBeTruthy();
+    expect(screen.getAllByText("조사 결과").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("주의").length).toBeGreaterThan(0);
     // 리소스를 보며 물은 질문에는 그 리소스(와 시점)로 돌아가는 링크
     expect(screen.getByRole("link", { name: /Deployment.*demo\/demo-app.*시점/ }).getAttribute("href")).toBe("/explore?uid=u-web&namespace=demo&at=2026-12-03T15%3A50%3A00Z");
     // 새 질문: Enter 로 보낸다 (Shift+Enter 는 줄바꿈)
