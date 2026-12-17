@@ -267,12 +267,51 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, into
 		return fmt.Errorf("GitHub 장애: %s %s → HTTP %d", method, strings.SplitN(path, "?", 2)[0], res.StatusCode)
 	}
 	if res.StatusCode/100 != 2 {
-		return fmt.Errorf("%w: %s %s → HTTP %d", ErrRefused, method, strings.SplitN(path, "?", 2)[0], res.StatusCode)
+		return &HTTPError{Method: method, Path: strings.SplitN(path, "?", 2)[0], Status: res.StatusCode, Message: githubMessage(raw)}
+	}
+	if into == nil {
+		return nil
 	}
 	if err := json.Unmarshal(raw, into); err != nil {
 		return fmt.Errorf("%w: 응답이 JSON 이 아니다", ErrRefused)
 	}
 	return nil
+}
+
+// HTTPError 는 GitHub 가 받지 않은 요청이다 (ErrRefused). Message 는 GitHub 가 준 까닭의 앞부분이다 (쓰기의 422 를 알리려고).
+type HTTPError struct {
+	Method, Path string
+	Status       int
+	Message      string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("%v: %s %s → HTTP %d", ErrRefused, e.Method, e.Path, e.Status)
+}
+
+func (e *HTTPError) Unwrap() error { return ErrRefused }
+
+// githubMessage 는 오류 응답의 message 와 errors[].message 를 짧게 잇는다.
+func githubMessage(raw []byte) string {
+	var body struct {
+		Message string `json:"message"`
+		Errors  []any  `json:"errors"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return ""
+	}
+	parts := []string{body.Message}
+	for _, e := range body.Errors {
+		switch v := e.(type) {
+		case string:
+			parts = append(parts, v)
+		case map[string]any:
+			if m, ok := v["message"].(string); ok {
+				parts = append(parts, m)
+			}
+		}
+	}
+	return clip(strings.Join(parts, " · "), 200)
 }
 
 func parseKey(pemKey string) (*rsa.PrivateKey, error) {

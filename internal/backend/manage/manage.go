@@ -79,6 +79,8 @@ type Server struct {
 	Pulls PullSource
 	// Reviews 는 수정안 PR 의 바뀐 파일·스레드·차례를 읽는다. nil 이면 읽지 않는다.
 	Reviews ReviewSource
+	// ReviewWrite 는 사람의 GitHub 계정으로 수정안 PR 에 쓴다 (줄 댓글, 답글, 리뷰, 해결). 없으면 쓰기 경로가 409.
+	ReviewWrite ReviewWriter
 	// Cluster 는 자기 클러스터의 이름이다 (CLUSTER_ID).
 	Cluster string
 	// PublicURL 은 브라우저가 여는 이 KubeScope 의 주소다 (PUBLIC_URL). 대화 도구 계정 연결 링크에 쓴다.
@@ -166,7 +168,10 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	}
 }
 
-func (s *Server) wrap(h handler) http.Handler {
+func (s *Server) wrap(h handler) http.Handler { return s.wrapLimit(h, 16<<10) }
+
+// wrapLimit 은 wrap 과 같고 본문을 limit 바이트까지 받는다.
+func (s *Server) wrapLimit(h handler, limit int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
@@ -182,7 +187,7 @@ func (s *Server) wrap(h handler) http.Handler {
 		}
 		var out any
 		if err == nil {
-			r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			out, err = h(r.WithContext(ctx), who)
 		}
 		s.answer(w, r, out, err)
@@ -210,6 +215,10 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, out any, err err
 		reply(w, http.StatusBadRequest, problem("bad_request", "입력값이 올바르지 않습니다"))
 	case errors.Is(err, store.ErrTooMany):
 		reply(w, http.StatusTooManyRequests, problem("too_many", "잠시 후 다시 시도하세요"))
+	case errors.As(err, new(*clientError)):
+		var ce *clientError
+		errors.As(err, &ce)
+		reply(w, ce.status, problem(ce.code, ce.msg))
 	default:
 		s.log.Error("권한 관리 API 오류", "path", r.URL.Path, "error", err)
 		reply(w, http.StatusInternalServerError, problem("internal", "서버 오류"))
@@ -862,3 +871,11 @@ func (s *Server) decide(approve bool) handler {
 		return nil, s.store.DecideRequest(r.Context(), who, r.PathValue("id"), approve, in.Note)
 	}
 }
+
+// clientError 는 그대로 알릴 수 있는 까닭이 있는 거절이다 (상태 코드, 화면이 가를 code, 사람이 읽을 글).
+type clientError struct {
+	status    int
+	code, msg string
+}
+
+func (e *clientError) Error() string { return e.code + ": " + e.msg }

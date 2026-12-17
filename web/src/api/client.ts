@@ -15,6 +15,8 @@ import type { FixReview, ResourceSchema,
   ChannelRoute,
   ClusterEntry,
   GitHubMe,
+  FixReviewAction,
+  FixReviewWrite,
   GitHubStatus,
   AccessCheck,
   AccessRequest,
@@ -264,6 +266,11 @@ export const api = {
   /** 수정안 버튼을 누른다 (그 채널의 channel.act). 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리한다. */
   fixAct: async (id: string, action: string) => {
     await send("POST", `/fixes/${encodeURIComponent(id)}/act`, { action });
+  },
+
+  /** 수정안 PR 에 내 GitHub 계정으로 쓴다 (comment·reply·resolve·unresolve·submit·note). */
+  fixReviewWrite: async (id: string, action: FixReviewAction, body: FixReviewWrite) => {
+    await send("POST", `/fixes/${encodeURIComponent(id)}/review/${action}`, body);
   },
 
   channelAct: async (id: string, message: number, action: string) => {
