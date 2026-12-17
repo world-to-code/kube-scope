@@ -204,7 +204,10 @@ describe("수정안", () => {
     await user.click(screen.getByRole("tab", { name: "바뀐 파일 +1 −1" }));
     expect(screen.getByText(/PR 을 올리기 전 챗봇이 만든 초안입니다/)).toBeInTheDocument();
     const diff = screen.getByLabelText("바뀌는 줄");
-    expect(within(diff).getByText("+  memory: 2Gi", { normalizer: (s) => s })).toHaveAttribute("data-diff", "add");
+    const added = diff.querySelector('[data-diff="add"]');
+    expect(added?.textContent).toBe("+  memory: 2Gi");
+    // 초안도 문법 색 (values.yaml)
+    await vi.waitFor(() => expect(within(diff).getAllByText("memory")[0]).toHaveClass("text-accent"));
   });
 
   it("PR 을 올린 뒤: GitHub 의 실제 diff 에 줄 댓글 스레드, 타임라인에 PR 의 일. 스레드를 누르면 그 줄로", async () => {
@@ -292,6 +295,11 @@ describe("수정안", () => {
     const user = userEvent.setup();
     try {
       setup(`/fixes/${PRFIX.id}?tab=files`);
+      // c: 지금 파일의 첫 바뀐 줄(옛 11번)에 댓글 칸, Esc 로 닫기
+      await screen.findByRole("button", { name: "새 12번 줄에 댓글" });
+      await user.keyboard("c");
+      expect(screen.getByRole("textbox", { name: "apps/loki/values.yaml 11번 줄 댓글" })).toHaveFocus();
+      await user.keyboard("{Escape}");
       // 새 12번 줄(cpu)에 바로 달기
       await user.click(await screen.findByRole("button", { name: "새 12번 줄에 댓글" }));
       await user.type(screen.getByRole("textbox", { name: "apps/loki/values.yaml 12번 줄 댓글" }), "cpu 는 왜?");
@@ -334,6 +342,39 @@ describe("수정안", () => {
       githubMe = null;
       localStorage.clear();
     }
+  });
+
+  it("바뀐 파일: 문법 색, 단축키로 파일·스레드 옮기기와 봤음, ? 로 단축키 표", async () => {
+    localStorage.clear();
+    const user = setup(`/fixes/${PRFIX.id}?tab=files`);
+    const table = await screen.findByRole("table", { name: "apps/loki/values.yaml 바뀐 줄" });
+    // YAML 열쇠는 편집기와 같은 색
+    await vi.waitFor(() => expect(within(table).getAllByText("memory")[0]).toHaveClass("text-accent"));
+
+    await user.keyboard("?");
+    const keys = screen.getByRole("dialog", { name: "단축키" });
+    expect(within(keys).getByText("다음 · 이전 파일")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "단축키" })).toBeNull();
+
+    const first = screen.getByRole("region", { name: "apps/loki/values.yaml" });
+    const second = screen.getByRole("region", { name: "apps/loki/big.json" });
+    expect(first).toHaveAttribute("aria-current", "true");
+    await user.keyboard("j");
+    expect(second).toHaveAttribute("aria-current", "true");
+    await user.keyboard("v");
+    expect(screen.getByText("봤음 1/2")).toBeInTheDocument();
+    await user.keyboard("k");
+    expect(first).toHaveAttribute("aria-current", "true");
+
+    // n: 안 풀린 줄 댓글로 (해결된 T2 는 건너뜀)
+    await user.keyboard("n");
+    await user.keyboard("n");
+    expect(first).toHaveAttribute("aria-current", "true");
+    // 계정을 잇지 않았으면 c 는 안내만
+    await user.keyboard("c");
+    expect(screen.getByText("GitHub 계정을 이으면 댓글을 쓸 수 있습니다.")).toBeInTheDocument();
+    localStorage.clear();
   });
 
   it("GitHub 계정을 잇지 않았으면 쓰는 칸이 없다", async () => {
