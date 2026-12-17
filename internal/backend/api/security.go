@@ -417,7 +417,10 @@ func (s *State) Security(namespace *string) Security {
 				p.info.Detail = policyDetail(r.StatusJSON)
 			}
 			policies = append(policies, p)
-		case "ValidatingPolicy", "ImageValidatingPolicy":
+		case "ValidatingPolicy", "ImageValidatingPolicy", "NamespacedValidatingPolicy", "NamespacedImageValidatingPolicy", "ClusterPolicy", "Policy":
+			if r.Namespace != "" && !in(r.Namespace) { // 네임스페이스 정책은 그 네임스페이스를 볼 때만
+				continue
+			}
 			var d struct {
 				Spec struct {
 					Actions   []string `json:"validationActions"`

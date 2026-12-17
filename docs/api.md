@@ -707,7 +707,9 @@ type Coverage = "covered" | "none" | "exempt" | "unknown";
   high: `hostNetwork` `hostPID` `hostIPC` `hostPath` `privileged` `capabilities` `hostPort` `seccompUnconfined`,
   low: `mayRunAsRoot`(매니페스트가 막지 않음. 이미지의 사용자는 모른다) `privilegeEscalation` `capabilitiesNotDropped` `noSeccomp`.
 - 정책과 보고서는 이 응답에만 나온다. 리소스 목록, 그래프, 변화 기록, 시간 막대, 재연에는 넣지 않는다.
-- 싣지 않는 것: Cilium L7 규칙의 내용(종류 이름만), Kyverno 의 검사식과 서명 설정, 보고서의 메시지, hostPath 경로.
+- `admission` 은 Kyverno 의 ValidatingPolicy·ImageValidatingPolicy·ClusterPolicy 와, 보는 네임스페이스의 NamespacedValidatingPolicy·NamespacedImageValidatingPolicy·Policy 다.
+  `actions` 는 `Audit`·`Deny` 로 맞춘다 (ClusterPolicy·Policy 의 `Enforce` 는 `Deny`, 정하지 않으면 `Audit`). ClusterPolicy·Policy 는 검사·이미지 검사 규칙만 보고 `resources` 에 종류 이름(`Pod`)을 싣는다.
+- 싣지 않는 것: Cilium L7 규칙의 내용(종류 이름만), Kyverno 의 검사식·패턴과 서명 설정, 보고서의 메시지, hostPath 경로.
 - 에이전트에서 켠 종류만 온다 (`KUBESCOPE_EXTRA_RESOURCES`).
 
 ## GET /api/v1/rollouts?namespace=&from=&to=

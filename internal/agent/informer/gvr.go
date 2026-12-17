@@ -76,12 +76,17 @@ var OptionalGVRs = map[string]schema.GroupVersionResource{
 	"rolebindings.rbac.authorization.k8s.io":        {Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "rolebindings"},
 	"clusterrolebindings.rbac.authorization.k8s.io": {Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterrolebindings"},
 	// 보안 보기: 네트워크 정책, 어드미션 정책, 정책 검사 결과
-	"networkpolicies.networking.k8s.io":           {Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"},
-	"ciliumnetworkpolicies.cilium.io":             {Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"},
-	"ciliumclusterwidenetworkpolicies.cilium.io":  {Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"},
-	"validatingpolicies.policies.kyverno.io":      {Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"},
-	"imagevalidatingpolicies.policies.kyverno.io": {Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"},
-	"policyreports.wgpolicyk8s.io":                {Group: "wgpolicyk8s.io", Version: "v1alpha2", Resource: "policyreports"},
+	"networkpolicies.networking.k8s.io":                     {Group: "networking.k8s.io", Version: "v1", Resource: "networkpolicies"},
+	"ciliumnetworkpolicies.cilium.io":                       {Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"},
+	"ciliumclusterwidenetworkpolicies.cilium.io":            {Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"},
+	"validatingpolicies.policies.kyverno.io":                {Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"},
+	"imagevalidatingpolicies.policies.kyverno.io":           {Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"},
+	"namespacedvalidatingpolicies.policies.kyverno.io":      {Group: "policies.kyverno.io", Version: "v1", Resource: "namespacedvalidatingpolicies"},
+	"namespacedimagevalidatingpolicies.policies.kyverno.io": {Group: "policies.kyverno.io", Version: "v1", Resource: "namespacedimagevalidatingpolicies"},
+	// Kyverno 가 폐기 예정으로 표시했지만 아직 널리 쓰는 정책 (kyverno.io/v1)
+	"clusterpolicies.kyverno.io":   {Group: "kyverno.io", Version: "v1", Resource: "clusterpolicies"},
+	"policies.kyverno.io":          {Group: "kyverno.io", Version: "v1", Resource: "policies"},
+	"policyreports.wgpolicyk8s.io": {Group: "wgpolicyk8s.io", Version: "v1alpha2", Resource: "policyreports"},
 }
 
 // kindOf 는 복수형 리소스 이름의 Kind 다. 관측의 kind 와 같은 값이어야 한다 (살아 있는 목록 대조에 쓴다).
@@ -93,6 +98,8 @@ var kindOf = map[string]string{
 	"applications": "Application", "networkpolicies": "NetworkPolicy", "ciliumnetworkpolicies": "CiliumNetworkPolicy",
 	"ciliumclusterwidenetworkpolicies": "CiliumClusterwideNetworkPolicy", "validatingpolicies": "ValidatingPolicy",
 	"imagevalidatingpolicies": "ImageValidatingPolicy", "policyreports": "PolicyReport",
+	"namespacedvalidatingpolicies": "NamespacedValidatingPolicy", "namespacedimagevalidatingpolicies": "NamespacedImageValidatingPolicy",
+	"clusterpolicies": "ClusterPolicy", "policies": "Policy",
 	"horizontalpodautoscalers": "HorizontalPodAutoscaler", "gateways": "Gateway", "httproutes": "HTTPRoute",
 	"namespaces": "Namespace", "serviceaccounts": "ServiceAccount",
 	"poddisruptionbudgets": "PodDisruptionBudget",

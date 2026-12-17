@@ -160,6 +160,17 @@ rules:
     resources:
       - validatingpolicies
       - imagevalidatingpolicies
+      - namespacedvalidatingpolicies
+      - namespacedimagevalidatingpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - kyverno.io
+    resources:
+      - clusterpolicies
+      - policies
     verbs:
       - get
       - list
