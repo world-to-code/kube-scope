@@ -435,7 +435,7 @@ YAML 추천에 쓰는 종류의 필드 표. 질의 `apiVersion`(`v1`, `apps/v1`,
 
 - API 서버의 OpenAPI v3(`/openapi/v3/api/v1`, `/openapi/v3/apis/<group>/<version>`)를 묻는 사람의 신원으로 읽는다. 로그인한 누구나 읽는 `system:discovery` 범위라 새 권한은 없다.
 - 그룹·판마다 10분 기억한다. CRD 를 새로 깔거나 고치면 그 뒤 10분 안에 반영된다.
-- 응답 `{"apiVersion", "kind", "fields"}`. `fields` 는 `{t, d, f, v, r}`: `t` 는 o(객체, `f` 가 없으면 아무 키나 쓰는 map)·a(객체 목록)·l(값 목록)·s·n·b, `d` 는 설명의 첫 문장, `v` 는 정해진 값, `r` 은 꼭 써야 하는 하위 키. `status` 는 뺀다.
+- 응답 `{"apiVersion", "kind", "fields"}`. `fields` 는 `{t, d, f, v, r, u}`: `t` 는 o(객체, `f` 가 없으면 아무 키나 쓰는 map)·a(객체 목록)·l(값 목록)·s·n·b, `d` 는 설명의 첫 문장, `v` 는 정해진 값, `r` 은 꼭 써야 하는 하위 키, `u` 는 `f` 에 없는 키도 받는 자리(`x-kubernetes-preserve-unknown-fields` 나 `additionalProperties`)라 모르는 키를 틀렸다고 하지 않는다. `status` 는 뺀다.
 - 그 판에 없는 종류는 404, API 서버 오류는 502.
 
 ## POST /api/v1/live/resources/create
