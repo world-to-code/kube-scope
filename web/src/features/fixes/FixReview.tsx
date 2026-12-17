@@ -12,7 +12,7 @@ import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useStoredSet } from "../../lib/storage";
 import { MarkdownText } from "../../components/MarkdownText";
 import { useDiffColors } from "../../lib/codeColor";
-import { diffRows, filesStat } from "./fixFlow";
+import { diffRows, filesStat, isKeyStep, stateText } from "./fixFlow";
 import { Composer, SubmitReview } from "./reviewWrite";
 import {
   ReviewWriteContext,
@@ -71,6 +71,7 @@ type Item =
       by?: string;
       note?: string;
     }
+  | { at: number; kind: "auto"; steps: { to: string; note?: string }[] }
   | { at: number; kind: "pr"; e: PullEvent }
   | { at: number; kind: "thread"; t: PullThread };
 
@@ -96,8 +97,21 @@ function timeline(fix: Fix, review: PullReview | null): Item[] {
         items.push({ at: parseTime(first.at) ?? 0, kind: "thread", t });
     }
   }
-  return items.sort((a, b) => a.at - b.at);
+  items.sort((a, b) => a.at - b.at);
+  // 챗봇이 저절로 지나간 단계는 한 줄로 접는다. 사람이 누른 것·결과·PR 일만 따로 보인다.
+  const out: Item[] = [];
+  for (const it of items) {
+    if (it.kind === "fix" && !isKeyStep(it)) {
+      const last = out[out.length - 1];
+      if (last?.kind === "auto") last.steps.push({ to: it.to, note: it.note });
+      else out.push({ at: it.at, kind: "auto", steps: [{ to: it.to, note: it.note }] });
+    } else out.push(it);
+  }
+  return out;
 }
+
+/** 누른 버튼 이름만 적힌 메모: 상태 이름과 같은 말이라 따로 보이지 않는다 */
+const ECHO = new Set(["PR 올리기", "병합", "다시 고치기", "되돌리기", "버리기", "다시 확인", "다시 만들기"]);
 
 function Source({ children }: { children: ReactNode }) {
   return (
@@ -243,7 +257,7 @@ export function Conversation({
               >
                 <span
                   aria-hidden
-                  className={`absolute top-1.5 -left-[6px] size-2.5 rounded-full ring-2 ring-surface ${it.kind === "fix" ? "bg-ink-3" : it.kind === "thread" ? "bg-st-degraded" : "bg-accent"}`}
+                  className={`absolute top-1.5 -left-[6px] size-2.5 rounded-full ring-2 ring-surface ${it.kind === "auto" ? "bg-line" : it.kind === "fix" ? (it.to === "verified" ? "bg-st-healthy" : it.to === "not_improved" || it.to === "failed" ? "bg-st-degraded" : "bg-ink-3") : it.kind === "thread" ? "bg-st-degraded" : "bg-accent"}`}
                 />
                 <TimelineItem it={it} now={now} onOpenThread={onOpenThread} />
               </li>
@@ -282,25 +296,31 @@ function TimelineItem({
   now: number;
   onOpenThread: (id: string) => void;
 }) {
+  if (it.kind === "auto") {
+    const notes = it.steps.filter((s) => s.note).map((s) => s.note);
+    return (
+      <div className="flex flex-col gap-0.5">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-3">
+          <span>챗봇</span>
+          <span>{it.steps.map((s) => stateText(s.to)).join(" → ")}</span>
+          <When at={it.at} now={now} />
+        </p>
+        {notes.length ? <p className="text-xs text-ink-3">{notes.join(" · ")}</p> : null}
+      </div>
+    );
+  }
   if (it.kind === "fix") {
     return (
       <div className="flex flex-col gap-0.5">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink">
           <Source>수정안</Source>
           {it.by ? <span className="font-semibold">{it.by}</span> : null}
-          <span>
-            {it.from ? (
-              <>
-                <span className="font-mono text-ink-2">{it.from}</span> →{" "}
-                <span className="font-mono font-bold">{it.to}</span>
-              </>
-            ) : (
-              <span className="font-mono font-bold">{it.to || "기록"}</span>
-            )}
+          <span className="font-bold" title={it.from ? `${it.from} → ${it.to}` : it.to}>
+            {stateText(it.to || "기록")}
           </span>
           <When at={it.at} now={now} />
         </p>
-        {it.note ? <p className="text-sm text-ink-2">{it.note}</p> : null}
+        {it.note && !ECHO.has(it.note) ? <p className="text-sm text-ink-2">{it.note}</p> : null}
       </div>
     );
   }

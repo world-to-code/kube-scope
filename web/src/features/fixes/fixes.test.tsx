@@ -190,7 +190,8 @@ describe("수정안", () => {
     expect(screen.getByRole("link", { name: /demo 알림 에서 보기/ })).toHaveAttribute("href", "/channels/c1");
     const side = screen.getByRole("complementary", { name: "수정안 정보" });
     expect(within(side).getByText("demo/loki")).toBeInTheDocument();
-    expect(await within(side).findByText(/아직 PR 이 없습니다/)).toBeInTheDocument();
+    // PR 이 없으면 PR 칸을 두지 않는다 (할 일 칸이 다음 걸음을 말한다)
+    expect(screen.queryByRole("region", { name: "PR · 리뷰와 검사" })).toBeNull();
 
     await user.click(within(summary).getByText("근거가 된 조사 (2)"));
     expect(screen.getByRole("heading", { name: "demo/loki 메모리 부족" })).toBeInTheDocument();
@@ -268,7 +269,7 @@ describe("수정안", () => {
     expect(within(reviews).getByText("승인")).toBeInTheDocument();
     expect(within(reviews).getByText("수정 요청")).toBeInTheDocument();
     const checks = screen.getByRole("region", { name: "검사" });
-    expect(within(checks).getByText("3개 중 1개 통과")).toBeInTheDocument();
+    expect(within(checks).getByText("1개 실패")).toBeInTheDocument();
     expect(within(checks).getByText("진행 중")).toBeInTheDocument();
     expect(within(checks).getByText("실패")).toBeInTheDocument();
     expect(within(checks).getByRole("link", { name: "lint" })).toHaveAttribute("href", "https://github.com/x/runs/1");
@@ -278,12 +279,12 @@ describe("수정안", () => {
     githubMe = { available: true, callback: "", apps: [{ id: 1, slug: "mine", owner: "someone", ready: true, login: "me-personal" }, { id: 2, slug: "org", owner: "World-To-Code", ready: true, login: "octo" }] };
     try {
       setup(`/fixes/${PRFIX.id}`);
-      const side = await screen.findByRole("region", { name: "PR" });
+      const side = await screen.findByRole("complementary", { name: "수정안 정보" });
       expect(await within(side).findByText("@octo")).toBeInTheDocument();
       githubMe = { available: true, callback: "", apps: [{ id: 2, slug: "org", owner: "world-to-code", ready: true }] };
       cleanup();
       setup(`/fixes/${PRFIX.id}`);
-      expect(await within(await screen.findByRole("region", { name: "PR" })).findByRole("button", { name: "GitHub 계정 잇기" })).toBeInTheDocument();
+      expect(await within(await screen.findByRole("complementary", { name: "수정안 정보" })).findByRole("button", { name: "GitHub 계정 잇기" })).toBeInTheDocument();
     } finally {
       githubMe = null;
     }

@@ -31,6 +31,7 @@ import {
   STAGES,
   type Progress,
 } from "./fixFlow";
+import { FixOutcome } from "./FixOutcome";
 import { FixPullPanel } from "./FixPullPanel";
 import { GitHubViewer } from "./GitHubViewer";
 import { Conversation, Files } from "./FixReview";
@@ -729,7 +730,17 @@ function FixDetail({ id }: { id: string }) {
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 py-4 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
+          {/* 지켜보는 중·나아짐은 결과 칸이 말한다 */}
+          {(f.state === "verifying" || f.state === "verified") && !f.actions?.length ? null : (
+            <FixActions fix={f} channel={channel} now={now} />
+          )}
+          <FixOutcome fix={f} />
           <FixRetroBox fix={f} />
+          {f.pr ? (
+            <section aria-label="PR · 리뷰와 검사" className="rounded-lg border border-line bg-surface px-4 py-3">
+              <FixPullPanel id={f.id} />
+            </section>
+          ) : null}
           <div
             role="tablist"
             aria-label="수정안 보기"
@@ -793,11 +804,7 @@ function FixDetail({ id }: { id: string }) {
           aria-label="수정안 정보"
           className="flex w-full shrink-0 flex-col gap-4 rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-0 lg:w-[320px]"
         >
-          <FixActions fix={f} channel={channel} now={now} />
-          <Side title="PR">
-            <FixPullPanel id={f.id} compact />
-            {f.repo ? <GitHubViewer repo={f.repo} /> : null}
-          </Side>
+          {f.repo ? <GitHubViewer repo={f.repo} /> : null}
           <Side title="대상">
             {f.targets.length ? (
               <ul className="flex flex-col gap-1.5">
