@@ -55,10 +55,10 @@ describe("GitHub 계정", () => {
     await waitFor(() => expect(sent.at(-1)).toMatchObject({ method: "DELETE", path: "/access/me/github/77" }));
   });
 
-  it("앱이 없으면 아무것도 보이지 않는다", async () => {
+  it("앱이 없으면 이을 계정이 없는 까닭을 보인다", async () => {
     stub({ available: true, callback: "", apps: [] });
     renderApp(<GitHubAccounts />, "/access?view=mine");
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText(/GitHub 계정/)).toBeNull();
+    expect(await screen.findByText(/아직 연결된 GitHub App 이 없어/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /잇기/ })).toBeNull();
   });
 });

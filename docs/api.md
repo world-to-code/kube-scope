@@ -797,7 +797,7 @@ interface Member extends ResourceRef {
 
 로그인을 켰을 때만 있다. 채널은 관리 영역 하나에 속하고 권한은 `channel.view`, `channel.ask`, `channel.act`, `channel.manage` 다. 쓰임과 본문의 예는 README 의 "채널" 에 있다.
 
-- `GET|POST /channels`, `PUT|DELETE /channels/{id}`: 채널 목록, 만들기, 연결 조건 바꾸기, 지우기.
+- `GET|POST /channels`, `PUT|DELETE /channels/{id}`: 채널 목록, 만들기, 연결 조건 바꾸기, 지우기. 목록에는 챗봇 연결 상태 `bot` 이 함께 온다: `configured` (질문을 가져갈 받는 토큰이 있음), `seenAt` (챗봇이 `/hooks/questions` 로 마지막으로 가져간 때), `online` (3분 안). 화면은 이것으로 묻기·버튼 앞에 안내를 띄운다.
 - `GET /channels/{id}/messages`, `POST /channels/{id}/read`: 글 읽기와 읽음 표시. `GET /channel-messages` 는 파드 하나를 가리키는 글을 볼 수 있는 채널에서 모은다.
 - `POST /channels/{id}/ask`: 챗봇에게 묻기 (`channel.ask`, 한 사람이 1분에 5번). 연결 조건이 모두 `namespace` 를 정한 채널은 챗봇이 그 네임스페이스 안만 본다. 질문에 채널 밖이면서 묻는 사람이 볼 수 있는 네임스페이스 이름이 나오면 응답의 `outside` 에 담고 질문을 `confirm` 상태로 둔다.
 - `POST /channels/{id}/questions/{qid}/scope` `{wide}`: `confirm` 상태의 질문을 넘긴다. `wide: true` 면 그 질문 하나만 묻는 사람의 권한 전체로 (`channel.ask.widen` 감사), 아니면 채널 안에서만. 묻는 사람만, 질문하고 10분 안에.

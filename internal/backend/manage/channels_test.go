@@ -238,3 +238,28 @@ func TestHookEndpoint(t *testing.T) {
 		t.Errorf("토큰 없이 질문: %d", c)
 	}
 }
+
+type botChannels struct {
+	channelsAPI
+	bot store.BotState
+	err error
+}
+
+func (b botChannels) Channels(context.Context, store.Actor) ([]store.Channel, error) { return nil, nil }
+func (b botChannels) BotState(context.Context) (store.BotState, error)               { return b.bot, b.err }
+
+// 채널 목록은 챗봇 연결 상태를 함께 준다. 상태를 읽지 못해도 채널은 보인다.
+func TestChannelsWithBotState(t *testing.T) {
+	s := New(nil, true, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/channels", nil)
+	out, err := s.channels(botChannels{bot: store.BotState{Configured: true, Online: true}})(r, store.Actor{})
+	m, _ := out.(map[string]any)
+	if err != nil || m["bot"] != (store.BotState{Configured: true, Online: true}) || m["items"] == nil {
+		t.Fatalf("상태: %v %v", out, err)
+	}
+	out, err = s.channels(botChannels{err: io.ErrUnexpectedEOF})(r, store.Actor{})
+	m, _ = out.(map[string]any)
+	if _, has := m["bot"]; err != nil || has {
+		t.Fatalf("상태를 못 읽으면 bot 없이: %v %v", out, err)
+	}
+}

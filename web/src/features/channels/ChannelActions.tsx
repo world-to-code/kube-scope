@@ -6,6 +6,7 @@ import type { Channel, ChannelAction, ChannelMessage } from "../../api/types";
 import { parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, Failure } from "../access/parts";
+import { useBot } from "./useBot";
 
 /** 챗봇이 이보다 늦게 가져가면 실행하지 않는다 (서버 actPickup 과 같다). */
 const PICKUP_MS = 2 * 60_000;
@@ -21,6 +22,7 @@ const STYLE: Record<string, string> = {
  */
 export function ActionBar({ channel, m, now }: { channel: Channel; m: ChannelMessage; now: number }) {
   const [asking, setAsking] = useState<ChannelAction | null>(null);
+  const bot = useBot();
   const actions = m.actions ?? [];
   if (actions.length === 0) return null;
   const a = m.acting;
@@ -53,6 +55,8 @@ export function ActionBar({ channel, m, now }: { channel: Channel; m: ChannelMes
               ? `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 승인했습니다 · 챗봇이 처리하고 있습니다. 결과는 이 카드와 아래 글로 옵니다.`
               : `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 승인했습니다 · 챗봇에게 보내는 중…`}
         </p>
+      ) : can && bot && !bot.online ? (
+        <p className="text-xs text-st-degraded">챗봇이 응답하지 않아 지금 누르면 처리되지 않을 수 있습니다.</p>
       ) : !can ? (
         <p className="text-xs text-ink-3">버튼은 이 채널의 ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다. Slack 에서도 같은 버튼을 누를 수 있습니다.</p>
       ) : null}

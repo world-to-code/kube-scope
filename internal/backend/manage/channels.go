@@ -22,6 +22,7 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$`)
 // Channels 는 채널 API 가 쓰는 저장소다.
 type Channels interface {
 	Channels(ctx context.Context, who store.Actor) ([]store.Channel, error)
+	BotState(ctx context.Context) (store.BotState, error)
 	CreateChannel(ctx context.Context, who store.Actor, unit, name, description string) (string, error)
 	UpdateChannel(ctx context.Context, who store.Actor, id, name, description string, routes []store.ChannelRoute) error
 	DeleteChannel(ctx context.Context, who store.Actor, id string) error
@@ -51,7 +52,7 @@ type Channels interface {
 // ChannelRoutes 는 채널 엔드포인트를 단다. 화면용은 로그인 세션, /hooks/ 는 받는 토큰으로 들어온다.
 func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 	for pattern, h := range map[string]handler{
-		"GET /api/v1/channels":                              func(r *http.Request, who store.Actor) (any, error) { return list(c.Channels(r.Context(), who)) },
+		"GET /api/v1/channels":                              s.channels(c),
 		"POST /api/v1/channels":                             s.createChannel(c),
 		"PUT /api/v1/channels/{id}":                         s.updateChannel(c),
 		"DELETE /api/v1/channels/{id}":                      s.remove(c.DeleteChannel),
@@ -628,4 +629,24 @@ func chatops(raw []byte) ([]store.Incoming, error) {
 		item.Fingerprint, item.Actions, item.Origin, item.UpdateOnly = "", nil, nil, false
 	}
 	return []store.Incoming{item}, nil
+}
+
+// channels 는 볼 수 있는 채널과 챗봇 연결 상태다. 챗봇 상태를 읽지 못해도 채널은 보인다 (bot 이 빈다).
+func (s *Server) channels(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		items, err := c.Channels(r.Context(), who)
+		if err != nil {
+			return nil, err
+		}
+		if items == nil {
+			items = []store.Channel{}
+		}
+		out := map[string]any{"items": items}
+		if bot, err := c.BotState(r.Context()); err != nil {
+			s.log.Warn("챗봇 상태를 읽지 못함", "error", err)
+		} else {
+			out["bot"] = bot
+		}
+		return out, nil
+	}
 }

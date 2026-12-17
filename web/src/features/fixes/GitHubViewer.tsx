@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { githubMeQuery } from "../../api/queries";
+import { accessMeQuery, githubMeQuery } from "../../api/queries";
 import { startGitHubLink } from "../../lib/githubLink";
 import { useChange } from "../../lib/useChange";
 import { appForRepo } from "./fixFlow";
@@ -12,7 +12,32 @@ export function GitHubViewer({ repo }: { repo: string }) {
   const me = useQuery(githubMeQuery());
   const change = useChange();
   const app = appForRepo(me.data?.apps ?? [], repo);
-  if (!me.data?.available || !app) return null;
+  const access = useQuery({ ...accessMeQuery(), retry: false });
+  if (!me.data) return null;
+  const root = access.data?.root === true;
+  // 이 화면에서 리뷰를 쓸 수 없는 까닭과 할 일 (최고 관리자만 연결 화면을 연다)
+  const blocked = !me.data.available
+    ? "GitHub App 이 연결되지 않아 PR 리뷰는 GitHub 에서만 쓸 수 있습니다."
+    : !app
+      ? `이 저장소(${repo.split("/")[0] ?? repo})에 연결된 GitHub App 이 없어 PR 리뷰는 GitHub 에서만 쓸 수 있습니다.`
+      : !app.ready
+        ? "GitHub App 에 계정 잇기 설정(client secret)이 아직 없어 내 이름으로 리뷰를 쓸 수 없습니다."
+        : null;
+  if (blocked) {
+    return (
+      <p className="text-sm text-ink-3">
+        {blocked}{" "}
+        {root ? (
+          <Link to="/access?view=github" className="font-bold text-accent hover:underline">
+            저장소 연결
+          </Link>
+        ) : (
+          "관리자에게 연결을 요청하세요."
+        )}
+      </p>
+    );
+  }
+  if (!app) return null;
   if (app.login) {
     return (
       <p className="text-sm text-ink-2">
@@ -25,7 +50,6 @@ export function GitHubViewer({ repo }: { repo: string }) {
       </p>
     );
   }
-  if (!app.ready) return null;
   return (
     <div className="flex flex-col gap-1.5">
       <p className="text-sm text-ink-2">GitHub 계정을 이으면 이 화면에서 내 이름으로 줄 댓글과 리뷰를 답니다.</p>

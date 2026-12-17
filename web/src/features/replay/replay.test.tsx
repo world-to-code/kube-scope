@@ -341,9 +341,8 @@ describe("ReplayPage 작업 공간", () => {
     const box = (name: RegExp) => within(menu).getByRole("checkbox", { name });
     expect(box(/^파드 수 흐름/)).toBeChecked();
     expect(box(/^경고만/)).not.toBeChecked();
-    // 아직 없는 로그는 고를 수 없다
-    expect(box(/^로그/)).toBeDisabled();
-    expect(menu).toHaveTextContent("준비 중");
+    // 만들지 않은 패널은 보이지 않는다
+    expect(within(menu).queryByRole("checkbox", { name: /^로그/ })).toBeNull();
     expect(menu).toHaveTextContent(/제목을 끌어/);
     // 경고 건수를 이름 옆에 보여 준다
     expect(menu).toHaveTextContent("경고만1건");

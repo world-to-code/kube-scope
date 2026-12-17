@@ -743,6 +743,11 @@ func (s *Store) TakeQuestions(ctx context.Context, h Hook, limit int) ([]Questio
 	if h.Channel != "" {
 		return nil, access.ErrDenied
 	}
+	// 챗봇이 살아 있다는 표시. 길게 기다리는 동안 여러 번 불리므로 30초에 한 번만 쓴다
+	if _, err := s.pool.Exec(ctx, `update channel_hook set polled_at = now()
+where id::text = $1 and (polled_at is null or polled_at < now() - interval '30 seconds')`, h.ID); err != nil {
+		return nil, fmt.Errorf("챗봇 시각 기록: %w", err)
+	}
 	rows, err := s.pool.Query(ctx, `
 with taken as (
   update channel_message set status = 'taken', updated_at = now() where id in (
@@ -1120,4 +1125,30 @@ returning coalesce(labels->>'outside', '')`, id, channel, who.ID, scope, time.No
 		}
 		return audit(ctx, tx, who, change{action: action, target: channel, detail: map[string]any{"question": id, "outside": SplitNamespaces(outside)}}, "allowed")
 	})
+}
+
+// BotState 는 챗봇(질문을 가져가는 쪽)의 연결 상태다.
+type BotState struct {
+	// Configured 는 질문을 가져갈 수 있는 토큰(채널에 묶이지 않은 것)이 있는지다.
+	Configured bool `json:"configured"`
+	// SeenAt 은 챗봇이 질문을 가져간 마지막 시각이다.
+	SeenAt *time.Time `json:"seenAt"`
+	// Online 은 SeenAt 이 BotFresh 안인지다 (챗봇은 20초씩 기다리며 계속 묻는다).
+	Online bool `json:"online"`
+}
+
+// BotFresh 안에 질문을 가져갔으면 챗봇이 연결돼 있다고 본다.
+const BotFresh = 3 * time.Minute
+
+func (s *Store) BotState(ctx context.Context) (BotState, error) {
+	var st BotState
+	var n int
+	err := s.pool.QueryRow(ctx, `select count(*), max(polled_at) from channel_hook
+where channel_id is null and expires_at > now()`).Scan(&n, &st.SeenAt)
+	if err != nil {
+		return st, fmt.Errorf("챗봇 상태: %w", err)
+	}
+	st.Configured = n > 0
+	st.Online = st.SeenAt != nil && time.Since(*st.SeenAt) < BotFresh
+	return st, nil
 }

@@ -16,7 +16,16 @@ export function GitHubAccounts() {
   const me = useQuery(githubMeQuery());
   const [params, setParams] = useSearchParams();
   const result = githubLinkResult(params.get("github"));
-  if (!me.data?.available || me.data.apps.length === 0) return null;
+  if (!me.data) return null;
+  if (!me.data.available || me.data.apps.length === 0)
+    return (
+      <section className="rounded-lg border border-line bg-surface px-5 py-4" aria-label="GitHub 계정">
+        <h3 className="text-base font-bold text-ink">GitHub 계정</h3>
+        <p className="mt-1 text-sm text-ink-2">
+          아직 연결된 GitHub App 이 없어 이을 계정이 없습니다. 최고 관리자가 저장소를 연결하면, 여기서 GitHub 계정을 이어 수정안 화면에서 내 이름으로 PR 에 리뷰를 답니다.
+        </p>
+      </section>
+    );
   const linked = me.data.apps.filter((a) => a.login).length;
   return (
     <section className="rounded-lg border border-line bg-surface" aria-labelledby="github-accounts-title">

@@ -77,18 +77,6 @@ export function LayoutMenu({
                 </label>
               </li>
             ))}
-            <li>
-              <label className="flex items-start gap-2.5 rounded-md px-2 py-1.5 opacity-60">
-                <input type="checkbox" className="mt-[3px] h-4 w-4 shrink-0" checked={false} disabled readOnly />
-                <span className="min-w-0">
-                  <span className="flex items-baseline gap-2 text-sm font-semibold text-ink">
-                    로그
-                    <span className="rounded-full border border-line-strong px-1.5 text-xs font-medium text-ink-2">준비 중</span>
-                  </span>
-                  <span className="block text-xs text-ink-3">로그는 아직 수집하지 않습니다</span>
-                </span>
-              </label>
-            </li>
           </ul>
           <p className="mt-1 border-t border-line px-2 pt-2.5 text-xs text-ink-2">패널은 제목을 끌어 다른 패널의 위·아래·옆이나 탭으로 옮기고, 패널 사이의 경계선을 끌어 크기를 바꿉니다.</p>
           <div className="px-2 pt-2.5 pb-1.5">

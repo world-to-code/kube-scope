@@ -1,7 +1,16 @@
 import type { ReactNode } from "react";
+import { Link, useInRouterContext } from "react-router";
 import { ApiError } from "../api/client";
 import { errorMessage } from "../lib/errors";
 import { RefreshIcon } from "./icons";
+
+/** 다시 시도해도 같은 오류: 권한(denied)과 설치 설정(setup). 화면은 빨간 실패 대신 할 일을 보인다. */
+function errorKind(err: unknown): "denied" | "setup" | null {
+  if (!(err instanceof ApiError)) return null;
+  if (err.status === 403 && err.code === "forbidden") return "denied";
+  if (err.code === "not_configured") return "setup";
+  return null;
+}
 
 function errorCode(err: unknown): string | null {
   if (!(err instanceof ApiError)) return null;
@@ -20,12 +29,30 @@ export function ErrorState({
   compact?: boolean;
 }) {
   const code = errorCode(error);
+  const kind = errorKind(error);
+  const routed = useInRouterContext();
   return (
     <div role="alert" className={`flex flex-col items-start gap-2 ${compact ? "p-3" : "mx-auto max-w-md p-8"}`}>
-      <p className="text-base font-bold text-st-error">{title}</p>
+      <p className={`text-base font-bold ${kind ? "text-ink" : "text-st-error"}`}>
+        {kind === "denied" ? "볼 권한이 없습니다" : kind === "setup" ? "연결되지 않았습니다" : title}
+      </p>
       <p className="text-sm break-words text-ink-2">{errorMessage(error)}</p>
+      {kind === "denied" ? (
+        <p className="text-sm text-ink-2">
+          관리자에게 이 화면에 필요한 권한을 요청하세요.{" "}
+          {routed ? (
+            <Link to="/access?view=mine" className="font-bold text-accent hover:underline">
+              내 권한 보기
+            </Link>
+          ) : null}
+        </p>
+      ) : kind === "setup" ? (
+        <p className="text-sm text-ink-2">
+          관리자가 설치 값에서 이 기능의 연동을 켜면 보입니다.
+        </p>
+      ) : null}
       {code ? <p className="text-xs text-ink-3">{code}</p> : null}
-      {onRetry ? (
+      {onRetry && !kind ? (
         <button
           type="button"
           onClick={onRetry}

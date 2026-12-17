@@ -1,5 +1,6 @@
 import { getCluster } from "../lib/cluster";
-import type { FixReview, ResourceSchema,
+import type {
+  BotState, FixReview, ResourceSchema,
   IntegrationList,
   FlowList,
   ApiToken,
@@ -243,7 +244,7 @@ export const api = {
     await send(method, `/access${path}`, body);
   },
 
-  channels: (signal?: AbortSignal) => getJson<{ items: Channel[] }>("/channels", {}, signal),
+  channels: (signal?: AbortSignal) => getJson<{ items: Channel[]; bot?: BotState }>("/channels", {}, signal),
 
   /** next 가 0 이면 끝이다. */
   channelMessages: (id: string, before: number, firing: boolean, signal?: AbortSignal) =>
