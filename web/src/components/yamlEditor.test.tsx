@@ -93,3 +93,22 @@ it("추천을 흐린 글씨로 보이고, Tab 으로 넣으며, 입력한 글로
   await waitFor(() => expect(v.state.doc.toString()).toBe("namespace: demo"));
   expect(onChange).toHaveBeenLastCalledWith("namespace: demo");
 });
+
+it("검사가 찾은 것을 편집기에 넣고, 막대에 수를 알리며 누르면 목록을 연다", async () => {
+  const { forceLinting, diagnosticCount } = await import("@codemirror/lint");
+  const { waitFor } = await import("@testing-library/react");
+  const lint = (text: string) => {
+    const i = text.indexOf("x:");
+    return i < 0 ? [] : [{ from: i, to: i + 1, severity: "warning" as const, message: "`x` 는 이 자리에 없는 칸입니다" }];
+  };
+  render(<CodeEditor label="리소스" value={TEXT} lint={lint} />);
+  const v = viewOf("리소스");
+  forceLinting(v);
+  await waitFor(() => expect(diagnosticCount(v.state)).toBe(1));
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "확인할 곳 1" }));
+  expect(document.querySelector(".cm-panel-lint")?.textContent).toContain("이 자리에 없는 칸");
+  v.dispatch({ changes: { from: TEXT.indexOf("x:"), to: TEXT.indexOf("x:") + 1, insert: "z" } });
+  forceLinting(v);
+  await waitFor(() => expect(screen.getByText("문제 없음")).toBeInTheDocument());
+});

@@ -7,6 +7,7 @@ import { useUnsaved } from "../../lib/unsaved";
 import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
 import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
+import { lintManifest } from "../../lib/manifestLint";
 import { YamlEditor } from "../../components/YamlEditor";
 import { ImpactList } from "./ImpactList";
 
@@ -139,6 +140,7 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
             value={text}
             readOnly={state.at !== "edit"}
             complete={(doc, pos) => suggestManifest(doc, pos, hints)}
+            lint={(doc) => lintManifest(doc, manifestSchema)}
             onChange={(v) => {
               setText(v);
               setState({ at: "edit" });

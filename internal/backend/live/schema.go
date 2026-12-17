@@ -63,12 +63,14 @@ var (
 
 // SchemaField 는 웹의 YAML 추천이 쓰는 필드 표다 (manifestComplete.ts 의 Field 와 같은 모양).
 // t: o 객체(f 가 없으면 아무 키나 쓰는 map), a 객체 목록, l 값 목록, s 문자열, n 숫자, b 참/거짓.
+// u 는 f 에 적힌 것 말고 다른 키도 받는 객체다 (CRD 의 x-kubernetes-preserve-unknown-fields 등). 웹의 검사가 모르는 키에 밑줄을 긋지 않는다.
 type SchemaField struct {
 	T string                  `json:"t"`
 	D string                  `json:"d,omitempty"`
 	F map[string]*SchemaField `json:"f,omitempty"`
 	V []string                `json:"v,omitempty"`
 	R []string                `json:"r,omitempty"` // 꼭 써야 하는 하위 키
+	U bool                    `json:"u,omitempty"`
 }
 
 type schemaOutput struct {
@@ -217,6 +219,7 @@ type schemaNode struct {
 	Enum                 []any                  `json:"enum"`
 	Required             []string               `json:"required"`
 	IntOrString          bool                   `json:"x-kubernetes-int-or-string"`
+	PreserveUnknown      bool                   `json:"x-kubernetes-preserve-unknown-fields"`
 	GVK                  []struct {
 		Group   string `json:"group"`
 		Version string `json:"version"`
@@ -289,7 +292,7 @@ func (b *schemaBuilder) build(in *schemaNode, depth int) *SchemaField {
 		inner, _, _ := b.resolve(item)
 		if (inner.Type == "object" || inner.Type == "") && len(inner.Properties) > 0 && depth < schemaDepth {
 			sub := b.build(item, depth+1)
-			out.T, out.F, out.R = "a", sub.F, sub.R
+			out.T, out.F, out.R, out.U = "a", sub.F, sub.R, sub.U
 		} else {
 			out.T, out.V = "l", enumOf(inner.Enum)
 		}
@@ -302,6 +305,7 @@ func (b *schemaBuilder) build(in *schemaNode, depth int) *SchemaField {
 	default:
 		// 객체. 속성이 없으면(additionalProperties, x-kubernetes-preserve-unknown-fields) 아무 키나 쓰는 map 이다.
 		out.T = "o"
+		out.U = n.PreserveUnknown || openProps(n.AdditionalProperties)
 		if len(n.Properties) > 0 && depth < schemaDepth {
 			out.F = make(map[string]*SchemaField, len(n.Properties))
 			for k, p := range n.Properties {
@@ -315,6 +319,12 @@ func (b *schemaBuilder) build(in *schemaNode, depth int) *SchemaField {
 		}
 	}
 	return out
+}
+
+// openProps 는 additionalProperties 가 다른 키를 받는지 본다 (없거나 false 면 받지 않음).
+func openProps(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "false" && s != "null"
 }
 
 func enumOf(values []any) []string {
