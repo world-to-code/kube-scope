@@ -1721,3 +1721,25 @@ export interface FixReview {
   review: PullReview | null;
   reason?: "no_pr" | "not_linked" | "unreadable";
 }
+
+/** 줄 댓글 하나. line 은 그 쪽(side) 파일의 줄 번호, startLine 이 있으면 여러 줄 */
+export interface NewLineComment {
+  path: string;
+  line: number;
+  side: "LEFT" | "RIGHT";
+  startLine?: number;
+  body: string;
+}
+
+export type FixReviewAction = "comment" | "reply" | "resolve" | "unresolve" | "submit" | "note";
+
+/** 수정안 PR 에 쓰는 것. action 마다 쓰는 칸이 다르다 */
+export interface FixReviewWrite {
+  head?: string;
+  body?: string;
+  comment?: NewLineComment;
+  replyTo?: number;
+  thread?: string;
+  event?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
+  comments?: NewLineComment[];
+}

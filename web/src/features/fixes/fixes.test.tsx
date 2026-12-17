@@ -256,6 +256,63 @@ describe("수정안", () => {
     }
   });
 
+  it("GitHub 계정을 이었으면 줄 댓글·리뷰·답글·해결·전체 댓글을 내 이름으로 보낸다", async () => {
+    localStorage.clear();
+    githubMe = { available: true, callback: "", apps: [{ id: 2, slug: "org", owner: "world-to-code", ready: true, login: "octo" }] };
+    const user = userEvent.setup();
+    try {
+      setup(`/fixes/${PRFIX.id}?tab=files`);
+      // 새 12번 줄(cpu)에 바로 달기
+      await user.click(await screen.findByRole("button", { name: "새 12번 줄에 댓글" }));
+      await user.type(screen.getByRole("textbox", { name: "apps/loki/values.yaml 12번 줄 댓글" }), "cpu 는 왜?");
+      await user.click(screen.getByRole("button", { name: "바로 달기" }));
+      await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/comment`, body: { head: "abc1234def", comment: { path: "apps/loki/values.yaml", line: 12, side: "RIGHT", body: "cpu 는 왜?" } } }));
+
+      // 지운 줄(옛 11번)은 리뷰에 넣어 두었다가 판정과 함께
+      await user.click(screen.getByRole("button", { name: "옛 11번 줄에 댓글" }));
+      await user.type(screen.getByRole("textbox", { name: "apps/loki/values.yaml 11번 줄 댓글" }), "1Gi 는 부족");
+      await user.click(screen.getByRole("button", { name: "리뷰에 넣기" }));
+      expect(screen.getByText("보내기 전")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "리뷰 마치기 (1)" }));
+      const panel = screen.getByRole("region", { name: "리뷰 마치기" });
+      await user.click(within(panel).getByRole("radio", { name: /수정 요청/ }));
+      await user.type(within(panel).getByRole("textbox", { name: "리뷰 의견" }), "한도를 다시 보세요");
+      await user.click(within(panel).getByRole("button", { name: "리뷰 보내기" }));
+      await vi.waitFor(() =>
+        expect(posted.at(-1)).toEqual({
+          path: `/fixes/${PRFIX.id}/review/submit`,
+          body: { head: "abc1234def", event: "REQUEST_CHANGES", body: "한도를 다시 보세요", comments: [{ path: "apps/loki/values.yaml", line: 11, side: "LEFT", body: "1Gi 는 부족" }] },
+        }),
+      );
+      expect(screen.queryByText("보내기 전")).toBeNull();
+
+      // 스레드: 답글은 첫 댓글에, 해결은 스레드에
+      const thread = document.getElementById("thread-T1") as HTMLElement;
+      await user.click(within(thread).getByRole("button", { name: "답글 달기…" }));
+      await user.type(within(thread).getByRole("textbox", { name: "답글" }), "확인했습니다");
+      await user.click(within(thread).getByRole("button", { name: "답글 달기" }));
+      await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/reply`, body: { replyTo: 1, body: "확인했습니다" } }));
+      await user.click(within(thread).getByRole("button", { name: "해결로 표시" }));
+      await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/resolve`, body: { thread: "T1" } }));
+
+      // 대화 탭의 전체 댓글
+      await user.click(screen.getByRole("tab", { name: "대화" }));
+      await user.type(await screen.findByRole("textbox", { name: "PR 에 댓글" }), "좋습니다");
+      await user.click(screen.getByRole("button", { name: "댓글 남기기" }));
+      await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/note`, body: { body: "좋습니다" } }));
+    } finally {
+      githubMe = null;
+      localStorage.clear();
+    }
+  });
+
+  it("GitHub 계정을 잇지 않았으면 쓰는 칸이 없다", async () => {
+    setup(`/fixes/${PRFIX.id}?tab=files`);
+    await screen.findByRole("table", { name: "apps/loki/values.yaml 바뀐 줄" });
+    expect(screen.queryByRole("button", { name: /줄에 댓글/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /리뷰 마치기/ })).toBeNull();
+  });
+
   it("PR 을 읽지 못하면 까닭을 알리고 초안을 보인다", async () => {
     pull = { pull: null, reason: "not_linked" };
     review = { review: null, reason: "not_linked" };
