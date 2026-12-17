@@ -9,6 +9,19 @@ export async function catalogNames(namespace: string, resource: NameSource, pref
   return res.items.map((o) => o.name);
 }
 
+/**
+ * 추천의 참조 확인: 그 이름이 있으면 true, 없으면 false, 모르면 null.
+ * 그 네임스페이스에서 그 종류를 하나도 볼 수 없으면(권한이 없거나 모으지 않음) 없다고 하지 않고 null.
+ */
+export async function catalogHas(namespace: string, resource: NameSource, name: string): Promise<boolean | null> {
+  const src = NAME_SOURCES[resource];
+  const where = { group: src.group, resource, ...(src.cluster ? {} : { namespace }) };
+  const exact = await api.catalogObjects({ ...where, name: name.replaceAll("*", ""), limit: 1 });
+  if (exact.items.some((o) => o.name === name)) return true;
+  const any = await api.catalogObjects({ ...where, limit: 1 });
+  return any.items.length > 0 ? false : null;
+}
+
 const FACTS_KEEP = 30_000;
 const facts = new Map<string, { at: number; value: Promise<ManifestFacts> }>();
 

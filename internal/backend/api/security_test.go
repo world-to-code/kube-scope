@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -171,5 +172,34 @@ func TestSecurityEndpoint(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/security?namespace=demo", nil))
 	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "null,") && strings.Contains(w.Body.String(), `"pods":null`) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+}
+
+// 예전 정책 종류만 볼 수 있는 사람도 보안 화면을 그대로 열고, 볼 수 없는 Kyverno ClusterPolicy 는 빠진다.
+func TestSecurityGateKeepsOldViewers(t *testing.T) {
+	rows := append(sample().Rows,
+		rawRow("v1", "ValidatingPolicy", "", "digest", `{"spec":{"validationActions":["Audit"]}}`),
+		rawRow("k1", "ClusterPolicy", "", "require-labels", `{"spec":{"validationActions":["Deny"]}}`))
+	s, _ := newTestServer(&fakeReader{rows: rows})
+	var grants []store.Grant
+	for _, kind := range append([]string{"Pod"}, store.SecurityGateKinds...) {
+		k := store.KindResources[kind]
+		grants = append(grants, store.Grant{Group: k.Group, Resource: k.Name, Kind: kind, All: true})
+	}
+	sc, err := store.NewScope(grants)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/security", nil).WithContext(store.WithScope(context.Background(), sc))
+	res, err := s.security(r)
+	if err != nil {
+		t.Fatalf("예전 종류만 보는 사람이 막혔다: %v", err)
+	}
+	var names []string
+	for _, a := range res.(Security).Admission {
+		names = append(names, a.Kind+"/"+a.Name)
+	}
+	if strings.Join(names, ",") != "ValidatingPolicy/digest" {
+		t.Fatalf("어드미션 정책: %v", names)
 	}
 }

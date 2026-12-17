@@ -180,7 +180,7 @@ func extractKyvernoPolicy(obj *unstructured.Unstructured) map[string]interface{}
 			list, _ := res["kinds"].([]interface{})
 			for _, k := range list {
 				if s, ok := k.(string); ok && s != "" {
-					kinds[s[strings.LastIndex(s, "/")+1:]] = true // apps/v1/Deployment → Deployment
+					kinds[kyvernoKind(s)] = true
 				}
 			}
 		}
@@ -193,6 +193,18 @@ func extractKyvernoPolicy(obj *unstructured.Unstructured) map[string]interface{}
 		spec["resources"] = sortedKeys(kinds, maxPolicyTargets)
 	}
 	return map[string]interface{}{"spec": spec}
+}
+
+// kyvernoKind 는 Kyverno 의 kinds 항목(`Pod`, `v1/Pod`, `apps/v1/Deployment`, `Pod/exec`, `*`)에서 그룹·판을 뗀다.
+// 종류는 대문자로 시작하고 그룹·판·하위 리소스는 소문자이므로, 첫 대문자 조각부터 남긴다 (`Pod/exec` 는 그대로).
+func kyvernoKind(s string) string {
+	parts := strings.Split(s, "/")
+	for i, p := range parts {
+		if p != "" && p[0] >= 'A' && p[0] <= 'Z' {
+			return strings.Join(parts[i:], "/")
+		}
+	}
+	return parts[len(parts)-1]
 }
 
 // sortedKeys 는 집합의 키를 정렬해 limit 개까지 (0 이면 모두) 돌려준다.

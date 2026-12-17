@@ -6,7 +6,7 @@ import type { EditResult, ResourceRef } from "../../api/types";
 import { useUnsaved } from "../../lib/unsaved";
 import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
-import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
+import { catalogHas, catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
 import { lintManifest } from "../../lib/manifestLint";
 import { YamlEditor } from "../../components/YamlEditor";
 import { ImpactList } from "./ImpactList";
@@ -157,7 +157,7 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
           <AdvicePanel
             text={text}
             namespace={namespace}
-            names={catalogNames}
+            exists={catalogHas}
             usage={usage}
             readOnly={state.at !== "edit"}
             onJump={(pos) => setJump((j) => ({ pos, n: (j?.n ?? 0) + 1 }))}

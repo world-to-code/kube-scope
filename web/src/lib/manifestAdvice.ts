@@ -32,7 +32,8 @@ export interface UsageStat {
 export interface AdviceHints {
   /** 이름을 찾을 네임스페이스. 없으면 글의 metadata.namespace */
   namespace?: string;
-  names?: (namespace: string, resource: NameSource, prefix: string) => Promise<string[]>;
+  /** 그 이름이 있나. 모르면(그 종류를 볼 수 없는 등) null */
+  exists?: (namespace: string, resource: NameSource, name: string) => Promise<boolean | null>;
   usage?: UsageStat | null;
 }
 
@@ -76,6 +77,11 @@ const startOf = (n: unknown, fallback: number): number => ((n as Node | null)?.r
 function setting(path: readonly (string | number)[], value: unknown): (text: string) => string {
   return (text) => {
     const doc = parseDocument(text);
+    // `resources:` 처럼 비어 있는 자리는 객체로 바꿔야 그 아래에 넣을 수 있다
+    for (let i = 1; i < path.length; i++) {
+      const n = doc.getIn(path.slice(0, i), true);
+      if (isScalar(n) && n.value == null) doc.setIn(path.slice(0, i), doc.createNode({}));
+    }
     doc.setIn(path, doc.createNode(value));
     return doc.toString();
   };
@@ -152,7 +158,8 @@ function security(c: YAMLMap, podSec: YAMLMap | null, name: string, base: readon
   const own = isMap(sec) ? sec : null;
   const where = startOf(sec, at);
   const path = [...base, "securityContext"];
-  if (own?.get("allowPrivilegeEscalation") !== false && own?.get("privileged") !== true) {
+  if (own?.get("privileged") === true) return; // 특권 컨테이너는 일부러 넓힌 것이라 줄이기를 권하지 않는다 (보안 화면이 따로 알린다)
+  if (own?.get("allowPrivilegeEscalation") !== false) {
     out.push({
       id: `${name}/escalation`,
       group: "security",
@@ -212,6 +219,8 @@ function usage(c: YAMLMap, name: string, base: readonly (string | number)[], at:
     const used = r === "cpu" ? `${Math.round(p95)}m` : memText(Math.ceil(p95 / MI) * MI);
     const word = r === "cpu" ? "CPU" : "메모리";
     const minGap = r === "cpu" ? 50 : 64 * MI;
+    // 제한이 사용량에 못 미쳐 더 올릴 수 없으면 요청으로는 권할 것이 없다 (넣어도 그대로라 추천이 남는다)
+    if (want < want0 && curIn != null && curIn >= want) return;
     let title = "";
     if (curIn == null) title = `${word} 요청이 없음`;
     else if (curIn < p95) title = `${word} 요청이 실제 사용보다 작음`;
@@ -234,7 +243,7 @@ function usage(c: YAMLMap, name: string, base: readonly (string | number)[], at:
 type Ref = { resource: NameSource; name: string; at: number; what: string };
 
 async function references(doc: Document, pod: YAMLMap, hints: AdviceHints): Promise<Advice[]> {
-  if (!hints.names) return [];
+  if (!hints.exists) return [];
   const ns = hints.namespace || str(doc.getIn(["metadata", "namespace"], true)) || "";
   if (!ns) return [];
   const refs: Ref[] = [];
@@ -273,20 +282,20 @@ async function references(doc: Document, pod: YAMLMap, hints: AdviceHints): Prom
       });
     });
   }
-  const seen = new Map<string, Promise<boolean>>();
+  const seen = new Map<string, Promise<boolean | null>>();
   const exists = (r: Ref) => {
     const k = `${r.resource}/${r.name}`;
     let p = seen.get(k);
     if (!p) {
-      // 찾지 못한 것(권한 등)은 "없음" 이라고 하지 않는다
-      p = (hints.names?.(ns, r.resource, r.name) ?? Promise.resolve([r.name])).then((xs) => xs.includes(r.name), () => true);
+      // 모르는 것(권한, 조회 실패)은 "없음" 이라고 하지 않는다
+      p = (hints.exists?.(ns, r.resource, r.name) ?? Promise.resolve(null)).catch(() => null);
       seen.set(k, p);
     }
     return p;
   };
   const found = await Promise.all(refs.map(exists));
   return refs
-    .filter((_, i) => !found[i])
+    .filter((_, i) => found[i] === false)
     .map((r) => ({
       id: `ref/${r.resource}/${r.name}`,
       group: "reference" as const,

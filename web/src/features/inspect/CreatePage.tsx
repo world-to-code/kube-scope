@@ -16,7 +16,7 @@ import { PROTECTED } from "../../lib/policy";
 import { useUnsaved } from "../../lib/unsaved";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
-import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
+import { catalogHas, catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
 import { lintManifest } from "../../lib/manifestLint";
 import { AdvicePanel } from "./AdvicePanel";
 
@@ -177,7 +177,7 @@ export default function CreatePage() {
           <AdvicePanel
             text={text}
             namespace={namespace || undefined}
-            names={catalogNames}
+            exists={catalogHas}
             readOnly={!editing}
             onJump={(pos) => setJump((j) => ({ pos, n: (j?.n ?? 0) + 1 }))}
             onApply={(fix) => {
