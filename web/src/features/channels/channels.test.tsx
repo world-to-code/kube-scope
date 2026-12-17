@@ -242,9 +242,9 @@ describe("채널", () => {
     channels = [{ ...DEMO, id: "c3", name: "운영", canAsk: true, unread: 0, firing: 0 }];
     const user = setup("/channels/c3");
     const q = await screen.findByText("demo-app 왜 느려?");
-    expect(screen.getByText("원인: 메모리 누수")).toBeTruthy();
+    expect(screen.getByText("메모리 누수", { exact: false })).toBeTruthy();
     // 시간순: 질문 10 → 답 11 → 질문 12 → 기다림
-    expect(q.compareDocumentPosition(screen.getByText("원인: 메모리 누수")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(q.compareDocumentPosition(screen.getByText("메모리 누수", { exact: false })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/답을 준비하고 있습니다/)).toBeTruthy();
     expect(screen.getByText(/받지 못했습니다/)).toBeTruthy();
     // 챗봇 알림 글도 타임라인에
@@ -353,7 +353,7 @@ describe("채널", () => {
     const user = setup("/channels/c5");
     const thread = await screen.findByRole("list", { name: "스레드 답글" });
     expect(within(thread).getByText("상세 조사: 메모리 한도 1Gi 에서 OOMKilled")).toBeTruthy();
-    expect(within(thread).getByText("수정안 · PR 을 올릴 수 있음")).toBeTruthy();
+    expect(within(thread).getByText("PR 을 올릴 수 있음")).toBeTruthy();
     // 수정안 진행 글에서 수정안 화면으로 (버튼 값의 id). 버튼이 빠진 뒤에는 꼬리의 "수정안 `id`" 로
     expect(within(thread).getByRole("link", { name: /수정안 화면에서 보기/ })).toHaveAttribute("href", "/fixes/f3a9c1aa00bb");
     expect(within(thread).getAllByRole("link", { name: /수정안 화면에서 보기/ })).toHaveLength(1);

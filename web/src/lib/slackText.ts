@@ -89,3 +89,65 @@ export function repeatOf(
     verdict,
   };
 }
+
+/**
+ * 챗봇 글 본문의 짜임. chat-gateway 가 Slack 글을 옮기며 굵게·근거 칸을 평문으로 바꾸므로, 줄 모양으로 되살린다.
+ * - lead: 맨 첫 줄 "갈래 · 상태" (예: "수정안 · PR 을 올릴 수 있음")
+ * - label: "영향: …", "할 일: …", "원인 (확신 높음) …" 처럼 머리가 있는 줄
+ * - fields: "이름: 값" 이 이어진 문단 (근거 칸)
+ * - section: 짧은 제목 줄 아래 목록 (경과, 원인과 근거, 확인 못 한 것)
+ * - foot: 알림 이름·사건 번호·조사 비용 같은 꼬리
+ */
+export type BotBlock =
+  | { t: "lead"; kind: string; v: string }
+  | { t: "text"; v: string }
+  | { t: "label"; label: string; v: string }
+  | { t: "fields"; rows: [string, string][] }
+  | { t: "section"; title: string; lines: string[] }
+  | { t: "foot"; v: string }
+  | { t: "gap" };
+
+const LABEL = /^(영향|할 일 없음|할 일|원인|바뀌는 것|검사|대상|결론|조치)(\s*\([^)]{1,20}\))?(?::\s*|\.\s*|\s+(?=\S))(.*)$/;
+const FIELD = /^([^:•◦\s`][^:`]{0,18}):\s+(.+)$/;
+const ITEM = /^(\s*[•◦-]\s|\s*\d+\.\s|\s{2,})/;
+const FOOT = /^(`[A-Za-z][\w.-]*`|사건 #\d+|조사 비용:|_?조사 비용)/;
+const PENDING = /\s*·\s*30~60초 뒤 이 스레드에 조사 결과가 달립니다/;
+
+export function botBlocks(body: string, opts: { answered?: boolean } = {}): BotBlock[] {
+  const out: BotBlock[] = [];
+  const paras = body.split(/\n\s*\n/).map((p) => p.split("\n").filter((l) => l.trim() !== ""));
+  paras.forEach((lines, pi) => {
+    if (lines.length === 0) return;
+    if (out.length > 0 && out[out.length - 1]?.t !== "gap") out.push({ t: "gap" });
+    if (pi === 0) {
+      const lead = /^([^\s·:]{1,8}) · (.{1,40})$/.exec(lines[0] ?? "");
+      if (lead && lead[1] && lead[2]) {
+        out.push({ t: "lead", kind: lead[1], v: lead[2] });
+        lines = lines.slice(1);
+        if (lines.length === 0) return;
+      }
+    }
+    const first = lines[0] ?? "";
+    if (lines.length === 1 && FOOT.test(first)) {
+      const v = opts.answered ? first.replace(PENDING, "") : first;
+      out.push({ t: "foot", v: v.replace(/^_(.*)_$/, "$1") });
+      return;
+    }
+    const isLabel = (l: string) => LABEL.test(l);
+    if (lines.every((l) => FIELD.test(l) && !isLabel(l)) && (lines.length > 1 || /^시작:/.test(first))) {
+      out.push({ t: "fields", rows: lines.map((l) => { const m = FIELD.exec(l); return [m?.[1] ?? "", m?.[2] ?? ""]; }) });
+      return;
+    }
+    if (lines.length > 1 && first.length <= 30 && !first.includes(":") && !ITEM.test(first) && lines.slice(1).every((l) => ITEM.test(l))) {
+      out.push({ t: "section", title: first.replace(/^\*(.*)\*$/, "$1"), lines: lines.slice(1) });
+      return;
+    }
+    for (const l of lines) {
+      const m = LABEL.exec(l);
+      if (m && m[1]) out.push({ t: "label", label: `${m[1]}${m[2] ?? ""}`, v: m[3] ?? "" });
+      else out.push({ t: "text", v: l });
+    }
+  });
+  if (out[out.length - 1]?.t === "gap") out.pop();
+  return out;
+}

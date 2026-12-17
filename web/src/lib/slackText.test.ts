@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cardHead, repeatOf, slackPieces } from "./slackText";
+import { botBlocks, cardHead, repeatOf, slackPieces } from "./slackText";
 
 describe("Slack 글", () => {
   it("코드·굵게·기울임·링크를 조각으로, 낱말 속 기호는 그대로", () => {
@@ -37,5 +37,35 @@ describe("Slack 글", () => {
       verdict: "0 나누기 코드 오류가 원인",
     });
     expect(repeatOf("원인: OOM")).toBeNull();
+  });
+});
+
+describe("botBlocks", () => {
+  const card =
+    "cart 파드가 반복해서 다시 시작됨\n영향: 일부 실패\n할 일: 조사 결과 확인\n\n재시작: 10분에 4회\n시작: 12-18 01:52\n\n`DemoPodRestarting` · shop · 30~60초 뒤 이 스레드에 조사 결과가 달립니다";
+
+  it("머리 줄, 근거 칸, 꼬리를 나눈다", () => {
+    const b = botBlocks(card);
+    expect(b).toContainEqual({ t: "label", label: "영향", v: "일부 실패" });
+    expect(b).toContainEqual({ t: "fields", rows: [["재시작", "10분에 4회"], ["시작", "12-18 01:52"]] });
+    expect(b[b.length - 1]).toEqual({ t: "foot", v: "`DemoPodRestarting` · shop · 30~60초 뒤 이 스레드에 조사 결과가 달립니다" });
+  });
+
+  it("조사 결과가 달렸으면 기다리라는 말을 뺀다", () => {
+    const b = botBlocks(card, { answered: true });
+    expect(b[b.length - 1]).toEqual({ t: "foot", v: "`DemoPodRestarting` · shop" });
+  });
+
+  it("짧은 제목 아래 목록은 절, 첫 줄 갈래는 따로", () => {
+    expect(botBlocks("경과\n• `01:40` 배포\n• `01:52` 종료")).toEqual([
+      { t: "section", title: "경과", lines: ["• `01:40` 배포", "• `01:52` 종료"] },
+    ]);
+    expect(botBlocks("수정안 · PR 을 올릴 수 있음\n한도 올리기")[0]).toEqual({ t: "lead", kind: "수정안", v: "PR 을 올릴 수 있음" });
+    expect(botBlocks("원인 (확신 높음) 한도가 작음")).toEqual([{ t: "label", label: "원인 (확신 높음)", v: "한도가 작음" }]);
+  });
+
+  it("한 줄짜리 보통 글과 문장 속 쌍점은 그대로", () => {
+    expect(botBlocks("지난 7일 최대는 251Mi 입니다.")).toEqual([{ t: "text", v: "지난 7일 최대는 251Mi 입니다." }]);
+    expect(botBlocks("원인을 모릅니다")).toEqual([{ t: "text", v: "원인을 모릅니다" }]);
   });
 });
