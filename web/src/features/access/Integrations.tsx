@@ -1,7 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { integrationsQuery } from "../../api/queries";
+import type { ReactNode } from "react";
+import { Link } from "react-router";
+import { githubQuery, integrationsQuery } from "../../api/queries";
 import type { Integration } from "../../api/types";
 import { ErrorState, SkeletonRows } from "../../components/States";
+import { useNow } from "../../lib/clock";
+import { formatRelative, parseTime } from "../../lib/time";
+import { useBot } from "../channels/useBot";
 
 const STATE: Record<Integration["state"], { label: string; tone: string }> = {
   on: { label: "켜짐", tone: "bg-st-healthy-soft text-st-healthy" },
@@ -29,6 +34,7 @@ export function Integrations() {
           ))}
         </ul>
       </section>
+      <OutsideLinks />
       <section aria-label="선택 연동" className="flex flex-col gap-2">
         <h2 className="text-sm font-bold text-ink">선택 연동</h2>
         <p className="text-sm text-ink-2">클러스터에 있는 도구를 설치 값(Helm 의 integrations)으로 골라 켭니다. ‘설치됨 · 꺼짐’ 은 클러스터에서 그 도구의 CRD 를 봤지만 KubeScope 에서 켜지 않은 것입니다.</p>
@@ -58,3 +64,83 @@ export function Integrations() {
 }
 
 const order = (i: Integration) => ({ on: 0, available: 1, off: 2 })[i.state] ?? 3;
+
+const TONE = {
+  on: "bg-st-healthy-soft text-st-healthy",
+  warn: "bg-st-degraded-soft text-st-degraded",
+  off: "bg-raised text-ink-3",
+} as const;
+
+function Row({ name, label, tone, detail, adds, todo }: { name: string; label: string; tone: keyof typeof TONE; detail?: string; adds: string; todo?: ReactNode }) {
+  return (
+    <li className="rounded-lg border border-line bg-surface px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-bold text-ink">{name}</span>
+        <span className={`rounded px-1.5 py-px text-xs font-bold ${TONE[tone]}`}>{label}</span>
+        {detail ? <span className="text-xs text-ink-3">{detail}</span> : null}
+      </div>
+      <p className="mt-1 text-sm text-ink-2">{adds}</p>
+      {todo ? <p className="mt-1 text-xs text-ink-3">{todo}</p> : null}
+    </li>
+  );
+}
+
+/** 설치 값이 아니라 화면에서 잇는 바깥 연결: 챗봇(받는 토큰)과 GitHub App. */
+function OutsideLinks() {
+  const bot = useBot();
+  const gh = useQuery(githubQuery());
+  const now = useNow();
+  const seen = parseTime(bot?.seenAt);
+  const apps = gh.data?.apps ?? [];
+  const broken = apps.filter((a) => a.problem || a.missing.length > 0).length;
+  const repos = new Set(apps.flatMap((a) => a.installations.flatMap((i) => i.repos))).size;
+  return (
+    <section aria-label="바깥 연결" className="flex flex-col gap-2">
+      <h2 className="text-sm font-bold text-ink">바깥 연결</h2>
+      <p className="text-sm text-ink-2">설치 값이 아니라 이 화면들에서 잇습니다.</p>
+      <ul aria-label="바깥 연결 목록" className="flex flex-col gap-2">
+        <Row
+          name="챗봇 (chatops)"
+          {...(bot == null
+            ? { label: "모름", tone: "off" as const }
+            : bot.online
+              ? { label: "연결됨", tone: "on" as const, detail: seen != null ? `마지막으로 질문을 가져감 ${formatRelative(seen, now)}` : undefined }
+              : bot.configured
+                ? { label: "응답 없음", tone: "warn" as const, detail: seen != null ? `${formatRelative(seen, now)}부터` : "한 번도 가져가지 않음" }
+                : { label: "꺼짐", tone: "off" as const })}
+          adds="채널에서 챗봇에게 묻기, 챗봇 글의 조치 버튼, 수정안의 PR 올리기·버리기"
+          todo={
+            bot?.online ? undefined : (
+              <>
+                ‘기타 알림’ 설정에서 받는 토큰을 만들어 챗봇(chat-gateway)의 KUBESCOPE_HOOK_TOKEN 에 넣습니다.{" "}
+                <Link to="/channels/unsorted?tab=settings" className="font-bold text-accent hover:underline">
+                  받는 토큰
+                </Link>
+              </>
+            )
+          }
+        />
+        <Row
+          name="GitHub App"
+          {...(gh.isPending
+            ? { label: "확인 중", tone: "off" as const }
+            : !gh.data
+              ? { label: "모름", tone: "off" as const }
+              : !gh.data.available
+                ? { label: "쓸 수 없음", tone: "off" as const, detail: gh.data.reason }
+                : apps.length === 0
+                  ? { label: "꺼짐", tone: "off" as const }
+                  : broken > 0
+                    ? { label: "확인 필요", tone: "warn" as const, detail: `앱 ${apps.length}개 중 ${broken}개에 문제나 빠진 권한` }
+                    : { label: "연결됨", tone: "on" as const, detail: `앱 ${apps.length}개 · 저장소 ${repos}개` })}
+          adds="수정안 PR 의 상태·검사·리뷰를 읽고, 사람마다 GitHub 계정을 이어 이 화면에서 리뷰를 씁니다"
+          todo={
+            <Link to="/access?view=github" className="font-bold text-accent hover:underline">
+              저장소 (GitHub) 연결 보기
+            </Link>
+          }
+        />
+      </ul>
+    </section>
+  );
+}

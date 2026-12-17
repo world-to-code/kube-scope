@@ -28,4 +28,22 @@ describe("연동", () => {
     expect(rows[1]).toHaveTextContent("설치됨 · 꺼짐");
     expect(rows[1]).toHaveTextContent("integrations.hubble.enabled");
   });
+
+  it("바깥 연결: 챗봇이 응답하지 않으면 받는 토큰으로, GitHub 앱 문제는 확인 필요로", async () => {
+    stubFetch({
+      "/api/v1/integrations": () => ({ builtin: [], items: [] }),
+      "/api/v1/channels": () => ({ items: [], bot: { configured: true, seenAt: null, online: false } }),
+      "/api/v1/access/github": () => ({
+        available: true, reason: "", permissions: {},
+        apps: [{ id: 1, slug: "a", name: "a", owner: "me", url: "", installUrl: "", createdAt: "", createdBy: "", installations: [{ id: 1, account: "me", selection: "selected", url: "", suspended: false, repos: ["me/x"] }], missing: ["issues"], userLink: true }],
+      }),
+    });
+    renderApp(<Integrations />);
+    const list = await screen.findByRole("list", { name: "바깥 연결 목록" });
+    const [bot, gh] = within(list).getAllByRole("listitem");
+    expect(await within(bot as HTMLElement).findByText("응답 없음")).toBeInTheDocument();
+    expect(bot).toHaveTextContent("한 번도 가져가지 않음");
+    expect(within(bot as HTMLElement).getByRole("link", { name: "받는 토큰" })).toHaveAttribute("href", "/channels/unsorted?tab=settings");
+    expect(await within(gh as HTMLElement).findByText("확인 필요")).toBeInTheDocument();
+  });
 });
