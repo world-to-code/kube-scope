@@ -36,7 +36,7 @@ function checkLabel(c: PullStatus["checks"][number]): { label: string; tone: str
 
 const REASON: Record<string, string> = {
   no_pr: "아직 PR 이 없습니다. 수정안에서 [PR 올리기] 를 누르면 생깁니다.",
-  not_linked: "GitHub App 을 연결하지 않아 PR 상태를 읽을 수 없습니다. 접근 관리의 GitHub 연결에서 앱을 연결하면 리뷰와 검사가 보입니다.",
+  not_linked: "GitHub App 을 연결하지 않아 PR 상태를 읽을 수 없습니다. 최고 관리자가 메뉴의 연결 → 저장소(GitHub) 에서 앱을 연결하면 리뷰와 검사가 보입니다.",
   unreadable: "연결한 GitHub App 이 이 저장소를 읽지 못합니다. 앱이 이 저장소에 설치돼 있는지 확인하세요.",
 };
 

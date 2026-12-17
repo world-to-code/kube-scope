@@ -29,6 +29,7 @@ import { BUTTON, FIELD, Failure } from "../access/parts";
 import { ActionBar } from "./ChannelActions";
 import { SlackText } from "../../components/SlackText";
 import { BotBody } from "./BotBody";
+import { BotNotice } from "./BotNotice";
 import { cardHead, plainOf, repeatOf } from "../../lib/slackText";
 
 /** 챗봇이 가져가지 않은 질문을 "받지 못함" 으로 보는 시간. 서버(askPickup)와 같다. */
@@ -167,6 +168,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
   const [older, setOlder] = useState<ChannelMessage[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [olderError, setOlderError] = useState(false);
   const [reply, setReply] = useState<ChannelMessage | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [seen, setSeen] = useState(0); // 맨 아래에서 마지막으로 본 글
@@ -200,7 +202,9 @@ export function ChannelChat({ channel }: { channel: Channel }) {
         .channelRead(channel.id, latest)
         .then(() =>
           client.invalidateQueries({ queryKey: ["channels"], exact: true }),
-        );
+        )
+        // 읽음 표시는 다음 글이 올 때 다시 적는다 (실패해도 대화는 그대로 본다)
+        .catch(() => undefined);
     }
   }, [latest, channel.id, channel.unread, client]);
 
@@ -309,6 +313,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
                 className={BUTTON}
                 onClick={() => {
                   setLoading(true);
+                  setOlderError(false);
                   void api
                     .channelMessages(channel.id, cursor, false)
                     .then((page) => {
@@ -319,10 +324,11 @@ export function ChannelChat({ channel }: { channel: Channel }) {
                       setOlder((v) => [...v, ...page.items]);
                       setNext(page.next);
                     })
+                    .catch(() => setOlderError(true))
                     .finally(() => setLoading(false));
                 }}
               >
-                {loading ? "불러오는 중…" : "이전 기록 더 보기"}
+                {loading ? "불러오는 중…" : olderError ? "이전 기록을 읽지 못했습니다 · 다시 시도" : "이전 기록 더 보기"}
               </button>
             </div>
           ) : null}
@@ -605,7 +611,7 @@ function AlertCard({
       {open ? (
         <div className="flex flex-col gap-2.5 border-t border-line px-3.5 py-3 text-sm">
           {m.body ? (
-            <p className="whitespace-pre-wrap text-ink">{m.body}</p>
+            <SlackText text={m.body ?? ""} className="text-ink" />
           ) : null}
           <p className="text-ink-2">
             {`시작 ${formatFull(at)}`}
@@ -1161,6 +1167,7 @@ function Composer({
   };
   return (
     <div className="shrink-0 border-t border-line bg-bg px-4 pt-3 pb-3 sm:px-6">
+      <BotNotice what="질문" className="mx-auto mb-2 max-w-[880px]" />
       <form
         className="mx-auto flex max-w-[880px] flex-col gap-1.5"
         onSubmit={(e) => {

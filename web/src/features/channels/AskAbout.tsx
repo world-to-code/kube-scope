@@ -9,6 +9,7 @@ import { formatFull, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { FIELD, Failure, PRIMARY } from "../access/parts";
 import { useChatDock } from "../../lib/chatDock";
+import { BotNotice } from "./BotNotice";
 
 const SUGGEST = ["지금 상태가 왜 이런가요?", "최근에 무엇이 바뀌었나요?", "문제가 있으면 원인과 조치를 알려 주세요."];
 
@@ -52,6 +53,7 @@ export function AskAbout({ resource, at }: { resource: ResourceRef; at: string |
         });
       }}
     >
+      <BotNotice what="질문" />
       <p className="flex items-center gap-1.5 text-sm font-bold text-ink">
         <BotIcon width={16} height={16} />
         챗봇에게 묻기

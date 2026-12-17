@@ -1270,6 +1270,16 @@ export interface ChannelRoute {
 }
 
 /** 채널 (알림함). unsorted 는 어느 조건에도 맞지 않은 알림을 모은 자리 (최고 관리자만). */
+/** 챗봇(질문·버튼을 가져가 처리하는 쪽)의 연결 상태. GET /channels 와 함께 온다. */
+export interface BotState {
+  /** 질문을 가져갈 수 있는 토큰(채널에 묶이지 않은 받는 토큰)이 있다 */
+  configured: boolean;
+  /** 챗봇이 마지막으로 질문을 가져간 때 */
+  seenAt: string | null;
+  /** 3분 안에 가져갔다 */
+  online: boolean;
+}
+
 export interface Channel {
   id: string;
   unit: string;

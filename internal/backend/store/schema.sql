@@ -625,3 +625,5 @@ create table if not exists chat_link_code (
 );
 -- 연결된 대화 도구 사용자의 질문 하나를 위해 만든 토큰이면 그 계정("<provider>/<team>/<user>"). 토큰 목록에 보이지 않고, 만료되면 지운다.
 alter table api_token add column if not exists chat_actor text;
+-- 챗봇이 질문을 가져간 마지막 시각 (채널에 묶이지 않은 토큰만). 화면이 챗봇 연결 여부를 보인다.
+alter table channel_hook add column if not exists polled_at timestamptz;

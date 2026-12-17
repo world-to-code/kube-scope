@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { channelsQuery } from "../../api/queries";
 import type { Channel, ChannelAction, Fix } from "../../api/types";
 import { formatRelative, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, DANGER, Failure, PRIMARY } from "../access/parts";
+import { useBot } from "../channels/useBot";
 import { ActionBar } from "../channels/ChannelActions";
 import { HUMAN_TURN, nextStep } from "./fixFlow";
 
@@ -35,6 +37,9 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
   const lost = a?.status === "asked" && age > PICKUP_MS;
   const busy = !!a && !lost;
   const can = !!channel?.canAct;
+  // 채널 목록을 읽는 중이거나 읽지 못했으면 권한이 없다고 말하지 않는다
+  const list = useQuery(channelsQuery());
+  const bot = useBot();
   const label = (id: string) => actions.find((x) => x.id === id)?.label ?? id;
   return (
     <section aria-label="할 일" className={`flex flex-col gap-3 rounded-lg border px-4 py-3 ${tone}`}>
@@ -67,6 +72,12 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
                   ? `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 눌렀습니다 (${formatRelative(parseTime(a.at) ?? now, now)}) · 챗봇이 처리하고 있습니다.`
                   : `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 눌렀습니다 · 챗봇에게 보내는 중…`}
             </p>
+          ) : !can && list.isPending ? (
+            <p className="text-xs text-ink-3">버튼을 누를 수 있는지 확인하고 있습니다…</p>
+          ) : !can && list.isError ? (
+            <p className="text-xs text-st-degraded">채널 목록을 읽지 못해 버튼을 누를 수 있는지 확인하지 못했습니다. 새로고침해 보세요.</p>
+          ) : can && bot && !bot.online ? (
+            <p className="text-xs text-st-degraded">챗봇이 응답하지 않아 지금 누르면 처리되지 않을 수 있습니다.</p>
           ) : !can ? (
             <p className="text-xs text-ink-3">
               버튼은 {fix.channelName ? `‘${fix.channelName}’ 채널의` : "이 채널의"} ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다. Slack 진행 글에서도 같은 버튼을 누를 수 있습니다.
