@@ -6,6 +6,7 @@ import type { PodSecurity, Quarantine, QuarantineResponse, QuarantineStory, Reso
 import { coverageGroups, describePolicy, policyNames } from "../../lib/security";
 import { renderApp, stubFetch } from "../../test/utils";
 import SecurityPage from "./SecurityPage";
+import { PodSecuritySection } from "./PodSecuritySection";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -118,6 +119,21 @@ describe("적용되는 정책", () => {
     expect(policyNames(pod("a", { ingress: "unknown", egress: "none" }))).toBe("알 수 없음");
     expect(policyNames(pod("a", { egress: "unknown", policies: [np] }))).toBe("np (더 있을 수 있음)");
     expect(policyNames(pod("a", { ingress: "exempt", egress: "exempt" }))).toBe("해당 없음");
+  });
+});
+
+describe("PodSecuritySection", () => {
+  it("적용되는 정책의 상대와 포트까지 보여 준다", async () => {
+    const np = { uid: "np1", kind: "NetworkPolicy", namespace: "demo", name: "web-in" };
+    const policy = { ...np, pods: ["uid-web-1"], readable: true,
+      detail: { spec: { podSelector: { matchLabels: { app: "web" } }, policyTypes: ["Ingress"], ingress: [{ from: [{ podSelector: { matchLabels: { app: "gw" } } }], ports: [{ protocol: "TCP", port: 8080 }] }] } } };
+    stubFetch({ "/api/v1/security": () => ({ ...DATA, pods: [pod("web-1", { policies: [np] })], policies: [policy] }) });
+    renderApp(<PodSecuritySection pod={ref("Pod", "web-1")} />);
+    const box = await screen.findByRole("region", { name: "적용되는 정책" });
+    await userEvent.click(within(box).getByText("web-in"));
+    expect(box).toHaveTextContent("들어오는 통신 허용");
+    expect(box).toHaveTextContent("app=gw");
+    expect(box).toHaveTextContent("8080");
   });
 });
 
