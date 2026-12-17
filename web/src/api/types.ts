@@ -1639,3 +1639,63 @@ export interface FlowList {
   /** export: Loki 에 모인 흐름 내보내기(지난 사건), relay: Relay 의 메모리(최근 것만) */
   source?: "export" | "relay";
 }
+
+/** PR 의 바뀐 파일 하나. patch 가 없고 truncated 면 GitHub 이 diff 를 주지 않았다 (너무 크거나 이진 파일). */
+export interface PullFile {
+  path: string;
+  prevPath?: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  patch?: string;
+  truncated?: boolean;
+}
+
+export interface PullComment {
+  id: number;
+  author: string;
+  body: string;
+  at: string;
+  url: string;
+}
+
+/** 줄 댓글 스레드. line 이 0 이면 지금 diff 에서 그 줄을 찾을 수 없다 (낡음). side 는 LEFT(지운 쪽)·RIGHT(새 쪽). */
+export interface PullThread {
+  id: string;
+  path: string;
+  line: number;
+  startLine?: number;
+  side: "LEFT" | "RIGHT";
+  resolved: boolean;
+  outdated: boolean;
+  comments: PullComment[];
+}
+
+/** PR 에서 일어난 일 하나. */
+export interface PullEvent {
+  kind: "opened" | "committed" | "reviewed" | "commented" | "merged" | "closed" | "reopened" | "ready" | "draft" | "force_pushed" | "review_requested";
+  actor?: string;
+  at: string;
+  state?: string;
+  text?: string;
+  sha?: string;
+  target?: string;
+  url?: string;
+}
+
+export interface PullReview {
+  repo: string;
+  number: number;
+  headSha: string;
+  files: PullFile[];
+  threads: PullThread[];
+  events: PullEvent[];
+  noThreads?: boolean;
+  readAt: string;
+}
+
+/** 수정안 PR 의 파일·스레드·차례 (`GET /fixes/{id}/review`). reason 은 FixPull 과 같다. */
+export interface FixReview {
+  review: PullReview | null;
+  reason?: "no_pr" | "not_linked" | "unreadable";
+}

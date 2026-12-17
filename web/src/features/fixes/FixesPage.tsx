@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { channelsQuery, fixesQuery, fixQuery } from "../../api/queries";
-import type { ChannelMessage, Fix, FixStep } from "../../api/types";
+import { channelsQuery, fixesQuery, fixQuery, fixReviewQuery } from "../../api/queries";
+import type { ChannelMessage, Fix } from "../../api/types";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -11,8 +11,9 @@ import { CLUSTER_NAMESPACE_PARAM, isKind, namespaceLabel } from "../../lib/kinds
 import { useUrlState } from "../../lib/params";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { FixActions } from "./FixActions";
-import { diffRows, diffStat, HUMAN_TURN, progressOf, STAGES, type Progress } from "./fixFlow";
+import { diffRows, diffStat, filesBadge, HUMAN_TURN, progressOf, STAGES, type Progress } from "./fixFlow";
 import { FixPullPanel } from "./FixPullPanel";
+import { Conversation, Files } from "./FixReview";
 
 // 상태 색: 끝나고 잘 된 것, 실패·막힌 것, 사람을 기다리는 것, 진행 중인 것
 const GOOD = new Set(["merged", "applied", "pr_open"]);
@@ -302,51 +303,7 @@ export function DiffLines({ diff, path }: { diff: string; path?: string }) {
   );
 }
 
-function History({ steps, now }: { steps: FixStep[]; now: number }) {
-  if (steps.length === 0) return <p className="text-sm text-ink-3">기록이 없습니다.</p>;
-  return (
-    <ol aria-label="수정안 기록" className="flex flex-col">
-      {steps.map((s, i) => {
-        const at = parseTime(s.at) ?? now;
-        return (
-          <li key={i} className="relative border-l-2 border-line pb-4 pl-4 last:pb-0">
-            <span className="absolute top-1.5 -left-[5px] size-2 rounded-full bg-ink-3" aria-hidden />
-            <p className="text-sm text-ink">
-              {s.from ? (
-                <>
-                  <span className="font-mono text-ink-2">{s.from}</span> → <span className="font-mono font-bold">{s.to}</span>
-                </>
-              ) : (
-                <span className="font-mono font-bold">{s.to || "기록"}</span>
-              )}
-              <span className="ml-2 text-xs text-ink-3" title={formatFull(at)}>
-                {formatRelative(at, now)}
-              </span>
-            </p>
-            {s.note || s.by ? (
-              <p className="mt-0.5 text-sm text-ink-2">
-                {s.note}
-                {s.note && s.by ? " · " : ""}
-                {s.by ? `${s.by} 님` : ""}
-              </p>
-            ) : null}
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-type Tab = "changes" | "diff" | "pr" | "investigation" | "history";
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-bold text-ink">{title}</h3>
-      {children}
-    </section>
-  );
-}
+type Tab = "conversation" | "files";
 
 /** 단계 표시: 이름과 막대. 지금 단계는 굵게, 멈춘 단계는 붉게. */
 function Stages({ progress }: { progress: Progress }) {
@@ -428,12 +385,30 @@ function InvestigationPost({ m, now, head = false }: { m: ChannelMessage; now: n
   );
 }
 
+const REVIEW_REASON: Record<string, string> = {
+  not_linked: "GitHub App 을 연결하지 않아 PR 의 바뀐 줄과 리뷰를 읽지 못했습니다. 아래는 챗봇이 만든 초안입니다.",
+  unreadable: "연결한 GitHub App 이 이 저장소를 읽지 못해 PR 의 바뀐 줄과 리뷰를 가져오지 못했습니다. 아래는 챗봇이 만든 초안입니다.",
+};
+
+/** 옆 칸의 한 묶음 */
+function Side({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-2 border-b border-line pb-4 last:border-b-0">
+      <h3 className="text-xs font-bold tracking-wide text-ink-3">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
 function FixDetail({ id }: { id: string }) {
   const now = useNow();
   const query = useQuery(fixQuery(id));
   const channels = useQuery(channelsQuery());
-  const [tab, setTab] = useState<Tab>("changes");
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = params.get("tab") === "files" ? "files" : "conversation";
+  const [focus, setFocus] = useState<string>();
   const f = query.data;
+  const reviewQuery = useQuery({ ...fixReviewQuery(id), enabled: Boolean(f?.pr && f.repo) });
   const back = (
     <Link to="/fixes" className="inline-flex items-center gap-1 text-sm font-semibold text-ink-2 hover:text-ink">
       <ChevronLeftIcon width={14} height={14} />
@@ -452,22 +427,35 @@ function FixDetail({ id }: { id: string }) {
   const created = parseTime(f.createdAt) ?? now;
   const updated = parseTime(f.updatedAt) ?? now;
   const pr = prURL(f);
-  const stat = f.diff ? diffStat(f.diff) : null;
+  const review = reviewQuery.data?.review ?? null;
+  const reviewNote = f.pr
+    ? reviewQuery.isPending
+      ? "GitHub 에서 PR 을 읽는 중입니다…"
+      : reviewQuery.isError
+        ? "GitHub 에서 PR 을 읽지 못했습니다. 아래는 챗봇이 만든 초안입니다."
+        : reviewQuery.data?.reason
+          ? REVIEW_REASON[reviewQuery.data.reason]
+          : undefined
+    : undefined;
+  const go = (t: Tab) => setParams(t === "conversation" ? {} : { tab: t }, { replace: true });
   const tabs: { key: Tab; label: string; extra?: string }[] = [
-    { key: "changes", label: "바뀌는 것" },
-    { key: "diff", label: "Diff", extra: stat ? `+${stat.add} −${stat.del}` : undefined },
-    { key: "pr", label: "PR", extra: f.pr ? `#${f.pr}` : undefined },
-    { key: "investigation", label: "조사", extra: f.investigation?.length ? String(f.investigation.length) : undefined },
-    { key: "history", label: "기록", extra: f.history.length ? String(f.history.length) : undefined },
+    { key: "conversation", label: "대화" },
+    { key: "files", label: "바뀐 파일", extra: filesBadge(f, review) },
   ];
+  const draft = f.diff ? <DiffLines diff={f.diff} path={f.path} /> : null;
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto bg-surface">
-      <div className="flex flex-col gap-4 border-b border-line px-5 py-4">
+    <div className="flex h-full min-h-0 flex-col overflow-auto bg-bg">
+      <header className="flex flex-col gap-3 border-b border-line bg-surface px-5 py-4">
         {back}
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-3">
             <h2 className="min-w-0 text-lg font-bold text-ink">{f.title || `수정안 ${f.id.slice(0, 8)}`}</h2>
             <StateBadge fix={f} />
+            {pr ? (
+              <a href={pr} target="_blank" rel="noreferrer" className="font-mono text-sm font-bold text-accent hover:underline">
+                #{f.pr}
+              </a>
+            ) : null}
           </div>
           <p className="text-sm text-ink-2">
             {KIND_TEXT[f.kind] ?? f.kind} 수정안{f.incident ? ` · 장애 #${f.incident}` : ""} · {by(f)} ·{" "}
@@ -476,111 +464,79 @@ function FixDetail({ id }: { id: string }) {
           </p>
         </div>
         <Stages progress={progressOf(f)} />
-        <FixActions fix={f} channel={channel} now={now} />
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[auto_1fr_auto_1fr]">
-          <dt className="text-ink-3">고칠 곳</dt>
-          <dd className="min-w-0 truncate font-mono text-xs leading-5 text-ink" title={f.repo ? `${f.repo} ${f.path ?? ""}` : undefined}>
-            {f.repo ? `${f.repo}${f.path ? ` · ${f.path}` : ""}` : "—"}
-          </dd>
-          <dt className="text-ink-3">PR</dt>
-          <dd>
-            {pr ? (
-              <a href={pr} target="_blank" rel="noreferrer" className="font-bold text-accent hover:underline">
-                #{f.pr} GitHub 에서 열기
-              </a>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 py-4 lg:flex-row lg:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <div role="tablist" aria-label="수정안 보기" className="flex shrink-0 gap-1 border-b border-line">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.key}
+                onClick={() => go(t.key)}
+                className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+              >
+                {t.label}{" "}
+                {t.extra ? <span className="tnum text-xs font-normal text-ink-3">{t.extra}</span> : null}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" aria-label={tab === "files" ? "바뀐 파일" : "대화"}>
+            {tab === "files" ? (
+              <Files fix={f} review={review} reviewNote={reviewNote} draft={draft} now={now} focus={focus} />
             ) : (
-              <span className="text-ink-3">{f.branch ? `아직 없음 · 브랜치 ${f.branch}` : "아직 없음"}</span>
+              <Conversation
+                fix={f}
+                review={review}
+                reviewNote={reviewNote}
+                now={now}
+                evidence={<Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />}
+                onOpenFiles={() => go("files")}
+                onOpenThread={(t) => {
+                  setFocus(t);
+                  go("files");
+                }}
+              />
             )}
-          </dd>
-          <dt className="text-ink-3">시도</dt>
-          <dd className="text-ink">{f.attempts}번</dd>
-          <dt className="text-ink-3">진행 글</dt>
-          <dd>
-            {f.channel ? (
-              <Link to={`/channels/${encodeURIComponent(f.channel)}`} className="inline-flex items-center gap-1 font-bold text-accent hover:underline">
+          </div>
+        </div>
+        <aside aria-label="수정안 정보" className="flex w-full shrink-0 flex-col gap-4 rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-0 lg:w-[320px]">
+          <FixActions fix={f} channel={channel} now={now} />
+          <Side title="PR">
+            <FixPullPanel id={f.id} compact />
+          </Side>
+          <Side title="대상">
+            {f.targets.length ? (
+              <ul className="flex flex-col gap-1.5">
+                {f.targets.map((t) => (
+                  <li key={`${t.kind}/${t.namespace}/${t.name}`} className="flex min-w-0 items-center gap-2 text-sm text-ink">
+                    <TargetKind kind={t.kind} />
+                    <span className="truncate">
+                      {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
+                      {t.name}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-ink-3">기록 없음</p>
+            )}
+          </Side>
+          <Side title="고칠 곳">
+            <p className="font-mono text-xs break-all text-ink">{f.repo ? `${f.repo}${f.path ? ` · ${f.path}` : ""}` : "—"}</p>
+            {!f.pr && f.branch ? <p className="text-xs text-ink-2">{`브랜치 ${f.branch} · PR 아직 없음`}</p> : null}
+            <p className="text-xs text-ink-2">{`시도 ${f.attempts}번`}</p>
+          </Side>
+          {f.channel ? (
+            <Side title="진행 글">
+              <Link to={`/channels/${encodeURIComponent(f.channel)}`} className="inline-flex items-center gap-1 text-sm font-bold text-accent hover:underline">
                 {f.channelName || "채널"} 에서 보기
                 <ChevronRightIcon width={13} height={13} />
               </Link>
-            ) : (
-              "—"
-            )}
-          </dd>
-        </dl>
-      </div>
-      <div role="tablist" aria-label="수정안 보기" className="flex shrink-0 gap-1 border-b border-line px-5">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
-            className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
-          >
-            {t.label}{" "}
-            {t.extra ? <span className="tnum text-xs font-normal text-ink-3">{t.extra}</span> : null}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" className="flex flex-col gap-5 px-5 py-4">
-        {tab === "changes" ? (
-          <>
-            {f.reason || f.hypothesis ? (
-              <Section title="고치는 까닭">
-                {f.reason ? <p className="text-sm text-ink">{f.reason}</p> : null}
-                {f.hypothesis ? <p className="text-sm text-ink-2">조사가 본 원인: {f.hypothesis}</p> : null}
-              </Section>
-            ) : null}
-            <Section title="대상">
-              {f.targets.length ? (
-                <ul className="flex flex-col gap-1.5">
-                  {f.targets.map((t) => (
-                    <li key={`${t.kind}/${t.namespace}/${t.name}`} className="flex items-center gap-2 text-sm text-ink">
-                      <TargetKind kind={t.kind} />
-                      {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
-                      {t.name}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-ink-3">기록 없음</p>
-              )}
-            </Section>
-            <Section title="바뀌는 것">
-              {f.changes.length ? (
-                <ul className="list-disc pl-5 text-sm text-ink">
-                  {f.changes.map((c) => (
-                    <li key={c}>{c}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-ink-3">아직 정해지지 않았습니다.</p>
-              )}
-              {f.diff ? (
-                <button type="button" onClick={() => setTab("diff")} className="self-start text-sm font-semibold text-accent hover:underline">
-                  바뀌는 줄 보기{stat ? ` (+${stat.add} −${stat.del})` : ""}
-                </button>
-              ) : null}
-            </Section>
-            {f.impact.length ? (
-              <Section title="영향">
-                <ul className="list-disc pl-5 text-sm text-ink">
-                  {f.impact.map((c) => (
-                    <li key={c}>{c}</li>
-                  ))}
-                </ul>
-              </Section>
-            ) : null}
-          </>
-        ) : tab === "diff" ? (
-          f.diff ? <DiffLines diff={f.diff} path={f.path} /> : <p className="text-sm text-ink-3">아직 바뀌는 줄이 없습니다. 챗봇이 고칠 곳을 찾으면 생깁니다.</p>
-        ) : tab === "pr" ? (
-          <FixPullPanel id={f.id} />
-        ) : tab === "investigation" ? (
-          <Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />
-        ) : (
-          <History steps={f.history} now={now} />
-        )}
+            </Side>
+          ) : null}
+        </aside>
       </div>
     </div>
   );

@@ -801,6 +801,7 @@ interface Member extends ResourceRef {
 - `POST /channels/{id}/messages/{message}/act`: 챗봇 글의 버튼 누르기 (`channel.act`). KubeScope 는 누른 것을 적어 둘 뿐 조치를 실행하지 않는다.
 - `GET /fixes?open=true&namespace=&kind=&name=`, `GET /fixes/{id}`: 챗봇이 낸 수정안. 진행 글이 들어간 채널을 볼 수 있으면 보인다. 진행 글이 채널에 없으면 같은 Slack 스레드(`thread`)의 보고서 카드가 있는 채널로 본다. `namespace`·`kind`·`name` 은 대상 하나가 모두 맞는 것만. `actions` 는 지금 누를 수 있는 버튼, `acting` 은 누른 뒤 챗봇이 처리하는 중인 것이다. 상세에만 `diff`, 진행 글(`message`), 조사(`investigation`: 진행 글이 달린 스레드의 첫 글과 수정안을 만들기 전에 달린 답글, 20개까지)가 있다.
 - `GET /fixes/{id}/pull`: 수정안 PR 의 지금 상태(열림·병합·닫힘, 리뷰한 사람마다 마지막 판정, head 커밋의 검사). 연결한 GitHub App 으로 읽고 1분 기억한다. 읽지 못하면 `pull: null` 과 `reason`(`no_pr`, `not_linked`, `unreadable`).
+- `GET /fixes/{id}/review`: 수정안 PR 의 바뀐 파일(`files`: 경로, 상태, 더한·뺀 줄, `patch`, 너무 크면 `truncated`), 줄 댓글 스레드(`threads`: 경로, 줄, `side` LEFT·RIGHT, 해결·낡음, 댓글), 일의 차례(`events`: opened · committed · reviewed · commented · merged · closed · reopened · ready · draft · force_pushed · review_requested)와 `headSha`. 연결한 GitHub App 으로 읽고 1분 기억한다. 스레드를 읽지 못하면 `noThreads`. 읽지 못하면 `review: null` 과 `reason`.
 - `POST /fixes/{id}/act` `{"action": "act_fix_pr"}`: 수정안 버튼을 누른다. 수정안이 보이는 채널의 `channel.act` 가 있어야 한다("기타 알림" 은 최고 관리자). 지금 `actions` 에 있는 버튼만 되고, 같은 버튼은 1분 안에 다시 누를 수 없다(429). 누른 것은 채널 버튼과 같이 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리하고, 감사 기록에 `fix.act` 로 남는다.
 - `GET|POST /channels/{id}/hooks`, `GET|POST /channel-hooks`, `DELETE /channel-hooks/{id}`: 받는 토큰. 채널에 묶인 것과 묶이지 않은 것(최고 관리자)이 있다.
 
