@@ -2,6 +2,7 @@ package normalizer
 
 import (
 	"sort"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
@@ -135,6 +136,76 @@ func extractAdmissionPolicy(obj *unstructured.Unstructured) map[string]interface
 		spec["resources"] = names
 	}
 	return map[string]interface{}{"spec": spec}
+}
+
+// extractKyvernoPolicy 는 Kyverno 의 ClusterPolicy·Policy(kyverno.io/v1)에서 동작과 대상 종류만 남긴다.
+// 검사(validate)·이미지 검사(verifyImages) 규칙만 본다 (바꾸기·만들기 규칙은 요청을 막지 않는다).
+// 동작은 ValidatingPolicy 와 같은 말로 바꾼다: Enforce → Deny, Audit → Audit. 정하지 않으면 Kyverno 기본값 Audit.
+// 검사식·패턴·서명 설정은 버린다.
+func extractKyvernoPolicy(obj *unstructured.Unstructured) map[string]interface{} {
+	def, _, _ := unstructured.NestedString(obj.Object, "spec", "validationFailureAction")
+	rules, _, _ := unstructured.NestedSlice(obj.Object, "spec", "rules")
+	actions, kinds := map[string]bool{}, map[string]bool{}
+	for _, r := range objects(rules) {
+		var picked []string
+		if v, ok := r["validate"].(map[string]interface{}); ok {
+			a, _ := v["failureAction"].(string)
+			picked = append(picked, a)
+		}
+		for _, vi := range objects(r["verifyImages"]) {
+			a, _ := vi["failureAction"].(string)
+			picked = append(picked, a)
+		}
+		if len(picked) == 0 {
+			continue
+		}
+		for _, a := range picked {
+			if a == "" {
+				a = def
+			}
+			switch strings.ToLower(a) {
+			case "enforce":
+				actions["Deny"] = true
+			default:
+				actions["Audit"] = true
+			}
+		}
+		match, _ := r["match"].(map[string]interface{})
+		filters := append(objects(match["any"]), objects(match["all"])...)
+		if res, ok := match["resources"].(map[string]interface{}); ok {
+			filters = append(filters, map[string]interface{}{"resources": res})
+		}
+		for _, f := range filters {
+			res, _ := f["resources"].(map[string]interface{})
+			list, _ := res["kinds"].([]interface{})
+			for _, k := range list {
+				if s, ok := k.(string); ok && s != "" {
+					kinds[s[strings.LastIndex(s, "/")+1:]] = true // apps/v1/Deployment → Deployment
+				}
+			}
+		}
+	}
+	spec := map[string]interface{}{}
+	if len(actions) > 0 {
+		spec["validationActions"] = sortedKeys(actions, 0)
+	}
+	if len(kinds) > 0 {
+		spec["resources"] = sortedKeys(kinds, maxPolicyTargets)
+	}
+	return map[string]interface{}{"spec": spec}
+}
+
+// sortedKeys 는 집합의 키를 정렬해 limit 개까지 (0 이면 모두) 돌려준다.
+func sortedKeys(set map[string]bool, limit int) []string {
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
 
 // extractPolicyReport 는 대상 리소스와 정책별 결과만 남긴다. 시각은 다시 검사할 때마다 바뀌므로 싣지 않는다.

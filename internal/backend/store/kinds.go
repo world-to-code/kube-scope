@@ -34,11 +34,15 @@ var KindResources = map[string]KindResource{
 	"InferenceService":        {"serving.kserve.io", "inferenceservices", false},
 	"Certificate":             {"cert-manager.io", "certificates", false},
 
-	"CiliumNetworkPolicy":            {"cilium.io", "ciliumnetworkpolicies", false},
-	"CiliumClusterwideNetworkPolicy": {"cilium.io", "ciliumclusterwidenetworkpolicies", true},
-	"ValidatingPolicy":               {"policies.kyverno.io", "validatingpolicies", true},
-	"ImageValidatingPolicy":          {"policies.kyverno.io", "imagevalidatingpolicies", true},
-	"PolicyReport":                   {"wgpolicyk8s.io", "policyreports", false},
+	"CiliumNetworkPolicy":             {"cilium.io", "ciliumnetworkpolicies", false},
+	"CiliumClusterwideNetworkPolicy":  {"cilium.io", "ciliumclusterwidenetworkpolicies", true},
+	"ValidatingPolicy":                {"policies.kyverno.io", "validatingpolicies", true},
+	"ImageValidatingPolicy":           {"policies.kyverno.io", "imagevalidatingpolicies", true},
+	"NamespacedValidatingPolicy":      {"policies.kyverno.io", "namespacedvalidatingpolicies", false},
+	"NamespacedImageValidatingPolicy": {"policies.kyverno.io", "namespacedimagevalidatingpolicies", false},
+	"ClusterPolicy":                   {"kyverno.io", "clusterpolicies", true},
+	"Policy":                          {"kyverno.io", "policies", false},
+	"PolicyReport":                    {"wgpolicyk8s.io", "policyreports", false},
 
 	// 최고 관리자만 본다 (rbac.go)
 	"Role":               {rbacGroup, "roles", false},

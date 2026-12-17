@@ -118,6 +118,9 @@ func TestSecurityReportsAndIsolation(t *testing.T) {
 		rawRow("r1", "PolicyReport", "demo", "p1", `{"scope":{"kind":"Pod","name":"web-1-a","uid":"p1"},"resultsOmitted":2,"results":[{"policy":"digest","rule":"v","result":"fail"},{"policy":"other","result":"pass"}]}`),
 		rawRow("r2", "PolicyReport", "other", "gone", `{"scope":{"kind":"Pod","name":"gone","uid":"gone"},"results":[{"policy":"digest","result":"error"}]}`),
 		rawRow("v1", "ValidatingPolicy", "", "digest", `{"spec":{"validationActions":["Audit"],"resources":["pods"]}}`),
+		rawRow("k1", "ClusterPolicy", "", "require-labels", `{"spec":{"validationActions":["Deny"],"resources":["Pod"]}}`),
+		rawRow("k2", "Policy", "other", "team-only", `{"spec":{"validationActions":["Audit"],"resources":["Deployment"]}}`),
+		rawRow("k3", "NamespacedValidatingPolicy", "demo", "demo-only", `{"spec":{"validationActions":["Deny"],"resources":["pods"]}}`),
 		rawRow("np", "NetworkPolicy", "demo", "np", `{"meta":{"annotations":{"a":"b"}},"spec":{"podSelector":{},"policyTypes":["Ingress"]}}`),
 	)
 	st := NewState(t0, rows)
@@ -129,8 +132,21 @@ func TestSecurityReportsAndIsolation(t *testing.T) {
 	if len(s.Violations) != 1 || !s.Violations[0].Exists || s.Violations[0].Owner.UID != "d1" || s.Violations[0].Resource.Namespace != "demo" || s.ResultsOmitted != 2 {
 		t.Fatalf("위반: %+v", s.Violations)
 	}
-	if len(s.Results) != 2 || s.Results[0].Counts["fail"] != 1 || s.Admission[0].Actions[0] != "Audit" {
+	if len(s.Results) != 2 || s.Results[0].Counts["fail"] != 1 || s.Admission[1].Actions[0] != "Audit" {
 		t.Fatalf("결과: %+v %+v", s.Results, s.Admission)
+	}
+	names := func(list []AdmissionPolicy) (out []string) {
+		for _, a := range list {
+			out = append(out, a.Kind+"/"+a.Name)
+		}
+		return out
+	}
+	// 클러스터 정책은 늘, 네임스페이스 정책은 그 네임스페이스를 볼 때만
+	if got := strings.Join(names(s.Admission), ","); got != "ClusterPolicy/require-labels,ValidatingPolicy/digest,NamespacedValidatingPolicy/demo-only" {
+		t.Fatalf("어드미션 정책(demo): %s", got)
+	}
+	if got := len(st.Security(nil).Admission); got != 4 {
+		t.Fatalf("어드미션 정책(전체): %d", got)
 	}
 	if d := string(s.Policies[0].Detail); strings.Contains(d, "annotations") || !strings.Contains(d, "podSelector") {
 		t.Fatalf("정책 내용: %s", d)

@@ -71,6 +71,25 @@ func TestExtractAdmissionPolicy(t *testing.T) {
 	}
 }
 
+func TestExtractKyvernoPolicy(t *testing.T) {
+	// 기본 Enforce, 규칙의 failureAction 이 먼저. 바꾸기 규칙은 빼고, 패턴·서명은 버린다.
+	got := asJSON(t, extractKyvernoPolicy(parseObj(t, `{"spec":{"validationFailureAction":"Enforce","rules":[
+	 {"name":"a","match":{"any":[{"resources":{"kinds":["Pod","apps/v1/Deployment"]}}]},"validate":{"pattern":{"SECRET":"x"}}},
+	 {"name":"b","match":{"resources":{"kinds":["Job"]}},"validate":{"failureAction":"Audit","message":"m"}},
+	 {"name":"c","match":{"all":[{"resources":{"kinds":["Secret"]}}]},"mutate":{"patchStrategicMerge":{}}},
+	 {"name":"d","match":{"any":[{"resources":{"kinds":["*/Pod"]}}]},"verifyImages":[{"attestors":[{"entries":[{"keys":{"publicKeys":"KEY"}}]}]}]}]}}`)))
+	if got != `{"spec":{"resources":["Deployment","Job","Pod"],"validationActions":["Audit","Deny"]}}` {
+		t.Fatalf("결과: %s", got)
+	}
+	// 동작을 정하지 않으면 Audit, 검사 규칙이 없으면 비운다
+	if got := asJSON(t, extractKyvernoPolicy(parseObj(t, `{"spec":{"rules":[{"match":{"resources":{"kinds":["Pod"]}},"validate":{}}]}}`))); got != `{"spec":{"resources":["Pod"],"validationActions":["Audit"]}}` {
+		t.Fatalf("기본값: %s", got)
+	}
+	if got := asJSON(t, extractKyvernoPolicy(parseObj(t, `{"spec":{"rules":[{"generate":{}}]}}`))); got != `{"spec":{}}` {
+		t.Fatalf("만들기만: %s", got)
+	}
+}
+
 func TestExtractPodSecurity(t *testing.T) {
 	out := extractPodSecurity(parseObj(t, `{"spec":{"hostPID":true,"volumes":[{"name":"h","hostPath":{"path":"/private"}}],
 	 "securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},

@@ -435,7 +435,7 @@ YAML 추천에 쓰는 종류의 필드 표. 질의 `apiVersion`(`v1`, `apps/v1`,
 
 - API 서버의 OpenAPI v3(`/openapi/v3/api/v1`, `/openapi/v3/apis/<group>/<version>`)를 묻는 사람의 신원으로 읽는다. 로그인한 누구나 읽는 `system:discovery` 범위라 새 권한은 없다.
 - 그룹·판마다 10분 기억한다. CRD 를 새로 깔거나 고치면 그 뒤 10분 안에 반영된다.
-- 응답 `{"apiVersion", "kind", "fields"}`. `fields` 는 `{t, d, f, v, r}`: `t` 는 o(객체, `f` 가 없으면 아무 키나 쓰는 map)·a(객체 목록)·l(값 목록)·s·n·b, `d` 는 설명의 첫 문장, `v` 는 정해진 값, `r` 은 꼭 써야 하는 하위 키. `status` 는 뺀다.
+- 응답 `{"apiVersion", "kind", "fields"}`. `fields` 는 `{t, d, f, v, r, u}`: `t` 는 o(객체, `f` 가 없으면 아무 키나 쓰는 map)·a(객체 목록)·l(값 목록)·s·n·b, `d` 는 설명의 첫 문장, `v` 는 정해진 값, `r` 은 꼭 써야 하는 하위 키, `u` 는 `f` 에 없는 키도 받는 자리(`x-kubernetes-preserve-unknown-fields` 나 `additionalProperties`)라 모르는 키를 틀렸다고 하지 않는다. `status` 는 뺀다.
 - 그 판에 없는 종류는 404, API 서버 오류는 502.
 
 ## POST /api/v1/live/resources/create
@@ -707,7 +707,9 @@ type Coverage = "covered" | "none" | "exempt" | "unknown";
   high: `hostNetwork` `hostPID` `hostIPC` `hostPath` `privileged` `capabilities` `hostPort` `seccompUnconfined`,
   low: `mayRunAsRoot`(매니페스트가 막지 않음. 이미지의 사용자는 모른다) `privilegeEscalation` `capabilitiesNotDropped` `noSeccomp`.
 - 정책과 보고서는 이 응답에만 나온다. 리소스 목록, 그래프, 변화 기록, 시간 막대, 재연에는 넣지 않는다.
-- 싣지 않는 것: Cilium L7 규칙의 내용(종류 이름만), Kyverno 의 검사식과 서명 설정, 보고서의 메시지, hostPath 경로.
+- `admission` 은 Kyverno 의 ValidatingPolicy·ImageValidatingPolicy·ClusterPolicy 와, 보는 네임스페이스의 NamespacedValidatingPolicy·NamespacedImageValidatingPolicy·Policy 다.
+  `actions` 는 `Audit`·`Deny` 로 맞춘다 (ClusterPolicy·Policy 의 `Enforce` 는 `Deny`, 정하지 않으면 `Audit`). ClusterPolicy·Policy 는 검사·이미지 검사 규칙만 보고 `resources` 에 종류 이름(`Pod`)을 싣는다.
+- 싣지 않는 것: Cilium L7 규칙의 내용(종류 이름만), Kyverno 의 검사식·패턴과 서명 설정, 보고서의 메시지, hostPath 경로.
 - 에이전트에서 켠 종류만 온다 (`KUBESCOPE_EXTRA_RESOURCES`).
 
 ## GET /api/v1/rollouts?namespace=&from=&to=
