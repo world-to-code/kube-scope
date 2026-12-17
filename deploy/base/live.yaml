@@ -101,7 +101,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: live
-          image: ghcr.io/world-to-code/kube-scope/live:7743f9c0085ac9e045680fe2afe2c49498dcfb5b
+          image: ghcr.io/world-to-code/kube-scope/live:c45297bb64ab8c80f00f237e786302e98b7255bb
           ports:
             - { name: http, containerPort: 8080 }
           env:
