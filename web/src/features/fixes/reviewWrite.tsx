@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { FixReviewWrite } from "../../api/types";
 import { errorMessage } from "../../lib/errors";
+import { MarkdownText } from "../../components/MarkdownText";
 
 /**
  * 글 쓰는 칸. Ctrl/⌘+Enter 로 보낸다. primary 는 바로 보내기, secondary 는 다른 길(리뷰에 넣기 등).
@@ -27,6 +28,7 @@ export function Composer({
   autoFocus?: boolean;
 }) {
   const [text, setText] = useState(initial);
+  const [preview, setPreview] = useState(false);
   const hint = useId();
   const empty = text.trim() === "";
   const submit = async () => {
@@ -40,23 +42,52 @@ export function Composer({
   };
   return (
     <div className="flex flex-col gap-2 rounded-md border border-line bg-surface p-2 font-sans">
-      <textarea
-        aria-label={label}
-        aria-describedby={hint}
-        placeholder={placeholder}
-        value={text}
-        autoFocus={autoFocus}
-        rows={3}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            void submit();
-          }
-          if (e.key === "Escape" && onCancel) onCancel();
-        }}
-        className="min-h-16 w-full resize-y rounded border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink hover:border-ink-3"
-      />
+      <div role="group" aria-label="쓰기 방식" className="flex gap-1 text-xs">
+        {[
+          { on: false, text: "쓰기" },
+          { on: true, text: "미리보기" },
+        ].map((m) => (
+          <button
+            key={m.text}
+            type="button"
+            aria-pressed={preview === m.on}
+            onClick={() => setPreview(m.on)}
+            className={`rounded px-2 py-0.5 font-semibold ${preview === m.on ? "bg-raised text-ink" : "text-ink-3 hover:text-ink"}`}
+          >
+            {m.text}
+          </button>
+        ))}
+      </div>
+      {preview ? (
+        <div
+          aria-label={`${label} 미리보기`}
+          className="min-h-16 rounded border border-line px-2 py-1.5"
+        >
+          {empty ? (
+            <p className="text-sm text-ink-3">미리 볼 글이 없습니다.</p>
+          ) : (
+            <MarkdownText text={text} />
+          )}
+        </div>
+      ) : (
+        <textarea
+          aria-label={label}
+          aria-describedby={hint}
+          placeholder={placeholder}
+          value={text}
+          autoFocus={autoFocus}
+          rows={3}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              void submit();
+            }
+            if (e.key === "Escape" && onCancel) onCancel();
+          }}
+          className="min-h-16 w-full resize-y rounded border border-line-strong bg-surface px-2 py-1.5 text-sm text-ink hover:border-ink-3"
+        />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span id={hint} className="mr-auto text-xs text-ink-3">
           Markdown 그대로 GitHub 에 갑니다 · Ctrl+Enter 로 보내기

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useDiffColors } from "../../lib/codeColor";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -406,7 +407,8 @@ function FixList() {
 /** 사람이 읽는 diff: 줄 머리의 +, - 로 색을 나누고, @@ 머리가 있으면 원래·새 줄 번호를 붙인다. */
 export function DiffLines({ diff, path }: { diff: string; path?: string }) {
   const { add, del } = diffStat(diff);
-  const rows = diffRows(diff);
+  const rows = useMemo(() => diffRows(diff), [diff]);
+  const colors = useDiffColors(path, rows);
   const numbered = rows.some((r) => r.o || r.n);
   return (
     <div className="overflow-hidden rounded-md border border-line">
@@ -458,7 +460,18 @@ export function DiffLines({ diff, path }: { diff: string; path?: string }) {
                       : undefined
                 }
               >
-                {r.l || " "}
+                {colors?.[i]?.length ? (
+                  <>
+                    {r.l[0]}
+                    {colors[i]?.map((c, k) => (
+                      <span key={k} className={c.cls || "text-ink"}>
+                        {c.text}
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  r.l || " "
+                )}
               </span>
             </span>
           );

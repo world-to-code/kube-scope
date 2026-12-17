@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   Fix,
   NewLineComment,
@@ -10,6 +10,8 @@ import type {
 import { ChevronDownIcon, ChevronRightIcon } from "../../components/icons";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useStoredSet } from "../../lib/storage";
+import { MarkdownText } from "../../components/MarkdownText";
+import { useDiffColors } from "../../lib/codeColor";
 import { diffRows, filesStat } from "./fixFlow";
 import { Composer, SubmitReview } from "./reviewWrite";
 import {
@@ -117,17 +119,16 @@ function When({ at, now }: { at: number; now: number }) {
   );
 }
 
-/** 댓글 본문: Markdown 원문을 HTML 없이 그대로 보인다. 긴 글은 접는다. */
+/** 댓글 본문: GitHub 식 Markdown 을 HTML 없이 그린다. 긴 글은 접는다. */
 function Body({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const long = text.split("\n").length > 10 || text.length > 700;
   return (
     <div className="flex flex-col gap-1">
-      <p
-        className={`text-sm whitespace-pre-wrap break-words text-ink ${long && !open ? "line-clamp-10" : ""}`}
-      >
-        {text}
-      </p>
+      <MarkdownText
+        text={text}
+        className={long && !open ? "max-h-56 overflow-hidden" : ""}
+      />
       {long ? (
         <button
           type="button"
@@ -541,6 +542,8 @@ function FileDiff({
   now,
   url,
   focus,
+  current,
+  compose,
 }: {
   file: PullFile;
   threads: PullThread[];
@@ -549,6 +552,10 @@ function FileDiff({
   now: number;
   url: string;
   focus?: string;
+  /** 단축키로 고른 파일 */
+  current?: boolean;
+  /** 단축키 c 를 누를 때마다 바뀐다: 이 파일의 첫 바뀐 줄에 댓글 칸을 연다 */
+  compose?: number;
 }) {
   const focused = focus !== undefined && threads.some((t) => t.id === focus);
   // 사람이 누른 것이 먼저. 아니면 봤음이면 접고, 타임라인에서 스레드를 누르고 왔으면 펼친다
@@ -568,6 +575,7 @@ function FileDiff({
     () => (file.patch ? diffRows(file.patch) : []),
     [file.patch],
   );
+  const colors = useDiffColors(file.path, rows);
   const { placed, loose } = useMemo(() => {
     const at = new Map<string, PullThread[]>();
     for (const t of threads) {
@@ -592,6 +600,15 @@ function FileDiff({
   const open_ = threads.filter((t) => !t.resolved).length;
   const write = useReviewWriter();
   const [composing, setComposing] = useState<string | null>(null);
+  const [composeSeen, setComposeSeen] = useState(compose);
+  if (compose !== composeSeen) {
+    setComposeSeen(compose);
+    const r = rows.find((x) => x.kind === "add" || x.kind === "del");
+    if (current && write && r) {
+      setComposing(r.kind === "del" ? `LEFT${r.o}` : `RIGHT${r.n}`);
+      setManual(true);
+    }
+  }
   const pendingHere = (write?.pending.items ?? [])
     .map((c, i) => ({ c, i }))
     .filter(({ c }) => c.path === file.path);
@@ -599,7 +616,8 @@ function FileDiff({
   return (
     <section
       aria-label={file.path}
-      className="overflow-hidden rounded-md border border-line bg-surface"
+      aria-current={current ? "true" : undefined}
+      className={`overflow-hidden rounded-md border bg-surface ${current ? "border-accent ring-2 ring-accent/30" : "border-line"}`}
     >
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-raised px-3 py-2 text-xs">
         <button
@@ -711,7 +729,15 @@ function FileDiff({
                         {r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}
                       </td>
                       <td className="pr-4 whitespace-pre text-ink">
-                        {r.kind === "head" ? r.l : r.l.slice(1) || " "}
+                        {r.kind === "head"
+                          ? r.l
+                          : colors?.[i]?.length
+                            ? colors[i]?.map((c, k) => (
+                                <span key={k} className={c.cls || undefined}>
+                                  {c.text}
+                                </span>
+                              ))
+                            : r.l.slice(1) || " "}
                       </td>
                     </tr>,
                     ...here.map((t) => (
@@ -810,6 +836,22 @@ function FileDiff({
   );
 }
 
+const KEYS: [string, string][] = [
+  ["j / k", "다음 · 이전 파일"],
+  ["n / p", "다음 · 이전 안 풀린 줄 댓글"],
+  ["v", "지금 파일을 봤음으로 표시 · 풀기"],
+  ["c", "지금 파일의 첫 바뀐 줄에 댓글 (GitHub 계정을 이었을 때)"],
+  ["?", "이 표 열고 닫기 (Esc 로 닫기)"],
+];
+
+/** 글 쓰는 칸에서 누른 글자는 단축키가 아니다 */
+function typing(el: EventTarget | null): boolean {
+  return (
+    el instanceof HTMLElement &&
+    (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+  );
+}
+
 const STATUS: Record<string, string> = {
   added: "새 파일",
   removed: "지움",
@@ -840,6 +882,79 @@ export function Files({
   const sender = useReviewSend(fix.id);
   const pending = usePending(fix.id, review?.headSha ?? "");
   const [finishing, setFinishing] = useState(false);
+  // 단축키: 지금 파일, 지금 스레드, c 를 누른 횟수, 표
+  const [cur, setCur] = useState(0);
+  const [jump, setJump] = useState<string>();
+  const [compose, setCompose] = useState(0);
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [keyNote, setKeyNote] = useState("");
+  useEffect(() => {
+    if (!review) return;
+    const files = review.files;
+    const order = files.flatMap((f) =>
+      review.threads
+        .filter((t) => t.path === f.path && !t.resolved)
+        .sort((a, b) => (a.line ?? 0) - (b.line ?? 0)),
+    );
+    const goFile = (i: number) => {
+      setCur(i);
+      document
+        .getElementById(`file-${i}`)
+        ?.scrollIntoView?.({ block: "start" });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if (typing(e.target)) return;
+      setKeyNote("");
+      switch (e.key) {
+        case "j":
+          goFile(Math.min(cur + 1, files.length - 1));
+          break;
+        case "k":
+          goFile(Math.max(cur - 1, 0));
+          break;
+        case "n":
+        case "p": {
+          if (!order.length) {
+            setKeyNote("안 풀린 줄 댓글이 없습니다.");
+            break;
+          }
+          const at = order.findIndex((t) => t.id === jump);
+          const next =
+            e.key === "n"
+              ? (at + 1) % order.length
+              : at <= 0
+                ? order.length - 1
+                : at - 1;
+          const t = order[next];
+          if (!t) break;
+          setJump(t.id);
+          setCur(Math.max(0, files.findIndex((f) => f.path === t.path)));
+          break;
+        }
+        case "v": {
+          const f = files[cur];
+          if (f) toggle(`${f.path}@${review.headSha}`);
+          break;
+        }
+        case "c":
+          if (canWrite) setCompose((n) => n + 1);
+          else setKeyNote("GitHub 계정을 이으면 댓글을 쓸 수 있습니다.");
+          break;
+        case "?":
+          setKeysOpen((o) => !o);
+          break;
+        case "Escape":
+          setKeysOpen(false);
+          return;
+        default:
+          return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [review, cur, jump, canWrite, toggle]);
   if (!review) {
     return (
       <div className="flex flex-col gap-3">
@@ -896,6 +1011,14 @@ export function Files({
           >
             GitHub 에서 보기
           </a>
+          <button
+            type="button"
+            aria-expanded={keysOpen}
+            onClick={() => setKeysOpen(!keysOpen)}
+            className="h-8 rounded-md border border-line-strong bg-surface px-2.5 text-sm font-semibold text-ink-2 hover:text-ink"
+          >
+            단축키 <kbd className="font-mono text-xs">?</kbd>
+          </button>
           {writer ? (
             <button
               type="button"
@@ -907,6 +1030,29 @@ export function Files({
             </button>
           ) : null}
         </div>
+        {keysOpen ? (
+          <div
+            role="dialog"
+            aria-label="단축키"
+            className="rounded-md border border-line bg-raised p-3 text-sm"
+          >
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+              {KEYS.map(([k, d]) => (
+                <Fragment key={k}>
+                  <dt>
+                    <kbd className="rounded border border-line-strong bg-surface px-1.5 font-mono text-xs">
+                      {k}
+                    </kbd>
+                  </dt>
+                  <dd className="text-ink-2">{d}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+        <p aria-live="polite" className="text-xs text-ink-3 empty:hidden">
+          {keyNote}
+        </p>
         {writer && finishing ? (
           <SubmitReview
             count={pending.items.length}
@@ -955,7 +1101,9 @@ export function Files({
                   <li key={f.path}>
                     <a
                       href={`#file-${i}`}
-                      className={`flex items-center gap-1.5 rounded px-2 py-1 hover:bg-raised ${viewed.has(key(f)) ? "text-ink-3" : "text-ink"}`}
+                      onClick={() => setCur(i)}
+                      aria-current={i === cur ? "true" : undefined}
+                      className={`flex items-center gap-1.5 rounded px-2 py-1 hover:bg-raised ${i === cur ? "bg-raised" : ""} ${viewed.has(key(f)) ? "text-ink-3" : "text-ink"}`}
                     >
                       <span
                         className="min-w-0 flex-1 truncate font-mono"
@@ -988,7 +1136,9 @@ export function Files({
                   onViewed={() => toggle(key(f))}
                   now={now}
                   url={url}
-                  focus={focus}
+                  focus={jump ?? focus}
+                  current={i === cur}
+                  compose={compose}
                 />
               </div>
             ))}
