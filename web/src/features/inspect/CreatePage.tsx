@@ -18,6 +18,7 @@ import { useLiveValues } from "../../lib/useLiveValues";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
 import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
 import { lintManifest } from "../../lib/manifestLint";
+import { AdvicePanel } from "./AdvicePanel";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: CreateResult } | { at: "running" } | { at: "done"; result: CreateResult };
 
@@ -44,6 +45,7 @@ export default function CreatePage() {
   const [namespace, setNamespace] = useState(initial);
   const [text, setText] = useState(() => createExample(kind, initial));
   const [state, setState] = useState<State>({ at: "edit" });
+  const [jump, setJump] = useState<{ pos: number; n: number }>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
@@ -158,18 +160,32 @@ export default function CreatePage() {
           </div>
         </div>
       ) : (
-        <YamlEditor
-          label="만들 YAML"
-          value={text}
-          readOnly={!editing}
-          complete={(doc, pos) => suggestManifest(doc, pos, hints)}
-          lint={(doc) => lintManifest(doc, manifestSchema)}
-          onChange={(v) => {
-            setText(v);
-            setState({ at: "edit" });
-          }}
-          className="h-[420px] min-h-[280px] flex-auto"
-        />
+        <>
+          <YamlEditor
+            label="만들 YAML"
+            value={text}
+            readOnly={!editing}
+            complete={(doc, pos) => suggestManifest(doc, pos, hints)}
+            lint={(doc) => lintManifest(doc, manifestSchema)}
+            jump={jump}
+            onChange={(v) => {
+              setText(v);
+              setState({ at: "edit" });
+            }}
+            className="h-[420px] min-h-[280px] flex-auto"
+          />
+          <AdvicePanel
+            text={text}
+            namespace={namespace || undefined}
+            names={catalogNames}
+            readOnly={!editing}
+            onJump={(pos) => setJump((j) => ({ pos, n: (j?.n ?? 0) + 1 }))}
+            onApply={(fix) => {
+              setText(fix(text));
+              setState({ at: "edit" });
+            }}
+          />
+        </>
       )}
       {editing && state.message ? (
         <p role="alert" className="font-semibold break-words text-st-error">

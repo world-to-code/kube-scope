@@ -10,6 +10,8 @@ import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestN
 import { lintManifest } from "../../lib/manifestLint";
 import { YamlEditor } from "../../components/YamlEditor";
 import { ImpactList } from "./ImpactList";
+import { AdvicePanel } from "./AdvicePanel";
+import { useAdviceUsage } from "./adviceUsage";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: EditResult } | { at: "running" } | { at: "done"; rolls: boolean };
 
@@ -18,6 +20,7 @@ const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-stron
 const PRIMARY = "inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-sm font-bold text-accent-ink hover:opacity-90";
 const NETWORK: ReadonlySet<string> = new Set(["Service", "NetworkPolicy"]);
 const WARN = "font-semibold text-st-degraded";
+const ADVICE_KINDS: ReadonlySet<string> = new Set(["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"]);
 
 function Value({ label, value }: { label: string; value: unknown }) {
   return (
@@ -37,11 +40,14 @@ function Value({ label, value }: { label: string; value: unknown }) {
 export function YamlEdit({ target, base, text: initial, masked, onClose }: { target: ResourceRef; base: object; text: string; masked: number; onClose: () => void }) {
   const [text, setText] = useState(initial);
   const [state, setState] = useState<State>({ at: "edit" });
+  const [jump, setJump] = useState<{ pos: number; n: number }>();
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   useUnsaved(text !== initial && state.at !== "done");
 
   const { kind, namespace, name, uid } = target;
+  // 요청량 추천: 이 워크로드 Pod 들의 사용량 (Pod 를 만드는 종류만)
+  const usage = useAdviceUsage(ADVICE_KINDS.has(kind) ? uid : undefined);
   // 만들기 화면과 같은 추천. 이름은 고치는 리소스의 네임스페이스에서, 로그인한 사람이 볼 수 있는 것만 찾는다.
   const namespaces = useQuery(namespacesQuery(null));
   const hints: ManifestHints = {
@@ -141,11 +147,24 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
             readOnly={state.at !== "edit"}
             complete={(doc, pos) => suggestManifest(doc, pos, hints)}
             lint={(doc) => lintManifest(doc, manifestSchema)}
+            jump={jump}
             onChange={(v) => {
               setText(v);
               setState({ at: "edit" });
             }}
             className="h-[420px] min-h-[280px] flex-auto"
+          />
+          <AdvicePanel
+            text={text}
+            namespace={namespace}
+            names={catalogNames}
+            usage={usage}
+            readOnly={state.at !== "edit"}
+            onJump={(pos) => setJump((j) => ({ pos, n: (j?.n ?? 0) + 1 }))}
+            onApply={(fix) => {
+              setText(fix(text));
+              setState({ at: "edit" });
+            }}
           />
         </>
       )}

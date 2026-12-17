@@ -112,3 +112,12 @@ it("검사가 찾은 것을 편집기에 넣고, 막대에 수를 알리며 누�
   forceLinting(v);
   await waitFor(() => expect(screen.getByText("문제 없음")).toBeInTheDocument());
 });
+
+it("jump 로 그 자리에 커서를 두고, 같은 자리라도 n 이 바뀌면 다시 간다", async () => {
+  const { rerender } = render(<CodeEditor label="글" value={TEXT} jump={{ pos: TEXT.indexOf("y: 1"), n: 1 }} />);
+  const v = viewOf("글");
+  expect(v.state.selection.main.head).toBe(TEXT.indexOf("y: 1"));
+  v.dispatch({ selection: { anchor: 0 } });
+  rerender(<CodeEditor label="글" value={TEXT} jump={{ pos: TEXT.indexOf("y: 1"), n: 2 }} />);
+  expect(v.state.selection.main.head).toBe(TEXT.indexOf("y: 1"));
+});

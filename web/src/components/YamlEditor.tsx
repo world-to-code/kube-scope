@@ -14,6 +14,8 @@ export interface EditorProps {
   complete?: (text: string, pos: number) => CompleteResult | Promise<CompleteResult | null> | null;
   /** 글 검사. 있으면 문제 자리에 밑줄을 긋고 줄 옆에 표시한다 (쓰는 동안 잠깐 멈추면) */
   lint?: (text: string) => LintIssue[] | Promise<LintIssue[]>;
+  /** 이 자리로 커서를 옮기고 보이게 한다. n 이 바뀔 때마다 (같은 자리로 다시 가기) */
+  jump?: { pos: number; n: number };
 }
 
 function PlainEditor({ label, value, onChange, readOnly = false }: Pick<EditorProps, "label" | "value" | "onChange" | "readOnly">) {

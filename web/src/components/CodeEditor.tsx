@@ -147,7 +147,7 @@ const access = (readOnly: boolean) => [EditorState.readOnly.of(readOnly), Editor
 const BUTTON = "inline-flex h-7 items-center rounded-md border border-line-strong bg-surface px-2 text-xs font-bold text-ink hover:bg-raised";
 
 /** 접기, 들여쓰기 선, 줄 번호, 찾기(Ctrl+F)가 있는 YAML 편집기. YamlEditor 로 불러서 쓴다. */
-export default function CodeEditor({ label, value, onChange, readOnly = false, format = "yaml", complete, lint }: EditorProps) {
+export default function CodeEditor({ label, value, onChange, readOnly = false, format = "yaml", complete, lint, jump }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const changed = useRef(onChange);
@@ -217,6 +217,13 @@ export default function CodeEditor({ label, value, onChange, readOnly = false, f
     // 입력한 것이 그대로 돌아온 것이면 건드리지 않는다: 커서와 접은 곳이 사라진다.
     if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
   }, [value]);
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !jump) return;
+    const pos = Math.min(Math.max(0, jump.pos), v.state.doc.length);
+    v.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+    v.focus();
+  }, [jump]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
