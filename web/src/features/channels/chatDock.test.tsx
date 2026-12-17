@@ -8,7 +8,7 @@ import { useChatDock } from "../../lib/chatDock";
 import { ChatDock, ChatDockButton } from "./ChatDock";
 
 const ch = (id: string, name: string, patch: Partial<Channel> = {}): Channel => ({ id, unit: "team", name, description: "", unread: 0, firing: 0, canManage: false, canAsk: true, routes: null, ...patch });
-const CHANNELS = [ch("room-1", "demo/web 질문", { room: true, unread: 1 }), ch("c1", "demo 알림")];
+const CHANNELS = [ch("room-1", "demo/web 질문", { room: { uid: "u-web", kind: "Deployment", namespace: "demo", name: "web" }, unread: 1 }), ch("c1", "demo 알림")];
 const msg = (id: number, title: string): ChannelMessage => ({ id, source: "chatops", kind: "bot", title, labels: {}, links: [], createdAt: "2026-12-03T00:00:00Z", updatedAt: "2026-12-03T00:00:00Z" });
 
 /** 앱 틀처럼: 위 막대 단추, 본 화면, 열렸으면 대화 창 */
