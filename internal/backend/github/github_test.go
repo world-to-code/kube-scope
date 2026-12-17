@@ -48,12 +48,20 @@ func verify(t *testing.T, key *rsa.PrivateKey, r *http.Request, appID string) {
 	}
 }
 
-func TestManifestIsReadOnlyAndPrivate(t *testing.T) {
+func TestManifestIsPrivateAndWritesOnlyPulls(t *testing.T) {
 	m := Manifest("KubeScope", "https://scope.example.com", "https://scope.example.com/cb")
 	raw, _ := json.Marshal(m)
-	want := `{"default_events":[],"default_permissions":{"checks":"read","contents":"read","issues":"read","metadata":"read","pull_requests":"read"},"hook_attributes":{"active":false,"url":"https://scope.example.com"},"name":"KubeScope","public":false,"redirect_url":"https://scope.example.com/cb","url":"https://scope.example.com"}`
+	want := `{"callback_urls":["https://scope.example.com/api/v1/access/me/github/callback"],"default_events":[],"default_permissions":{"checks":"read","contents":"read","issues":"read","metadata":"read","pull_requests":"write"},"hook_attributes":{"active":false,"url":"https://scope.example.com"},"name":"KubeScope","public":false,"redirect_url":"https://scope.example.com/cb","request_oauth_on_install":false,"url":"https://scope.example.com"}`
 	if string(raw) != want {
 		t.Errorf("\n%s\n%s", raw, want)
+	}
+	for _, c := range []struct {
+		have, want string
+		ok         bool
+	}{{"write", "read", true}, {"read", "read", true}, {"read", "write", false}, {"", "read", false}, {"admin", "write", true}} {
+		if Enough(c.have, c.want) != c.ok {
+			t.Errorf("Enough(%q, %q)", c.have, c.want)
+		}
 	}
 }
 

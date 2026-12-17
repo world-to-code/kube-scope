@@ -8,7 +8,7 @@ import { GitHubLink } from "./GitHubLink";
 afterEach(() => vi.unstubAllGlobals());
 
 const EMPTY: GitHubStatus = { available: true, reason: "", apps: [], permissions: { contents: "read", metadata: "read", pull_requests: "read" } };
-const APP = { id: 77, slug: "kubescope-t", name: "KubeScope t", owner: "me", url: "https://github.com/apps/kubescope-t", installUrl: "https://github.com/apps/kubescope-t/installations/new", createdAt: "2026-12-05T00:00:00Z", createdBy: "root", installations: [], missing: [] };
+const APP = { id: 77, slug: "kubescope-t", name: "KubeScope t", owner: "me", url: "https://github.com/apps/kubescope-t", installUrl: "https://github.com/apps/kubescope-t/installations/new", createdAt: "2026-12-05T00:00:00Z", createdBy: "root", installations: [], missing: [], userLink: true };
 
 function stub(status: GitHubStatus) {
   const sent: Array<{ method: string; path: string; body: unknown }> = [];
@@ -19,7 +19,7 @@ function stub(status: GitHubStatus) {
       const method = init.method ?? "GET";
       if (method !== "GET") sent.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (path === "/access/github/manifest") return new Response(JSON.stringify({ action: "https://github.com/settings/apps/new?state=s", manifest: '{"name":"KubeScope"}' }));
-      if (method === "DELETE") return new Response(null, { status: 204 });
+      if (method === "DELETE" || method === "PUT") return new Response(null, { status: 204 });
       return new Response(JSON.stringify(status), { headers: { "Content-Type": "application/json" } });
     }),
   );
@@ -110,5 +110,20 @@ describe("저장소 연결", () => {
     expect(screen.getByTestId("org-check")).toHaveTextContent("“Create GitHub App for my-org”");
     await user.click(within(alert).getByRole("button", { name: "닫기" }));
     expect(screen.getByTestId("location").textContent).toBe("/access?view=github");
+  });
+  it("계정 연결이 꺼진 앱: Callback URL 을 알려 주고 client secret 을 받아 저장한다", async () => {
+    const sent = stub({ ...EMPTY, apps: [{ ...APP, userLink: false, permissionsUrl: "https://github.com/settings/apps/kubescope-t/permissions" }] });
+    const user = userEvent.setup();
+    renderApp(<GitHubLink />, "/access?view=github");
+    const box = await screen.findByTestId("github-user-link");
+    expect(within(box).getByText(/\/api\/v1\/access\/me\/github\/callback$/)).toBeInTheDocument();
+    expect(within(box).getByRole("link", { name: "GitHub 의 앱 설정" })).toHaveAttribute("href", "https://github.com/settings/apps/kubescope-t");
+    const input = within(box).getByLabelText("KubeScope t client secret");
+    const save = within(box).getByRole("button", { name: "저장" });
+    await user.type(input, "short");
+    expect(save).toBeDisabled();
+    await user.type(input, "-but-now-long-enough-1234");
+    await user.click(save);
+    await waitFor(() => expect(sent.at(-1)).toEqual({ method: "PUT", path: "/access/github/77/client", body: { secret: "short-but-now-long-enough-1234" } }));
   });
 });

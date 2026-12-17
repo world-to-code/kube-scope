@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import type { Channel, Fix, FixPull, FixReview } from "../../api/types";
+import type { Channel, Fix, FixPull, FixReview, GitHubMe } from "../../api/types";
 import { renderApp } from "../../test/utils";
 import FixesPage from "./FixesPage";
 
@@ -63,6 +63,7 @@ let asked: string[] = [];
 let posted: { path: string; body: unknown }[] = [];
 let pull: FixPull = { pull: null, reason: "no_pr" };
 let review: FixReview = REVIEW;
+let githubMe: GitHubMe | null = null;
 function setup(path: string) {
   asked = [];
   posted = [];
@@ -81,6 +82,7 @@ function setup(path: string) {
     if (p.endsWith("/pull")) return new Response(JSON.stringify(pull));
     if (p === `/fixes/${PRFIX.id}/review`) return new Response(JSON.stringify(review));
     if (p === "/channels") return new Response(JSON.stringify({ items: [DEMO] }));
+    if (p === "/access/me/github" && githubMe) return new Response(JSON.stringify(githubMe));
     return new Response("{}", { status: 404 });
   }));
   renderApp(
@@ -237,6 +239,21 @@ describe("수정안", () => {
     expect(within(checks).getByText("진행 중")).toBeInTheDocument();
     expect(within(checks).getByText("실패")).toBeInTheDocument();
     expect(within(checks).getByRole("link", { name: "lint" })).toHaveAttribute("href", "https://github.com/x/runs/1");
+  });
+
+  it("옆 칸은 저장소 주인의 앱으로 이은 GitHub 계정을 보이고, 없으면 잇기 버튼을 둔다", async () => {
+    githubMe = { available: true, callback: "", apps: [{ id: 1, slug: "mine", owner: "someone", ready: true, login: "me-personal" }, { id: 2, slug: "org", owner: "World-To-Code", ready: true, login: "octo" }] };
+    try {
+      setup(`/fixes/${PRFIX.id}`);
+      const side = await screen.findByRole("region", { name: "PR" });
+      expect(await within(side).findByText("@octo")).toBeInTheDocument();
+      githubMe = { available: true, callback: "", apps: [{ id: 2, slug: "org", owner: "world-to-code", ready: true }] };
+      cleanup();
+      setup(`/fixes/${PRFIX.id}`);
+      expect(await within(await screen.findByRole("region", { name: "PR" })).findByRole("button", { name: "GitHub 계정 잇기" })).toBeInTheDocument();
+    } finally {
+      githubMe = null;
+    }
   });
 
   it("PR 을 읽지 못하면 까닭을 알리고 초안을 보인다", async () => {

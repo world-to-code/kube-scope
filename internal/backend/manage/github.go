@@ -46,6 +46,7 @@ type GitHubStore interface {
 // GitHubLink 는 GitHub 연결에 필요한 것들이다. Box 가 없으면(SECRET_KEY 미설정) 연결할 수 없고 화면이 그 이유를 보여 준다.
 type GitHubLink struct {
 	Store     GitHubStore
+	Users     GitHubUserStore // 사람마다 GitHub 계정 잇기. 없으면 그 경로를 달지 않는다.
 	Box       *secretbox.Box
 	Client    *github.Client
 	PublicURL string // 이 KubeScope 의 주소. GitHub 가 여기로 돌려보낸다.
@@ -79,6 +80,8 @@ type githubAppJSON struct {
 	Missing   []string  `json:"missing"`
 	CreatedAt time.Time `json:"createdAt"`
 	CreatedBy string    `json:"createdBy"`
+	// UserLink 는 사람마다 GitHub 계정을 이을 수 있는가 (client secret 이 있나).
+	UserLink bool `json:"userLink"`
 }
 
 // githubStatus 는 연결 상태다: 앱, 설치된 계정, 읽을 수 있는 저장소. 개인 키는 어떤 모양으로도 내보내지 않는다.
@@ -108,7 +111,7 @@ func (s *Server) githubStatus(r *http.Request, who store.Actor) (any, error) {
 func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp) githubAppJSON {
 	g := s.GitHub
 	view := githubAppJSON{ID: app.AppID, Slug: app.Slug, Name: app.Name, Owner: app.Owner, URL: app.HTMLURL, CreatedAt: app.CreatedAt, CreatedBy: app.CreatedBy,
-		Installations: []github.Installation{}, Missing: []string{}}
+		Installations: []github.Installation{}, Missing: []string{}, UserLink: app.ClientID != "" && len(app.ClientSecret) > 0}
 	if g.Client != nil {
 		view.InstallURL = g.Client.InstallURL(app.Slug)
 	}
@@ -133,7 +136,7 @@ func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp) githubA
 			continue
 		}
 		for name := range github.Permissions {
-			if in.Permissions[name] == "" && !slices.Contains(view.Missing, name) {
+			if !github.Enough(in.Permissions[name], github.Permissions[name]) && !slices.Contains(view.Missing, name) {
 				view.Missing = append(view.Missing, name)
 			}
 		}
@@ -227,8 +230,13 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sealed, err := g.Box.Seal([]byte(app.PEM), githubPurpose)
+	var secret []byte
+	if err == nil && app.ClientSecret != "" {
+		secret, err = g.Box.Seal([]byte(app.ClientSecret), githubClientPurpose)
+	}
 	if err == nil {
-		err = g.Store.SaveGitHubApp(ctx, who, store.GitHubApp{AppID: app.ID, Slug: app.Slug, Name: app.Name, Owner: app.Owner.Login, HTMLURL: app.HTMLURL, PrivateKey: sealed})
+		err = g.Store.SaveGitHubApp(ctx, who, store.GitHubApp{AppID: app.ID, Slug: app.Slug, Name: app.Name, Owner: app.Owner.Login, HTMLURL: app.HTMLURL, PrivateKey: sealed,
+			ClientID: app.ClientID, ClientSecret: secret})
 	}
 	if err != nil {
 		s.log.Error("GitHub App 저장", "error", err)

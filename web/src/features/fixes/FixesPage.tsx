@@ -13,6 +13,7 @@ import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { FixActions } from "./FixActions";
 import { diffRows, diffStat, filesBadge, HUMAN_TURN, progressOf, STAGES, type Progress } from "./fixFlow";
 import { FixPullPanel } from "./FixPullPanel";
+import { GitHubViewer } from "./GitHubViewer";
 import { Conversation, Files } from "./FixReview";
 
 // 상태 색: 끝나고 잘 된 것, 실패·막힌 것, 사람을 기다리는 것, 진행 중인 것
@@ -505,6 +506,7 @@ function FixDetail({ id }: { id: string }) {
           <FixActions fix={f} channel={channel} now={now} />
           <Side title="PR">
             <FixPullPanel id={f.id} compact />
+            {f.repo ? <GitHubViewer repo={f.repo} /> : null}
           </Side>
           <Side title="대상">
             {f.targets.length ? (

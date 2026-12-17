@@ -14,6 +14,7 @@ import type { FixReview, ResourceSchema,
   ManifestFacts,
   ChannelRoute,
   ClusterEntry,
+  GitHubMe,
   GitHubStatus,
   AccessCheck,
   AccessRequest,
@@ -206,6 +207,15 @@ export const api = {
   githubManifest: async (name: string, org: string) => {
     const res = await send("POST", "/access/github/manifest", org ? { name, org } : { name });
     return (await res.json()) as { action: string; manifest: string };
+  },
+
+  /** 내가 이은 GitHub 계정 (누구나). */
+  githubMe: (signal?: AbortSignal) => getJson<GitHubMe>("/access/me/github", {}, signal),
+
+  /** GitHub 계정 잇기를 시작한다. 받은 url 로 가면 GitHub 가 허락을 묻고 returnTo 로 돌려보낸다. */
+  githubUserLink: async (app: number, returnTo: string) => {
+    const res = await send("POST", `/access/me/github/${app}/link`, { returnTo });
+    return (await res.json()) as { url: string };
   },
 
   /** 다른 클러스터를 등록한다. 돌려준 키는 다시 볼 수 없다. */

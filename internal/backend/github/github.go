@@ -25,15 +25,18 @@ import (
 	"time"
 )
 
-// Permissions 는 앱이 요청하는 권한이다. 커밋, PR, 이슈를 읽어 배포와 잇는 데 필요한 만큼만.
-var Permissions = map[string]string{"contents": "read", "pull_requests": "read", "issues": "read", "metadata": "read", "checks": "read"}
+// Permissions 는 앱이 요청하는 권한이다. 커밋, PR, 이슈를 읽어 배포와 잇는 데 필요한 만큼과, 사람이 자기 계정으로 PR 에 리뷰·댓글을 다는 데 필요한 PR 쓰기.
+// 앱 설치 토큰으로는 읽기만 한다. 쓰기는 사람의 사용자 토큰으로만 한다 (그 사람의 저장소 권한을 넘지 않는다).
+var Permissions = map[string]string{"contents": "read", "pull_requests": "write", "issues": "read", "metadata": "read", "checks": "read"}
 
 var (
 	// ErrRefused 는 GitHub 가 요청을 받지 않았다는 뜻이다 (코드 만료, 앱 삭제, 키 폐기 등).
 	ErrRefused = errors.New("GitHub 가 요청을 받지 않았다")
 	codeShape  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
-	orgShape   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
-	nameShape  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,33}$`)
+	// clientIDShape 은 앱의 client id 모양이다 (Iv1.xxxx, Iv23li… 등)
+	clientIDShape = regexp.MustCompile(`^[A-Za-z0-9.]{8,64}$`)
+	orgShape      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+	nameShape     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,33}$`)
 )
 
 // Client 는 GitHub 한 곳(github.com 또는 GitHub Enterprise)이다.
@@ -55,10 +58,20 @@ func New(web, api string) *Client {
 	return &Client{Web: strings.TrimRight(web, "/"), API: strings.TrimRight(api, "/"), HTTP: &http.Client{Timeout: 15 * time.Second}, Now: time.Now}
 }
 
+// Enough 는 설치가 받은 권한 수준(have)이 요구(want)를 채우는가 (write 는 read 를 품는다).
+func Enough(have, want string) bool {
+	return have == want || (have == "write" && want == "read") || have == "admin"
+}
+
+// UserCallbackPath 는 GitHub 계정 연결이 돌아올 경로다. 앱 설정의 Callback URL 에 PUBLIC_URL 을 붙여 넣는다.
+const UserCallbackPath = "/api/v1/access/me/github/callback"
+
 // Manifest 는 만들 앱의 모양이다. 웹훅은 끄고(주소는 형식상 필요하다), 만든 계정 밖에서는 설치할 수 없다.
 func Manifest(name, publicURL, callback string) map[string]any {
 	return map[string]any{
 		"name": name, "url": publicURL, "redirect_url": callback, "public": false,
+		// 사람이 자기 GitHub 계정을 이을 때 돌아올 곳 (사용자 인증). 토큰은 8시간마다 갱신한다.
+		"callback_urls": []string{publicURL + UserCallbackPath}, "request_oauth_on_install": false,
 		"hook_attributes":     map[string]any{"url": publicURL, "active": false},
 		"default_permissions": Permissions, "default_events": []string{},
 	}
@@ -107,7 +120,7 @@ func (c *Client) InstallURL(slug string) string {
 	return c.Web + "/apps/" + url.PathEscape(slug) + "/installations/new"
 }
 
-// App 은 만들어진 앱이다. PEM 과 WebhookSecret 은 Convert 가 돌려줄 때만 채워진다.
+// App 은 만들어진 앱이다. PEM, WebhookSecret, ClientSecret 은 Convert 가 돌려줄 때만 채워진다.
 type App struct {
 	ID            int64  `json:"id"`
 	Slug          string `json:"slug"`
@@ -115,6 +128,8 @@ type App struct {
 	HTMLURL       string `json:"html_url"`
 	PEM           string `json:"pem"`
 	WebhookSecret string `json:"webhook_secret"`
+	ClientID      string `json:"client_id"`
+	ClientSecret  string `json:"client_secret"`
 	Owner         struct {
 		Login string `json:"login"`
 	} `json:"owner"`

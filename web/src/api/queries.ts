@@ -84,6 +84,10 @@ export const accessDirectoryQuery = () =>
 export const clustersQuery = () =>
   queryOptions({ queryKey: ["access", "clusters"] as const, queryFn: ({ signal }) => api.clusters(signal), staleTime: 30_000, retry: false });
 
+/** 내 GitHub 계정. ["access"] 아래라 잇기·끊기(useChange) 뒤 다시 받는다. */
+export const githubMeQuery = () =>
+  queryOptions({ queryKey: ["access", "github-me"] as const, queryFn: ({ signal }) => api.githubMe(signal), staleTime: 60_000, retry: false });
+
 export const githubQuery = () =>
   queryOptions({ queryKey: ["access", "github"] as const, queryFn: ({ signal }) => api.github(signal), staleTime: 30_000, retry: false });
 
