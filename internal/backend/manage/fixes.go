@@ -31,6 +31,17 @@ type PullSource interface {
 	Pull(ctx context.Context, repo string, number int) *github.PullStatus
 }
 
+// ReviewSource 는 PR 의 바뀐 파일·줄 댓글 스레드·차례를 읽는다. 읽을 수 없으면 nil.
+type ReviewSource interface {
+	Review(ctx context.Context, repo string, number int) *github.PullReview
+}
+
+// fixReview 는 수정안 PR 의 파일·스레드·차례다. Reason 은 fixPull 과 같다.
+type fixReview struct {
+	Review *github.PullReview `json:"review"`
+	Reason string             `json:"reason,omitempty"`
+}
+
 // fixPull 은 수정안 PR 의 지금 상태다. Reason 은 Pull 이 없을 때의 까닭이다:
 // no_pr(아직 PR 이 없다), not_linked(GitHub App 을 연결하지 않았다), unreadable(앱이 그 저장소에 설치되지 않았거나 GitHub 에 닿지 못했다).
 type fixPull struct {
@@ -54,6 +65,13 @@ func (s *Server) FixRoutes(mux *http.ServeMux, c Fixes) {
 			return nil, err
 		}
 		return s.pullOf(r.Context(), f), nil
+	}))
+	mux.Handle("GET /api/v1/fixes/{id}/review", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
+		f, err := c.FixDetail(r.Context(), who, r.PathValue("id")) // 볼 수 있는 수정안의 PR 만 읽는다
+		if err != nil {
+			return nil, err
+		}
+		return s.reviewOf(r.Context(), f), nil
 	}))
 	// 수정안 버튼 ([PR 올리기]·[버리기] 등): 챗봇에게 넘기고 바로 돌아온다. 결과는 수정안이 새 상태로 다시 올 때 보인다.
 	mux.Handle("POST /api/v1/fixes/{id}/act", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
@@ -82,6 +100,21 @@ func (s *Server) pullOf(ctx context.Context, f store.Fix) fixPull {
 		return fixPull{Pull: p}
 	}
 	return fixPull{Reason: "unreadable"}
+}
+
+func (s *Server) reviewOf(ctx context.Context, f store.Fix) fixReview {
+	switch {
+	case f.PR == nil || f.Repo == "":
+		return fixReview{Reason: "no_pr"}
+	case s.Reviews == nil:
+		return fixReview{Reason: "not_linked"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if rv := s.Reviews.Review(ctx, f.Repo, *f.PR); rv != nil {
+		return fixReview{Review: rv}
+	}
+	return fixReview{Reason: "unreadable"}
 }
 
 func (s *Server) fixHook(c Fixes) http.Handler {

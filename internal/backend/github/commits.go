@@ -90,9 +90,10 @@ type Linker struct {
 	app      string // 캐시를 만든 앱들(ID 를 이은 값). 앱이 바뀌면 다 버린다
 	repos    []string
 	reposAt  time.Time
-	hints    map[string]string   // 배포 저장소 → 지난번에 원본 커밋을 찾은 저장소. 다음에는 거기부터 본다
-	changes  map[string]string   // repo@sha:path → 그 시점에 그 경로를 마지막으로 바꾼 커밋 (바뀌지 않는 값이라 오래 둔다)
-	pulls    map[string]pullSeen // repo#n → PR 상태 (짧게 기억한다)
+	hints    map[string]string     // 배포 저장소 → 지난번에 원본 커밋을 찾은 저장소. 다음에는 거기부터 본다
+	changes  map[string]string     // repo@sha:path → 그 시점에 그 경로를 마지막으로 바꾼 커밋 (바뀌지 않는 값이라 오래 둔다)
+	pulls    map[string]pullSeen   // repo#n → PR 상태 (짧게 기억한다)
+	reviews  map[string]reviewSeen // repo#n → 파일·스레드·차례 (짧게 기억한다)
 }
 
 type install struct {
@@ -193,7 +194,7 @@ func (l *Linker) resetFor(apps []AppKey) {
 	}
 	if l.app != sig {
 		l.app, l.commits, l.checked, l.installs, l.tokens = sig, map[string]*Commit{}, map[string]time.Time{}, map[string]install{}, map[int64]token{}
-		l.repos, l.reposAt, l.hints, l.pulls = nil, time.Time{}, nil, map[string]pullSeen{}
+		l.repos, l.reposAt, l.hints, l.pulls, l.reviews = nil, time.Time{}, nil, map[string]pullSeen{}, map[string]reviewSeen{}
 	}
 }
 
