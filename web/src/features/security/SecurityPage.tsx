@@ -210,7 +210,7 @@ function KyvernoView({ data }: { data: SecurityResponse }) {
     const other = data.results.filter((r) => !defined.has(r.policy)).map((r) => ({ policy: null, name: r.policy }));
     return [...data.admission.map((a: AnyRef & { actions: string[]; resources: string[] }) => ({ policy: a, name: a.name })), ...other].map((r) => ({ ...r, counts: counts.get(r.name) ?? {} }));
   }, [data.admission, data.results]);
-  if (rows.length === 0) return <EmptyState title="Kyverno 정책과 검사 결과가 없습니다" hint={data.collected.reports ? undefined : "이 시점에는 정책이 없거나 아직 수집되지 않았습니다."} />;
+  if (rows.length === 0) return <EmptyState title="Kyverno 정책과 검사 결과가 없습니다" hint={data.collected.reports ? "Kyverno 가 설치돼 있지 않거나, 정책을 볼 권한이 없을 수 있습니다." : "이 시점에는 정책이 없거나 아직 수집되지 않았습니다. Kyverno 정책은 agent 의 추가 종류(KUBESCOPE_EXTRA_RESOURCES)로 모읍니다."} />;
   const grid = "grid grid-cols-[minmax(0,1.4fr)_170px_minmax(0,1fr)_80px_80px_100px] items-center gap-4 px-5";
   const vgrid = "grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_100px_120px] items-center gap-4 px-5";
   return (
