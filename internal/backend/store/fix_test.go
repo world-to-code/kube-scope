@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,6 +116,28 @@ func TestFixProposals(t *testing.T) {
 	if open, _ := s.Fixes(ctx, boss, FixFilter{Open: true}); len(open) != 0 {
 		t.Errorf("끝난 것이 진행 중에: %+v", open)
 	}
+	// 나아지지 않음 (12-17): 원인 분석과 다시 고치기로 이어진 수정안. 모르는 갈래는 버리고, 뒤 상태에 분석이 빠져도 남는다
+	ni := next
+	ni.State, ni.Label, ni.Terminal = "not_improved", "반영했지만 나아지지 않음", false
+	ni.Retro = &FixRetro{Cause: "hypothesis_wrong", CauseLabel: "원인 가설이 틀림", Summary: strings.Repeat("가", 600), Recommend: "undo",
+		Evidence: []FixEvidence{{Source: "metric", Summary: "0.97 → 0.95"}, {Source: "x", Summary: " "}}, NextHypothesis: "누수", CanRework: true, ReworkLeft: 2}
+	ni.Previous = []string{"a1b2c3d4e5f6", "../x", fix.ID}
+	must(s.SaveFix(ctx, Hook{ID: "h"}, ni))
+	rw := ni
+	rw.State, rw.Terminal, rw.Retro, rw.Next = "reworked", true, nil, "ffeeddccbbaa"
+	must(s.SaveFix(ctx, Hook{ID: "h"}, rw))
+	d, err = s.FixDetail(ctx, boss, fix.ID)
+	must(err)
+	if d.Retro == nil || d.Retro.Cause != "hypothesis_wrong" || len([]rune(d.Retro.Summary)) != 500 || len(d.Retro.Evidence) != 1 || !d.Retro.CanRework ||
+		d.Retro.ReworkLeft != 2 || d.Retro.NextHypothesis != "누수" || d.Next != "ffeeddccbbaa" || len(d.Previous) != 1 || d.Previous[0] != "a1b2c3d4e5f6" {
+		t.Errorf("원인 분석·이어진 수정안: %+v %+v", d.Retro, d)
+	}
+	unknown := ni
+	unknown.Retro = &FixRetro{Cause: "모름"}
+	must(s.SaveFix(ctx, Hook{ID: "h"}, unknown))
+	if d, _ = s.FixDetail(ctx, boss, fix.ID); d.Retro == nil || d.Retro.Cause != "hypothesis_wrong" {
+		t.Errorf("모르는 갈래가 지난 분석을 지웠다: %+v", d.Retro)
+	}
 	if other, _ := s.Fixes(ctx, boss, FixFilter{Namespace: "shop"}); len(other) != 0 {
 		t.Errorf("다른 네임스페이스로 걸렀는데: %+v", other)
 	}
@@ -214,5 +237,27 @@ func TestFixProposals(t *testing.T) {
 	must(s.pool.QueryRow(ctx, `select count(*) from fix_proposal`).Scan(&left))
 	if left != 0 {
 		t.Errorf("정리 뒤 남은 수정안: %d", left)
+	}
+}
+
+func TestFixRetroFromChatbot(t *testing.T) {
+	var in FixIncoming
+	raw := `{"id":"a1b2c3d4e5f6","retro":{"cause":"change_too_small","cause_label":"방향은 맞지만 모자람","summary":"s","evidence":[],
+	  "recommend":"build_on","recommend_label":"더 고치기","next_hypothesis":"n","before":"b","after":"a","can_rework":true,"rework_left":1},
+	  "previous":["ffeeddccbbaa"],"next":""}`
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		t.Fatal(err)
+	}
+	r := in.Retro
+	if r == nil || r.CauseLabel != "방향은 맞지만 모자람" || r.RecommendLabel != "더 고치기" || r.NextHypothesis != "n" || !r.CanRework || r.ReworkLeft != 1 {
+		t.Fatalf("받은 분석: %+v", r)
+	}
+	out, _ := json.Marshal(r)
+	var back FixRetro
+	if err := json.Unmarshal(out, &back); err != nil {
+		t.Fatalf("다시 읽은 분석: %+v %v", back, err)
+	}
+	if back.CauseLabel != r.CauseLabel || back.ReworkLeft != 1 || !back.CanRework || back.NextHypothesis != "n" {
+		t.Errorf("저장한 모양에서 다시 읽기: %+v", back)
 	}
 }

@@ -6,15 +6,39 @@ export const STAGES = [
   { key: "check", label: "검사", states: ["checking", "waiting_ci"] },
   { key: "decide", label: "결정", states: ["ready", "file_changed"] },
   { key: "review", label: "PR 검토", states: ["pr_open"] },
-  { key: "ship", label: "반영", states: ["merged", "building", "deploying", "rolling_out"] },
-  { key: "verify", label: "확인", states: ["verifying", "not_improved", "reverting", "verified", "reverted"] },
+  {
+    key: "ship",
+    label: "반영",
+    states: ["merged", "building", "deploying", "rolling_out"],
+  },
+  {
+    key: "verify",
+    label: "확인",
+    states: [
+      "verifying",
+      "analyzing",
+      "not_improved",
+      "reverting",
+      "verified",
+      "reverted",
+      "reworked",
+    ],
+  },
 ] as const;
 
 /** 단계 밖에서 끝난 상태 (그 전까지 간 단계에서 멈췄다) */
-const STOPPED = new Set(["failed", "discarded", "not_target", "stopped", "expired"]);
+const STOPPED = new Set([
+  "failed",
+  "discarded",
+  "not_target",
+  "stopped",
+  "expired",
+]);
 
 export function stageOf(state: string): number {
-  return STAGES.findIndex((s) => (s.states as readonly string[]).includes(state));
+  return STAGES.findIndex((s) =>
+    (s.states as readonly string[]).includes(state),
+  );
 }
 
 export type Progress = { at: number; stopped: boolean; done: boolean } | null;
@@ -22,15 +46,29 @@ export type Progress = { at: number; stopped: boolean; done: boolean } | null;
 /** 지금 단계. 단계 밖에서 끝났으면 기록에서 마지막으로 간 단계에서 멈춘 것으로 본다. */
 export function progressOf(f: Pick<Fix, "state" | "history">): Progress {
   const i = stageOf(f.state);
-  if (i >= 0) return { at: i, stopped: false, done: f.state === "verified" || f.state === "reverted" };
+  if (i >= 0)
+    return {
+      at: i,
+      stopped: false,
+      done:
+        f.state === "verified" ||
+        f.state === "reverted" ||
+        f.state === "reworked",
+    };
   if (!STOPPED.has(f.state)) return null;
   let last = 0;
-  for (const h of f.history) last = Math.max(last, stageOf(h.from ?? ""), stageOf(h.to ?? ""));
+  for (const h of f.history)
+    last = Math.max(last, stageOf(h.from ?? ""), stageOf(h.to ?? ""));
   return { at: last, stopped: true, done: false };
 }
 
 /** 사람이 정할 차례인 상태: PR 을 올릴지, 다시 만들지, PR 을 병합할지, 되돌릴지 */
-export const HUMAN_TURN = new Set(["ready", "file_changed", "pr_open", "not_improved"]);
+export const HUMAN_TURN = new Set([
+  "ready",
+  "file_changed",
+  "pr_open",
+  "not_improved",
+]);
 
 /** 지금 할 일 한 문장. 버튼이 있는 상태는 버튼이 무엇을 하는지까지. */
 export function nextStep(f: Pick<Fix, "state" | "terminal" | "pr">): string {
@@ -47,7 +85,9 @@ export function nextStep(f: Pick<Fix, "state" | "terminal" | "pr">): string {
     case "file_changed":
       return "수정안을 만든 뒤 그 파일이 바뀌었습니다. 바뀐 파일로 다시 만들거나 버리세요.";
     case "pr_open":
-      return f.pr ? `PR #${f.pr} 을 저장소에서 검토하고 병합하세요. 병합하면 반영과 확인을 이어서 봅니다.` : "PR 을 올리고 있습니다.";
+      return f.pr
+        ? `PR #${f.pr} 을 저장소에서 검토하고 병합하세요. 병합하면 반영과 확인을 이어서 봅니다.`
+        : "PR 을 올리고 있습니다.";
     case "merged":
     case "building":
     case "deploying":
@@ -55,8 +95,12 @@ export function nextStep(f: Pick<Fix, "state" | "terminal" | "pr">): string {
       return "병합한 변경이 클러스터에 반영되기를 기다리고 있습니다.";
     case "verifying":
       return "반영한 뒤 문제가 나아졌는지 지켜보고 있습니다.";
+    case "analyzing":
+      return "반영했지만 나아지지 않아, 지표 전후와 이벤트·로그로 원인을 분석하고 있습니다.";
     case "not_improved":
-      return "반영했지만 나아지지 않았습니다. 되돌리기 PR 을 올리거나 그대로 둘 수 있습니다.";
+      return "반영했지만 나아지지 않았습니다. 원인 분석을 보고 다시 고칠지, 되돌릴지, 그대로 둘지 정해 주세요. 다시 고쳐도 PR 전에 한 번 더 묻습니다.";
+    case "reworked":
+      return "원인 분석을 바탕으로 새 수정안을 만들어 이어 갑니다.";
     case "reverting":
       return "되돌리기 PR 의 병합을 기다리고 있습니다.";
     case "verified":
@@ -79,7 +123,12 @@ export function diffStat(diff: string): { add: number; del: number } {
 
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
 
-export type DiffRow = { l: string; kind: "head" | "add" | "del" | "same"; o: string; n: string };
+export type DiffRow = {
+  l: string;
+  kind: "head" | "add" | "del" | "same";
+  o: string;
+  n: string;
+};
 
 /** diff 를 줄로 나눈다. @@ 머리가 있으면 원래(o)·새(n) 줄 번호를 붙인다. */
 export function diffRows(diff: string): DiffRow[] {
@@ -92,21 +141,38 @@ export function diffRows(diff: string): DiffRow[] {
       newNo = Number(h[2]);
       return { l, kind: "head", o: "", n: "" };
     }
-    if (l.startsWith("+++") || l.startsWith("---")) return { l, kind: "head", o: "", n: "" };
+    if (l.startsWith("+++") || l.startsWith("---"))
+      return { l, kind: "head", o: "", n: "" };
     const on = oldNo > 0 || newNo > 0;
-    if (l.startsWith("+")) return { l, kind: "add", o: "", n: on ? String(newNo++) : "" };
-    if (l.startsWith("-")) return { l, kind: "del", o: on ? String(oldNo++) : "", n: "" };
-    return { l, kind: "same", o: on ? String(oldNo++) : "", n: on ? String(newNo++) : "" };
+    if (l.startsWith("+"))
+      return { l, kind: "add", o: "", n: on ? String(newNo++) : "" };
+    if (l.startsWith("-"))
+      return { l, kind: "del", o: on ? String(oldNo++) : "", n: "" };
+    return {
+      l,
+      kind: "same",
+      o: on ? String(oldNo++) : "",
+      n: on ? String(newNo++) : "",
+    };
   });
 }
 
 /** PR 의 바뀐 줄 합 */
-export function filesStat(files: readonly PullFile[]): { add: number; del: number } {
-  return files.reduce((a, f) => ({ add: a.add + f.additions, del: a.del + f.deletions }), { add: 0, del: 0 });
+export function filesStat(files: readonly PullFile[]): {
+  add: number;
+  del: number;
+} {
+  return files.reduce(
+    (a, f) => ({ add: a.add + f.additions, del: a.del + f.deletions }),
+    { add: 0, del: 0 },
+  );
 }
 
 /** 바뀐 파일 탭의 숫자: PR 이 있으면 PR 의 것(파일 수와 줄), 없으면 초안의 것. */
-export function filesBadge(fix: Pick<Fix, "diff">, review: PullReview | null): string | undefined {
+export function filesBadge(
+  fix: Pick<Fix, "diff">,
+  review: PullReview | null,
+): string | undefined {
   if (review) {
     const s = filesStat(review.files);
     return `${review.files.length} · +${s.add} −${s.del}`;
@@ -120,7 +186,10 @@ export function filesBadge(fix: Pick<Fix, "diff">, review: PullReview | null): s
  * 저장소에 쓸 GitHub App: 저장소 주인의 앱을 먼저 고른다 (개인 계정의 앱은 조직 저장소에 설치할 수 없다).
  * 주인이 같은 앱이 없으면 이을 수 있는 앱이 하나뿐일 때만 그 앱을 쓴다.
  */
-export function appForRepo<T extends { owner: string; ready: boolean }>(apps: readonly T[], repo: string): T | undefined {
+export function appForRepo<T extends { owner: string; ready: boolean }>(
+  apps: readonly T[],
+  repo: string,
+): T | undefined {
   const owner = repo.split("/")[0]?.toLowerCase() ?? "";
   const same = apps.find((a) => a.owner.toLowerCase() === owner);
   if (same) return same;

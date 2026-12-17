@@ -1433,6 +1433,28 @@ export interface Fix {
   message?: ChannelMessage;
   /** 상세에만: 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 달린 답글(상세 조사) */
   investigation?: ChannelMessage[];
+  /** 반영했는데 나아지지 않았을 때 챗봇이 쓴 원인 분석 */
+  retro?: FixRetro;
+  /** 다시 고치기로 이어진 앞 수정안들 (처음부터 차례로) */
+  previous?: string[];
+  /** 이 수정안을 다시 고친 새 수정안 */
+  next?: string;
+}
+
+/** 나아지지 않은 수정안의 원인 분석. cause 는 hypothesis_wrong · change_too_small · not_effective · measure_wrong · other */
+export interface FixRetro {
+  cause: string;
+  causeLabel: string;
+  summary: string;
+  evidence: { source: string; summary: string }[];
+  /** build_on(더 고치기) · undo(물리고 다르게) · revert(되돌리기만) */
+  recommend: string;
+  recommendLabel: string;
+  nextHypothesis?: string;
+  before?: string;
+  after?: string;
+  canRework: boolean;
+  reworkLeft: number;
 }
 
 /** 채널에 글을 넣는 받는 토큰. 토큰 값은 만들 때만 받는다. channel 이 비면 연결 조건으로 나눈다. */
