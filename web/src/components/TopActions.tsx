@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { channelsQuery, meQuery } from "../api/queries";
 import { useTheme, type ThemePref } from "../lib/theme";
+import { ChatDockButton } from "../features/channels/ChatDock";
 import { BellIcon, BotIcon, ConfigIcon, HashIcon, InboxIcon, KeyIcon, MonitorIcon, MoonIcon, SunIcon, UserIcon } from "./icons";
 
 const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
@@ -157,6 +158,7 @@ export function TopActions() {
   const user = me.data?.user;
   return (
     <div className="flex shrink-0 items-center gap-1.5 border-l border-line pl-3">
+      {user ? <ChatDockButton className={ICON_BUTTON} /> : null}
       {user ? <Inbox /> : null}
       <button
         type="button"

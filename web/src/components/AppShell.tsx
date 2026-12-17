@@ -45,6 +45,8 @@ import { RefreshControl } from "./RefreshControl";
 import { TopActions } from "./TopActions";
 import { SkeletonRows } from "./States";
 import { TimeBar } from "./TimeBar";
+import { ChatDock } from "../features/channels/ChatDock";
+import { dockHiddenAt, useChatDock } from "../lib/chatDock";
 
 
 const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => ReactNode> = {
@@ -476,6 +478,11 @@ export function AppShell() {
   const phone = !useMediaQuery("(min-width: 640px)");
   const [menu, setMenu] = useState(false);
   const closeMenu = useCallback(() => setMenu(false), []);
+  // 대화 창: 넓으면 본 화면 옆에 나란히, 좁으면 덮는 서랍. 로그인해서 볼 채널이 있을 때만.
+  const dock = useChatDock();
+  const dockSide = useMediaQuery("(min-width: 1280px)");
+  const signedIn = Boolean(useQuery(meQuery()).data?.user);
+  const docked = dock.open && signedIn && !dockHiddenAt(location.pathname);
 
   return (
     <ClockProvider frozen={url.atMs !== null}>
@@ -498,6 +505,16 @@ export function AppShell() {
           {/* 재연 화면은 자기 시간 축을 가지고 설정과 권한은 시점과 무관하므로, 시점 이동 막대는 두지 않는다. */}
           {location.pathname.startsWith("/replay/") || NO_SCOPE.has(location.pathname) ? null : <TimeBar />}
         </div>
+        {docked && dockSide ? (
+          <div className="h-full w-[420px] shrink-0 border-l border-line">
+            <ChatDock />
+          </div>
+        ) : null}
+        {docked && !dockSide ? (
+          <Drawer label="대화 창" side="right" className="w-full max-w-[440px]" onClose={dock.close}>
+            <ChatDock />
+          </Drawer>
+        ) : null}
         {phone && menu ? (
           <Drawer label="메뉴" side="left" className="w-[216px]" onClose={closeMenu}>
             <div

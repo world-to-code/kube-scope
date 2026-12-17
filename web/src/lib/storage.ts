@@ -106,3 +106,25 @@ export function rememberList(key: string, list: readonly string[]): void {
     // 무시
   }
 }
+
+/** localStorage 에 기억하는 문자열 하나. 없거나 읽을 수 없으면 null, null 을 넣으면 지운다. */
+export function useStoredText(key: string): [string | null, (v: string | null) => void] {
+  const value = useSyncExternalStore(
+    subscribe,
+    () => read(key),
+    () => null,
+  );
+  const set = useCallback(
+    (v: string | null) => {
+      try {
+        if (v === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, v);
+      } catch {
+        // 무시
+      }
+      listeners.forEach((l) => l());
+    },
+    [key],
+  );
+  return [value, set];
+}
