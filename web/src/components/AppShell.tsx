@@ -48,6 +48,9 @@ import { TimeBar } from "./TimeBar";
 import { ChatDock } from "../features/channels/ChatDock";
 import { dockHiddenAt, useChatDock } from "../lib/chatDock";
 
+/** 데모 빌드: 로그인이 없어도 수정안 메뉴를 보인다 (가짜 수정안을 읽기만 한다) */
+const DEMO = import.meta.env.MODE === "demo";
+
 
 const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => ReactNode> = {
   workloads: (p) => <WorkloadIcon {...p} />,
@@ -276,7 +279,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || (onReplay && via === "rollouts")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
         </RailLink>
-        {me.data?.user ? (
+        {me.data?.user || DEMO ? (
           <RailLink to={{ pathname: "/fixes", search: carry }} active={/^\/fixes(\/|$)/.test(location.pathname)} compact={compact} icon={<PullRequestIcon {...iconSize} />}>
             수정안
           </RailLink>

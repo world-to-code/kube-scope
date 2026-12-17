@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChangesResponse, GraphResponse, NamespacesResponse, QuarantineResponse, ResourceDetailResponse, ResourcesResponse, RolloutsResponse, StoryResponse, TimelineResponse } from "../src/api/types";
+import type { ChangesResponse, Fix, FixPull, FixReview, GraphResponse, NamespacesResponse, QuarantineResponse, ResourceDetailResponse, ResourcesResponse, RolloutsResponse, StoryResponse, TimelineResponse } from "../src/api/types";
 import { createHandlers, MockHttpError } from "./handlers";
 import { buildWorld } from "./world";
 
@@ -205,5 +205,22 @@ describe("배포 기록과 재연", () => {
     expect(story.steps.some((s) => s.severity === "WARN" && s.reason === "Failed")).toBe(true);
     expect(story.workload.points.at(-1)?.status).toBe("degraded");
     expect(() => get("/resources/nope/story")).toThrow(MockHttpError);
+  });
+
+  it("fixes: 단계가 다른 수정안 넷, 거르기, PR 검토와 원인 분석", () => {
+    const all = get<{ items: Fix[] }>("/fixes").items;
+    expect(all.map((f) => f.state)).toEqual(["ready", "pr_open", "not_improved", "verified"]);
+    expect(get<{ items: Fix[] }>("/fixes", "open=true").items).toHaveLength(3);
+    expect(get<{ items: Fix[] }>("/fixes", "namespace=monitoring").items.map((f) => f.targets[0]?.name)).toEqual(["prometheus", "grafana"]);
+    expect(get<{ items: Fix[] }>("/fixes", "kind=Deployment&namespace=payments&name=checkout-api").items).toHaveLength(1);
+    const open = all.find((f) => f.state === "pr_open");
+    if (!open) throw new Error("PR 검토 중인 수정안이 없다");
+    expect(get<FixReview>(`/fixes/${open.id}/review`).review?.threads).toHaveLength(1);
+    expect(get<FixPull>(`/fixes/${open.id}/pull`).pull?.checks.every((c) => c.conclusion === "success")).toBe(true);
+    const ready = all.find((f) => f.state === "ready");
+    if (!ready) throw new Error("초안이 없다");
+    expect(get<FixReview>(`/fixes/${ready.id}/review`).reason).toBe("no_pr");
+    expect(get<Fix>(`/fixes/${all[2]?.id ?? ""}`).retro?.canRework).toBe(true);
+    expect(() => get("/fixes/nope")).toThrow(MockHttpError);
   });
 });

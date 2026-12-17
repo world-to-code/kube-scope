@@ -25,6 +25,7 @@ import type {
   UsageResponse,
 } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
+import { buildFixes } from "./fixes.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
@@ -734,7 +735,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/network/flows") return { state: "not_configured", ...window, items: [], truncated: false };
     if (path === "/rooms/access") return { canAsk: false };
     if (path === "/access/audit" || path === "/access/audit/questions" || /^\/channels\/[^/]+\/messages$/.test(path)) return { items: [], next: 0 };
-    if (["/channels", "/channel-messages", "/channel-hooks", "/proposals", "/fixes", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
+    if (["/channels", "/channel-messages", "/channel-hooks", "/proposals", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
     return undefined;
   }
 
@@ -757,6 +758,25 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
         return { uid: p.uid, namespace: p.namespace, name: p.name, deleted: false, points };
       });
     return { from: iso(from), to: iso(to), stepSeconds: step, truncated: false, items };
+  }
+
+  /** 수정안: 목록(열린 것·네임스페이스·대상으로 거르기), 하나, PR 상태, PR 검토. */
+  function fixes(path: string, q: URLSearchParams): unknown {
+    if (path !== "/fixes" && !path.startsWith("/fixes/")) return undefined;
+    const { fixes: all, reviews, pulls } = buildFixes(clock());
+    if (path === "/fixes") {
+      const ns = q.get("namespace"), kind = q.get("kind"), name = q.get("name");
+      const items = all.filter((f) => (q.get("open") !== "true" || !f.terminal)
+        && f.targets.some((t) => (!ns || t.namespace === ns) && (!kind || t.kind === kind) && (!name || t.name === name)));
+      return { items };
+    }
+    const [, , id = "", sub] = path.split("/");
+    const f = all.find((x) => x.id === id);
+    if (!f) throw new MockHttpError(404, "not_found", "수정안이 없습니다");
+    if (sub === "review") return reviews[id] ?? { review: null, reason: "no_pr" };
+    if (sub === "pull") return pulls[id] ?? { pull: null, reason: f.pr ? "not_linked" : "no_pr" };
+    if (sub) throw new MockHttpError(404, "not_found", "없는 경로입니다");
+    return f;
   }
 
   /** 경로와 질의를 받아 JSON 으로 내보낼 값을 돌려준다. 없는 경로는 404. */
@@ -789,6 +809,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/quarantine") return quarantine(q);
     if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
     if (path === "/integrations") return integrations();
+    const fix = fixes(path, q);
+    if (fix !== undefined) return fix;
     const none = empty(path, q);
     if (none !== undefined) return none;
     if (path === "/incidents") return incidentList(q);
