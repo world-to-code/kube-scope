@@ -179,11 +179,11 @@ describe("수정안", () => {
     expect(await within(todo).findByRole("button", { name: "PR 올리기" })).toBeEnabled();
   });
 
-  it("대화 탭: 요약, 근거가 된 조사, 수정안 기록을 한 타임라인으로. 바뀐 파일 탭은 PR 전 초안", async () => {
+  it("요약과 세 걸음(반영 전 조사 · 검사 · 반영 뒤 확인), 탭은 바뀐 파일(PR 전 초안)과 기록 · 댓글", async () => {
     const user = setup(`/fixes/${FIX.id}`);
     expect(await screen.findByRole("heading", { name: FIX.title })).toBeInTheDocument();
     expect(screen.getByText(/dev · KubeScope/)).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["대화", "바뀐 파일 +1 −1"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["바뀐 파일 +1 −1", "기록 · 댓글"]);
     const summary = screen.getByRole("region", { name: "요약" });
     expect(within(summary).getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
     expect(within(summary).getByText("Pod 가 하나씩 다시 뜹니다")).toBeInTheDocument();
@@ -193,26 +193,30 @@ describe("수정안", () => {
     // PR 이 없으면 PR 칸을 두지 않는다 (할 일 칸이 다음 걸음을 말한다)
     expect(screen.queryByRole("region", { name: "PR · 리뷰와 검사" })).toBeNull();
 
-    await user.click(within(summary).getByText("근거가 된 조사 (2)"));
+    // 근거 요약이 없는 옛 수정안: 기록의 메모로 챗봇 검사를, 조사 보고서는 펼쳐서
+    expect(within(screen.getByRole("region", { name: "반영 전 조사" })).getByText(/근거 요약이 없는 수정안/)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "검사" })).getByText("dry-run 통과")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "검사" })).getByText(/PR 을 올리면 저장소 CI 와 리뷰가/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "조사 보고서 2개 보기" }));
     expect(screen.getByRole("heading", { name: "demo/loki 메모리 부족" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "상세 조사" })).getByText("상세 조사: 한도 1Gi 에서 최고 사용 990Mi")).toBeInTheDocument();
 
-    const log = screen.getByRole("list", { name: "진행 기록" });
-    expect(within(log).getByText("dry-run 통과")).toBeInTheDocument();
-    expect(within(log).getByText("boss")).toBeInTheDocument();
     expect(asked.some((a) => a.endsWith("/review"))).toBe(false); // PR 이 없으면 읽지 않는다
-
-    await user.click(screen.getByRole("tab", { name: "바뀐 파일 +1 −1" }));
     expect(screen.getByText(/PR 을 올리기 전 챗봇이 만든 초안입니다/)).toBeInTheDocument();
     const diff = screen.getByLabelText("바뀌는 줄");
     const added = diff.querySelector('[data-diff="add"]');
     expect(added?.textContent).toBe("+  memory: 2Gi");
     // 초안도 문법 색 (values.yaml)
     await vi.waitFor(() => expect(within(diff).getAllByText("memory")[0]).toHaveClass("text-accent"));
+
+    await user.click(screen.getByRole("tab", { name: "기록 · 댓글" }));
+    const log = screen.getByRole("list", { name: "진행 기록" });
+    expect(within(log).getByText("dry-run 통과")).toBeInTheDocument();
+    expect(within(log).getByText("boss")).toBeInTheDocument();
   });
 
   it("PR 을 올린 뒤: GitHub 의 실제 diff 에 줄 댓글 스레드, 타임라인에 PR 의 일. 스레드를 누르면 그 줄로", async () => {
-    const user = setup(`/fixes/${PRFIX.id}`);
+    const user = setup(`/fixes/${PRFIX.id}?tab=log`);
     const log = await screen.findByRole("list", { name: "진행 기록" });
     expect(await within(log).findByText("님이 수정을 요청했습니다")).toBeInTheDocument();
     expect(within(log).getByText("cpu 도 봐 주세요")).toBeInTheDocument();
@@ -249,7 +253,7 @@ describe("수정안", () => {
     localStorage.clear();
   });
 
-  it("옆 칸의 PR 은 GitHub 의 상태, 리뷰, 검사를 보여 준다", async () => {
+  it("검사 칸은 챗봇 검사와 PR 의 CI(같은 이름은 하나로)·리뷰를 보여 준다", async () => {
     pull = {
       pull: {
         repo: "world-to-code/homelab", number: 57, title: "loki 메모리 한도 올리기", url: "https://github.com/world-to-code/homelab/pull/57", state: "open", draft: false, author: "kube-bot",
@@ -258,21 +262,21 @@ describe("수정안", () => {
           { name: "lint", status: "completed", conclusion: "success", url: "https://github.com/x/runs/1" },
           { name: "test", status: "in_progress", conclusion: "", url: "" },
           { name: "build", status: "completed", conclusion: "failure", url: "" },
+          { name: "lint", status: "completed", conclusion: "success", url: "" },
         ],
         readAt: now,
       },
     };
     setup(`/fixes/${PRFIX.id}`);
-    expect(await screen.findByRole("link", { name: /homelab#57 loki 메모리 한도 올리기/ })).toHaveAttribute("href", "https://github.com/world-to-code/homelab/pull/57");
-    expect(screen.getByText("열림")).toBeInTheDocument();
-    const reviews = screen.getByRole("region", { name: "리뷰" });
-    expect(within(reviews).getByText("승인")).toBeInTheDocument();
-    expect(within(reviews).getByText("수정 요청")).toBeInTheDocument();
-    const checks = screen.getByRole("region", { name: "검사" });
-    expect(within(checks).getByText("1개 실패")).toBeInTheDocument();
-    expect(within(checks).getByText("진행 중")).toBeInTheDocument();
+    const checks = await screen.findByRole("region", { name: "검사" });
+    expect(await within(checks).findByText("CI 3개 중 1개 실패")).toBeInTheDocument();
+    // 통과한 것은 접고, 실패·도는 중만 먼저
+    expect(within(checks).getByText("도는 중")).toBeInTheDocument();
     expect(within(checks).getByText("실패")).toBeInTheDocument();
+    expect(within(checks).queryByRole("link", { name: "lint" })).toBeNull();
+    await userEvent.setup().click(within(checks).getByRole("button", { name: "검사 3개 모두 보기" }));
     expect(within(checks).getByRole("link", { name: "lint" })).toHaveAttribute("href", "https://github.com/x/runs/1");
+    expect(within(checks).getByText("boss 승인 · dev 수정 요청")).toBeInTheDocument();
   });
 
   it("옆 칸은 저장소 주인의 앱으로 이은 GitHub 계정을 보이고, 없으면 잇기 버튼을 둔다", async () => {
@@ -335,7 +339,7 @@ describe("수정안", () => {
       await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/resolve`, body: { thread: "T1" } }));
 
       // 대화 탭의 전체 댓글
-      await user.click(screen.getByRole("tab", { name: "대화" }));
+      await user.click(screen.getByRole("tab", { name: "기록 · 댓글" }));
       await user.type(await screen.findByRole("textbox", { name: "PR 에 댓글" }), "좋습니다");
       await user.click(screen.getByRole("button", { name: "댓글 남기기" }));
       await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/note`, body: { body: "좋습니다" } }));
@@ -389,9 +393,8 @@ describe("수정안", () => {
     pull = { pull: null, reason: "not_linked" };
     review = { review: null, reason: "not_linked" };
     try {
-      const user = setup(`/fixes/${PRFIX.id}`);
-      expect(await screen.findByText(/GitHub App 을 연결하지 않아 PR 상태를/)).toBeInTheDocument();
-      await user.click(screen.getByRole("tab", { name: "바뀐 파일 +1 −1" }));
+      setup(`/fixes/${PRFIX.id}`);
+      expect(await screen.findByText(/GitHub App 을 연결하지 않아 CI 와 리뷰를/)).toBeInTheDocument();
       expect(await screen.findByText(/PR 의 바뀐 줄과 리뷰를 읽지 못했습니다/)).toBeInTheDocument();
       expect(screen.getByLabelText("바뀌는 줄")).toBeInTheDocument();
     } finally {

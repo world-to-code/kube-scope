@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useDiffColors } from "../../lib/codeColor";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -31,8 +31,7 @@ import {
   STAGES,
   type Progress,
 } from "./fixFlow";
-import { FixOutcome } from "./FixOutcome";
-import { FixPullPanel } from "./FixPullPanel";
+import { FixSteps, FixSummary } from "./FixStory";
 import { GitHubViewer } from "./GitHubViewer";
 import { Conversation, Files } from "./FixReview";
 
@@ -482,7 +481,7 @@ export function DiffLines({ diff, path }: { diff: string; path?: string }) {
   );
 }
 
-type Tab = "conversation" | "files";
+type Tab = "files" | "log";
 
 /** 단계 표시: 이름과 막대. 지금 단계는 굵게, 멈춘 단계는 붉게. */
 function Stages({ progress }: { progress: Progress }) {
@@ -644,7 +643,8 @@ function FixDetail({ id }: { id: string }) {
   const query = useQuery(fixQuery(id));
   const channels = useQuery(channelsQuery());
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get("tab") === "files" ? "files" : "conversation";
+  const tab: Tab = params.get("tab") === "log" ? "log" : "files";
+  const tabsRef = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<string>();
   const f = query.data;
   const reviewQuery = useQuery({
@@ -687,10 +687,10 @@ function FixDetail({ id }: { id: string }) {
           : undefined
     : undefined;
   const go = (t: Tab) =>
-    setParams(t === "conversation" ? {} : { tab: t }, { replace: true });
+    setParams(t === "files" ? {} : { tab: t }, { replace: true });
   const tabs: { key: Tab; label: string; extra?: string }[] = [
-    { key: "conversation", label: "대화" },
     { key: "files", label: "바뀐 파일", extra: filesBadge(f, review) },
+    { key: "log", label: "기록 · 댓글" },
   ];
   const draft = f.diff ? <DiffLines diff={f.diff} path={f.path} /> : null;
   return (
@@ -734,14 +734,23 @@ function FixDetail({ id }: { id: string }) {
           {(f.state === "verifying" || f.state === "verified") && !f.actions?.length ? null : (
             <FixActions fix={f} channel={channel} now={now} />
           )}
-          <FixOutcome fix={f} />
+          <FixSummary
+            fix={f}
+            onOpenFiles={() => {
+              go("files");
+              tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          />
+          <FixSteps
+            fix={f}
+            now={now}
+            investigation={
+              <Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />
+            }
+          />
           <FixRetroBox fix={f} />
-          {f.pr ? (
-            <section aria-label="PR · 리뷰와 검사" className="rounded-lg border border-line bg-surface px-4 py-3">
-              <FixPullPanel id={f.id} />
-            </section>
-          ) : null}
           <div
+            ref={tabsRef}
             role="tablist"
             aria-label="수정안 보기"
             className="flex shrink-0 gap-1 border-b border-line"
@@ -766,7 +775,7 @@ function FixDetail({ id }: { id: string }) {
           </div>
           <div
             role="tabpanel"
-            aria-label={tab === "files" ? "바뀐 파일" : "대화"}
+            aria-label={tab === "files" ? "바뀐 파일" : "기록 · 댓글"}
           >
             {tab === "files" ? (
               <Files
@@ -783,15 +792,6 @@ function FixDetail({ id }: { id: string }) {
                 review={review}
                 reviewNote={reviewNote}
                 now={now}
-                evidence={
-                  <Investigation
-                    items={f.investigation ?? []}
-                    channel={f.channel}
-                    channelName={f.channelName}
-                    now={now}
-                  />
-                }
-                onOpenFiles={() => go("files")}
                 onOpenThread={(t) => {
                   setFocus(t);
                   go("files");

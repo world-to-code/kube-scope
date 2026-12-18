@@ -1445,10 +1445,36 @@ export interface Fix {
   investigation?: ChannelMessage[];
   /** 반영했는데 나아지지 않았을 때 챗봇이 쓴 원인 분석 */
   retro?: FixRetro;
+  /** 조사 근거, 챗봇이 PR 전에 돌린 검사, 반영 확인 기준과 값 (옛 수정안에는 없다) */
+  report?: FixReport;
   /** 다시 고치기로 이어진 앞 수정안들 (처음부터 차례로) */
   previous?: string[];
   /** 이 수정안을 다시 고친 새 수정안 */
   next?: string;
+}
+
+export interface FixReport {
+  subject: string;
+  category: string;
+  /** 수정안을 만들 때 본 조사 근거: 도구 이름(k8s__get_events 등), 요약, KST 시각 */
+  evidence: { source: string; summary: string; at?: string }[];
+  /** 코드 수정안이면 스택 추적에서 본 파일:줄 함수 */
+  frames: string[];
+  /** 챗봇이 PR 전에 돌린 검사: pass · running · wait · fail */
+  checks: { name: string; detail: string; result: "pass" | "running" | "wait" | "fail" | string }[];
+  verify?: {
+    query: string;
+    op: string;
+    threshold: number;
+    window: string;
+    /** 반영이 끝난 뒤 판정까지 기다리는 분 (창 + 질의 안 범위) */
+    waitMinutes: number;
+    /** 지켜보기 시작한 때 */
+    from?: string;
+    /** 수정안을 만들 때의 같은 판정 값, 반영 뒤 판정 값 (예: "15분 동안 최댓값 3 (기준 < 1)") */
+    before?: string;
+    after?: string;
+  };
 }
 
 /** 나아지지 않은 수정안의 원인 분석. cause 는 hypothesis_wrong · change_too_small · not_effective · measure_wrong · other */

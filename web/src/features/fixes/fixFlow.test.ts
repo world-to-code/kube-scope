@@ -42,3 +42,16 @@ describe("진행 기록", () => {
     expect(stateText("new_state")).toBe("new_state");
   });
 });
+
+describe("검사 칸", () => {
+  it("같은 이름의 CI 는 하나로, 도는 중 > 실패 > 통과 순", async () => {
+    const { uniqueChecks, sourceLabel } = await import("./fixFlow");
+    const c = (name: string, status: string, conclusion: string) => ({ name, status, conclusion, url: "" });
+    const out = uniqueChecks([c("lint", "completed", "success"), c("lint", "completed", "failure"), c("test", "in_progress", ""), c("build", "completed", "success"), c("build", "completed", "success")]);
+    expect(out.map((x) => [x.name, x.label])).toEqual([["test", "도는 중"], ["lint", "실패"], ["build", "통과"]]);
+    expect(sourceLabel("k8s__get_events")).toBe("이벤트");
+    expect(sourceLabel("loki__error_summary")).toBe("로그");
+    expect(sourceLabel("prometheus__query_range")).toBe("지표");
+    expect(sourceLabel("k8s__get_pod_status")).toBe("쿠버네티스");
+  });
+});

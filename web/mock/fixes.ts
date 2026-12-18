@@ -26,6 +26,19 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
       step(170, "", "queued", "장애에서 수정안 만들기", "admin"), step(169, "queued", "locating"), step(168, "locating", "writing"),
       step(167, "writing", "checking"), step(165, "checking", "ready", "dry-run 통과"), step(150, "ready", "pr_open", "PR 올리기", "admin"),
     ],
+    report: {
+      subject: "StatefulSet monitoring/prometheus", category: "config", frames: [],
+      evidence: [
+        { source: "k8s__get_events", summary: "prometheus-0 OOMKilled 3번 (지난 6시간)", at: "09:12" },
+        { source: "prometheus__query_range", summary: "재시작 직전 메모리 2008Mi, 한도 2Gi 의 98%", at: "09:14" },
+        { source: "argocd__app_history", summary: "6일 전 retention 7d → 15d 로 바꾼 뒤부터 사용량이 늘었음", at: "09:15" },
+      ],
+      checks: [
+      { name: "렌더 · 서버 dry-run", detail: "Argo CD 로 매니페스트를 그려 클러스터에 넣지 않고 검사", result: "pass" },
+      { name: "저장소 CI", detail: "kustomize build, kubeconform", result: "pass" },
+    ],
+      verify: { query: "sum(increase(kube_pod_container_status_restarts_total{namespace=\"monitoring\",pod=~\"prometheus-.*\"}[10m]))", op: "<", threshold: 1, window: "30m", waitMinutes: 40 },
+    },
     createdAt: at(170), updatedAt: at(12), channel: "demo", channelName: "monitoring 알림",
     investigation: [
       { id: 9001, source: "chatops", kind: "bot", title: "monitoring/prometheus-0 OOMKilled", body: "prometheus-0 이 **OOMKilled** 로 다시 떴습니다.\n\n- 한도 `2Gi`, 직전 최대 사용량 `2008Mi`\n- 6일 전 보존 기간을 `7d → 15d` 로 늘린 변경이 있습니다", labels: {}, links: [], createdAt: at(178), updatedAt: at(178) },
@@ -43,6 +56,18 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
     impact: ["설정만 바뀝니다. Pod 는 다음 재시작에서 새 값을 읽습니다 (지금 CrashLoop 이라 곧 읽습니다)"],
     diff: "--- a/payments/checkout-api/configmap.yaml\n+++ b/payments/checkout-api/configmap.yaml\n@@ -6,4 +6,4 @@ metadata:\n data:\n   LOG_LEVEL: info\n-  DB_HOST: ledger-db\n+  DB_HOST: ledger-postgres\n   DB_PORT: \"5432\"",
     history: [step(80, "", "queued", "장애에서 수정안 만들기", "admin"), step(79, "queued", "writing"), step(77, "writing", "checking"), step(74, "checking", "ready", "dry-run 통과")],
+    report: {
+      subject: "Deployment payments/checkout-api", category: "config", frames: [],
+      evidence: [
+        { source: "loki__error_summary", summary: "could not translate host name \"ledger-db\" 1,204번 (지난 1시간)", at: "10:41" },
+        { source: "k8s__get_services", summary: "payments 네임스페이스에 ledger-db 서비스가 없고 ledger-postgres 가 있음", at: "10:42" },
+      ],
+      checks: [
+      { name: "렌더 · 서버 dry-run", detail: "Argo CD 로 매니페스트를 그려 클러스터에 넣지 않고 검사", result: "pass" },
+      { name: "저장소 CI", detail: "kustomize build, kubeconform", result: "pass" },
+    ],
+      verify: { query: "sum(increase(kube_pod_container_status_restarts_total{namespace=\"payments\",pod=~\"checkout-api-.*\"}[10m]))", op: "<", threshold: 1, window: "15m", waitMinutes: 25 },
+    },
     createdAt: at(80), updatedAt: at(74), channel: "demo", channelName: "payments 알림",
   };
 
@@ -79,6 +104,19 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
       { id: "act_fix_revert", value: "d3m0reco0003", label: "되돌리기", style: "danger" },
       { id: "act_fix_discard", value: "d3m0reco0003", label: "그대로 두기" },
     ],
+    report: {
+      subject: "Deployment shop/recommendation", category: "config", frames: [],
+      evidence: [
+        { source: "k8s__get_events", summary: "Readiness probe failed 시간당 70회, ProgressDeadlineExceeded", at: "06:03" },
+        { source: "k8s__get_pod_status", summary: "새 Pod 가 40초 뒤 Running 이지만 Ready 가 되지 않음", at: "06:04" },
+      ],
+      checks: [
+      { name: "렌더 · 서버 dry-run", detail: "Argo CD 로 매니페스트를 그려 클러스터에 넣지 않고 검사", result: "pass" },
+      { name: "저장소 CI", detail: "kustomize build, kubeconform", result: "pass" },
+    ],
+      verify: { query: "sum(increase(kube_pod_container_status_restarts_total{namespace=\"shop\",pod=~\"recommendation-.*\"}[10m]))", op: "<", threshold: 1, window: "15m", waitMinutes: 25,
+        from: at(240), before: "15분 동안 최댓값 4 (기준 < 1)", after: "15분 동안 최댓값 3 (기준 < 1)" },
+    },
     createdAt: at(300), updatedAt: at(58), channel: "demo", channelName: "shop 알림",
   };
 
@@ -91,6 +129,16 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
     changes: ["Deployment monitoring/grafana · volumes.dashboards.configMap.name grafana-dashboard → grafana-dashboards"],
     impact: ["Pod 가 다시 뜹니다"],
     history: [step(2900, "", "queued", "Slack 에서 수정안 만들기"), step(2880, "ready", "pr_open", "PR 올리기"), step(2820, "pr_open", "merged", "병합", "kim"), step(2760, "rolling_out", "verifying"), step(2700, "verifying", "verified", "30분 동안 최댓값 0 (기준 < 1)")],
+    report: {
+      subject: "Deployment monitoring/grafana", category: "config", frames: [],
+      evidence: [{ source: "k8s__get_events", summary: "configmap \"grafana-dashboard\" not found 로 볼륨을 붙이지 못함", at: "어제 14:20" }],
+      checks: [
+      { name: "렌더 · 서버 dry-run", detail: "Argo CD 로 매니페스트를 그려 클러스터에 넣지 않고 검사", result: "pass" },
+      { name: "저장소 CI", detail: "kustomize build, kubeconform", result: "pass" },
+    ],
+      verify: { query: "sum(kube_pod_container_status_waiting_reason{namespace=\"monitoring\",pod=~\"grafana-.*\"})", op: "<", threshold: 1, window: "30m", waitMinutes: 30,
+        from: at(2760), before: "30분 동안 최댓값 1 (기준 < 1)", after: "30분 동안 최댓값 0 (기준 < 1)" },
+    },
     createdAt: at(2900), updatedAt: at(2700), channel: "demo", channelName: "monitoring 알림",
   };
 

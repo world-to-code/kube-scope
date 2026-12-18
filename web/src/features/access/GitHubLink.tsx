@@ -115,7 +115,24 @@ function UserLinkSetup({ app }: { app: GitHubApp }) {
   const callback = `${window.location.origin}/api/v1/access/me/github/callback`;
   const settings = app.permissionsUrl?.replace(/\/permissions$/, "");
   if (app.userLink) {
-    return <p className="text-sm text-ink-3">사람마다 GitHub 계정을 이어 수정안 화면에서 PR 에 리뷰를 달 수 있습니다 (내 권한 → GitHub 계정).</p>;
+    return (
+      <div className="flex flex-col gap-1 text-sm text-ink-3">
+        <p>사람마다 GitHub 계정을 이어 수정안 화면에서 PR 에 리뷰를 달 수 있습니다 (내 권한 → GitHub 계정).</p>
+        <p>
+          {"잇기가 GitHub 에서 redirect_uri 오류로 멈추면 "}
+          {settings ? (
+            <a href={settings} target="_blank" rel="noreferrer" className="font-semibold text-accent underline underline-offset-2">
+              GitHub 의 앱 설정
+            </a>
+          ) : (
+            "GitHub 의 앱 설정"
+          )}
+          {" 의 Callback URL 이 "}
+          <code className="font-mono text-xs break-all text-ink">{callback}</code>
+          {" 인지 확인하세요."}
+        </p>
+      </div>
+    );
   }
   return (
     <div data-testid="github-user-link" className="flex flex-col gap-2 rounded-md border border-line bg-raised px-3 py-3 text-sm text-ink-2">
