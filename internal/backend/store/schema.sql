@@ -352,6 +352,7 @@ alter table fix_proposal add column if not exists actions jsonb not null default
 alter table fix_proposal add column if not exists retro    jsonb;
 alter table fix_proposal add column if not exists previous jsonb not null default '[]';
 alter table fix_proposal add column if not exists next_fix text  not null default '';
+alter table fix_proposal add column if not exists report   jsonb;
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,

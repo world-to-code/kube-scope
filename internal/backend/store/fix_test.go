@@ -261,3 +261,29 @@ func TestFixRetroFromChatbot(t *testing.T) {
 		t.Errorf("저장한 모양에서 다시 읽기: %+v", back)
 	}
 }
+
+func TestFixReportFromChatbot(t *testing.T) {
+	var in FixIncoming
+	raw := `{"id":"a1b2c3d4e5f6","state":"verifying","kind":"code","report":{"subject":"Deployment demo/app","category":"backend",
+	  "evidence":[{"source":"loki__error_summary","summary":"ZeroDivisionError 212회","at":"10:02"},{"source":"x","summary":" "}],
+	  "frames":["app/main.py:42 get_order"],
+	  "checks":[{"name":"재현 테스트","detail":"test_zero 가 실패해야 함","result":"pass"},{"name":"모름","detail":"","result":"maybe"}],
+	  "verify":{"query":"sum(rate(x[5m]))","op":"<","threshold":0.01,"window":"15m","waitMinutes":20,"from":"2026-12-18T01:00:00+00:00","before":"b","after":""}}}`
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Clean(); err != nil {
+		t.Fatal(err)
+	}
+	r := in.Report
+	if r == nil || len(r.Evidence) != 1 || len(r.Checks) != 1 || r.Frames[0] != "app/main.py:42 get_order" {
+		t.Fatalf("받은 report: %+v", r)
+	}
+	if v := r.Verify; v == nil || v.Threshold != 0.01 || v.WaitMinutes != 20 || v.From == nil || v.Before != "b" {
+		t.Fatalf("판정 기준: %+v", v)
+	}
+	bad := FixReport{Verify: &FixVerify{Query: "x", Op: "=="}}
+	if bad.clean().Verify != nil {
+		t.Error("모르는 비교는 버린다")
+	}
+}

@@ -1,4 +1,4 @@
-import type { Fix, PullFile, PullReview } from "../../api/types";
+import type { Fix, PullFile, PullReview, PullStatus } from "../../api/types";
 
 // 수정안이 지나는 단계. 상태 이름은 챗봇(kube-chatops)이 보내는 것이다. 모르는 상태면 단계를 그리지 않는다.
 export const STAGES = [
@@ -263,19 +263,89 @@ export function outcomeOf(
   parse: (s: string) => number | null,
 ): Outcome {
   const steps = f.history;
-  let judged: { verdict: "ok" | "bad"; at: number | null; line?: string } | null = null;
+  let judged: {
+    verdict: "ok" | "bad";
+    at: number | null;
+    line?: string;
+  } | null = null;
   let since: { at: number | null } | null = null;
   for (const s of steps) {
     if (s.to === "verifying") {
       since = { at: parse(s.at) };
       judged = null;
-    } else if (s.from === "verifying" && (s.to === "verified" || s.to === "analyzing")) {
-      judged = { verdict: s.to === "verified" ? "ok" : "bad", at: parse(s.at), line: s.note };
+    } else if (
+      s.from === "verifying" &&
+      (s.to === "verified" || s.to === "analyzing")
+    ) {
+      judged = {
+        verdict: s.to === "verified" ? "ok" : "bad",
+        at: parse(s.at),
+        line: s.note,
+      };
     }
   }
-  if (f.state === "verifying") return { verdict: "pending", since: since?.at ?? null };
+  if (f.state === "verifying")
+    return { verdict: "pending", since: since?.at ?? null };
   if (judged) return judged;
   if (f.state === "verified") return { verdict: "ok", at: null };
-  if (f.state === "not_improved" || f.state === "analyzing") return { verdict: "bad", at: null };
+  if (f.state === "not_improved" || f.state === "analyzing")
+    return { verdict: "bad", at: null };
   return null;
+}
+
+/** 조사 도구 이름을 사람이 읽는 출처로 (k8s__get_events → 쿠버네티스 이벤트) */
+const SOURCE: [RegExp, string][] = [
+  [/events/, "이벤트"],
+  [/^loki__|log/, "로그"],
+  [/^prometheus__|metric/, "지표"],
+  [/^tempo__|trace/, "추적"],
+  [/^argocd__|rollout|deploy/, "배포"],
+  [/^k8s__/, "쿠버네티스"],
+];
+export function sourceLabel(s: string): string {
+  return SOURCE.find(([re]) => re.test(s))?.[1] ?? s;
+}
+
+/** 검사 하나의 상태: 통과 · 실패 · 도는 중 · 기다림(건너뜀 포함) */
+export type Tone = "ok" | "bad" | "run" | "wait";
+
+/** 같은 이름의 검사가 여러 번(push · pull_request) 돌면 하나로: 도는 중 > 실패 > 통과 */
+export function uniqueChecks(
+  checks: PullStatus["checks"],
+): { name: string; url: string; tone: Tone; label: string }[] {
+  const rank: Record<Tone, number> = { run: 3, bad: 2, ok: 1, wait: 0 };
+  const by = new Map<
+    string,
+    { name: string; url: string; tone: Tone; label: string }
+  >();
+  for (const c of checks) {
+    const done = c.status === "completed";
+    const tone: Tone = !done
+      ? "run"
+      : c.conclusion === "success"
+        ? "ok"
+        : ["skipped", "neutral", "cancelled"].includes(c.conclusion)
+          ? "wait"
+          : "bad";
+    const label = !done
+      ? "도는 중"
+      : tone === "ok"
+        ? "통과"
+        : tone === "wait"
+          ? c.conclusion === "cancelled"
+            ? "취소"
+            : "건너뜀"
+          : "실패";
+    const prev = by.get(c.name);
+    if (!prev || rank[tone] > rank[prev.tone])
+      by.set(c.name, {
+        name: c.name,
+        url: c.url || prev?.url || "",
+        tone,
+        label,
+      });
+  }
+  return [...by.values()].sort(
+    (a, b) => rank[b.tone] - rank[a.tone] || a.name.localeCompare(b.name),
+  );
 }

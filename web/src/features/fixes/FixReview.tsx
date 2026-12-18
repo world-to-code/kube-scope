@@ -156,95 +156,26 @@ function Body({ text }: { text: string }) {
   );
 }
 
-/** 대화: 요약 카드, 근거(조사), 하나의 타임라인. */
+/** 기록 · 댓글: 수정안의 상태 변화와 PR 의 일(커밋, 리뷰, 댓글)을 시각 순으로 섞은 타임라인과 PR 댓글 칸. */
 export function Conversation({
   fix,
   review,
   reviewNote,
-  evidence,
   now,
   onOpenThread,
-  onOpenFiles,
 }: {
   fix: Fix;
   review: PullReview | null;
   reviewNote?: string;
-  evidence: ReactNode;
   now: number;
   onOpenThread: (id: string) => void;
-  onOpenFiles: () => void;
 }) {
   const items = useMemo(() => timeline(fix, review), [fix, review]);
-  const evidenceCount = fix.investigation?.length ?? 0;
   const canWrite = useCanWrite(review ? fix.repo : undefined);
   const sender = useReviewSend(fix.id);
   return (
     <div className="flex flex-col gap-5">
-      <section
-        aria-label="요약"
-        className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4"
-      >
-        {fix.reason || fix.hypothesis ? (
-          <div className="flex flex-col gap-1">
-            <h3 className="text-xs font-bold tracking-wide text-ink-3">
-              고치는 까닭
-            </h3>
-            {fix.reason ? (
-              <p className="text-sm text-ink">{fix.reason}</p>
-            ) : null}
-            {fix.hypothesis ? (
-              <p className="text-sm text-ink-2">
-                조사가 본 원인: {fix.hypothesis}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="flex flex-col gap-1">
-          <h3 className="text-xs font-bold tracking-wide text-ink-3">
-            바뀌는 것
-          </h3>
-          {fix.changes.length ? (
-            <ul className="list-disc pl-5 text-sm text-ink">
-              {fix.changes.map((c) => (
-                <li key={c}>{c}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-ink-3">아직 정해지지 않았습니다.</p>
-          )}
-          <button
-            type="button"
-            onClick={onOpenFiles}
-            className="self-start text-sm font-semibold text-accent hover:underline"
-          >
-            바뀐 파일 보기
-          </button>
-        </div>
-        {fix.impact.length ? (
-          <div className="flex flex-col gap-1">
-            <h3 className="text-xs font-bold tracking-wide text-ink-3">영향</h3>
-            <ul className="list-disc pl-5 text-sm text-ink">
-              {fix.impact.map((c) => (
-                <li key={c}>{c}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-        <details className="group rounded-md border border-line bg-bg">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-semibold text-ink-2 hover:text-ink">
-            <ChevronRightIcon
-              width={14}
-              height={14}
-              className="group-open:rotate-90"
-            />
-            근거가 된 조사{evidenceCount ? ` (${evidenceCount})` : ""}
-          </summary>
-          <div className="border-t border-line p-3">{evidence}</div>
-        </details>
-      </section>
-
       <section aria-label="진행" className="flex flex-col gap-2">
-        <h3 className="text-sm font-bold text-ink">진행</h3>
         {reviewNote ? <p className="text-xs text-ink-3">{reviewNote}</p> : null}
         {items.length === 0 ? (
           <p className="text-sm text-ink-3">아직 기록이 없습니다.</p>
