@@ -1,5 +1,7 @@
 import { Link } from "react-router";
 import type { Fix } from "../../api/types";
+import { InlineText } from "../../components/InlineText";
+import { sourceLabel } from "./fixFlow";
 
 /** 반영했는데 나아지지 않은 수정안의 원인 분석: 갈래, 설명, 지표 전후, 근거, 권하는 길과 다음 안. */
 export function FixRetroBox({ fix }: { fix: Fix }) {
@@ -17,7 +19,8 @@ export function FixRetroBox({ fix }: { fix: Fix }) {
           {r.causeLabel || r.cause}
         </span>
       </div>
-      <p className="text-sm text-ink">{r.summary}</p>
+      <p className="text-sm text-ink"><InlineText text={r.summary} />
+      </p>
       {r.before || r.after ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
           <dt className="text-ink-3">수정 전</dt>
@@ -30,8 +33,8 @@ export function FixRetroBox({ fix }: { fix: Fix }) {
         <ul className="flex flex-col gap-1 text-xs text-ink-2">
           {r.evidence.map((e, i) => (
             <li key={i}>
-              <span className="font-semibold text-ink-3">{e.source}</span>{" "}
-              {e.summary}
+              <span className="font-semibold text-ink-3">{sourceLabel(e.source)}</span>{" "}
+              <InlineText text={e.summary} />
             </li>
           ))}
         </ul>
@@ -40,7 +43,7 @@ export function FixRetroBox({ fix }: { fix: Fix }) {
         <p className="text-sm text-ink">
           권하는 길: <b>{r.recommendLabel}</b>
           {r.nextHypothesis ? (
-            <span className="text-ink-2"> · 다음 안: {r.nextHypothesis}</span>
+            <span className="text-ink-2"> · 다음 안: <InlineText text={r.nextHypothesis} /></span>
           ) : null}
         </p>
       ) : null}

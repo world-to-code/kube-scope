@@ -191,7 +191,7 @@ function FrameHint() {
   const zoom = useStore(zoomOf);
   if (zoom >= 0.6) return null;
   return (
-    <Panel position="top-center" className="pointer-events-none whitespace-nowrap rounded-full border border-line bg-surface/95 px-3.5 py-1.5 text-sm text-ink-2 shadow-sm">
+    <Panel position="bottom-center" className="pointer-events-none whitespace-nowrap rounded-full border border-line bg-surface/95 px-3.5 py-1.5 text-sm text-ink-2 shadow-sm">
       네임스페이스 이름을 누르면 그곳만 크게 봅니다
     </Panel>
   );

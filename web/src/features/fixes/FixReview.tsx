@@ -901,10 +901,10 @@ export function Files({
   if (!review) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="rounded-md border border-line bg-raised px-3 py-2 text-sm text-ink-2">
+        <p className={fix.pr ? "rounded-md border border-line bg-raised px-3 py-2 text-sm text-ink-2" : "text-sm text-ink-2"}>
           {fix.pr
             ? reviewNote
-            : "PR 을 올리기 전 챗봇이 만든 초안입니다. 줄 머리의 + 로 댓글을 달아 함께 논의합니다. PR 을 올리면 GitHub 의 실제 바뀐 줄과 리뷰 댓글이 여기에 보입니다."}
+            : "PR 을 올리기 전 챗봇이 만든 초안입니다. 줄 머리의 + 로 댓글을 달아 함께 논의합니다."}
         </p>
         {fix.diff ? null : (
           <p className="text-sm text-ink-3">

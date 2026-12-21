@@ -43,16 +43,22 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
   const bot = useBot();
   const buttons = actions.filter((x) => x.id !== REWRITE_ACTION); // 댓글로 다시 쓰기는 논의 칸에서 댓글을 골라 누른다
   const label = (id: string) => actions.find((x) => x.id === id)?.label ?? id;
+  const pr = fix.state === "pr_open" && fix.repo && fix.pr ? `https://github.com/${fix.repo}/pull/${fix.pr}` : null;
   return (
     <section aria-label="할 일" className={`flex flex-col gap-3 rounded-lg border px-4 py-3 ${tone}`}>
-      <div className="flex flex-col gap-1">
-        <h3 className="text-xs font-bold text-ink-2">{fix.terminal ? "결과" : turn ? "사람이 정할 차례" : "지금"}</h3>
-        <p className="text-sm text-ink">{nextStep(fix)}</p>
-        {fix.error ? <p className="text-sm text-st-error">{fix.error}</p> : null}
-      </div>
-      {buttons.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <div role="group" aria-label="수정안 버튼" className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+        <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1">
+          <h3 className="text-xs font-bold text-ink-2">{fix.terminal ? "결과" : turn ? "사람이 정할 차례" : "지금"}</h3>
+          <p className="text-sm text-ink">{nextStep(fix)}</p>
+          {fix.error ? <p className="text-sm text-st-error">{fix.error}</p> : null}
+        </div>
+        {buttons.length > 0 || pr ? (
+          <div role="group" aria-label="수정안 버튼" className="flex shrink-0 flex-wrap gap-2 max-sm:w-full">
+            {pr ? (
+              <a href={pr} target="_blank" rel="noreferrer" className={`${PRIMARY} inline-flex items-center`}>
+                GitHub 에서 PR 보기
+              </a>
+            ) : null}
             {buttons.map((x) => (
               <button
                 key={x.id}
@@ -66,6 +72,10 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
               </button>
             ))}
           </div>
+        ) : null}
+      </div>
+      {buttons.length > 0 ? (
+        <>
           {a ? (
             <p role="status" className={`text-xs ${lost ? "text-st-degraded" : "text-ink-2"}`}>
               {lost
@@ -87,7 +97,7 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
               버튼은 {fix.channelName ? `‘${fix.channelName}’ 채널의` : "이 채널의"} ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다. Slack 진행 글에서도 같은 버튼을 누를 수 있습니다.
             </p>
           ) : null}
-        </div>
+        </>
       ) : (
         legacy
       )}

@@ -27,6 +27,7 @@ import { FixChain, FixRetroBox } from "./FixRetro";
 import {
   filesBadge,
   HUMAN_TURN,
+  outcomeOf,
   progressOf,
   STAGES,
   type Progress,
@@ -64,7 +65,7 @@ function prURL(f: Fix): string | null {
 }
 
 // 넓으면 표, 좁으면 한 건을 여러 줄로 쌓는다 (옆으로 밀지 않게).
-const COLS = "lg:grid-cols-[minmax(0,2fr)_220px_minmax(0,1.2fr)_minmax(0,1fr)_110px_64px] lg:gap-4";
+const COLS = "lg:grid-cols-[minmax(0,1.6fr)_230px_minmax(0,1fr)_150px_90px_56px] lg:gap-4";
 
 /** 단계 막대: 지나온 단계는 채우고, 멈춘 단계는 붉게. 모르는 상태면 그리지 않는다. */
 export function StageBar({
@@ -158,10 +159,12 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
           {t ? (
             <>
               <TargetKind kind={t.kind} />
-              <span className="truncate" title={`${t.namespace}/${t.name}`}>
-                {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
-                {t.name}
-                {fix.targets.length > 1 ? ` 외 ${fix.targets.length - 1}` : ""}
+              <span className="flex min-w-0 flex-col" title={`${t.namespace}/${t.name}`}>
+                <span className="truncate font-medium text-ink">
+                  {t.name}
+                  {fix.targets.length > 1 ? ` 외 ${fix.targets.length - 1}` : ""}
+                </span>
+                {t.namespace ? <span className="truncate text-xs text-ink-3">{namespaceLabel(t.namespace)}</span> : null}
               </span>
             </>
           ) : (
@@ -364,7 +367,7 @@ function FixList() {
   );
 }
 
-type Tab = "files" | "log";
+type Tab = "files" | "checks" | "log";
 
 /** 단계 표시: 이름과 막대. 지금 단계는 굵게, 멈춘 단계는 붉게. */
 function Stages({ progress }: { progress: Progress }) {
@@ -526,13 +529,16 @@ function FixDetail({ id }: { id: string }) {
   const query = useQuery(fixQuery(id));
   const channels = useQuery(channelsQuery());
   const [params, setParams] = useSearchParams();
-  const tab: Tab = params.get("tab") === "log" ? "log" : "files";
   const tabsRef = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<string>();
   const listParams = new URLSearchParams(params);
   listParams.delete("tab");
   const listSearch = listParams.size ? `?${listParams}` : "";
   const f = query.data;
+  // 반영한 뒤에는 바뀐 줄보다 나아졌는지를 먼저 본다
+  const first: Tab = f && outcomeOf(f, parseTime) ? "checks" : "files";
+  const asked = params.get("tab");
+  const tab: Tab = asked === "log" || asked === "checks" || asked === "files" ? asked : first;
   const reviewQuery = useQuery({
     ...fixReviewQuery(id),
     enabled: Boolean(f?.pr && f.repo),
@@ -578,7 +584,7 @@ function FixDetail({ id }: { id: string }) {
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (t === "files") next.delete("tab");
+        if (t === first) next.delete("tab");
         else next.set("tab", t);
         return next;
       },
@@ -586,6 +592,7 @@ function FixDetail({ id }: { id: string }) {
     );
   const tabs: { key: Tab; label: string; extra?: string }[] = [
     { key: "files", label: "바뀐 파일", extra: filesBadge(f, review) },
+    { key: "checks", label: "조사와 검사" },
     { key: "log", label: "기록 · 댓글" },
   ];
   const threads = threadsOf(talk);
@@ -637,17 +644,10 @@ function FixDetail({ id }: { id: string }) {
           )}
           <FixSummary
             fix={f}
-            onOpenFiles={() => {
-              go("files");
-              tabsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+            onOpenChecks={() => {
+              go("checks");
+              tabsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
             }}
-          />
-          <FixSteps
-            fix={f}
-            now={now}
-            investigation={
-              <Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />
-            }
           />
           <FixRetroBox fix={f} />
           <div
@@ -676,9 +676,17 @@ function FixDetail({ id }: { id: string }) {
           </div>
           <div
             role="tabpanel"
-            aria-label={tab === "files" ? "바뀐 파일" : "기록 · 댓글"}
+            aria-label={tabs.find((t) => t.key === tab)?.label}
           >
-            {tab === "files" ? (
+            {tab === "checks" ? (
+              <FixSteps
+                fix={f}
+                now={now}
+                investigation={
+                  <Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />
+                }
+              />
+            ) : tab === "files" ? (
               <Files
                 fix={f}
                 review={review}

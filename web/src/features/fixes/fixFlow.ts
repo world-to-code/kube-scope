@@ -295,10 +295,11 @@ export function outcomeOf(
 
 /** 조사 도구 이름을 사람이 읽는 출처로 (k8s__get_events → 쿠버네티스 이벤트) */
 const SOURCE: [RegExp, string][] = [
-  [/events/, "이벤트"],
+  [/event/, "이벤트"],
   [/^loki__|log/, "로그"],
   [/^prometheus__|metric/, "지표"],
   [/^tempo__|trace/, "추적"],
+  [/change/, "변경"],
   [/^argocd__|rollout|deploy/, "배포"],
   [/^k8s__/, "쿠버네티스"],
 ];
@@ -348,4 +349,11 @@ export function uniqueChecks(
   return [...by.values()].sort(
     (a, b) => rank[b.tone] - rank[a.tone] || a.name.localeCompare(b.name),
   );
+}
+
+const UNIT: Record<string, string> = { s: "초", m: "분", h: "시간", d: "일" };
+/** 지표 창(15m, 1h30m)을 사람이 읽는 말로. 모르는 꼴은 그대로. */
+export function windowText(w: string): string {
+  if (!/^(\d+[smhd])+$/.test(w)) return w;
+  return w.replace(/(\d+)([smhd])/g, (_, n: string, u: string) => `${n}${UNIT[u] ?? u} `).trim();
 }

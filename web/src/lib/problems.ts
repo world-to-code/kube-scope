@@ -29,9 +29,10 @@ export interface ProblemGroup {
 /**
  * 문제 리소스를 최상위 소유자별로 묶는다.
  * `starts` 는 uid 마다 문제가 시작된 시각이다. observedAt 은 내용만 바뀌어도 새로워지므로 쓰지 않는다.
+ * `open` 은 워크로드 uid 마다 이어지는 장애의 시작이다. 준비 상태가 오락가락하면 리소스의 시작은 방금이어도 장애는 그보다 먼저다.
  * `ancestors` 는 문제 목록에 없는 소유자(건강한 ReplicaSet 등)의 조상 사슬이다 (직속부터 최상위까지).
  */
-export function groupProblems(problems: readonly Resource[], ancestors: ReadonlyMap<string, readonly ResourceRef[]>, starts: Readonly<Record<string, string>>): ProblemGroup[] {
+export function groupProblems(problems: readonly Resource[], ancestors: ReadonlyMap<string, readonly ResourceRef[]>, starts: Readonly<Record<string, string>>, open: ReadonlyMap<string, number> = new Map()): ProblemGroup[] {
   const byUid = new Map<string, Resource>();
   for (const r of problems) if (isProblem(r.status)) byUid.set(r.uid, r);
 
@@ -82,6 +83,8 @@ export function groupProblems(problems: readonly Resource[], ancestors: Readonly
       }
       if (since === null || t < since) since = t;
     }
+    const began = open.get(root.uid);
+    if (since !== null && began !== undefined && began < since) since = began;
     out.push({
       key: root.uid,
       root,

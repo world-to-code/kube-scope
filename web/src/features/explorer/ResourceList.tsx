@@ -6,6 +6,7 @@ import type { Kind, Resource, Status } from "../../api/types";
 import { ChevronRightIcon, CloseIcon, SearchIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { MidName } from "../../components/MidName";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { useDebouncedCallback } from "../../lib/hooks";
@@ -44,7 +45,9 @@ const ItemRow = memo(function ItemRow({
       }`}
     >
       <StatusIcon status={resource.status} reason={resource.reason} />
-      <span data-name className={`min-w-0 flex-1 truncate text-sm ${problem ? "font-bold text-ink" : "font-medium text-ink"}`}>{resource.name}</span>
+      <span data-name className={`flex min-w-0 flex-1 text-sm ${problem ? "font-bold text-ink" : "font-medium text-ink"}`}>
+        <MidName name={resource.name} />
+      </span>
       {resource.reason && resource.status !== "healthy" && resource.status !== "unknown" ? (
         <span className={`max-w-[46%] shrink-0 truncate text-xs font-semibold ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
       ) : showNamespace && resource.namespace ? (

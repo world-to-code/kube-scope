@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { eventsQuery, fixesQuery, metaQuery, problemContextQuery, problemsQuery } from "../../api/queries";
+import { eventsQuery, fixesQuery, incidentsQuery, metaQuery, problemContextQuery, problemsQuery } from "../../api/queries";
 import type { Fix, KubeEvent, ProblemContext, ResourceRef } from "../../api/types";
 import { ChevronDownIcon } from "../../components/icons";
 import { ErrorState, SkeletonRows } from "../../components/States";
@@ -163,7 +163,17 @@ export function Problems() {
   const fixes = useQuery({ ...fixesQuery(true, fixNamespace), enabled: fixesOn }).data?.items;
 
   const starts = context?.since;
-  const groups = useMemo(() => (q.data ? groupProblems(q.data.items, new Map(q.data.ancestors), starts ?? {}) : []), [q.data, starts]);
+  // 장애 화면과 같은 시작 시각을 말한다 (같은 24시간 조회를 함께 쓴다)
+  const incidents = useQuery(incidentsQuery({ namespace: url.namespace, spanMs: 24 * 3_600_000, at: url.at })).data?.items;
+  const began = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const it of incidents ?? []) {
+      const at = it.end === null ? parseTime(it.start) : null;
+      if (at !== null) out.set(it.root.uid, Math.min(at, out.get(it.root.uid) ?? at));
+    }
+    return out;
+  }, [incidents]);
+  const groups = useMemo(() => (q.data ? groupProblems(q.data.items, new Map(q.data.ancestors), starts ?? {}, began) : []), [q.data, starts, began]);
   const hints = useMemo(() => hintsByRoot(context, refTime, oldest), [context, refTime, oldest]);
   const fixesFor = (r: ResourceRef) => {
     const mine = fixesOn ? (fixes ?? []).filter((f) => !f.terminal && f.targets.some((t) => t.namespace === r.namespace && t.name === r.name)) : [];

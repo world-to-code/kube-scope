@@ -198,11 +198,11 @@ describe("수정안", () => {
     expect(await within(todo).findByRole("button", { name: "PR 올리기" })).toBeEnabled();
   });
 
-  it("요약과 세 걸음(반영 전 조사 · 검사 · 반영 뒤 확인), 탭은 바뀐 파일(PR 전 초안)과 기록 · 댓글", async () => {
+  it("요약과 탭: 바뀐 파일(PR 전 초안), 조사와 검사(반영 전 조사 · 검사 · 반영 뒤 확인), 기록 · 댓글", async () => {
     const user = setup(`/fixes/${FIX.id}`);
     expect(await screen.findByRole("heading", { name: FIX.title })).toBeInTheDocument();
     expect(screen.getByText(/dev · KubeScope/)).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["바뀐 파일 +1 −1", "기록 · 댓글"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["바뀐 파일 +1 −1", "조사와 검사", "기록 · 댓글"]);
     const summary = screen.getByRole("region", { name: "요약" });
     expect(within(summary).getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
     expect(within(summary).getByText("Pod 가 하나씩 다시 뜹니다")).toBeInTheDocument();
@@ -212,6 +212,8 @@ describe("수정안", () => {
     // PR 이 없으면 PR 칸을 두지 않는다 (할 일 칸이 다음 걸음을 말한다)
     expect(screen.queryByRole("region", { name: "PR · 리뷰와 검사" })).toBeNull();
 
+    // 요약의 한 줄을 누르면 조사와 검사로 간다
+    await user.click(within(summary).getByRole("button", { name: /검사 챗봇 1개 통과/ }));
     // 근거 요약이 없는 옛 수정안: 기록의 메모로 챗봇 검사를, 조사 보고서는 펼쳐서
     expect(within(screen.getByRole("region", { name: "반영 전 조사" })).getByText(/근거 요약이 없는 수정안/)).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "검사" })).getByText("dry-run 통과")).toBeInTheDocument();
@@ -220,6 +222,7 @@ describe("수정안", () => {
     expect(screen.getByRole("heading", { name: "demo/loki 메모리 부족" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "상세 조사" })).getByText("상세 조사: 한도 1Gi 에서 최고 사용 990Mi")).toBeInTheDocument();
 
+    await user.click(screen.getByRole("tab", { name: /바뀐 파일/ }));
     expect(asked.some((a) => a.endsWith("/review"))).toBe(false); // PR 이 없으면 읽지 않는다
     expect(screen.getByText(/PR 을 올리기 전 챗봇이 만든 초안입니다/)).toBeInTheDocument();
     const diff = screen.getByLabelText("바뀌는 줄");
@@ -286,7 +289,7 @@ describe("수정안", () => {
         readAt: now,
       },
     };
-    setup(`/fixes/${PRFIX.id}`);
+    setup(`/fixes/${PRFIX.id}?tab=checks`);
     const checks = await screen.findByRole("region", { name: "검사" });
     expect(await within(checks).findByText("CI 3개 중 1개 실패")).toBeInTheDocument();
     // 통과한 것은 접고, 실패·도는 중만 먼저
@@ -412,8 +415,10 @@ describe("수정안", () => {
     pull = { pull: null, reason: "not_linked" };
     review = { review: null, reason: "not_linked" };
     try {
-      setup(`/fixes/${PRFIX.id}`);
+      const user = setup(`/fixes/${PRFIX.id}?tab=checks`);
       expect(await screen.findByText(/GitHub App 을 연결하지 않아 CI 와 리뷰를/)).toBeInTheDocument();
+      expect(within(screen.getByRole("region", { name: "요약" })).getByText(/CI 읽지 못함/)).toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: /바뀐 파일/ }));
       expect(await screen.findByText(/PR 의 바뀐 줄과 리뷰를 읽지 못했습니다/)).toBeInTheDocument();
       expect(screen.getByLabelText("바뀌는 줄")).toBeInTheDocument();
     } finally {
