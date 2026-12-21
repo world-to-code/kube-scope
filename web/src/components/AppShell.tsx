@@ -278,7 +278,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
 
         {/* 무슨 일이 있었나: 문제를 보고 원인을 거슬러 가는 순서 (장애 → 그때의 배포 → 바뀐 것 → 이벤트) */}
         <RailSection compact={compact}>기록</RailSection>
-        <RailLink to={{ pathname: "/incidents", search: carry }} active={location.pathname === "/incidents" || (onReplay && via === "incidents")} compact={compact} icon={<IncidentIcon {...iconSize} />}>
+        <RailLink to={{ pathname: "/incidents", search: carry }} active={/^\/incidents(\/|$)/.test(location.pathname) || (onReplay && via === "incidents")} compact={compact} icon={<IncidentIcon {...iconSize} />}>
           장애
         </RailLink>
         <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || (onReplay && via === "rollouts")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
@@ -364,7 +364,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
       ? "개요"
       : location.pathname.startsWith("/explore")
         ? EXPLORER_TITLE[url.tab]
-        : location.pathname === "/incidents"
+        : /^\/incidents(\/|$)/.test(location.pathname)
           ? "장애"
         : location.pathname === "/rollouts"
           ? "배포 기록"

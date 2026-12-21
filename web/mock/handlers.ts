@@ -631,7 +631,10 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       } else close(o.t);
     }
     close(null);
-    return out;
+    // 같은 파드가 여러 번 나빴던 것은 한 줄로 (실제 응답도 파드마다 하나다)
+    const [first, ...rest] = out;
+    if (!first) return out;
+    return [rest.reduce((a, m) => ({ ...a, end: m.end, reasons: [...new Set([...a.reasons, ...m.reasons])], restarts: Math.max(a.restarts, m.restarts), oomKills: Math.max(a.oomKills, m.oomKills) }), first)];
   }
 
   function podWarnings(pods: Set<string>, from: number, to: number): IncidentWarning[] {
@@ -661,7 +664,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       for (const m of members) for (const r of m.reasons) count.set(r, (count.get(r) ?? 0) + 1);
       const reasons = [...count].map(([reason, resources]) => ({ reason, resources })).sort((a, b) => Number(SEVERE.has(b.reason)) - Number(SEVERE.has(a.reason)) || b.resources - a.resources);
       return {
-        id: `${root.uid}:${start}`,
+        id: `${root.uid}@${start}`,
         root,
         start,
         end,
@@ -692,7 +695,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
         const warn = it.warnings?.find((x) => x.resource.uid === m.resource.uid);
         const data: Record<string, unknown> =
           code === "crash" ? { count: m.restarts, exitCodes: { "1": m.restarts } }
-          : code === "oom" ? { count: m.oomKills, limit: "256Mi", limitBytes: 256 * 2 ** 20, peakBytes: 251 * 2 ** 20 }
+          : code === "oom" ? { count: m.oomKills, limit: "2Gi", limitBytes: 2 * 2 ** 30, peakBytes: 1.96 * 2 ** 30 }
           : code === "exit" ? { exitCode: 1, reason: "Error" }
           : { reason, message: warn?.message ?? reason, count: warn?.count ?? 1 };
         findings.push({ code, level: "cause", at: m.start, resource: m.resource, container: code === "scheduling" ? undefined : m.resource.name.replace(/-[a-z0-9]{5,10}(-[a-z0-9]{5})?$/, ""), data });
@@ -705,7 +708,20 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     const restarts = it.members
       .filter((m) => m.restarts > 0)
       .map((m) => ({ at: m.start, pod: m.resource, container: m.resource.name.replace(/-[a-z0-9]{5,10}(-[a-z0-9]{5})?$/, ""), reason: m.oomKills > 0 ? "OOMKilled" : "Error", exitCode: m.oomKills > 0 ? 137 : 1, count: m.restarts }));
-    return { from: iso(start), to: iso(end), findings, restarts, containers: [], usage: null, truncated: false };
+    // 메모리로 죽은 파드는 한도까지 차오르다 재시작 때 떨어지는 모양을 보인다
+    const oom = it.members.filter((m) => m.oomKills > 0);
+    const [uFrom, uTo] = [start - 30 * 60_000, Math.min(clock(), end + 10 * 60_000)];
+    const usageItems = oom.map((m) => {
+      const points: [number, number, number][] = [];
+      for (let t = uFrom; t <= uTo; t += 60_000) {
+        const f = t < start ? 0.55 + 0.43 * ((t - uFrom) / (start - uFrom)) ** 2 : 0.45 + 0.1 * Math.min(1, (t - start) / (10 * 60_000));
+        points.push([Math.round(t / 1000), Math.round((180 + 60 * Math.sin(t / 400_000)) * 1000), Math.round(f * 2 * 2 ** 30)]);
+      }
+      return { uid: m.resource.uid, namespace: m.resource.namespace, name: m.resource.name, deleted: false, points };
+    });
+    const usage = oom.length > 0 ? { from: iso(uFrom), to: iso(uTo), stepSeconds: 60, truncated: false, items: usageItems } : null;
+    const containers = oom.map((m) => ({ pod: m.resource, name: "app", image: "", memoryLimitBytes: 2 * 2 ** 30, cpuLimitMicro: 1_000_000 }));
+    return { from: iso(start), to: iso(end), findings, restarts, containers, usage, truncated: false };
   }
 
   /** 격리 목록의 그 파드 하나에 대한 사건 경과 (보안 → 격리된 파드 → 사건 경과) */
