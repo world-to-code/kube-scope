@@ -22,6 +22,8 @@ export function DiffLines({
   const rows = useMemo(() => diffRows(diff), [diff]);
   const colors = useDiffColors(path, rows);
   const numbered = rows.some((r) => r.o || r.n);
+  // 파일이 하나면 이름은 위에 있으므로 ---·+++ 줄을 다시 보이지 않는다
+  const oneFile = Boolean(path) && rows.filter((r) => r.kind === "head" && r.l.startsWith("+++")).length === 1;
   return (
     <div className="overflow-hidden rounded-md border border-line">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-raised px-3 py-2 text-xs">
@@ -44,6 +46,7 @@ export function DiffLines({
         className="overflow-auto bg-surface py-1 font-mono text-xs leading-5"
       >
         {rows.map((r, i) => {
+          if (oneFile && r.kind === "head" && !r.l.startsWith("@@")) return null;
           const cls =
             r.kind === "add"
               ? "bg-st-healthy-soft text-st-healthy"

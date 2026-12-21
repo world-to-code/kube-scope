@@ -122,7 +122,7 @@ function RailLink({
       onFocus={onIntent}
       aria-current={active ? "page" : undefined}
       className={`relative flex shrink-0 rounded-md font-semibold outline-offset-[-2px] focus-visible:outline-rail-accent ${
-        compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0 text-xs tracking-tighter" : nested ? "h-9 items-center gap-2.5 px-2.5 text-sm" : "h-10 items-center gap-3 px-3 text-base"
+        compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0 text-xs tracking-tighter" : nested ? "h-9 items-center gap-2.5 px-2.5 text-sm lg:pointer-fine:h-8" : "h-10 items-center gap-3 px-3 text-base lg:pointer-fine:h-[34px]"
       } ${active ? "bg-rail-raised text-rail-ink" : "text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink"}`}
     >
       {active ? <span className="mark-in absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent" aria-hidden /> : null}
@@ -142,7 +142,7 @@ function RailLink({
 
 function RailSection({ compact, children }: { compact: boolean; children: string }) {
   if (compact) return <div className="mx-2 my-2 h-px shrink-0 bg-rail-line" aria-hidden />;
-  return <p className="shrink-0 px-3 pt-5 pb-1.5 text-xs font-medium text-rail-ink-2">{children}</p>;
+  return <p className="shrink-0 px-3 pt-5 pb-1.5 text-xs font-medium text-rail-ink-2 lg:pointer-fine:pt-3 lg:pointer-fine:pb-1">{children}</p>;
 }
 
 /**

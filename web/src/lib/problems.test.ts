@@ -34,6 +34,10 @@ describe("groupProblems", () => {
     expect(g?.rootStatus).toBeNull();
     expect(g?.pods).toHaveLength(2);
     expect(g?.since).toBe(Date.parse("2026-11-30T10:02:00Z")); // 가장 먼저 나빠진 때
+    // 준비 상태가 오락가락해 상태가 방금 바뀌었어도, 이어지는 장애의 시작을 말한다. 더 늦은 것은 쓰지 않는다
+    const began = (iso: string) => groupProblems(pods, new Map([[rs.uid, [deploy]]]), startsOf(pods), new Map([[deploy.uid, Date.parse(iso)]]))[0]?.since;
+    expect(began("2026-11-30T09:40:00Z")).toBe(Date.parse("2026-11-30T09:40:00Z"));
+    expect(began("2026-11-30T10:04:00Z")).toBe(Date.parse("2026-11-30T10:02:00Z"));
     expect(groupProblems(pods, new Map(), {})[0]?.since).toBeNull(); // 시작 시각을 모르면 observedAt 으로 대신하지 않는다
     expect(g && summarize(g)).toBe("Pod 2개 CrashLoopBackOff");
     expect(g?.focusUid).toBe("Pod-cart-7d9-a");

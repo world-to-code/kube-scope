@@ -3,6 +3,7 @@ import type { ChangePhase, ResourceRef, Status } from "../api/types";
 import { namespaceLabel } from "../lib/kinds";
 import { STATUS_LABEL, isProblem } from "../lib/status";
 import { KindBadge } from "./KindBadge";
+import { MidName } from "./MidName";
 import { ArrowRightIcon } from "./icons";
 import { StatusIcon } from "./StatusIcon";
 import { STATUS_TEXT } from "./statusClasses";
@@ -21,7 +22,7 @@ export const ResourceName = memo(function ResourceName({
   return (
     <span className={`flex min-w-0 items-center gap-2 ${className}`} title={full}>
       <KindBadge kind={resource.kind} />
-      <span className="truncate text-sm font-medium text-ink">{resource.name}</span>
+      <MidName name={resource.name} className="text-sm font-medium text-ink" />
       {showNamespace ? <span className="max-w-[35%] shrink-0 truncate text-xs text-ink-3">{namespaceLabel(resource.namespace)}</span> : null}
     </span>
   );

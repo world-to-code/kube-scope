@@ -56,6 +56,10 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
     impact: ["설정만 바뀝니다. Pod 는 다음 재시작에서 새 값을 읽습니다 (지금 CrashLoop 이라 곧 읽습니다)"],
     diff: "--- a/payments/checkout-api/configmap.yaml\n+++ b/payments/checkout-api/configmap.yaml\n@@ -6,4 +6,4 @@ metadata:\n data:\n   LOG_LEVEL: info\n-  DB_HOST: ledger-db\n+  DB_HOST: ledger-postgres\n   DB_PORT: \"5432\"",
     history: [step(80, "", "queued", "장애에서 수정안 만들기", "admin"), step(79, "queued", "writing"), step(77, "writing", "checking"), step(74, "checking", "ready", "dry-run 통과")],
+    actions: [
+      { id: "act_fix_pr", value: "d3m0chk00002", label: "PR 올리기", style: "primary" },
+      { id: "act_fix_discard", value: "d3m0chk00002", label: "버리기" },
+    ],
     report: {
       subject: "Deployment payments/checkout-api", category: "config", frames: [],
       evidence: [

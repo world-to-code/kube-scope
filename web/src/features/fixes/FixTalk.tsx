@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import { fixPeopleQuery } from "../../api/queries";
 import type { Fix, FixTalk } from "../../api/types";
 import { CopyTextButton } from "../../components/CopyTextButton";
+import { InlineText } from "../../components/InlineText";
 import { MarkdownText } from "../../components/MarkdownText";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { BUTTON, Failure, FIELD, PRIMARY } from "../access/parts";
@@ -255,7 +256,9 @@ function Rewrite({ fix, threads }: { fix: Fix; threads: Thread[] }) {
                 checked={picked.some((t) => t.root.id === root.id)}
                 onChange={(e) => setChanged(new Map(changed).set(root.id, e.target.checked))}
               />
-              <span className="min-w-0 flex-1 truncate">{root.body}</span>
+              <span className="min-w-0 flex-1 truncate">
+                <InlineText text={root.body} />
+              </span>
               <span className="shrink-0 text-xs text-ink-3">{`${root.author}${replies.length ? ` · 답글 ${replies.length}` : ""}`}</span>
             </label>
           </li>

@@ -109,7 +109,7 @@ const EventRow = memo(function EventRow({
             {isJail ? <ThreatChip /> : null}
             {isJail && jail ? <JailNow state={jail.state} by={jail.deletedBy} /> : null}
           </span>
-          <span className="flex min-w-0 items-baseline gap-2.5">
+          <span className="flex min-w-0 items-center gap-2.5">
             <span className="flex max-w-[45%] shrink-0">
               <SeverityReason event={event} />
             </span>
