@@ -920,6 +920,8 @@ interface Member extends ResourceRef {
 - `POST /fixes/{id}/comments` `{"body", "line"?, "draft"?, "parent"?}`: 초안에 댓글을 단다. 수정안을 볼 수 있으면 된다. 줄 댓글은 보던 `draft` 를 함께 보내고, 그 사이 초안이 바뀌었으면 409 `draft_changed`. PR 을 올렸거나 끝났으면 409 `talk_closed`. 한 수정안에 200개, 하나에 2,000자까지.
 - `PUT /fixes/{id}/comments/{comment}/resolved` `{"resolved": true}`, `DELETE /fixes/{id}/comments/{comment}`: 해결로 두거나 다시 열고, 자기 댓글을 지운다(답글이나 챗봇의 답이 달리면 지울 수 없다).
 - `GET /fixes/{id}/people?q=`, `PUT /fixes/{id}/members/{user}`, `DELETE /fixes/{id}/members/{user}`: 이름 두 글자 이상으로 사람을 찾아 초대하고 뺀다. 그 채널의 `channel.act` 가 있어야 한다(초대받은 사람은 자기만 뺄 수 있다). 초대는 그 수정안 하나를 보는 것만 준다. 감사 기록에 `fix.invite`, `fix.uninvite`.
+- `GET /fixes/news` → `{"fixes": 2}`: 초안 논의에 새 글이 있는 수정안 수. 수정안마다의 수는 `news` 다. 열어 보지 않은 초대, 남이 단 새 댓글, 챗봇이 다시 쓰고 단 답을 세고, 논의에 든 사람(초대받은·초대한·만든·댓글을 단 사람)에게만 센다. PR 을 올리면 세지 않는다.
+- `PUT /fixes/{id}/seen` `{"comment": 7, "round": 1}`: 화면에 보인 마지막 댓글과 다시 쓰기 번째까지 읽은 것으로 적는다.
 - `POST /fixes/{id}/revise` `{"comments": [1, 2]}`: 고른 댓글(20개까지)과 답글을 챗봇에게 넘겨 초안을 다시 쓰게 한다. `channel.act` 가 있어야 하고, 챗봇이 `act_fix_revise` 버튼을 보낸 때만 된다. 쓴 사람의 이름은 넘기지 않는다. 버튼과 같이 `fix.act` 로 남는다.
 - `GET|POST /channels/{id}/hooks`, `GET|POST /channel-hooks`, `DELETE /channel-hooks/{id}`: 받는 토큰. 채널에 묶인 것과 묶이지 않은 것(최고 관리자)이 있다.
 

@@ -482,6 +482,19 @@ describe("수정안", () => {
     expect(posted.map((x) => x.path)).toEqual([`PUT /fixes/${FIX.id}/members/u-park`, `DELETE /fixes/${FIX.id}/members/u-kim`]);
   });
 
+  it("새 글이 있으면 논의가 보일 때 거기까지 읽은 것으로 한 번 적는다", async () => {
+    talk = TALK;
+    shown = { ...DETAIL, news: 2 };
+    const user = setup(`/fixes/${FIX.id}?tab=log`);
+    await user.click(await screen.findByRole("tab", { name: /바뀐 파일/ }));
+    const last = Math.max(...TALK.comments.map((c) => c.id));
+    const round = Math.max(0, ...TALK.comments.map((c) => c.reply?.round ?? 0));
+    await vi.waitFor(() => expect(posted).toEqual([{ path: `PUT /fixes/${FIX.id}/seen`, body: { comment: last, round } }]));
+    await user.click(screen.getByRole("tab", { name: "기록 · 댓글" }));
+    await user.click(screen.getByRole("tab", { name: /바뀐 파일/ }));
+    expect(posted).toHaveLength(1);
+  });
+
   it("초대만 받은 사람은 보고 댓글을 달지만 결정하지 못하고, PR 뒤에는 읽기만 한다", async () => {
     talk = { ...TALK, manage: false, members: [{ id: "me", name: "나", by: "boss", me: true, at: now }] };
     shown = { ...DETAIL, invited: true, channel: "", channelName: "", actions: [...(DETAIL.actions ?? []), REWRITE] };

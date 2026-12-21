@@ -309,6 +309,8 @@ export const api = {
     comment: async (id: string, body: { body: string; line?: number; draft?: string; parent?: number }) => void (await send("POST", `/fixes/${encodeURIComponent(id)}/comments`, body)),
     resolve: async (id: string, comment: number, resolved: boolean) => void (await send("PUT", `/fixes/${encodeURIComponent(id)}/comments/${comment}/resolved`, { resolved })),
     remove: async (id: string, comment: number) => void (await send("DELETE", `/fixes/${encodeURIComponent(id)}/comments/${comment}`)),
+    news: (signal?: AbortSignal) => getJson<{ fixes: number }>("/fixes/news", {}, signal),
+    seen: async (id: string, comment: number, round: number) => void (await send("PUT", `/fixes/${encodeURIComponent(id)}/seen`, { comment, round })),
     revise: async (id: string, comments: number[]) => void (await send("POST", `/fixes/${encodeURIComponent(id)}/revise`, { comments })),
   },
 

@@ -383,6 +383,14 @@ create table if not exists fix_comment (
   created_at  timestamptz not null default now()
 );
 create index if not exists fix_comment_fix on fix_comment (fix_id, id);
+-- 초안 논의에서 어디까지 읽었나: 마지막 댓글과 챗봇의 몇 번째 다시 쓰기까지. 줄이 없으면 아직 열지 않았다
+create table if not exists fix_seen (
+  fix_id       text   not null references fix_proposal (id) on delete cascade,
+  user_id      uuid   not null references access_user (id) on delete cascade,
+  last_comment bigint not null default 0,
+  last_round   int    not null default 0,
+  primary key (fix_id, user_id)
+);
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,

@@ -1594,6 +1594,8 @@ export interface Fix {
   acting?: ChannelActing;
   /** 초안 논의에 초대받았다. channel 이 없으면 이 수정안만 볼 수 있다 */
   invited?: boolean;
+  /** 초안 논의의 새 글 수 (논의에 든 사람에게만) */
+  news?: number;
   /** 상세에만: 진행 글 (볼 수 있는 채널에 있을 때) */
   message?: ChannelMessage;
   /** 상세에만: 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 달린 답글(상세 조사) */

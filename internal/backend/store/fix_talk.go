@@ -37,6 +37,12 @@ const (
 // ErrDraftChanged 는 보던 초안이 그 사이 바뀌었다는 뜻이다.
 var ErrDraftChanged = errors.New("draft changed")
 
+// ErrPickChanged 는 고른 댓글이 그 사이 해결됐거나 지워졌다는 뜻이다.
+var ErrPickChanged = errors.New("picked comments changed")
+
+// ErrPickTooLong 은 고른 댓글이 한 번에 넘길 수 있는 길이를 넘었다는 뜻이다.
+var ErrPickTooLong = errors.New("picked comments too long")
+
 // ErrTalkClosed 는 PR 을 올렸거나 끝나서 초안 논의가 닫혔다는 뜻이다.
 var ErrTalkClosed = errors.New("talk closed")
 
@@ -302,9 +308,53 @@ func (s *Store) UninviteFix(ctx context.Context, who Actor, id, user string) err
 		if tag.RowsAffected() == 0 {
 			return "", access.ErrNotFound
 		}
+		if _, err := tx.Exec(ctx, `delete from fix_seen where fix_id = $1 and user_id::text = $2`, id, user); err != nil {
+			return "", fmt.Errorf("읽은 자리 지우기: %w", err)
+		}
 		return user, nil
 	})
 	return err
+}
+
+// fixNews 는 초안 논의의 새 글 수(nw.n)다 ($3 = 보는 사람): 열어 보지 않은 초대, 남이 단 새 댓글, 챗봇이 다시 쓰고 단 답.
+// 논의에 든 사람(초대받은·초대한·만든·댓글을 단 사람)에게만 세고, 논의가 닫히면(talkOpen) 세지 않는다.
+const fixNews = `
+left join fix_seen fs on fs.fix_id = f.id and fs.user_id::text = $3
+left join lateral (
+  select (fm.user_id is not null and fs.user_id is null)::int
+    + count(*) filter (where c.id > coalesce(fs.last_comment, 0) and c.user_id::text is distinct from $3)::int
+    + (coalesce(max(c.reply_round), 0) > coalesce(fs.last_round, 0))::int n
+  from fix_comment c where c.fix_id = f.id
+  having not f.terminal and f.pr is null and f.state <> 'pr_open'
+    and (fm.user_id is not null or f.created_by = 'kubescope:' || $3 or bool_or(c.user_id::text = $3)
+      or exists (select 1 from fix_member i where i.fix_id = f.id and i.invited_by::text = $3))) nw on true`
+
+// FixNews 는 초안 논의에 새 글이 있는, 볼 수 있는 수정안 수다.
+func (s *Store) FixNews(ctx context.Context, who Actor) (int, error) {
+	ids, _, unsorted, err := s.visibleChannels(ctx, who)
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	if err := s.pool.QueryRow(ctx, `select count(*) `+fixVisible+` where `+fixSeen+` and nw.n > 0`, ids, unsorted, who.ID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("초안 논의의 새 글: %w", err)
+	}
+	return n, nil
+}
+
+// SeeFix 는 화면에 보인 마지막 댓글과 다시 쓰기 번째까지 읽은 것으로 적는다. 뒤로 가지 않고, 없는 번호는 있는 데까지로 줄인다.
+func (s *Store) SeeFix(ctx context.Context, who Actor, id string, comment int64, round int) error {
+	if _, err := s.FixDetail(ctx, who, id); err != nil {
+		return err
+	}
+	if _, err := s.pool.Exec(ctx, `
+insert into fix_seen (fix_id, user_id, last_comment, last_round)
+select $1, $2::uuid, least($3::bigint, coalesce(max(id), 0)), least($4::int, coalesce(max(reply_round), 0)) from fix_comment where fix_id = $1
+on conflict (fix_id, user_id) do update set last_comment = greatest(fix_seen.last_comment, excluded.last_comment), last_round = greatest(fix_seen.last_round, excluded.last_round)`,
+		id, who.ID, max(comment, 0), max(round, 0)); err != nil {
+		return fmt.Errorf("읽은 자리 저장: %w", err)
+	}
+	return nil
 }
 
 // NewFixComment 는 새 댓글이다. Parent 가 있으면 답글, Line 이 있으면 Draft 초안의 그 줄에 단다.
@@ -469,14 +519,14 @@ from fix_comment c where c.fix_id = $1 and c.id = any($2) and c.parent is null a
 			return "", fmt.Errorf("고른 댓글: %w", err)
 		}
 		if len(items) != len(comments) {
-			return "", access.ErrInvalid // 그 사이 해결했거나 지웠다
+			return "", ErrPickChanged
 		}
 		raw, err := json.Marshal(map[string]any{"fix": id, "comments": items})
 		if err != nil {
 			return "", fmt.Errorf("고른 댓글: %w", err)
 		}
 		if len(raw) > rewriteBytesMax {
-			return "", access.ErrInvalid
+			return "", ErrPickTooLong
 		}
 		detail["comments"] = comments
 		return string(raw), nil

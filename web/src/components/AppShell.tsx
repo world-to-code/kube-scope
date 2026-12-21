@@ -3,7 +3,7 @@ import { ClusterPicker } from "./ClusterPicker";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { accessMeQuery, channelsQuery, kindCountsQuery, meQuery, metaQuery } from "../api/queries";
+import { accessMeQuery, channelsQuery, fixNewsQuery, kindCountsQuery, meQuery, metaQuery } from "../api/queries";
 import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../lib/kinds";
@@ -253,6 +253,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
   const [url] = useUrlState();
   const location = useLocation();
   const me = useQuery(meQuery());
+  const news = useQuery({ ...fixNewsQuery(), enabled: Boolean(me.data?.user) }).data?.fixes ?? 0;
   const queryClient = useQueryClient();
   const onExplore = location.pathname.startsWith("/explore");
   const onReplay = location.pathname.startsWith("/replay/");
@@ -284,7 +285,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
           배포 기록
         </RailLink>
         {me.data?.user || DEMO ? (
-          <RailLink to={{ pathname: "/fixes", search: carry }} active={/^\/fixes(\/|$)/.test(location.pathname)} compact={compact} icon={<PullRequestIcon {...iconSize} />}>
+          <RailLink to={{ pathname: "/fixes", search: carry }} active={/^\/fixes(\/|$)/.test(location.pathname)} compact={compact} icon={<PullRequestIcon {...iconSize} />} badge={news} badgeLabel={`새 글이 있는 수정안 ${news}건`}>
             수정안
           </RailLink>
         ) : null}
