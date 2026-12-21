@@ -23,7 +23,7 @@ export function EditorSheet({ title, onClose, children }: { title: string; onClo
     };
   }, [onClose]);
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-2 sm:p-6">
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-2 sm:p-6">
       <button type="button" tabIndex={-1} aria-label={`${title} 닫기`} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div
         ref={panel}
@@ -31,7 +31,7 @@ export function EditorSheet({ title, onClose, children }: { title: string; onClo
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="relative flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-pop outline-none"
+        className="pop-in relative flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-pop outline-none"
       >
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-5 py-3">
           <h3 className="text-base font-bold text-ink">{title}</h3>

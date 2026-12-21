@@ -95,7 +95,7 @@ const Row = memo(function Row({ line, more, cause, plain, narrow, unfold }: { li
         </span>
       </button>
       {open ? (
-        <div className="relative bg-raised py-2 pr-2 pl-6">
+        <div className="unfold relative bg-raised py-2 pr-2 pl-6">
           <dl className={narrow ? "flex flex-col" : "grid grid-cols-[minmax(90px,auto)_minmax(0,1fr)] gap-x-4 gap-y-1"}>
             {line.fields.map((f) => (
               <div key={f.key} className={narrow ? "mb-1.5" : "contents"}>

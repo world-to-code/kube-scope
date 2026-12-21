@@ -11,7 +11,7 @@ import { HUMAN_TURN } from "../fixes/fixFlow";
 function Tile({ label, icon, tone, title, detail, to }: { label: string; icon: ReactNode; tone: string; title: string; detail: string; to: To }) {
   return (
     <section aria-label={label} className="min-w-0 flex-1 basis-80">
-      <Link to={to} className="flex h-full min-w-0 items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 hover:border-accent">
+      <Link to={to} className="group flex h-full min-w-0 items-center gap-3 rounded-xl border border-line bg-surface shadow-card px-4 py-3 hover:border-accent">
         <span className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${tone}`}>{icon}</span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="text-sm font-bold text-ink">{title}</span>
@@ -19,7 +19,7 @@ function Tile({ label, icon, tone, title, detail, to }: { label: string; icon: R
             {detail}
           </span>
         </span>
-        <ChevronRightIcon width={16} height={16} className="shrink-0 text-ink-3" />
+        <ChevronRightIcon width={16} height={16} className="shrink-0 text-ink-3 transition-transform group-hover:translate-x-0.5 group-hover:text-accent" />
       </Link>
     </section>
   );

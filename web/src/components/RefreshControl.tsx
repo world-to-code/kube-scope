@@ -66,7 +66,7 @@ export function RefreshControl() {
         <RefreshIcon width={15} height={15} className={fetching ? "animate-spin" : ""} />
         <span className="max-sm:hidden">새로고침</span>
       </button>
-      <label className="flex items-center gap-1.5 text-sm text-ink-2" title={past ? "과거 시점은 바뀌지 않습니다" : "자동으로 다시 받는 주기"}>
+      <label className="flex items-center gap-1.5 text-sm max-sm:hidden text-ink-2" title={past ? "과거 시점은 바뀌지 않습니다" : "자동으로 다시 받는 주기"}>
         <span className="hidden shrink-0 2xl:inline">자동 갱신</span>
         <select
           value={setting}

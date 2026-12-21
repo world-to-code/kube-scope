@@ -321,7 +321,7 @@ export function FixSteps({ fix, now, investigation }: { fix: Fix; now: number; i
   const count = fix.investigation?.length ?? 0;
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid gap-3 xl:grid-cols-3">
+      <div className="stagger grid gap-3 xl:grid-cols-3">
         <Before report={fix.report} count={count} onOpenReport={() => setReport(true)} />
         <Checks fix={fix} />
         <After fix={fix} now={now} />

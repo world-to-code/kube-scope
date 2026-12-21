@@ -90,7 +90,7 @@ export function NodeMenu({
   const group = groupOfKind(node.kind);
   const item = { role: "menuitem", tabIndex: -1, className: ITEM } as const;
   return createPortal(
-    <div ref={ref} role="menu" aria-label={`${kindLabel(node.kind)} ${node.name}`} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()} style={pos} className="rise-in fixed z-50 w-max max-w-[min(320px,calc(100vw-16px))] rounded-lg border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-pop)]">
+    <div ref={ref} role="menu" aria-label={`${kindLabel(node.kind)} ${node.name}`} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()} style={pos} className="pop-in fixed z-50 w-max max-w-[min(320px,calc(100vw-16px))] rounded-lg border border-line-strong bg-surface p-1.5 shadow-[var(--shadow-pop)]">
       <p className="flex items-center gap-2 border-b border-line px-2.5 pt-1 pb-2 text-sm" role="presentation">
         <KindGlyph kind={node.kind} />
         <span className="min-w-0 truncate font-bold text-ink">{node.name}</span>

@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 /** 자동으로 더 부르려면 지난번보다 줄이 이만큼은 늘어야 한다. */
 const MIN_GROWTH = 8;
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * 높이가 같은 행의 가상 목록. 끝에 닿으면 다음 쪽을 부른다.
@@ -52,6 +53,15 @@ export function VirtualFeed<T>({
     onLoadMore();
   }, [hasMore, loadingMore, lastIndex, items.length, onLoadMore]);
 
+  // 보는 동안 맨 위에 새로 들어온 줄. 처음 그린 것과 아래에 더 부른 옛 기록은 아니다.
+  const first = items[0] === undefined ? null : getKey(items[0]);
+  const [top, setTop] = useState<{ key: string | null; fresh: ReadonlySet<string> }>({ key: first, fresh: NONE });
+  if (top.key !== first) {
+    const at = top.key === null ? -1 : items.findIndex((it) => getKey(it) === top.key);
+    // 앞의 맨 위 줄이 안 보이면 거르는 조건이 바뀐 것이라 강조하지 않는다
+    setTop({ key: first, fresh: at > 0 ? new Set(items.slice(0, at).map(getKey)) : NONE });
+  }
+
   return (
     <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto" role="list" aria-label={label}>
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() + (hasMore ? 40 : 0) }}>
@@ -59,7 +69,7 @@ export function VirtualFeed<T>({
           const item = items[v.index];
           if (item === undefined) return null;
           return (
-            <div key={v.key} role="listitem" className="absolute top-0 left-0 w-full" style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
+            <div key={v.key} role="listitem" className={`absolute top-0 left-0 w-full ${top.fresh.has(String(v.key)) ? "row-new" : ""}`} style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
               {renderRow(item)}
             </div>
           );

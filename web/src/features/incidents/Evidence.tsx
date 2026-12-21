@@ -19,7 +19,7 @@ function Finding({ f, start }: { f: IncidentFinding; start: string }) {
   const t = findingText(f, start);
   return (
     <li className="flex min-w-0 gap-2.5 py-1.5">
-      <span className={`mt-0.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-[11px] font-bold ${LEVEL_CLASS[f.level]}`}>{LEVEL_LABEL[f.level]}</span>
+      <span className={`mt-0.5 inline-flex h-5 shrink-0 items-center rounded border px-1.5 text-2xs font-bold ${LEVEL_CLASS[f.level]}`}>{LEVEL_LABEL[f.level]}</span>
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-ink">{t.title}</span>
         {t.detail ? (

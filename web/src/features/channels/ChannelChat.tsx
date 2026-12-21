@@ -9,7 +9,7 @@ import {
   quarantineQuery,
 } from "../../api/queries";
 import type { Channel, ChannelMessage } from "../../api/types";
-import { ChevronDownIcon, ChevronRightIcon, CloseIcon, SendIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, SendIcon } from "../../components/icons";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { dayLabel, groupIncidents, isPlaceholder, waitingFor, when, type Jailed } from "../../lib/chat";
 import { useNow } from "../../lib/clock";
@@ -100,6 +100,9 @@ export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?
   );
   const last = timeline[timeline.length - 1]?.id ?? 0;
   const { rest: shown, incidents } = useMemo(() => groupIncidents(timeline), [timeline]);
+  // 처음 읽은 마지막 글. 그 뒤에 온 글만 떠오른다.
+  const [born, setBorn] = useState<number | null>(null);
+  if (born === null && recent.data) setBorn(latest);
   const [picked, setPicked] = useState(0); // 스레드를 연 카드
   const [aimed, setAimed] = useState(0); // 주소의 글을 이미 연 것 (닫은 뒤 다시 열지 않게)
   const thread = incidents.get(picked);
@@ -251,7 +254,7 @@ export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?
                 key={m.id}
                 id={`msg-${m.id}`}
                 aria-current={m.id === spot ? "true" : undefined}
-                className={`flex flex-col gap-4 ${m.id === spot && !holder ? "rounded-lg outline-2 outline-offset-4 outline-accent" : ""}`}
+                className={`flex flex-col gap-4 ${born !== null && m.id > born ? "rise-in" : ""} ${m.id === spot && !holder ? "rounded-lg outline-2 outline-offset-4 outline-accent" : ""}`}
               >
                 {sep ? (
                   <div
@@ -323,7 +326,7 @@ export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?
       </div>
       {thread ? (
         // 채널 칸이 좁으면 스레드가 목록을 덮고, 넓으면 옆에 선다
-        <div className="absolute inset-0 z-20 border-line-strong @min-[960px]:static @min-[960px]:w-[46%] @min-[960px]:max-w-[680px] @min-[960px]:shrink-0 @min-[960px]:border-l">
+        <div className="slide-in absolute inset-0 z-20 border-line-strong @min-[960px]:static @min-[960px]:w-[46%] @min-[960px]:max-w-[680px] @min-[960px]:shrink-0 @min-[960px]:border-l">
           <ThreadPanel key={thread.card.id} incident={thread} channel={channel} now={now} targets={targets} jailed={jailed} target={holder === thread ? (hit?.id ?? 0) : 0} onClose={close} />
         </div>
       ) : null}
@@ -362,18 +365,14 @@ function FiringBar({
         onClick={() => setOpen(!open)}
         className="mx-auto flex w-full max-w-[800px] items-center gap-2 px-4 py-2 text-left text-sm sm:px-6"
       >
-        {open ? (
-          <ChevronDownIcon width={14} height={14} />
-        ) : (
-          <ChevronRightIcon width={14} height={14} />
-        )}
+        <ChevronRightIcon width={14} height={14} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
         <span className="font-bold text-st-error">{`발생 중 ${items.length}`}</span>
         <span className="min-w-0 flex-1 truncate text-ink-2">
           {items.map((m) => m.title).join(" · ")}
         </span>
       </button>
       {open ? (
-        <div className="mx-auto flex max-h-[40vh] max-w-[800px] flex-col gap-2 overflow-y-auto px-4 pb-3 sm:px-6">
+        <div className="unfold mx-auto flex max-h-[40vh] max-w-[800px] flex-col gap-2 overflow-y-auto px-4 pb-3 sm:px-6">
           {items.map((m) => (
             <AlertCard
               key={m.id}
@@ -478,7 +477,7 @@ function Composer({
                 ? "앞의 답에 이어서 물어보세요"
                 : "챗봇에게 물어보세요 (예: cart 가 왜 다시 시작해?)"
             }
-            className="max-h-[200px] min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[15px] text-ink outline-none placeholder:text-ink-3"
+            className="max-h-[200px] min-h-[24px] flex-1 resize-none bg-transparent py-1 text-base text-ink outline-none placeholder:text-ink-3"
           />
           <button
             type="submit"

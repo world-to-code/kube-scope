@@ -257,7 +257,7 @@ function Intrude({
             <span className="ml-2 truncate font-mono text-xs text-[#c9d1d9]">
               {ENTRY_TITLE[ep.entry](ep)}
             </span>
-            <span className="ml-auto shrink-0 font-mono text-[11px] text-[#9aa4b2]">
+            <span className="ml-auto shrink-0 font-mono text-2xs text-[#9aa4b2]">
               {ep.user}
             </span>
           </div>
@@ -326,15 +326,15 @@ function Intrude({
         </div>
         <dl className="grid grid-cols-3 gap-2 text-center">
           <div className="rounded-md border border-line bg-raised p-2">
-            <dt className="text-[11px] text-ink-3">차단</dt>
+            <dt className="text-2xs text-ink-3">차단</dt>
             <dd className="tnum text-lg font-bold text-st-error">{blocked}</dd>
           </div>
           <div className="rounded-md border border-line bg-raised p-2">
-            <dt className="text-[11px] text-ink-3">못 막음</dt>
+            <dt className="text-2xs text-ink-3">못 막음</dt>
             <dd className="tnum text-lg font-bold text-st-degraded">{ran}</dd>
           </div>
           <div className="rounded-md border border-line bg-raised p-2">
-            <dt className="text-[11px] text-ink-3">기록만</dt>
+            <dt className="text-2xs text-ink-3">기록만</dt>
             <dd className="tnum text-lg font-bold text-ink-2">{logged}</dd>
           </div>
         </dl>
@@ -473,7 +473,7 @@ function Respond({
                 >
                   {s.icon} {s.name}
                 </span>
-                <span className="truncate text-[11px] text-ink-2">
+                <span className="truncate text-2xs text-ink-2">
                   {s.note}
                   {s.known ? (
                     <span className="tnum ml-1 text-ink-3">

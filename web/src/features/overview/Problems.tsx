@@ -112,7 +112,7 @@ const ProblemRow = memo(function ProblemRow({ group, event, hints, fixes, refTim
         </span>
       </div>
       {open ? (
-        <div id={panel} className="flex flex-col gap-3 border-t border-line bg-raised/50 px-5 py-4 md:pl-12">
+        <div id={panel} className="unfold flex flex-col gap-3 border-t border-line bg-raised/50 px-5 py-4 md:pl-12">
           {event ? (
             <p className="text-sm break-words text-ink">
               <span className="mr-2 font-semibold text-st-degraded">{event.reason}</span>

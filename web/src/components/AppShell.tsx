@@ -1,6 +1,6 @@
 import { readVia } from "../lib/replay";
 import { ClusterPicker } from "./ClusterPicker";
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { accessMeQuery, channelsQuery, kindCountsQuery, meQuery, metaQuery } from "../api/queries";
@@ -24,7 +24,6 @@ import {
   ClusterIcon,
   NetworkIcon,
   StorageIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
   EventsIcon,
   FileIcon,
@@ -126,7 +125,7 @@ function RailLink({
         compact ? "h-[58px] flex-col items-center justify-center gap-1 px-0 text-xs tracking-tighter" : nested ? "h-9 items-center gap-2.5 px-2.5 text-sm" : "h-10 items-center gap-3 px-3 text-base"
       } ${active ? "bg-rail-raised text-rail-ink" : "text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink"}`}
     >
-      {active ? <span className="absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent" aria-hidden /> : null}
+      {active ? <span className="mark-in absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent" aria-hidden /> : null}
       <span className={`shrink-0 ${active ? "text-rail-accent" : ""}`}>{icon}</span>
       <span className={compact ? "max-w-full truncate" : "min-w-0 flex-1 truncate"}>{children}</span>
       {badge ? (
@@ -188,7 +187,7 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
             onClick={() => setOpen(!open)}
             className={`absolute top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded text-rail-ink-2 hover:bg-rail-line hover:text-rail-ink focus-visible:outline-rail-accent ${open || unread === 0 ? "right-1.5" : "right-10"}`}
           >
-            {open ? <ChevronDownIcon width={16} height={16} /> : <ChevronRightIcon width={16} height={16} />}
+            <ChevronRightIcon width={16} height={16} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
           </button>
         )}
       </div>
@@ -491,6 +490,16 @@ export function AppShell() {
   const dock = useChatDock();
   const dockSide = useMediaQuery("(min-width: 1280px)");
   const signedIn = Boolean(useQuery(meQuery()).data?.user);
+  const main = useRef<HTMLElement>(null);
+  // 다른 메뉴로 옮기면 본문이 짧게 떠오른다. 같은 화면 안에서 고르고 거르는 것은 끊기지 않게 그대로 둔다.
+  const screen = location.pathname.split("/")[1] ?? "";
+  const from = useRef(screen);
+  useLayoutEffect(() => {
+    if (from.current === screen) return;
+    from.current = screen;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    main.current?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  }, [screen]);
   const docked = dock.open && signedIn && !dockHiddenAt(location.pathname);
 
   return (
@@ -500,7 +509,7 @@ export function AppShell() {
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <TopBar onMenu={phone ? () => setMenu(true) : undefined} />
           {past ? <PastBanner /> : null}
-          <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+          <main ref={main} className="min-h-0 min-w-0 flex-1 overflow-hidden">
             <Suspense
               fallback={
                 <div className="p-5">

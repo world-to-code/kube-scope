@@ -138,7 +138,7 @@ const Card = memo(function Card({ node, v, usage, selected, onSelect }: { node: 
                     const u = shown[m];
                     return (
                       <span key={m} className="min-w-0">
-                        <span className="tnum block truncate text-[11px] leading-3.5 text-ink-2">
+                        <span className="tnum block truncate text-2xs leading-3.5 text-ink-2">
                           {METRIC_LABEL[m]} <span className="font-bold text-ink">{u ? formatUsage(u.value, m) : "—"}</span>
                         </span>
                         <span className="block h-[3px] overflow-hidden rounded-full bg-sunken">
@@ -283,7 +283,7 @@ function Inspector({ node, v, series, onClose }: { node: SceneNode; v: NodeView;
       ) : <span className="text-ink-2">{v.life === "gone" ? (node.diedApprox ? "이 시각에는 없습니다. 수집이 끊긴 사이에 사라져 정확한 시각은 모릅니다" : "이 시각에는 지워졌습니다") : v.life === "unrecorded" ? "이 시각의 기록이 없습니다. 이 전부터 있었습니다" : "이 시각에는 아직 없습니다"}</span>}
       {node.inferred ? <p className="text-xs text-ink-2">종료를 시작한 때는 Killing 이벤트로 판단했습니다 (그때는 종료 상태를 기록하지 않았습니다).</p> : null}
       {node.stages.some((s) => s !== null) ? (
-        <ol aria-label="Pod 가 뜬 과정" className="grid grid-cols-5 gap-1 text-center text-[11px] text-ink-3">
+        <ol aria-label="Pod 가 뜬 과정" className="grid grid-cols-5 gap-1 text-center text-2xs text-ink-3">
           {STAGES.map((s, i) => {
             const at = node.stages[i] ?? null;
             return (

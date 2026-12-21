@@ -196,7 +196,7 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
                 <label key={p.id} className="flex min-h-8 items-center gap-2 text-sm text-ink">
                   <input type="checkbox" checked={keep} disabled={!canRevoke} onChange={(e) => onHeld(g, e.target.checked)} />
                   <span className={keep ? "" : "text-ink-3 line-through"}>{p.label}</span>
-                  <span className={`rounded-full px-1.5 py-px text-[11px] font-bold ${keep ? "bg-raised text-ink-2" : "bg-st-error-soft text-st-error"}`}>{keep ? "받은 권한" : "거둘 예정"}</span>
+                  <span className={`rounded-full px-1.5 py-px text-2xs font-bold ${keep ? "bg-raised text-ink-2" : "bg-st-error-soft text-st-error"}`}>{keep ? "받은 권한" : "거둘 예정"}</span>
                 </label>
               );
             }
@@ -204,8 +204,8 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
               <label key={p.id} className="flex min-h-8 items-center gap-2 text-sm text-ink">
                 <input type="checkbox" checked={value.actions.includes(p.id)} onChange={(e) => toggle(p, e.target.checked)} />
                 {p.label}
-                {value.actions.includes(p.id) && !forRole ? <span className="rounded-full bg-accent-soft px-1.5 py-px text-[11px] font-bold text-accent">새로 줌</span> : null}
-                {forRole && p.change ? <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-[11px] font-bold text-st-degraded">바꿈 · 할당할 때 만료 필수</span> : null}
+                {value.actions.includes(p.id) && !forRole ? <span className="rounded-full bg-accent-soft px-1.5 py-px text-2xs font-bold text-accent">새로 줌</span> : null}
+                {forRole && p.change ? <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-2xs font-bold text-st-degraded">바꿈 · 할당할 때 만료 필수</span> : null}
               </label>
             );
           })}
@@ -543,7 +543,7 @@ export function PolicyEditor({ me, units, target: to, existing = [], canRevoke =
                         </td>
                         <td className="py-1.5 pr-3">
                           {p.label}
-                          {p.change ? <span className="ml-1.5 rounded-full bg-st-degraded-soft px-1.5 py-px text-[11px] font-bold text-st-degraded">바꿈 · 만료 필수</span> : null}
+                          {p.change ? <span className="ml-1.5 rounded-full bg-st-degraded-soft px-1.5 py-px text-2xs font-bold text-st-degraded">바꿈 · 만료 필수</span> : null}
                         </td>
                         <td className="py-1.5 text-xs">{p.management ? "관리 영역(unit)" : p.cluster ? "네임스페이스 전체" : p.resources.length ? p.resources.map((r) => r.replace(/^\//, "")).join(", ") : "모든 종류"}</td>
                       </tr>

@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { fixesQuery, incidentsQuery } from "../../api/queries";
 import type { Fix, Incident } from "../../api/types";
-import { ChevronDownIcon, ChevronRightIcon, ReplayIcon, RewindIcon } from "../../components/icons";
+import { ChevronRightIcon, ReplayIcon, RewindIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { Evidence } from "./Evidence";
@@ -136,7 +136,7 @@ function Row({ it, now, namespace, fixes }: { it: Incident; now: number; namespa
   return (
     <li className="border-b border-line px-5 py-3.5">
       <div className="grid gap-x-5 gap-y-2 lg:grid-cols-[190px_minmax(0,1fr)_auto]">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-ink-2 lg:flex-col lg:items-start">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-ink-2 lg:flex-col lg:items-start">
           <StatePill it={it} now={now} />
           <span className="inline-flex items-baseline gap-1">
             <TimeText iso={it.start} relative={false} />
@@ -157,7 +157,7 @@ function Row({ it, now, namespace, fixes }: { it: Incident; now: number; namespa
             </Link>
             <span className="text-sm text-ink-3">{namespaceLabel(it.root.namespace)}</span>
           </p>
-          <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 text-[15px]">
+          <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 text-base">
             <span className={`font-bold ${it.severe ? "text-st-error" : "text-st-degraded"}`}>{headline(it)}</span>
             {it.restarts > 0 ? <span className="tnum text-sm text-ink-2">재시작 {it.restarts}회{it.oomKills > 0 ? ` (그중 OOM ${it.oomKills}회)` : ""}</span> : null}
           </p>
@@ -175,7 +175,7 @@ function Row({ it, now, namespace, fixes }: { it: Incident; now: number; namespa
             onClick={() => setOpen((v) => !v)}
             className="mt-1.5 -ml-1 inline-flex h-7 items-center gap-1 rounded-md px-1 text-sm font-semibold text-accent hover:underline"
           >
-            {open ? <ChevronDownIcon width={14} height={14} /> : <ChevronRightIcon width={14} height={14} />}
+            <ChevronRightIcon width={14} height={14} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
             근거와 관련 리소스 {it.memberCount}개{(it.warnings?.length ?? 0) > 1 ? ` · 경고 ${it.warnings?.length}가지` : ""}
           </button>
         </div>
@@ -193,7 +193,7 @@ function Row({ it, now, namespace, fixes }: { it: Incident; now: number; namespa
         </div>
       </div>
       {open ? (
-        <div id={detailId} className="lg:pl-[210px]">
+        <div id={detailId} className="unfold lg:pl-[210px]">
           <ul aria-label="이유" className="mt-2 flex flex-wrap gap-1.5">
             {it.reasons.map((r) => (
               <li key={r.reason} className="tnum rounded border border-line bg-raised px-2 py-0.5 text-xs text-ink-2" title={explainReason(r.reason) ?? reasonTitle(r.reason)}>

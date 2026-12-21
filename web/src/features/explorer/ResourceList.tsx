@@ -191,7 +191,7 @@ export function ResourceList() {
             ))}
           </select>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="상태로 거르기">
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="상태로 거르기">
           {STATUS_ORDER.map((s) => {
             const active = url.statuses.includes(s);
             return (
@@ -202,7 +202,7 @@ export function ResourceList() {
                 aria-label={`${STATUS_LABEL[s]} ${statusCounts[s]}개${active ? " (거르는 중)" : ""}`}
                 title={`${STATUS_LABEL[s]} ${statusCounts[s]}개`}
                 onClick={() => toggleStatus(s)}
-                className={`tnum inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold ${
+                className={`tnum inline-flex h-7 shrink-0 items-center gap-1 rounded-full border px-2 text-2xs font-semibold ${
                   active ? `border-current ${STATUS_SOFT_BG[s]} ${STATUS_TEXT[s]}` : "border-line text-ink-2 hover:bg-raised"
                 } ${statusCounts[s] === 0 && !active ? "opacity-55" : ""}`}
               >

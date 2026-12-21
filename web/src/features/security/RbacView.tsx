@@ -42,7 +42,7 @@ function Row({ row, dir }: { row: RbacRow; dir: Parameters<typeof subjectText>[1
         </span>
       </button>
       {open ? (
-        <div className="flex flex-col gap-1 bg-raised px-5 py-3 text-sm text-ink-2">
+        <div className="unfold flex flex-col gap-1 bg-raised px-5 py-3 text-sm text-ink-2">
           <p>
             바인딩 <span className="font-semibold text-ink">{b.kind} {b.namespace ? `${b.namespace}/` : ""}{b.name}</span>
             {role?.aggregated ? " · 다른 역할을 모아 만든 역할입니다" : ""}

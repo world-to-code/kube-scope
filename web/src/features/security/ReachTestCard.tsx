@@ -127,7 +127,7 @@ export function ReachTestCard({ initial, workloads, cilium }: { /** 출발지를
   const several = new Set(data?.rows.map((r) => r.from.namespace)).size > 1;
   return (
     <>
-      <section aria-label="요청 시험" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4">
+      <section aria-label="요청 시험" className="flex flex-col gap-4 rounded-xl border border-line bg-surface shadow-card p-4">
         <div className="grid items-start gap-x-3 gap-y-4 lg:grid-cols-[1fr_auto_1fr]">
           <EndPicker label="출발지" placeholder="네임스페이스나 워크로드" workloads={workloads} picked={sources} onChange={(keys) => setList("s", keys)} />
           <ArrowRightIcon width={18} height={18} className="mt-9 hidden text-ink-3 lg:block" />
@@ -253,7 +253,7 @@ export function ReachTestCard({ initial, workloads, cilium }: { /** 출발지를
         ) : null}
       </section>
       {cell ? (
-        <div className="rounded-xl border border-line bg-surface p-4">
+        <div className="rounded-xl border border-line bg-surface shadow-card p-4">
           <ReachPath
             key={`${cell.from}|${targetText(cell.target)}`}
             request={{ from: cell.from, to: cell.target.host, port: cell.target.port > 0 ? String(cell.target.port) : "", protocol: cell.target.protocol }}
@@ -262,7 +262,7 @@ export function ReachTestCard({ initial, workloads, cilium }: { /** 출발지를
         </div>
       ) : null}
       {only && yaml !== "" && next.data?.impact ? (
-        <section aria-label="이 주소만 허용했을 때" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4">
+        <section aria-label="이 주소만 허용했을 때" className="flex flex-col gap-4 rounded-xl border border-line bg-surface shadow-card p-4">
           <h3 className="text-base font-bold text-ink">이 주소만 허용했을 때 달라지는 통신</h3>
           {limitedAlready ? <p className="text-sm font-semibold text-st-degraded">이미 나가는 통신을 허용하는 정책이 있습니다. 그 정책이 연 곳은 그대로 통하므로, 이 주소만 남기려면 그 정책도 고쳐야 합니다.</p> : null}
           <ReachImpact impact={next.data.impact} />

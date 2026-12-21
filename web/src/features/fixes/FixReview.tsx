@@ -7,7 +7,7 @@ import type {
   PullReview,
   PullThread,
 } from "../../api/types";
-import { ChevronDownIcon, ChevronRightIcon } from "../../components/icons";
+import { ChevronRightIcon } from "../../components/icons";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useStoredSet } from "../../lib/storage";
 import { MarkdownText } from "../../components/MarkdownText";
@@ -115,7 +115,7 @@ const ECHO = new Set(["PR 올리기", "병합", "다시 고치기", "되돌리�
 
 function Source({ children }: { children: ReactNode }) {
   return (
-    <span className="rounded bg-raised px-1.5 py-px text-[11px] font-semibold text-ink-3">
+    <span className="rounded bg-raised px-1.5 py-px text-2xs font-semibold text-ink-3">
       {children}
     </span>
   );
@@ -356,11 +356,7 @@ function ThreadBox({
         onClick={() => setOpen(!open)}
         className="flex w-full items-center gap-1.5 text-left text-xs text-ink-2 hover:text-ink"
       >
-        {open ? (
-          <ChevronDownIcon width={13} height={13} />
-        ) : (
-          <ChevronRightIcon width={13} height={13} />
-        )}
+        <ChevronRightIcon width={13} height={13} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
         <span className="font-semibold">{`댓글 ${t.comments.length}개`}</span>
         {t.resolved ? (
           <span className="font-semibold text-st-healthy">해결됨</span>
@@ -373,7 +369,7 @@ function ThreadBox({
         ) : null}
       </button>
       {open ? (
-        <ol className="mt-2 flex flex-col gap-2">
+        <ol className="unfold mt-2 flex flex-col gap-2">
           {t.comments.map((c) => {
             const at = parseTime(c.at) ?? now;
             return (
@@ -578,11 +574,7 @@ function FileDiff({
           onClick={() => setOpen(!open)}
           className="text-ink-2 hover:text-ink"
         >
-          {open ? (
-            <ChevronDownIcon width={14} height={14} />
-          ) : (
-            <ChevronRightIcon width={14} height={14} />
-          )}
+          <ChevronRightIcon width={14} height={14} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
         </button>
         <span
           className="min-w-0 flex-1 truncate font-mono font-semibold text-ink"

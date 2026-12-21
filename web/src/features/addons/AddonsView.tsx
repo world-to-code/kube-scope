@@ -124,7 +124,7 @@ function KindRow({ item }: { item: AddonKind }) {
   );
 }
 
-const CARD = "overflow-hidden rounded-xl border border-line bg-surface";
+const CARD = "overflow-hidden rounded-xl border border-line bg-surface shadow-card";
 const TITLE = "flex items-baseline gap-2 text-base font-bold text-ink";
 
 function Detail({ addon: a }: { addon: Addon }) {

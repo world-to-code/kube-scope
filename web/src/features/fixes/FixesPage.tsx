@@ -62,8 +62,8 @@ function prURL(f: Fix): string | null {
   return f.repo && f.pr ? `https://github.com/${f.repo}/pull/${f.pr}` : null;
 }
 
-const GRID =
-  "grid grid-cols-[minmax(0,2fr)_220px_minmax(0,1.2fr)_minmax(0,1fr)_110px_64px] items-center gap-4 px-5";
+// 넓으면 표, 좁으면 한 건을 여러 줄로 쌓는다 (옆으로 밀지 않게).
+const COLS = "lg:grid-cols-[minmax(0,2fr)_220px_minmax(0,1.2fr)_minmax(0,1fr)_110px_64px] lg:gap-4";
 
 /** 단계 막대: 지나온 단계는 채우고, 멈춘 단계는 붉게. 모르는 상태면 그리지 않는다. */
 export function StageBar({
@@ -113,7 +113,7 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
   return (
     <li className="border-b border-line">
       <div
-        className={`group relative ${GRID} min-h-[60px] py-2 hover:bg-raised`}
+        className={`group relative flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 hover:bg-raised lg:grid lg:min-h-[60px] lg:py-2 ${COLS}`}
       >
         {turn ? (
           <span
@@ -121,7 +121,7 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
             className="absolute inset-y-0 left-0 w-[3px] bg-st-degraded"
           />
         ) : null}
-        <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex min-w-0 flex-col gap-0.5 max-lg:w-full">
           <Link
             to={{ pathname: `/fixes/${encodeURIComponent(fix.id)}`, search }}
             className="truncate text-base font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
@@ -168,7 +168,9 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
         <span className="tnum text-sm text-ink-2" title={formatFull(at)}>
           {formatRelative(at, now)}
         </span>
-        <span className="tnum text-right text-sm text-ink">
+        <span
+          className={`tnum text-right text-sm text-ink ${fix.pr ? "" : "max-lg:hidden"}`}
+        >
           {fix.pr ? `#${fix.pr}` : "—"}
         </span>
       </div>
@@ -335,9 +337,9 @@ function FixList() {
         )
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="min-w-[980px]">
+          <div className="lg:min-w-[980px]">
             <div
-              className={`${GRID} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}
+              className={`hidden items-center px-5 lg:grid ${COLS} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}
             >
               <span>수정안</span>
               <span>상태</span>

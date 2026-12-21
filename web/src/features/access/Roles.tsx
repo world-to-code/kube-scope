@@ -82,7 +82,7 @@ function RoleItems({ role, me, units }: { role: AccessRole; me: AccessMe; units:
       {role.statements.map((s, i) => (
         <li key={i} className="text-sm">
           <span className="font-semibold text-ink">{s.actions.map(label).join(", ")}</span>
-          {s.delegable ? <span className="ml-1.5 rounded-full bg-accent-soft px-1.5 py-px text-[11px] font-bold text-accent">나눠 줄 수 있음</span> : null}
+          {s.delegable ? <span className="ml-1.5 rounded-full bg-accent-soft px-1.5 py-px text-2xs font-bold text-accent">나눠 줄 수 있음</span> : null}
           <ul className="mt-0.5 text-ink-2">
             {s.resources.map((r, j) => (
               <li key={j} className="break-all">
