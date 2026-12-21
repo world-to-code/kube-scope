@@ -232,7 +232,7 @@ function ChannelView({ channel }: { channel: Channel }) {
           </div>
         </div>
       ) : (
-        <ChannelChat channel={channel} target={Number(params.get("message")) || 0} />
+        <ChannelChat key={channel.id} channel={channel} target={Number(params.get("message")) || 0} />
       )}
     </div>
   );

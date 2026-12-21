@@ -299,6 +299,33 @@ describe("채널", () => {
     expect(screen.getAllByRole("status").some((e) => /답을 준비하고 있습니다\d+초/.test(e.textContent ?? ""))).toBe(true);
   });
 
+  it("보는 동안 온 글만 떠오르고, 열 때 있던 글은 움직이지 않는다", async () => {
+    const now = new Date().toISOString();
+    channels = [{ ...DEMO, id: "c7", name: "운영", canAsk: true, unread: 0, firing: 0 }];
+    const items = [msg(90, { source: "kubescope", kind: "question", thread: "90", status: "taken", title: "먼저 글", body: "먼저 글", authorName: "dev", createdAt: now })];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const p = new URL(String(input), "http://x").pathname.replace("/api/v1", "");
+      if (init?.method === "POST" && p !== "/channels/c7/read") {
+        items.unshift(msg(91, { source: "kubescope", kind: "question", thread: "91", status: "taken", title: "나중 글", body: "나중 글", authorName: "dev", createdAt: now }));
+        return new Response(JSON.stringify({ id: 91 }));
+      }
+      const body = p === "/channels" ? { items: channels } : p === "/channels/c7/messages" ? { items, next: 0 } : {};
+      return new Response(JSON.stringify(body));
+    }));
+    renderApp(
+      <Routes>
+        <Route path="/channels/:id?" element={<ChannelsPage />} />
+      </Routes>,
+      "/channels/c7",
+    );
+    const user = userEvent.setup();
+    expect((await screen.findByText("먼저 글")).closest(".rise-in")).toBeNull();
+    await user.type(screen.getByRole("textbox"), "나중 글{Enter}");
+    await waitFor(() => expect(items.length).toBe(2));
+    await waitFor(() => expect(screen.getAllByText("나중 글").some((e) => e.closest(".rise-in"))).toBe(true));
+    expect(screen.getByText("먼저 글").closest(".rise-in")).toBeNull();
+  });
+
   it("새 답은 앞에서부터 드러나고, 창이 가려져 requestAnimationFrame 이 멈춰도 곧 전체가 보인다", async () => {
     const now = new Date().toISOString();
     const text = "최근 3시간 동안 이벤트가 없습니다.\nkube-system 로그는 볼 권한이 없어 조회하지 않았습니다.";

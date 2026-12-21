@@ -161,7 +161,7 @@ export function ReachView() {
                   </button>
                 </h3>
                 {open ? (
-                  <ul>
+                  <ul className="unfold">
                     {items.map((w) => (
                       <WorkloadRow key={w.target.uid} workload={w} selected={w.target.uid === scope} onPick={() => pick(w.target.uid)} />
                     ))}
@@ -211,7 +211,7 @@ export function ReachView() {
               {scope === "" ? (
                 <ReachMatrixCard title="네임스페이스 사이의 통신" namespace={null} onPick={pick} />
               ) : subject && picked.data ? (
-                <section aria-label="통신 관계" className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-4">
+                <section aria-label="통신 관계" className="flex flex-col gap-4 rounded-xl border border-line bg-surface shadow-card p-4">
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                     <ul className="flex flex-wrap gap-x-4 text-xs text-ink-2">
                       {(["allow", "limited", "deny", "unknown"] as const).map((v) => (

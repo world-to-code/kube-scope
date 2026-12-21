@@ -36,7 +36,7 @@ export function ReachMatrixCard({ title, namespace, onPick }: { title: string; n
   if (query.isPending) return <SkeletonRows rows={6} height={40} />;
   if (!data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
+    <section aria-label={title} className="flex flex-col gap-3 rounded-xl border border-line bg-surface shadow-card p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h3 className="text-base font-bold text-ink">{title}</h3>
         <div role="group" aria-label="방향" className="inline-flex overflow-hidden rounded-md border border-line-strong">

@@ -16,7 +16,7 @@ function Lines({ lines }: { lines: readonly string[] }) {
           );
         return (
           <div key={i} className={`flex gap-2.5 ${l.depth === 1 ? "pl-6 text-ink-2" : ""}`}>
-            {l.time ? <span className="tnum w-[68px] shrink-0 font-mono text-[13px] leading-[inherit] text-ink-3">{l.time}</span> : <span className={`shrink-0 ${l.mark === "•" ? "text-ink-3" : "tnum font-bold text-ink-2"}`}>{l.mark}</span>}
+            {l.time ? <span className="tnum w-[68px] shrink-0 font-mono text-xs leading-[inherit] text-ink-3">{l.time}</span> : <span className={`shrink-0 ${l.mark === "•" ? "text-ink-3" : "tnum font-bold text-ink-2"}`}>{l.mark}</span>}
             <span className="min-w-0">
               <SlackInline text={l.v} />
             </span>
@@ -52,7 +52,7 @@ function group(blocks: readonly BotBlock[]): Group[] {
   return out;
 }
 
-const Heading = ({ children }: { children: ReactNode }) => <h4 className="text-[15px] font-bold text-ink">{children}</h4>;
+const Heading = ({ children }: { children: ReactNode }) => <h4 className="text-base font-bold text-ink">{children}</h4>;
 
 /** 챗봇 글 본문. 영향·할 일·원인은 이름과 내용을 나눠 세우고, 근거 칸은 값을 크게, 절은 제목과 목록으로, 꼬리는 작게. */
 export function BotBody({
@@ -66,7 +66,7 @@ export function BotBody({
   className?: string;
 }) {
   return (
-    <div className={`flex flex-col gap-4 text-[15px] leading-[1.7] break-words text-ink ${className}`}>
+    <div className={`flex flex-col gap-4 text-base leading-[1.7] break-words text-ink ${className}`}>
       {group(botBlocks(text, { answered })).map((b, i) => {
         switch (b.t) {
           case "lead":
@@ -94,7 +94,7 @@ export function BotBody({
               <dl key={i} className="flex flex-wrap gap-x-8 gap-y-3 border-y border-line py-3">
                 {b.rows.map(([k, v], j) => (
                   <div key={j}>
-                    <dt className="text-[13px] leading-5 text-ink-3">{k}</dt>
+                    <dt className="text-xs leading-5 text-ink-3">{k}</dt>
                     <dd className="tnum font-bold">
                       <SlackInline text={v} />
                     </dd>
@@ -111,7 +111,7 @@ export function BotBody({
             );
           case "foot":
             return (
-              <p key={i} className="text-[13px] text-ink-3">
+              <p key={i} className="text-xs text-ink-3">
                 <SlackInline text={b.v.replace(/ · [^·`]*(·[^·`]*)*은 스레드에(?= ·|$)/, "")} />
               </p>
             );

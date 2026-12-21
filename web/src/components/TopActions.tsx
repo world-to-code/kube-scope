@@ -43,7 +43,7 @@ function Popover({ label, button, badge, children }: { label: string; button: Re
         {badge}
       </button>
       {open ? (
-        <div id={id} role="dialog" aria-label={label} className="absolute top-full right-0 z-40 mt-2 w-[300px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-line bg-surface shadow-lg">
+        <div id={id} role="dialog" aria-label={label} className="pop-in absolute top-full right-0 z-40 mt-2 origin-top-right w-[300px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg border border-line bg-surface shadow-lg">
           {children(() => setOpen(false))}
         </div>
       ) : null}
@@ -65,7 +65,7 @@ function Inbox() {
       button={<BellIcon width={17} height={17} />}
       badge={
         unread > 0 ? (
-          <span aria-hidden className={`tnum absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full px-1 text-center text-[11px] leading-[18px] font-bold text-white ${firing ? "bg-st-error" : "bg-accent"}`}>
+          <span aria-hidden className={`tnum absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full px-1 text-center text-2xs leading-[18px] font-bold text-white ${firing ? "bg-st-error" : "bg-accent"}`}>
             {unread > 99 ? "99+" : unread}
           </span>
         ) : firing ? (

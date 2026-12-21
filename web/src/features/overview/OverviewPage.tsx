@@ -9,7 +9,7 @@ import { WarningChart } from "./WarningChart";
 export default function OverviewPage() {
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1560px] flex-col gap-4 px-4 py-5 sm:px-6">
+      <div className="stagger mx-auto flex max-w-[1560px] flex-col gap-4 px-4 py-5 sm:px-6">
         <Attention />
         <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]">
           <div className="flex min-w-0 flex-col gap-4">

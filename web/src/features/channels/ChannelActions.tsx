@@ -85,9 +85,9 @@ function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: Chan
   const c = action.confirm;
   const title = c?.title || action.label;
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
       <button type="button" tabIndex={-1} aria-label="닫기" className="absolute inset-0 cursor-default" onClick={onClose} />
-      <div ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="relative flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-surface p-5 shadow-pop outline-none">
+      <div ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="pop-in relative flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-surface p-5 shadow-pop outline-none">
         <h3 className="text-base font-bold break-all text-ink">{title}</h3>
         <p className="text-sm whitespace-pre-wrap text-ink">{(c?.text || "챗봇이 이 조치를 실행합니다.").replace(/`/g, "")}</p>
         <ul className="list-disc pl-5 text-xs text-ink-2">

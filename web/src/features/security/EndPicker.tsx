@@ -112,7 +112,7 @@ export function EndPicker({ label, placeholder, workloads, picked, onChange, fre
       ) : null}
       {open ? (
         // 누를 때 입력란의 초점을 뺏지 않아야 여러 개를 이어서 고를 수 있다.
-        <div onMouseDown={(e) => e.preventDefault()} className="absolute top-full right-0 left-0 z-30 mt-1 overflow-hidden rounded-md border border-line-strong bg-surface shadow-lg">
+        <div onMouseDown={(e) => e.preventDefault()} className="pop-in absolute top-full right-0 left-0 z-30 mt-1 overflow-hidden rounded-md border border-line-strong bg-surface shadow-lg">
           {free && needle !== "" ? (
             <button type="button" tabIndex={-1} onClick={enter} className="flex w-full items-center gap-2 border-b border-line px-3 py-2 text-left text-sm font-bold text-accent hover:bg-raised">
               <span className="min-w-0 truncate font-mono">{text.trim()}</span> 넣기
@@ -123,7 +123,7 @@ export function EndPicker({ label, placeholder, workloads, picked, onChange, fre
               const on = picked.includes(o.key);
               return (
                 <li key={o.key} id={`${id}-${i}`} role="option" aria-selected={on} onClick={() => toggle(o.key)} className={`flex min-h-9 cursor-pointer items-center gap-2.5 px-3 py-1 text-sm ${i === active ? "bg-raised" : "hover:bg-raised"}`}>
-                  <span aria-hidden="true" className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[11px] font-bold ${on ? "border-accent bg-accent text-surface" : "border-line-strong"}`}>
+                  <span aria-hidden="true" className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border text-2xs font-bold ${on ? "border-accent bg-accent text-surface" : "border-line-strong"}`}>
                     {on ? "✓" : ""}
                   </span>
                   <KindBadge kind={o.kind} />

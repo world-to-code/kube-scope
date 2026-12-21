@@ -9,7 +9,7 @@ import { formatElapsed } from "../lib/replay";
 import { formatClock, toIso } from "../lib/time";
 import { useStoredFlag } from "../lib/storage";
 import { useMoments } from "../lib/useMoments";
-import { ChevronDownIcon, ChevronRightIcon, CloseIcon, PauseIcon, PlayIcon, StepBackIcon, StepForwardIcon, WarnIcon } from "./icons";
+import { ChevronRightIcon, CloseIcon, PauseIcon, PlayIcon, StepBackIcon, StepForwardIcon, WarnIcon } from "./icons";
 import { KindBadge } from "./KindBadge";
 import { StatusIcon } from "./StatusIcon";
 import { STATUS_TEXT } from "./statusClasses";
@@ -134,7 +134,7 @@ export function MomentPanel({ now, cursor, onSeek }: { now: number; cursor: numb
           title={listOpen ? "목록 접기" : "목록 펼치기"}
           className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 text-base font-bold text-ink hover:bg-raised"
         >
-          {listOpen ? <ChevronDownIcon width={15} height={15} /> : <ChevronRightIcon width={15} height={15} />}
+          <ChevronRightIcon width={15} height={15} className={`shrink-0 transition-transform ${listOpen ? "rotate-90" : ""}`} />
           {clip ? "고른 구간" : "이 무렵"}
         </button>
         <span className="tnum text-sm text-ink-2">

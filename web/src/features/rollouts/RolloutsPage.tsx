@@ -23,7 +23,9 @@ const SPANS = [
 ] as const;
 const DEFAULT_SPAN = "6h";
 
-const GRID = "grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.4fr)_168px_minmax(150px,0.8fr)_72px_92px] items-center gap-4 px-5";
+// 넓으면 표, 좁으면 한 건을 여러 줄로 쌓는다 (옆으로 밀지 않게).
+const COLS = "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.4fr)_168px_minmax(150px,0.8fr)_72px_92px] lg:gap-4";
+const ROW = `flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-3 lg:grid lg:min-h-[52px] lg:py-2 ${COLS}`;
 
 /** 배포한 지 한 시간 안에 같은 워크로드에서 시작된 장애 수. 시간 순서만 본 것이라 원인이라고 하지 않는다. */
 function troubleAfter(r: Rollout, incidents: readonly Incident[]): number {
@@ -40,7 +42,7 @@ function Row({ rollout, namespace, now, trouble }: { rollout: Rollout; namespace
   return (
     <li className="border-b border-line">
       {/* 줄 전체가 재연으로 간다: 이름의 링크를 줄 크기로 늘린다. 커밋·PR 링크는 그 위에 따로 있다. */}
-      <div className={`group relative ${GRID} min-h-[52px] py-2 hover:bg-raised`}>
+      <div className={`group relative ${ROW} hover:bg-raised`}>
         <span className="flex min-w-0 items-center gap-2.5">
           <KindBadge kind={rollout.workload.kind} />
           <Link
@@ -70,8 +72,11 @@ function Row({ rollout, namespace, now, trouble }: { rollout: Rollout; namespace
             </Link>
           ) : null}
         </span>
-        <span className="tnum text-right text-sm text-ink">{rollout.pods}</span>
-        <span className="inline-flex h-8 items-center justify-end gap-1 text-sm font-bold whitespace-nowrap text-accent group-hover:underline">
+        <span className="tnum text-right text-sm text-ink">
+          <span className="lg:hidden">Pod </span>
+          {rollout.pods}
+        </span>
+        <span className="hidden h-8 items-center justify-end gap-1 text-sm font-bold whitespace-nowrap text-accent group-hover:underline lg:inline-flex">
           재연 보기
           <ChevronRightIcon width={14} height={14} />
         </span>
@@ -90,7 +95,7 @@ function SyncRow({ sync }: { sync: RolloutSync }) {
   const summary = `바뀐 리소스 ${sync.changed.length}개: ${head}${sync.changed.length > 2 ? ` 외 ${sync.changed.length - 2}개` : ""}`;
   return (
     <li className="border-b border-line" data-testid="rollout-sync">
-      <div className={`${GRID} min-h-[52px] py-2`}>
+      <div className={ROW}>
         <span className="flex min-w-0 items-center gap-2.5">
           <KindBadge kind="Application" />
           <span className="truncate text-base font-bold text-ink" title={sync.application.name}>
@@ -105,7 +110,7 @@ function SyncRow({ sync }: { sync: RolloutSync }) {
         <span className="text-sm text-ink-2" title="새 ReplicaSet 을 만들지 않은 배포입니다. Argo CD 가 동기화를 끝낸 시각을 보여 줍니다.">
           Argo CD 동기화
         </span>
-        <span className="tnum text-right text-sm text-ink-3">—</span>
+        <span className="tnum text-right text-sm text-ink-3 max-lg:hidden">—</span>
         <button
           type="button"
           aria-expanded={open}
@@ -116,7 +121,7 @@ function SyncRow({ sync }: { sync: RolloutSync }) {
         </button>
       </div>
       {open ? (
-        <ul aria-label={`${sync.application.name} 동기화로 바뀐 리소스`} className="flex flex-wrap gap-x-5 gap-y-1 px-5 pb-3 pl-14 text-sm text-ink-2">
+        <ul aria-label={`${sync.application.name} 동기화로 바뀐 리소스`} className="unfold flex flex-wrap gap-x-5 gap-y-1 px-5 pb-3 pl-14 text-sm text-ink-2">
           {sync.changed.map((c) => (
             <li key={c.uid} className="flex items-center gap-2">
               <KindBadge kind={c.kind} />
@@ -207,8 +212,8 @@ export default function RolloutsPage() {
         />
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="min-w-[980px]">
-            <div className={`${GRID} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}>
+          <div className="lg:min-w-[980px]">
+            <div className={`hidden items-center px-5 lg:grid ${COLS} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}>
               <span>워크로드</span>
               <span>네임스페이스</span>
               <span>커밋 · 새 ReplicaSet</span>

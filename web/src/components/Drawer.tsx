@@ -30,7 +30,7 @@ export function Drawer({ label, side, className, onClose, children }: { label: s
   }, [onClose]);
   return (
     <div ref={root} className={`absolute inset-0 z-30 flex ${side === "right" ? "justify-end" : ""}`}>
-      <button type="button" tabIndex={-1} aria-label={`${label} 닫기`} className="absolute inset-0 cursor-default bg-ink/30" onClick={onClose} />
+      <button type="button" tabIndex={-1} aria-label={`${label} 닫기`} className="fade-in absolute inset-0 cursor-default bg-ink/30" onClick={onClose} />
       <aside
         ref={panel}
         role="dialog"

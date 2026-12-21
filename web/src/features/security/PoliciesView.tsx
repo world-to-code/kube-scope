@@ -68,7 +68,7 @@ function ChangeItem({ change: c, now }: { change: PolicyChange; now: number }) {
         </time>
       </summary>
       {open ? (
-        <div className="flex flex-col gap-5 bg-raised px-5 py-4 text-sm sm:pl-12">
+        <div className="unfold flex flex-col gap-5 bg-raised px-5 py-4 text-sm sm:pl-12">
           <section aria-label="달라진 통신" className="flex flex-col gap-2">
             <h3 className="font-bold text-ink">달라진 통신</h3>
             <Impact change={c} />

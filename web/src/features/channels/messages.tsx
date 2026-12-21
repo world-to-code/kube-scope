@@ -101,7 +101,7 @@ export function AlertCard({
             {m.title}
           </span>
           {where ? (
-            <span className="text-[13px] break-all text-ink-3">{where}</span>
+            <span className="text-xs break-all text-ink-3">{where}</span>
           ) : null}
           <span className="tnum text-xs text-ink-3" title={formatFull(at)}>
             {hhmm(at)}
@@ -116,7 +116,7 @@ export function AlertCard({
         </span>
       </div>
       {open ? (
-        <div className="flex flex-col gap-2.5 border-t border-line px-3.5 py-3 text-sm">
+        <div className="unfold flex flex-col gap-2.5 border-t border-line px-3.5 py-3 text-sm">
           {m.body ? (
             <SlackText text={m.body ?? ""} className="text-ink" />
           ) : null}
@@ -196,7 +196,7 @@ export function Question({ m }: { m: ChannelMessage }) {
           {hhmm(at)}
         </span>
       </p>
-      <p className="max-w-full rounded-2xl rounded-tr-sm bg-accent-soft px-4 py-2.5 text-[15px] leading-[1.7] whitespace-pre-wrap break-words text-ink">
+      <p className="max-w-full rounded-2xl rounded-tr-sm bg-accent-soft px-4 py-2.5 text-base leading-[1.7] whitespace-pre-wrap break-words text-ink">
         {m.body || m.title}
       </p>
       {m.labels?.about_uid ? <AboutChip labels={m.labels} /> : null}
@@ -329,7 +329,7 @@ export function Waiting({ text, since }: { text: string; since: number | null })
         <BotIcon width={18} height={18} />
       </span>
       <p
-        className={`flex items-center gap-2 text-[15px] ${busy ? "text-ink-2" : "text-st-degraded"}`}
+        className={`flex items-center gap-2 text-base ${busy ? "text-ink-2" : "text-st-degraded"}`}
       >
         {busy ? (
           <span className="inline-flex gap-1" aria-hidden="true">
@@ -420,7 +420,7 @@ export function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: Cha
 /** 글의 첫 줄: 갈래, 시각, 격리와 판단 근거로 가는 길 */
 function MessageHead({ label, at, m, jailed }: { label: string; at: number; m: ChannelMessage; jailed: Jailed }) {
   return (
-    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-3">
+    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-3">
       <span className="text-sm font-bold text-ink">{label || "챗봇"}</span>
       <time dateTime={m.createdAt} className="tnum" title={formatFull(at)}>
         {hhmm(at)}
@@ -464,7 +464,7 @@ export function ThreadMessage({ m, channel, now, jailed, marked, answered = fals
     <article id={`reply-${m.id}`} aria-label={head.headline || "챗봇 글"} aria-current={marked ? "true" : undefined} className={`flex flex-col gap-2.5 px-5 py-5 ${marked ? "bg-accent-soft/50" : ""}`}>
       <MessageHead label={m.parent ? head.label : "알림"} at={parseTime(m.createdAt) ?? 0} m={m} jailed={jailed} />
       {headline && head.headline ? (
-        <h3 className="text-[17px] leading-snug font-bold text-ink">
+        <h3 className="text-lg leading-snug font-bold text-ink">
           <SlackInline text={head.headline} />
         </h3>
       ) : null}
@@ -507,7 +507,7 @@ export function RepeatLine({
         <span className="text-ink-3">· 다시 조사하지 않음</span>
       </button>
       {open ? (
-        <div className="ml-3 rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+        <div className="unfold ml-3 rounded-lg border border-line bg-surface px-3 py-2 text-sm">
           {r.verdict ? (
             <p className="text-ink">
               <span className="font-semibold">그때의 결론</span> {r.verdict}

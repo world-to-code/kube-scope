@@ -481,7 +481,7 @@ export function QuickGrant({
                       />
                       <span>{p.label}</span>
                       {p.change ? (
-                        <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-[11px] font-bold text-st-degraded">
+                        <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-2xs font-bold text-st-degraded">
                           바꿈
                         </span>
                       ) : null}

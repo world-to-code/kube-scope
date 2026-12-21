@@ -10,6 +10,10 @@
    상태색(빨강·호박·청록·자주·초록)은 상태에만 쓰고, 항상 모양이 다른 아이콘과 같이 나온다. */
 :root {
   color-scheme: light;
+  /* 움직임: 색은 fast, 나타나고 펼치는 것은 move. 무엇이 어디서 왔는지 알릴 때만 쓴다. */
+  --fast: 120ms;
+  --move: 220ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.3, 1);
   --time-col: 116px; /* 날짜까지 나오는 시각(MM-DD HH:MM:SS)이 한 줄에 들어가는 폭 */
   --bg: #f0f1ed;
   --surface: #ffffff;
@@ -49,6 +53,7 @@
   --st-unknown: #686c77;
   --st-unknown-soft: #e9eae6;
 
+  --shadow-card: 0 1px 2px rgb(21 23 28 / 0.05);
   --shadow-pop: 0 10px 30px rgb(21 23 28 / 0.16), 0 1px 3px rgb(21 23 28 / 0.1);
 }
 
@@ -92,6 +97,7 @@
   --st-unknown: #8b90a0;
   --st-unknown-soft: #272a35;
 
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 12px 34px rgb(0 0 0 / 0.55), 0 1px 3px rgb(0 0 0 / 0.4);
 }
 
@@ -154,6 +160,7 @@
   --text-3xl--line-height: 2.625rem;
 
   --shadow-pop: var(--shadow-pop);
+  --shadow-card: var(--shadow-card);
 }
 
 @layer base {
@@ -188,6 +195,21 @@
   button:disabled {
     cursor: default;
   }
+  /* 올리거나 골랐을 때 색이 뚝 바뀌지 않게 한다. 자리와 크기는 움직이지 않는다. */
+  a,
+  button,
+  select,
+  input,
+  textarea,
+  summary,
+  tr,
+  label {
+    transition:
+      color var(--fast) ease-out,
+      background-color var(--fast) ease-out,
+      border-color var(--fast) ease-out,
+      opacity var(--fast) ease-out;
+  }
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -209,6 +231,89 @@
 @utility display {
   font-weight: 800;
   letter-spacing: -0.02em;
+}
+
+/* ---------- 움직임 ----------
+   화면마다 따로 만들지 않고 아래 이름을 쓴다. 움직임 줄이기 설정이면 모두 멈춘다 (아래 prefers-reduced-motion). */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* 대화 상자 뒤의 가림막 */
+.fade-in {
+  animation: fade-in 160ms ease-out;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+/* 단추에서 열리는 작은 창과 대화 상자 */
+.pop-in {
+  animation: pop-in 180ms var(--ease);
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+  }
+}
+/* 누르면 그 자리에서 펼쳐지는 내용. 높이까지 펼 수 있는 브라우저에서는 아래 줄들이 밀려나는 것이 보인다. */
+.unfold {
+  animation: unfold var(--move) var(--ease);
+}
+@supports (interpolate-size: allow-keywords) {
+  @keyframes unfold-height {
+    from {
+      height: 0;
+      padding-block: 0;
+      opacity: 0;
+      overflow: clip;
+    }
+    99% {
+      overflow: clip;
+    }
+  }
+  .unfold {
+    interpolate-size: allow-keywords;
+    animation-name: unfold-height;
+  }
+}
+/* 화면을 열 때 칸들이 차례로 놓인다. 여섯 번째부터는 기다리지 않는다. */
+.stagger > * {
+  animation: rise-in 280ms var(--ease) backwards;
+}
+.stagger > :nth-child(2) {
+  animation-delay: 40ms;
+}
+.stagger > :nth-child(3) {
+  animation-delay: 80ms;
+}
+.stagger > :nth-child(4) {
+  animation-delay: 120ms;
+}
+.stagger > :nth-child(n + 5) {
+  animation-delay: 150ms;
+}
+@keyframes row-new {
+  from {
+    background-color: var(--accent-soft);
+  }
+}
+/* 보고 있는 동안 새로 들어온 줄: 강조색이 천천히 빠진다 */
+.row-new {
+  animation: row-new 2.4s ease-out;
+}
+@keyframes mark-in {
+  from {
+    transform: scaleY(0.3);
+    opacity: 0;
+  }
+}
+/* 메뉴에서 지금 있는 곳의 막대 */
+.mark-in {
+  animation: mark-in var(--move) var(--ease);
 }
 
 /* 로딩 뼈대 */
@@ -449,6 +554,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --fast: 0ms;
+    --move: 0ms;
+  }
   .scene-node,
   .scene-node path,
   .scene-link,
@@ -467,6 +576,14 @@
   .scene-shake,
   .scene-wait,
   .scene-flow,
+  .animate-spin,
+  .animate-pulse,
+  .fade-in,
+  .pop-in,
+  .unfold,
+  .stagger > *,
+  .row-new,
+  .mark-in,
   .rise-in,
   .slide-in,
   .slide-in-left,

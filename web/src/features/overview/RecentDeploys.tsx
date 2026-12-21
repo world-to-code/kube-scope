@@ -23,7 +23,7 @@ export function RecentDeploys() {
   const items = q.data?.items ?? [];
   if (items.length === 0) return null;
   return (
-    <section aria-labelledby="deploys-title" className="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
+    <section aria-labelledby="deploys-title" className="flex min-w-0 flex-col rounded-xl border border-line bg-surface shadow-card">
       <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-2">
         <h2 id="deploys-title" className="text-base font-bold text-ink">
           최근 배포

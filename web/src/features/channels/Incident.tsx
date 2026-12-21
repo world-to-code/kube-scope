@@ -48,14 +48,14 @@ export function IncidentCard({ incident: i, jailed, open, onOpen }: { incident: 
             {t.text}
           </span>
           {pending ? <span className="rounded bg-accent-soft px-2 py-0.5 text-xs font-bold text-accent">승인 기다림</span> : null}
-          <time dateTime={card.createdAt} title={formatFull(at)} className="tnum ml-auto text-[13px] text-ink-3">
+          <time dateTime={card.createdAt} title={formatFull(at)} className="tnum ml-auto text-xs text-ink-3">
             {hhmm(at)}
           </time>
         </span>
         <span className="text-base leading-snug font-bold text-ink">
           <SlackInline text={titleOf(card)} />
         </span>
-        <span className="grid w-full grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-[15px] leading-relaxed text-ink">
+        <span className="grid w-full grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-base leading-relaxed text-ink">
           {impact ? (
             <>
               <span className="text-ink-3">영향</span>
@@ -69,12 +69,12 @@ export function IncidentCard({ incident: i, jailed, open, onOpen }: { incident: 
               <span className="text-ink-3">{latest.label || "진행"}</span>
               <span>
                 <SlackInline text={latest.text} />
-                <span className="tnum ml-2 text-[13px] text-ink-3">{hhmm(latest.at)}</span>
+                <span className="tnum ml-2 text-xs text-ink-3">{hhmm(latest.at)}</span>
               </span>
             </>
           ) : null}
         </span>
-        <span className="flex w-full flex-wrap items-center gap-x-3 text-[13px] text-ink-3">
+        <span className="flex w-full flex-wrap items-center gap-x-3 text-xs text-ink-3">
           {where ? <span className="min-w-0 truncate">{where}</span> : null}
           {repeats.length > 0 ? <span>{`같은 상황 ${repeats.length}번 더`}</span> : null}
           <span className="ml-auto inline-flex items-center gap-1 font-bold text-accent">
