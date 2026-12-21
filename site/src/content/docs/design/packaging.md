@@ -22,9 +22,8 @@ flowchart LR
   H[손으로 쓰는 것<br/>values · 들어오는 길 · 비밀값 생성 · 값 확인<br/>채널 hooks · 다른 클러스터 수집 · extraObjects] --> C
   C --> CI{deploy CI}
   CI -->|genchart -check| S1[deploy/ 와 같은지]
-  CI -->|게시본과 비교| S2[바꿨으면 version 도 올렸는지]
   CI -->|kind| S3[설치 · Ready · 빠른 시작 · 업그레이드 · 두 번째 클러스터]
-  S3 -->|main| P[OCI 게시<br/>ghcr.io/.../charts]
+  C -->|버전 태그| P[release: OCI 게시<br/>ghcr.io/.../charts]
 ```
 
 **kustomize 가 원본.** `deploy/base` 는 부품, `deploy/cluster` 는 클러스터 범위의 권한과 정책, `deploy/install` 은 설치용 덧씌우기, `deploy/components` 는 골라 켜는 것(Cilium 네트워크 정책, External Secrets, Prometheus, Loki, Hubble, GitHub, MCP 클라이언트)입니다.
