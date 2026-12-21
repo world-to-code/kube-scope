@@ -134,17 +134,52 @@ function Row({ it, now, namespace, fixes }: { it: Incident; now: number; namespa
   };
   const detailId = `incident-${it.id}`;
   return (
-    <li className="border-b border-line px-5 py-4">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <StatePill it={it} now={now} />
-        <span className="flex min-w-0 items-center gap-2">
-          <KindBadge kind={it.root.kind} />
-          <Link to={{ pathname: `/inspect/${encodeURIComponent(it.root.uid)}`, search: carrySearch(url) }} className="truncate text-base font-bold text-ink hover:text-accent hover:underline" title={`${it.root.name} 자세히 보기`}>
-            {it.root.name}
-          </Link>
-          <span className="text-sm text-ink-3">{namespaceLabel(it.root.namespace)}</span>
-        </span>
-        <span className="ml-auto flex flex-wrap items-center gap-2">
+    <li className="border-b border-line px-5 py-3.5">
+      <div className="grid gap-x-5 gap-y-2 lg:grid-cols-[190px_minmax(0,1fr)_auto]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-ink-2 lg:flex-col lg:items-start">
+          <StatePill it={it} now={now} />
+          <span className="inline-flex items-baseline gap-1">
+            <TimeText iso={it.start} relative={false} />
+            부터
+          </span>
+          {it.end !== null ? (
+            <span className="inline-flex items-baseline gap-1">
+              <TimeText iso={it.end} relative={false} />
+              까지
+            </span>
+          ) : null}
+        </div>
+        <div className="min-w-0">
+          <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <KindBadge kind={it.root.kind} />
+            <Link to={{ pathname: `/inspect/${encodeURIComponent(it.root.uid)}`, search: carrySearch(url) }} className="min-w-0 truncate text-base font-bold text-ink hover:text-accent hover:underline" title={`${it.root.name} 자세히 보기`}>
+              {it.root.name}
+            </Link>
+            <span className="text-sm text-ink-3">{namespaceLabel(it.root.namespace)}</span>
+          </p>
+          <p className="mt-1.5 flex flex-wrap items-baseline gap-x-3 text-[15px]">
+            <span className={`font-bold ${it.severe ? "text-st-error" : "text-st-degraded"}`}>{headline(it)}</span>
+            {it.restarts > 0 ? <span className="tnum text-sm text-ink-2">재시작 {it.restarts}회{it.oomKills > 0 ? ` (그중 OOM ${it.oomKills}회)` : ""}</span> : null}
+          </p>
+          {top ? (
+            <p className="mt-1 line-clamp-2 text-sm break-words text-ink-2" title={top.message}>
+              {top.message}
+              <span className="tnum text-ink-3"> ×{top.count}</span>
+            </p>
+          ) : null}
+          <RelatedFixes fixes={incidentFixes(it, fixes, now)} root={it.root} />
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={detailId}
+            onClick={() => setOpen((v) => !v)}
+            className="mt-1.5 -ml-1 inline-flex h-7 items-center gap-1 rounded-md px-1 text-sm font-semibold text-accent hover:underline"
+          >
+            {open ? <ChevronDownIcon width={14} height={14} /> : <ChevronRightIcon width={14} height={14} />}
+            근거와 관련 리소스 {it.memberCount}개{(it.warnings?.length ?? 0) > 1 ? ` · 경고 ${it.warnings?.length}가지` : ""}
+          </button>
+        </div>
+        <div className="flex flex-wrap items-start gap-2">
           {replay ? (
             <Link to={replay} className={BUTTON} title="장애 10분 전부터 끝날 때까지 관련 리소스가 어떻게 움직였는지 순서대로 봅니다">
               <ReplayIcon width={14} height={14} />
@@ -155,52 +190,17 @@ function Row({ it, now, namespace, fixes }: { it: Incident; now: number; namespa
             <RewindIcon width={14} height={14} />
             시작 순간 보기
           </Link>
-        </span>
+        </div>
       </div>
-      <p className={`mt-2 text-base font-bold ${it.severe ? "text-st-error" : "text-st-degraded"}`}>{headline(it)}</p>
-      <p className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-ink-2">
-        <span className="inline-flex items-baseline gap-1">
-          <TimeText iso={it.start} />
-          부터
-        </span>
-        {it.end !== null ? (
-          <span className="inline-flex items-baseline gap-1">
-            <TimeText iso={it.end} relative={false} />
-            까지
-          </span>
-        ) : null}
-        {it.restarts > 0 ? <span className="tnum">재시작 {it.restarts}회{it.oomKills > 0 ? ` (그중 OOM ${it.oomKills}회)` : ""}</span> : null}
-      </p>
-      <ul aria-label="이유" className="mt-2 flex flex-wrap gap-1.5">
-        {it.reasons.map((r) => (
-          <li key={r.reason} className="tnum rounded border border-line bg-raised px-2 py-0.5 text-xs text-ink-2" title={explainReason(r.reason) ?? reasonTitle(r.reason)}>
-            <span className="font-semibold text-ink">{r.reason}</span> · 리소스 {r.resources}개
-          </li>
-        ))}
-      </ul>
-      {top ? (
-        <p className="mt-2 min-w-0 text-sm text-ink-2">
-          <span className="font-semibold text-ink">{top.reason}</span>
-          <span className="tnum text-ink-3"> ×{top.count}</span>
-          <span className="text-ink-3"> · {top.resource.name}</span>
-          <span className="block truncate text-xs text-ink-3" title={top.message}>
-            {top.message}
-          </span>
-        </p>
-      ) : null}
-      <RelatedFixes fixes={incidentFixes(it, fixes, now)} root={it.root} />
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={detailId}
-        onClick={() => setOpen((v) => !v)}
-        className="mt-2 inline-flex h-8 items-center gap-1 rounded-md px-1 text-sm font-semibold text-accent hover:underline"
-      >
-        {open ? <ChevronDownIcon width={14} height={14} /> : <ChevronRightIcon width={14} height={14} />}
-        근거와 관련 리소스 {it.memberCount}개{(it.warnings?.length ?? 0) > 1 ? ` · 경고 ${it.warnings?.length}가지` : ""}
-      </button>
       {open ? (
-        <div id={detailId}>
+        <div id={detailId} className="lg:pl-[210px]">
+          <ul aria-label="이유" className="mt-2 flex flex-wrap gap-1.5">
+            {it.reasons.map((r) => (
+              <li key={r.reason} className="tnum rounded border border-line bg-raised px-2 py-0.5 text-xs text-ink-2" title={explainReason(r.reason) ?? reasonTitle(r.reason)}>
+                <span className="font-semibold text-ink">{r.reason}</span> · 리소스 {r.resources}개
+              </li>
+            ))}
+          </ul>
           <Evidence it={it} />
           <div className="mt-3 empty:hidden">
             <AskAbout resource={it.root} at={it.end === null ? url.at : it.start} />
@@ -238,7 +238,8 @@ export default function IncidentsPage() {
   const [text, setText] = useSearchText();
   const found = text.trim();
   const all = query.data?.items ?? [];
-  const items = all.filter((i) => incidentMatches(i, found));
+  // 진행 중인 것이 먼저 (나머지 차례는 서버가 준 대로)
+  const items = all.filter((i) => incidentMatches(i, found)).sort((a, b) => Number(a.end !== null) - Number(b.end !== null));
   const ongoing = items.filter((i) => i.end === null).length;
   const scope = url.namespace ? `${namespaceLabel(url.namespace)} 네임스페이스, ` : "";
   const until = url.at ? "보고 있는 시점까지 " : "최근 ";

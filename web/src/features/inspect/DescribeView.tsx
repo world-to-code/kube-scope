@@ -13,17 +13,17 @@ export function DescribeView({ data, onSelect }: { data: ResourceDetailResponse;
       <div className="mb-3">
         <CopyTextButton text={describeText(sections)} label="글로 복사" />
       </div>
-      <div className="max-w-[1200px] font-mono text-sm leading-relaxed">
+      <div className="max-w-[1000px] text-sm leading-relaxed">
         {sections.map((s) => (
           <section key={s.id} aria-label={s.title} className="border-t border-line py-3 first:border-t-0">
-            <h2 className="mb-1 font-sans text-base font-bold text-ink">{s.title}</h2>
-            {s.note ? <p className="mb-1 font-sans text-sm text-ink-3">{s.note}</p> : null}
+            <h2 className="mb-1 text-base font-bold text-ink">{s.title}</h2>
+            {s.note ? <p className="mb-1 text-sm text-ink-3">{s.note}</p> : null}
             {s.groups.map((g, gi) => (
               <div key={g.title ?? gi} className="mb-2 last:mb-0">
                 {g.title ? <h3 className="mb-0.5 font-bold text-ink-2">{g.title}</h3> : null}
                 <dl className={g.title ? "pl-4" : ""}>
                   {g.rows.map((r, i) => (
-                    <div key={`${r.key}-${i}`} className="grid gap-x-4 py-0.5 md:grid-cols-[minmax(160px,280px)_minmax(0,1fr)]">
+                    <div key={`${r.key}-${i}`} className="grid gap-x-4 py-0.5 md:grid-cols-[220px_minmax(0,1fr)]">
                       <dt className="break-all text-ink-3">{r.key}</dt>
                       <dd className={`min-w-0 break-words whitespace-pre-wrap ${r.tone === "warn" ? "font-bold text-st-degraded" : "text-ink"}`}>
                         {r.ref ? (

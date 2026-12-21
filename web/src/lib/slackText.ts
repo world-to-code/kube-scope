@@ -151,3 +151,34 @@ export function botBlocks(body: string, opts: { answered?: boolean } = {}): BotB
   if (out[out.length - 1]?.t === "gap") out.pop();
   return out;
 }
+
+/**
+ * 스레드 답글의 머리. 본문 첫 줄이 "수정안 · PR 을 올릴 수 있음" 모양이면 그것을, 아니면 제목을 쓴다.
+ * 제목이 없거나("-") 본문 첫 줄이 긴 문장이면 머리 없이 본문만 둔다.
+ */
+export function replyHead(title: string, body: string): { label: string; headline: string; rest: string } {
+  const lines = body.split("\n");
+  const lead = /^([^\s·:`]{1,8}) · (.{1,40})$/.exec(lines[0] ?? "");
+  if (lead?.[1] && lead[2]) return { label: lead[1], headline: lead[2], rest: lines.slice(1).join("\n").replace(/^\n+/, "") };
+  if (title.replace(/[-\s]/g, "") === "") return { label: "", headline: "", rest: body };
+  const head = cardHead(title, body);
+  // 갈래가 없는 제목은 본문 첫 줄을 자른 것뿐이다
+  return head.label && plainOf(head.headline).length <= 80 ? head : { label: head.label, headline: "", rest: body };
+}
+
+export interface TextLine {
+  /** 목록이면 앞에 붙는 것: 점이나 번호 */
+  mark: string;
+  depth: 0 | 1;
+  /** 경과의 시각 (줄이 `시:분` 으로 시작할 때) */
+  time: string;
+  v: string;
+}
+
+/** 글 한 줄을 목록 표시, 시각, 내용으로 나눈다. */
+export function textLine(line: string): TextLine {
+  const m = /^(\s*)([•◦-]|\d+\.)\s+(.*)$/.exec(line);
+  const v = m?.[3] ?? line.trim();
+  const t = m ? /^`(\d{1,2}:\d{2}(?::\d{2})?)`\s*(.*)$/.exec(v) : null;
+  return { mark: m ? (/\d/.test(m[2] ?? "") ? (m[2] ?? "") : "•") : "", depth: m && (m[2] === "◦" || (m[1] ?? "").length >= 2) ? 1 : 0, time: t?.[1] ?? "", v: t?.[2] ?? v };
+}

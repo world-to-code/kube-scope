@@ -26,7 +26,7 @@ import type {
   UsageResponse,
 } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
-import { buildChannels, buildProposals } from "./channels.ts";
+import { buildChannels, buildProposals, buildQuestions } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { phaseFinder } from "./phase.ts";
 import { POLICIES, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, type MockWorkload } from "./reach.ts";
@@ -784,7 +784,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/proposals") return { items: buildProposals(clock()) };
     if (path === "/network/flows") return { state: "not_configured", ...window, items: [], truncated: false };
     if (path === "/rooms/access") return { canAsk: false };
-    if (path === "/access/audit" || path === "/access/audit/questions") return { items: [], next: 0 };
+    if (path === "/access/audit/questions") return { items: buildQuestions(clock()), next: 0 };
+    if (path === "/access/audit") return { items: [], next: 0 };
     if (["/channel-messages", "/channel-hooks", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
     return undefined;
   }
