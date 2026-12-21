@@ -41,12 +41,13 @@ export function causesOf(findings: readonly IncidentFinding[], start: string, ja
 export interface Moment {
   key: string;
   at: string;
-  kind: "change" | "start" | "restart" | "fix" | "end";
+  kind: "change" | "start" | "restart" | "fix" | "end" | "deploy" | "step";
   title: string;
   detail?: string;
-  /** 장애 시작과 견준 때 */
+  /** 시작과 견준 때 */
   when: string;
-  fix?: string;
+  /** 이어진 화면 */
+  href?: string;
 }
 
 /** 장애의 경과를 시각 순으로: 앞의 변경, 시작, 재시작의 처음과 마지막, 수정안, 회복. */
@@ -73,7 +74,7 @@ export function momentsOf(it: Incident, ev: Pick<IncidentEvidence, "findings" | 
     add({ key: `r${who}`, at: first.at, kind: "restart", title: first === last && total > 1 ? `컨테이너 재시작 ${total}회` : total > 1 ? "컨테이너가 재시작하기 시작함" : "컨테이너 재시작", detail: `${who} (${why(first)})` });
     if (first !== last) add({ key: `l${who}`, at: last.at, kind: "restart", title: `마지막 재시작, 모두 ${total}회`, detail: `${who} (${why(last)})` });
   }
-  for (const f of fixes) add({ key: `f${f.id}`, at: f.createdAt, kind: "fix", title: `수정안 만듦: ${f.title || f.id.slice(0, 8)}`, fix: f.id });
+  for (const f of fixes) add({ key: `f${f.id}`, at: f.createdAt, kind: "fix", title: `수정안 만듦: ${f.title || f.id.slice(0, 8)}`, href: `/fixes/${f.id}` });
   if (it.end !== null) add({ key: "end", at: it.end, kind: "end", title: "회복" });
 
   // 같은 시각이면 넣은 차례대로 (변경 → 시작 → 재시작 → 회복)

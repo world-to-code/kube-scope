@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"sort"
@@ -427,8 +428,78 @@ type rolloutItem struct {
 	Pods       int         `json:"pods"`       // 이 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
 	// Origin 은 이 ReplicaSet 이 만들어질 때 적용돼 있던 Argo CD 배포(커밋)다. Argo CD 가 관리하지 않으면 없다.
 	Origin *origin `json:"origin,omitempty"`
+	// Changes 는 이 배포로 바뀐 이미지·요청·제한이다. 비교할 앞 기록이 없으면 null, 비교했는데 그대로면 빈 배열.
+	Changes []rolloutChange `json:"changes"`
 
 	row store.ResourceRow
+}
+
+type rolloutChange struct {
+	What      string `json:"what"` // image | container | requests.memory | limits.cpu ...
+	Container string `json:"container,omitempty"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+}
+
+// rolloutNear: Deployment 의 템플릿이 바뀐 관측과 새 ReplicaSet 의 관측은 이만큼까지 떨어질 수 있다고 본다.
+const rolloutNear = 2 * time.Minute
+
+// fillChanges 는 배포마다 앞뒤 템플릿을 비교해 바뀐 것을 채운다. items 는 최신순이고, 최근 50건만 채운다.
+func (s *Server) fillChanges(ctx context.Context, items []*rolloutItem, obs []store.ObservationRow, from time.Time) {
+	byDep := map[string][]*rolloutItem{}
+	for _, it := range items[:min(len(items), 50)] {
+		byDep[it.Workload.UID] = append(byDep[it.Workload.UID], it)
+	}
+	rows := map[string][]store.ResourceRow{}
+	for uid := range byDep {
+		// 구간 앞의 마지막 모습. 없으면(그 뒤에 생긴 Deployment 등) 구간 안의 관측끼리만 비교한다.
+		if r, err := s.store.ResourceAt(ctx, s.cl(ctx), uid, from); err == nil {
+			rows[uid] = append(rows[uid], r)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			s.log.Warn("배포 앞의 모습 조회 실패", "err", err)
+		}
+	}
+	for _, o := range obs {
+		if _, ok := byDep[o.UID]; ok && !o.Deleted {
+			rows[o.UID] = append(rows[o.UID], o.ResourceRow)
+		}
+	}
+	for uid, its := range byDep {
+		var prev *objectJSON
+		var since time.Time // 템플릿을 처음 본 때
+		for _, r := range rows[uid] {
+			cur := parseObject(r.StatusJSON)
+			if len(cur.Spec.Template.Containers) == 0 {
+				continue // 템플릿이 없는 관측(예전 수집기)은 건너뛴다
+			}
+			if prev == nil {
+				prev, since = &cur, r.ObservedAt
+				continue
+			}
+			near := nearestRollout(its, r.ObservedAt)
+			for _, d := range templateDiffs(r.ObservedAt, ResourceRef{}, *prev, cur) {
+				if near != nil && d.What != "replicas" {
+					near.Changes = append(near.Changes, rolloutChange{What: d.What, Container: d.Container, From: d.From, To: d.To})
+				}
+			}
+			prev = &cur
+		}
+		for _, it := range its {
+			if it.Changes == nil && prev != nil && since.Before(it.StartedAt.Add(-rolloutNear)) {
+				it.Changes = []rolloutChange{}
+			}
+		}
+	}
+}
+
+func nearestRollout(items []*rolloutItem, at time.Time) *rolloutItem {
+	var best *rolloutItem
+	for _, it := range items {
+		if d := it.StartedAt.Sub(at).Abs(); d <= rolloutNear && (best == nil || d < best.StartedAt.Sub(at).Abs()) {
+			best = it
+		}
+	}
+	return best
 }
 
 // rollouts 는 구간 안에서 시작된 배포(Deployment 가 새 ReplicaSet 을 만든 때)를 최신순으로 돌려준다.
@@ -479,6 +550,7 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].StartedAt.After(items[j].StartedAt) })
+	s.fillChanges(r.Context(), items, obs, from)
 	// 어느 커밋의 배포였나: 최근 50건까지. 상태를 못 읽어도 목록은 그대로 준다.
 	// 새 ReplicaSet 없이 바뀐 동기화(syncs)도 같은 상태에서 찾는다.
 	syncs := []*syncItem{}

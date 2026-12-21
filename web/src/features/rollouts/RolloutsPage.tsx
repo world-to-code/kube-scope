@@ -1,188 +1,146 @@
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { incidentsQuery, rolloutsQuery } from "../../api/queries";
-import type { Incident, Rollout, RolloutSync } from "../../api/types";
+import type { Incident, Rollout } from "../../api/types";
 import { ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
+import { MidName } from "../../components/MidName";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { StatusIcon } from "../../components/StatusIcon";
 import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
+import { headline } from "../../lib/incidents";
 import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
-import { incidentsLink } from "../../lib/recordLinks";
-import { parseTime } from "../../lib/time";
-import { DeployCommit, RolloutCommit } from "../../components/RolloutCommit";
-import { replaySearch, rolloutDuration, rolloutWindow } from "../../lib/replay";
+import { DEFAULT_SPAN, SPANS, changesText, commitOf, entriesOf, entryMatches, resultOf, type Entry, type Result } from "../../lib/rollouts";
+import { useSearchText } from "../../lib/useSearchText";
 
-const HOUR = 3_600_000;
-const SPANS = [
-  { key: "1h", ms: HOUR, label: "1시간" },
-  { key: "6h", ms: 6 * HOUR, label: "6시간" },
-  { key: "24h", ms: 24 * HOUR, label: "24시간" },
-] as const;
-const DEFAULT_SPAN = "6h";
+const NO_ITEMS: Rollout[] = [];
+const NO_INCIDENTS: Incident[] = [];
 
-// 넓으면 표, 좁으면 한 건을 여러 줄로 쌓는다 (옆으로 밀지 않게).
-const COLS = "lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.4fr)_168px_minmax(150px,0.8fr)_72px_92px] lg:gap-4";
-const ROW = `flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-3 lg:grid lg:min-h-[52px] lg:py-2 ${COLS}`;
-
-/** 배포한 지 한 시간 안에 같은 워크로드에서 시작된 장애 수. 시간 순서만 본 것이라 원인이라고 하지 않는다. */
-function troubleAfter(r: Rollout, incidents: readonly Incident[]): number {
-  const at = parseTime(r.startedAt) ?? 0;
-  return incidents.filter((i) => {
-    const start = parseTime(i.start) ?? 0;
-    return i.root.uid === r.workload.uid && start >= at && start <= at + HOUR;
-  }).length;
-}
-
-function Row({ rollout, namespace, now, trouble }: { rollout: Rollout; namespace: string | null; now: number; trouble: number }) {
-  const win = rolloutWindow(rollout, now);
-  const unfinished = rollout.finishedAt === null;
+/** 바뀐 것 한 줄: 커밋 제목, 그다음 이미지 변화. 둘 다 모르면 새 ReplicaSet 이름. */
+function Changed({ entry }: { entry: Entry }) {
+  const commit = commitOf(entry.rollout ? entry.rollout.origin : entry.sync);
+  const changed = entry.sync?.changed ?? [];
+  const what = entry.rollout
+    ? changesText(entry.rollout.changes)
+    : `리소스 ${changed.length}개 바뀜: ${changed.slice(0, 2).map((c) => `${c.kind} ${c.name}`).join(", ")}${changed.length > 2 ? ` 외 ${changed.length - 2}개` : ""}`;
+  if (!commit && !what) return <span className="truncate text-sm text-ink-3">{`새 ReplicaSet ${entry.rollout?.replicaSet.name ?? ""}`}</span>;
   return (
-    <li className="border-b border-line">
-      {/* 줄 전체가 재연으로 간다: 이름의 링크를 줄 크기로 늘린다. 커밋·PR 링크는 그 위에 따로 있다. */}
-      <div className={`group relative ${ROW} hover:bg-raised`}>
-        <span className="flex min-w-0 items-center gap-2.5">
-          <KindBadge kind={rollout.workload.kind} />
-          <Link
-            to={{ pathname: `/replay/${encodeURIComponent(rollout.workload.uid)}`, search: replaySearch({ namespace, from: win.from, to: win.to }) }}
-            aria-label={`${rollout.workload.name} 재연 보기`}
-            title={rollout.workload.name}
-            className="truncate text-base font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
-          >
-            {rollout.workload.name}
-          </Link>
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-sm">
+      {commit ? (
+        <span className="max-w-full min-w-0 truncate text-ink" title={commit.title || undefined}>
+          {commit.title || <span className="font-mono">{commit.sha}</span>}
+          {commit.pull !== null ? <span className="text-ink-3">{` #${commit.pull}`}</span> : null}
         </span>
-        <span className="truncate text-sm text-ink-2">{namespaceLabel(rollout.workload.namespace)}</span>
-        <RolloutCommit rollout={rollout} />
-        <TimeText iso={rollout.startedAt} />
-        <span
-          className={`tnum text-sm ${unfinished ? "text-ink-2" : "font-semibold text-ink"}`}
-          title={unfinished ? "Deployment 가 다시 안정된 시각이 기록되지 않았습니다. 아직 진행 중이거나, 알 수 없는 경우입니다. 실패했다는 뜻은 아닙니다." : undefined}
-        >
-          {rolloutDuration(rollout)}
-          {trouble > 0 ? (
-            <Link
-              to={incidentsLink(rollout.workload)}
-              title="배포가 시작된 뒤 한 시간 안에 이 워크로드에서 시작된 장애입니다. 원인이라는 뜻은 아닙니다."
-              className="relative z-10 block w-fit text-xs font-bold text-st-error hover:underline"
-            >
-              {`배포 뒤 장애 ${trouble}건`}
-            </Link>
-          ) : null}
-        </span>
-        <span className="tnum text-right text-sm text-ink">
-          <span className="lg:hidden">Pod </span>
-          {rollout.pods}
-        </span>
-        <span className="hidden h-8 items-center justify-end gap-1 text-sm font-bold whitespace-nowrap text-accent group-hover:underline lg:inline-flex">
-          재연 보기
-          <ChevronRightIcon width={14} height={14} />
-        </span>
-      </div>
-    </li>
+      ) : null}
+      {what ? <span className="max-w-full min-w-0 truncate text-ink-2">{what}</span> : null}
+    </span>
   );
 }
 
-const CHANGE_TEXT = { Created: "생성", Updated: "변경" } as const;
-
-/** 새 ReplicaSet 없이 끝난 Argo CD 동기화. 바뀐 리소스 목록은 펼쳐 본다. */
-function SyncRow({ sync }: { sync: RolloutSync }) {
-  const [open, setOpen] = useState(false);
-  const namespaces = [...new Set(sync.changed.map((c) => c.namespace))];
-  const head = sync.changed.slice(0, 2).map((c) => `${c.kind} ${c.name}`).join(", ");
-  const summary = `바뀐 리소스 ${sync.changed.length}개: ${head}${sync.changed.length > 2 ? ` 외 ${sync.changed.length - 2}개` : ""}`;
+/** 목록의 한 줄: 어디에, 무엇이 바뀌었고, 어떻게 끝났나. 나머지는 상세에 있다. */
+function Row({ entry, result, search }: { entry: Entry; result: Result | null; search: string }) {
+  const target = entry.rollout?.workload ?? entry.sync?.application;
+  if (!target) return null;
+  const spaces = entry.sync ? [...new Set(entry.sync.changed.map((c) => c.namespace))] : [target.namespace];
+  const trouble = result?.incidents[0];
+  const ended = result ? result.text : "Argo CD 동기화";
+  const strong = result?.outcome === "done" || result?.outcome === "running";
   return (
-    <li className="border-b border-line" data-testid="rollout-sync">
-      <div className={ROW}>
-        <span className="flex min-w-0 items-center gap-2.5">
-          <KindBadge kind="Application" />
-          <span className="truncate text-base font-bold text-ink" title={sync.application.name}>
-            {sync.application.name}
+    <li className="border-b border-line" data-outcome={result?.outcome ?? "sync"}>
+      <Link to={{ pathname: `/rollouts/${encodeURIComponent(entry.id)}`, search }} className="grid grid-cols-[20px_minmax(0,1fr)_16px] items-start gap-x-3 px-4 py-3 hover:bg-raised focus-visible:outline-offset-[-2px] sm:grid-cols-[20px_minmax(0,1fr)_auto_16px] sm:gap-x-4 sm:px-5">
+        <span className="flex h-6 items-center">
+          <StatusIcon status={result?.status ?? "healthy"} size={18} decorative className={trouble || result?.outcome === "running" ? "" : "opacity-60"} />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex min-h-6 min-w-0 items-center gap-2">
+            <MidName name={target.name} className="text-base font-bold text-ink" />
+            <KindBadge kind={target.kind} className="h-5! w-auto! px-1.5!" />
+            <span className="max-w-[35%] shrink-0 truncate text-xs text-ink-3">{spaces.map(namespaceLabel).join(", ")}</span>
+          </span>
+          <Changed entry={entry} />
+          {trouble ? (
+            <span className={`truncate text-sm font-semibold ${trouble.end === null ? "text-st-error" : "text-st-degraded"}`}>{`배포 뒤 장애${trouble.end === null ? "" : " (회복됨)"}: ${headline(trouble)}`}</span>
+          ) : null}
+          <span className="tnum text-xs text-ink-3 sm:hidden">
+            {`${ended} · `}
+            <TimeText iso={entry.at} relative={false} />
           </span>
         </span>
-        <span className="truncate text-sm text-ink-2" title={namespaces.join(", ")}>
-          {namespaces.map((n) => namespaceLabel(n)).join(", ")}
+        <span className="tnum hidden flex-col items-end sm:flex">
+          <span className={`text-sm leading-6 ${strong ? "font-semibold text-ink" : "text-ink-2"}`}>{ended}</span>
+          <TimeText iso={entry.at} relative={false} className="[&>span]:text-xs [&>span]:font-normal [&>span]:text-ink-3" />
         </span>
-        <DeployCommit deploy={sync} sub={summary} />
-        <TimeText iso={sync.deployedAt} />
-        <span className="text-sm text-ink-2" title="새 ReplicaSet 을 만들지 않은 배포입니다. Argo CD 가 동기화를 끝낸 시각을 보여 줍니다.">
-          Argo CD 동기화
-        </span>
-        <span className="tnum text-right text-sm text-ink-3 max-lg:hidden">—</span>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className="inline-flex h-8 items-center justify-end gap-1 text-sm font-bold whitespace-nowrap text-accent hover:underline"
-        >
-          {open ? "접기" : "바뀐 것 보기"}
-        </button>
-      </div>
-      {open ? (
-        <ul aria-label={`${sync.application.name} 동기화로 바뀐 리소스`} className="unfold flex flex-wrap gap-x-5 gap-y-1 px-5 pb-3 pl-14 text-sm text-ink-2">
-          {sync.changed.map((c) => (
-            <li key={c.uid} className="flex items-center gap-2">
-              <KindBadge kind={c.kind} />
-              <span className="text-ink">{c.name}</span>
-              <span className="text-xs text-ink-3">{CHANGE_TEXT[c.change] ?? c.change}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+        <ChevronRightIcon width={16} height={16} className="mt-1 text-ink-3" />
+      </Link>
     </li>
   );
 }
+
+const GROUP = "inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong";
+const option = (on: boolean) => `h-8 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${on ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`;
+const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold hover:bg-raised";
 
 export default function RolloutsPage() {
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
+  const location = useLocation();
+  const [text, setText] = useSearchText();
   const now = useNow();
-  const span = SPANS.find((s) => s.key === sp.get("span")) ?? SPANS.find((s) => s.key === DEFAULT_SPAN) ?? SPANS[1];
+  const span = SPANS.find((s) => s.key === sp.get("span")) ?? SPANS[1];
   const query = useQuery(rolloutsQuery({ namespace: url.namespace, spanMs: span.ms, at: url.at }));
-  const items = query.data?.items ?? [];
-  const incidents = useQuery(incidentsQuery({ namespace: url.namespace, spanMs: span.ms, at: url.at })).data?.items ?? [];
-  const syncs = query.data?.syncs ?? [];
-  // 새 ReplicaSet 배포와 Argo CD 동기화를 한 줄로 시간순(최신 먼저)
-  const entries = [
-    ...items.map((r) => ({ at: r.startedAt, key: `r-${r.replicaSet.uid}-${r.startedAt}`, rollout: r as Rollout | null, sync: null as RolloutSync | null })),
-    ...syncs.map((y) => ({ at: y.deployedAt, key: `s-${y.application.uid}-${y.deployedAt}`, rollout: null, sync: y })),
-  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const scope = url.namespace ? `${namespaceLabel(url.namespace)} 네임스페이스의 ` : "";
+  const incidents = useQuery(incidentsQuery({ namespace: url.namespace, spanMs: span.ms, at: url.at })).data?.items ?? NO_INCIDENTS;
+  const items = query.data?.items ?? NO_ITEMS;
+  const ref = url.at ? Date.parse(url.at) : now;
+  const rows = entriesOf(items, query.data?.syncs ?? []).map((entry) => ({ entry, result: entry.rollout ? resultOf(entry.rollout, items, incidents, ref) : null }));
+  const found = rows.filter((r) => entryMatches(r.entry, text));
+  const troubled = found.filter((r) => r.result?.outcome === "trouble");
+  const onlyTrouble = sp.get("only") === "trouble";
+  const shown = onlyTrouble ? troubled : found;
+  const scope = url.namespace ? `${namespaceLabel(url.namespace)} 네임스페이스, ` : "";
   const until = url.at ? "보고 있는 시점까지 " : "최근 ";
 
-  const setSpan = (key: string) =>
+  const set = (key: string, value: string | null) =>
     setSp(
       (prev) => {
         const next = new URLSearchParams(prev);
-        if (key === DEFAULT_SPAN) next.delete("span");
-        else next.set("span", key);
+        if (value === null) next.delete(key);
+        else next.set(key, value);
         return next;
       },
       { replace: true },
     );
+  const setSpan = (key: string) => set("span", key === DEFAULT_SPAN ? null : key);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3">
-        <p className="min-w-0 text-sm text-ink-2">
-          <span className="font-bold text-ink">
-            {scope}
-            {until}
-            {span.label} 동안 시작된 배포{query.data ? ` ${entries.length}건` : ""}
-          </span>
-          <span className="ml-2">새 ReplicaSet 을 만든 배포와 Argo CD 동기화</span>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-5 py-3">
+        <p className="min-w-0 text-sm font-bold text-ink">
+          {scope}
+          {until}
+          {span.label} 동안의 배포{query.data ? ` ${rows.length}건` : ""}
         </p>
-        <div role="group" aria-label="구간" className="ml-auto inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong">
+        <input
+          type="search"
+          aria-label="배포 찾기"
+          placeholder="리소스 이름으로 찾기"
+          maxLength={120}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="ml-auto h-8 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 sm:w-56"
+        />
+        <div role="group" aria-label="결과" className={GROUP}>
+          <button type="button" aria-pressed={!onlyTrouble} onClick={() => set("only", null)} className={option(!onlyTrouble)}>
+            전체
+          </button>
+          <button type="button" aria-pressed={onlyTrouble} onClick={() => set("only", "trouble")} className={option(onlyTrouble)} title="배포가 시작된 뒤 한 시간 안에 같은 워크로드에서 장애가 시작된 배포">
+            배포 뒤 장애 <span className="tnum">{troubled.length}</span>
+          </button>
+        </div>
+        <div role="group" aria-label="구간" className={GROUP}>
           {SPANS.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              aria-pressed={s.key === span.key}
-              onClick={() => setSpan(s.key)}
-              className={`h-8 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${s.key === span.key ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
-            >
+            <button key={s.key} type="button" aria-pressed={s.key === span.key} onClick={() => setSpan(s.key)} className={option(s.key === span.key)}>
               {s.label}
             </button>
           ))}
@@ -190,46 +148,44 @@ export default function RolloutsPage() {
       </div>
 
       {query.isPending ? (
-        <SkeletonRows rows={8} height={52} />
+        <SkeletonRows rows={8} height={68} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : entries.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState
           title={`${until}${span.label} 동안 시작된 배포가 없습니다`}
           hint={
             <>
-              여기서 배포는 <strong>Deployment 가 새 ReplicaSet 을 만든 때</strong>(이미지나 설정이 바뀌어 Pod 를 새로 띄우는 경우)와 <strong>Argo CD 동기화로 리소스가 바뀐 때</strong>를
-              말합니다. Argo CD 밖에서 Pod 수만 늘리거나 줄인 것, StatefulSet·DaemonSet 의 변화는 여기에 나오지 않습니다 — 그런 것은 리소스 상세의 "재연 보기" 로 볼 수 있습니다.
+              <strong>Deployment 가 새 ReplicaSet 을 만든 때</strong>와 <strong>Argo CD 동기화로 리소스가 바뀐 때</strong>를 배포로 셉니다. Argo CD 밖에서 Pod 수만 바꾼 것과 StatefulSet·DaemonSet 의 변화는 리소스 상세의 "재연 보기" 로 봅니다.
             </>
           }
           action={
             span.key !== "24h" ? (
-              <button type="button" onClick={() => setSpan("24h")} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold hover:bg-raised">
+              <button type="button" onClick={() => setSpan("24h")} className={BUTTON}>
                 24시간으로 넓혀 보기
               </button>
             ) : undefined
           }
         />
+      ) : shown.length === 0 ? (
+        <EmptyState
+          title={found.length === 0 ? `‘${text.trim()}’ 의 배포가 없습니다` : "장애로 이어진 배포가 없습니다"}
+          hint={`${until}${span.label} 동안의 배포는 모두 ${rows.length}건입니다.`}
+          action={
+            <button type="button" onClick={() => (found.length === 0 ? setText("") : set("only", null))} className={BUTTON}>
+              전체 배포 보기
+            </button>
+          }
+        />
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="lg:min-w-[980px]">
-            <div className={`hidden items-center px-5 lg:grid ${COLS} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}>
-              <span>워크로드</span>
-              <span>네임스페이스</span>
-              <span>커밋 · 새 ReplicaSet</span>
-              <span>시작 시각</span>
-              <span>걸린 시간</span>
-              <span className="text-right">Pod 수</span>
-              <span />
-            </div>
-            <ul aria-label="배포 기록">
-              {entries.map((e) =>
-                e.rollout ? <Row key={e.key} rollout={e.rollout} namespace={url.namespace} now={now} trouble={troubleAfter(e.rollout, incidents)} /> : e.sync ? <SyncRow key={e.key} sync={e.sync} /> : null,
-              )}
-            </ul>
-            {query.data?.truncated ? <p className="px-5 py-3 text-sm text-ink-3">배포가 많아 최근 것만 보여 줍니다. 구간을 줄이거나 네임스페이스를 고르세요.</p> : null}
-            {query.isError ? <p className="px-5 py-3 text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
-          </div>
+          <ul aria-label="배포 기록">
+            {shown.map((r) => (
+              <Row key={r.entry.id} entry={r.entry} result={r.result} search={location.search} />
+            ))}
+          </ul>
+          {query.data?.truncated ? <p className="px-5 py-3 text-sm text-ink-3">배포가 많아 최근 것만 보여 줍니다. 구간을 줄이거나 네임스페이스를 고르세요.</p> : null}
+          {query.isError ? <p className="px-5 py-3 text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
         </div>
       )}
     </div>

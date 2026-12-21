@@ -830,8 +830,13 @@ type Coverage = "covered" | "none" | "exempt" | "unknown";
                  replicaSet: ResourceRef;     // 새로 만들어진 ReplicaSet
                  startedAt: string;
                  finishedAt: string | null;   // Deployment 가 다시 안정된 시각. 아직이거나 알 수 없으면 null
-                 pods: number }> }            // 그 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
+                 pods: number;                // 그 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
+                 changes: null | Array<{      // 앞 템플릿과 견줘 바뀐 이미지·요청·제한. 최근 50건까지
+                   what: string;              // image | container | requests.cpu | requests.memory | limits.cpu | limits.memory
+                   container?: string; from: string; to: string }> }> }
 ```
+
+`changes` 가 null 이면 비교할 앞 기록이 없는 것이고, 빈 배열이면 이미지와 요청·제한이 그대로인 배포다. 환경 변수 값은 저장하지 않아 비교하지 않는다.
 
 ## GET /api/v1/resources/{uid}/story?from=&to=
 

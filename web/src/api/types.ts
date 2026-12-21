@@ -406,6 +406,14 @@ export interface TimelineParams {
 
 // ---- 배포 기록과 재연 ----
 
+export interface RolloutChange {
+  /** image | container | requests.memory | limits.cpu … */
+  what: string;
+  container?: string;
+  from: string;
+  to: string;
+}
+
 export interface Rollout {
   /** Deployment */
   workload: ResourceRef;
@@ -418,6 +426,8 @@ export interface Rollout {
   pods: number;
   /** 이 배포를 일으킨 Argo CD 배포(커밋). Argo CD 가 관리하지 않으면 없다 */
   origin?: ResourceOrigin;
+  /** 앞 템플릿과 견줘 바뀐 이미지·요청·제한. 비교할 앞 기록이 없으면 null, 옛 백엔드는 보내지 않는다 */
+  changes?: RolloutChange[] | null;
 }
 
 /** 새 ReplicaSet 없이 끝난 Argo CD 동기화 한 번과 그때 바뀐 리소스 (CronJob·ConfigMap·Service·NetworkPolicy, 파드 틀을 안 바꾼 Deployment 등) */

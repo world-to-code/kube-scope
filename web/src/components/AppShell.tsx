@@ -281,7 +281,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/incidents", search: carry }} active={/^\/incidents(\/|$)/.test(location.pathname) || (onReplay && via === "incidents")} compact={compact} icon={<IncidentIcon {...iconSize} />}>
           장애
         </RailLink>
-        <RailLink to={{ pathname: "/rollouts", search: carry }} active={location.pathname === "/rollouts" || (onReplay && via === "rollouts")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
+        <RailLink to={{ pathname: "/rollouts", search: carry }} active={/^\/rollouts(\/|$)/.test(location.pathname) || (onReplay && via === "rollouts")} compact={compact} icon={<RolloutIcon {...iconSize} />}>
           배포 기록
         </RailLink>
         {me.data?.user || DEMO ? (
@@ -366,7 +366,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
         ? EXPLORER_TITLE[url.tab]
         : /^\/incidents(\/|$)/.test(location.pathname)
           ? "장애"
-        : location.pathname === "/rollouts"
+        : /^\/rollouts(\/|$)/.test(location.pathname)
           ? "배포 기록"
           : location.pathname.startsWith("/replay/")
             ? "재연"
