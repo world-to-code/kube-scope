@@ -69,13 +69,14 @@ type ReachImpact struct {
 // with 는 정책만 바꾼 모델이다. Pod 와 라벨은 같이 쓴다.
 func (m *reachModel) with(policies []store.ResourceRow) *reachModel {
 	next := *m
-	next.collected, next.rules, next.unread = true, nil, nil // 비교하는 정책이 적어도 하나 있으므로 수집은 되고 있다
+	next.collected, next.rules, next.unread, next.selected = true, nil, nil, nil // 비교하는 정책이 적어도 하나 있으므로 수집은 되고 있다
 	for _, r := range policies {
 		if networkPolicyGVR[r.Kind].Resource == "" {
 			continue
 		}
 		if rules, ok := reachRules(r); ok {
 			next.rules = append(next.rules, rules...)
+			next.cilium = next.cilium || r.Kind != "NetworkPolicy"
 		} else {
 			next.unread = append(next.unread, r)
 		}
@@ -387,15 +388,18 @@ func (s *Server) reachPreview(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	before := st.security
-	after := slices.Clone(before)
-	changed := slices.Clone(next)
-	policies := make([]PreviewPolicy, 0, len(next))
+	after, changed, policies := applyPolicies(st.security, next)
+	return map[string]any{"at": st.At, "policies": policies, "impact": newReachModel(st).impact(st.security, after, changed)}, nil
+}
+
+// applyPolicies 는 next 를 적용한 뒤의 정책 목록이다. 같은 이름의 정책은 바꾼다. changed 는 다른 정책(앞뒤 모두)이다.
+func applyPolicies(before, next []store.ResourceRow) (after, changed []store.ResourceRow, policies []PreviewPolicy) {
+	after, changed = slices.Clone(before), slices.Clone(next)
+	policies = make([]PreviewPolicy, 0, len(next))
 	for _, n := range next {
-		same := func(p store.ResourceRow) bool {
+		i := slices.IndexFunc(after, func(p store.ResourceRow) bool {
 			return p.Kind == n.Kind && p.Namespace == n.Namespace && p.Name == n.Name
-		}
-		i := slices.IndexFunc(after, same)
+		})
 		if i >= 0 {
 			changed = append(changed, after[i])
 			after[i] = n
@@ -407,5 +411,5 @@ func (s *Server) reachPreview(r *http.Request) (any, error) {
 	slices.SortFunc(policies, func(a, b PreviewPolicy) int {
 		return cmp.Or(strings.Compare(a.Namespace, b.Namespace), strings.Compare(a.Name, b.Name))
 	})
-	return map[string]any{"at": st.At, "policies": policies, "impact": newReachModel(st).impact(before, after, changed)}, nil
+	return after, changed, policies
 }

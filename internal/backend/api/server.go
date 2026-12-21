@@ -186,6 +186,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/security", h(s.security))
 	mux.Handle("GET /api/v1/security/reach", h(s.reach))
 	mux.Handle("GET /api/v1/security/reach/check", h(s.reachCheck))
+	mux.Handle("GET /api/v1/security/reach/matrix", h(s.reachMatrix))
+	mux.Handle("POST /api/v1/security/reach/test", h(s.reachTest))       // 계산만 한다
 	mux.Handle("POST /api/v1/security/reach/preview", h(s.reachPreview)) // 계산만 한다. 저장하거나 클러스터에 보내지 않는다
 	mux.Handle("GET /api/v1/security/policy-changes", h(s.policyChangeList))
 	mux.Handle("GET /api/v1/security/policy-changes/impact", h(s.policyChangeImpact))

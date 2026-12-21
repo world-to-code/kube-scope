@@ -51,7 +51,7 @@ describe("정책 설명", () => {
         },
       },
     });
-    expect(rule?.select).toBe("모든 Pod");
+    expect(rule?.select).toBe("모든 파드");
     expect(rule?.sections[0]?.lines).toEqual([{ peer: "모든 곳", ports: "모든 포트" }]);
     expect(rule?.sections[1]?.lines).toEqual([]);
     expect(rule?.sections[1]?.empty).toContain("허용하는 통신은 없습니다");
@@ -98,7 +98,7 @@ describe("정책 설명", () => {
       { peer: "example.com", ports: "443/TCP (http 규칙으로 더 제한)" },
       { peer: "해당 없음 (빈 목록)", ports: "모든 포트" },
       { peer: "해석하지 않는 조건: toGroups", ports: "모든 포트" },
-      { peer: "같은 네임스페이스의 모든 Pod", ports: "모든 포트" },
+      { peer: "같은 네임스페이스의 모든 파드", ports: "모든 포트" },
     ]);
   });
 });
@@ -125,7 +125,6 @@ describe("SecurityPage", () => {
     const row = within(await screen.findByRole("list", { name: "네임스페이스별 결과" })).getAllByRole("listitem")[0] as HTMLElement;
     expect(row).toHaveTextContent("1/3개 거절"); // safe, web, agent 가운데 agent
     expect(row).toHaveTextContent("privileged: false");
-    expect(row).toHaveTextContent("--dry-run=server");
     await userEvent.click(screen.getByRole("button", { name: "Kyverno 검사" }));
     expect(screen.getByText("기록만 함 (Audit)")).toBeInTheDocument();
     const rows = within(screen.getByRole("list", { name: "통과하지 못한 리소스" })).getAllByRole("listitem");

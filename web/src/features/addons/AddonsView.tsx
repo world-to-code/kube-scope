@@ -5,6 +5,7 @@ import { catalogKindsQuery, clusterInfoQuery, crdsQuery } from "../../api/querie
 import type { ResourceRef } from "../../api/types";
 import { ChevronDownIcon, ChevronLeftIcon, SearchIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
+import { SidePanel } from "../../components/SidePanel";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -258,7 +259,7 @@ export function AddonsView() {
   );
   return (
     <div className="flex h-full min-h-0">
-      <aside className={`min-h-0 w-full flex-col border-line md:flex md:w-[340px] md:shrink-0 md:border-r ${picked ? "hidden" : "flex"}`}>
+      <SidePanel id="addons" name="프로그램" covered={picked !== null}>
         <div className="shrink-0 border-b border-line px-4 py-3">
           <div className="relative">
             <SearchIcon width={15} height={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
@@ -277,7 +278,7 @@ export function AddonsView() {
             </>
           ) : null}
         </div>
-      </aside>
+      </SidePanel>
       <section aria-label={current?.name ?? "프로그램"} className={`min-h-0 min-w-0 flex-1 overflow-y-auto bg-bg md:block ${picked ? "" : "hidden"}`}>
         {picked ? (
           <button type="button" onClick={() => pick(null)} className="mx-5 mt-4 inline-flex items-center gap-1 text-sm font-bold text-accent md:hidden">

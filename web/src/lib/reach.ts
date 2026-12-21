@@ -1,4 +1,5 @@
-import type { ReachChange, ReachOutside, ReachPeer, ReachState, ReachStep, ReachVerdict, ResourceRef } from "../api/types";
+import type { ReachTarget } from "../api/client";
+import type { ReachCell, ReachChange, ReachOutside, ReachPeer, ReachState, ReachStep, ReachVerdict, ResourceRef, ReachWorkload } from "../api/types";
 
 export const VERDICT_LABEL: Record<ReachVerdict, string> = {
   allow: "허용",
@@ -35,6 +36,21 @@ const REASON: Record<string, string> = {
 };
 
 /** 관문 하나의 까닭. 포트 제한이 있으면 포트를 적는다. */
+/** 한 관문에서 왜 그렇게 되는지. from 과 to 는 보내는 곳과 받는 곳의 이름이다. */
+export function explainStep(s: ReachStep, from: string, to: string): string {
+  const other = s.kind === "ingress" ? from : to;
+  const way = s.kind === "ingress" ? "들어오는" : "나가는";
+  const names = s.policies.map((p) => p.name).join(", ");
+  if (s.kind === "dns") return s.verdict === "deny" ? `${from}에서 DNS 서버로 나갈 수 없어 이름을 주소로 바꾸지 못합니다.` : "이름을 주소로 바꿀 수 있습니다.";
+  if (s.kind === "service") return `${stepText(s)}.`;
+  if (s.reason === "no_policy") return `${way} 통신을 제한하는 정책이 없습니다.`;
+  if (s.reason === "host_network") return "노드 네트워크를 쓰는 파드라 네트워크 정책이 걸리지 않습니다.";
+  if (s.reason === "not_listed") return `${names}의 허용 목록에 ${other} 쪽 규칙이 없습니다.`;
+  if (s.reason === "denied") return `${names}의 차단 규칙에 걸립니다.`;
+  if (s.reason === "unclear") return `${names || "정책"}만 보고는 알 수 없습니다. 실제 주소나 포트에 따라 달라집니다.`;
+  return s.verdict === "limited" ? `${names}에서 ${portText(s.ports, s.except)}만 허용합니다.` : `${names}에서 허용합니다.`;
+}
+
 export function stepText(s: ReachStep): string {
   if (s.verdict === "limited") return portText(s.ports, s.except);
   if (s.kind === "dns" && s.verdict === "deny") return "이름을 조회할 수 없음";
@@ -158,4 +174,81 @@ export function impactRows(changes: readonly ReachChange[]): ImpactRow[] {
   const once = merge([...parts.values()], (p) => `${p.what}|${ids(p.peers)}`);
   const twice = merge(once, (p) => (p.mine.length > 1 ? `${p.what}|=${ids(p.mine)}` : `${p.what}|${ids([...p.peers, ...p.mine])}`));
   return twice.map((p) => ({ from: p.inbound ? p.peers : p.mine, to: p.inbound ? p.mine : p.peers, before: p.before, after: p.after }));
+}
+
+// ── 네임스페이스 단위 ──
+
+/** 네임스페이스를 한 덩어리로 볼 때의 uid (서버와 같다) */
+export const NS_PREFIX = "ns:";
+
+/** 고르는 자리에서 쓰는 이름: "네임스페이스/워크로드" 또는 "ns:네임스페이스" */
+export const workloadKey = (w: ReachWorkload) => `${w.target.namespace}/${w.target.name}`;
+export const endText = (key: string) => (key.startsWith(NS_PREFIX) ? key.slice(NS_PREFIX.length) : key);
+
+export type CellKey = "none" | "open" | "some" | "deny" | "unknown";
+export const CELL_LABEL: Record<CellKey, string> = { none: "", open: "허용", some: "일부", deny: "막힘", unknown: "모름" };
+
+export function cellKey(c: ReachCell): CellKey {
+  if (c.pairs === 0) return "none";
+  if (c.open === c.pairs) return "open";
+  if (c.open + c.limited > 0) return "some";
+  return c.unknown > 0 ? "unknown" : "deny";
+}
+
+export function cellHint(c: ReachCell): string {
+  const deny = c.pairs - c.open - c.limited - c.unknown;
+  return [c.open > 0 && `허용 ${c.open}`, c.limited > 0 && `일부만 ${c.limited}`, deny > 0 && `막힘 ${deny}`, c.unknown > 0 && `알 수 없음 ${c.unknown}`].filter(Boolean).join(", ");
+}
+
+// ── 주소 시험 ──
+
+export const isAddress = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || (host.includes(":") && /^[0-9a-f:.]+$/i.test(host));
+
+/** "github.com:443", "8.8.8.8:53/udp", "https://a.com/x", "[::1]:80", "payments/postgres:5432". 읽을 수 없으면 null */
+export function parseTarget(text: string): ReachTarget | null {
+  const ns = /^ns:([a-z0-9-]+)(?::(\d{1,5}))?$/.exec(text.trim());
+  if (ns) return Number(ns[2] ?? 0) > 65535 ? null : { host: `${NS_PREFIX}${ns[1] ?? ""}`, port: Number(ns[2] ?? 0), protocol: "TCP" };
+  const url = /^(https?):\/\/([^/?#]+)/i.exec(text.trim());
+  const raw = url?.[2] ?? text.trim();
+  const m = /^(\[[0-9a-f:.]+\]|[^:\s]+|[0-9a-f:.]*:[0-9a-f:.]*:[0-9a-f:.]*?)(?::(\d{1,5}))?(?:\/(tcp|udp|sctp))?$/i.exec(raw);
+  const host = m?.[1]?.replace(/^\[|\]$/g, "") ?? "";
+  if (!m || !/^[A-Za-z0-9:][A-Za-z0-9._:/-]*$/.test(host)) return null;
+  const port = m[2] ? Number(m[2]) : url ? (url[1]?.toLowerCase() === "https" ? 443 : 80) : 0;
+  if (port > 65535 || (m[2] && port < 1)) return null;
+  return { host, port, protocol: (m[3] ?? "TCP").toUpperCase() };
+}
+
+export const targetText = (t: ReachTarget) => `${t.host.includes(":") && !t.host.startsWith(NS_PREFIX) ? `[${t.host}]` : t.host}${t.port > 0 ? `:${t.port}` : ""}${t.protocol === "TCP" ? "" : `/${t.protocol.toLowerCase()}`}`;
+
+/** 주소만 허용할 때 클러스터 안의 통신 */
+export type Inside = "cluster" | "namespace" | "none";
+export const INSIDE_LABEL: Record<Inside, string> = { cluster: "모두 허용", namespace: "같은 네임스페이스만", none: "막음" };
+
+/** 워크로드 하나만 고르는 라벨. 널리 쓰는 이름 라벨이 있으면 그것만 쓴다. */
+export function selectorOf(labels: Record<string, string>): Record<string, string> {
+  for (const keys of [["app.kubernetes.io/name", "app.kubernetes.io/instance"], ["app"], ["k8s-app"], ["name"]]) {
+    const found = keys.filter((k) => labels[k] !== undefined);
+    if (found.length > 0) return Object.fromEntries(found.map((k) => [k, labels[k] ?? ""]));
+  }
+  return labels;
+}
+
+/** 적은 주소로만 나가게 하는 정책. DNS 조회는 늘 연다. Cilium 이 아니면 도메인은 넣을 수 없다. */
+export function allowOnlyPolicy(o: { namespace: string; selector: Record<string, string> | null; targets: readonly ReachTarget[]; inside: Inside; cilium: boolean }): string {
+  const labels = (pad: string) => (o.selector ? `\n${pad}matchLabels:\n${Object.entries(o.selector).map(([k, v]) => `${pad}  ${k}: ${JSON.stringify(v)}`).join("\n")}` : " {}");
+  const name = ["allow-listed-egress", o.selector ? Object.values(o.selector)[0] : ""].filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-+$/, "").slice(0, 63);
+  const meta = (api: string, kind: string) => `apiVersion: ${api}\nkind: ${kind}\nmetadata:\n  name: ${name}\n  namespace: ${o.namespace}\nspec:\n`;
+  const cidr = (host: string) => `${host}/${host.includes(":") ? 128 : 32}`;
+  if (!o.cilium) {
+    const port = (t: ReachTarget) => (t.port > 0 ? `      ports:\n        - protocol: ${t.protocol}\n          port: ${t.port}\n` : "");
+    const dns = "    - to:\n        - namespaceSelector:\n            matchLabels:\n              kubernetes.io/metadata.name: kube-system\n          podSelector:\n            matchLabels:\n              k8s-app: kube-dns\n      ports:\n        - protocol: UDP\n          port: 53\n        - protocol: TCP\n          port: 53\n";
+    const inside = { cluster: "    - to:\n        - namespaceSelector: {}\n", namespace: "    - to:\n        - podSelector: {}\n", none: "" }[o.inside];
+    const list = o.targets.filter((t) => isAddress(t.host)).map((t) => `    - to:\n        - ipBlock:\n            cidr: ${cidr(t.host)}\n${port(t)}`);
+    return `${meta("networking.k8s.io/v1", "NetworkPolicy")}  podSelector:${labels("    ")}\n  policyTypes: [Egress]\n  egress:\n${dns}${inside}${list.join("")}`;
+  }
+  const port = (t: ReachTarget) => (t.port > 0 ? `      toPorts:\n        - ports:\n            - port: "${t.port}"\n              protocol: ${t.protocol}\n` : "");
+  const dns = '    - toEndpoints:\n        - matchLabels:\n            k8s:io.kubernetes.pod.namespace: kube-system\n            k8s:k8s-app: kube-dns\n      toPorts:\n        - ports:\n            - port: "53"\n              protocol: ANY\n          rules:\n            dns:\n              - matchPattern: "*"\n';
+  const inside = { cluster: "    - toEntities: [cluster]\n", namespace: "    - toEndpoints:\n        - {}\n", none: "" }[o.inside];
+  const list = o.targets.map((t) => `${isAddress(t.host) ? `    - toCIDR:\n        - ${cidr(t.host)}\n` : `    - toFQDNs:\n        - matchName: ${t.host}\n`}${port(t)}`);
+  return `${meta("cilium.io/v2", "CiliumNetworkPolicy")}  endpointSelector:${labels("    ")}\n  egress:\n${dns}${inside}${list.join("")}`;
 }

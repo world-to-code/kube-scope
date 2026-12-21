@@ -686,14 +686,15 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 type Verdict = "allow" | "limited" | "deny" | "mixed" | "unknown";
 type Peer = { target: ResourceRef; pods: number; verdict: Verdict; ports: string[]; except: string[]; blocked: "" | "egress" | "ingress" | "both" };
 type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string[] }> };   // limited 면 items 만 허용
-{ at: string; collected: boolean;
-  workloads: Array<{ target: ResourceRef; pods: number; ingress: Coverage; egress: Coverage }>;   // namespace 안의 것
-  subject: { target; pods; ingress; egress } | null;   // uid: 워크로드나 Pod
+{ at: string; collected: boolean; cilium: boolean;     // cilium: 도메인으로 허용하는 정책을 쓸 수 있다
+  workloads: Array<{ target: ResourceRef; pods: number; ingress: Coverage; egress: Coverage; labels: Record<string, string> }>;   // namespace 안의 것
+  subject: { target; pods; ingress; egress; labels } | null;   // uid: 워크로드나 Pod, 또는 ns:이름
   in: Peer[]; out: Peer[];                             // 상대는 모든 네임스페이스
   outsideIn: Outside | null; outsideOut: Outside | null }
 ```
 - 수집한 NetworkPolicy, CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy 로 계산한다. **요청을 실제로 보내지 않는다.** 보내는 쪽의 나가는 정책과 받는 쪽의 들어오는 정책이 모두 허용해야 `allow` 다.
 - `limited` 는 정해진 포트만 통하는 것이다. `ports` 는 `8080/TCP`, `9000-9010/TCP`, `53`(모든 프로토콜) 모양이고, `except` 는 차단 규칙이 뺀 포트다. 이름으로 적은 포트는 받는 Pod 의 컨테이너 포트 번호로 바꾼다.
+- `uid` 가 `ns:이름` 이면 네임스페이스의 모든 Pod 를 한 덩어리로 본다. 안쪽의 상대와는 자기 자신을 뺀 나머지로 계산한다.
 - `mixed` 는 같은 워크로드의 Pod 마다 답이 다른 것이다 (일부만 격리됐거나 배포 중).
 - 확실하지 않으면 `unknown` 이다: 너무 커서 잘린 정책, 해석하지 않는 조건(`toServices`, `toGroups`, 노드 조건 등), 수집하지 않는 라벨, Cilium 이 아닌 CNI 에서 Pod 주소에 걸린 `ipBlock`.
 - 보지 않는 것: 상대가 그 포트를 듣고 있는지, 방화벽, 서비스 메시의 규칙, 노드를 고르는 Cilium 정책.
@@ -708,11 +709,34 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
   steps: Array<{ kind: "dns" | "service" | "egress" | "ingress"; verdict: Verdict; reason: string;
                  policies: ResourceRef[]; ports: string[]; except: string[]; l7: string[] }> }
 ```
-- `from` 은 워크로드나 Pod 의 uid, `to` 는 uid, Service 이름(`web`, `web.shop`, `web.shop.svc.cluster.local`), ClusterIP, Pod 주소, 바깥 도메인이나 IP. `protocol` 은 TCP(기본), UDP, SCTP.
+- `from` 은 워크로드나 Pod 의 uid 또는 `ns:이름`, `to` 는 uid, `ns:이름`, Service 이름(`web`, `web.shop`, `web.shop.svc.cluster.local`), ClusterIP, Pod 주소, 바깥 도메인이나 IP. `protocol` 은 TCP(기본), UDP, SCTP.
 - 이름으로 부르면 CoreDNS(`kube-system` 의 `k8s-app=kube-dns`)까지 UDP 53 이 통하는지를 `dns` 관문으로 먼저 본다.
 - Service 는 연 포트와 받을 Pod 가 있는지 보고, Pod 의 포트(`targetPort`)로 바꿔 정책을 본다. `port` 를 비우면 Service 의 첫 포트다.
 - `reason`: `no_policy`, `allowed`, `not_listed`(허용 목록에 없음), `denied`(차단 규칙), `host_network`, `unclear`, `served`, `port_not_served`, `no_backend`, `no_selector`. `l7` 이 있으면 HTTP 등의 내용으로 더 막힐 수 있다.
 - `from` 을 찾지 못하면 404.
+
+## GET /api/v1/security/reach/matrix?at=&namespace=
+
+```ts
+type Cell = { pairs: number; open: number; limited: number; unknown: number };   // 워크로드 쌍의 수. 나머지는 막힌 것
+{ at: string; collected: boolean; namespaces: string[];
+  rows: Array<{ target: ResourceRef; workloads: number; out: Cell[]; in: Cell[];   // namespaces 와 차례가 같다
+                outsideOut: Outside; outsideIn: Outside }> }
+```
+- `namespace` 가 없으면 줄이 네임스페이스(`uid` 는 `ns:이름`), 있으면 그 안의 워크로드다.
+
+## POST /api/v1/security/reach/test
+
+출발지와 도착지를 여러 개씩 받아 워크로드마다 판정한다. 요청을 보내거나 정책을 적용하지 않는다. 본문은 `{ from: string[]; targets: { host: string; port: number; protocol: string }[]; yaml?: string }` 이다. `from` 은 20개까지(uid 나 `ns:이름`), `targets` 는 10개까지이고 `port` 0 은 정하지 않은 것이다. `host` 는 `/reach/check` 의 `to` 와 같다. `yaml` 은 `/reach/preview` 와 같고, 있으면 적용한 뒤의 답(`after`)과 `impact` 도 준다.
+
+```ts
+type Cell = { verdict: Verdict; stop: Step | null };   // stop: 판정을 정한 관문. allow 면 null
+{ at: string; targets: To[];                           // 물어본 차례
+  rows: Array<{ from: ResourceRef; pods: number; before: Cell[]; after: Cell[] | null }>;
+  omitted: number;                                     // 워크로드가 300개를 넘어 싣지 못한 수
+  policies: Array<{ kind; namespace; name; replaces }> | null; impact: ReachImpact | null }
+```
+- 받는 곳을 읽을 수 없거나 수가 넘으면 400, `from` 에 없는 것이 있으면 404.
 
 ## POST /api/v1/security/reach/preview
 

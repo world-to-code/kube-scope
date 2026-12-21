@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { catalogKindsQuery } from "../../api/queries";
 import type { CatalogKind } from "../../api/types";
 import { ArrowRightIcon, ChevronLeftIcon, SearchIcon } from "../../components/icons";
+import { SidePanel } from "../../components/SidePanel";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { useNow } from "../../lib/clock";
 import { ACCESS_TEXT, detailedKind, groupName, groupKinds, kindKey, type CategoryGroup } from "../../lib/browse";
@@ -157,7 +158,7 @@ export default function BrowsePage() {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-surface md:flex-row">
-      <aside className={`min-h-0 w-full flex-1 flex-col border-line md:flex md:h-full md:w-[300px] md:flex-none md:border-r ${open ? "hidden" : "flex"}`}>
+      <SidePanel id="browse" name="API 종류" covered={open}>
         <div className="flex shrink-0 flex-col gap-1.5 px-4 py-3">
           <SearchBox value={kindFilter} onChange={setKindFilter} label="종류 이름으로 찾기" />
           <Toggle checked={showEmpty} onChange={setShowEmpty}>
@@ -165,7 +166,7 @@ export default function BrowsePage() {
           </Toggle>
         </div>
         {groups.length > 0 ? <KindNav groups={groups} active={active} onPick={pick} /> : <EmptyState title="맞는 종류가 없습니다" />}
-      </aside>
+      </SidePanel>
 
       {/* 좁은 화면에서는 검색창이 위, 종류 목록이 아래다. 고르거나 찾으면 결과만 남는다. */}
       <section className={`order-first flex min-h-0 min-w-0 flex-col md:order-none md:h-full md:flex-1 ${open ? "flex-1" : "shrink-0"}`}>

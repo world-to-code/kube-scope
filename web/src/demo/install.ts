@@ -20,14 +20,14 @@ function json(status: number, body: unknown): Response {
   });
 }
 
-/** 계산만 하고 아무것도 바꾸지 않아 데모에서도 받는 POST */
-const PREVIEW = "/api/v1/security/reach/preview";
+/** 계산만 하고 아무것도 바꾸지 않아 데모에서도 받는 POST. 본문은 body 파라미터로 넘긴다. */
+const PREVIEWS = ["/api/v1/security/reach/preview", "/api/v1/security/reach/test"];
 
 /** 목 처리기에 묻는다. 처리기는 순수 함수라 브라우저에서도 그대로 돈다. */
 export function answer(handle: (path: string, q: URLSearchParams) => unknown, url: URL, method: string, body?: unknown): Response {
-  if (method === "POST" && url.pathname === PREVIEW && typeof body === "string") {
+  if (method === "POST" && PREVIEWS.includes(url.pathname) && typeof body === "string") {
     url = new URL(url);
-    url.searchParams.set("yaml", String((JSON.parse(body) as { yaml?: unknown }).yaml ?? ""));
+    url.searchParams.set("body", body);
   } else if (method !== "GET" && method !== "HEAD") return json(403, { error: { code: "demo_read_only", message: DEMO_MESSAGE } });
   try {
     return json(200, handle(url.pathname, url.searchParams));

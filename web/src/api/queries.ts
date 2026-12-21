@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
-import { api } from "./client";
+import { api, type ReachTarget } from "./client";
 import type { AuditFilter, CatalogObject, CatalogObjectsParams, Kind, Resource, ResourceRef, Severity } from "./types";
 import { unresolvedOwners } from "../lib/problems";
 import { getRefresh, pollInterval } from "../lib/refresh";
@@ -290,6 +290,24 @@ export const reachCheckQuery = (r: ReachRequest, at: string | null) =>
     queryKey: ["reach-check", r, at] as const,
     queryFn: ({ signal }) => api.reachCheck({ from: r.from, to: r.to, port: r.port || undefined, protocol: r.protocol, at: opt(at) }, signal),
     enabled: r.from !== "" && r.to !== "",
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    retry: false,
+  });
+
+export const reachMatrixQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["reach-matrix", namespace, at] as const,
+    queryFn: ({ signal }) => api.reachMatrix({ namespace: opt(namespace), at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+  });
+
+export const reachTestQuery = (p: { from: string[]; targets: ReachTarget[]; yaml?: string }, at: string | null) =>
+  queryOptions({
+    queryKey: ["reach-test", p, at] as const,
+    queryFn: ({ signal }) => api.reachTest({ ...p, at: opt(at) }, signal),
+    enabled: p.targets.length > 0 && p.from.length > 0,
     refetchInterval: slow(at),
     staleTime: stale(at),
     retry: false,

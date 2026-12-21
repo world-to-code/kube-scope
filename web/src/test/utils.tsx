@@ -35,14 +35,14 @@ export function renderGuarded(ui: ReactElement, entries: string[]) {
 }
 
 /** 경로(질의 제외)별로 JSON 을 돌려주는 fetch 대역. 부른 URL 을 기록한다. */
-export function stubFetch(routes: Record<string, (url: URL) => unknown>) {
+export function stubFetch(routes: Record<string, (url: URL, init?: RequestInit) => unknown>) {
   const calls: string[] = [];
-  const fn = vi.fn(async (input: RequestInfo | URL) => {
+  const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://test.local");
     calls.push(url.pathname + url.search);
     const handler = routes[url.pathname];
     if (!handler) return new Response(JSON.stringify({ error: { code: "not_found", message: `없는 경로: ${url.pathname}` } }), { status: 404 });
-    return new Response(JSON.stringify(handler(url)), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify(handler(url, init)), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   vi.stubGlobal("fetch", fn);
   return { calls, fn };
