@@ -7,7 +7,7 @@ sidebar:
 
 ## 기록으로 되짚기
 
-![장애 화면: 진행 중인 장애와 이유, 시작 시각, 근거](../../../assets/screens/incidents.png)
+![장애 상세: 한 줄 결론, 이어진 수정안, 원인과 경과](../../../assets/screens/incident.png)
 
 KubeScope 가 쌓아 둔 기록으로 봅니다. 클러스터에서 이미 사라진 Pod 와 Event 도 보존 기간(기본 7일) 안이면 보입니다.
 

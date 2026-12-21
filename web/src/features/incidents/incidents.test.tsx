@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import type { Incident, IncidentEvidence, IncidentsResponse, ResourceRef } from "../../api/types";
 import { renderApp } from "../../test/utils";
+import IncidentPage from "./IncidentPage";
 import IncidentsPage from "./IncidentsPage";
 
 const api: ResourceRef = { uid: "d", kind: "Deployment", namespace: "demo", name: "api" };
@@ -73,6 +74,7 @@ function setup(body: IncidentsResponse, path = "/incidents", evidence: IncidentE
   renderApp(
     <Routes>
       <Route path="/incidents" element={<IncidentsPage />} />
+      <Route path="/incidents/:id" element={<IncidentPage />} />
     </Routes>,
     path,
   );
@@ -82,53 +84,72 @@ function setup(body: IncidentsResponse, path = "/incidents", evidence: IncidentE
 afterEach(() => vi.unstubAllGlobals());
 
 describe("장애", () => {
-  it("진행 중인 OOM: 결론, 걸린 시간, 재시작, 재연 링크", async () => {
-    const user = setup({ from: "", to: "", items: [OOM, VOLUME], more: false });
-    const list = await screen.findByRole("list", { name: "장애" });
-    const rows = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list);
-    expect(rows).toHaveLength(2);
-    const [oom, volume] = rows as [HTMLElement, HTMLElement];
-    expect(within(oom).getByText("메모리 한도를 넘어 강제 종료됨 (OOMKilled 3회)")).toBeTruthy();
-    expect(within(oom).getByText(/진행 중 · 4[67]분/)).toBeTruthy();
-    expect(within(oom).getByText("재시작 3회 (그중 OOM 3회)")).toBeTruthy();
-    const replay = within(oom).getByRole("link", { name: /재연/ });
-    expect(replay.getAttribute("href")).toMatch(/^\/replay\/d\?/);
+  it("목록은 결론과 걸린 시간만 보이고, 진행 중과 끝난 것을 나눈다", async () => {
+    setup({ from: "", to: "", items: [VOLUME, OOM], more: false });
+    const ongoing = await screen.findByRole("region", { name: "진행 중" });
+    expect(within(ongoing).getByText("메모리 한도를 넘어 강제 종료됨 (OOMKilled 3회)")).toBeTruthy();
+    expect(within(ongoing).getAllByText(/^4[67]분째/).length).toBeGreaterThan(0);
+    const ended = screen.getByRole("region", { name: "끝남" });
     // 증상(준비 안 됨)뿐인 장애는 경고의 원인을 앞세운다
-    expect(within(volume).getByText("볼륨을 노드에 붙이지 못함 (FailedAttachVolume)")).toBeTruthy();
-    expect(within(volume).getByText(/끝남 · 26분 동안/)).toBeTruthy();
-    await user.click(within(oom).getByRole("button", { name: /근거와 관련 리소스 1개/ }));
-    expect(await within(oom).findByText("api-7d9-x / agent: 메모리 한도 768Mi 를 다 써서 강제 종료 3회 (OOMKilled)")).toBeTruthy();
-    expect(within(oom).getByText(/kubectl-edit 로 직접 수정/)).toBeTruthy();
-    expect(within(oom).getByText("재시작 1번")).toBeTruthy();
-    expect(screen.getByText("(진행 중 1건)")).toBeTruthy();
+    expect(within(ended).getByText("볼륨을 노드에 붙이지 못함 (FailedAttachVolume)")).toBeTruthy();
+    expect(within(ended).getAllByText(/^26분 동안/).length).toBeGreaterThan(0);
+    // 자세한 것은 상세에만
+    expect(screen.queryByText(/Multi-Attach|Back-off|재시작/)).toBeNull();
   });
 
-  it("격리 장애: 보안 사건 경과를 맨 앞에, 질문형 제목 없이. 근거에 보안 경고가 없어도 장애 이유로 안다", async () => {
+  it("줄을 누르면 상세로: 원인이 먼저, 나머지는 탭으로 하나씩, 돌아가면 찾던 이름과 구간 그대로", async () => {
+    const user = setup({ from: "", to: "", items: [OOM], more: false }, "/incidents?q=api&span=7d");
+    await user.click(await screen.findByRole("link", { name: /메모리 한도를 넘어/ }));
+    const cause = await screen.findByRole("region", { name: "원인" });
+    expect(await within(cause).findByText("메모리 한도 768Mi 를 다 써서 강제 종료 3회 (OOMKilled)")).toBeTruthy();
+    expect(within(cause).getByText("api-7d9-x / agent")).toBeTruthy();
+    // 변경은 원인이 따로 있으면 경과에만 적는다
+    expect(within(cause).queryByText(/kubectl-edit/)).toBeNull();
+    const course = screen.getByRole("list", { name: "경과" });
+    expect(within(course).getAllByRole("listitem").map((li) => li.textContent).join("|")).toMatch(/kubectl-edit 로 직접 수정.*장애 시작.*컨테이너 재시작.*이어지는 중/);
+    expect(screen.getByRole("link", { name: "재연으로 보기" }).getAttribute("href")).toMatch(/^\/replay\/d\?/);
+    expect(screen.getByRole("link", { name: "로그 보기" }).getAttribute("href")).toMatch(/^\/inspect\/p\?.*view=logs/);
+    expect(screen.queryByText("Back-off restarting failed container")).toBeNull();
+    await user.click(screen.getByRole("tab", { name: /경고/ }));
+    expect(screen.getByText("Back-off restarting failed container")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "경과" })).toBeNull();
+    await user.click(screen.getByRole("link", { name: "장애 목록" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/incidents?q=api&span=7d");
+  });
+
+  it("링크로 열어 고른 구간에 없으면 7일에서 찾고, 그래도 없으면 목록으로 보낸다", async () => {
+    setup({ from: "", to: "", items: [], more: false }, "/incidents/x%402026-12-01T00:00:00Z");
+    expect(await screen.findByText("이 장애를 찾지 못했습니다")).toBeTruthy();
+    expect(asked).toHaveLength(2);
+    expect(Date.parse(asked[1]?.searchParams.get("from") ?? "")).toBeLessThan(Date.now() - 6 * 24 * 3_600_000);
+  });
+
+  it("기록에서 원인을 찾지 못하면 가장 가까운 경고를 보인다", async () => {
+    setup({ from: "", to: "", items: [VOLUME], more: false }, "/incidents/s%401", { ...EVIDENCE, findings: [], restarts: [] });
+    const cause = await screen.findByRole("region", { name: "원인" });
+    expect(await within(cause).findByText("기록에서 원인을 찾지 못함")).toBeTruthy();
+    expect(within(cause).getByText("Multi-Attach error for volume")).toBeTruthy();
+  });
+
+  it("격리 장애는 보안 사건 경과를 맨 앞 탭에. 근거에 보안 경고가 없어도 장애 이유로 안다", async () => {
     const jailed: ResourceRef = { uid: "pj", kind: "Pod", namespace: "demo", name: "demo-app-958dm" };
     const JAIL: Incident = { ...OOM, id: "d@2", reasons: [{ reason: "Quarantined", resources: 1 }], restarts: 0, oomKills: 0,
       members: [{ resource: jailed, start: OOM.start, end: null, reasons: ["Quarantined"], restarts: 0, oomKills: 0 }], warnings: [] };
-    const user = setup({ from: "", to: "", items: [JAIL], more: false });
-    const row = within(await screen.findByRole("list", { name: "장애" })).getAllByRole("listitem")[0] as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /근거와 관련 리소스/ }));
-    const evidence = await within(row).findByRole("region", { name: "근거" });
-    const heads = within(evidence).getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(heads[0]).toBe("보안 사건 경과");
-    expect(heads).toContain("그 밖에 규칙으로 찾은 단서");
-    expect(heads.join(" ")).not.toMatch(/무엇이 있었나/);
+    setup({ from: "", to: "", items: [JAIL], more: false }, "/incidents/d%402");
+    expect((await screen.findAllByRole("tab"))[0]).toHaveTextContent("보안 사건 경과");
+    expect(await screen.findByRole("region", { name: "원인" })).toHaveTextContent("그 밖의 단서");
   });
 
   it("같은 컨테이너의 재시작은 한 줄로 묶고, 시각별 목록은 펼쳐 본다", async () => {
     const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
     const restarts = [3, 2, 1].map((m) => ({ at: at(m), pod, container: "app", reason: "Completed", exitCode: 0, count: 1 }));
-    const user = setup({ from: "", to: "", items: [OOM], more: false }, "/incidents", { ...EVIDENCE, restarts });
-    const row = within(await screen.findByRole("list", { name: "장애" })).getAllByRole("listitem")[0] as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /근거와 관련 리소스/ }));
-    const table = await within(row).findByRole("table", { name: "재시작 3번" });
+    setup({ from: "", to: "", items: [OOM], more: false }, "/incidents/d%401?view=members", { ...EVIDENCE, restarts });
+    const table = await screen.findByRole("table", { name: "재시작 3번" });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("api-7d9-x / app");
     expect(rows[0]).toHaveTextContent("Completed (0) ×3");
-    expect(within(row).getByRole("list", { name: "재시작 시각" }).children).toHaveLength(3);
+    expect(screen.getByRole("list", { name: "재시작 시각" }).children).toHaveLength(3);
   });
 
   it("기본은 지난 24시간, 구간을 바꾸면 다시 묻는다", async () => {
@@ -140,17 +161,17 @@ describe("장애", () => {
     expect(await screen.findByText(/7일 동안 장애가 없습니다/)).toBeTruthy();
   });
 
-  it("이름으로 좁혀 열리고, 이름은 자세히 보기로 간다", async () => {
+  it("이름으로 좁혀 열린다", async () => {
     const user = setup({ from: "", to: "", items: [OOM, { ...VOLUME, members: [] }], more: false }, "/incidents?q=api&span=7d");
-    expect(await screen.findByRole("link", { name: "api" })).toHaveAttribute("href", "/inspect/d");
-    expect(screen.queryByRole("link", { name: "pg" })).toBeNull();
+    expect(await screen.findByRole("link", { name: /^api/ })).toHaveAttribute("href", "/incidents/d%401?q=api&span=7d");
+    expect(screen.queryByRole("link", { name: /^pg/ })).toBeNull();
     expect(screen.getByText(/‘api’ 장애 1건/)).toBeInTheDocument();
     const box = screen.getByRole("searchbox", { name: "장애 찾기" });
     await user.clear(box);
     await user.type(box, "없는이름");
     expect(screen.getByTestId("location").textContent).toContain("span=7d");
     await user.click(await screen.findByRole("button", { name: "전체 장애 보기" }));
-    expect(await screen.findByRole("link", { name: "pg" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /^pg/ })).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("/incidents?span=7d");
   });
 });

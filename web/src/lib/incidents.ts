@@ -6,6 +6,17 @@ import { parseTime } from "./time";
 
 const MIN = 60_000;
 
+const HOUR = 60 * MIN;
+export const SPANS = [
+  { key: "6h", ms: 6 * HOUR, label: "6시간" },
+  { key: "24h", ms: 24 * HOUR, label: "24시간" },
+  { key: "3d", ms: 72 * HOUR, label: "3일" },
+  { key: "7d", ms: 168 * HOUR, label: "7일" },
+] as const;
+export const DEFAULT_SPAN = "24h";
+/** 주소의 span 이 가리키는 구간 */
+export const spanOf = (sp: URLSearchParams) => SPANS.find((s) => s.key === sp.get("span")) ?? SPANS[1];
+
 // 상태 이유 → 무슨 일이었나
 const REASON_TITLE: Record<string, string> = {
   Error: "오류로 종료 (Error)",
@@ -90,10 +101,12 @@ export function headline(it: Pick<Incident, "reasons" | "warnings" | "oomKills" 
 /** "12:05 ~ 12:31 · 26분" 이 아니라 걸린 시간만: 끝났으면 "26분 동안", 진행 중이면 "47분째". */
 export function durationText(it: Pick<Incident, "start" | "end">, now: number): string {
   const start = parseTime(it.start) ?? now;
-  if (it.end === null) return `${formatElapsed(Math.max(0, now - start))}째`;
+  // 10분이 넘으면 초는 읽는 데 방해만 된다
+  const span = (ms: number) => formatElapsed(ms >= 10 * MIN ? Math.floor(ms / MIN) * MIN : ms);
+  if (it.end === null) return `${span(Math.max(0, now - start))}째`;
   const end = parseTime(it.end) ?? start;
   if (end - start < 1000) return "순간";
-  return `${formatElapsed(end - start)} 동안`;
+  return `${span(end - start)} 동안`;
 }
 
 /** 장애를 재연할 구간: 시작 10분 전부터 끝 5분 뒤까지 (진행 중이면 지금까지). 재연은 24시간까지라 길면 끝쪽만. */
@@ -105,11 +118,6 @@ export function incidentReplay(it: Pick<Incident, "root" | "start" | "end">, now
   const to = endMs === null || endMs >= now ? null : endMs;
   const from = Math.max(start - 10 * MIN, (to ?? now) - 24 * 60 * MIN + MIN);
   return { pathname: `/replay/${encodeURIComponent(it.root.uid)}`, search: replaySearch({ namespace, from: iso(from), to: to === null ? null : iso(to), t: it.start, via: "incidents" }) };
-}
-
-/** "Pod 2개" 처럼, 이유가 나온 리소스 수를 사람 말로. */
-export function resourcesText(n: number): string {
-  return n === 1 ? "1개" : `${n}개`;
 }
 
 // ---- 근거 문장 ----
