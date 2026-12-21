@@ -1,142 +1,108 @@
-import { memo, useCallback, useMemo } from "react";
-import { Link } from "react-router";
+import { useCallback, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { changesQuery } from "../../api/queries";
-import type { Change, ChangeType } from "../../api/types";
-import { ReplayIcon, RewindIcon } from "../../components/icons";
-import { PassingTransition, ResourceName, StatusTransition } from "../../components/ResourceBits";
+import type { Change } from "../../api/types";
+import { ArrowRightIcon, RolloutIcon } from "../../components/icons";
+import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
-import { TimeText } from "../../components/TimeText";
+import { StatusIcon } from "../../components/StatusIcon";
+import { STATUS_TEXT } from "../../components/statusClasses";
 import { VirtualFeed } from "../../components/VirtualFeed";
 import { useNow } from "../../lib/clock";
+import { OUTCOMES, OUTCOME_LABEL, reasonLine, stepLabel, strandsOf, summarizeChanges, type ChangeSummary, type Strand } from "../../lib/feedText";
 import { useUrlState } from "../../lib/params";
-import { changeType } from "../../lib/moments";
-import { aroundWindow, canReplay, groupReplay, replaySearch } from "../../lib/replay";
-import { parseTime } from "../../lib/time";
-import { NARROW_FEED, NARROW_ROW, useNarrow } from "../../lib/useNarrow";
+import { groupReplay } from "../../lib/replay";
+import { isProblem } from "../../lib/status";
+import { formatClock, formatFull, parseTime } from "../../lib/time";
 import { useFeedGroups } from "../../lib/useFeedGroups";
-import { FeedGroupRow, InnerRow } from "./FeedGroup";
+import { useRefTime } from "../../lib/useRefTime";
+import { FEED_ROW, FeedItem, FilterChips, NameButton } from "./FeedGroup";
 
-const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
-const CHANGE_CLASS: Record<ChangeType, string> = {
-  Created: "border-st-healthy text-st-healthy",
-  Updated: "border-line-strong text-ink-2",
-  Deleted: "border-st-terminating text-st-terminating",
-};
-const ROW_HEIGHT = 56;
+const PASSING = {
+  rollout: "배포로 새 파드가 뜨고 예전 파드가 빠지는 동안의 상태입니다. 장애로 세지 않습니다.",
+  brief: "몇 분 안에 스스로 회복했습니다. 장애로 세지 않습니다.",
+} as const;
 
-function ChangeBadge({ change }: { change: ChangeType }) {
-  return <span className={`inline-flex h-6 w-12 shrink-0 items-center justify-center rounded-[5px] border text-xs font-semibold ${CHANGE_CLASS[change]}`}>{CHANGE_LABEL[change]}</span>;
+function OutcomeMark({ s }: { s: ChangeSummary }) {
+  if (s.outcome === "bad") return <StatusIcon status={s.lead.status} size={18} decorative />;
+  if (s.outcome === "recovered") return <StatusIcon status="healthy" size={18} decorative />;
+  if (s.outcome === "rollout") return <RolloutIcon width={17} height={17} className="text-ink-2" />;
+  return <span aria-hidden className="h-2 w-2 rounded-full bg-line-strong" />;
 }
 
-export function JumpButton({ iso, onJump }: { iso: string; onJump: (iso: string) => void }) {
+/** 묶음의 결과를 한 문장으로. */
+export function ChangeText({ s }: { s: ChangeSummary }) {
+  const tone = s.outcome === "bad" ? STATUS_TEXT[s.lead.status] : s.outcome === "recovered" ? "text-st-healthy" : "text-ink-2";
+  const title = s.outcome === "rollout" || s.outcome === "brief" ? PASSING[s.outcome] : undefined;
   return (
-    <button
-      type="button"
-      onClick={() => onJump(iso)}
-      aria-label="이 시각의 클러스터 상태 보기"
-      title="이 시각의 클러스터 상태 보기"
-      className="mr-3 inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-past hover:bg-past-soft hover:text-past"
-    >
-      <RewindIcon width={14} height={14} />
-      <span className="hidden 2xl:inline">이때로</span>
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2" title={title}>
+      {s.outcome === "other" ? null : <span className={`shrink-0 font-bold ${tone}`}>{OUTCOME_LABEL[s.outcome]}</span>}
+      <span className={s.outcome === "bad" ? "font-medium text-ink" : "text-ink-2"}>{s.text}</span>
+      {s.code ? <span className="text-xs text-ink-3">{s.code}</span> : null}
+    </span>
+  );
+}
+
+/** 흐름의 한 걸음. 시각을 누르면 그때의 클러스터로 간다. */
+function Step({ change, onJump }: { change: Change; onJump: (iso: string) => void }) {
+  const ref = useRefTime();
+  const ms = parseTime(change.observedAt) ?? 0;
+  const calm = change.transient || change.change === "Deleted" || !isProblem(change.status);
+  return (
+    <button type="button" onClick={() => onJump(change.observedAt)} title={`${formatFull(ms)} 의 클러스터 보기`} className="inline-flex items-baseline gap-1.5 rounded px-1 hover:bg-accent-soft">
+      <span className={`text-sm font-semibold ${calm ? "text-ink-2" : STATUS_TEXT[change.status]}`}>{stepLabel(change)}</span>
+      <span className="tnum text-xs text-ink-3">{formatClock(ms, ref)}</span>
     </button>
   );
 }
 
-export const ChangeRow = memo(function ChangeRow({
-  change,
-  selected,
-  showNamespace,
-  narrow = false,
-  replayTo,
-  onSelect,
-  onJump,
-}: {
-  change: Change;
-  selected: boolean;
-  showNamespace: boolean;
-  /** 칸이 좁아 세 줄로 나눈다 */
-  narrow?: boolean;
-  /** 이 리소스가 속한 워크로드의 재연 화면 (알 때만) */
-  replayTo?: { pathname: string; search: string } | null;
-  onSelect: (uid: string) => void;
-  onJump: (iso: string) => void;
-}) {
+const SHOWN = 6;
+
+/** 리소스 하나의 흐름. 두 상태를 오간 것은 횟수로 줄인다. */
+export function StrandLine({ strand, named = true, onSelect, onJump }: { strand: Strand; /** 줄의 머리와 같은 리소스면 이름을 되풀이하지 않는다 */ named?: boolean; onSelect: (uid: string) => void; onJump: (iso: string) => void }) {
+  const [all, setAll] = useState(false);
+  const ref = useRefTime();
+  const { steps, flap, reasons } = strand;
+  const clock = (c: Change | undefined) => formatClock(parseTime(c?.observedAt) ?? 0, ref);
+  const shown = all ? steps : steps.slice(-SHOWN);
+  const hidden = steps.length - shown.length;
   return (
-    <div className={`flex h-full items-stretch border-b border-line ${selected ? "bg-accent-soft" : "hover:bg-raised"}`}>
-      <button
-        type="button"
-        onClick={() => onSelect(change.resource.uid)}
-        aria-current={selected ? "true" : undefined}
-        className={
-          narrow
-            ? "flex min-w-0 flex-1 flex-col justify-center gap-1 pr-2 pl-3 text-left focus-visible:outline-offset-[-2px]"
-            : "grid min-w-0 flex-1 grid-cols-[var(--time-col)_48px_minmax(0,1.1fr)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"
-        }
-      >
-        {narrow ? (
-          <span className="flex min-w-0 items-center gap-2">
-            <ChangeBadge change={change.change} />
-            <TimeText iso={change.observedAt} />
+    <li className="flex flex-col gap-1 border-t border-line py-2.5 first:border-t-0">
+      {named ? (
+        <span className="flex min-w-0 items-center gap-2">
+          <KindBadge kind={strand.resource.kind} />
+          <NameButton resource={strand.resource} onSelect={onSelect} />
+        </span>
+      ) : null}
+      <span className="flex flex-wrap items-center gap-x-1 gap-y-1">
+        {flap && !all ? (
+          <span className="tnum px-1 text-sm text-ink-2">
+            <b className="font-semibold">{`${flap.a} ↔ ${flap.b} ${flap.times}번`}</b>
+            <span className="ml-2 text-xs text-ink-3">{`${clock(steps[0])} ~ ${clock(steps.at(-1))}`}</span>
           </span>
         ) : (
           <>
-            <TimeText iso={change.observedAt} stacked />
-            <ChangeBadge change={change.change} />
+            {hidden > 0 ? <span className="px-1 text-xs text-ink-3">{`앞의 ${hidden}번 줄임`}</span> : strand.before ? <span className="px-1 text-sm text-ink-3">{strand.before}</span> : null}
+            {shown.map((c, i) => (
+              <span key={c.id} className="inline-flex items-center gap-1">
+                {i > 0 || hidden > 0 || strand.before ? <ArrowRightIcon width={13} height={13} className="shrink-0 text-ink-3" /> : null}
+                <Step change={c} onJump={onJump} />
+              </span>
+            ))}
           </>
         )}
-        <ResourceName resource={change.resource} showNamespace={showNamespace} />
-        {change.transient ? (
-          <PassingTransition phase={change.phase ?? "brief"} status={change.status} reason={change.reason} />
-        ) : (
-          <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
-        )}
-      </button>
-      <div className={narrow ? "flex shrink-0 flex-col items-end justify-center gap-1.5" : "contents"}>
-        {replayTo ? (
-          <Link
-            to={replayTo}
-            aria-label="이 변화 앞뒤를 재연으로 보기"
-            title="이 리소스가 속한 워크로드에 이때 앞뒤 10분 동안 일어난 일을 순서대로 봅니다"
-            className={`${narrow ? "mr-3" : "mr-2"} inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-accent`}
-          >
-            <ReplayIcon width={14} height={14} />
-            <span className="hidden 2xl:inline">재연</span>
-          </Link>
-        ) : narrow ? null : (
-          // 같은 크기의 빈자리를 두어, 버튼이 없는 행에서도 상태 열이 밀리지 않게 한다.
-          <span aria-hidden className="invisible mr-2 inline-flex h-8 shrink-0 items-center gap-1.5 self-center border px-2.5 text-xs font-semibold">
-            <ReplayIcon width={14} height={14} />
-            <span className="hidden 2xl:inline">재연</span>
-          </span>
-        )}
-        <JumpButton iso={change.observedAt} onJump={onJump} />
-      </div>
-    </div>
-  );
-});
-
-const readChange = (c: Change) => ({ key: c.id, ts: parseTime(c.observedAt) ?? 0, root: c.root ?? c.resource });
-
-/** 묶음 안의 변화를 세어 나쁜 것부터 적는다. */
-function ChangeSummary({ changes }: { changes: readonly Change[] }) {
-  const n = { bad: 0, recovered: 0, other: 0, rollout: 0, brief: 0 };
-  for (const c of changes) {
-    const type = changeType(c);
-    if (c.transient) n[c.phase ?? "brief"] += 1;
-    else if (type !== "warn") n[type] += 1;
-  }
-  return (
-    <span className="tnum flex gap-2">
-      {n.bad > 0 ? <span className="font-bold text-st-error">나빠짐 {n.bad}</span> : null}
-      {n.recovered > 0 ? <span className="font-bold text-st-healthy">회복 {n.recovered}</span> : null}
-      {n.rollout > 0 ? <span title="배포로 새 파드가 뜨고 예전 파드가 빠지는 동안의 상태">배포 과정 {n.rollout}</span> : null}
-      {n.brief > 0 ? <span title="몇 분 안에 스스로 회복한 상태">잠깐 {n.brief}</span> : null}
-      {n.other > 0 ? <span>그 밖의 변화 {n.other}</span> : null}
-    </span>
+        {all || flap || hidden > 0 ? (
+          <button type="button" onClick={() => setAll(!all)} className="rounded px-1.5 text-xs font-semibold text-accent hover:underline">
+            {all ? "줄여 보기" : `${steps.length}번 모두 보기`}
+          </button>
+        ) : null}
+      </span>
+      {reasons.length > 0 ? <span className="px-1 text-xs break-words text-ink-3">{reasons.map(reasonLine).join(" · ")}</span> : null}
+    </li>
   );
 }
+
+const readChange = (c: Change) => ({ key: c.id, ts: parseTime(c.observedAt) ?? 0, root: c.root ?? c.resource });
 
 export function ChangesFeed() {
   const [url, update] = useUrlState();
@@ -146,40 +112,30 @@ export function ChangesFeed() {
   const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
   const { fetchNextPage } = query;
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
-  const showNamespace = url.namespace === null;
-
   const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readChange, query.hasNextPage);
   const now = useNow();
-  const [feedRef, narrow] = useNarrow(NARROW_FEED);
-  const rowHeight = narrow ? NARROW_ROW : ROW_HEIGHT;
-  const replayFor = useCallback(
-    (c: Change) => {
-      // 소유 사슬의 맨 위는 이미 지워진 리소스에도 실려 온다.
-      const root = [c.resource, c.root].find((r) => r && canReplay(r.kind));
-      const t = parseTime(c.observedAt);
-      if (!root || t === null) return null;
-      const win = aroundWindow(t, now);
-      return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, t: c.observedAt, via: "changes" }) };
-    },
-    [now, url.namespace],
-  );
+
+  const all = useMemo(() => rows.flatMap((r) => { const s = summarizeChanges(r.group.items); return s ? [{ ...r, s }] : []; }), [rows]);
+  const only = OUTCOMES.find((o) => o === url.only) ?? "";
+  const shown = useMemo(() => (only ? all.filter((r) => r.s.outcome === only) : all), [all, only]);
+  const chips = OUTCOMES.map((id) => ({ id, label: OUTCOME_LABEL[id], count: all.filter((r) => r.s.outcome === id).length })).filter((c) => c.count > 0 || c.id === only);
 
   return (
-    <div ref={feedRef} className="flex h-full min-h-0 flex-col">
-      <div className={`flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-1.5 ${narrow ? "px-3" : "px-5"}`}>
-        <Toggle checked={!url.allChanges} onChange={(v) => update({ allChanges: !v })} title="끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다">
-          상태가 바뀐 것만
-        </Toggle>
-        <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 변화를 한 줄로 묶습니다">
-          워크로드별로 묶기
-        </Toggle>
-        <span className="tnum ml-auto text-xs text-ink-3">
-          {query.data ? `${items.length.toLocaleString("ko-KR")}건${query.hasNextPage ? "+" : ""}` : ""}
-          {query.isError && query.data ? <span className="ml-2 text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
-        </span>
+    <div className="@container flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-2 @2xl:flex-nowrap @2xl:px-5">
+        {query.data ? <FilterChips label="결과로 거르기" chips={chips} total={all.length} value={only} onChange={(id) => update({ only: id })} /> : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 @2xl:ml-auto">
+          <Toggle checked={!url.allChanges} onChange={(v) => update({ allChanges: !v })} title="끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다">
+            상태가 바뀐 것만
+          </Toggle>
+          <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 변화를 한 줄로 묶습니다">
+            워크로드별로 묶기
+          </Toggle>
+          {query.isError && query.data ? <span className="text-xs text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
+        </div>
       </div>
       {query.isPending ? (
-        <SkeletonRows rows={12} height={rowHeight} />
+        <SkeletonRows rows={12} height={FEED_ROW} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
@@ -187,38 +143,66 @@ export function ChangesFeed() {
           title={url.at ? "이 시점까지 기록된 변화가 없습니다" : "아직 기록된 변화가 없습니다"}
           hint={url.allChanges ? "리소스 상태가 관측되면 여기에 쌓입니다." : "상태가 그대로인 갱신도 보려면 '상태가 바뀐 것만' 을 끄세요."}
         />
+      ) : shown.length === 0 ? (
+        <NothingLoaded label={only ? OUTCOME_LABEL[only] : ""} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "" })} />
       ) : (
         <VirtualFeed
-          items={rows}
-          rowHeight={rowHeight}
+          items={shown}
+          rowHeight={FEED_ROW}
           label="리소스 변화"
           getKey={(r) => r.key}
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={(r) =>
-            r.type === "group" ? (
-              <FeedGroupRow
-                root={r.group.root}
-                latest={r.group.latest.observedAt}
-                count={r.group.items.length}
-                partial={r.partial}
-                open={r.open}
-                showNamespace={showNamespace}
-                narrow={narrow}
-                summary={<ChangeSummary changes={r.group.items} />}
-                detail={[...new Set(r.group.items.map((c) => c.reason).filter(Boolean))].join(", ")}
-                replayTo={groupReplay(r.group.root, readChange(r.group.first).ts, readChange(r.group.latest).ts, now, url.namespace, "changes")}
-                onToggle={() => toggle(r.group.items, !r.open)}
-              />
-            ) : (
-              <InnerRow inner={r.inner}>
-                <ChangeRow change={r.item} selected={r.item.resource.uid === url.uid} showNamespace={showNamespace} narrow={narrow} replayTo={replayFor(r.item)} onSelect={onSelect} onJump={onJump} />
-              </InnerRow>
-            )
-          }
+          renderRow={({ group, open, partial, s }) => {
+            const root = group.items.length === 1 ? group.latest.resource : group.root;
+            return (
+              <FeedItem
+                root={root}
+                latest={group.latest.observedAt}
+                mark={<OutcomeMark s={s} />}
+                what={<ChangeText s={s} />}
+                side={group.items.length > 1 ? <span title={partial ? "이전 기록을 더 불러오면 늘어날 수 있습니다" : undefined}>{`변화 ${group.items.length}번${partial ? " 이상" : ""}`}</span> : null}
+                open={open}
+                selected={url.uid !== null && group.items.some((c) => c.resource.uid === url.uid)}
+                showNamespace={url.namespace === null}
+                replayTo={groupReplay(group.root, readChange(group.first).ts, readChange(group.latest).ts, now, url.namespace, "changes")}
+                onSelect={onSelect}
+                onJump={onJump}
+                onToggle={() => toggle(group.items, !open)}
+              >
+                <ul className="flex flex-col">
+                  {strandsOf(group.items).map((strand) => (
+                    <StrandLine key={strand.resource.uid} strand={strand} named={strand.resource.uid !== root.uid} onSelect={onSelect} onJump={onJump} />
+                  ))}
+                </ul>
+              </FeedItem>
+            );
+          }}
         />
       )}
     </div>
+  );
+}
+
+/** 고른 것이 불러온 기록에 없을 때. */
+export function NothingLoaded({ label, more, loading, onMore, onClear }: { label: string; more: boolean; loading: boolean; onMore: () => void; onClear: () => void }) {
+  const cls = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-semibold hover:bg-raised disabled:opacity-60";
+  return (
+    <EmptyState
+      title={`${more ? "불러온 기록에는" : "기록에"} '${label}' 이 없습니다`}
+      action={
+        <span className="flex gap-2">
+          {more ? (
+            <button type="button" className={cls} disabled={loading} onClick={onMore}>
+              {loading ? "불러오는 중…" : "이전 기록 더 불러오기"}
+            </button>
+          ) : null}
+          <button type="button" className={cls} onClick={onClear}>
+            전체 보기
+          </button>
+        </span>
+      }
+    />
   );
 }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { KubeEvent } from "../../api/types";
 import { renderApp } from "../../test/utils";
 import { EventsFeed } from "./EventsFeed";
@@ -40,5 +41,24 @@ describe("이벤트: 격리 이벤트", () => {
     const old = await row("web-old");
     expect(within(old).queryByText(/격리 중|지워짐/)).toBeNull();
     expect(old.className).toContain("border-l-st-error");
+  });
+});
+
+describe("이벤트: 한 줄", () => {
+  it("이유를 우리말로 먼저 적고, 이유로 거르며, 펼치면 메시지 전체와 횟수가 나온다", async () => {
+    const long = "0/2 nodes are available: 2 Insufficient memory.";
+    const items: KubeEvent[] = [
+      { ...ev("trainer", "2026-12-21T06:20:00Z"), firstTs: "2026-12-21T06:00:00Z", count: 5, reason: "FailedScheduling", message: long, component: "default-scheduler" },
+      { ...ev("cart", "2026-12-21T06:10:00Z"), reason: "Unhealthy", message: "Readiness probe failed: 503" },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).includes("/events") ? { items, nextCursor: null } : { items: [] }))));
+    const user = userEvent.setup();
+    renderApp(<EventsFeed />, "/explore?tab=events");
+    expect(await screen.findByText("준비 검사(readiness) 실패")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /^배치할 노드 없음\s*1/ }));
+    const row = screen.getByRole("listitem");
+    await user.click(within(row).getByRole("button", { name: "trainer 펼치기" }));
+    expect(within(row).getAllByText(long)).toHaveLength(1);
+    expect(within(row).getByText(/~ .* · 5회 · 보고: default-scheduler/)).toBeTruthy();
   });
 });

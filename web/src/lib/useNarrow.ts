@@ -14,7 +14,3 @@ export function useNarrow(limit: number): [(el: HTMLElement | null) => void, boo
   }, [el, limit]);
   return [ref, narrow];
 }
-
-/** 변화 기록과 이벤트의 줄을 세 줄로 나누는 너비와, 그때의 줄 높이 */
-export const NARROW_FEED = 720;
-export const NARROW_ROW = 96;
