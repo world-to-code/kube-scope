@@ -77,29 +77,29 @@ export function LayoutMenu({
           </label>
           {dock ? (
             <>
-          <p className="mt-1 border-t border-line px-2 pt-2.5 pb-1 text-xs font-semibold text-ink-3">보일 패널</p>
-          <ul>
-            {PANEL_IDS.map((id) => (
-              <li key={id}>
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-raised">
-                  <input type="checkbox" className="mt-[3px] h-4 w-4 shrink-0 accent-[var(--accent)]" checked={open.has(id)} onChange={(e) => onToggle(id, e.target.checked)} />
-                  <span className="min-w-0">
-                    <span className="flex items-baseline gap-2 text-sm font-semibold text-ink">
-                      {PANEL_TITLE[id]}
-                      {notes?.[id] ? <span className="tnum text-xs font-semibold text-st-degraded">{notes[id]}</span> : null}
-                    </span>
-                    <span className="block text-xs text-ink-3">{PANEL_HINT[id]}</span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1 border-t border-line px-2 pt-2.5 text-xs text-ink-2">패널은 제목을 끌어 다른 패널의 위·아래·옆이나 탭으로 옮기고, 패널 사이의 경계선을 끌어 크기를 바꿉니다.</p>
-          <div className="px-2 pt-2.5 pb-1.5">
-            <button type="button" onClick={onReset} className="inline-flex h-8 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised">
-              기본 배치로 되돌리기
-            </button>
-          </div>
+              <p className="mt-1 border-t border-line px-2 pt-2.5 pb-1 text-xs font-semibold text-ink-3">보일 패널</p>
+              <ul>
+                {PANEL_IDS.map((id) => (
+                  <li key={id}>
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 hover:bg-raised">
+                      <input type="checkbox" className="mt-[3px] h-4 w-4 shrink-0 accent-[var(--accent)]" checked={open.has(id)} onChange={(e) => onToggle(id, e.target.checked)} />
+                      <span className="min-w-0">
+                        <span className="flex items-baseline gap-2 text-sm font-semibold text-ink">
+                          {PANEL_TITLE[id]}
+                          {notes?.[id] ? <span className="tnum text-xs font-semibold text-st-degraded">{notes[id]}</span> : null}
+                        </span>
+                        <span className="block text-xs text-ink-3">{PANEL_HINT[id]}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1 border-t border-line px-2 pt-2.5 text-xs text-ink-2">패널은 제목을 끌어 다른 패널의 위·아래·옆이나 탭으로 옮기고, 패널 사이의 경계선을 끌어 크기를 바꿉니다.</p>
+              <div className="px-2 pt-2.5 pb-1.5">
+                <button type="button" onClick={onReset} className="inline-flex h-8 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised">
+                  기본 배치로 되돌리기
+                </button>
+              </div>
             </>
           ) : null}
         </div>
