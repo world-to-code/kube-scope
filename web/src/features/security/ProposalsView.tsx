@@ -24,9 +24,9 @@ export function ProposalsView() {
       />
     );
   return (
-    <section aria-label="제안" className="flex flex-col gap-3 p-4">
+    <section aria-label="제안" className="flex max-w-[1160px] flex-col gap-3 p-5">
       <p className="text-xs text-ink-3">
-        챗봇이 채널에 올린 제안을 번호마다 최근 카드 하나로 모았습니다. 번호를 이름에 담은 오브젝트(예: 정책 runtime-guard-learned-번호-block)가 클러스터에 생기면 적용됨으로 바뀝니다.
+        챗봇이 채널에 올린 정책 제안입니다. 승인한 정책이 클러스터에 생기면 적용됨으로 바뀝니다.
       </p>
       <ul className="flex flex-col gap-3">
         {items.map((p) => (

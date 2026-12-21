@@ -43,7 +43,7 @@ export function PodSecuritySection({ pod }: { pod: ResourceRef }) {
         <FindingList findings={found.findings} />
       )}
       {found.partial ? <p className="text-xs text-ink-3">컨테이너가 많아 일부만 확인했습니다.</p> : null}
-      <Link to={{ pathname: "/security", search: `?${new URLSearchParams([...new URLSearchParams(carrySearch(url, { namespace: namespaceParam(pod.namespace) })), ["w", pod.uid]]).toString()}` }} className="text-sm font-bold text-accent hover:underline">
+      <Link to={{ pathname: "/security", search: `?${new URLSearchParams([...new URLSearchParams(carrySearch(url, { namespace: namespaceParam(pod.namespace) })), ["view", "reach"], ["w", pod.uid]]).toString()}` }} className="text-sm font-bold text-accent hover:underline">
         이 Pod 의 통신 확인
       </Link>
     </div>

@@ -31,7 +31,7 @@ export function QuarantineView() {
   return (
     <div className="flex flex-col">
       <p className="border-b border-line px-5 py-3 text-sm text-ink-2">
-        챗봇이 보안 탐지로 격리한 파드입니다 (최근 7일{url.at ? ", 고른 시점까지" : ""}). 격리하면 원래 라벨을 모두 떼어 서비스와 컨트롤러에서 빠지고, 네트워크 정책이 모든 통신을 막습니다. 여기서는 보기만 합니다.
+        최근 7일{url.at ? " (고른 시점까지)" : ""}에 격리된 파드입니다. 격리하면 서비스에서 빠지고 모든 통신이 막힙니다.
         {held > 0 ? <strong className="ml-1 text-st-error">{`지금 격리 중 ${held}개.`}</strong> : null}
       </p>
       {items.length === 0 ? (

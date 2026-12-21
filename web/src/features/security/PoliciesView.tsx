@@ -1,37 +1,111 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { policyChangeImpactQuery, policyChangesQuery, securityQuery } from "../../api/queries";
 import type { PolicyChange } from "../../api/types";
-import { ChevronRightIcon } from "../../components/icons";
+import { ChevronLeftIcon, ChevronRightIcon } from "../../components/icons";
+import { SidePanel } from "../../components/SidePanel";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { YamlEditor } from "../../components/YamlEditor";
 import { useNow } from "../../lib/clock";
 import { errorMessage } from "../../lib/errors";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
+import { flowSide, isOpenSide, type FlowSide, type PolicyMember } from "../../lib/policyMap";
 import { TEMPLATES } from "../../lib/reach";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
-import { PolicyCard, PolicyRules } from "./PolicyCard";
+import { FlowMap } from "./FlowMap";
+import { PolicyRules, SpecYaml } from "./PolicyCard";
 import { PolicyPreview, ReachImpact } from "./ReachImpact";
 
 const SUMMARY = "flex min-h-[48px] cursor-pointer list-none items-center gap-3 px-5 py-2 hover:bg-raised focus-visible:outline-offset-[-2px] [&::-webkit-details-marker]:hidden";
 
+/** 목록에서 고를 때 읽는 한 줄: 방향마다 몇 곳을 여는지 */
+function sideText(s: FlowSide, word: string): string {
+  if (s.state === "skip") return "";
+  if (s.unread.length > 0) return `${word} 알 수 없음`;
+  if (isOpenSide(s)) return `${word} 모두 허용`;
+  const open = s.flows.filter((f) => !f.deny).length;
+  return open > 0 ? `${word} ${open}곳 허용` : `${word} 모두 막음`;
+}
+
 function CurrentPolicies() {
   const [url] = useUrlState();
-  // 다른 화면에서 넘어오면 그 정책으로 내려간다
-  const picked = useSearchParams()[0].get("policy");
+  const [sp, setSp] = useSearchParams();
   const query = useQuery(securityQuery(url.namespace, url.at));
   const data = query.data;
+  const picked = sp.get("policy");
+  const items = useMemo(() => (data?.policies ?? []).map((policy) => ({ policy, incoming: flowSide([policy], "in"), outgoing: flowSide([policy], "out") })), [data]);
+  const current = items.find((i) => i.policy.uid === picked) ?? items[0];
+  const members = useMemo(() => {
+    if (!data || !current) return [];
+    const on = new Set(current.policy.pods);
+    const out = new Map<string, PolicyMember>();
+    for (const p of data.pods) {
+      const target = p.owner ?? p.pod;
+      const m = out.get(target.uid) ?? { target, pods: 0, total: 0 };
+      m.total += 1;
+      if (on.has(p.pod.uid)) m.pods += 1;
+      out.set(target.uid, m);
+    }
+    return [...out.values()].filter((m) => m.pods > 0).sort((a, b) => a.target.name.localeCompare(b.target.name));
+  }, [data, current]);
   if (query.isPending) return <SkeletonRows rows={8} height={48} />;
   if (!data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (data.policies.length === 0)
+  if (!current)
     return <EmptyState title="네트워크 정책이 없습니다" hint={data.collected.networkPolicies ? "이 네임스페이스에 적용되는 정책이 없습니다." : "이 시점에는 정책이 없거나 아직 수집되지 않았습니다."} />;
+  const spaces = [...new Set(items.map((i) => i.policy.namespace))];
+  const choose = (patch: Record<string, string | null>) =>
+    setSp((prev) => {
+      const next = new URLSearchParams(prev);
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === null) next.delete(k);
+        else next.set(k, v);
+      }
+      return next;
+    });
+  const { policy } = current;
   return (
-    <div className="flex flex-col min-h-full gap-4 bg-bg p-5">
-      {data.policies.map((p) => (
-        <PolicyCard key={p.uid} policy={p} anchor={p.uid === picked} />
-      ))}
+    <div className="flex h-full min-h-0">
+      <SidePanel id="policies" name="정책" covered={picked !== null}>
+        <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+          {spaces.map((ns) => (
+            <section key={ns} aria-label={namespaceLabel(ns)}>
+              <h3 className="sticky top-0 z-10 border-b border-line bg-raised px-4 py-2 text-xs font-bold text-ink-2">{namespaceLabel(ns)}</h3>
+              <ul>
+                {items
+                  .filter((i) => i.policy.namespace === ns)
+                  .map((i) => (
+                    <li key={i.policy.uid}>
+                      <button type="button" aria-current={i === current ? "true" : undefined} onClick={() => choose({ policy: i.policy.uid })} className={`flex w-full flex-col gap-0.5 border-b border-line px-4 py-2.5 text-left focus-visible:outline-offset-[-2px] ${i === current ? "bg-accent-soft" : "hover:bg-raised"}`}>
+                        <span className="w-full truncate text-sm font-bold text-ink">{i.policy.name}</span>
+                        <span className="w-full truncate text-xs text-ink-2">{[sideText(i.incoming, "들어옴"), sideText(i.outgoing, "나감")].filter(Boolean).join(", ")}</span>
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </SidePanel>
+      <article aria-label={policy.name} className={`min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto bg-bg p-5 md:flex ${picked === null ? "hidden" : "flex"}`}>
+        <button type="button" onClick={() => choose({ policy: null })} className="inline-flex items-center gap-1 self-start text-sm font-bold text-accent md:hidden">
+          <ChevronLeftIcon width={14} height={14} />
+          목록
+        </button>
+        <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-lg font-bold break-all text-ink">{policy.name}</h2>
+          <span className="text-sm text-ink-3">{policy.kind}</span>
+          <span className="tnum text-sm text-ink-2">{`${namespaceLabel(policy.namespace)}의 파드 ${policy.pods.length}개에 적용`}</span>
+        </header>
+        <section aria-label="규칙" className="max-w-[1160px] shrink-0 rounded-xl border border-line bg-surface p-5 shadow-card">
+          <FlowMap key={policy.uid} incoming={current.incoming} outgoing={current.outgoing} members={members} onMember={(uid) => choose({ view: "reach", w: uid, policy: null })} />
+        </section>
+        <p className="max-w-[1160px] text-sm text-ink-2">이 정책 하나만 본 것입니다. 같은 파드에 다른 정책도 걸려 있으면 허용한 곳을 합쳐서 적용합니다. 워크로드를 누르면 합친 결과가 나옵니다.</p>
+        <div className="flex max-w-[1160px] flex-col gap-3">
+          <SpecYaml key={policy.uid} policy={policy} />
+        </div>
+      </article>
     </div>
   );
 }
@@ -123,39 +197,9 @@ function PreviewPane() {
   );
 }
 
-const PARTS = [
-  { key: "", label: "지금 정책" },
-  { key: "changes", label: "변경 기록" },
-  { key: "preview", label: "적용 전 미리 보기" },
-] as const;
-
 /** 네트워크 정책: 지금 걸린 것, 지난 변경과 그때 달라진 통신, 적용하기 전에 보는 영향. */
 export function PoliciesView() {
-  const [sp, setSp] = useSearchParams();
-  const part = PARTS.find((p) => p.key === sp.get("part"))?.key ?? "";
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div role="group" aria-label="네트워크 정책 보기" className="flex shrink-0 flex-wrap gap-x-5 border-b border-line px-5">
-        {PARTS.map((p) => (
-          <button
-            key={p.key}
-            type="button"
-            aria-pressed={p.key === part}
-            onClick={() =>
-              setSp((prev) => {
-                const next = new URLSearchParams(prev);
-                if (p.key) next.set("part", p.key);
-                else next.delete("part");
-                return next;
-              })
-            }
-            className={`-mb-px h-10 border-b-2 text-sm font-semibold ${p.key === part ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto">{part === "changes" ? <PolicyHistory /> : part === "preview" ? <PreviewPane /> : <CurrentPolicies />}</div>
-    </div>
-  );
+  const part = useSearchParams()[0].get("part");
+  if (part === "changes" || part === "preview") return <div className="h-full overflow-auto">{part === "changes" ? <PolicyHistory /> : <PreviewPane />}</div>;
+  return <CurrentPolicies />;
 }

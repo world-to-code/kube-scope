@@ -31,6 +31,11 @@ export const MonitorIcon = (p: P) => (
     <path d="M6 14h4M8 11v3" />
   </svg>
 );
+export const CheckIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="m3.5 8.5 3 3 6-7" />
+  </svg>
+);
 export const CloseIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="m4 4 8 8M12 4l-8 8" />

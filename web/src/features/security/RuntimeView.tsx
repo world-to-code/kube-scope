@@ -42,7 +42,7 @@ export function RuntimeView() {
   return (
     <div className="flex flex-col">
       <p className="border-b border-line px-5 py-3 text-sm text-ink-2">
-        {`파드 안 세션(밖에서 들어온 셸, 웹 서버가 띄운 셸)의 행동을 Tetragon 기록으로 점수 매겨 이상(0.5 이상)·심각(0.8 이상)으로 판단한 것입니다 (최근 24시간${url.at ? ", 고른 시점까지" : ""}). 막지는 않고 알림만 보냅니다.`}
+        {`최근 24시간${url.at ? " (고른 시점까지)" : ""}에 파드 안에서 실행된 셸을 점수로 판단했습니다. 0.5 부터 이상, 0.8 부터 심각이며 알림만 보냅니다.`}
         {critical > 0 ? <strong className="ml-1 text-st-error">{`심각 ${critical}건.`}</strong> : null}
         {data.hidden > 0 ? <span className="ml-1">{`로그 권한이 없는 파드의 판단 ${data.hidden}건은 뺐습니다.`}</span> : null}
         {data.truncated || data.more ? <span className="ml-1">오래된 것은 빠졌을 수 있습니다.</span> : null}

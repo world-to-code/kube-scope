@@ -1,4 +1,4 @@
-import type { Coverage, NetworkPolicyInfo, PodSecurity, ResourceRef } from "../api/types";
+import type { Coverage, NetworkPolicyInfo, PodSecurity, ResourceRef, Violation } from "../api/types";
 
 export const COVERAGE_LABEL: Record<Coverage, string> = {
   covered: "정책 적용",
@@ -101,6 +101,19 @@ export function namespaceStandards(pods: readonly PodSecurity[], level: PodStand
       };
     })
     .sort((a, b) => names(b.blocked) - names(a.blocked) || a.namespace.localeCompare(b.namespace));
+}
+
+/** 같은 문제가 CronJob, Job, Pod 에 거듭 기록되므로 최상위 소유자로 묶는다. */
+export function groupViolations(list: readonly Violation[]) {
+  const out = new Map<string, { key: string; policy: string; result: string; target: ResourceRef; exists: boolean; items: Violation[] }>();
+  for (const v of list) {
+    const target = v.owner ?? v.resource;
+    const key = `${v.policy}|${v.result}|${target.uid || `${target.kind}/${target.namespace}/${target.name}`}`;
+    const g = out.get(key);
+    if (g) g.items.push(v);
+    else out.set(key, { key, policy: v.policy, result: v.result, target, exists: v.owner !== null || v.exists, items: [v] });
+  }
+  return [...out.values()];
 }
 
 // ── 정책을 읽기 쉬운 문장으로 ─────────────────────────────────────────────────

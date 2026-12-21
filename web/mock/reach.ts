@@ -1,22 +1,31 @@
 import { parseAllDocuments } from "yaml";
 import type { Coverage, NetworkPolicyInfo, PolicyChange, ReachCell, ReachChange, ReachCheck, ReachImpact, ReachMap, ReachMatrix, ReachOutside, ReachPeer, ReachPreview, ReachState, ReachStep, ReachTest, ReachTestCell, ReachVerdict, ReachWorkload, ResourceRef } from "../src/api/types";
 
-// 데모의 네트워크 정책: shop 은 들어오는 통신을, payments 는 양쪽을 제한한다. 나머지 네임스페이스에는 정책이 없다.
+// 데모의 네트워크 정책: shop 은 들어오는 통신을, payments 는 양쪽을 제한한다.
+// payments 에서는 checkout-api 만 밖의 요청을 받고, pg-gateway 만 결제사로 나간다. 나머지 네임스페이스에는 정책이 없다.
 type Policy = { uid: string; kind: "NetworkPolicy" | "CiliumNetworkPolicy"; namespace: string; name: string };
 const SHOP: Policy = { uid: "np-shop", kind: "NetworkPolicy", namespace: "shop", name: "shop-ingress" };
 const DENY: Policy = { uid: "np-payments", kind: "NetworkPolicy", namespace: "payments", name: "default-deny" };
-const PAY: Policy = { uid: "cnp-payments", kind: "CiliumNetworkPolicy", namespace: "payments", name: "payments-allow" };
+const INNER: Policy = { uid: "np-payments-internal", kind: "NetworkPolicy", namespace: "payments", name: "payments-internal" };
+const CHECKOUT: Policy = { uid: "np-checkout", kind: "NetworkPolicy", namespace: "payments", name: "checkout-ingress" };
+const PAY: Policy = { uid: "cnp-payments", kind: "CiliumNetworkPolicy", namespace: "payments", name: "pg-gateway-egress" };
+/** app 하나만 고르는 정책 */
+const ONLY: Record<string, string> = { [CHECKOUT.uid]: "checkout-api", [PAY.uid]: "pg-gateway" };
+export const selects = (p: { uid: string; namespace: string }, t: ResourceRef) => p.namespace === t.namespace && (ONLY[p.uid] ?? t.name) === t.name;
 
-const inNamespace = (ns: string) => ({ matchLabels: { "k8s:io.kubernetes.pod.namespace": ns } });
+const inside = (ns: string) => ({ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": ns } } });
 export const POLICIES: Omit<NetworkPolicyInfo, "pods">[] = [
   { ...SHOP, readable: true, detail: { spec: { podSelector: {}, policyTypes: ["Ingress"], ingress: [
     { from: [{ podSelector: {} }] },
     { from: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "ingress-nginx" } } }], ports: [{ protocol: "TCP", port: 8080 }] },
   ] } } },
   { ...DENY, readable: true, detail: { spec: { podSelector: {}, policyTypes: ["Ingress", "Egress"] } } },
-  { ...PAY, readable: true, detail: { rules: [{ endpointSelector: {},
-    ingress: [{ fromEndpoints: [{}] }, { fromEndpoints: [inNamespace("shop"), inNamespace("ingress-nginx")], toPorts: [{ ports: [{ port: "8080", protocol: "TCP" }] }] }],
-    egress: [{ toEndpoints: [{}] }, { toEndpoints: [inNamespace("kube-system")], toPorts: [{ ports: [{ port: "53", protocol: "ANY" }] }] }, { toFQDNs: [{ matchName: "api.stripe.com" }, { matchPattern: "*.toss.im" }], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }] }] }] }] } },
+  { ...INNER, readable: true, detail: { spec: { podSelector: {}, policyTypes: ["Ingress", "Egress"],
+    ingress: [{ from: [{ podSelector: {} }] }],
+    egress: [{ to: [{ podSelector: {} }] }, { to: [inside("kube-system")], ports: [{ protocol: "UDP", port: 53 }, { protocol: "TCP", port: 53 }] }] } } },
+  { ...CHECKOUT, readable: true, detail: { spec: { podSelector: { matchLabels: { app: "checkout-api" } }, policyTypes: ["Ingress"], ingress: [{ from: [inside("shop"), inside("ingress-nginx")], ports: [{ protocol: "TCP", port: 8080 }] }] } } },
+  { ...PAY, readable: true, detail: { rules: [{ endpointSelector: { matchLabels: { app: "pg-gateway" } },
+    egress: [{ toFQDNs: [{ matchName: "api.stripe.com" }, { matchPattern: "*.toss.im" }], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }] }] }] }] } },
 ];
 
 export interface MockWorkload {
@@ -36,22 +45,24 @@ function limited(ports: string[], port: string, proto: string, policy: Policy, c
 
 function ingress(to: ResourceRef, from: ResourceRef, port: string, proto: string): Side {
   if (isHost(to)) return side("allow", "host_network");
-  const policy = to.namespace === "shop" ? SHOP : to.namespace === "payments" ? PAY : null;
-  if (!policy) return side("allow", "no_policy");
-  const closed = policy === PAY ? [DENY, PAY] : [SHOP];
+  if (to.namespace !== "shop" && to.namespace !== "payments") return side("allow", "no_policy");
+  const shop = to.namespace === "shop";
+  const open = shop || selects(CHECKOUT, to); // 밖의 요청을 받는 곳
+  const closed = shop ? [SHOP] : [DENY, INNER, ...(open ? [CHECKOUT] : [])];
   if (isHost(from)) return side("unknown", "unclear", closed);
-  if (from.namespace === to.namespace) return side("allow", "allowed", [policy]);
-  if (from.namespace === "ingress-nginx" || (policy === PAY && from.namespace === "shop")) return limited(["8080/TCP"], port, proto, policy, closed);
+  if (from.namespace === to.namespace) return side("allow", "allowed", [shop ? SHOP : INNER]);
+  if (open && (from.namespace === "ingress-nginx" || from.namespace === "shop")) return limited(["8080/TCP"], port, proto, shop ? SHOP : CHECKOUT, closed);
   return side("deny", "not_listed", closed);
 }
 
 function egress(from: ResourceRef, to: ResourceRef | string, port: string, proto: string): Side {
   if (isHost(from)) return side("allow", "host_network");
   if (from.namespace !== "payments") return side("allow", "no_policy");
-  const closed = [DENY, PAY];
-  if (typeof to === "string") return to === "api.stripe.com" || /^[^.]+\.toss\.im$/.test(to) ? limited(["443/TCP"], port, proto, PAY, closed) : /^[\d.]+$/.test(to) ? side("unknown", "unclear", closed) : side("deny", "not_listed", closed);
-  if (to.namespace === "payments") return side("allow", "allowed", [PAY]);
-  if (to.namespace === "kube-system" && !isHost(to)) return limited(["53"], port, proto, PAY, closed);
+  const gateway = selects(PAY, from);
+  const closed = [DENY, INNER, ...(gateway ? [PAY] : [])];
+  if (typeof to === "string") return gateway && (to === "api.stripe.com" || /^[^.]+\.toss\.im$/.test(to)) ? limited(["443/TCP"], port, proto, PAY, closed) : /^[\d.]+$/.test(to) ? side("unknown", "unclear", closed) : side("deny", "not_listed", closed);
+  if (to.namespace === "payments") return side("allow", "allowed", [INNER]);
+  if (to.namespace === "kube-system" && !isHost(to)) return limited(["53"], port, proto, INNER, closed);
   return side("deny", "not_listed", closed);
 }
 
@@ -72,8 +83,9 @@ const members = (all: readonly MockWorkload[], uid: string) => (uid.startsWith("
 const outsideOf = (list: readonly MockWorkload[], dir: "in" | "out"): ReachOutside => {
   const shut = list.filter((w) => coverage(w.target, dir) === "covered").length;
   if (shut === 0) return { verdict: "allow", items: [] };
-  const items = dir === "out" ? [{ address: "api.stripe.com", ports: ["443/TCP"] }, { address: "*.toss.im", ports: ["443/TCP"] }] : [];
-  return { verdict: shut < list.length ? "mixed" : dir === "out" ? "limited" : "deny", items };
+  const gateways = dir === "out" ? list.filter((w) => selects(PAY, w.target)).length : 0;
+  const items = gateways > 0 ? [{ address: "api.stripe.com", ports: ["443/TCP"] }, { address: "*.toss.im", ports: ["443/TCP"] }] : [];
+  return { verdict: shut < list.length || (gateways > 0 && gateways < list.length) ? "mixed" : gateways > 0 ? "limited" : "deny", items };
 };
 /** 여럿을 하나로: 모두 같으면 그 답, 아니면 mixed */
 const merge = (list: ReachPeer[]): ReachPeer | null => {
@@ -152,10 +164,10 @@ export function reachTest(all: readonly MockWorkload[], at: string, body: { from
   const hit = from.filter((w) => !isHost(w.target));
   if (policy)
     for (const w of hit) {
-      const kept = coverage(w.target, "out") === "covered" ? ["api.stripe.com 443/TCP", "*.toss.im 443/TCP"] : [];
+      const kept = selects(PAY, w.target) ? ["api.stripe.com 443/TCP", "*.toss.im 443/TCP"] : [];
       const items = listed.map((l) => `${l.address} ${l.ports.join(",")}`.trim()).filter((x) => !kept.includes(x));
-      changes.push({ from: w.target, to: null, before: kept.length > 0 ? { ...allow, verdict: "limited", ports: kept } : allow, after: { ...allow, verdict: items.length + kept.length > 0 ? "limited" : "deny", ports: [...kept, ...items] } });
-      if (kept.length > 0 || insideAll) continue;
+      changes.push({ from: w.target, to: null, before: kept.length > 0 ? { ...allow, verdict: "limited", ports: kept } : coverage(w.target, "out") === "covered" ? { ...allow, verdict: "deny" } : allow, after: { ...allow, verdict: items.length + kept.length > 0 ? "limited" : "deny", ports: [...kept, ...items] } });
+      if (coverage(w.target, "out") === "covered" || insideAll) continue;
       for (const o of all) {
         if (o === w || (insideNs && o.target.namespace === w.target.namespace)) continue;
         const was = state(between(w, o, o));
@@ -307,9 +319,10 @@ export function reachPreview(all: readonly MockWorkload[], at: string, text: str
   };
 }
 
-/** 지난 변경: 3시간 전 payments 의 허용 목록에 도메인이 하나 늘었고, 이틀 전 shop 의 정책이 처음 생겼다. */
+/** 지난 변경: 3시간 전 pg-gateway 의 허용 목록에 도메인이 하나 늘었고, 이틀 전 shop 의 정책이 처음 생겼다. */
 export function policyChanges(now: number): PolicyChange[] {
-  const [shop, , pay] = POLICIES;
+  const shop = POLICIES.find((p) => p.uid === SHOP.uid);
+  const pay = POLICIES.find((p) => p.uid === PAY.uid);
   if (!shop || !pay) return [];
   const after = pay.detail;
   const before = JSON.parse(JSON.stringify(after).replace(',{"matchPattern":"*.toss.im"}', "")) as Rec;
@@ -323,7 +336,7 @@ export function policyChanges(now: number): PolicyChange[] {
 export function policyImpact(all: readonly MockWorkload[], uid: string): ReachImpact {
   const none: ReachState = { verdict: "allow", ports: [], except: [] };
   if (uid === PAY.uid) {
-    const hit = all.filter((w) => w.target.namespace === "payments");
+    const hit = all.filter((w) => selects(PAY, w.target));
     const only = { verdict: "limited" as const, except: [], ports: ["api.stripe.com 443/TCP"] };
     return { workloads: hit.length, omitted: 0, changes: hit.map((w) => ({ from: w.target, to: null, before: only, after: { ...only, ports: ["*.toss.im 443/TCP", "api.stripe.com 443/TCP"] } })) };
   }

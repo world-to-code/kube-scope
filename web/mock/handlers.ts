@@ -29,7 +29,7 @@ import type { MockResource, Obs, World } from "./world.ts";
 import { buildChannels, buildProposals, buildQuestions } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { phaseFinder } from "./phase.ts";
-import { POLICIES, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, type MockWorkload } from "./reach.ts";
+import { POLICIES, selects, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, type MockWorkload } from "./reach.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
@@ -230,7 +230,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     for (const res of w.list) {
       if (res.ref.kind !== "Pod" || !alive(res, at)) continue;
       const ns = res.ref.namespace;
-      const pol = policies.filter((p) => p.namespace === ns);
+      const owner = top(res.ref.uid) ?? res.ref;
+      const pol = policies.filter((p) => selects(p, owner));
       for (const p of pol) p.pods.push(res.ref.uid);
       const name = res.ref.name;
       const findings: { code: string; severity: "high" | "low"; containers: string[] }[] = [];

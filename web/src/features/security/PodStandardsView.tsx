@@ -88,6 +88,9 @@ export function PodStandardsView({ data }: { data: SecurityResponse }) {
   const [sp, setSp] = useSearchParams();
   const level: PodStandard = sp.get("level") === "restricted" ? "restricted" : "baseline";
   const spaces = useMemo(() => namespaceStandards(data.pods, level), [data.pods, level]);
+  // 고른 네임스페이스는 통과했어도 줄로 보인다
+  const passed = spaces.filter((s) => s.blocked.length + s.unknown.length === 0 && s.namespace !== url.namespace);
+  const rest = spaces.filter((s) => !passed.includes(s));
   if (data.pods.length === 0) return <EmptyState title="실행 중인 파드가 없습니다" />;
   return (
     <>
@@ -116,14 +119,23 @@ export function PodStandardsView({ data }: { data: SecurityResponse }) {
             </button>
           ))}
         </div>
-        <p className="min-w-0 flex-1 basis-72 text-sm text-ink-2">이 기준을 네임스페이스에 걸면 새 파드가 거절될 워크로드입니다. AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않습니다.</p>
+        <p title="AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않습니다" className="min-w-0 flex-1 basis-72 text-sm text-ink-2">
+          {LEVELS.find((l) => l.key === level)?.hint}입니다. 네임스페이스에 걸면 아래 워크로드의 새 파드가 거절됩니다.
+        </p>
       </div>
       {!data.collected.podSettings ? <p className="border-b border-line px-5 py-3 text-sm text-ink-2">이 시점에는 파드 권한 설정이 아직 수집되지 않았습니다.</p> : null}
       <ul aria-label="네임스페이스별 결과">
-        {spaces.map((s) => (
+        {rest.map((s) => (
           <NamespaceRow key={s.namespace} s={s} level={level} open={url.namespace === s.namespace} />
         ))}
+        {rest.length === 0 ? <li className="px-5 py-4 text-sm font-semibold text-st-healthy">모든 네임스페이스가 통과합니다</li> : null}
       </ul>
+      {passed.length > 0 && rest.length > 0 ? (
+        <section aria-label="모두 통과한 네임스페이스" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 text-sm">
+          <h3 className="font-bold text-st-healthy">{`모두 통과 ${passed.length}`}</h3>
+          <p className="min-w-0 text-ink-2">{passed.map((s) => s.namespace).join(", ")}</p>
+        </section>
+      ) : null}
     </>
   );
 }

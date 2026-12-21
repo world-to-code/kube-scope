@@ -52,7 +52,7 @@ export function PolicyRules({ policy, only }: { policy: Pick<NetworkPolicyInfo, 
   ));
 }
 
-function SpecYaml({ policy }: { policy: NetworkPolicyInfo }) {
+export function SpecYaml({ policy }: { policy: NetworkPolicyInfo }) {
   const [yaml, setYaml] = useState<string | null>(null);
   // 저장해 둔 것은 규칙뿐이라 주석이나 라벨은 없다. Cilium 정책은 풀어서 저장하므로 원문을 만들 수 없다.
   if (policy.kind !== "NetworkPolicy" || !policy.readable) return null;
@@ -71,9 +71,9 @@ function SpecYaml({ policy }: { policy: NetworkPolicyInfo }) {
 }
 
 /** 네트워크 정책 하나: 누구에게 걸리고 무엇을 허용하는지 */
-export function PolicyCard({ policy, only, anchor }: { policy: NetworkPolicyInfo; only?: Direction; anchor?: boolean }) {
+export function PolicyCard({ policy, only }: { policy: NetworkPolicyInfo; only?: Direction }) {
   return (
-    <article aria-label={policy.name} ref={anchor ? (el) => el?.scrollIntoView?.({ block: "start" }) : undefined} className={`flex flex-col gap-3 rounded-lg border bg-surface p-4 ${anchor ? "border-accent" : "border-line-strong"}`}>
+    <article aria-label={policy.name} className="flex flex-col gap-3 rounded-lg border border-line-strong bg-surface p-4">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className="text-base font-bold break-all text-ink">{policy.name}</h3>
         <span className="text-xs text-ink-3">{policy.kind}</span>
