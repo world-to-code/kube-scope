@@ -100,13 +100,13 @@ func TestSecurityFindings(t *testing.T) {
 	pod := secPod("p", "demo", `{}`, `{"hostPath":true,"containersOmitted":1,"containers":[
 	 {"name":"good","noPrivilegeEscalation":true,"runAsNonRoot":true,"seccomp":"RuntimeDefault","capDrop":["ALL"],"capAdd":["NET_BIND_SERVICE"]},
 	 {"name":"priv","privileged":true,"runAsUser":0,"runAsNonRoot":true,"seccomp":"Unconfined"},
-	 {"name":"caps","noPrivilegeEscalation":true,"runAsUser":10,"seccomp":"RuntimeDefault","capAdd":["CAP_SYS_ADMIN"]}]}`)
+	 {"name":"caps","noPrivilegeEscalation":true,"runAsUser":10,"seccomp":"RuntimeDefault","capAdd":["CAP_SYS_ADMIN","CHOWN"]}]}`)
 	p := NewState(t0, []store.ResourceRow{pod}).Security(nil).Pods[0]
 	var got []string
 	for _, f := range p.Findings {
 		got = append(got, f.Severity+":"+f.Code+":"+strings.Join(f.Containers, ","))
 	}
-	want := "high:hostPath: high:privileged:priv high:capabilities:caps high:seccompUnconfined:priv low:mayRunAsRoot:priv low:capabilitiesNotDropped:caps"
+	want := "high:hostPath: high:privileged:priv high:capabilities:caps high:seccompUnconfined:priv low:mayRunAsRoot:priv low:nonRootNotDeclared:caps low:capabilitiesAdded:caps low:capabilitiesNotDropped:caps"
 	if strings.Join(got, " ") != want || !p.Partial {
 		t.Fatalf("partial=%v\n%s\n%s", p.Partial, strings.Join(got, " "), want)
 	}

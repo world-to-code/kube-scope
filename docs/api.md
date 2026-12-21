@@ -786,9 +786,10 @@ type Coverage = "covered" | "none" | "exempt" | "unknown";
 - `exempt`: hostNetwork Pod 는 Pod 네트워크 정책의 대상이 아니다.
 - `unknown`: 아직 수집하지 않았거나, 정책이 너무 커서 잘렸거나, 수집하지 않는 라벨(네임스페이스 라벨 등)로 고르는 정책이다.
 - 끝난 Pod(Succeeded, Failed)는 `pods` 에 없다.
-- `findings` 는 Pod Security Standards 의 주요 항목이다 (AppArmor, SELinux, sysctl, procMount 는 보지 않는다).
+- `findings` 는 Pod Security Standards 의 주요 항목이다 (AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않는다).
+  high 는 baseline 을, low 는 restricted 를 통과하지 못하는 항목이다.
   high: `hostNetwork` `hostPID` `hostIPC` `hostPath` `privileged` `capabilities` `hostPort` `seccompUnconfined`,
-  low: `mayRunAsRoot`(매니페스트가 막지 않음. 이미지의 사용자는 모른다) `privilegeEscalation` `capabilitiesNotDropped` `noSeccomp`.
+  low: `mayRunAsRoot`(매니페스트가 막지 않음. 이미지의 사용자는 모른다) `nonRootNotDeclared`(사용자는 정했지만 runAsNonRoot 를 적지 않음) `capabilitiesAdded`(NET_BIND_SERVICE 밖의 권한을 더함) `privilegeEscalation` `capabilitiesNotDropped` `noSeccomp`.
 - 정책과 보고서는 이 응답에만 나온다. 리소스 목록, 그래프, 변화 기록, 시간 막대, 재연에는 넣지 않는다.
 - `admission` 은 Kyverno 의 ValidatingPolicy·ImageValidatingPolicy·ClusterPolicy 와, 보는 네임스페이스의 NamespacedValidatingPolicy·NamespacedImageValidatingPolicy·Policy 다.
   `actions` 는 `Audit`·`Deny` 로 맞춘다 (ClusterPolicy·Policy 의 `Enforce` 는 `Deny`, 정하지 않으면 `Audit`). ClusterPolicy·Policy 는 검사·이미지 검사 규칙만 보고 `resources` 에 종류 이름(`Pod`)을 싣는다.

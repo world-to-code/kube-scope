@@ -1,14 +1,14 @@
 import { useMemo, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { accessMeQuery, meQuery, quarantineQuery, securityQuery } from "../../api/queries";
 import type { AnyRef, ResourceRef, SecurityResponse, Violation } from "../../api/types";
 import { KindBadge } from "../../components/KindBadge";
-import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
-import { namespaceLabel, namespaceParam } from "../../lib/kinds";
-import { carrySearch, useUrlState } from "../../lib/params";
-import { findingGroups, highCount, type PodGroup } from "../../lib/security";
-import { FindingList } from "./parts";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { namespaceLabel } from "../../lib/kinds";
+import { useUrlState } from "../../lib/params";
+import { PodStandardsView } from "./PodStandardsView";
+import { TargetLink } from "./parts";
 import { ReachView } from "./ReachView";
 import { QuarantineView } from "./QuarantineView";
 import { PoliciesView } from "./PoliciesView";
@@ -35,75 +35,9 @@ function Note({ children }: { children: ReactNode }) {
   return <p className="border-b border-line px-5 py-3 text-sm text-ink-2">{children}</p>;
 }
 
-function TargetLink({ target, count }: { target: ResourceRef; count?: number }) {
-  const [url] = useUrlState();
-  return (
-    <span className="flex min-w-0 items-center gap-2.5">
-      <KindBadge kind={target.kind} />
-      <Link
-        to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(target.namespace), uid: target.uid }) }}
-        title={`${target.name}: 관계 그래프에서 보기`}
-        className="min-w-0 truncate text-sm font-bold text-ink hover:text-accent hover:underline"
-      >
-        {target.name}
-      </Link>
-      {count !== undefined && target.kind !== "Pod" ? <span className="tnum shrink-0 text-xs text-ink-3">Pod {count}개</span> : null}
-    </span>
-  );
-}
-
 const Namespace = ({ value }: { value: string }) => <span className="truncate text-sm text-ink-2">{namespaceLabel(value)}</span>;
 
-function Rows({ groups, label, grid, head, children }: { groups: readonly PodGroup[]; label: string; grid: string; head: readonly string[]; children: (g: PodGroup) => ReactNode }) {
-  return (
-    <div className="min-w-[860px]">
-      <div className={`${grid} ${HEAD} !items-center`}>
-        {head.map((h) => (
-          <span key={h}>{h}</span>
-        ))}
-      </div>
-      <ul aria-label={label}>
-        {groups.map((g) => (
-          <li key={g.key} className={`${grid} ${ROW}`}>
-            <TargetLink target={g.target} count={g.count} />
-            <Namespace value={g.target.namespace} />
-            {children(g)}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-function PodsView({ data, all }: { data: SecurityResponse; all: boolean }) {
-  const groups = useMemo(() => findingGroups(data.pods), [data.pods]);
-  const shown = all ? groups : groups.filter((g) => highCount(g.sample) > 0 || !g.sample.settings);
-  return (
-    <>
-      <Note>
-        Pod Security Standards 의 주요 항목에 비춰 봅니다 (AppArmor, SELinux, sysctl, procMount 는 보지 않습니다). 네트워크나 스토리지 구성 요소처럼 <strong>넓은 권한이 꼭 필요한 것도 있으므로</strong> 모두 문제라는 뜻은 아닙니다.
-      </Note>
-      {!data.collected.podSettings && data.pods.length > 0 ? <Note>이 시점에는 Pod 권한 설정이 아직 수집되지 않았습니다.</Note> : null}
-      {shown.length === 0 ? (
-        <EmptyState title={groups.length === 0 ? "실행 중인 Pod 가 없습니다" : "권한이 넓은 Pod 가 없습니다"} hint={groups.length > 0 ? "'전체 보기' 를 켜면 더 조일 수 있는 설정까지 나옵니다." : undefined} />
-      ) : (
-        <Rows groups={shown} label="Pod 권한" grid="grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)_minmax(0,2fr)] items-start gap-4 px-5" head={["워크로드", "네임스페이스", all ? "확인할 점" : "넓은 권한"]}>
-          {(g) => {
-            const findings = all ? g.sample.findings : g.sample.findings.filter((f) => f.severity === "high");
-            return (
-              <div>
-                {!g.sample.settings ? <p className="text-sm text-ink-3">수집되지 않음</p> : findings.length === 0 ? <p className="text-sm text-ink-3">없음</p> : <FindingList findings={findings} compact />}
-                {g.sample.partial ? <p className="mt-1 text-xs text-ink-3">컨테이너가 많아 일부만 확인했습니다.</p> : null}
-              </div>
-            );
-          }}
-        </Rows>
-      )}
-    </>
-  );
-}
-
-const ACTION: Record<string, string> = { Audit: "기록만 함 (Audit)", Deny: "막음 (Deny)", Warn: "경고만 함 (Warn)" };
+const ACTION: Record<string, string> = { Audit: "기록만 함 (Audit)", Deny: "막음 (Deny)", Enforce: "막음 (Enforce)", Warn: "경고만 함 (Warn)" };
 const RESULT: Record<string, string> = { fail: "위반", error: "검사 오류", warn: "경고" };
 
 /** 같은 문제가 CronJob, Job, Pod 에 거듭 기록되므로 최상위 소유자로 묶는다. */
@@ -198,7 +132,6 @@ export default function SecurityPage() {
   const root = useQuery({ ...accessMeQuery(), enabled: auth?.enabled === true }).data?.root === true;
   const views = VIEWS.filter((v) => v.key !== "rbac" || root || auth?.enabled === false);
   const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "reach";
-  const all = sp.get("all") === "1";
   const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "reach" && view !== "policies" && view !== "quarantine" && view !== "rbac" && view !== "runtime" && view !== "proposals" });
   // 격리 중인 파드 수를 탭에 보인다. 보안 화면 권한(정책 전체)이 없어도 볼 수 있는 파드만큼은 보인다.
   const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held").length;
@@ -232,11 +165,6 @@ export default function SecurityPage() {
             </button>
           ))}
         </div>
-        {view === "pods" ? (
-          <Toggle checked={all} onChange={(v) => setParam("all", v ? "1" : null)} title="끄면 권한이 넓은 것만 봅니다">
-            전체 보기
-          </Toggle>
-        ) : null}
         {query.isError && data ? <p className="text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
       </div>
       {view === "reach" ? (
@@ -269,7 +197,7 @@ export default function SecurityPage() {
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          {view === "pods" ? <PodsView data={data} all={all} /> : <KyvernoView data={data} />}
+          {view === "pods" ? <PodStandardsView data={data} /> : <KyvernoView data={data} />}
         </div>
       )}
     </div>

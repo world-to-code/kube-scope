@@ -3,7 +3,7 @@
  * Alertmanager 알림 → 챗봇 알림 카드 → (스레드) 조사 결과·세부 → 사람의 질문과 답 → 수정안 진행 → 해결.
  * 챗봇 글의 본문은 chat-gateway 가 Slack 글(mrkdwn)에서 옮긴 모양 그대로다.
  */
-import type { Channel, ChannelMessage } from "../src/api/types";
+import type { Channel, ChannelMessage, Proposal } from "../src/api/types";
 
 export function buildChannels(now: number): { channels: Channel[]; messages: Record<string, ChannelMessage[]> } {
   const at = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -71,4 +71,20 @@ export function buildChannels(now: number): { channels: Channel[]; messages: Rec
     { id: "security", unit: "top", name: "보안", description: "보안 알림", routes: null, unread: 0, firing: 0, canManage: false, canAsk: false, canAct: false },
   ];
   return { channels, messages: { demo: shop.reverse(), security: [] } };
+}
+
+/** 정책 제안 둘: 결정을 기다리는 것과 적용된 것 */
+export function buildProposals(now: number): Proposal[] {
+  const make = (hours: number, id: number, proposal: string, state: string, title: string, body: string, more: Partial<Proposal>): Proposal => {
+    const at = new Date(now - hours * 3_600_000).toISOString();
+    return { id, source: "chatops", kind: "bot", title, body, labels: { proposal, state }, links: [], createdAt: at, updatedAt: at, channel: "security", channelName: "보안", proposal, applied: [], ...more };
+  };
+  return [
+    make(5, 901, "7d1c40aa92fe", "waiting", "storefront 에서 su·curl 실행 막기", "지난 7일 정상 세션 214개에서 su 와 curl 을 쓴 적이 없습니다.\n공격 세션 1개에서 둘 다 썼습니다.\n\n지난 기록에 적용하면\n• 막히는 정상 실행 0번\n• 막히는 공격 실행 2번", {
+      actions: [{ id: "policy_approve", value: "7d1c40aa92fe", label: "차단으로 PR", style: "primary" }, { id: "policy_ignore", value: "7d1c40aa92fe", label: "무시" }],
+    }),
+    make(78, 902, "31b0e85c6d47", "pr", "catalog 에서 컨테이너 안 패키지 설치 막기", "지난 14일 정상 세션 96개에서 apk·apt 를 쓴 적이 없습니다.\nPR #18 올림", {
+      applied: [{ group: "cilium.io", resource: "tracingpolicies", name: "runtime-guard-learned-31b0e85c6d47-block" }],
+    }),
+  ];
 }

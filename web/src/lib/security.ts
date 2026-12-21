@@ -25,6 +25,8 @@ const FINDING: Record<string, readonly [string, string]> = {
   capabilities: ["넓은 커널 권한 추가", "기본으로 허용되는 것보다 넓은 capability 를 더했습니다"],
   seccompUnconfined: ["시스템 콜 제한 끔", "seccomp 를 Unconfined 로 두었습니다"],
   mayRunAsRoot: ["root 실행을 막지 않음", "매니페스트가 root 실행을 막지 않거나 root 로 지정했습니다. 이미지에 정해진 사용자는 알 수 없습니다"],
+  nonRootNotDeclared: ["runAsNonRoot 를 적지 않음", "root 가 아닌 사용자로 실행하지만 runAsNonRoot: true 가 없습니다"],
+  capabilitiesAdded: ["커널 권한 추가", "NET_BIND_SERVICE 밖의 capability 를 더했습니다"],
   privilegeEscalation: ["권한 상승을 막지 않음", "allowPrivilegeEscalation: false 가 없습니다"],
   capabilitiesNotDropped: ["기본 커널 권한 유지", "capabilities.drop 에 ALL 이 없습니다"],
   noSeccomp: ["시스템 콜 제한 없음", "seccomp 프로필을 정하지 않았습니다. 노드 설정에 따라 기본 프로필이 쓰일 수 있습니다"],
@@ -58,10 +60,47 @@ const byName = (a: PodGroup, b: PodGroup) => a.target.namespace.localeCompare(b.
 
 export const highCount = (p: PodSecurity) => p.findings.filter((f) => f.severity === "high").length;
 
-export function findingGroups(pods: readonly PodSecurity[]): PodGroup[] {
-  return groupPods(pods, (p) => [p.settings, p.partial, p.findings]).sort(
-    (a, b) => highCount(b.sample) - highCount(a.sample) || b.sample.findings.length - a.sample.findings.length || byName(a, b),
-  );
+/** 쿠버네티스의 파드 보안 기준. restricted 는 baseline 을 포함한다. */
+export type PodStandard = "baseline" | "restricted";
+
+export const blockedBy = (p: PodSecurity, level: PodStandard) => (level === "restricted" ? p.findings : p.findings.filter((f) => f.severity === "high"));
+
+/** 고칠 때 매니페스트에 적을 것 */
+export const FINDING_FIX: Record<string, string> = {
+  privileged: "privileged: false", hostNetwork: "hostNetwork: false", hostPID: "hostPID: false", hostIPC: "hostIPC: false", hostPath: "hostPath 볼륨 빼기", hostPort: "hostPort 빼기",
+  capabilities: "capabilities.add 줄이기", capabilitiesAdded: "capabilities.add 는 NET_BIND_SERVICE 만", seccompUnconfined: "seccompProfile.type: RuntimeDefault", noSeccomp: "seccompProfile.type: RuntimeDefault",
+  mayRunAsRoot: "runAsNonRoot: true", nonRootNotDeclared: "runAsNonRoot: true", privilegeEscalation: "allowPrivilegeEscalation: false", capabilitiesNotDropped: "capabilities.drop: [ALL]",
+};
+
+export interface NamespaceStandard {
+  namespace: string;
+  workloads: number;
+  blocked: PodGroup[];
+  /** 설정을 다 보지 못해 통과한다고 할 수 없는 것 */
+  unknown: PodGroup[];
+  /** 걸린 항목마다 워크로드 수. 많은 것부터 */
+  reasons: { code: string; count: number }[];
+}
+
+/** 네임스페이스마다, 기준을 걸면 새 파드가 거절될 워크로드를 모은다. 거절될 것이 많은 곳부터. */
+export function namespaceStandards(pods: readonly PodSecurity[], level: PodStandard): NamespaceStandard[] {
+  const spaces = new Map<string, PodGroup[]>();
+  for (const g of groupPods(pods, (p) => [p.settings, p.partial, blockedBy(p, level)])) spaces.set(g.target.namespace, [...(spaces.get(g.target.namespace) ?? []), g]);
+  const names = (list: readonly PodGroup[]) => new Set(list.map((g) => g.target.uid)).size;
+  return [...spaces]
+    .map(([namespace, groups]) => {
+      const blocked = groups.filter((g) => blockedBy(g.sample, level).length > 0).sort((a, b) => blockedBy(b.sample, level).length - blockedBy(a.sample, level).length || byName(a, b));
+      const counts = new Map<string, Set<string>>();
+      for (const g of blocked) for (const f of blockedBy(g.sample, level)) counts.set(f.code, (counts.get(f.code) ?? new Set()).add(g.target.uid));
+      return {
+        namespace,
+        workloads: names(groups),
+        blocked,
+        unknown: groups.filter((g) => !blocked.includes(g) && (!g.sample.settings || g.sample.partial)),
+        reasons: [...counts].map(([code, set]) => ({ code, count: set.size })).sort((a, b) => b.count - a.count),
+      };
+    })
+    .sort((a, b) => names(b.blocked) - names(a.blocked) || a.namespace.localeCompare(b.namespace));
 }
 
 // ── 정책을 읽기 쉬운 문장으로 ─────────────────────────────────────────────────
