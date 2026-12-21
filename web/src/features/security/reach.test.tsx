@@ -86,7 +86,7 @@ const SECURITY = {
 const deny = { verdict: "deny" as const, stop: step("egress", "deny", "not_listed") };
 const allow = { verdict: "allow" as const, stop: null };
 
-const setup = (path = "/security?namespace=shop") => {
+const setup = (path = "/security?view=reach&namespace=shop") => {
   const sent: { from: string[]; targets: { host: string }[]; yaml: string }[] = [];
   const stub = stubFetch({
     "/api/v1/security/reach": (u) => map(u.searchParams.get("uid")),
@@ -105,32 +105,46 @@ const setup = (path = "/security?namespace=shop") => {
   return { ...stub, sent };
 };
 
-it("처음에는 네임스페이스끼리의 표를 보이고, 칸을 누르면 그 네임스페이스로 들어간다", async () => {
-  setup("/security");
+it("클러스터 전체에서는 제한하는 네임스페이스와 묶음을 먼저 보이고, 표는 펼쳐서 본다", async () => {
+  setup("/security?view=reach");
+  const shop = await screen.findByRole("article", { name: "shop" });
+  expect(shop).toHaveTextContent("web");
+  expect(within(shop).getByRole("list", { name: "나갈 수 있는 곳" })).toHaveTextContent("pay443");
+  await userEvent.click(screen.getByRole("button", { name: "모든 네임스페이스 표" }));
   await userEvent.click(await screen.findByRole("button", { name: "shop → shop: 막힘" }));
-  expect(await screen.findByRole("list", { name: "보낼 수 있는 곳" })).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "막힌 곳도 보기" })).toBeChecked();
-  expect(screen.getByRole("region", { name: "shop 워크로드마다 통하는 곳" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "정책에 적힌 규칙" })).toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "두 곳 사이의 통신" })).toBeInTheDocument();
 });
 
-it("네임스페이스를 고르면 네임스페이스만, 통하는 곳만 늘어놓는다", async () => {
+it("네임스페이스는 걸린 정책이 같은 파드끼리 나누어 그린다", async () => {
   const { calls } = setup();
+  const web = await screen.findByRole("article", { name: "web" });
+  const out = within(web).getByRole("list", { name: "나가는 통신" });
+  expect(out).toHaveTextContent("그 밖은 모두 막힘");
+  expect(within(web).getByRole("list", { name: "들어오는 통신" })).toHaveTextContent("제한 없음");
+  await userEvent.click(within(out).getByRole("button", { name: /pay/ }));
+  await waitFor(() => expect(calls.some((c) => c.includes("/reach/check?from=uid-web&protocol=TCP&to=ns%3Apay"))).toBe(true));
+});
+
+it("워크로드를 고르면 통하는 곳만 늘어놓고, 막힌 곳도 볼 수 있다", async () => {
+  setup("/security?view=reach&namespace=shop&w=uid-web");
   const out = await screen.findByRole("list", { name: "보낼 수 있는 곳" });
-  expect(within(out).queryByText("api")).toBeNull();
   expect(within(out).queryByText("pay")).toBeNull();
   await userEvent.click(within(out).getByRole("button", { name: /클러스터 밖/ }));
   expect(within(out).getByText("github.com")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("checkbox", { name: "막힌 곳도 보기" }));
-  await userEvent.click(within(screen.getByRole("list", { name: "보낼 수 있는 곳" })).getByRole("button", { name: /pay.*막힘/ }));
-  await waitFor(() => expect(calls.some((c) => c.includes("/reach/check?from=ns%3Ashop&protocol=TCP&to=ns%3Apay"))).toBe(true));
+  expect(within(screen.getByRole("list", { name: "보낼 수 있는 곳" })).getByText("pay")).toBeInTheDocument();
 });
 
-it("걸린 정책의 내용을 그 자리에서 읽는다", async () => {
+it("걸린 정책의 이름에서 그 정책으로 간다", async () => {
   setup();
+  const web = await screen.findByRole("article", { name: "web" });
+  const names = within(web).getByRole("list", { name: "걸린 정책" });
+  expect(within(names).queryByText("other")).toBeNull();
+  await userEvent.click(within(names).getByRole("link", { name: "only-github" }));
   const card = await screen.findByRole("article", { name: "only-github" });
-  expect(card).toHaveTextContent("pay 네임스페이스의 모든 파드");
-  expect(card).toHaveTextContent("443/TCP");
-  expect(screen.queryByRole("article", { name: "other" })).toBeNull();
+  expect(within(card).getByRole("list", { name: "나가는 통신" })).toHaveTextContent("pay443");
+  expect(within(card).getByRole("list", { name: "워크로드" })).toHaveTextContent("web");
 });
 
 it("그림에서 상대를 누르면 까닭과 그 정책을 보여 주고, 요청 시험으로 이어진다", async () => {

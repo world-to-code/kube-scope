@@ -119,6 +119,22 @@ describe("PodSecuritySection", () => {
 });
 
 describe("SecurityPage", () => {
+  it("현황: 확인할 일과 네임스페이스마다의 상태", async () => {
+    stubFetch({
+      "/api/v1/security": () => DATA,
+      "/api/v1/quarantine": () => ({ items: [], from: "", to: "" }),
+      "/api/v1/security/runtime": () => ({ state: "not_configured", items: [], hidden: 0, truncated: false, more: false }),
+    });
+    renderApp(<SecurityPage />, "/security");
+    const todo = await screen.findByRole("region", { name: "확인할 일" });
+    expect(await within(todo).findByRole("link", { name: /통과하지 못한 워크로드 1개/ })).toHaveAttribute("href", expect.stringContaining("view=kyverno"));
+    expect(await within(todo).findByText(/볼 권한이 없는 것: 정책 제안/)).toBeInTheDocument(); // 응답이 없는 것을 없다고 하지 않는다
+    const row = within(screen.getByRole("table", { name: "네임스페이스별 상태" })).getAllByRole("row")[1] as HTMLElement;
+    expect(row).toHaveTextContent("demo");
+    expect(row).toHaveTextContent("1개 어긋남");
+    expect(row).toHaveTextContent("1개 위반");
+  });
+
   it("Pod 권한과 Kyverno 위반 (같은 소유자는 한 줄)", async () => {
     stubFetch({ "/api/v1/security": () => DATA });
     renderApp(<SecurityPage />, "/security?view=pods");
@@ -126,7 +142,7 @@ describe("SecurityPage", () => {
     expect(row).toHaveTextContent("1/3개 거절"); // safe, web, agent 가운데 agent
     expect(row).toHaveTextContent("privileged: false");
     await userEvent.click(screen.getByRole("button", { name: "Kyverno 검사" }));
-    expect(screen.getByText("기록만 함 (Audit)")).toBeInTheDocument();
+    expect(await screen.findByText("기록만 함 (Audit)")).toBeInTheDocument();
     const rows = within(screen.getByRole("list", { name: "통과하지 못한 리소스" })).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("backup");

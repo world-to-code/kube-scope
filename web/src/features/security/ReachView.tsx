@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { reachQuery, securityQuery, type ReachRequest } from "../../api/queries";
@@ -8,10 +8,12 @@ import { KindBadge } from "../../components/KindBadge";
 import { SidePanel } from "../../components/SidePanel";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { useUrlState } from "../../lib/params";
-import { NS_PREFIX, STROKE, VERDICT_LABEL, workloadKey } from "../../lib/reach";
-import { PolicyCard } from "./PolicyCard";
+import { policyGroups } from "../../lib/policyMap";
+import { NS_PREFIX, workloadKey } from "../../lib/reach";
+import { FlowMap, PolicyNames } from "./FlowMap";
 import { ReachGraph } from "./ReachGraph";
 import { ReachMatrixCard } from "./ReachMatrixCard";
+import { ReachSpaces } from "./ReachSpaces";
 import { ReachPath } from "./ReachPath";
 import { ReachTestCard } from "./ReachTestCard";
 
@@ -44,28 +46,64 @@ function WorkloadRow({ workload: w, selected, onPick }: { workload: ReachWorkloa
   );
 }
 
-const PARTS = [
-  { key: "", label: "통신 관계" },
-  { key: "test", label: "요청 시험" },
-] as const;
-
-/** 고른 네임스페이스나 워크로드의 파드에 걸리는 네트워크 정책과 그 내용 */
-function AppliedPolicies({ scope, namespace }: { scope: string; namespace: string }) {
+/** 걸린 정책이 같은 파드끼리 묶어, 묶음마다 규칙을 그림으로 보인다. */
+function PolicyMaps({ scope, namespace, onPick, onPair }: { scope: string; namespace: string; onPick: (uid: string) => void; onPair: (from: string, to: string) => void }) {
   const [url] = useUrlState();
   const query = useQuery(securityQuery(namespace, url.at));
-  const pods = new Set((query.data?.pods ?? []).filter((p) => (scope.startsWith(NS_PREFIX) ? p.pod.namespace === namespace : p.owner?.uid === scope || p.pod.uid === scope)).map((p) => p.pod.uid));
-  const list = (query.data?.policies ?? []).filter((p) => p.pods.some((uid) => pods.has(uid)));
+  const whole = scope.startsWith(NS_PREFIX);
+  const groups = useMemo(
+    () => (query.data ? policyGroups(query.data.pods, query.data.policies).filter((g) => (whole ? g.namespace === namespace : g.members.some((m) => m.target.uid === scope))) : []),
+    [query.data, whole, namespace, scope],
+  );
+  if (query.isPending) return <SkeletonRows rows={5} height={48} />;
+  if (!query.data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+  const split = !whole && groups.length > 1;
   return (
-    <section aria-label="적용되는 네트워크 정책" className="flex flex-col gap-3">
-      <h3 className="text-base font-bold text-ink">
-        적용되는 네트워크 정책 <span className="tnum text-sm font-normal text-ink-3">{query.data ? list.length : ""}</span>
-      </h3>
-      {query.isPending ? <SkeletonRows rows={2} height={60} /> : query.isError && !query.data ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
-      {query.data && list.length === 0 ? <p className="text-sm text-ink-2">걸린 정책이 없어 들어오고 나가는 통신을 모두 허용합니다.</p> : null}
-      {list.length > 1 ? <p className="text-sm text-ink-2">정책이 여럿이면 허용한 곳을 모두 합쳐서 적용합니다.</p> : null}
-      {list.map((p) => (
-        <PolicyCard key={p.uid} policy={p} />
-      ))}
+    <section aria-label="정책에 적힌 규칙" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="text-base font-bold text-ink">정책에 적힌 규칙</h3>
+        {whole && groups.length > 1 ? <span className="text-sm text-ink-2">{`걸린 정책이 달라 ${groups.length}묶음으로 나눴습니다.`}</span> : null}
+        {split ? <span className="text-sm font-semibold text-st-degraded">같은 워크로드인데 파드마다 걸린 정책이 다릅니다.</span> : null}
+      </div>
+      <div className={`grid items-start gap-4 ${groups.length > 1 ? "min-[2200px]:grid-cols-2" : "max-w-[1200px]"}`}>
+      {groups.map((g) => {
+        // 한 워크로드만 볼 때는 같은 정책을 쓰는 이웃을 빼고 그린다
+        const members = whole ? g.members : g.members.filter((m) => m.target.uid === scope);
+        const [only] = members;
+        const mine = members.length === 1 && only ? only.target.uid : NS_PREFIX + g.namespace;
+        return (
+          <article key={g.key} aria-label={members.map((m) => m.target.name).join(", ")} className="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 shadow-card">
+            <PolicyNames policies={g.policies} />
+            <FlowMap
+              incoming={g.incoming}
+              outgoing={g.outgoing}
+              members={members}
+              many={g.policies.length > 1}
+              {...(whole ? { onMember: onPick } : {})}
+              onPick={(f, way) => {
+                const peer = NS_PREFIX + (f.kind === "same" ? g.namespace : f.title);
+                if (way === "in") onPair(peer, mine);
+                else onPair(mine, peer);
+              }}
+            />
+          </article>
+        );
+      })}
+      </div>
+    </section>
+  );
+}
+
+/** 모두 늘어놓은 표. 필요할 때만 편다. */
+function Table({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="max-w-[1200px] overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-12 w-full items-center gap-2 px-5 text-left text-sm font-bold text-ink hover:bg-raised">
+        <ChevronRightIcon width={14} height={14} className={`text-ink-3 ${open ? "rotate-90" : ""}`} />
+        {title}
+      </button>
+      {open ? <div className="border-t border-line">{children}</div> : null}
     </section>
   );
 }
@@ -78,7 +116,7 @@ export function ReachView() {
   const test = sp.get("part") === "test";
   // 처음에는 통하는 곳만 그린다. 표에서 고른 상대가 막힌 곳일 수 있으므로 그때는 모두 보인다.
   const blocked = sp.has("blocked") ? sp.get("blocked") === "1" : sp.has("peer");
-  const covered = sp.has("w") || sp.has("part"); // 좁은 화면에서 목록 대신 내용을 보인다
+  const covered = sp.has("w") || test; // 좁은 화면에서 목록 대신 내용을 보인다
   const list = useQuery(reachQuery(url.namespace, "", url.at));
   // 네임스페이스를 골라 두었으면 그 네임스페이스부터 본다. 빈 값은 클러스터 전체.
   const whole = url.namespace ? NS_PREFIX + url.namespace : "";
@@ -129,6 +167,7 @@ export function ReachView() {
       return next;
     });
   const isNamespace = scope.startsWith(NS_PREFIX);
+  const pair = (from: string, to: string) => set({ w: scope, from, to, port: null, proto: null });
   return (
     <div className="flex h-full min-h-0">
       {/* 요청 시험은 출발지와 도착지를 그 안에서 고르므로 목록을 두지 않는다. */}
@@ -173,15 +212,13 @@ export function ReachView() {
         </div>
       </SidePanel>}
       <div className={`min-h-0 min-w-0 flex-1 flex-col bg-bg md:flex ${covered ? "flex" : "hidden"}`}>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-5 border-b border-line bg-surface px-5">
-          <button type="button" onClick={() => set({ w: null, part: null, from: null, to: null })} className={`${test ? "hidden" : "inline-flex"} h-11 items-center gap-1 text-sm font-bold text-accent md:hidden`}>
+        <div className={`${test ? "hidden" : "flex"} min-h-11 shrink-0 flex-wrap items-center gap-x-5 border-b border-line bg-surface px-5`}>
+          <button type="button" onClick={() => set({ w: null, from: null, to: null })} className={`inline-flex h-11 items-center gap-1 text-sm font-bold text-accent md:hidden`}>
             <ChevronLeftIcon width={14} height={14} />
             목록
           </button>
-          <h2 className={`${test ? "sr-only" : "flex"} min-w-0 items-center gap-2 py-2.5 text-base font-bold text-ink`}>
-            {test ? (
-              "요청 시험"
-            ) : scope === "" ? (
+          <h2 className="flex min-w-0 items-center gap-2 py-2.5 text-base font-bold text-ink">
+            {scope === "" ? (
               "클러스터 전체"
             ) : (
               <>
@@ -191,17 +228,10 @@ export function ReachView() {
               </>
             )}
           </h2>
-          <div role="group" aria-label="통신 확인 보기" className="flex gap-x-5">
-            {PARTS.map((p) => (
-              <button key={p.key} type="button" aria-pressed={test === (p.key === "test")} onClick={() => set({ part: p.key || null, w: scope })} className={`-mb-px h-11 border-b-2 text-sm font-semibold ${test === (p.key === "test") ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
-                {p.label}
-              </button>
-            ))}
-          </div>
-          <span className="ml-auto hidden text-xs text-ink-3 xl:inline">네트워크 정책으로 계산하며, 요청을 실제로 보내지 않습니다.</span>
+          <span className="ml-auto hidden text-xs text-ink-3 lg:inline">네트워크 정책으로 계산하며, 요청을 실제로 보내지 않습니다.</span>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-5 p-5">
+        <div className={`flex flex-col gap-6 p-5 ${test ? "" : "max-w-[1200px] min-[2200px]:max-w-none"}`}>
           {!data.collected ? <p className="text-sm font-semibold text-st-degraded">네트워크 정책이 없거나 아직 수집되지 않아 판단할 수 없습니다.</p> : null}
           {!test && scope !== "" && picked.data && !subject && !picked.isPlaceholderData ? <EmptyState title="실행 중인 파드가 없습니다" hint="왼쪽에서 다른 네임스페이스나 워크로드를 고르세요." /> : null}
           {test ? (
@@ -209,33 +239,38 @@ export function ReachView() {
           ) : (
             <>
               {scope === "" ? (
-                <ReachMatrixCard title="네임스페이스 사이의 통신" namespace={null} onPick={pick} />
+                <>
+                  <ReachSpaces onPick={pick} />
+                  <Table title="모든 네임스페이스 표">
+                    <ReachMatrixCard title="네임스페이스 사이의 통신" namespace={null} onPick={pick} />
+                  </Table>
+                </>
               ) : subject && picked.data ? (
-                <section aria-label="통신 관계" className="flex flex-col gap-4 rounded-xl border border-line bg-surface shadow-card p-4">
-                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-                    <ul className="flex flex-wrap gap-x-4 text-xs text-ink-2">
-                      {(["allow", "limited", "deny", "unknown"] as const).map((v) => (
-                        <li key={v} className="flex items-center gap-1.5">
-                          <svg width="22" height="8" aria-hidden="true" className={STROKE[v]}>
-                            <path d="M0,4 H22" stroke="currentColor" strokeWidth="2" strokeDasharray={v === "allow" ? undefined : v === "limited" ? "8 4" : "2 4"} />
-                          </svg>
-                          {v === "limited" ? "일부만" : VERDICT_LABEL[v]}
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="ml-auto">
-                      <Toggle checked={blocked} onChange={(v) => set({ blocked: v ? "1" : "0" })}>
-                        막힌 곳도 보기
-                      </Toggle>
-                    </div>
-                  </div>
-                  <ReachGraph key={`${scope}|${sp.get("peer") ?? ""}`} data={picked.data} subject={subject} blocked={blocked} peer={sp.get("peer") ?? ""} picked={{ from: request?.from ?? "", to: request?.to ?? "" }} onPick={(from, to) => set({ w: scope, from, to, port: null, proto: null })} />
-                </section>
+                <>
+                  {isNamespace ? null : (
+                    <section aria-label="통하는 곳" className="flex max-w-[1200px] flex-col gap-4 rounded-xl border border-line bg-surface p-5 shadow-card">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <h3 className="text-base font-bold text-ink">통하는 곳</h3>
+                        <span className="text-sm text-ink-2">상대 쪽 정책까지 계산했습니다.</span>
+                        <div className="ml-auto">
+                          <Toggle checked={blocked} onChange={(v) => set({ blocked: v ? "1" : "0" })}>
+                            막힌 곳도 보기
+                          </Toggle>
+                        </div>
+                      </div>
+                      <ReachGraph key={`${scope}|${sp.get("peer") ?? ""}`} data={picked.data} subject={subject} blocked={blocked} peer={sp.get("peer") ?? ""} picked={{ from: request?.from ?? "", to: request?.to ?? "" }} onPick={pair} />
+                    </section>
+                  )}
+                  <PolicyMaps scope={scope} namespace={own} onPick={pick} onPair={pair} />
+                  {isNamespace ? (
+                    <Table title={`${own} 워크로드마다 통하는 곳`}>
+                      <ReachMatrixCard title={`${own} 워크로드마다 통하는 곳`} namespace={own} onPick={pick} />
+                    </Table>
+                  ) : null}
+                </>
               ) : picked.isPending ? (
                 <SkeletonRows rows={6} height={40} />
               ) : null}
-              {subject ? <AppliedPolicies scope={scope} namespace={own} /> : null}
-              {isNamespace && subject ? <ReachMatrixCard title={`${own} 워크로드마다 통하는 곳`} namespace={own} onPick={pick} /> : null}
             </>
           )}
         </div>

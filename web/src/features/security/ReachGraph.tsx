@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import type { ReachMap, ReachOutside, ReachPeer, ReachVerdict, ReachWorkload } from "../../api/types";
 import { ChevronRightIcon, NetworkIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
-import { groupPeers, isOpen, outsideText, portText, STROKE, VERDICT_LABEL, type ReachGroup } from "../../lib/reach";
+import { groupPeers, outsideText, portText, STROKE, VERDICT_LABEL, type ReachGroup } from "../../lib/reach";
 
 const ROW = 38;
 const GAP = 4;
@@ -15,7 +15,7 @@ type Row =
   | { key: string; kind: "group"; verdict: ReachVerdict; group: ReachGroup; open: boolean }
   | { key: string; kind: "peer"; verdict: ReachVerdict; peer: ReachPeer };
 
-function rowsOf(peers: readonly ReachPeer[], outside: ReachOutside | null, own: string, opened: ReadonlySet<string>, blocked: boolean, flat: boolean): Row[] {
+function rowsOf(peers: readonly ReachPeer[], outside: ReachOutside | null, own: string, opened: ReadonlySet<string>, blocked: boolean): Row[] {
   const rows: Row[] = [];
   if (outside && (blocked || outside.verdict !== "deny")) {
     const open = opened.has("*") && outside.items.length > 0;
@@ -25,7 +25,7 @@ function rowsOf(peers: readonly ReachPeer[], outside: ReachOutside | null, own: 
   for (const g of groupPeers(peers, own)) {
     const list = blocked ? g.peers : g.peers.filter((p) => p.verdict !== "deny");
     if (list.length === 0) continue;
-    const open = !flat && opened.has(g.namespace);
+    const open = opened.has(g.namespace);
     rows.push({ key: `ns:${g.namespace}`, kind: "group", verdict: g.verdict ?? (g.open > 0 ? "mixed" : "unknown"), group: g, open });
     if (open) for (const p of list) rows.push({ key: p.target.uid, kind: "peer", verdict: p.verdict, peer: p });
   }
@@ -54,12 +54,17 @@ function Wires({ rows, center, height, side }: { rows: readonly Row[]; center: n
   );
 }
 
-/** 네임스페이스 한 줄의 답: 워크로드가 모두 같으면 그 답, 아니면 몇 개가 통하는지 */
-const groupText = (g: ReachGroup) => (g.verdict === "limited" ? "일부 포트만" : g.verdict ? VERDICT_LABEL[g.verdict] : g.open === 0 ? VERDICT_LABEL.unknown : `${g.peers.length}개 중 ${g.open}개`);
+/** 네임스페이스 한 줄의 답: 포트까지 모두 같으면 그 답, 아니면 몇 개가 통하는지 */
+function groupText(g: ReachGroup): string {
+  const [first] = g.peers;
+  if (g.open === 0) return VERDICT_LABEL[g.verdict ?? "unknown"];
+  if (first && g.verdict === "limited" && g.peers.every((p) => p.ports.join() === first.ports.join() && p.except.join() === first.except.join())) return portText(first.ports, first.except);
+  return g.verdict === "allow" ? `${g.peers.length}개 모두 허용` : `${g.peers.length}개 중 ${g.open}개 통함`;
+}
 
 const BOX = "flex w-full min-w-0 items-center gap-2 rounded-md border px-2.5 text-left text-sm";
 
-function Side({ rows, title, flat, onToggle, onPick, picked }: { rows: readonly Row[]; title: string; /** 네임스페이스만 늘어놓는다 */ flat: boolean; onToggle: (key: string) => void; onPick: (uid: string) => void; picked: string }) {
+function Side({ rows, title, onToggle, onPick, picked }: { rows: readonly Row[]; title: string; onToggle: (key: string) => void; onPick: (uid: string) => void; picked: string }) {
   return (
     <ul aria-label={title} className="flex min-w-0 flex-1 flex-col" style={{ gap: GAP }}>
       {rows.map((r) => (
@@ -77,17 +82,12 @@ function Side({ rows, title, flat, onToggle, onPick, picked }: { rows: readonly 
               </span>
               <span className="tnum ml-auto shrink-0 text-xs text-ink-3">{portText(r.ports)}</span>
             </span>
-          ) : r.kind === "group" && flat ? (
-            <button type="button" aria-pressed={picked === r.key} onClick={() => onPick(r.key)} className={`${BOX} ${picked === r.key ? "border-accent bg-accent-soft" : "border-line bg-surface hover:border-line-strong hover:bg-raised"}`}>
-              <span className={`truncate font-bold ${r.group.open === 0 ? "text-ink-2" : "text-ink"}`}>{r.group.namespace || "클러스터 공통"}</span>
-              <span className={`tnum ml-auto shrink-0 text-xs font-semibold ${STROKE[r.verdict]}`}>{groupText(r.group)}</span>
-            </button>
           ) : r.kind === "group" ? (
             <button type="button" aria-expanded={r.open} onClick={() => onToggle(r.group.namespace)} className={`${BOX} border-transparent bg-raised font-bold text-ink hover:border-line-strong`}>
               <ChevronRightIcon width={13} height={13} className={`shrink-0 text-ink-3 ${r.open ? "rotate-90" : ""}`} />
               <span className="truncate">{r.group.namespace || "클러스터 공통"}</span>
               <span className={`tnum ml-auto shrink-0 text-xs ${r.group.open === 0 ? STROKE[r.verdict] : "text-ink-2"}`}>
-                {r.group.verdict && !isOpen(r.group.verdict) ? `${VERDICT_LABEL[r.group.verdict]} ${r.group.peers.length}` : `${r.group.peers.length}개 중 ${r.group.open}개 통함`}
+                {groupText(r.group)}
               </span>
             </button>
           ) : (
@@ -109,13 +109,12 @@ function Side({ rows, title, flat, onToggle, onPick, picked }: { rows: readonly 
   );
 }
 
-/** 고른 네임스페이스나 워크로드를 가운데 두고, 왼쪽에 보내올 수 있는 곳, 오른쪽에 보낼 수 있는 곳을 잇는다. */
+/** 고른 워크로드를 가운데 두고, 왼쪽에 보내올 수 있는 곳, 오른쪽에 보낼 수 있는 곳을 잇는다. */
 export function ReachGraph({ data, subject, blocked, peer, picked, onPick }: { data: ReachMap; subject: ReachWorkload; blocked: boolean; peer: string; picked: { from: string; to: string }; onPick: (from: string, to: string) => void }) {
   const own = subject.target.namespace;
-  const flat = subject.target.kind === "Namespace";
   const [opened, setOpened] = useState<{ in: ReadonlySet<string>; out: ReadonlySet<string> }>({ in: new Set([peer]), out: new Set([peer]) });
-  const inRows = useMemo(() => rowsOf(data.in, data.outsideIn, own, opened.in, blocked, flat), [data, own, opened.in, blocked, flat]);
-  const outRows = useMemo(() => rowsOf(data.out, data.outsideOut, own, opened.out, blocked, flat), [data, own, opened.out, blocked, flat]);
+  const inRows = useMemo(() => rowsOf(data.in, data.outsideIn, own, opened.in, blocked), [data, own, opened.in, blocked]);
+  const outRows = useMemo(() => rowsOf(data.out, data.outsideOut, own, opened.out, blocked), [data, own, opened.out, blocked]);
   const height = Math.max(inRows.length, outRows.length, 4) * (ROW + GAP);
   const center = Math.min(height / 2, 190);
   const toggle = (side: "in" | "out") => (key: string) =>
@@ -134,7 +133,7 @@ export function ReachGraph({ data, subject, blocked, peer, picked, onPick }: { d
           <span className="flex-1">보낼 수 있는 곳</span>
         </div>
         <div className="flex">
-          <Side rows={inRows} title="보내올 수 있는 곳" flat={flat} onToggle={toggle("in")} onPick={(p) => onPick(p, uid)} picked={picked.to === uid ? picked.from : ""} />
+          <Side rows={inRows} title="보내올 수 있는 곳" onToggle={toggle("in")} onPick={(p) => onPick(p, uid)} picked={picked.to === uid ? picked.from : ""} />
           <Wires rows={inRows} center={center} height={height} side="in" />
           <div className="w-[170px] shrink-0" style={{ paddingTop: center - 34 }}>
             <div className="flex h-[68px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-ink bg-surface px-3">
@@ -148,7 +147,7 @@ export function ReachGraph({ data, subject, blocked, peer, picked, onPick }: { d
             </div>
           </div>
           <Wires rows={outRows} center={center} height={height} side="out" />
-          <Side rows={outRows} title="보낼 수 있는 곳" flat={flat} onToggle={toggle("out")} onPick={(p) => onPick(uid, p)} picked={picked.from === uid ? picked.to : ""} />
+          <Side rows={outRows} title="보낼 수 있는 곳" onToggle={toggle("out")} onPick={(p) => onPick(uid, p)} picked={picked.from === uid ? picked.to : ""} />
         </div>
       </div>
     </div>

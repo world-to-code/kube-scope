@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { reachMatrixQuery } from "../../api/queries";
 import type { ReachCell, ReachOutside } from "../../api/types";
+import { CheckIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { useUrlState } from "../../lib/params";
@@ -9,7 +10,7 @@ import { CELL_LABEL, cellHint, cellKey, outsideText, portText, type CellKey } fr
 
 const TONE: Record<CellKey, string> = {
   none: "",
-  open: "bg-st-healthy-soft text-st-healthy",
+  open: "text-st-healthy",
   some: "bg-st-degraded-soft text-st-degraded",
   deny: "bg-st-error-soft text-st-error",
   unknown: "bg-raised text-ink-3",
@@ -22,7 +23,7 @@ function Cell({ cell, label, onClick }: { cell: ReachCell; label: string; onClic
   if (key === "none") return <span className={`${CELL} text-ink-3`}>·</span>;
   return (
     <button type="button" onClick={onClick} aria-label={`${label}: ${CELL_LABEL[key]}`} title={`${label}\n${cellHint(cell)}`} className={`${CELL} ${TONE[key]} hover:ring-2 hover:ring-ink-3`}>
-      {CELL_LABEL[key]}
+      {key === "open" ? <CheckIcon width={13} height={13} className="opacity-60" /> : CELL_LABEL[key]}
     </button>
   );
 }
@@ -36,9 +37,8 @@ export function ReachMatrixCard({ title, namespace, onPick }: { title: string; n
   if (query.isPending) return <SkeletonRows rows={6} height={40} />;
   if (!data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-xl border border-line bg-surface shadow-card p-4">
+    <section aria-label={title} className="flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h3 className="text-base font-bold text-ink">{title}</h3>
         <div role="group" aria-label="방향" className="inline-flex overflow-hidden rounded-md border border-line-strong">
           {[false, true].map((v) => (
             <button key={String(v)} type="button" aria-pressed={inbound === v} onClick={() => setInbound(v)} className={`h-8 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${inbound === v ? "bg-ink text-surface" : "text-ink-2 hover:bg-raised"}`}>
@@ -46,7 +46,7 @@ export function ReachMatrixCard({ title, namespace, onPick }: { title: string; n
             </button>
           ))}
         </div>
-        <span className="text-xs text-ink-3">칸을 누르면 자세히 봅니다.</span>
+        <span className="flex items-center gap-1 text-xs text-ink-3"><CheckIcon width={12} height={12} className="text-st-healthy" /> 는 모두 통한다는 뜻입니다. 상대 쪽 정책까지 계산했습니다.</span>
       </div>
       <div className="overflow-x-auto">
         <table className="border-separate border-spacing-1 text-left">
@@ -85,7 +85,7 @@ export function ReachMatrixCard({ title, namespace, onPick }: { title: string; n
                   </th>
                   <td>
                     <button type="button" onClick={() => onPick(r.target.uid, "*", inbound)} aria-label={`${pair("클러스터 밖")}: ${outsideText(outside)}`} title={`${pair("클러스터 밖")}\n${allowed || outsideText(outside)}`} className={`${CELL} ${TONE[key]} hover:ring-2 hover:ring-ink-3`}>
-                      {outside.verdict === "limited" ? `${outside.items.length}곳` : CELL_LABEL[key]}
+                      {key === "open" ? <CheckIcon width={13} height={13} className="opacity-60" /> : outside.verdict === "limited" ? `${outside.items.length}곳` : CELL_LABEL[key]}
                     </button>
                   </td>
                   {(inbound ? r.in : r.out).map((c, i) => {

@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { accessMeQuery, meQuery, quarantineQuery, securityQuery } from "../../api/queries";
-import type { AnyRef, ResourceRef, SecurityResponse, Violation } from "../../api/types";
+import type { AnyRef, SecurityResponse } from "../../api/types";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceLabel } from "../../lib/kinds";
@@ -14,19 +14,46 @@ import { QuarantineView } from "./QuarantineView";
 import { PoliciesView } from "./PoliciesView";
 import { ProposalsView } from "./ProposalsView";
 import { RuntimeView } from "./RuntimeView";
+import { SecurityOverview } from "./SecurityOverview";
+import { groupViolations } from "../../lib/security";
 import { RbacView } from "./RbacView";
 
-const VIEWS = [
-  { key: "reach", label: "통신 확인" },
-  { key: "policies", label: "네트워크 정책" },
-  { key: "pods", label: "Pod 권한" },
-  { key: "kyverno", label: "Kyverno 검사" },
-  { key: "quarantine", label: "격리된 파드" },
-  { key: "runtime", label: "런타임 판단" },
-  { key: "proposals", label: "정책 제안" },
-  { key: "rbac", label: "RBAC" },
+/** 큰 묶음과 그 아래 탭. part 는 한 화면 안의 갈래다. */
+const GROUPS = [
+  { key: "overview", label: "현황", tabs: [{ view: "overview", part: "", label: "현황" }] },
+  {
+    key: "network",
+    label: "통신",
+    tabs: [
+      { view: "reach", part: "", label: "통신 관계" },
+      { view: "reach", part: "test", label: "요청 시험" },
+      { view: "policies", part: "", label: "네트워크 정책" },
+      { view: "policies", part: "changes", label: "정책 변경 기록" },
+      { view: "policies", part: "preview", label: "적용 전 미리 보기" },
+    ],
+  },
+  {
+    key: "checks",
+    label: "설정 검사",
+    tabs: [
+      { view: "pods", part: "", label: "Pod 권한" },
+      { view: "kyverno", part: "", label: "Kyverno 검사" },
+      { view: "rbac", part: "", label: "RBAC" },
+    ],
+  },
+  {
+    key: "threats",
+    label: "위협 대응",
+    tabs: [
+      { view: "quarantine", part: "", label: "격리된 파드" },
+      { view: "runtime", part: "", label: "런타임 판단" },
+      { view: "proposals", part: "", label: "정책 제안" },
+    ],
+  },
 ] as const;
-type ViewKey = (typeof VIEWS)[number]["key"];
+type Tab = (typeof GROUPS)[number]["tabs"][number];
+/** view 를 적지 않던 때의 주소는 통신 확인이었다 */
+const REACH_PARAMS = ["w", "part", "from", "to", "peer", "s", "t"];
 
 const HEAD = "sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2";
 const ROW = "min-h-[48px] border-b border-line py-2";
@@ -39,19 +66,6 @@ const Namespace = ({ value }: { value: string }) => <span className="truncate te
 
 const ACTION: Record<string, string> = { Audit: "기록만 함 (Audit)", Deny: "막음 (Deny)", Enforce: "막음 (Enforce)", Warn: "경고만 함 (Warn)" };
 const RESULT: Record<string, string> = { fail: "위반", error: "검사 오류", warn: "경고" };
-
-/** 같은 문제가 CronJob, Job, Pod 에 거듭 기록되므로 최상위 소유자로 묶는다. */
-function groupViolations(list: readonly Violation[]) {
-  const out = new Map<string, { key: string; policy: string; result: string; target: ResourceRef; exists: boolean; items: Violation[] }>();
-  for (const v of list) {
-    const target = v.owner ?? v.resource;
-    const key = `${v.policy}|${v.result}|${target.uid || `${target.kind}/${target.namespace}/${target.name}`}`;
-    const g = out.get(key);
-    if (g) g.items.push(v);
-    else out.set(key, { key, policy: v.policy, result: v.result, target, exists: v.owner !== null || v.exists, items: [v] });
-  }
-  return [...out.values()];
-}
 
 function KyvernoView({ data }: { data: SecurityResponse }) {
   const violations = useMemo(() => groupViolations(data.violations), [data.violations]);
@@ -130,44 +144,60 @@ export default function SecurityPage() {
   // RBAC 은 최고 관리자만 본다. 로그인을 끈 설치에서는 모두 본다.
   const auth = useQuery(meQuery()).data;
   const root = useQuery({ ...accessMeQuery(), enabled: auth?.enabled === true }).data?.root === true;
-  const views = VIEWS.filter((v) => v.key !== "rbac" || root || auth?.enabled === false);
-  const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "reach";
-  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "reach" && view !== "policies" && view !== "quarantine" && view !== "rbac" && view !== "runtime" && view !== "proposals" });
+  const groups = GROUPS.map((g) => ({ ...g, tabs: (g.tabs as readonly Tab[]).filter((t) => t.view !== "rbac" || root || auth?.enabled === false) }));
+  const asked = sp.get("view") ?? (REACH_PARAMS.some((k) => sp.has(k)) ? "reach" : "overview");
+  const part = sp.get("part") ?? "";
+  const tabs = groups.flatMap((g) => g.tabs);
+  const tab = tabs.find((t) => t.view === asked && t.part === part) ?? tabs.find((t) => t.view === asked) ?? GROUPS[0].tabs[0];
+  const group = groups.find((g) => g.tabs.some((t) => t.view === tab.view)) ?? groups[0];
+  const view = tab.view;
+  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view === "pods" || view === "kyverno" });
   // 격리 중인 파드 수를 탭에 보인다. 보안 화면 권한(정책 전체)이 없어도 볼 수 있는 파드만큼은 보인다.
   const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held").length;
   const data = query.data;
 
-  const setParam = (key: string, value: string | null) =>
-    setSp(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (value === null) next.delete(key);
-        else next.set(key, value);
-        return next;
-      },
-      { replace: true },
-    );
+  const open = (t: Tab) =>
+    setSp((prev) => {
+      const next = new URLSearchParams(prev);
+      // 두 곳을 골라 둔 것과 정책 고르기는 그 탭에서만 뜻이 있다
+      for (const k of ["part", "from", "to", "peer", "port", "proto", "policy", "pod"]) next.delete(k);
+      if (t.view === "overview") for (const k of ["view", "w"]) next.delete(k);
+      else next.set("view", t.view);
+      if (t.part) next.set("part", t.part);
+      return next;
+    });
+  const badge = held > 0 ? <span className="ml-1.5 rounded-full bg-st-error px-1.5 text-xs text-white">{held}</span> : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex min-h-[57px] shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3">
-        <div role="group" aria-label="보기" className="inline-flex shrink-0 flex-wrap overflow-hidden rounded-md border border-line-strong">
-          {views.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              aria-pressed={v.key === view}
-              onClick={() => setParam("view", v.key === "reach" ? null : v.key)}
-              className={`h-8 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${v.key === view ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
-            >
-              {v.label}
-              {v.key === "quarantine" && held > 0 ? <span className="ml-1.5 rounded-full bg-st-error px-1.5 text-xs text-white">{held}</span> : null}
-            </button>
-          ))}
+      <div className="shrink-0 border-b border-line px-5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+          <div role="group" aria-label="보안 묶음" className="inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong">
+            {groups.map((g) => (
+              <button key={g.key} type="button" aria-pressed={g === group} onClick={() => (g.tabs[0] ? open(g.tabs[0]) : undefined)} className={`h-8 border-l border-line-strong px-3.5 text-sm font-semibold whitespace-nowrap first:border-l-0 ${g === group ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}>
+                {g.label}
+                {g.key === "threats" ? badge : null}
+              </button>
+            ))}
+          </div>
+          {query.isError && data ? <p className="text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
         </div>
-        {query.isError && data ? <p className="text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
+        {group && group.tabs.length > 1 ? (
+          <div role="group" aria-label={`${group.label} 보기`} className="flex gap-x-5 overflow-x-auto">
+            {group.tabs.map((t) => (
+              <button key={t.label} type="button" aria-pressed={t === tab} onClick={() => open(t)} className={`h-10 shrink-0 border-b-2 text-sm font-semibold ${t === tab ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
+                {t.label}
+                {t.view === "quarantine" ? badge : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
-      {view === "reach" ? (
+      {view === "overview" ? (
+        <div className="min-h-0 flex-1 overflow-auto bg-bg">
+          <SecurityOverview />
+        </div>
+      ) : view === "reach" ? (
         <div className="min-h-0 flex-1">
           <ReachView />
         </div>

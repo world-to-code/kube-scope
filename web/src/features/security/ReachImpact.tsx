@@ -96,7 +96,7 @@ function Row({ row }: { row: ImpactRow }) {
       </li>
     );
   const params = from && to ? new URLSearchParams(carrySearch(url, { namespace: null })) : null;
-  if (params && from && to) for (const [k, v] of [["w", from.uid], ["from", from.uid], ["to", to.uid]] as const) params.set(k, v);
+  if (params && from && to) for (const [k, v] of [["view", "reach"], ["w", from.uid], ["from", from.uid], ["to", to.uid]] as const) params.set(k, v);
   return (
     <li className="flex items-center gap-2 border-t border-line px-3 py-2 pl-8 first:border-t-0">
       {body}
