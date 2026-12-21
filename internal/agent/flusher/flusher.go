@@ -114,6 +114,9 @@ type CatalogItem struct {
 	// the object was last written. Empty when the server sends no managedFields.
 	ChangedAt time.Time `json:",omitempty"`
 	ChangedBy string    `json:",omitempty"`
+	// Installer says what installed a CRD: "argo:<app>" or "helm:<namespace>/<release>".
+	// Empty when neither left its mark (a chart's crds/ directory installed by helm itself).
+	Installer string `json:",omitempty"`
 }
 
 // PodUsage is one measurement of one pod, summed over its containers. At is

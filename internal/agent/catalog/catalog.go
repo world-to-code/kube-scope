@@ -118,7 +118,12 @@ type table struct {
 				Namespace         string    `json:"namespace"`
 				UID               string    `json:"uid"`
 				CreationTimestamp time.Time `json:"creationTimestamp"`
-				ManagedFields     []struct {
+				Annotations       struct {
+					ArgoID           string `json:"argocd.argoproj.io/tracking-id"`
+					ReleaseName      string `json:"meta.helm.sh/release-name"`
+					ReleaseNamespace string `json:"meta.helm.sh/release-namespace"`
+				} `json:"annotations"`
+				ManagedFields []struct {
 					Manager     string    `json:"manager"`
 					Operation   string    `json:"operation"`
 					Subresource string    `json:"subresource"`
@@ -150,6 +155,7 @@ func parseTable(raw []byte) (table, []string, []flusher.CatalogItem, error) {
 			continue
 		}
 		it := flusher.CatalogItem{UID: m.UID, Namespace: m.Namespace, Name: m.Name, CreatedAt: m.CreationTimestamp}
+		it.Installer = installer(m.Annotations.ArgoID, m.Annotations.ReleaseNamespace, m.Annotations.ReleaseName)
 		// 마지막으로 쓴 도구와 시각 (status 하위 리소스는 컨트롤러가 상태만 고친 것이라 뺀다)
 		for _, f := range m.ManagedFields {
 			if f.Subresource != "" || f.Time.IsZero() || !f.Time.After(it.ChangedAt) {
@@ -174,6 +180,22 @@ func parseTable(raw []byte) (table, []string, []flusher.CatalogItem, error) {
 	}
 	return t, columns, items, nil
 }
+
+// installer 는 무엇이 설치했는지다. Argo CD 의 추적 표시("앱:그룹/종류:네임스페이스/이름")가 먼저고, 없으면 Helm 의 릴리스다.
+func installer(argoID, releaseNamespace, release string) string {
+	out := ""
+	if app, _, ok := strings.Cut(argoID, ":"); ok && app != "" {
+		out = "argo:" + app
+	} else if release != "" {
+		out = "helm:" + releaseNamespace + "/" + release
+	}
+	if !installerName.MatchString(out) {
+		return ""
+	}
+	return out
+}
+
+var installerName = regexp.MustCompile(`^(argo:|helm:[a-z0-9-]{1,63}/)[A-Za-z0-9][A-Za-z0-9._-]{0,252}$`)
 
 func cellText(v any) string {
 	switch x := v.(type) {
@@ -340,6 +362,7 @@ func (c *Collector) scanKind(ctx context.Context, k flusher.CatalogKind, at time
 	for _, ns := range c.ExcludeNamespaces {
 		skip[ns] = true
 	}
+	isCRD := k.Group == "apiextensions.k8s.io" && k.Resource == "customresourcedefinitions"
 	read, kept, cursor := 0, 0, ""
 	for {
 		pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -358,6 +381,9 @@ func (c *Collector) scanKind(ctx context.Context, k flusher.CatalogKind, at time
 			// Namespace 자체도 제외한 이름이면 싣지 않는다.
 			if skip[it.Namespace] || (k.Group == "" && k.Resource == "namespaces" && skip[it.Name]) {
 				continue
+			}
+			if !isCRD {
+				it.Installer = "" // 종류를 누가 들여왔는지만 쓴다
 			}
 			page.Items = append(page.Items, it)
 		}

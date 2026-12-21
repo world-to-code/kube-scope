@@ -27,16 +27,17 @@ import { ROW_HEIGHT, ResourceTable } from "./ResourceTable";
 const RIGHT = { min: 340, max: 720, initial: 400 };
 
 const ClusterOverview = lazy(() => import("../cluster/ClusterPage").then((m) => ({ default: m.ClusterOverview })));
-const ClusterInstalled = lazy(() => import("../cluster/ClusterPage").then((m) => ({ default: m.ClusterInstalled })));
+const ClusterComponents = lazy(() => import("../cluster/ClusterPage").then((m) => ({ default: m.ClusterComponents })));
+const AddonsView = lazy(() => import("../addons/AddonsView").then((m) => ({ default: m.AddonsView })));
 
-/** 종류 표가 아닌 화면 탭. 지금은 클러스터 그룹의 개요와 설치된 것. */
 /** 종류 표가 아닌 탭. after 면 종류 탭 뒤에 놓고, 처음 열 때는 첫 종류 표를 연다. */
 type Page = { key: string; label: string; after?: boolean };
 const GROUP_PAGES: Readonly<Record<string, readonly Page[]>> = {
   cluster: [
     { key: "overview", label: "개요" },
-    { key: "installed", label: "설치된 것" },
+    { key: "installed", label: "구성 요소" },
   ],
+  operators: [{ key: "addons", label: "설치된 프로그램" }],
   // Secret 은 수집하지 않고 그때 로그인한 사람의 권한으로 읽는다 (값은 누를 때만).
   config: [{ key: "secrets", label: "Secret", after: true }],
 };
@@ -51,6 +52,8 @@ function useGroupKinds(group: ResourceGroup, kind: Kind | null) {
   const counts = useMemo(() => new Map(known ? (countsQuery.data ?? []) : []), [known, countsQuery.data]);
   const memoryKey = `kubescope.kinds.${group.key}`;
   const kinds = useMemo(() => {
+    // 애드온의 종류는 프로그램 안에서 고른다. 표를 열었을 때만 그 종류의 탭을 둔다.
+    if (group.key === "operators") return kind ? [kind] : [];
     if (known) return group.kinds.filter((k) => k === kind || !HIDE_WHEN_EMPTY.has(k) || (counts.get(k)?.total ?? 0) > 0);
     // 개수를 기다리는 동안은 지난번에 보인 종류로 그려 탭이 나중에 늘어나지 않게 한다.
     const seen = new Set(recallList(memoryKey) ?? []);
@@ -60,14 +63,14 @@ function useGroupKinds(group: ResourceGroup, kind: Kind | null) {
     if (known) rememberList(memoryKey, kinds);
   }, [known, memoryKey, kinds]);
   // 기억한 것이 없는 처음 방문: 빈 종류를 아직 가리고 있다는 자리 표시를 둔다.
-  const pending = !known && recallList(memoryKey) === null && group.kinds.some((k) => HIDE_WHEN_EMPTY.has(k));
+  const pending = group.key !== "operators" && !known && recallList(memoryKey) === null && group.kinds.some((k) => HIDE_WHEN_EMPTY.has(k));
   return { kinds, counts, pending };
 }
 
 /** 화면 탭으로 가는 주소. 종류와 고른 리소스는 놓고, 네임스페이스·시점은 가져간다. */
 function pageSearch(url: Parameters<typeof carrySearch>[0], page: string): string {
   const sp = new URLSearchParams(carrySearch(url));
-  if (page !== "overview") sp.set("view", page);
+  if (page !== "overview" && page !== "addons") sp.set("view", page);
   const s = sp.toString();
   return s ? `?${s}` : "";
 }
@@ -396,19 +399,21 @@ function ConfigSecrets() {
   );
 }
 
-/** 종류 표 대신 보여 주는 화면 (클러스터 그룹의 개요, 설치된 것, 구성의 Secret). 탭 줄은 종류 표와 같다. */
+/** 종류 표 대신 보여 주는 화면 (클러스터의 개요와 구성 요소, 설치된 프로그램, 구성의 Secret). 탭 줄은 종류 표와 같다. */
 function PageView({ group, page }: { group: ResourceGroup; page: string }) {
   const [, update] = useUrlState();
   const { kinds, counts, pending } = useGroupKinds(group, null);
   const changeKind = (k: Kind) => update({ kinds: [k], uid: null, sort: "", dir: "asc", statuses: [] }, { replace: false });
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col bg-surface">
-      <div className="shrink-0 border-b border-line px-5 py-3">
-        <KindTabs group={group} kinds={kinds} active={null} activePage={page} counts={counts} pending={pending} onChange={changeKind} />
-      </div>
-      <div id="resource-table-panel" role="tabpanel" aria-label={GROUP_PAGES[group.key]?.find((p) => p.key === page)?.label} className="min-h-0 flex-1">
+      {group.key === "operators" ? null : (
+        <div className="shrink-0 border-b border-line px-5 py-3">
+          <KindTabs group={group} kinds={kinds} active={null} activePage={page} counts={counts} pending={pending} onChange={changeKind} />
+        </div>
+      )}
+      <div id="resource-table-panel" role={group.key === "operators" ? undefined : "tabpanel"} aria-label={GROUP_PAGES[group.key]?.find((p) => p.key === page)?.label} className="min-h-0 flex-1">
         <Suspense fallback={<SkeletonRows rows={10} />}>
-          {page === "secrets" ? <ConfigSecrets /> : page === "installed" ? <ClusterInstalled /> : <ClusterOverview />}
+          {page === "secrets" ? <ConfigSecrets /> : page === "installed" ? <ClusterComponents /> : page === "addons" ? <AddonsView /> : <ClusterOverview />}
         </Suspense>
       </div>
     </section>

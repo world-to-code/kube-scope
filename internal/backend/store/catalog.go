@@ -35,6 +35,8 @@ type CatalogObject struct {
 	UID       string            `json:"uid"`
 	CreatedAt *time.Time        `json:"createdAt"`
 	Cells     map[string]string `json:"cells"`
+	// Installer 는 CRD 를 설치한 것이다: argo:<앱> 또는 helm:<네임스페이스>/<릴리스>. 모르거나 CRD 가 아니면 비어 있다.
+	Installer string `json:"installer,omitempty"`
 }
 
 // CatalogKey 는 목록의 정렬 순서이자 커서다.
@@ -81,12 +83,12 @@ func (s *Store) WriteCatalog(ctx context.Context, c flusher.Catalog) error {
 			if cells == nil {
 				cells = map[string]string{}
 			}
-			b.Queue(`insert into catalog_object (cluster_id, api_group, resource, namespace, name, uid, created_at, cells, scan_at, changed_at, changed_by)
-				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+			b.Queue(`insert into catalog_object (cluster_id, api_group, resource, namespace, name, uid, created_at, cells, scan_at, changed_at, changed_by, installer)
+				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 				on conflict (cluster_id, api_group, resource, namespace, name) do update
 				set uid = excluded.uid, created_at = excluded.created_at, cells = excluded.cells, scan_at = excluded.scan_at,
-				    changed_at = excluded.changed_at, changed_by = excluded.changed_by`,
-				cluster, p.Group, p.Resource, it.Namespace, it.Name, it.UID, nullTime(it.CreatedAt), cells, at, nullTime(it.ChangedAt), it.ChangedBy)
+				    changed_at = excluded.changed_at, changed_by = excluded.changed_by, installer = excluded.installer`,
+				cluster, p.Group, p.Resource, it.Namespace, it.Name, it.UID, nullTime(it.CreatedAt), cells, at, nullTime(it.ChangedAt), it.ChangedBy, it.Installer)
 		}
 		if p.Done {
 			columns, err := json.Marshal(append([]string{}, p.Columns...))
@@ -209,7 +211,7 @@ from catalog_object where cluster_id = $1 and (created_at between $2 and $3 or c
 
 // CatalogObjects 는 커서 다음의 리소스를 정렬 순서대로 돌려준다. 앞쪽을 건너뛰며 세지 않으므로 뒤쪽도 느려지지 않는다.
 func (s *Store) CatalogObjects(ctx context.Context, cluster string, f CatalogFilter) ([]CatalogObject, error) {
-	sql := `select api_group, resource, namespace, name, uid, created_at, cells from catalog_object where cluster_id = $1`
+	sql := `select api_group, resource, namespace, name, uid, created_at, cells, installer from catalog_object where cluster_id = $1`
 	args := []any{cluster}
 	add := func(cond string, vals ...any) {
 		marks := make([]any, len(vals))
@@ -250,7 +252,7 @@ func (s *Store) CatalogObjects(ctx context.Context, cluster string, f CatalogFil
 		return nil, fmt.Errorf("목록 조회: %w", err)
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (o CatalogObject, err error) {
-		err = r.Scan(&o.Group, &o.Resource, &o.Namespace, &o.Name, &o.UID, &o.CreatedAt, &o.Cells)
+		err = r.Scan(&o.Group, &o.Resource, &o.Namespace, &o.Name, &o.UID, &o.CreatedAt, &o.Cells, &o.Installer)
 		if sc != nil && o.Group == "" && o.Resource == "configmaps" &&
 			!sc.every(func(f filter) bool { return f.configKey(o.Namespace, o.Name, access.Any) }) {
 			delete(o.Cells, "Data") // 키의 수. 모든 키를 볼 수 있을 때만 남긴다.
