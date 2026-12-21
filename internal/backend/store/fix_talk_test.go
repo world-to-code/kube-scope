@@ -88,6 +88,22 @@ func TestFixTalk(t *testing.T) {
 	if ch, _ := s.Channels(ctx, kim); len(ch) != 0 {
 		t.Errorf("채널이 보인다: %+v", ch)
 	}
+	news := func(name string, who Actor, n int) {
+		t.Helper()
+		d, err := s.FixDetail(ctx, who, id)
+		must(err)
+		total, err := s.FixNews(ctx, who)
+		must(err)
+		if d.News != n || total != min(n, 1) {
+			t.Errorf("%s 새 글: %d (수정안 %d건), 바란 것 %d", name, d.News, total, n)
+		}
+	}
+	news("열어 보지 않은 초대", kim, 1)
+	news("초대한 사람", boss, 0)
+	must(s.SeeFix(ctx, kim, id, 1<<40, 99)) // 없는 번호를 보내도 앞으로 달릴 댓글은 새 글이다
+	news("열어 본 초대", kim, 0)
+	want("볼 수 없는 사람의 읽음", s.SeeFix(ctx, lee, id, 0, 0), access.ErrNotFound)
+
 	want("초대받은 사람의 초대", s.InviteFix(ctx, kim, id, lee.ID), access.ErrDenied)
 	want("초대받은 사람의 버튼", s.ActFix(ctx, kim, id, "act_fix_pr"), access.ErrDenied)
 	_, err = s.FixPeople(ctx, kim, id, "lee")
@@ -110,6 +126,11 @@ func TestFixTalk(t *testing.T) {
 	if first.Quote != "+  memory: 2Gi" || first.Path != "v.yaml" || first.Line == nil || first.Mine || first.Author != "kim_cheol" || !second.Mine || !talk.Manage {
 		t.Fatalf("댓글: %+v", talk)
 	}
+	news("남이 단 댓글만", kim, 1)
+	news("초대한 사람도", boss, 1)
+	must(s.SeeFix(ctx, boss, id, second.ID, 0))
+	must(s.SeeFix(ctx, boss, id, 0, 0)) // 뒤로 가지 않는다
+	news("읽은 뒤", boss, 0)
 	must(s.CommentFix(ctx, boss, id, NewFixComment{Body: "3Gi 면 됩니다", Parent: first.ID}))
 	want("답글의 답글", s.CommentFix(ctx, boss, id, NewFixComment{Body: "x", Parent: first.ID + 2}), access.ErrInvalid)
 	want("답글 달린 것 지우기", s.DeleteFixComment(ctx, kim, id, first.ID), access.ErrNotFound)
@@ -118,7 +139,7 @@ func TestFixTalk(t *testing.T) {
 	// 다시 쓰기: 승인하는 사람만, 고른 것만, 이름 없이
 	want("초대받은 사람의 다시 쓰기", s.ReviseFix(ctx, kim, id, []int64{first.ID}), access.ErrDenied)
 	want("보통 버튼으로", s.ActFix(ctx, boss, id, FixRewriteAction), access.ErrInvalid)
-	want("답글 고르기", s.ReviseFix(ctx, boss, id, []int64{first.ID + 2}), access.ErrInvalid)
+	want("답글 고르기", s.ReviseFix(ctx, boss, id, []int64{first.ID + 2}), ErrPickChanged)
 	want("없이", s.ReviseFix(ctx, boss, id, nil), access.ErrInvalid)
 	must(s.ReviseFix(ctx, boss, id, []int64{first.ID, second.ID}))
 	acts, err := s.TakeActions(ctx, Hook{ID: "h"}, 5)
@@ -137,6 +158,9 @@ func TestFixTalk(t *testing.T) {
 	if c := talk.Comments[1]; c.Resolved || c.Reply == nil || c.Reply.Done {
 		t.Errorf("반영하지 않은 댓글: %+v", c)
 	}
+	news("챗봇의 답", boss, 1)
+	must(s.SeeFix(ctx, boss, id, second.ID, 1))
+	news("답을 읽은 뒤", boss, 0)
 	must(s.ResolveFixComment(ctx, kim, id, first.ID, false))
 	save() // 같은 결과가 다시 와도 사람이 연 것을 덮지 않는다
 	if talk, _ = s.FixTalk(ctx, boss, id); talk.Comments[0].Resolved {
@@ -148,6 +172,7 @@ func TestFixTalk(t *testing.T) {
 	in.State, in.PR = "pr_open", &pr
 	save()
 	want("PR 뒤 댓글", s.CommentFix(ctx, kim, id, NewFixComment{Body: "늦은 글"}), ErrTalkClosed)
+	news("PR 뒤", kim, 0)
 	want("PR 뒤 초대", s.InviteFix(ctx, boss, id, lee.ID), ErrTalkClosed)
 	must(s.UninviteFix(ctx, kim, id, kim.ID))
 	_, err = s.FixDetail(ctx, kim, id)

@@ -346,7 +346,7 @@ export function Members({ fix, talk }: { fix: Fix; talk: FixTalk }) {
                 ))}
               </ul>
             )}
-            <p className="text-xs text-ink-3">초대받은 사람은 이 수정안만 보고 댓글을 답니다. 채널이나 클러스터 권한은 생기지 않습니다. 알림은 가지 않으니 링크를 보내 주세요.</p>
+            <p className="text-xs text-ink-3">초대받은 사람은 이 수정안만 보고 댓글을 답니다. 채널이나 클러스터 권한은 생기지 않습니다. 메뉴의 수정안에 숫자가 붙고, 메일은 가지 않습니다.</p>
           </div>
         ) : (
           <button type="button" onClick={() => setAdding(true)} className={`${BUTTON} self-start`}>

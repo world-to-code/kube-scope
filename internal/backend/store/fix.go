@@ -468,6 +468,7 @@ type Fix struct {
 	Next        string      `json:"next,omitempty"`
 	Message     *Message    `json:"message,omitempty"`
 	Invited     bool        `json:"invited,omitempty"` // 초안 논의에 초대받았다 (채널을 못 봐도 이 수정안만 본다)
+	News        int         `json:"news,omitempty"`    // 초안 논의의 새 글 수 (논의에 든 사람에게만)
 	// 상세에만: 이 수정안의 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 그 아래 달린 답글(상세 조사).
 	Investigation []Message `json:"investigation,omitempty"`
 }
@@ -487,7 +488,7 @@ const fixCols = `f.id, f.state, f.label, f.terminal, f.kind, f.incident, f.title
   (select jsonb_build_object('action', a.action_id, 'by', coalesce(au.name, ''), 'status', a.status, 'at', a.created_at)
    from channel_action a left join access_user au on au.id = a.user_id
    where a.fix_id = f.id and a.created_at > f.updated_at order by a.id desc limit 1),
-  f.retro, f.previous, f.next_fix, f.report, fm.user_id is not null`
+  f.retro, f.previous, f.next_fix, f.report, fm.user_id is not null, coalesce(nw.n, 0)`
 
 func scanFix(r pgx.Row, more ...any) (Fix, error) {
 	var f Fix
@@ -495,7 +496,7 @@ func scanFix(r pgx.Row, more ...any) (Fix, error) {
 	var by, name string
 	err := r.Scan(append([]any{&f.ID, &f.State, &f.Label, &f.Terminal, &f.Kind, &f.Incident, &f.Title, &f.Reason, &f.Hypothesis, &f.Repo, &f.Path,
 		&f.Branch, &f.PR, &f.Attempts, &f.Error, &targets, &changes, &impact, &history, &by, &name, &f.CreatedAt, &f.UpdatedAt, &actions, &acting,
-		&retro, &previous, &f.Next, &report, &f.Invited}, more...)...)
+		&retro, &previous, &f.Next, &report, &f.Invited, &f.News}, more...)...)
 	if len(report) > 0 {
 		f.Report = &FixReport{}
 		if json.Unmarshal(report, f.Report) != nil {
@@ -621,7 +622,7 @@ left join lateral (
   select coalesce(m.channel_id::text, '` + UnsortedChannel + `') ch, case when m.fingerprint = f.place then m.id else 0 end mid from channel_message m
   where m.kind = 'bot' and (m.fingerprint = f.place and f.place <> '' or m.thread = f.thread and f.thread <> '' and m.parent = '')
     and (m.channel_id::text = any($1) or ($2 and m.channel_id is null))
-  order by m.fingerprint = f.place desc, m.channel_id nulls last, m.id limit 1) v on true`
+  order by m.fingerprint = f.place desc, m.channel_id nulls last, m.id limit 1) v on true` + fixNews
 
 const fixSeen = `(v.ch is not null or fm.user_id is not null)`
 

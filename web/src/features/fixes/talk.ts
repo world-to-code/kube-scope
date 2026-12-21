@@ -1,5 +1,7 @@
+import { useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { FixComment, FixTalk } from "../../api/types";
+import { api } from "../../api/client";
+import type { Fix, FixComment, FixTalk } from "../../api/types";
 
 /** 챗봇이 다시 쓸 수 있을 때 수정안에 싣는 버튼. 댓글을 골라야 해서 할 일 칸이 아니라 논의 칸에 둔다. */
 export const REWRITE_ACTION = "act_fix_revise";
@@ -38,4 +40,24 @@ export function useTalkChange() {
     mutationFn: (run: () => Promise<void>) => run(),
     onSettled: () => client.invalidateQueries({ queryKey: ["channels"] }),
   });
+}
+
+/** 논의가 보이면 마지막 댓글과 챗봇의 답까지 읽은 것으로 적는다. 새 글이 있을 때만, 같은 곳은 한 번만 보낸다. */
+export function useSeeTalk(fix: Fix | undefined, talk: FixTalk | undefined, shown: boolean): void {
+  const client = useQueryClient();
+  const sent = useRef("");
+  const id = fix?.id;
+  const news = fix?.news ?? 0;
+  const comment = Math.max(0, ...(talk?.comments ?? []).map((c) => c.id));
+  const round = Math.max(0, ...(talk?.comments ?? []).map((c) => c.reply?.round ?? 0));
+  const ready = Boolean(talk) && shown;
+  useEffect(() => {
+    const key = `${id}/${comment}/${round}`;
+    if (!id || !ready || !news || sent.current === key) return;
+    sent.current = key;
+    api.fixTalk.seen(id, comment, round).then(
+      () => client.invalidateQueries({ queryKey: ["channels"] }),
+      () => undefined, // 적지 못하면 새 글로 남을 뿐이다
+    );
+  }, [client, id, ready, news, comment, round]);
 }

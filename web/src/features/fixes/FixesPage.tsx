@@ -38,7 +38,7 @@ import { StateBadge } from "./StateBadge";
 import { Conversation, Files } from "./FixReview";
 import { DiffLines } from "./DiffLines";
 import { Discussion, DraftTalk, Members } from "./FixTalk";
-import { threadsOf } from "./talk";
+import { threadsOf, useSeeTalk } from "./talk";
 
 const KIND_TEXT: Record<string, string> = { config: "설정", code: "코드" };
 
@@ -137,6 +137,9 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
             {fix.channelName ? ` · ${fix.channelName}` : ""}
             {fix.invited ? (
               <b className="ml-1.5 font-semibold text-accent">초대받음</b>
+            ) : null}
+            {fix.news ? (
+              <b className="tnum ml-1.5 rounded-full bg-accent px-1.5 font-bold text-accent-ink">{`새 글 ${fix.news}`}</b>
             ) : null}
           </span>
         </span>
@@ -545,6 +548,7 @@ function FixDetail({ id }: { id: string }) {
   });
   // 옛 서버에는 없다: 읽지 못하면 초안만 보인다
   const talk = useQuery({ ...fixTalkQuery(id), enabled: Boolean(f) }).data;
+  useSeeTalk(f, talk, tab === "files");
   const back = (
     <Link
       to={{ pathname: "/fixes", search: listSearch }}

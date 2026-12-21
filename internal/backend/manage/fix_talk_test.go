@@ -42,6 +42,10 @@ func (f *talkFixes) ReviseFix(_ context.Context, _ store.Actor, id string, c []i
 	return f.note("revise %s %v", id, c)
 }
 
+func (f *talkFixes) SeeFix(_ context.Context, _ store.Actor, id string, c int64, round int) error {
+	return f.note("see %s %d %d", id, c, round)
+}
+
 func TestFixTalkRoutes(t *testing.T) {
 	f := &talkFixes{}
 	mux := http.NewServeMux()
@@ -63,6 +67,7 @@ func TestFixTalkRoutes(t *testing.T) {
 		{"POST", "/comments", `{"body":"x","line":2,"draft":"d"}`, "comment f1 x 2"},
 		{"PUT", "/comments/7/resolved", `{"resolved":false}`, "resolve f1 7 false"},
 		{"DELETE", "/comments/7", "", "delete f1 7"}, {"POST", "/revise", `{"comments":[3,1]}`, "revise f1 [3 1]"},
+		{"PUT", "/seen", `{"comment":7,"round":2}`, "see f1 7 2"},
 	} {
 		f.calls = nil
 		if w := call(c[0], c[1], c[2]); w.Code != http.StatusNoContent || len(f.calls) != 1 || f.calls[0] != c[3] {
@@ -75,7 +80,7 @@ func TestFixTalkRoutes(t *testing.T) {
 			t.Errorf("틀린 요청 %v: %d %v", c, w.Code, f.calls)
 		}
 	}
-	for err, code := range map[error]string{store.ErrDraftChanged: "draft_changed", store.ErrTalkClosed: "talk_closed"} {
+	for err, code := range map[error]string{store.ErrDraftChanged: "draft_changed", store.ErrTalkClosed: "talk_closed", store.ErrPickChanged: "pick_changed"} {
 		f.err = err
 		if w := call("POST", "/revise", `{"comments":[1]}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), code) {
 			t.Errorf("%v: %d %s", err, w.Code, w.Body)

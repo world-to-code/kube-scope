@@ -69,6 +69,9 @@ export const fixReviewQuery = (id: string) =>
 /** 초안 논의. 함께 보는 동안 새 댓글이 곧 보이게 한다. */
 export const fixTalkQuery = (id: string) =>
   queryOptions({ queryKey: ["channels", "fix-talk", id] as const, queryFn: ({ signal }) => api.fixTalk.get(id, signal), staleTime: 2_000, refetchInterval: 5_000, retry: false });
+/** 새 글이 있는 수정안 수 (메뉴). 옛 서버에는 없다: 그러면 숫자를 붙이지 않는다. */
+export const fixNewsQuery = () =>
+  queryOptions({ queryKey: ["channels", "fix-news"] as const, queryFn: ({ signal }) => api.fixTalk.news(signal), staleTime: 10_000, refetchInterval: 30_000, retry: false });
 export const fixPeopleQuery = (id: string, q: string) =>
   queryOptions({ queryKey: ["channels", "fix-people", id, q] as const, queryFn: ({ signal }) => api.fixTalk.people(id, q, signal), staleTime: 10_000, retry: false });
 
