@@ -355,6 +355,34 @@ alter table fix_proposal add column if not exists retro    jsonb;
 alter table fix_proposal add column if not exists previous jsonb not null default '[]';
 alter table fix_proposal add column if not exists next_fix text  not null default '';
 alter table fix_proposal add column if not exists report   jsonb;
+-- 초안 논의 (12-22): 수정안 하나만 보도록 초대한 사람과, PR 을 올리기 전 초안에 단 댓글.
+-- draft 는 댓글을 단 때의 초안(바뀌는 줄의 해시), line 은 그 초안의 몇 번째 줄인지. reply_* 는 다시 쓴 챗봇의 답이다.
+create table if not exists fix_member (
+  fix_id     text        not null references fix_proposal (id) on delete cascade,
+  user_id    uuid        not null references access_user (id) on delete cascade,
+  invited_by uuid        references access_user (id) on delete set null,
+  created_at timestamptz not null default now(),
+  primary key (fix_id, user_id)
+);
+create index if not exists fix_member_user on fix_member (user_id);
+create table if not exists fix_comment (
+  id          bigserial   primary key,
+  fix_id      text        not null references fix_proposal (id) on delete cascade,
+  user_id     uuid        references access_user (id) on delete set null,
+  parent      bigint      references fix_comment (id) on delete cascade,
+  line        int,
+  draft       text        not null default '',
+  path        text        not null default '',
+  quote       text        not null default '',
+  body        text        not null,
+  resolved    boolean     not null default false,
+  reply       text        not null default '',
+  reply_done  boolean     not null default false,
+  reply_round int         not null default 0,
+  reply_at    timestamptz,
+  created_at  timestamptz not null default now()
+);
+create index if not exists fix_comment_fix on fix_comment (fix_id, id);
 -- 채널에서 누른 버튼. 챗봇(chat-gateway)이 가져가 Slack 에서 누른 것처럼 처리한다 (status: asked → taken)
 create table if not exists channel_action (
   id         bigserial   primary key,

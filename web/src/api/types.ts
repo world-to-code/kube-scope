@@ -1592,6 +1592,8 @@ export interface Fix {
   actions?: ChannelAction[];
   /** 버튼을 누른 뒤 챗봇이 새 상태를 보내기 전까지 */
   acting?: ChannelActing;
+  /** 초안 논의에 초대받았다. channel 이 없으면 이 수정안만 볼 수 있다 */
+  invited?: boolean;
   /** 상세에만: 진행 글 (볼 수 있는 채널에 있을 때) */
   message?: ChannelMessage;
   /** 상세에만: 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 달린 답글(상세 조사) */
@@ -1604,6 +1606,34 @@ export interface Fix {
   previous?: string[];
   /** 이 수정안을 다시 고친 새 수정안 */
   next?: string;
+}
+
+/** 초안 논의: PR 을 올리기 전 함께 보는 사람과 댓글 */
+export interface FixTalk {
+  /** 지금 초안의 표시. 줄 댓글을 달 때 함께 보낸다 */
+  draft: string;
+  /** 댓글을 달 수 있다 (PR 전) */
+  open: boolean;
+  /** 초대하고 다시 쓰게 할 수 있다 */
+  manage: boolean;
+  members: { id: string; name: string; by: string; me?: boolean; at: string }[];
+  comments: FixComment[];
+}
+
+export interface FixComment {
+  id: number;
+  parent?: number;
+  /** 지금 초안의 몇 번째 줄 (0부터). 지난 초안의 줄이거나 전체 댓글이면 없다 */
+  line?: number;
+  path?: string;
+  quote?: string;
+  body: string;
+  author: string;
+  mine: boolean;
+  createdAt: string;
+  resolved: boolean;
+  /** 다시 쓴 챗봇의 답 */
+  reply?: { done: boolean; text: string; round: number; at: string };
 }
 
 export interface FixReport {

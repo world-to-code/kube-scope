@@ -814,7 +814,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
   /** 수정안: 목록(열린 것·네임스페이스·대상으로 거르기), 하나, PR 상태, PR 검토. */
   function fixes(path: string, q: URLSearchParams): unknown {
     if (path !== "/fixes" && !path.startsWith("/fixes/")) return undefined;
-    const { fixes: all, reviews, pulls } = buildFixes(clock());
+    const { fixes: all, reviews, pulls, talks } = buildFixes(clock());
     if (path === "/fixes") {
       const ns = q.get("namespace"), kind = q.get("kind"), name = q.get("name");
       const items = all.filter((f) => (q.get("open") !== "true" || !f.terminal)
@@ -825,6 +825,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     const f = all.find((x) => x.id === id);
     if (!f) throw new MockHttpError(404, "not_found", "수정안이 없습니다");
     if (sub === "review") return reviews[id] ?? { review: null, reason: "no_pr" };
+    if (sub === "talk") return talks[id] ?? { draft: "", open: false, manage: false, members: [], comments: [] };
     if (sub === "pull") return pulls[id] ?? { pull: null, reason: f.pr ? "not_linked" : "no_pr" };
     if (sub) throw new MockHttpError(404, "not_found", "없는 경로입니다");
     return f;

@@ -3,11 +3,11 @@
  * PR 검토 중(줄 댓글·검사), PR 을 올리기 전 초안, 반영했지만 나아지지 않음(원인 분석), 반영 확인.
  * 대상 이름은 목 세계의 워크로드(payments/checkout-api, monitoring/prometheus, shop/recommendation, monitoring/grafana)와 맞췄다.
  */
-import type { Fix, FixPull, FixReview } from "../src/api/types";
+import type { Fix, FixPull, FixReview, FixTalk } from "../src/api/types";
 
 const REPO = "example-org/shop-deploy";
 
-export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string, FixReview>; pulls: Record<string, FixPull> } {
+export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string, FixReview>; pulls: Record<string, FixPull>; talks: Record<string, FixTalk> } {
   const at = (min: number) => new Date(now - min * 60_000).toISOString();
   const step = (min: number, from: string, to: string, note?: string, by?: string) => ({ at: at(min), from, to, ...(note ? { note } : {}), ...(by ? { by } : {}) });
   const base = { kind: "config", repo: REPO, attempts: 1, createdVia: "kubescope" as const, createdBy: "admin", terminal: false };
@@ -181,5 +181,18 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
       },
     },
   };
-  return { fixes: [checkout, prometheus, reco, grafana], reviews, pulls };
+  // 데모는 읽기 전용이라 쓰는 칸을 닫아 둔다
+  const talks: Record<string, FixTalk> = {
+    d3m0chk00002: {
+      draft: "demo", open: false, manage: false,
+      members: [{ id: "u-kim", name: "kim", by: "admin", at: at(70) }, { id: "u-lee", name: "lee", by: "admin", at: at(70) }],
+      comments: [
+        { id: 1, line: 6, path: "payments/checkout-api/configmap.yaml", quote: "+  DB_HOST: ledger-postgres", body: "다른 네임스페이스에서도 이 설정을 씁니다. 전체 이름 `ledger-postgres.payments.svc` 로 적는 편이 좋겠습니다.", author: "kim", mine: false, createdAt: at(62), resolved: false },
+        { id: 2, parent: 1, body: "지금은 payments 안에서만 읽지만, 옮길 계획이 있으니 전체 이름으로 해 주세요.", author: "lee", mine: false, createdAt: at(55), resolved: false },
+        { id: 3, body: "주소를 바꾼 까닭을 주석으로 한 줄 남겨 주세요.", author: "lee", mine: false, createdAt: at(50), resolved: false },
+      ],
+    },
+  };
+
+  return { talks, fixes: [checkout, prometheus, reco, grafana], reviews, pulls };
 }

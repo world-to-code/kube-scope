@@ -66,6 +66,12 @@ export const fixQuery = (id: string) =>
 export const fixReviewQuery = (id: string) =>
   queryOptions({ queryKey: ["channels", "fix-review", id] as const, queryFn: ({ signal }) => api.fixReview(id, signal), staleTime: 20_000, refetchInterval: 30_000, retry: false });
 
+/** 초안 논의. 함께 보는 동안 새 댓글이 곧 보이게 한다. */
+export const fixTalkQuery = (id: string) =>
+  queryOptions({ queryKey: ["channels", "fix-talk", id] as const, queryFn: ({ signal }) => api.fixTalk.get(id, signal), staleTime: 2_000, refetchInterval: 5_000, retry: false });
+export const fixPeopleQuery = (id: string, q: string) =>
+  queryOptions({ queryKey: ["channels", "fix-people", id, q] as const, queryFn: ({ signal }) => api.fixTalk.people(id, q, signal), staleTime: 10_000, retry: false });
+
 export const fixPullQuery = (id: string) =>
   queryOptions({ queryKey: ["channels", "fix-pull", id] as const, queryFn: ({ signal }) => api.fixPull(id, signal), staleTime: 30_000, refetchInterval: 60_000, retry: false });
 
