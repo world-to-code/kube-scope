@@ -688,6 +688,44 @@ export interface ReachCheck {
   steps: ReachStep[];
 }
 
+/** 클러스터 밖이면 ports 는 허용한 주소다 */
+export interface ReachState {
+  verdict: ReachVerdict;
+  ports: string[];
+  except: string[];
+}
+/** 정책이 바뀌어 판정이 달라진 통신. from 이나 to 가 null 이면 클러스터 밖 */
+export interface ReachChange {
+  from: ResourceRef | null;
+  to: ResourceRef | null;
+  before: ReachState;
+  after: ReachState;
+}
+export interface ReachImpact {
+  /** 바뀐 정책이 고르는 워크로드 수 */
+  workloads: number;
+  changes: ReachChange[];
+  omitted: number;
+}
+export interface ReachPreview {
+  at: string;
+  policies: { kind: string; namespace: string; name: string; replaces: boolean }[];
+  impact: ReachImpact;
+}
+export interface PolicyChange {
+  at: string;
+  change: "Created" | "Updated" | "Deleted";
+  policy: AnyRef;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+}
+export interface PolicyChangesResponse {
+  from: string;
+  to: string;
+  items: PolicyChange[];
+  truncated: boolean;
+}
+
 export interface SecurityResponse {
   at: string;
   /** false 는 "없다" 가 아니라 "모른다" */

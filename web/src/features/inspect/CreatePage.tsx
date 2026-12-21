@@ -18,6 +18,8 @@ import { useLiveValues } from "../../lib/useLiveValues";
 import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
 import { catalogHas, catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
 import { lintManifest } from "../../lib/manifestLint";
+import { isNetworkPolicyText } from "../../lib/reach";
+import { PolicyPreview } from "../security/ReachImpact";
 import { AdvicePanel } from "./AdvicePanel";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: CreateResult } | { at: "running" } | { at: "done"; result: CreateResult };
@@ -185,6 +187,7 @@ export default function CreatePage() {
               setState({ at: "edit" });
             }}
           />
+          {editing && isNetworkPolicyText(text) ? <PolicyPreview text={text} /> : null}
         </>
       )}
       {editing && state.message ? (

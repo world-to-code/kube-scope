@@ -10,6 +10,8 @@ import { catalogHas, catalogNames, manifestFacts, manifestSchema } from "../../l
 import { lintManifest } from "../../lib/manifestLint";
 import { YamlEditor } from "../../components/YamlEditor";
 import { ImpactList } from "./ImpactList";
+import { isNetworkPolicyText } from "../../lib/reach";
+import { PolicyPreview } from "../security/ReachImpact";
 import { AdvicePanel } from "./AdvicePanel";
 import { useAdviceUsage } from "./adviceUsage";
 
@@ -166,6 +168,7 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
               setState({ at: "edit" });
             }}
           />
+          {state.at === "edit" && isNetworkPolicyText(text) ? <PolicyPreview text={text} /> : null}
         </>
       )}
       {state.at === "edit" && state.message ? (
