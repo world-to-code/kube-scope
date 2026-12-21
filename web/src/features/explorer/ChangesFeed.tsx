@@ -4,7 +4,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { changesQuery } from "../../api/queries";
 import type { Change, ChangeType } from "../../api/types";
 import { ReplayIcon, RewindIcon } from "../../components/icons";
-import { ResourceName, StatusTransition } from "../../components/ResourceBits";
+import { PassingTransition, ResourceName, StatusTransition } from "../../components/ResourceBits";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { TimeText } from "../../components/TimeText";
 import { VirtualFeed } from "../../components/VirtualFeed";
@@ -88,12 +88,7 @@ export const ChangeRow = memo(function ChangeRow({
         )}
         <ResourceName resource={change.resource} showNamespace={showNamespace} />
         {change.transient ? (
-          <span className="flex min-w-0 items-center gap-2 opacity-60">
-            <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
-            <span className="shrink-0 rounded border border-line px-1.5 text-[11px] font-semibold text-ink-3" title="배포나 재시작 중에 잠깐 생겼다가 곧 회복한 상태입니다. 장애로 세지 않습니다.">
-              잠깐
-            </span>
-          </span>
+          <PassingTransition phase={change.phase ?? "brief"} status={change.status} reason={change.reason} />
         ) : (
           <StatusTransition prev={change.prevStatus} status={change.status} reason={change.reason} />
         )}
@@ -126,21 +121,18 @@ const readChange = (c: Change) => ({ key: c.id, ts: parseTime(c.observedAt) ?? 0
 
 /** 묶음 안의 변화를 세어 나쁜 것부터 적는다. */
 function ChangeSummary({ changes }: { changes: readonly Change[] }) {
-  const n = { bad: 0, recovered: 0, other: 0, transient: 0 };
+  const n = { bad: 0, recovered: 0, other: 0, rollout: 0, brief: 0 };
   for (const c of changes) {
     const type = changeType(c);
-    if (c.transient) n.transient += 1;
+    if (c.transient) n[c.phase ?? "brief"] += 1;
     else if (type !== "warn") n[type] += 1;
   }
   return (
     <span className="tnum flex gap-2">
       {n.bad > 0 ? <span className="font-bold text-st-error">나빠짐 {n.bad}</span> : null}
       {n.recovered > 0 ? <span className="font-bold text-st-healthy">회복 {n.recovered}</span> : null}
-      {n.transient > 0 ? (
-        <span className="text-ink-3" title="배포나 재시작 중에 잠깐 생겼다가 곧 회복한 상태 전환">
-          배포 중 잠깐 {n.transient}
-        </span>
-      ) : null}
+      {n.rollout > 0 ? <span title="배포로 새 파드가 뜨고 예전 파드가 빠지는 동안의 상태">배포 과정 {n.rollout}</span> : null}
+      {n.brief > 0 ? <span title="몇 분 안에 스스로 회복한 상태">잠깐 {n.brief}</span> : null}
       {n.other > 0 ? <span>그 밖의 변화 {n.other}</span> : null}
     </span>
   );

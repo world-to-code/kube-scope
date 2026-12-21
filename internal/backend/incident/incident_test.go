@@ -123,6 +123,33 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// 새 Pod 는 뜨는 데 10분까지 기다린다. 한 번 준비된 뒤의 준비 안 됨은 5분이다.
+func TestNewPodGetsLonger(t *testing.T) {
+	born := pod("new", 0, "pending", "Pending", false, 0)
+	born.Created = true
+	stuck := pod("stuck", 0, "pending", "Pending", false, 0)
+	stuck.Created = true
+	crash := pod("crash", 0, "pending", "Pending", false, 0)
+	crash.Created = true
+	ss := Stretches([]Obs{
+		born, pod("new", 8, "healthy", "", true, 0), pod("new", 20, "degraded", "ContainersNotReady", false, 0), pod("new", 27, "healthy", "", true, 0),
+		stuck, pod("stuck", 11, "healthy", "", true, 0),
+		crash, pod("crash", 1, "error", "CrashLoopBackOff", false, 2),
+	}, at(30))
+	want := []struct {
+		uid              string
+		new, significant bool
+	}{{"new", true, false}, {"new", false, true}, {"stuck", true, true}, {"crash", true, true}}
+	if len(ss) != len(want) {
+		t.Fatalf("구간 %d개: %+v", len(ss), ss)
+	}
+	for i, w := range want {
+		if ss[i].UID != w.uid || ss[i].New != w.new || ss[i].Significant() != w.significant {
+			t.Errorf("%d: %+v 장애=%v, 기대 %+v", i, ss[i], ss[i].Significant(), w)
+		}
+	}
+}
+
 func TestNotIncidents(t *testing.T) {
 	ss := Stretches([]Obs{
 		{UID: "pv", Kind: "PersistentVolume", At: at(0), Status: "degraded", Reason: "Released"},

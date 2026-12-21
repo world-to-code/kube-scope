@@ -552,9 +552,13 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 { items: Array<{ id: string; observedAt: string; change: "Created" | "Updated" | "Deleted";
                  resource: ResourceRef; status: Status; reason: string;
                  prevStatus: Status | null;      // 직전 관측의 상태. 첫 관측이면 null
-                 root?: ResourceRef }>;          // 소유 사슬의 맨 위
+                 root?: ResourceRef;             // 소유 사슬의 맨 위
+                 transient?: true;               // 장애가 아닌 전환
+                 phase?: "rollout" | "brief" }>; // transient 일 때의 갈래
   nextCursor: string | null }
 ```
+`phase` 는 `rollout` 이면 배포 과정(새 Pod 가 뜨는 중이거나, 같은 워크로드에서 새 Pod 가 만들어지는 무렵 예전 Pod 가 준비에서 빠짐), `brief` 면 배포와 상관없이 잠깐 흔들렸다 회복한 것이다. 배포 과정은 끝나기 전에도 온다.
+
 `root` 는 관측 이력을 따라 찾으므로 이미 지워진 Pod 에도 온다. 수집하지 않는 소유자에서 멈추고 Node 는 소유자로 보지 않는다. 자신이 맨 위거나 모르면 없다. `GET /events` 의 항목에도 대상(`object`)의 `root` 가 같은 규칙으로 온다.
 
 에이전트가 뜰 때 보내는 현재 상태 스냅샷은 `change: "Created"` 로 오지만 이 목록에서는 뺀다 (실제 변화가 아니다).

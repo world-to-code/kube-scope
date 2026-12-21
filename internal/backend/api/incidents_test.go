@@ -1,6 +1,7 @@
 package api
 
 import (
+	"maps"
 	"net/http"
 	"testing"
 	"time"
@@ -80,6 +81,48 @@ func TestChangesMarkTransient(t *testing.T) {
 	get(t, h, "/api/v1/changes?onlyStatus=true", &page)
 	if !page.Items[0].Transient || !page.Items[1].Transient || page.Items[2].Transient {
 		t.Fatalf("web 의 잠깐 전환만 표시: %+v", page.Items)
+	}
+	if page.Items[0].Phase != phaseBrief {
+		t.Errorf("그 무렵 새 Pod 가 없으면 배포 과정이라고 하지 않는다: %+v", page.Items[0])
+	}
+}
+
+// 배포 과정: 새 Pod 가 아직 뜨는 중이거나, 같은 워크로드가 새 Pod 를 만드는 동안 예전 Pod 가 준비에서 빠진 것.
+func TestChangesMarkRollout(t *testing.T) {
+	owned := func(uid string) store.OwnerRow {
+		return store.OwnerRow{UID: uid, Kind: "Pod", Namespace: "demo", Name: uid, OwnerRefs: []store.OwnerRef{{Kind: "Deployment", Name: "web", UID: "web", Controller: true}}}
+	}
+	born := podObs("new", -3, "pending", "Pending", false, 0)
+	born.Created = true
+	slow := podObs("slow", -9, "pending", "Pending", false, 0)
+	slow.Created = true
+	f := &fakeReader{
+		problems: []incident.Obs{
+			born, podObs("new", -2, "degraded", "ContainersNotReady", false, 0), // 아직 준비 전
+			podObs("old", -60, "healthy", "", true, 0), podObs("old", -2, "degraded", "ContainersNotReady", false, 0), // 배포 중에 서비스에서 빠짐
+			podObs("other", -60, "healthy", "", true, 0), podObs("other", -2, "degraded", "ContainersNotReady", false, 0), // 배포가 없는데 준비 안 됨
+			slow, podObs("slow", -1, "healthy", "", true, 0), // 뜨는 데 8분
+		},
+		owners:    map[string]store.OwnerRow{"new": owned("new"), "old": owned("old"), "web": {UID: "web", Kind: "Deployment", Namespace: "demo", Name: "web"}},
+		creations: []store.Creation{{UID: "new", At: mins(-3)}},
+	}
+	healthy, pending := "healthy", "pending"
+	f.changes = []store.ChangeRow{
+		{Seq: 5, ObservedAt: mins(-1), Change: "Updated", UID: "slow", Kind: "Pod", Status: "healthy", PrevStatus: &pending},
+		{Seq: 4, ObservedAt: mins(-2), Change: "Updated", UID: "other", Kind: "Pod", Status: "degraded", PrevStatus: &healthy},
+		{Seq: 3, ObservedAt: mins(-2), Change: "Updated", UID: "old", Kind: "Pod", Status: "degraded", PrevStatus: &healthy},
+		{Seq: 1, ObservedAt: mins(-3), Change: "Created", UID: "new", Kind: "Pod", Status: "pending"},
+	}
+	_, h := newTestServer(f)
+	var page struct{ Items []changeItem }
+	get(t, h, "/api/v1/changes?onlyStatus=true", &page)
+	got := map[string]string{}
+	for _, c := range page.Items {
+		got[c.Resource.UID] = c.Phase
+	}
+	want := map[string]string{"slow": phaseRollout, "other": "", "old": phaseRollout, "new": phaseRollout}
+	if !maps.Equal(got, want) {
+		t.Errorf("갈래: %v, 기대 %v", got, want)
 	}
 }
 

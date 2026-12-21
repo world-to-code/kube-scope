@@ -48,6 +48,7 @@ type Reader interface {
 	Allowed(ctx context.Context, cluster, uid string, a store.Action) (bool, error)
 	TerminalCommands(ctx context.Context, uid string, from, to time.Time, limit int) ([]store.TerminalCommand, error)
 	ProblemObservations(ctx context.Context, cluster string, f store.ProblemFilter) ([]incident.Obs, error)
+	Creations(ctx context.Context, cluster string, from, to time.Time, limit int) ([]store.Creation, error)
 	Warnings(ctx context.Context, cluster string, uids []string, from, to time.Time) ([]store.WarningSum, error)
 	Subtree(ctx context.Context, cluster, root string, from, to time.Time) ([]store.ResourceRow, bool, error)
 }
@@ -703,8 +704,9 @@ type changeItem struct {
 	Reason     string       `json:"reason"`
 	PrevStatus *string      `json:"prevStatus"`
 	Root       *ResourceRef `json:"root,omitempty"`
-	// Transient 는 배포 중 잠깐 생겼다 곧 회복한 상태 전환이다 (장애가 아니다).
-	Transient bool `json:"transient,omitempty"`
+	// Transient 는 장애가 아닌 상태 전환이다. Phase 가 갈래를 말한다: rollout(배포 과정), brief(잠깐 흔들림).
+	Transient bool   `json:"transient,omitempty"`
+	Phase     string `json:"phase,omitempty"`
 }
 
 func (s *Server) changes(r *http.Request) (any, error) {
@@ -751,7 +753,7 @@ func (s *Server) changes(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	transient, err := s.transientChanges(r.Context(), rows)
+	phases, err := s.changePhases(r.Context(), rows, roots)
 	if err != nil {
 		return nil, err
 	}
@@ -764,7 +766,7 @@ func (s *Server) changes(r *http.Request) (any, error) {
 		}
 		items[i] = changeItem{ID: strconv.FormatInt(c.Seq, 10), ObservedAt: c.ObservedAt.UTC(), Change: c.Change,
 			Resource: ResourceRef{UID: c.UID, Kind: c.Kind, Namespace: c.Namespace, Name: c.Name},
-			Status:   normStatus(c.Status), Reason: c.Reason, PrevStatus: prev, Root: rootRef(roots, c.UID), Transient: transient[c.Seq]}
+			Status:   normStatus(c.Status), Reason: c.Reason, PrevStatus: prev, Root: rootRef(roots, c.UID), Transient: phases[c.Seq] != "", Phase: phases[c.Seq]}
 	}
 	return map[string]any{"items": items, "nextCursor": next}, nil
 }

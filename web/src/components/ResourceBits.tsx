@@ -1,7 +1,7 @@
 import { memo } from "react";
-import type { ResourceRef, Status } from "../api/types";
+import type { ChangePhase, ResourceRef, Status } from "../api/types";
 import { namespaceLabel } from "../lib/kinds";
-import { STATUS_LABEL } from "../lib/status";
+import { STATUS_LABEL, isProblem } from "../lib/status";
 import { KindBadge } from "./KindBadge";
 import { ArrowRightIcon } from "./icons";
 import { StatusIcon } from "./StatusIcon";
@@ -46,6 +46,29 @@ export function StatusTransition({ prev, status, reason }: { prev: Status | null
       </span>
       {reason ? (
         <span className="truncate text-xs text-ink-2" title={reason}>
+          {reason}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+const PHASE = {
+  rollout: { label: "배포 과정", title: "배포로 새 파드가 뜨고 예전 파드가 빠지는 동안의 상태입니다. 장애로 세지 않습니다." },
+  brief: { label: "잠깐", title: "몇 분 안에 스스로 회복했습니다. 장애로 세지 않습니다." },
+} as const;
+
+/** 장애가 아닌 전환. 나쁜 상태의 이름과 색을 쓰지 않고, 준비 전인지 준비됐는지만 말한다. */
+export function PassingTransition({ phase, status, reason }: { phase: ChangePhase; status: Status; reason?: string }) {
+  const { label, title } = PHASE[phase];
+  return (
+    <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
+      <span className="shrink-0 rounded border border-line px-1.5 text-xs font-semibold" title={title}>
+        {label}
+      </span>
+      <span className="shrink-0">{isProblem(status) ? "준비 전" : status === "healthy" ? "준비됨" : STATUS_LABEL[status]}</span>
+      {reason ? (
+        <span className="truncate text-xs text-ink-3" title={reason}>
           {reason}
         </span>
       ) : null}

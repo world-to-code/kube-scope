@@ -327,9 +327,13 @@ export interface Change {
   prevStatus: Status | null;
   /** 소유 사슬의 맨 위 (이미 지워진 리소스도). 자신이 맨 위거나 모르면 없다 */
   root?: ResourceRef;
-  /** 배포 중 잠깐 생겼다 곧 회복한 상태 전환 (장애가 아니다) */
+  /** 장애가 아닌 상태 전환. 갈래는 phase */
   transient?: boolean;
+  phase?: ChangePhase;
 }
+
+/** rollout = 배포로 새 Pod 가 뜨고 예전 Pod 가 빠지는 과정, brief = 배포와 상관없이 잠깐 흔들렸다 회복함 */
+export type ChangePhase = "rollout" | "brief";
 
 export interface ChangesResponse {
   items: Change[];

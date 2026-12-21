@@ -55,6 +55,16 @@ describe("목 API", () => {
     expect(only.items.every((c) => c.change !== "Updated" || c.status !== c.prevStatus)).toBe(true);
   });
 
+  it("changes: 배포로 새 Pod 가 뜨는 과정과 잠깐 흔들린 것은 장애와 가른다", () => {
+    const items = get<ChangesResponse>("/changes", "limit=500&onlyStatus=true").items;
+    const born = items.filter((c) => c.resource.name.startsWith("catalog-") && c.status === "pending");
+    expect(born.length).toBeGreaterThan(0);
+    expect(born.every((c) => c.transient && c.phase === "rollout")).toBe(true);
+    const flaps = items.filter((c) => c.resource.name.startsWith("cart-") && c.status === "degraded" && c.resource.kind === "Pod");
+    expect(flaps.some((c) => c.phase === "brief")).toBe(true);
+    expect(items.filter((c) => c.reason === "CrashLoopBackOff").every((c) => !c.transient)).toBe(true);
+  });
+
   it("resource: 소유 사슬과 관계, 그리고 지워진 리소스의 마지막 상태", () => {
     const pod = get<ResourcesResponse>("/resources", "namespace=payments&status=error").items[0];
     expect(pod).toBeDefined();

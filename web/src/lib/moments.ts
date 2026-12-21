@@ -29,7 +29,7 @@ const ceilSecond = (ms: number) => Math.ceil(ms / 1000) * 1000;
 
 export function changeType(c: Change): MomentType {
   const wasBad = c.prevStatus !== null && isProblem(c.prevStatus);
-  // 배포 중 잠깐 생겼다 곧 회복한 전환은 나빠짐·회복으로 세지 않는다
+  // 배포 과정과 잠깐 흔들린 전환은 나빠짐·회복으로 세지 않는다
   if (c.change === "Deleted" || c.transient) return "other";
   if (isProblem(c.status)) return c.status === c.prevStatus ? "other" : "bad";
   return wasBad ? "recovered" : "other";

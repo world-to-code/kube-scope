@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -50,6 +51,9 @@ func TestProblemObservations(t *testing.T) {
 			p = append(p, o)
 		}
 	}
+	if slices.ContainsFunc(got, func(o incident.Obs) bool { return o.Created }) {
+		t.Errorf("변경 관측은 생성이 아니다: %+v", got)
+	}
 	if len(p) != 3 || !p[0].At.Equal(at(20)) || p[0].Restarts != 2 || !p[2].Ready || p[1].Ready || p[2].LastReasons[0] != "OOMKilled" {
 		t.Fatalf("p 의 관측 (기준 1줄 + 바뀐 2줄): %+v", p)
 	}
@@ -72,6 +76,30 @@ func TestProblemObservations(t *testing.T) {
 	}
 	if got, err := s.ProblemObservations(ctx, "default", ProblemFilter{UIDs: []string{"q"}, From: at(30), To: at(60)}); err != nil || len(got) != 2 {
 		t.Errorf("uid 로 좁히기: %v %v", got, err)
+	}
+}
+
+func TestCreations(t *testing.T) {
+	s, ctx := open(t)
+	made := obsWith("made", "1", normalizer.EventTypeCreated, t0.Add(time.Minute), normalizer.DerivedStatusPending, false)
+	made.StatusReason = "Pending"
+	snap := obsWith("snap", "2", normalizer.EventTypeCreated, t0.Add(time.Minute), normalizer.DerivedStatusPending, true) // 에이전트가 다시 뜨며 보낸 현재 상태
+	upd := obsWith("upd", "3", normalizer.EventTypeUpdated, t0.Add(time.Minute), normalizer.DerivedStatusPending, false)
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{made, snap, upd}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Creations(ctx, "default", t0, t0.Add(time.Hour), 10)
+	if err != nil || len(got) != 1 || got[0].UID != "made" || !got[0].At.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("새로 만들어진 것만: %+v %v", got, err)
+	}
+	obs, err := s.ProblemObservations(ctx, "default", ProblemFilter{UIDs: []string{"made", "snap"}, From: t0, To: t0.Add(time.Hour)})
+	if err != nil || len(obs) != 2 {
+		t.Fatalf("관측: %+v %v", obs, err)
+	}
+	for _, o := range obs {
+		if o.Created != (o.UID == "made") {
+			t.Errorf("생성 표시: %+v", o)
+		}
 	}
 }
 

@@ -26,7 +26,8 @@ const containerStatuses = `(case when jsonb_typeof(status_json->'status'->'conta
 // 바뀐 줄과 삭제, 그리고 리소스마다 From 직전의 마지막 관측 (그때의 상태와 재시작 수의 기준). 이력을 볼 수 있는 리소스만.
 func (s *Store) ProblemObservations(ctx context.Context, cluster string, f ProblemFilter) ([]incident.Obs, error) {
 	q := newQuery(`with w as (
-  select uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json
+  select uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json,
+         event_type = 'Created' and not snapshot as created
     from resource_observation where cluster_id = `, cluster)
 	q.and("observed_at > ", f.From)
 	q.and("observed_at <= ", f.To)
@@ -40,7 +41,8 @@ func (s *Store) ProblemObservations(ctx context.Context, cluster string, f Probl
 	q.sql.WriteString(scopeKinds(ctx, History, &q.args))
 	q.sql.WriteString(`),
 p as (
-  select distinct on (uid) uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json
+  select distinct on (uid) uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json,
+         event_type = 'Created' and not snapshot as created
     from resource_observation where cluster_id = $1 and uid in (select uid from w)`)
 	q.and("observed_at <= ", f.From)
 	q.sql.WriteString(` order by uid, observed_at desc, seq desc),
@@ -54,7 +56,7 @@ x as (
   select *, row_number() over u as rn, lag(derived_status) over u as ps, lag(status_reason) over u as pr,
          lag(ready) over u as pready, lag(restarts) over u as prest
     from a window u as (partition by uid order by observed_at, seq))
-select uid, kind, namespace, name, observed_at, derived_status, status_reason, deleted, coalesce(ready, false), restarts, last_reasons
+select uid, kind, namespace, name, observed_at, derived_status, status_reason, deleted, coalesce(ready, false), restarts, last_reasons, created
   from x
  where rn = 1 or deleted or derived_status is distinct from ps or status_reason is distinct from pr
     or ready is distinct from pready or restarts is distinct from prest
@@ -66,7 +68,7 @@ select uid, kind, namespace, name, observed_at, derived_status, status_reason, d
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (incident.Obs, error) {
 		var o incident.Obs
 		var last string
-		if err := row.Scan(&o.UID, &o.Kind, &o.Namespace, &o.Name, &o.At, &o.Status, &o.Reason, &o.Deleted, &o.Ready, &o.Restarts, &last); err != nil {
+		if err := row.Scan(&o.UID, &o.Kind, &o.Namespace, &o.Name, &o.At, &o.Status, &o.Reason, &o.Deleted, &o.Ready, &o.Restarts, &last, &o.Created); err != nil {
 			return o, err
 		}
 		o.At = o.At.UTC()
@@ -77,6 +79,30 @@ select uid, kind, namespace, name, observed_at, derived_status, status_reason, d
 	})
 	if err != nil {
 		return nil, fmt.Errorf("장애 관측 조회: %w", err)
+	}
+	return out, nil
+}
+
+// Creation 은 Pod 나 ReplicaSet 하나가 만들어진 때다.
+type Creation struct {
+	UID string
+	At  time.Time
+}
+
+// Creations 는 [from, to] 에 만들어진 Pod 와 ReplicaSet 을 늦은 것부터 limit 개까지 준다 (배포가 있었는지 보는 데 쓴다).
+func (s *Store) Creations(ctx context.Context, cluster string, from, to time.Time, limit int) ([]Creation, error) {
+	args := []any{cluster, from, to, limit}
+	scope := scopeKinds(ctx, History, &args)
+	rows, err := s.pool.Query(ctx, `select uid, observed_at from resource_observation
+ where cluster_id = $1 and observed_at >= $2 and observed_at <= $3 and event_type = 'Created' and not snapshot
+   and kind in ('Pod', 'ReplicaSet')`+scope+`
+ order by observed_at desc, seq desc limit $4`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("생성 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Creation])
+	if err != nil {
+		return nil, fmt.Errorf("생성 조회: %w", err)
 	}
 	return out, nil
 }
