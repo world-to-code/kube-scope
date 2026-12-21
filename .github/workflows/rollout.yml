@@ -1,0 +1,75 @@
+name: rollout
+# main 에 병합하면 배포까지 이어지게 한다: 이미지 빌드(go, web)가 끝나면 deploy/ 와 차트의 이미지 태그를 올려 main 에 커밋한다.
+# 클러스터에는 닿지 않는다. main 의 차트를 보는 Argo CD 가 그 커밋을 가져간다.
+#
+# - go 와 web 이 모두 끝나야 올린다. 한쪽이 아직 돌면 그 실행이 끝날 때 다시 불리고, 한쪽이라도 실패했으면 올리지 않는다.
+#   화면과 API 가 같이 바뀐 병합에서 한쪽만 배포되지 않게 하려는 것이다.
+# - GITHUB_TOKEN 으로 올린 커밋은 다른 워크플로를 부르지 않으므로 빌드가 되풀이되지 않는다.
+on:
+  workflow_run:
+    workflows: [go, web]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rollout
+
+jobs:
+  tags:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: 마지막 빌드 확인
+        id: builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ready=true
+          for w in go web; do
+            run=$(gh run list --workflow "$w.yml" --branch main --event push --limit 1 --json headSha,status,conclusion --jq '.[0] | "\(.headSha) \(.status) \(.conclusion)"')
+            echo "$w: $run"
+            read -r sha status conclusion <<< "$run"
+            if [ "$status" != completed ]; then
+              echo "$w 가 아직 돈다. 끝나면 다시 불린다." >> "$GITHUB_STEP_SUMMARY"; ready=false
+            elif [ "$conclusion" != success ]; then
+              echo "::warning::$w 의 마지막 빌드가 성공하지 않아($conclusion) 배포하지 않는다"; ready=false
+            fi
+            echo "$w=$sha" >> "$GITHUB_OUTPUT"
+          done
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+      - if: steps.builds.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with: { ref: main, fetch-depth: 0 }
+      - if: steps.builds.outputs.ready == 'true'
+        uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - name: 태그를 올려 main 에 커밋
+        if: steps.builds.outputs.ready == 'true'
+        env:
+          GO_SHA: ${{ steps.builds.outputs.go }}
+          WEB_SHA: ${{ steps.builds.outputs.web }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # 그 사이 main 이 바뀌어 밀리면 새 main 에서 다시 만든다
+          for i in 1 2 3; do
+            git fetch -q origin main
+            git reset -q --hard origin/main
+            what=$(hack/rollout.sh "$GO_SHA" "$WEB_SHA")
+            if [ -z "$what" ]; then
+              echo "올릴 태그가 없다." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+            git commit -qam "$what 배포"
+            if git push -q origin HEAD:main; then
+              echo "$what 배포" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+          done
+          echo "::error::main 이 계속 바뀌어 올리지 못했다"; exit 1
