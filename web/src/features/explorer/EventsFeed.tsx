@@ -4,17 +4,19 @@ import { eventsQuery, quarantineQuery } from "../../api/queries";
 import type { KubeEvent, Quarantine } from "../../api/types";
 import { InfoIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
-import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { VirtualFeed } from "../../components/VirtualFeed";
 import { useNow } from "../../lib/clock";
 import { eventLines, eventName, reasonName, type EventLine } from "../../lib/feedText";
+import { named, whenHeads } from "../../lib/feedList";
 import { useUrlState } from "../../lib/params";
 import { groupReplay } from "../../lib/replay";
 import { formatClock, formatFull, parseTime } from "../../lib/time";
 import { useFeedGroups } from "../../lib/useFeedGroups";
 import { useRefTime } from "../../lib/useRefTime";
 import { NothingLoaded } from "./ChangesFeed";
-import { FEED_ROW, FeedItem, FilterChips, NameButton } from "./FeedGroup";
+import { useSearchText } from "../../lib/useSearchText";
+import { FEED_ROW, FeedBar, FeedItem, FilterChips, NameButton } from "./FeedGroup";
 
 /** 새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안의 정상적인 실패 */
 function Expected({ event }: { event: KubeEvent }) {
@@ -121,7 +123,13 @@ const REASONS = 6;
 export function EventsFeed() {
   const [url, update] = useUrlState();
   const query = useInfiniteQuery(eventsQuery({ namespace: url.namespace, at: url.at, severity: url.includeInfo ? null : "WARN" }));
-  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const [text, setText] = useSearchText();
+  const found = text.trim();
+  const loaded = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const items = useMemo(() => {
+    const hit = named(found);
+    return found ? loaded.filter((e) => hit(e.root, e.object)) : loaded;
+  }, [loaded, found]);
   const only = url.only;
   const picked = useMemo(() => (only ? items.filter((e) => e.reason === only) : items), [items, only]);
   const chips = useMemo(() => {
@@ -140,81 +148,72 @@ export function EventsFeed() {
   const jailOf = useMemo(() => new Map((jails.data?.items ?? []).map((q) => [q.pod.uid, q] as const)), [jails.data]);
   const now = useNow();
   const ref = useRefTime();
+  const rowsShown = useMemo(() => {
+    const heads = whenHeads(rows.map((r) => readEvent(r.group.latest).ts), ref);
+    return rows.map((r, i) => ({ ...r, head: heads[i] ?? null }));
+  }, [rows, ref]);
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-2 @2xl:flex-nowrap @2xl:px-5">
-        {query.data && items.length > 0 ? <FilterChips label="이유로 거르기" chips={chips} total={items.length} value={only} onChange={(id) => update({ only: id })} /> : null}
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 @2xl:ml-auto">
-          <Toggle checked={url.includeInfo} onChange={(v) => update({ includeInfo: v })} title="기본은 경고(WARN)만 보여 줍니다">
-            정보 이벤트도 보기
-          </Toggle>
-          <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다">
-            워크로드별로 묶기
-          </Toggle>
-          {query.isError && query.data ? <span className="text-xs text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
-        </div>
-      </div>
+      <FeedBar
+        label="이벤트 찾기"
+        text={text}
+        onText={setText}
+        stale={query.isError && query.data !== undefined}
+        toggles={[
+          { label: "정보 이벤트도 보기", title: "기본은 경고(WARN)만 보여 줍니다", on: url.includeInfo, onChange: (v) => update({ includeInfo: v }) },
+          { label: "워크로드별로 묶기", title: "같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다", on: grouped, onChange: setGrouped },
+        ]}
+        chips={loaded.length > 0 ? <FilterChips label="이유로 거르기" chips={chips} total={items.length} value={only} onChange={(id) => update({ only: id })} /> : null}
+      />
       {query.isPending ? (
         <SkeletonRows rows={10} height={FEED_ROW} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : items.length === 0 ? (
+      ) : loaded.length === 0 ? (
         <EmptyState
           title={url.includeInfo ? "이벤트가 없습니다" : "경고 이벤트가 없습니다"}
           hint={url.includeInfo ? "이 범위에서 수집된 이벤트가 없습니다." : "정보 이벤트까지 보려면 위의 스위치를 켜세요."}
         />
       ) : rows.length === 0 ? (
-        <NothingLoaded label={reasonName(only) ?? only} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "" })} />
+        <NothingLoaded label={[found, reasonName(only) ?? only].filter(Boolean).join(", ")} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "", q: "" })} />
       ) : (
         <VirtualFeed
-          items={rows}
+          items={rowsShown}
           rowHeight={FEED_ROW}
           label="이벤트"
           getKey={(r) => r.key}
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={({ group, open }) => {
+          renderRow={({ group, open, head }) => {
             const lines = eventLines(group.items);
             const lead = lines[0];
             if (!lead) return null;
             const e = lead.latest;
-            const root = group.items.length === 1 ? e.object : group.root;
+            const root = grouped ? group.root : e.object;
             const threat = group.items.find(isThreat);
             const jail = threat ? jailOf.get(threat.object.uid) : undefined;
             // 끝난 격리(지워짐·풀림)는 강조하지 않는다. 상태를 모르면(목록 기간 밖, 권한 없음) 강조한다.
             const alarm = group.items.some((x) => isThreat(x) && (jailOf.get(x.object.uid)?.state ?? "held") === "held");
             const others = [...new Set(lines.slice(1).map((l) => eventName(l.latest) ?? l.latest.reason))].filter((n) => n !== (eventName(e) ?? e.reason));
             const count = lines.reduce((n, l) => n + l.count, 0);
-            const first = Math.min(...lines.map((l) => parseTime(l.firstTs) ?? Infinity));
             return (
               <FeedItem
+                head={head}
                 root={root}
                 latest={group.latest.ts}
                 mark={<SeverityMark warn={lines.some((l) => l.latest.severity === "WARN")} size={18} />}
                 what={
-                  <span className="flex min-w-0 flex-col">
-                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                      <EventTitle event={e} />
-                      <Expected event={e} />
-                      {others.length > 0 ? <span className="text-xs text-ink-2">{`함께: ${others.join(", ")}`}</span> : null}
-                    </span>
-                    {open ? null : (
-                      <span className="truncate text-ink-2" title={e.message}>
-                        {e.message}
-                      </span>
-                    )}
+                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-2" title={e.message}>
+                    <EventTitle event={e} />
+                    <Expected event={e} />
+                    {/* 우리말 이름이 없는 이유는 메시지를 봐야 안다 */}
+                    {eventName(e) || open ? null : <span className="min-w-0 truncate text-ink-2">{e.message}</span>}
+                    {others.length > 0 ? <span className="text-xs text-ink-2">{`함께: ${others.join(", ")}`}</span> : null}
                   </span>
                 }
-                side={
-                  count > 1 ? (
-                    <>
-                      <span className="font-semibold text-ink-2">{`${count}회`}</span>
-                      {Number.isFinite(first) ? <span title={formatFull(first)}>{`${formatClock(first, ref)} 부터`}</span> : null}
-                    </>
-                  ) : null
-                }
+                count={count > 1 ? <span>{`${count}회`}</span> : null}
                 tags={
                   threat ? (
                     <>

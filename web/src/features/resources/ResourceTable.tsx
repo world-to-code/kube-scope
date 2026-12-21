@@ -39,7 +39,7 @@ const Row = memo(function Row({
       aria-rowindex={index + 2}
       onClick={() => onSelect(resource.uid)}
       style={{ gridTemplateColumns: template }}
-      className={`grid h-full cursor-pointer items-center gap-x-4 border-b border-l-[3px] border-b-line px-5 pl-[17px] text-sm ${
+      className={`grid h-full cursor-pointer items-center gap-x-3 border-b border-l-[3px] border-b-line px-5 pl-[17px] text-sm ${
         selected ? "border-l-accent bg-accent-soft" : "border-l-transparent hover:bg-raised"
       }`}
     >
@@ -77,7 +77,7 @@ const Row = memo(function Row({
         if (cell.trend) {
           return (
             <span key={c.id} role="gridcell" title={cell.title} className="flex min-w-0 items-center gap-2">
-              <Sparkline {...cell.trend} />
+              <Sparkline {...cell.trend} width={52} />
               <span className="tnum truncate font-semibold text-ink">{cell.text}</span>
             </span>
           );
@@ -192,7 +192,7 @@ export function ResourceTable({
       className="min-h-0 flex-1 overflow-auto focus-visible:outline-offset-[-2px]"
     >
       <div style={{ minWidth }}>
-        <div role="row" aria-rowindex={1} style={{ gridTemplateColumns: template, height: HEADER_HEIGHT }} className="sticky top-0 z-10 grid items-stretch gap-x-4 border-b border-line-strong bg-raised px-5">
+        <div role="row" aria-rowindex={1} style={{ gridTemplateColumns: template, height: HEADER_HEIGHT }} className="sticky top-0 z-10 grid items-stretch gap-x-3 border-b border-line-strong bg-raised px-5">
           {columns.map((c) => {
             const active = sort === c.id;
             return (

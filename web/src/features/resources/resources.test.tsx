@@ -64,18 +64,18 @@ describe("ResourcesPage", () => {
     expect(calls).toContain("/api/v1/resources?kind=Pod&limit=500&namespace=shop");
 
     const headers = within(grid()).getAllByRole("columnheader").map((h) => h.textContent);
-    expect(headers).toEqual(["상태", "이름", "네임스페이스", "준비", "재시작", "CPU", "메모리", "노드", "IP", "소유자", "나이"]);
+    expect(headers).toEqual(["상태", "이름", "네임스페이스", "준비", "재시작", "CPU", "메모리", "노드", "나이", "IP", "소유자"]);
 
     const bad = within(grid()).getAllByRole("row")[1] as HTMLElement;
     const cells = within(bad).getAllByRole("gridcell").map((c) => c.textContent);
-    expect(cells).toEqual(["오류CrashLoopBackOff", "cart-7d9-aaa", "shop", "0/1", "22", "—", "—", "worker-2", "10.42.1.9", "RScart-7d9", "40분"]);
+    expect(cells).toEqual(["오류CrashLoopBackOff", "cart-7d9-aaa", "shop", "0/1", "22", "—", "—", "worker-2", "40분", "10.42.1.9", "RScart-7d9"]);
     // 강조는 색만이 아니라 아이콘으로도 한다
     expect(within(bad).getAllByRole("gridcell")[3]?.querySelector("svg")).not.toBeNull();
     expect(within(bad).getAllByRole("gridcell")[4]?.querySelector("svg")).not.toBeNull();
 
     // summary 가 없는 행: 빈 칸은 —, 나이는 firstSeenAt 으로
     const old = within(grid()).getAllByRole("row")[3] as HTMLElement;
-    expect(within(old).getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["정상", "old-backend-pod", "shop", "—", "—", "—", "—", "—", "—", "RScart-7d9", "2시간"]);
+    expect(within(old).getAllByRole("gridcell").map((c) => c.textContent)).toEqual(["정상", "old-backend-pod", "shop", "—", "—", "—", "—", "—", "2시간", "—", "RScart-7d9"]);
 
     // 종류 탭: 개수와 문제 수
     const tab = await screen.findByRole("tab", { name: /Pod\s*3\s*문제\s*1/ });

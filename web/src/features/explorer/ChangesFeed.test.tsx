@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Change } from "../../api/types";
+import { whenHeads } from "../../lib/feedList";
 import { mergeTrouble } from "../../lib/trouble";
 import { renderApp } from "../../test/utils";
 import { ChangesFeed } from "./ChangesFeed";
@@ -74,6 +75,25 @@ describe("변화 기록", () => {
     await screen.findByText("기록에 '회복' 이 없습니다");
     await user.click(screen.getByRole("button", { name: "전체 보기" }));
     expect(await screen.findByRole("listitem")).toBeInTheDocument();
+  });
+
+  it("워크로드 이름으로 찾으면 그 파드의 기록이 나오고, 없으면 전체로 돌아갈 수 있다", async () => {
+    const user = setup([{ ...crash, root: { uid: "d", kind: "Deployment", namespace: "payments", name: "checkout" } }, change({})]);
+    expect(await screen.findAllByRole("listitem")).toHaveLength(2);
+    const box = screen.getByRole("searchbox", { name: "변화 기록 찾기" });
+    await user.type(box, "payments checkout");
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByTestId("where")).toHaveTextContent("q=payments+checkout");
+    await user.type(box, "x");
+    await user.click(await screen.findByRole("button", { name: "전체 보기" }));
+    expect(await screen.findAllByRole("listitem")).toHaveLength(2);
+    expect(box).toHaveValue("");
+  });
+
+  it("때가 바뀌는 줄에만 제목을 붙인다", () => {
+    const now = new Date(2026, 11, 22, 12).getTime();
+    const h = 3_600_000;
+    expect(whenHeads([now - 60_000, now - 120_000, now - 2 * h, now - 13 * h, now - 50 * h, now - 51 * h], now)).toEqual(["최근 1시간", null, "오늘", "어제", "12월 20일", null]);
   });
 
   it("배포 과정은 개요의 지나간 경고에 넣지 않는다", () => {

@@ -201,16 +201,16 @@ const COL = {
   status: {
     id: "status",
     label: "상태",
-    track: "minmax(176px, 1fr)",
+    track: "minmax(168px, 1fr)",
     special: "status",
     cell: (r) =>
       isCompleted(r.status, r.reason)
         ? { text: "완료", sort: statusRank(r.status) * 1000 - 1, title: "정상적으로 실행을 마쳤습니다" }
         : { text: r.reason || STATUS_LABEL[r.status], sort: statusRank(r.status) * 1000, title: `${STATUS_LABEL[r.status]}${r.reason ? ` (${r.reason})` : ""}` },
   },
-  name: { id: "name", label: "이름", track: "minmax(220px, 2.4fr)", special: "name", cell: (r) => ({ text: r.name, sort: r.name }) },
+  name: { id: "name", label: "이름", track: "minmax(190px, 2.4fr)", special: "name", cell: (r) => ({ text: r.name, sort: r.name }) },
   namespace: { id: "namespace", label: "네임스페이스", track: "minmax(100px, 0.8fr)", cell: (r) => text(r.namespace) },
-  ready: { id: "ready", label: "준비", track: "76px", align: "right", cell: (r) => readyCell(r.summary) },
+  ready: { id: "ready", label: "준비", track: "64px", align: "right", cell: (r) => readyCell(r.summary) },
   owner: {
     id: "owner",
     label: "소유자",
@@ -262,7 +262,7 @@ function podUsageColumn(metric: UsageMetric): Column {
   return {
     id: metric,
     label: METRIC_LABEL[metric],
-    track: "156px",
+    track: metric === "cpu" ? "112px" : "116px",
     cell: (r, ctx) => {
       const u = ctx.podUsage;
       const points = pointsOf(u?.pods.get(r.uid), metric);
@@ -291,7 +291,7 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
     {
       id: "restarts",
       label: "재시작",
-      track: "76px",
+      track: "68px",
       align: "right",
       cell: (r) => {
         const n = r.summary?.restarts;
@@ -301,10 +301,10 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
     },
     podUsageColumn("cpu"),
     podUsageColumn("memory"),
-    { id: "node", label: "노드", track: "minmax(96px, 0.8fr)", cell: (r) => text(r.summary?.node) },
-    { id: "ip", label: "IP", track: "120px", cell: (r) => text(r.summary?.ip) },
-    COL.owner,
+    { id: "node", label: "노드", track: "minmax(88px, 0.8fr)", cell: (r) => text(r.summary?.node) },
     COL.age,
+    { id: "ip", label: "IP", track: "100px", cell: (r) => text(r.summary?.ip) },
+    COL.owner,
   ],
   Deployment: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
   DaemonSet: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
@@ -492,7 +492,7 @@ export function summaryFacts(r: Resource, ctx: TableContext): Fact[] {
 }
 
 /** 표가 찌그러지지 않는 최소 너비 (px): 각 트랙의 최소 폭 + 열 간격 + 좌우 여백. */
-export function tableMinWidth(columns: readonly Column[], gap = 16, padding = 40): number {
+export function tableMinWidth(columns: readonly Column[], gap = 12, padding = 40): number {
   let w = padding + gap * Math.max(0, columns.length - 1);
   for (const c of columns) w += Number(/(\d+)px/.exec(c.track)?.[1] ?? 80);
   return w;

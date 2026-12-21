@@ -105,7 +105,7 @@ export function ClusterOverview() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto bg-surface px-4 py-5 sm:px-6">
-      <Section title="노드" note="OCI 런타임(runc 등)의 버전은 쿠버네티스 API에 없어 보여 줄 수 없습니다. 노드에서 직접 확인해야 합니다.">
+      <Section title="노드">
         {data.nodes.length === 0 ? (
           <p className="text-sm text-ink-2">볼 수 있는 노드가 없습니다.</p>
         ) : (
@@ -116,7 +116,7 @@ export function ClusterOverview() {
                 <dd>
                   <Versions values={distinct(data.nodes.map((n) => n.kubelet))} />
                 </dd>
-                <dt className="text-ink-3">컨테이너 런타임 (CRI)</dt>
+                <dt className="text-ink-3">컨테이너 런타임</dt>
                 <dd>
                   <Versions values={distinct(data.nodes.map((n) => n.runtime))} />
                 </dd>
@@ -162,9 +162,14 @@ export function ClusterOverview() {
                       <ResourceLink target={n.node} />
                       {res ? <span className="text-sm text-ink-2">{res.reason || STATUS_LABEL[res.status]}</span> : null}
                     </div>
-                    <p className="text-xs text-ink-3">
-                      <span className="font-mono">{n.kubelet || "-"}</span> · <span className="font-mono">{n.runtime || "-"}</span> · {[n.os, n.kernel, n.arch].filter(Boolean).join(" · ") || "-"}
-                    </p>
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-sm">
+                      {[["kubelet", n.kubelet], ["컨테이너 런타임", n.runtime.replace("://", " ")], ["운영체제", [n.os, n.arch].filter(Boolean).join(", ")], ["커널", n.kernel]].map(([label, value]) => (
+                        <div key={label} className="contents">
+                          <dt className="text-ink-3">{label}</dt>
+                          <dd className="break-all text-ink-2">{value || "-"}</dd>
+                        </div>
+                      ))}
+                    </dl>
                     {trend ? (
                       !history.data ? (
                         <p className="text-sm text-ink-3">{history.isError ? errorMessage(history.error) : "불러오는 중입니다."}</p>
@@ -192,7 +197,8 @@ export function ClusterOverview() {
             <p className="text-xs text-ink-3">
               {trend && history.data
                 ? `Prometheus(node-exporter)에서 읽었습니다. 점 하나는 ${formatSpan(history.data.stepSeconds)} 간격이고, CPU 는 그 동안의 평균(idle·iowait·steal 제외), 메모리는 전체에서 쓸 수 있는 양을 뺀 가장 큰 값입니다. 추이는 과거 시점을 골라도 지금까지를 보여 줍니다.`
-                : "지금 사용량(metrics-server)을 노드의 할당 가능 양과 비교합니다. 85% 이상이면 '높음' 으로 표시합니다."}
+                : "지금 사용량(metrics-server)을 노드의 할당 가능 양과 비교합니다. 85% 이상이면 '높음' 으로 표시합니다."}{" "}
+              runc 같은 OCI 런타임의 버전은 쿠버네티스 API 에 없어 나오지 않습니다.
             </p>
           </>
         )}

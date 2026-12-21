@@ -461,7 +461,7 @@ const FRAME_FIT = { padding: 20, minZoom: 0.26, maxZoom: 1 };
 const FOCUS_FIT = { padding: 24, minZoom: 0.4, maxZoom: 1.1 };
 const FULL_FIT = { padding: 28, minZoom: 0.04, maxZoom: 1 };
 
-function GraphInner() {
+function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
   const [url, update] = useUrlState();
   // 집중한 리소스의 종류 (상세 패널이 이미 읽은 것을 함께 쓴다). 네임스페이스를 고른 채 Gateway 에 집중하면 전체를 읽는다.
   const focusKind = useQuery({
@@ -744,7 +744,8 @@ function GraphInner() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-line bg-surface px-5 py-2">
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-line bg-surface px-4 py-2">
+        {lead}
         {query.data ? (
           problems.length > 0 ? (
             <div className="flex items-center overflow-hidden rounded-md border-2 border-st-error text-st-error" role="group" aria-label="문제 리소스 차례로 보기">
@@ -804,8 +805,8 @@ function GraphInner() {
         </Popover>
         <span className="tnum ml-auto flex items-center gap-3 text-xs text-ink-3">
           {query.data ? (
-            <span>
-              리소스 {filtered.nodes.length.toLocaleString("ko-KR")}개, 관계 {filtered.edges.length.toLocaleString("ko-KR")}개
+            <span title={`관계 ${filtered.edges.length.toLocaleString("ko-KR")}개`}>
+              리소스 {filtered.nodes.length.toLocaleString("ko-KR")}개
               {hiddenTotal > 0 ? `, 숨김 ${hiddenTotal.toLocaleString("ko-KR")}개` : ""}
             </span>
           ) : null}
@@ -815,6 +816,7 @@ function GraphInner() {
             <FitIcon width={14} height={14} />
             전체 보기
           </button>
+          {trail}
         </span>
       </div>
       {focus ? (
@@ -946,12 +948,12 @@ export function ClusterScopeNotice() {
   );
 }
 
-export default function GraphView() {
+export default function GraphView({ lead, trail }: { /** 도구 줄의 왼쪽 끝과 오른쪽 끝 */ lead?: ReactNode; trail?: ReactNode }) {
   const [url] = useUrlState();
   if (url.namespace === CLUSTER_NAMESPACE_PARAM && url.focus === null) return <ClusterScopeNotice />;
   return (
     <ReactFlowProvider>
-      <GraphInner />
+      <GraphInner lead={lead} trail={trail} />
     </ReactFlowProvider>
   );
 }

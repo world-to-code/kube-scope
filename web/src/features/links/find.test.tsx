@@ -22,6 +22,11 @@ describe("이름으로 찾아가기", () => {
     await vi.waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/inspect/y?namespace=shop"));
   });
 
+  it("이름 없이 열면 리소스를 고르는 화면으로 보낸다", async () => {
+    open("");
+    await vi.waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/inspect?namespace=shop"));
+  });
+
   it("지금 없으면 장애 기록과 목록으로 가는 길을 준다", async () => {
     stubFetch({ "/api/v1/resources": () => ({ items: [], nextCursor: null, total: 0 }) });
     open("gone");

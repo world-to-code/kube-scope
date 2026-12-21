@@ -5,6 +5,7 @@ import { changesQuery, eventsQuery, problemsQuery } from "../../api/queries";
 import { ChevronRightIcon, CloseIcon } from "../../components/icons";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { dismiss, loadDismissed, saveDismissed } from "../../lib/dismissed";
+import { eventName, reasonLine } from "../../lib/feedText";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, type UrlState } from "../../lib/params";
 import { groupProblems } from "../../lib/problems";
@@ -24,7 +25,7 @@ function troubleSearch(url: UrlState, t: Trouble): string {
   });
 }
 
-const reasonOf = (t: Trouble) => (t.type === "event" ? t.event.reason : t.change.reason || STATUS_LABEL[t.change.status]);
+const reasonOf = (t: Trouble) => (t.type === "event" ? (eventName(t.event) ?? t.event.reason) : t.change.reason ? reasonLine(t.change.reason) : STATUS_LABEL[t.change.status]);
 
 function Row({ group, onHide }: { group: TroubleGroup; onHide: (keys: readonly string[]) => void }) {
   const [url] = useUrlState();
