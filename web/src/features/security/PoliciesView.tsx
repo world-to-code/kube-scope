@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { policyChangeImpactQuery, policyChangesQuery, securityQuery } from "../../api/queries";
-import type { NetworkPolicyInfo, PolicyChange } from "../../api/types";
+import type { PolicyChange } from "../../api/types";
 import { ChevronRightIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { YamlEditor } from "../../components/YamlEditor";
@@ -11,59 +11,15 @@ import { errorMessage } from "../../lib/errors";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { TEMPLATES } from "../../lib/reach";
-import { describePolicy } from "../../lib/security";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
+import { PolicyCard, PolicyRules } from "./PolicyCard";
 import { PolicyPreview, ReachImpact } from "./ReachImpact";
 
 const SUMMARY = "flex min-h-[48px] cursor-pointer list-none items-center gap-3 px-5 py-2 hover:bg-raised focus-visible:outline-offset-[-2px] [&::-webkit-details-marker]:hidden";
 
-function Rules({ policy }: { policy: Pick<NetworkPolicyInfo, "kind" | "detail"> }) {
-  const rules = useMemo(() => describePolicy(policy), [policy]);
-  return rules.map((rule, i) => (
-    <div key={i} className="flex flex-col gap-2">
-      <p className="break-words text-ink">
-        <span className="text-ink-3">대상 </span>
-        {rule.select}
-      </p>
-      {rule.sections.length === 0 ? <p className="text-ink-3">통신 규칙이 없습니다.</p> : null}
-      {rule.sections.map((s) => (
-        <div key={s.title}>
-          <p className={`font-bold ${s.deny ? "text-st-error" : "text-ink"}`}>{s.title}</p>
-          {s.lines.length === 0 ? <p className="text-ink-2">{s.empty}</p> : null}
-          <ul>
-            {s.lines.map((l, j) => (
-              <li key={j} className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 border-b border-line py-1 text-ink-2 last:border-b-0">
-                <span className="break-words">{l.peer}</span>
-                <span className="tnum break-words">{l.ports}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
-  ));
-}
-
-function PolicyItem({ policy, open }: { policy: NetworkPolicyInfo; open: boolean }) {
-  return (
-    <details open={open} className="group border-b border-line">
-      <summary className={SUMMARY}>
-        <ChevronRightIcon width={14} height={14} className="shrink-0 text-ink-3 group-open:rotate-90" />
-        <span className="min-w-0 truncate text-sm font-bold text-ink">{policy.name}</span>
-        <span className="shrink-0 text-xs text-ink-3">{policy.kind}</span>
-        <span className="ml-auto shrink-0 text-sm text-ink-2">{namespaceLabel(policy.namespace)}</span>
-        <span className={`tnum w-24 shrink-0 text-right text-sm ${policy.pods.length === 0 ? "text-ink-3" : "text-ink"}`}>{policy.readable ? `Pod ${policy.pods.length}개` : "알 수 없음"}</span>
-      </summary>
-      <div className="flex flex-col gap-4 bg-raised px-5 py-4 pl-12 text-sm">
-        {policy.readable ? <Rules policy={policy} /> : <p className="text-ink-2">정책이 너무 커서 내용을 저장하지 못했습니다.</p>}
-      </div>
-    </details>
-  );
-}
-
 function CurrentPolicies() {
   const [url] = useUrlState();
-  // 통신 확인에서 넘어오면 그 정책을 펼쳐 둔다
+  // 다른 화면에서 넘어오면 그 정책으로 내려간다
   const picked = useSearchParams()[0].get("policy");
   const query = useQuery(securityQuery(url.namespace, url.at));
   const data = query.data;
@@ -71,7 +27,13 @@ function CurrentPolicies() {
   if (!data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   if (data.policies.length === 0)
     return <EmptyState title="네트워크 정책이 없습니다" hint={data.collected.networkPolicies ? "이 네임스페이스에 적용되는 정책이 없습니다." : "이 시점에는 정책이 없거나 아직 수집되지 않았습니다."} />;
-  return data.policies.map((p) => <PolicyItem key={p.uid} policy={p} open={p.uid === picked} />);
+  return (
+    <div className="flex flex-col min-h-full gap-4 bg-bg p-5">
+      {data.policies.map((p) => (
+        <PolicyCard key={p.uid} policy={p} anchor={p.uid === picked} />
+      ))}
+    </div>
+  );
 }
 
 const CHANGE: Record<PolicyChange["change"], [string, string]> = { Created: ["만듦", "text-st-healthy"], Updated: ["바꿈", "text-ink-2"], Deleted: ["지움", "text-st-error"] };
@@ -90,7 +52,7 @@ function ChangeItem({ change: c, now }: { change: PolicyChange; now: number }) {
   const side = (label: string, detail: PolicyChange["before"], missing: string) => (
     <div className="flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface p-3">
       <h4 className="text-xs font-bold text-ink-3">{label}</h4>
-      {detail ? <Rules policy={{ kind: c.policy.kind, detail }} /> : <p className="text-ink-3">{missing}</p>}
+      {detail ? <PolicyRules policy={{ kind: c.policy.kind, detail }} /> : <p className="text-ink-3">{missing}</p>}
     </div>
   );
   return (

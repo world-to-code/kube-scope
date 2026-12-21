@@ -139,9 +139,18 @@ export function selectorText(sel: unknown): string | null {
   return parts.length > 0 ? parts.join(", ") : null;
 }
 
+/** 네임스페이스 이름 하나만 고르는 라벨이면 그 이름과 나머지 선택자 */
+const NAMESPACE_LABELS = ["kubernetes.io/metadata.name", "k8s:io.kubernetes.pod.namespace", "io.kubernetes.pod.namespace"];
+function splitNamespace(sel: unknown): [string, unknown] | null {
+  if (!isRec(sel) || !isRec(sel.matchLabels)) return null;
+  const key = NAMESPACE_LABELS.find((k) => isRec(sel.matchLabels) && k in sel.matchLabels);
+  if (!key) return null;
+  return [text(sel.matchLabels[key]), { ...sel, matchLabels: Object.fromEntries(Object.entries(sel.matchLabels).filter(([k]) => k !== key)) }];
+}
+
 const podText = (sel: unknown) => {
   const s = selectorText(sel);
-  return s ? `Pod(${s})` : "모든 Pod";
+  return s ? `Pod(${s})` : "모든 파드";
 };
 
 const cidrText = (v: Rec) => {
@@ -159,6 +168,8 @@ const portText = (p: Rec) => {
 function k8sPeer(p: Rec): string {
   if (isRec(p.ipBlock)) return cidrText(p.ipBlock);
   if (isRec(p.namespaceSelector)) {
+    const named = splitNamespace(p.namespaceSelector);
+    if (named && selectorText(named[1]) === null) return `${named[0]} 네임스페이스의 ${podText(p.podSelector)}`;
     const ns = selectorText(p.namespaceSelector);
     return `${ns ? `네임스페이스(${ns})` : "모든 네임스페이스"}의 ${podText(p.podSelector)}`;
   }
@@ -178,6 +189,8 @@ function k8sLines(rules: unknown, field: "from" | "to"): PolicyLine[] {
 
 const LIST_FIELDS: Record<string, (v: unknown, cluster: boolean) => string> = {
   Endpoints: (v, cluster) => {
+    const named = splitNamespace(v);
+    if (named) return `${named[0]} 네임스페이스의 ${podText(named[1])}`;
     const scoped = cluster || /namespace/.test(JSON.stringify(v));
     return `${scoped ? "" : "같은 네임스페이스의 "}${podText(v)}`;
   },

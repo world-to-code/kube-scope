@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { useSearchParams } from "react-router";
 import type { SecurityResponse } from "../../api/types";
-import { CopyTextButton } from "../../components/CopyTextButton";
 import { ChevronRightIcon } from "../../components/icons";
 import { EmptyState } from "../../components/States";
 import { useUrlState } from "../../lib/params";
@@ -54,7 +53,6 @@ function Verdict({ s }: { s: NamespaceStandard }) {
 }
 
 function NamespaceRow({ s, level, open }: { s: NamespaceStandard; level: PodStandard; open: boolean }) {
-  const command = `kubectl label --dry-run=server --overwrite ns ${s.namespace} pod-security.kubernetes.io/enforce=${level}`;
   return (
     <li className="border-b border-line">
       <details open={open} className="group">
@@ -71,18 +69,13 @@ function NamespaceRow({ s, level, open }: { s: NamespaceStandard; level: PodStan
           </span>
         </summary>
         <div className="flex flex-col gap-3 bg-raised px-5 py-4 md:pl-12">
-          {s.blocked.length + s.unknown.length > 0 ? (
+          {s.blocked.length + s.unknown.length === 0 ? <p className="text-sm text-ink-2">확인한 항목에 걸리는 워크로드가 없습니다.</p> : (
             <ul aria-label={`${s.namespace} 워크로드`} className="rounded-md border border-line bg-surface">
               {[...s.blocked, ...s.unknown].map((g) => (
                 <Workload key={g.key} group={g} level={level} />
               ))}
             </ul>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
-            <span>적용하지 않고 API 서버에 물어보기</span>
-            <code className="min-w-0 rounded bg-surface px-2 py-1 font-mono break-all text-ink">{command}</code>
-            <CopyTextButton text={command} label="복사" />
-          </div>
+          )}
         </div>
       </details>
     </li>

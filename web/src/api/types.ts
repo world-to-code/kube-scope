@@ -638,6 +638,8 @@ export interface ReachWorkload {
   pods: number;
   ingress: Coverage;
   egress: Coverage;
+  /** 모든 Pod 가 같이 가진 라벨 */
+  labels: Record<string, string>;
 }
 export interface ReachPeer {
   target: ResourceRef;
@@ -658,6 +660,8 @@ export interface ReachOutside {
 export interface ReachMap {
   at: string;
   collected: boolean;
+  /** 도메인으로 허용하는 정책을 쓸 수 있다 */
+  cilium: boolean;
   workloads: ReachWorkload[];
   subject: ReachWorkload | null;
   in: ReachPeer[];
@@ -686,6 +690,44 @@ export interface ReachCheck {
   protocol: string;
   verdict: ReachVerdict;
   steps: ReachStep[];
+}
+
+/** 두 묶음 사이의 워크로드 쌍을 판정마다 센 것. 나머지는 막힌 것이다 */
+export interface ReachCell {
+  pairs: number;
+  open: number;
+  limited: number;
+  unknown: number;
+}
+export interface ReachRow {
+  target: ResourceRef;
+  workloads: number;
+  /** namespaces 와 차례가 같다 */
+  out: ReachCell[];
+  in: ReachCell[];
+  outsideOut: ReachOutside;
+  outsideIn: ReachOutside;
+}
+/** 네임스페이스, 또는 한 네임스페이스의 워크로드마다 어느 네임스페이스와 통하는지 (GET /security/reach/matrix) */
+export interface ReachMatrix {
+  at: string;
+  collected: boolean;
+  namespaces: string[];
+  rows: ReachRow[];
+}
+export interface ReachTestCell {
+  verdict: ReachVerdict;
+  /** 판정을 정한 관문 */
+  stop: ReachStep | null;
+}
+/** 주소 여러 개를 워크로드마다 시험한 결과 (POST /security/reach/test) */
+export interface ReachTest {
+  at: string;
+  targets: ReachCheck["to"][];
+  rows: { from: ResourceRef; pods: number; before: ReachTestCell[]; after: ReachTestCell[] | null }[];
+  omitted: number;
+  policies: ReachPreview["policies"] | null;
+  impact: ReachImpact | null;
 }
 
 /** 클러스터 밖이면 ports 는 허용한 주소다 */

@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, useLocation, useParams, useSearchParams } from 
 import { useQuery } from "@tanstack/react-query";
 import { kindResourcesQuery, resourceDetailQuery } from "../../api/queries";
 import type { Kind } from "../../api/types";
+import { SidePanel } from "../../components/SidePanel";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { isCompleted } from "../../lib/status";
@@ -44,7 +45,7 @@ export default function Workspace() {
 
   return (
     <div className="flex h-full min-h-0 bg-surface">
-      <aside aria-label="리소스 고르기" className={`min-h-0 w-full shrink-0 flex-col border-r border-line lg:flex lg:w-80 ${uid ? "hidden" : "flex"}`}>
+      <SidePanel id="inspect" name="리소스 고르기" covered={uid !== ""} from="lg">
         <div className="flex shrink-0 flex-col gap-2 border-b border-line px-3 py-3">
           <select
             aria-label="종류"
@@ -99,7 +100,7 @@ export default function Workspace() {
           </ul>
           {found.length > MAX ? <p className="px-3 py-3 text-sm text-ink-3">{found.length - MAX}개가 더 있습니다. 이름으로 찾아 보세요.</p> : null}
         </div>
-      </aside>
+      </SidePanel>
       <div className={`min-h-0 min-w-0 flex-1 lg:block ${uid ? "block" : "hidden"}`}>
         {uid ? <Outlet /> : <EmptyState title="리소스를 고르세요" hint="정보, 로그, YAML을 넓게 보고 바로 고칠 수 있습니다." />}
       </div>

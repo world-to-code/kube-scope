@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -34,6 +35,8 @@ type ReachWorkload struct {
 	Pods    int         `json:"pods"`
 	Ingress string      `json:"ingress"`
 	Egress  string      `json:"egress"`
+	// Labels 는 모든 Pod 가 같이 가진 라벨이다 (배포마다 바뀌는 것은 뺀다). 이 워크로드만 고르는 정책을 만들 때 쓴다.
+	Labels map[string]string `json:"labels"`
 }
 
 // ReachPeer 는 고른 워크로드와 상대 하나 사이의 한 방향이다.
@@ -63,6 +66,7 @@ type ReachOutsideEntry struct {
 type ReachMap struct {
 	At         time.Time       `json:"at"`
 	Collected  bool            `json:"collected"` // false: 정책이 없거나 아직 수집되지 않았다
+	Cilium     bool            `json:"cilium"`    // 도메인으로 허용하는 정책을 쓸 수 있다
 	Workloads  []ReachWorkload `json:"workloads"`
 	Subject    *ReachWorkload  `json:"subject"`
 	In         []ReachPeer     `json:"in"`
@@ -451,6 +455,7 @@ type reachPeer struct {
 }
 
 type reachModel struct {
+	selected  map[selectKey]selectHit
 	state     *State
 	rules     []reachRule
 	unread    []store.ResourceRow // 내용이 잘린 정책
@@ -551,10 +556,14 @@ func (m *reachModel) matches(policy ResourceRef, r peerRule, peer reachPeer) mat
 	return out
 }
 
-// nameInCIDR: 이름이 어느 주소가 될지 모르므로 모든 주소를 담을 때만 확실하다.
+// nameInCIDR: 이름이 어느 주소가 될지 모르므로 모든 주소를 담을 때만 확실하다. 주소 하나만 적은 규칙은 이름으로 부르는 곳이 아니라고
+// 본다. 모른다고 하면 IP 하나를 허용한 것만으로 모든 도메인의 답이 없어진다.
 func nameInCIDR(c cidrBlock) match {
 	if (c.CIDR == "0.0.0.0/0" || c.CIDR == "::/0") && len(c.Except) == 0 {
 		return matchYes
+	}
+	if p, err := netip.ParsePrefix(c.CIDR); err == nil && p.IsSingleIP() {
+		return matchNo
 	}
 	return matchMaybe
 }
@@ -672,8 +681,33 @@ func addRef(list []ResourceRef, r ResourceRef) []ResourceRef {
 	return append(list, r)
 }
 
-// selecting 은 Pod 에 걸리는 규칙과, 그 방향이 기본 차단인지다.
-func (m *reachModel) selecting(p *reachPod, ingress bool) (rules []reachRule, sure []bool, restricted match) {
+type selectKey struct {
+	pod     *reachPod
+	ingress bool
+}
+
+type selectHit struct {
+	rules      []reachRule
+	sure       []bool
+	restricted match
+}
+
+// selecting 은 Pod 에 걸리는 규칙과 그 방향이 기본 차단인지다. 모든 쌍을 볼 때 같은 것을 거듭 계산하지 않게 기억한다.
+func (m *reachModel) selecting(p *reachPod, ingress bool) ([]reachRule, []bool, match) {
+	key := selectKey{p, ingress}
+	hit, ok := m.selected[key]
+	if !ok {
+		hit.rules, hit.sure, hit.restricted = m.selectRules(p, ingress)
+		if m.selected == nil {
+			m.selected = map[selectKey]selectHit{}
+		}
+		m.selected[key] = hit
+	}
+	return hit.rules, hit.sure, hit.restricted
+}
+
+// selectRules 는 Pod 에 걸리는 규칙과, 그 방향이 기본 차단인지다.
+func (m *reachModel) selectRules(p *reachPod, ingress bool) (rules []reachRule, sure []bool, restricted match) {
 	for _, r := range m.rules {
 		if r.ref.Namespace != "" && r.ref.Namespace != p.row.Namespace {
 			continue
@@ -973,7 +1007,36 @@ func (m *reachModel) groups() []*reachGroup {
 	return out
 }
 
+// namespacePrefix 가 붙은 uid 는 네임스페이스의 모든 Pod 를 한 덩어리로 본다.
+const namespacePrefix = "ns:"
+
+func namespaceGroup(groups []*reachGroup, ns string) *reachGroup {
+	out := &reachGroup{target: ResourceRef{UID: namespacePrefix + ns, Kind: "Namespace", Namespace: ns, Name: ns}}
+	for _, g := range groups {
+		if g.target.Namespace == ns {
+			out.pods, out.variants = append(out.pods, g.pods...), append(out.variants, g.variants...)
+		}
+	}
+	if len(out.pods) == 0 {
+		return nil
+	}
+	return out
+}
+
+// without 은 g 의 Pod 를 뺀 묶음이다. 남는 것이 없으면 nil.
+func (r *reachGroup) without(g *reachGroup) *reachGroup {
+	in := func(p *reachPod) bool { return slices.Contains(g.pods, p) }
+	out := &reachGroup{target: r.target, pods: slices.DeleteFunc(slices.Clone(r.pods), in), variants: slices.DeleteFunc(slices.Clone(r.variants), in)}
+	if len(out.variants) == 0 {
+		return nil
+	}
+	return out
+}
+
 func (m *reachModel) find(groups []*reachGroup, uid string) *reachGroup {
+	if ns, ok := strings.CutPrefix(uid, namespacePrefix); ok {
+		return namespaceGroup(groups, ns)
+	}
 	for _, g := range groups {
 		if g.target.UID == uid {
 			return g
@@ -1021,7 +1084,19 @@ func (m *reachModel) workload(g *reachGroup) ReachWorkload {
 		}
 		return cmp.Or(out, coverUnknown)
 	}
-	return ReachWorkload{Target: g.target, Pods: len(g.pods), Ingress: merge(true), Egress: merge(false)}
+	labels := map[string]string{}
+	for i, p := range g.pods {
+		if i == 0 {
+			for k, v := range p.facts.Meta.Labels {
+				if !slices.Contains(volatileLabels, k) {
+					labels[k] = v
+				}
+			}
+			continue
+		}
+		maps.DeleteFunc(labels, func(k, v string) bool { return p.facts.Meta.Labels[k] != v })
+	}
+	return ReachWorkload{Target: g.target, Pods: len(g.pods), Ingress: merge(true), Egress: merge(false), Labels: labels}
 }
 
 // outside 는 클러스터 밖과의 통신이다. 막혀 있으면 정책이 허용한 주소를 모은다.
@@ -1084,11 +1159,38 @@ func (m *reachModel) outside(p *reachPod, ingress bool) *ReachOutside {
 	return out
 }
 
+// groupOutside 는 묶음의 모든 Pod 를 합친 것이다. Pod 마다 다르면 mixed 로 하고 허용한 주소를 모은다.
+func (m *reachModel) groupOutside(g *reachGroup, ingress bool) *ReachOutside {
+	var out *ReachOutside
+	mixed := false
+	for _, p := range g.variants {
+		r := m.outside(p, ingress)
+		if out == nil {
+			out = r
+			continue
+		}
+		mixed = mixed || r.Verdict != out.Verdict || !slices.EqualFunc(r.Items, out.Items, sameEntry)
+		for _, e := range r.Items {
+			if !slices.ContainsFunc(out.Items, func(x ReachOutsideEntry) bool { return sameEntry(x, e) }) {
+				out.Items = append(out.Items, e)
+			}
+		}
+	}
+	if mixed {
+		out.Verdict = reachMixed
+	}
+	return out
+}
+
+func sameEntry(a, b ReachOutsideEntry) bool {
+	return a.Address == b.Address && slices.Equal(a.Ports, b.Ports)
+}
+
 // Reach 는 namespace(nil 이면 전체)의 워크로드와, uid 가 주고받을 수 있는 상대를 만든다. uid 를 찾지 못하면 Subject 가 nil 이다.
 func (s *State) Reach(namespace *string, uid string) ReachMap {
 	m := newReachModel(s)
 	groups := m.groups()
-	out := ReachMap{At: s.At, Collected: m.collected, Workloads: []ReachWorkload{}, In: []ReachPeer{}, Out: []ReachPeer{}}
+	out := ReachMap{At: s.At, Collected: m.collected, Cilium: m.cilium, Workloads: []ReachWorkload{}, In: []ReachPeer{}, Out: []ReachPeer{}}
 	for _, g := range groups {
 		if namespace == nil || g.target.Namespace == *namespace {
 			out.Workloads = append(out.Workloads, m.workload(g))
@@ -1107,10 +1209,16 @@ func (s *State) Reach(namespace *string, uid string) ReachMap {
 		if g.target.UID == subject.target.UID {
 			continue
 		}
-		out.Out = append(out.Out, peer(g, m.groupBetween(subject, g, nil)))
-		out.In = append(out.In, peer(g, m.groupBetween(g, subject, nil)))
+		from := subject
+		if subject.target.Kind == "Namespace" && g.target.Namespace == subject.target.Namespace { // 자기 자신과의 통신은 뺀다
+			if from = subject.without(g); from == nil {
+				continue
+			}
+		}
+		out.Out = append(out.Out, peer(g, m.groupBetween(from, g, nil)))
+		out.In = append(out.In, peer(g, m.groupBetween(g, from, nil)))
 	}
-	out.OutsideOut, out.OutsideIn = m.outside(subject.variants[0], false), m.outside(subject.variants[0], true)
+	out.OutsideOut, out.OutsideIn = m.groupOutside(subject, false), m.groupOutside(subject, true)
 	return out
 }
 
@@ -1234,6 +1342,9 @@ func (m *reachModel) check(from *reachGroup, groups []*reachGroup, host string, 
 	}
 
 	if g := m.find(groups, host); g != nil {
+		if rest := g.without(from); g.target.Kind == "Namespace" && rest != nil { // 자기 자신에게 보내는 것은 뺀다
+			g = rest
+		}
 		out.To = ReachTo{Kind: "workload", Target: &g.target, Host: g.target.Name}
 		toPods(g)
 		return out
@@ -1335,23 +1446,39 @@ func (s *Server) reach(r *http.Request) (any, error) {
 	return st.Reach(parseNamespace(r), r.URL.Query().Get("uid")), nil
 }
 
+// reachTarget 은 받는 곳 하나다.
+type reachTarget struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"` // 0: 정하지 않음
+	Protocol string `json:"protocol"`
+}
+
+func (t *reachTarget) check() error {
+	t.Host, t.Protocol = strings.TrimSpace(t.Host), cmp.Or(strings.ToUpper(t.Protocol), "TCP")
+	if _, err := netip.ParseAddr(t.Host); err != nil && !hostName.MatchString(t.Host) {
+		return badRequest("받는 곳은 워크로드, 이름, IP 여야 한다: %q", t.Host)
+	}
+	if t.Port < 0 || t.Port > 65535 {
+		return badRequest("port 는 1 부터 65535 까지의 수여야 한다")
+	}
+	if t.Protocol != "TCP" && t.Protocol != "UDP" && t.Protocol != "SCTP" {
+		return badRequest("protocol 은 TCP, UDP, SCTP 가운데 하나여야 한다")
+	}
+	return nil
+}
+
 func (s *Server) reachCheck(r *http.Request) (any, error) {
 	q := r.URL.Query()
-	host := strings.TrimSpace(q.Get("to"))
-	if !hostName.MatchString(host) && !strings.Contains(host, ":") || len(host) > 253 {
-		return nil, badRequest("to 는 워크로드의 uid 나 이름, IP 여야 한다")
-	}
-	port := 0
+	t := reachTarget{Host: q.Get("to"), Protocol: q.Get("protocol")}
 	if raw := q.Get("port"); raw != "" {
 		n, err := strconv.Atoi(raw)
-		if err != nil || n < 1 || n > 65535 {
+		if err != nil || n < 1 {
 			return nil, badRequest("port 는 1 부터 65535 까지의 수여야 한다")
 		}
-		port = n
+		t.Port = n
 	}
-	proto := cmp.Or(strings.ToUpper(q.Get("protocol")), "TCP")
-	if proto != "TCP" && proto != "UDP" && proto != "SCTP" {
-		return nil, badRequest("protocol 은 TCP, UDP, SCTP 가운데 하나여야 한다")
+	if err := t.check(); err != nil {
+		return nil, err
 	}
 	st, err := s.reachState(r)
 	if err != nil {
@@ -1363,5 +1490,5 @@ func (s *Server) reachCheck(r *http.Request) (any, error) {
 	if from == nil {
 		return nil, &apiError{http.StatusNotFound, "not_found", "보내는 워크로드를 찾을 수 없습니다"}
 	}
-	return m.check(from, groups, host, port, proto), nil
+	return m.check(from, groups, t.Host, t.Port, t.Protocol), nil
 }

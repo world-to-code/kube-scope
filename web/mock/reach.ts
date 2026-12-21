@@ -1,5 +1,5 @@
 import { parseAllDocuments } from "yaml";
-import type { Coverage, NetworkPolicyInfo, PolicyChange, ReachChange, ReachCheck, ReachImpact, ReachMap, ReachPeer, ReachPreview, ReachState, ReachStep, ReachVerdict, ReachWorkload, ResourceRef } from "../src/api/types";
+import type { Coverage, NetworkPolicyInfo, PolicyChange, ReachCell, ReachChange, ReachCheck, ReachImpact, ReachMap, ReachMatrix, ReachOutside, ReachPeer, ReachPreview, ReachState, ReachStep, ReachTest, ReachTestCell, ReachVerdict, ReachWorkload, ResourceRef } from "../src/api/types";
 
 // 데모의 네트워크 정책: shop 은 들어오는 통신을, payments 는 양쪽을 제한한다. 나머지 네임스페이스에는 정책이 없다.
 type Policy = { uid: string; kind: "NetworkPolicy" | "CiliumNetworkPolicy"; namespace: string; name: string };
@@ -56,7 +56,7 @@ function egress(from: ResourceRef, to: ResourceRef | string, port: string, proto
 }
 
 const coverage = (t: ResourceRef, dir: "in" | "out"): Coverage => (isHost(t) ? "exempt" : t.namespace === "payments" || (t.namespace === "shop" && dir === "in") ? "covered" : "none");
-const workload = (w: MockWorkload): ReachWorkload => ({ ...w, ingress: coverage(w.target, "in"), egress: coverage(w.target, "out") });
+const workload = (w: MockWorkload): ReachWorkload => ({ ...w, ingress: coverage(w.target, "in"), egress: coverage(w.target, "out"), labels: { app: w.target.name } });
 
 function between(from: MockWorkload, to: MockWorkload, shown: MockWorkload): ReachPeer {
   return { ...shown, ...pair(egress(from.target, to.target, "", "TCP"), ingress(to.target, from.target, "", "TCP")) };
@@ -68,22 +68,116 @@ function pair(o: Side, i: Side): Omit<ReachPeer, "target" | "pods"> {
   return { verdict, ports: verdict === "limited" ? [...o.ports, ...i.ports] : [], except: [], blocked: denied.length === 2 ? "both" : ((denied[0] || "") as ReachPeer["blocked"]) };
 }
 
+const members = (all: readonly MockWorkload[], uid: string) => (uid.startsWith("ns:") ? all.filter((w) => w.target.namespace === uid.slice(3)) : all.filter((w) => w.target.uid === uid));
+const outsideOf = (list: readonly MockWorkload[], dir: "in" | "out"): ReachOutside => {
+  const shut = list.filter((w) => coverage(w.target, dir) === "covered").length;
+  if (shut === 0) return { verdict: "allow", items: [] };
+  const items = dir === "out" ? [{ address: "api.stripe.com", ports: ["443/TCP"] }, { address: "*.toss.im", ports: ["443/TCP"] }] : [];
+  return { verdict: shut < list.length ? "mixed" : dir === "out" ? "limited" : "deny", items };
+};
+/** 여럿을 하나로: 모두 같으면 그 답, 아니면 mixed */
+const merge = (list: ReachPeer[]): ReachPeer | null => {
+  const [first] = list;
+  return first ? (list.every((p) => p.verdict === first.verdict) ? first : { ...first, verdict: "mixed", ports: [], blocked: "" }) : null;
+};
+
 export function reachMap(all: readonly MockWorkload[], at: string, inScope: (ns: string) => boolean, uid: string): ReachMap {
-  const me = all.find((w) => w.target.uid === uid);
-  const others = me ? all.filter((w) => w !== me) : [];
-  const closed = (dir: "in" | "out") => me && coverage(me.target, dir) === "covered";
+  const mine = members(all, uid);
+  const [first] = mine;
+  const single = !uid.startsWith("ns:");
+  const ns = first?.target.namespace ?? "";
+  const same = (dir: "in" | "out") => (first && mine.every((w) => coverage(w.target, dir) === coverage(first.target, dir)) ? coverage(first.target, dir) : "unknown");
+  const subject: ReachWorkload | null = !first ? null : single ? workload(first) : { target: { uid, kind: "Namespace", namespace: ns, name: ns }, pods: mine.reduce((n, w) => n + w.pods, 0), ingress: same("in"), egress: same("out"), labels: {} };
+  const peers = (dir: "in" | "out") => (subject ? all.flatMap((o) => merge(mine.filter((w) => w !== o).map((w) => (dir === "out" ? between(w, o, o) : between(o, w, o)))) ?? []) : []);
   return {
-    at, collected: true, workloads: all.filter((w) => inScope(w.target.namespace)).map(workload), subject: me ? workload(me) : null,
-    out: me ? others.map((w) => between(me, w, w)) : [],
-    in: me ? others.map((w) => between(w, me, w)) : [],
-    outsideIn: me ? { verdict: closed("in") ? "deny" : "allow", items: [] } : null,
-    outsideOut: me ? (closed("out") ? { verdict: "limited", items: [{ address: "api.stripe.com", ports: ["443/TCP"] }, { address: "*.toss.im", ports: ["443/TCP"] }] } : { verdict: "allow", items: [] }) : null,
+    at, collected: true, cilium: true, workloads: all.filter((w) => inScope(w.target.namespace)).map(workload), subject,
+    out: peers("out"), in: peers("in"),
+    outsideIn: subject ? outsideOf(mine, "in") : null, outsideOut: subject ? outsideOf(mine, "out") : null,
+  };
+}
+
+export function reachMatrix(all: readonly MockWorkload[], at: string, namespace: string | null): ReachMatrix {
+  const namespaces = [...new Set(all.map((w) => w.target.namespace))].sort();
+  const cells = (mine: readonly MockWorkload[], dir: "in" | "out"): ReachCell[] =>
+    namespaces.map((ns) => {
+      const c: ReachCell = { pairs: 0, open: 0, limited: 0, unknown: 0 };
+      for (const w of mine)
+        for (const o of all) {
+          if (o === w || o.target.namespace !== ns) continue;
+          const v = (dir === "out" ? between(w, o, o) : between(o, w, o)).verdict;
+          c.pairs++;
+          if (v === "allow") c.open++;
+          else if (v === "limited") c.limited++;
+          else if (v === "unknown") c.unknown++;
+        }
+      return c;
+    });
+  const row = (target: ResourceRef, mine: MockWorkload[]) => ({ target, workloads: mine.length, out: cells(mine, "out"), in: cells(mine, "in"), outsideOut: outsideOf(mine, "out"), outsideIn: outsideOf(mine, "in") });
+  return {
+    at, collected: true, namespaces,
+    rows: namespace ? all.filter((w) => w.target.namespace === namespace).map((w) => row(w.target, [w])) : namespaces.map((ns) => row({ uid: `ns:${ns}`, kind: "Namespace", namespace: ns, name: ns }, members(all, `ns:${ns}`))),
+  };
+}
+
+/** 주소 시험. yaml 은 화면이 만든 "이 주소만 허용" 정책이라고 보고, 적은 주소와 클러스터 안쪽만 읽는다. */
+export function reachTest(all: readonly MockWorkload[], at: string, body: { from: string[]; targets: { host: string; port: number; protocol: string }[]; yaml?: string }): ReachTest {
+  const from = [...new Set(body.from.flatMap((uid) => members(all, uid)))];
+  const docs = body.yaml ? parseAllDocuments(body.yaml).map((d) => rec(d.toJS())) : [];
+  const policy = docs[0] ?? null;
+  const added = docs.map((d) => ({ kind: String(d.kind) as Policy["kind"], namespace: String(rec(d.metadata).namespace ?? ""), name: String(rec(d.metadata).name ?? "") }));
+  const policyOf = (w: MockWorkload): Policy => ({ uid: "preview", ...(added.find((a) => a.namespace === w.target.namespace) ?? { kind: "CiliumNetworkPolicy", namespace: "", name: "" }) });
+  const rules = recs(rec(policy?.spec).egress);
+  const insideAll = rules.some((r) => Array.isArray(r.toEntities));
+  const insideNs = rules.some((r) => recs(r.toEndpoints).some((e) => Object.keys(e).length === 0));
+  const listed = rules.flatMap((r) => {
+    const ports = recs(r.toPorts).flatMap((p) => recs(p.ports).map((x) => `${String(x.port)}/${String(x.protocol)}`));
+    return [...recs(r.toFQDNs).map((f) => String(f.matchName)), ...(Array.isArray(r.toCIDR) ? r.toCIDR.map((c) => String(c).split("/")[0] ?? "") : [])].map((address) => ({ address, ports }));
+  });
+  const cellOf = (c: ReachCheck | null): ReachTestCell => ({ verdict: c?.verdict ?? "unknown", stop: c && c.verdict !== "allow" ? (c.steps.find((s) => s.verdict === c.verdict) ?? null) : null });
+  const ask = (w: MockWorkload, t: (typeof body.targets)[number]) => reachCheck(all, at, new URLSearchParams({ from: w.target.uid, to: t.host, port: t.port ? String(t.port) : "", protocol: t.protocol }));
+  const after = (w: MockWorkload, t: (typeof body.targets)[number], c: ReachCheck | null): ReachTestCell => {
+    const before = cellOf(c);
+    if (!c || isHost(w.target)) return before;
+    const open = c.to.target ? insideAll || (insideNs && c.to.target.namespace === w.target.namespace) : listed.some((l) => l.address === t.host && (l.ports.length === 0 || l.ports.includes(`${t.port}/${t.protocol}`)));
+    if (coverage(w.target, "out") === "covered") return open && !c.to.target ? { verdict: "allow", stop: null } : before;
+    if (open) return before;
+    return { verdict: "deny", stop: { kind: "egress", verdict: "deny", reason: "not_listed", policies: [policyOf(w)], ports: [], except: [], l7: [] } };
+  };
+  const rows = from.map((w) => {
+    const checks = body.targets.map((t) => ask(w, t));
+    return { from: w.target, pods: w.pods, before: checks.map(cellOf), after: policy ? body.targets.map((t, i) => after(w, t, checks[i] ?? null)) : null };
+  });
+  const changes: ReachChange[] = [];
+  const allow: ReachState = { verdict: "allow", ports: [], except: [] };
+  const hit = from.filter((w) => !isHost(w.target));
+  if (policy)
+    for (const w of hit) {
+      const kept = coverage(w.target, "out") === "covered" ? ["api.stripe.com 443/TCP", "*.toss.im 443/TCP"] : [];
+      const items = listed.map((l) => `${l.address} ${l.ports.join(",")}`.trim()).filter((x) => !kept.includes(x));
+      changes.push({ from: w.target, to: null, before: kept.length > 0 ? { ...allow, verdict: "limited", ports: kept } : allow, after: { ...allow, verdict: items.length + kept.length > 0 ? "limited" : "deny", ports: [...kept, ...items] } });
+      if (kept.length > 0 || insideAll) continue;
+      for (const o of all) {
+        if (o === w || (insideNs && o.target.namespace === w.target.namespace)) continue;
+        const was = state(between(w, o, o));
+        const dns = o.target.name === "coredns";
+        if (was.verdict !== "deny") changes.push({ from: w.target, to: o.target, before: was, after: dns ? { ...allow, verdict: "limited", ports: ["53"] } : { ...allow, verdict: "deny" } });
+      }
+    }
+  changes.sort((a, b) => order(a) - order(b));
+  const [one] = from;
+  return {
+    at, omitted: 0, rows,
+    targets: body.targets.map((t) => (one ? ask(one, t)?.to : undefined) ?? { kind: "name", target: null, host: t.host, pods: 0 }),
+    policies: policy ? added.map((a) => ({ ...a, replaces: false })) : null,
+    impact: policy ? { workloads: hit.length, changes, omitted: 0 } : null,
   };
 }
 
 /** 요청 하나를 따라간다. 보내는 곳을 모르면 null */
 export function reachCheck(all: readonly MockWorkload[], at: string, q: URLSearchParams): ReachCheck | null {
-  const from = all.find((w) => w.target.uid === q.get("from"));
+  const uid = q.get("from") ?? "";
+  if (uid.startsWith("ns:") || (q.get("to") ?? "").startsWith("ns:")) return mergedCheck(all, at, q);
+  const from = all.find((w) => w.target.uid === uid);
   if (!from) return null;
   const host = q.get("to") ?? "";
   const proto = q.get("protocol") ?? "TCP";
@@ -121,6 +215,20 @@ export function reachCheck(all: readonly MockWorkload[], at: string, q: URLSearc
   const rank: Record<ReachVerdict, number> = { allow: 0, limited: 1, mixed: 2, unknown: 3, deny: 4 };
   const verdict = steps.reduce<ReachVerdict>((worst, s) => (rank[s.verdict] > rank[worst] ? s.verdict : worst), "allow");
   return { at, from: from.target, to: { kind, target: to?.target ?? null, host, pods: to?.pods ?? 0 }, port: Number(port) || 0, targetPort, protocol: proto, verdict, steps };
+}
+
+/** 한쪽이 네임스페이스면 워크로드마다 물어 가장 나쁜 답을 든다. 답이 갈리면 mixed. */
+function mergedCheck(all: readonly MockWorkload[], at: string, q: URLSearchParams): ReachCheck | null {
+  const ends = (key: string) => ((q.get(key) ?? "").startsWith("ns:") ? members(all, q.get(key) ?? "").map((w) => w.target.uid) : [q.get(key) ?? ""]);
+  const list = ends("from").flatMap((from) => ends("to").flatMap((to) => (from === to ? [] : (reachCheck(all, at, new URLSearchParams({ from, to, port: q.get("port") ?? "", protocol: q.get("protocol") ?? "TCP" })) ?? []))));
+  const rank: Record<ReachVerdict, number> = { allow: 0, limited: 1, mixed: 2, unknown: 3, deny: 4 };
+  const worst = [...list].sort((a, b) => rank[b.verdict] - rank[a.verdict])[0];
+  if (!worst) return null;
+  const whole = (key: string): ResourceRef | null => {
+    const uid = q.get(key) ?? "";
+    return uid.startsWith("ns:") ? { uid, kind: "Namespace", namespace: uid.slice(3), name: uid.slice(3) } : null;
+  };
+  return { ...worst, from: whole("from") ?? worst.from, to: { ...worst.to, target: whole("to") ?? worst.to.target }, verdict: list.every((c) => c.verdict === worst.verdict) ? worst.verdict : "mixed" };
 }
 
 // ── 정책이 바뀔 때 ──

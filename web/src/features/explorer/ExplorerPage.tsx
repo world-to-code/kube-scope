@@ -79,6 +79,8 @@ export default function ExplorerPage() {
   const closeDetail = useCallback(() => update({ uid: null }, { replace: false }), [update]);
   const [leftW, setLeftW] = usePanelWidth("kubescope.panel.left", LEFT.initial, LEFT.min, LEFT.max);
   const [rightW, setRightW] = usePanelWidth("kubescope.panel.right", RIGHT.initial, RIGHT.min, RIGHT.max);
+  const [besideOpen, setBesideOpen] = usePanelWidth("kubescope.side.explorer", 1, 0, 1);
+  const beside = listBeside && besideOpen === 1;
   const [detailOpen, setDetailOpen] = usePanelWidth("kubescope.panel.detailOpen", 1, 0, 1);
   // 고른 것이 없으면 빈 패널 대신 가운데 화면을 넓게 쓴다.
   // 그래프에서 더블클릭할 때 첫 클릭에 패널이 열리면 둘째 클릭이 패널에 떨어진다. 그래서 조금 늦게 연다.
@@ -88,16 +90,27 @@ export default function ExplorerPage() {
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
       <h2 className="sr-only">살펴보기, {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h2>
-      {listBeside ? (
+      {beside ? (
         <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 280 }}>
           <ResourceList />
         </aside>
       ) : null}
-      {!listBeside ? null : wide ? <ResizeHandle label="리소스 목록 너비" side="left" width={leftW} min={LEFT.min} max={LEFT.max} onChange={setLeftW} /> : <div className="w-px shrink-0 bg-line" />}
+      {!beside ? null : wide ? <ResizeHandle label="리소스 목록 너비" side="left" width={leftW} min={LEFT.min} max={LEFT.max} onChange={setLeftW} /> : <div className="w-px shrink-0 bg-line" />}
 
       <section className="flex h-full min-w-0 flex-1 flex-col bg-surface">
         <div className="flex h-11 shrink-0 items-stretch border-b border-line pr-3 pl-2">
-          {listBeside ? null : (
+          {listBeside ? (
+            <button
+              type="button"
+              onClick={() => setBesideOpen(beside ? 0 : 1)}
+              aria-expanded={beside}
+              aria-label={beside ? "리소스 목록 접기" : "리소스 목록 펼치기"}
+              title={beside ? "리소스 목록 접기" : "리소스 목록 펼치기"}
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-md text-ink-2 hover:bg-raised hover:text-ink"
+            >
+              <PanelIcon width={16} height={16} className="-scale-x-100" />
+            </button>
+          ) : (
             <button
               type="button"
               onClick={() => setListOpen(true)}

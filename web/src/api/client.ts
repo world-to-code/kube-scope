@@ -74,7 +74,9 @@ import type {
   PolicyChangesResponse,
   ReachCheck,
   ReachImpact,
+  ReachMatrix,
   ReachPreview,
+  ReachTest,
   ReachMap,
   SecurityResponse,
   StoryResponse,
@@ -184,6 +186,20 @@ async function send(method: "POST" | "PUT" | "DELETE", path: string, body?: unkn
   }
   if (!res.ok) throw await toApiError(res);
   return res;
+}
+
+/** POST 의 주소. 고른 클러스터를 붙인다. */
+function withCluster(path: string, params: Record<string, string> = {}): string {
+  const cluster = getCluster();
+  const q = new URLSearchParams({ ...(cluster ? { cluster } : {}), ...params }).toString();
+  return q ? `${path}?${q}` : path;
+}
+
+export interface ReachTarget {
+  host: string;
+  /** 0: 정하지 않음 */
+  port: number;
+  protocol: string;
 }
 
 export const api = {
@@ -494,10 +510,11 @@ export const api = {
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),
   reach: (p: { namespace?: string; uid?: string; at?: string }, signal?: AbortSignal) => getJson<ReachMap>("/security/reach", { namespace: p.namespace, uid: p.uid, at: p.at }, signal),
   /** 아직 적용하지 않은 정책이 바꿀 통신을 계산한다. 저장하거나 적용하지 않는다. */
-  reachPreview: async (yaml: string): Promise<ReachPreview> => {
-    const cluster = getCluster();
-    return (await (await send("POST", `/security/reach/preview${cluster ? `?cluster=${encodeURIComponent(cluster)}` : ""}`, { yaml })).json()) as ReachPreview;
-  },
+  reachPreview: async (yaml: string) => (await (await send("POST", withCluster("/security/reach/preview"), { yaml })).json()) as ReachPreview,
+  reachMatrix: (p: { namespace?: string; at?: string }, signal?: AbortSignal) => getJson<ReachMatrix>("/security/reach/matrix", { namespace: p.namespace, at: p.at }, signal),
+  /** 주소 여러 개를 워크로드마다 시험한다. yaml 이 있으면 그 정책을 적용한 뒤의 답도 준다. 요청을 보내거나 적용하지 않는다. */
+  reachTest: async (p: { from: string[]; targets: ReachTarget[]; yaml?: string; at?: string }, signal?: AbortSignal) =>
+    (await (await send("POST", withCluster("/security/reach/test", p.at ? { at: p.at } : {}), { from: p.from, targets: p.targets, yaml: p.yaml ?? "" }, signal ? { signal } : undefined)).json()) as ReachTest,
   policyChanges: (p: { namespace?: string; at?: string }, signal?: AbortSignal) => getJson<PolicyChangesResponse>("/security/policy-changes", { namespace: p.namespace, at: p.at }, signal),
   policyChangeImpact: (p: { uid: string; at: string }, signal?: AbortSignal) => getJson<ReachImpact>("/security/policy-changes/impact", { uid: p.uid, at: p.at }, signal),
   reachCheck: (p: { from: string; to: string; port?: string; protocol: string; at?: string }, signal?: AbortSignal) =>

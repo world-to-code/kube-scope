@@ -29,7 +29,7 @@ import type { MockResource, Obs, World } from "./world.ts";
 import { buildChannels, buildProposals } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { phaseFinder } from "./phase.ts";
-import { POLICIES, policyChanges, policyImpact, reachCheck, reachMap, reachPreview, type MockWorkload } from "./reach.ts";
+import { POLICIES, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, type MockWorkload } from "./reach.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
@@ -253,7 +253,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       at: iso(at),
       collected: { networkPolicies: true, podSettings: true, reports: true },
       pods,
-      policies,
+      policies: policies.filter((p) => !q.get("namespace") || p.namespace === q.get("namespace")),
       admission: [
         { uid: "kp-1", kind: "ClusterPolicy", namespace: "", name: "disallow-privileged", actions: ["Deny"], resources: ["Pod"] },
         { uid: "kp-2", kind: "ClusterPolicy", namespace: "", name: "disallow-host-namespaces", actions: ["Audit"], resources: ["Pod"] },
@@ -859,11 +859,13 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/security/reach") return reachMap(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), nsMatcher(q), topUid(q.get("uid") ?? ""));
     if (path === "/security/policy-changes") return { from: iso(clock() - 7 * 86_400_000), to: iso(clock()), items: policyChanges(clock()).filter((c) => nsMatcher(q)(c.policy.namespace)), truncated: false };
     if (path === "/security/policy-changes/impact") return policyImpact(reachWorkloads(clock()), q.get("uid") ?? "");
-    if (path === "/security/reach/preview") { // POST 의 본문을 yaml 로 받는다
-      const r = reachPreview(reachWorkloads(clock()), iso(clock()), q.get("yaml") ?? "");
+    if (path === "/security/reach/preview") { // POST 의 본문을 body 로 받는다
+      const r = reachPreview(reachWorkloads(clock()), iso(clock()), (JSON.parse(q.get("body") ?? "{}") as { yaml?: string }).yaml ?? "");
       if (typeof r === "string") throw new MockHttpError(400, "bad_request", r);
       return r;
     }
+    if (path === "/security/reach/matrix") return reachMatrix(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q.get("namespace"));
+    if (path === "/security/reach/test") return reachTest(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), JSON.parse(q.get("body") ?? "{}") as Parameters<typeof reachTest>[2]);
     if (path === "/security/reach/check") {
       const r = reachCheck(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q);
       if (!r) throw new MockHttpError(404, "not_found", "보내는 워크로드를 찾을 수 없습니다");

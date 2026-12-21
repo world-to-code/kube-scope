@@ -1,20 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
+import { parse as parseYaml } from "yaml";
 import userEvent from "@testing-library/user-event";
-import type { ReachCheck, ReachMap, ReachPeer, ReachStep, ReachWorkload } from "../../api/types";
-import { groupPeers, portText, stepText } from "../../lib/reach";
+import type { ReachCell, ReachCheck, ReachMap, ReachMatrix, ReachPeer, ReachStep, ReachTest, ReachWorkload } from "../../api/types";
+import { allowOnlyPolicy, cellKey, groupPeers, parseTarget, portText, selectorOf, stepText, targetText } from "../../lib/reach";
 import { renderApp, stubFetch } from "../../test/utils";
 import SecurityPage from "./SecurityPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
 const ref = (namespace: string, name: string) => ({ uid: `uid-${name}`, kind: "Deployment" as const, namespace, name });
-const work = (namespace: string, name: string, patch: Partial<ReachWorkload> = {}): ReachWorkload => ({ target: ref(namespace, name), pods: 2, ingress: "none", egress: "none", ...patch });
+const work = (namespace: string, name: string, patch: Partial<ReachWorkload> = {}): ReachWorkload => ({ target: ref(namespace, name), pods: 2, ingress: "none", egress: "none", labels: { app: name }, ...patch });
 const peer = (namespace: string, name: string, verdict: ReachPeer["verdict"], patch: Partial<ReachPeer> = {}): ReachPeer => ({ target: ref(namespace, name), pods: 1, verdict, ports: [], except: [], blocked: "", ...patch });
 const web = work("shop", "web", { egress: "covered" });
 const LIST = [web, work("shop", "api"), work("pay", "ledger", { ingress: "covered" })];
 const map = (uid: string | null): ReachMap => ({
-  at: "2026-12-21T00:00:00Z", collected: true, workloads: LIST, subject: uid ? (LIST.find((w) => w.target.uid === uid) ?? null) : null,
+  at: "2026-12-21T00:00:00Z", collected: true, cilium: true, workloads: LIST,
+  subject: uid === "ns:shop" ? { ...web, target: { uid, kind: "Namespace", namespace: "shop", name: "shop" }, pods: 4 } : (LIST.find((w) => w.target.uid === uid) ?? null),
   out: uid ? [peer("pay", "ledger", "deny", { blocked: "ingress" }), peer("shop", "api", "limited", { ports: ["8080/TCP"] })] : [],
   in: uid ? [peer("pay", "ledger", "allow"), peer("shop", "api", "allow")] : [],
   outsideIn: uid ? { verdict: "allow", items: [] } : null,
@@ -40,49 +42,152 @@ describe("통신 가능 여부의 글", () => {
   });
 });
 
+it("주소 읽기", () => {
+  const read = (t: string) => {
+    const p = parseTarget(t);
+    return p && [p.host, p.port, p.protocol].join(" ");
+  };
+  expect(["ns:pay:80", "github.com:443", "8.8.8.8:53/udp", "https://a.com/x?y=1", "http://a.com:8080", "1.1.1.1", "[2606:4700::1]:443", "2606:4700::1", "payments/postgres:5432", "payments/postgres"].map(read)).toEqual([
+    "ns:pay 80 TCP", "github.com 443 TCP", "8.8.8.8 53 UDP", "a.com 443 TCP", "a.com 8080 TCP", "1.1.1.1 0 TCP", "2606:4700::1 443 TCP", "2606:4700::1 0 TCP", "payments/postgres 5432 TCP", "payments/postgres 0 TCP",
+  ]);
+  expect(["a.com:99999", "a.com:0", "a b", "", "a.com:x"].map(read)).toEqual([null, null, null, null, null]);
+  for (const t of ["8.8.8.8:53/udp", "[2606:4700::1]:443", "a.com", "ns:pay"]) expect(targetText(parseTarget(t) ?? { host: "", port: 0, protocol: "" })).toBe(t);
+});
+
+it("이 주소만 허용하는 정책", () => {
+  const targets = ["github.com:443", "1.1.1.1", "2606:4700::1"].flatMap((t) => parseTarget(t) ?? []);
+  const c = allowOnlyPolicy({ namespace: "shop", selector: { app: "web" }, targets, inside: "namespace", cilium: true });
+  expect(parseYaml(c)).toMatchObject({
+    kind: "CiliumNetworkPolicy", metadata: { name: "allow-listed-egress-web", namespace: "shop" },
+    spec: { endpointSelector: { matchLabels: { app: "web" } }, egress: [{ toPorts: [{ rules: { dns: [{ matchPattern: "*" }] } }] }, { toEndpoints: [{}] }, { toFQDNs: [{ matchName: "github.com" }], toPorts: [{ ports: [{ port: "443", protocol: "TCP" }] }] }, { toCIDR: ["1.1.1.1/32"] }, { toCIDR: ["2606:4700::1/128"] }] },
+  });
+  const n = parseYaml(allowOnlyPolicy({ namespace: "shop", selector: null, targets, inside: "none", cilium: false })) as { spec: { podSelector: object; egress: { to: object[] }[] } };
+  expect(n.spec.podSelector).toEqual({});
+  expect(n.spec.egress.slice(1).map((e) => e.to[0])).toEqual([{ ipBlock: { cidr: "1.1.1.1/32" } }, { ipBlock: { cidr: "2606:4700::1/128" } }]);
+  expect(selectorOf({ app: "a", tier: "b" })).toEqual({ app: "a" });
+  expect(selectorOf({ tier: "b" })).toEqual({ tier: "b" });
+});
+
+const cell = (pairs: number, open: number, limited = 0, unknown = 0): ReachCell => ({ pairs, open, limited, unknown });
+it("표의 칸", () => {
+  expect([cell(0, 0), cell(2, 2), cell(2, 1), cell(2, 0, 1), cell(2, 0), cell(2, 0, 0, 1)].map(cellKey)).toEqual(["none", "open", "some", "some", "deny", "unknown"]);
+});
+
+const MATRIX: ReachMatrix = {
+  at: "", collected: true, namespaces: ["pay", "shop"],
+  rows: ["pay", "shop"].map((ns) => ({ target: { uid: `ns:${ns}`, kind: "Namespace", namespace: ns, name: ns }, workloads: 1, out: [cell(1, 1), cell(2, 0)], in: [cell(1, 1), cell(2, 2)], outsideOut: { verdict: "limited", items: [{ address: "github.com", ports: ["443/TCP"] }] }, outsideIn: { verdict: "deny", items: [] } })),
+};
+const policy = (uid: string, name: string, pods: string[]) => ({ uid, kind: "NetworkPolicy", namespace: "shop", name, pods, readable: true, detail: { spec: { podSelector: {}, policyTypes: ["Egress"], egress: [{ to: [{ namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "pay" } } }], ports: [{ port: 443, protocol: "TCP" }] }] } } });
+const SECURITY = {
+  at: "", collected: { networkPolicies: true, podSettings: true, reports: true }, admission: [], results: [], resultsOmitted: 0, violations: [],
+  pods: [{ pod: { uid: "p1", kind: "Pod", namespace: "shop", name: "web-1" }, owner: web.target, ingress: "none", egress: "covered", policies: [], findings: [], settings: true, partial: false }],
+  policies: [policy("np", "only-github", ["p1"]), policy("np2", "other", ["elsewhere"])],
+};
+const deny = { verdict: "deny" as const, stop: step("egress", "deny", "not_listed") };
+const allow = { verdict: "allow" as const, stop: null };
+
 const setup = (path = "/security?namespace=shop") => {
+  const sent: { from: string[]; targets: { host: string }[]; yaml: string }[] = [];
   const stub = stubFetch({
     "/api/v1/security/reach": (u) => map(u.searchParams.get("uid")),
+    "/api/v1/security": () => SECURITY,
     "/api/v1/security/reach/check": () => CHECK,
+    "/api/v1/security/reach/matrix": () => MATRIX,
+    "/api/v1/security/reach/test": (_u, init) => {
+      const body = JSON.parse(String(init?.body)) as (typeof sent)[number];
+      sent.push(body);
+      const only = body.yaml !== "";
+      const row = (target: ReachWorkload["target"]) => ({ from: target, pods: 1, before: body.targets.map(() => allow), after: only ? body.targets.map((t) => (body.yaml.includes(t.host) ? allow : deny)) : null });
+      return { at: "", omitted: 0, targets: body.targets.map((t) => ({ kind: "name", target: null, host: t.host, pods: 0 })), rows: [row(web.target)], policies: null, impact: only ? { workloads: 1, changes: [], omitted: 0 } : null } satisfies ReachTest;
+    },
   });
   renderApp(<SecurityPage />, path);
-  return stub;
+  return { ...stub, sent };
 };
 
-it("정책이 걸린 워크로드를 골라 두고, 보낼 수 있는 곳을 그린다", async () => {
-  setup();
+it("처음에는 네임스페이스끼리의 표를 보이고, 칸을 누르면 그 네임스페이스로 들어간다", async () => {
+  setup("/security");
+  await userEvent.click(await screen.findByRole("button", { name: "shop → shop: 막힘" }));
+  expect(await screen.findByRole("list", { name: "보낼 수 있는 곳" })).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: "막힌 곳도 보기" })).toBeChecked();
+  expect(screen.getByRole("region", { name: "shop 워크로드마다 통하는 곳" })).toBeInTheDocument();
+});
+
+it("네임스페이스를 고르면 네임스페이스만, 통하는 곳만 늘어놓는다", async () => {
+  const { calls } = setup();
   const out = await screen.findByRole("list", { name: "보낼 수 있는 곳" });
-  expect(within(out).getByRole("button", { name: /api.*8080 포트/ })).toBeInTheDocument();
-  expect(within(out).getByRole("button", { name: /pay.*막힘 1/ })).toHaveAttribute("aria-expanded", "false");
+  expect(within(out).queryByText("api")).toBeNull();
+  expect(within(out).queryByText("pay")).toBeNull();
   await userEvent.click(within(out).getByRole("button", { name: /클러스터 밖/ }));
   expect(within(out).getByText("github.com")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("checkbox", { name: "막힌 곳도 보기" }));
-  expect(within(screen.getByRole("list", { name: "보낼 수 있는 곳" })).queryByText("pay")).toBeNull();
+  await userEvent.click(within(screen.getByRole("list", { name: "보낼 수 있는 곳" })).getByRole("button", { name: /pay.*막힘/ }));
+  await waitFor(() => expect(calls.some((c) => c.includes("/reach/check?from=ns%3Ashop&protocol=TCP&to=ns%3Apay"))).toBe(true));
 });
 
-it("주소를 넣으면 어느 정책에서 막히는지 보여 준다. URL 을 붙여 넣어도 된다", async () => {
-  const { calls } = setup();
-  await userEvent.type(await screen.findByLabelText("받는 곳"), "https://example.com/a?b=c");
-  await userEvent.click(screen.getByRole("button", { name: "확인" }));
-  expect(await screen.findByText("보낼 수 없음")).toBeInTheDocument();
-  const path = screen.getByRole("list", { name: "요청이 지나는 길" });
-  expect(path).toHaveTextContent("허용 목록에 없음");
-  expect(within(path).getByRole("link", { name: "only-github" }).getAttribute("href")).toContain("view=policies&policy=np");
-  const asked = new URL(calls.find((c) => c.includes("/reach/check")) ?? "", "http://x").searchParams;
-  expect([asked.get("from"), asked.get("to"), asked.get("port")]).toEqual(["uid-web", "example.com", "443"]);
-});
-
-it("그림에서 상대를 누르면 그 둘 사이를 확인한다", async () => {
-  const { calls } = setup();
-  await userEvent.click(within(await screen.findByRole("list", { name: "보내올 수 있는 곳" })).getByRole("button", { name: /api/ }));
-  await waitFor(() => expect(calls.some((c) => c.includes("/reach/check?from=uid-api&protocol=TCP&to=uid-web"))).toBe(true));
-});
-
-it("보내는 곳이 목록에 없으면 알린다", async () => {
+it("걸린 정책의 내용을 그 자리에서 읽는다", async () => {
   setup();
-  const from = await screen.findByLabelText("보내는 곳");
-  await userEvent.clear(from);
-  await userEvent.type(from, "nope");
-  await userEvent.click(screen.getByRole("button", { name: "확인" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("목록에 있는 워크로드");
+  const card = await screen.findByRole("article", { name: "only-github" });
+  expect(card).toHaveTextContent("pay 네임스페이스의 모든 파드");
+  expect(card).toHaveTextContent("443/TCP");
+  expect(screen.queryByRole("article", { name: "other" })).toBeNull();
+});
+
+it("그림에서 상대를 누르면 까닭과 그 정책을 보여 주고, 요청 시험으로 이어진다", async () => {
+  const { calls, sent } = setup("/security?namespace=shop&w=uid-web");
+  const list = await screen.findByRole("list", { name: "보내올 수 있는 곳" });
+  await userEvent.click(within(list).getByRole("button", { name: /shop/ }));
+  await userEvent.click(within(list).getByRole("button", { name: /api/ }));
+  await waitFor(() => expect(calls.some((c) => c.includes("/reach/check?from=uid-api&protocol=TCP&to=uid-web"))).toBe(true));
+  const why = await screen.findByRole("list", { name: "까닭" });
+  expect(why).toHaveTextContent("only-github의 허용 목록에 example.com 쪽 규칙이 없습니다.");
+  expect(await within(why).findByRole("article", { name: "only-github" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "포트를 정해 시험" }));
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ from: ["uid-api"], targets: [{ host: "uid-web" }] }));
+});
+
+it("출발지와 도착지를 여러 개 골라 시험하고, 고른 주소만 허용했을 때를 본다", async () => {
+  const { sent } = setup("/security?namespace=shop&part=test");
+  // 보던 네임스페이스가 출발지로 들어가 있고, 더 고를 수 있다
+  await userEvent.click(await screen.findByRole("combobox", { name: "출발지" }));
+  const list = screen.getByRole("listbox", { name: "출발지 목록" });
+  expect(within(list).getByRole("option", { name: /shop.*네임스페이스 전체/ })).toHaveAttribute("aria-selected", "true");
+  await userEvent.click(within(list).getByRole("option", { name: /ledger/ }));
+
+  const to = screen.getByRole("combobox", { name: "도착지" });
+  await userEvent.type(to, "a.com:99999{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("a.com:99999");
+  await userEvent.clear(to);
+  await userEvent.type(to, "github.com:443, evil.com:443{Enter}");
+  expect(await screen.findByRole("button", { name: "web → evil.com:443: 허용" })).toBeInTheDocument();
+  expect(sent.at(-1)).toMatchObject({ from: ["ns:shop", "uid-ledger"], yaml: "" });
+  expect(await screen.findByLabelText("시험 결론")).toHaveTextContent("모두 보낼 수 있음");
+
+  await userEvent.click(screen.getByRole("checkbox", { name: "이 주소만 허용해 보기" }));
+  expect(await screen.findByRole("button", { name: "web → 그 밖의 도메인: 허용에서 막힘" })).toBeInTheDocument();
+  expect(sent.at(-1)?.yaml.split("---")).toHaveLength(2);
+  await userEvent.click(screen.getByRole("checkbox", { name: "evil.com:443 허용" }));
+  expect(await screen.findByRole("button", { name: "web → evil.com:443: 허용에서 막힘" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "web → github.com:443: 허용" })).toBeInTheDocument();
+  expect(screen.getByLabelText("시험 결론")).toHaveTextContent("2가지 중 1가지만 보낼 수 있음");
+  expect(screen.getByRole("region", { name: "이 주소만 허용했을 때" })).toHaveTextContent("그 정책도 고쳐야 합니다");
+});
+
+it("도착지로 워크로드와 네임스페이스를 고르고, 뺀다", async () => {
+  const { sent } = setup("/security?part=test&s=shop%2Fweb");
+  await userEvent.click(await screen.findByRole("combobox", { name: "도착지" }));
+  const list = screen.getByRole("listbox", { name: "도착지 목록" });
+  await userEvent.click(within(list).getByRole("option", { name: /pay.*네임스페이스 전체/ }));
+  await userEvent.click(within(list).getByRole("option", { name: /api/ }));
+  await waitFor(() => expect(sent.at(-1)).toMatchObject({ from: ["uid-web"], targets: [{ host: "ns:pay" }, { host: "uid-api" }] }));
+  await userEvent.click(screen.getByRole("button", { name: "출발지에서 shop/web 빼기" }));
+  expect(screen.getByText("출발지를 고르면 결과가 나옵니다.")).toBeInTheDocument();
+});
+
+it("왼쪽 목록을 접으면 기억하고, 다시 펼친다", async () => {
+  setup();
+  await userEvent.click(await screen.findByRole("button", { name: "워크로드 접기" }));
+  expect(localStorage.getItem("kubescope.side.reach")).toBe("0");
+  await userEvent.click(screen.getByRole("button", { name: "워크로드 펼치기" }));
+  expect(localStorage.getItem("kubescope.side.reach")).toBe("1");
 });
