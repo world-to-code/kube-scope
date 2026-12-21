@@ -3,10 +3,14 @@
  * Alertmanager 알림 → 챗봇 알림 카드 → (스레드) 조사 결과·세부 → 사람의 질문과 답 → 수정안 진행 → 해결.
  * 챗봇 글의 본문은 chat-gateway 가 Slack 글(mrkdwn)에서 옮긴 모양 그대로다.
  */
-import type { Channel, ChannelMessage, Proposal } from "../src/api/types";
+import type { Channel, ChannelMessage, Proposal, QuestionAudit } from "../src/api/types";
 
 export function buildChannels(now: number): { channels: Channel[]; messages: Record<string, ChannelMessage[]> } {
   const at = (min: number) => new Date(now - min * 60_000).toISOString();
+  // 글 안의 시각도 지금에 맞춘다: "${day(106)} ${clock(106)}", "01:52", "${clock(106)}:10"
+  const two = (n: number) => String(n).padStart(2, "0");
+  const clock = (min: number) => { const d = new Date(now - min * 60_000); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
+  const day = (min: number) => { const d = new Date(now - min * 60_000); return `${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
   let id = 100;
   const msg = (min: number, m: Partial<ChannelMessage> & Pick<ChannelMessage, "kind" | "title">): ChannelMessage => ({
     id: ++id, source: "chatops", labels: null, links: [], createdAt: at(min), updatedAt: at(min), ...m,
@@ -28,13 +32,13 @@ export function buildChannels(now: number): { channels: Channel[]; messages: Rec
     msg(95, {
       kind: "bot", fingerprint: card, severity: "warning", labels,
       title: "주의 · cart 파드가 반복해서 다시 시작됨",
-      body: "cart 파드가 반복해서 다시 시작됨\n영향: 장바구니 담기 요청 일부가 실패합니다 (5xx 2%)\n할 일: 조사 결과 확인\n\n재시작: 10분에 4회\n직전 종료: OOMKilled\n시작: 12-18 01:52\n\n`DemoPodRestarting` · shop · 30~60초 뒤 이 스레드에 조사 결과가 달립니다",
+      body: `cart 파드가 반복해서 다시 시작됨\n영향: 장바구니 담기 요청 일부가 실패합니다 (5xx 2%)\n할 일: 조사 결과 확인\n\n재시작: 10분에 4회\n직전 종료: OOMKilled\n시작: ${day(106)} ${clock(106)}\n\n\`DemoPodRestarting\` · shop · 30~60초 뒤 이 스레드에 조사 결과가 달립니다`,
       links: [{ label: "대응 문서", url: "https://example.com/runbooks/pod-restarting" }, { label: "KubeScope 에서 보기", url: "/incidents" }],
     }),
     msg(94, {
       kind: "bot", fingerprint: "1734480660.000200", parent: card, severity: "warning", labels,
       title: "조사 결과 · cart 메모리 한도가 작아 OOMKilled 반복",
-      body: "할 일: 재시작 제안 · `shop/cart` (위험 낮음) — 누수가 아니라 한도 문제라 재시작은 임시 조치입니다\n아래 버튼으로 승인하면 실행됩니다\n영향: 장바구니 담기 요청 일부가 실패합니다\n\n메모리: 251Mi / 한도 256Mi\n재시작: 4회 · 평소 0회\n시작: 12-18 01:52\n\n원인 (확신 높음) 12-16 배포에서 캐시 크기를 늘린 뒤 메모리 한도 256Mi 가 작아짐\n\n사건 #812 · 경과·근거·확인 못 한 것은 스레드에 · `DemoPodRestarting`",
+      body: `할 일: 재시작 제안 · \`shop/cart\` (위험 낮음) — 누수가 아니라 한도 문제라 재시작은 임시 조치입니다\n아래 버튼으로 승인하면 실행됩니다\n영향: 장바구니 담기 요청 일부가 실패합니다\n\n메모리: 251Mi / 한도 256Mi\n재시작: 4회 · 평소 0회\n시작: ${day(106)} ${clock(106)}\n\n원인 (확신 높음) ${clock(118)} 배포에서 캐시 크기를 늘린 뒤 메모리 한도 256Mi 가 작아짐\n\n사건 #812 · 경과·근거·확인 못 한 것은 스레드에 · \`DemoPodRestarting\``,
       actions: [
         { id: "act_restart", value: "p0", label: "cart 재시작", confirm: { title: "cart 재시작", text: "파드를 하나씩 다시 시작합니다.", ok: "실행" } },
         { id: "fix_make", value: "812", label: "수정안 만들기", style: "primary", confirm: { title: "수정안 만들기", text: "설정 파일 수정안을 만들어 검사합니다.", ok: "만들기" } },
@@ -42,7 +46,7 @@ export function buildChannels(now: number): { channels: Channel[]; messages: Rec
     }),
     msg(93, {
       kind: "bot", fingerprint: "1734480670.000210", parent: card, labels, title: "-",
-      body: "영향\n• 장바구니 담기 5xx 2% (평소 0.1%)\n• 결제 단계로 넘어가는 비율 변화 없음\n\n경과\n• `01:40:02` 배포 cart:2.4.0 (캐시 512 → 2048 항목)\n• `01:52:10` 첫 OOMKilled\n• `02:01:44` 네 번째 OOMKilled, 알림\n\n원인과 근거\n1. 캐시를 늘린 뒤 메모리 한도가 작아짐 (확신 높음, 85%)\n      ◦ 배포 전 최대 180Mi, 배포 뒤 251Mi 에서 종료\n      ◦ 종료 코드 137, 같은 컨테이너만\n2. 메모리 누수 (확신 낮음, 20%)\n      ◦ 재시작 직후부터 같은 기울기로 오름\n\n조치 제안 (승인 전에는 실행하지 않음)\n• 재시작 `shop/cart` · 위험 낮음\n      ◦ 임시로 서비스를 살린다. 한도를 올리기 전에는 다시 난다\n\n확인 못 한 것\n• 캐시 항목 하나의 크기 (앱 지표가 없음)\n\n조사 비용: $0.04 · LLM 3번 · 도구 7번 · 38초",
+      body: `영향\n• 장바구니 담기 5xx 2% (평소 0.1%)\n• 결제 단계로 넘어가는 비율 변화 없음\n\n경과\n• \`${clock(118)}:02\` 배포 cart:2.4.0 (캐시 512 → 2048 항목)\n• \`${clock(106)}:10\` 첫 OOMKilled\n• \`${clock(97)}:44\` 네 번째 OOMKilled, 알림\n\n원인과 근거\n1. 캐시를 늘린 뒤 메모리 한도가 작아짐 (확신 높음, 85%)\n      ◦ 배포 전 최대 180Mi, 배포 뒤 251Mi 에서 종료\n      ◦ 종료 코드 137, 같은 컨테이너만\n2. 메모리 누수 (확신 낮음, 20%)\n      ◦ 재시작 직후부터 같은 기울기로 오름\n\n조치 제안 (승인 전에는 실행하지 않음)\n• 재시작 \`shop/cart\` · 위험 낮음\n      ◦ 임시로 서비스를 살린다. 한도를 올리기 전에는 다시 난다\n\n확인 못 한 것\n• 캐시 항목 하나의 크기 (앱 지표가 없음)\n\n조사 비용: $0.04 · LLM 3번 · 도구 7번 · 38초`,
     }),
     msg(80, { source: "kubescope", kind: "question", thread: String(id + 1), status: "taken", title: "한도를 얼마로 올리면 돼?", body: "한도를 얼마로 올리면 돼?", authorName: "dev" }),
     msg(79, {
@@ -59,7 +63,7 @@ export function buildChannels(now: number): { channels: Channel[]; messages: Rec
     }),
     msg(40, {
       kind: "bot", fingerprint: "1734482000.000400", labels: { ...labels, alertname: "DemoPodRestarting" }, title: "같은 상황 · cart",
-      body: "같은 상황이 이어지고 있어 다시 조사하지 않았습니다 (`DemoPodRestarting`, 사건 #812, 첫 조사 01:53)\n그때의 결론: 메모리 한도 256Mi 가 작아 OOMKilled 반복",
+      body: `같은 상황이 이어지고 있어 다시 조사하지 않았습니다 (\`DemoPodRestarting\`, 사건 #812, 첫 조사 ${clock(94)})\n그때의 결론: 메모리 한도 256Mi 가 작아 OOMKilled 반복`,
     }),
     msg(12, {
       source: "alertmanager", kind: "alert", status: "firing", severity: "critical", fingerprint: "a3", title: "PaymentsLatencyHigh",
@@ -86,5 +90,27 @@ export function buildProposals(now: number): Proposal[] {
     make(78, 902, "31b0e85c6d47", "pr", "catalog 에서 컨테이너 안 패키지 설치 막기", "지난 14일 정상 세션 96개에서 apk·apt 를 쓴 적이 없습니다.\nPR #18 올림", {
       applied: [{ group: "cilium.io", resource: "tracingpolicies", name: "runtime-guard-learned-31b0e85c6d47-block" }],
     }),
+  ];
+}
+
+/** 챗봇에게 한 질문의 감사 기록: 채널의 질문과 질문방의 질문 */
+export function buildQuestions(now: number): QuestionAudit[] {
+  const at = (min: number) => new Date(now - min * 60_000).toISOString();
+  const by = { actorId: "u-dev", actor: "dev", actorLogin: "dev", actorNow: "dev", outcome: "allowed" as const, reason: "" };
+  return [
+    {
+      ...by, seq: 1042, at: at(80), question: 106, channel: "demo", channelName: "shop 알림", room: false, text: "한도를 얼마로 올리면 돼?", about: null, answeredAt: at(79), mcpCalls: 2,
+      run: {
+        result: "ok", seconds: 21, costUsd: 0.012, llmCalls: 2, toolCalls: 2, denied: [],
+        tools: [
+          { tool: "prometheus_query", args: { query: 'max_over_time(container_memory_working_set_bytes{namespace="shop",pod=~"cart-.*"}[7d])' }, status: "ok", ms: 420 },
+          { tool: "kubescope_resource", args: { kind: "Deployment", namespace: "shop", name: "cart" }, status: "ok", ms: 95 },
+        ],
+      },
+    },
+    {
+      ...by, seq: 1017, at: at(1510), question: 88, channel: "demo", channelName: "shop 알림", room: false, text: "어제 catalog 배포가 왜 오래 걸렸어?", about: null, answeredAt: at(1509), mcpCalls: 1,
+      run: { result: "ok", seconds: 34, costUsd: 0.019, llmCalls: 3, toolCalls: 1, denied: [], tools: [{ tool: "kubescope_changes", args: { namespace: "shop", name: "catalog" }, status: "ok", ms: 180 }] },
+    },
   ];
 }

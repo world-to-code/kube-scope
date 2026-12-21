@@ -105,13 +105,17 @@ const EventRow = memo(function EventRow({
         <TimeText iso={event.ts} stacked={!narrow} />
         <span className="flex w-full min-w-0 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-3">
+            <ResourceName resource={event.object} showNamespace={showNamespace} />
             {isJail ? <ThreatChip /> : null}
             {isJail && jail ? <JailNow state={jail.state} by={jail.deletedBy} /> : null}
-            <SeverityReason event={event} />
-            <ResourceName resource={event.object} showNamespace={showNamespace} className="ml-auto max-w-[55%] shrink-0" />
           </span>
-          <span className="truncate text-sm text-ink-2" title={event.message}>
-            {event.message}
+          <span className="flex min-w-0 items-baseline gap-2.5">
+            <span className="flex max-w-[45%] shrink-0">
+              <SeverityReason event={event} />
+            </span>
+            <span className="min-w-0 truncate text-sm text-ink-2" title={event.message}>
+              {event.message}
+            </span>
           </span>
         </span>
       </button>

@@ -40,8 +40,7 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
   return (
     <>
       <div>
-        <h1 className="text-xl font-bold text-ink">채널</h1>
-        <p className="mt-1 text-sm text-ink-2">Alertmanager 와 챗봇의 알림이 모이는 곳입니다. 관리자가 채널마다 어떤 알림을 받을지 라벨 조건으로 정합니다.</p>
+        <p className="text-sm text-ink-2">Alertmanager 와 챗봇의 알림이 모이는 곳입니다. 관리자가 채널마다 어떤 알림을 받을지 라벨 조건으로 정합니다.</p>
       </div>
       {channels.length === 0 ? (
         <EmptyState title="볼 수 있는 채널이 없습니다" hint={units.length > 0 ? "아래에서 채널을 만드세요." : "채널을 볼 권한(채널 보기)을 관리자에게 요청하세요."} />
@@ -100,7 +99,7 @@ function RoomHeader({ channel }: { channel: Channel }) {
   const navigate = useNavigate();
   if (!room) return null;
   return (
-    <div className="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
       <div className="min-w-0">
         <p className="text-xs text-ink-3">
           <Link to="/channels" className="hover:underline">
@@ -196,15 +195,12 @@ function ChannelView({ channel }: { channel: Channel }) {
     <div className="flex h-full flex-col">
       <header className="shrink-0 border-b border-line bg-surface">
         {channel.room ? <RoomHeader channel={channel} /> : (
-        <div className="mx-auto flex max-w-[880px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
           <div className="min-w-0">
-            <p className="text-xs text-ink-3">
-              <Link to="/channels" className="hover:underline">
-                채널
-              </Link>
-            </p>
-            <h1 className="text-lg leading-tight font-bold break-all text-ink">{channel.name}</h1>
-            {channel.description ? <p className="text-sm text-ink-2">{channel.description}</p> : null}
+            <h1 className="flex flex-wrap items-baseline gap-x-3 text-lg leading-tight font-bold break-all text-ink">
+              {channel.name}
+              {channel.description ? <span className="text-sm font-normal text-ink-2">{channel.description}</span> : null}
+            </h1>
           </div>
           {channel.canManage ? (
             <div className="flex rounded-md border border-line-strong p-0.5" role="group" aria-label="채널 보기">

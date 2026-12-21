@@ -8,6 +8,8 @@ const MIN = 60_000;
 
 // 상태 이유 → 무슨 일이었나
 const REASON_TITLE: Record<string, string> = {
+  Error: "오류로 종료 (Error)",
+  Unschedulable: "배치할 노드가 없음 (Unschedulable)",
   Quarantined: "보안 탐지로 격리됨",
   OOMKilled: "메모리 한도를 넘어 강제 종료됨 (OOMKilled)",
   CrashLoopBackOff: "시작 직후 종료 반복 (CrashLoopBackOff)",
