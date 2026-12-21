@@ -34,7 +34,7 @@ ConfigMap·Secret 값, 로그, YAML 은 요청할 때 그 자리에서 읽어 �
 - Secret 을 보는 길은 `live` 하나입니다. **전체 종류 → Secret** 에서 네임스페이스를 고르면 그때 그 사람의 신원으로 목록을 읽고, **키 보기**, **값 보기** 를 누를 때마다 다시 읽습니다. 응답은 브라우저에만 가고(`Cache-Control: no-store`) 저장하지 않습니다.
 - 권한은 둘로 나뉩니다. `secret.view` 는 이름과 종류, 키 개수까지, `secret.values.view` 는 키 이름과 값입니다(키 단위로도 줄 수 있습니다). 각각 쿠버네티스 역할 `kubescope-user-secret-list`, `kubescope-user-secret-read` 가 그 네임스페이스에 연결돼야 실제로 읽힙니다.
 - 볼 때마다, 거부됐을 때도 감사 기록에 누가 어느 Secret 의 어떤 키를 요청했는지 남습니다. 값은 남기지 않고, 기록하지 못하면 값도 주지 않습니다.
-- 그 밖의 화면도 Secret 을 피해 갑니다. YAML 보기는 Secret 과 ConfigMap 을 지원하지 않고 env 값·command·args 를 가립니다. "설치된 것" 의 Helm 차트 목록은 릴리스 Secret 을 읽지 않고 워크로드의 라벨과 Argo CD 앱에서 찾습니다. 다른 클러스터의 Secret 은 볼 수 없습니다.
+- 그 밖의 화면도 Secret 을 피해 갑니다. YAML 보기는 Secret 과 ConfigMap 을 지원하지 않고 env 값·command·args 를 가립니다. "애드온" 의 Helm 차트 목록은 릴리스 Secret 을 읽지 않고 워크로드의 라벨과 Argo CD 앱에서 찾습니다. 다른 클러스터의 Secret 은 볼 수 없습니다.
 
 ## binder: 정해진 역할만, 정해진 곳에만
 

@@ -196,3 +196,23 @@ func TestParseTableChangedBy(t *testing.T) {
 		t.Fatalf("%+v", items[1])
 	}
 }
+
+func TestParseTableInstaller(t *testing.T) {
+	row := func(annotations string) string {
+		return `{"cells":["a"],"object":{"metadata":{"name":"a","annotations":` + annotations + `}}}`
+	}
+	_, _, items, err := parseTable([]byte(`{"kind":"Table","columnDefinitions":[{"name":"Name"}],"rows":[` + strings.Join([]string{
+		row(`{"argocd.argoproj.io/tracking-id":"cert-manager:apiextensions.k8s.io/CustomResourceDefinition:cert-manager/x","meta.helm.sh/release-name":"cm","meta.helm.sh/release-namespace":"cert-manager"}`),
+		row(`{"meta.helm.sh/release-name":"kyverno","meta.helm.sh/release-namespace":"kyverno"}`),
+		row(`{"argocd.argoproj.io/tracking-id":"bad name <x>:a/b:c/d"}`),
+		row(`null`),
+	}, ",") + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"argo:cert-manager", "helm:kyverno/kyverno", "", ""} {
+		if items[i].Installer != want {
+			t.Errorf("%d: %q, 기대 %q", i, items[i].Installer, want)
+		}
+	}
+}

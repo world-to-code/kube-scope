@@ -48,3 +48,33 @@ export const CATALOG_KINDS = [
   ["apps", "deployments", "Deployment"], ["apps", "statefulsets", "StatefulSet"], ["apps", "daemonsets", "DaemonSet"], ["apps", "replicasets", "ReplicaSet"],
   ["batch", "jobs", "Job"], ["batch", "cronjobs", "CronJob"], ["networking.k8s.io", "ingresses", "Ingress"], ["autoscaling", "horizontalpodautoscalers", "HorizontalPodAutoscaler"],
 ].map(([group, resource, kind]) => ({ group, version: "v1", resource, kind, namespaced: true, access: "allowed", columns: [], count: 3, truncated: false, listedAt: new Date().toISOString() }));
+
+const crdKind = (group: string, resource: string, kind: string, count: number, columns: string[] = [], namespaced = true) => ({ group, version: "v1", resource, kind, namespaced, access: "allowed", columns, count, truncated: false, listedAt: new Date().toISOString() });
+/** 애드온이 더한 종류. 끝의 값은 CRD 를 설치한 것(없으면 모르는 것) */
+export const ADDON_KINDS: Array<[ReturnType<typeof crdKind>, string]> = [
+  [crdKind("cert-manager.io", "certificates", "Certificate", 6, ["Ready"]), "argo:cert-manager"],
+  [crdKind("cert-manager.io", "clusterissuers", "ClusterIssuer", 1, ["Ready"], false), "argo:cert-manager"],
+  [crdKind("cert-manager.io", "issuers", "Issuer", 0), "argo:cert-manager"],
+  [crdKind("acme.cert-manager.io", "challenges", "Challenge", 0), "argo:cert-manager"],
+  [crdKind("monitoring.coreos.com", "servicemonitors", "ServiceMonitor", 14), "argo:kube-prometheus-stack"],
+  [crdKind("monitoring.coreos.com", "prometheusrules", "PrometheusRule", 9), "argo:kube-prometheus-stack"],
+  [crdKind("monitoring.coreos.com", "alertmanagers", "Alertmanager", 1, ["Ready", "Replicas"]), "argo:kube-prometheus-stack"],
+  [crdKind("monitoring.coreos.com", "probes", "Probe", 0), "argo:kube-prometheus-stack"],
+  [crdKind("argoproj.io", "applications", "Application", 8, ["Sync Status", "Health Status"]), "helm:argocd/argo-cd"],
+  [crdKind("argoproj.io", "applicationsets", "ApplicationSet", 1), "helm:argocd/argo-cd"],
+  [crdKind("cilium.io", "ciliumnetworkpolicies", "CiliumNetworkPolicy", 11, ["Valid"]), ""],
+  [crdKind("cilium.io", "ciliumnodes", "CiliumNode", 2, [], false), ""],
+  [crdKind("gateway.networking.k8s.io", "gateways", "Gateway", 1, ["Class", "Programmed"]), ""],
+  [crdKind("gateway.networking.k8s.io", "httproutes", "HTTPRoute", 5), ""],
+];
+/** 그 종류의 표에 보일 값. 둘째 인증서는 준비되지 않았다 */
+export function addonObjects(group: string, resource: string) {
+  const k = ADDON_KINDS.find(([x]) => x.group === group && x.resource === resource)?.[0];
+  if (!k) return [];
+  const names: Record<string, string[]> = { certificates: ["shop-tls", "payments-tls", "grafana-tls", "argocd-tls", "search-tls", "platform-tls"], applications: ["shop", "payments", "search", "ml", "batch", "platform", "cert-manager", "kube-prometheus-stack"] };
+  const value = (c: string, i: number) => (resource === "certificates" && i === 1 ? "False" : ({ "Sync Status": "Synced", "Health Status": "Healthy", Replicas: "2", Class: "cilium" }[c] ?? "True"));
+  return Array.from({ length: k.count }, (_, i) => ({
+    group, resource, namespace: k.namespaced ? (["shop", "payments", "monitoring", "argocd", "search", "platform"][i % 6] ?? "shop") : "", name: names[resource]?.[i] ?? `${k.kind.toLowerCase()}-${i + 1}`,
+    uid: `${resource}-${i}`, createdAt: new Date(Date.now() - (i + 2) * 86_400_000).toISOString(), cells: Object.fromEntries(k.columns.map((c) => [c, value(c, i)])),
+  }));
+}

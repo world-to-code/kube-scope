@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -52,6 +53,30 @@ type Chart struct {
 	// Oldest 는 가장 오래된 워크로드가 만들어진 때다. 다시 만들었으면 설치한 때보다 늦다.
 	Oldest *time.Time `json:"oldest"`
 	App    *ChartApp  `json:"app"`
+	// Install 은 이 차트를 설치한 것이다 (Install.ID).
+	Install string `json:"install"`
+}
+
+// Install 은 Argo CD 앱이나 Helm 릴리스 하나가 설치한 워크로드다.
+type Install struct {
+	// ID 는 argo:<앱> 또는 helm:<네임스페이스>/<릴리스>. CRD 의 installer 와 같은 값이다.
+	ID        string            `json:"id"`
+	App       *InstallApp       `json:"app"`
+	Workloads []InstallWorkload `json:"workloads"`
+}
+
+// InstallApp 은 설치를 맡은 Argo CD 앱이다. 차트를 쓰지 않는 앱(Git 의 매니페스트)도 온다.
+type InstallApp struct {
+	ResourceRef
+	Sync   string `json:"sync"`
+	Health string `json:"health"`
+}
+
+// InstallWorkload 는 워크로드와 그 상태다.
+type InstallWorkload struct {
+	ResourceRef
+	Status string `json:"status"`
+	Reason string `json:"reason"`
 }
 
 // ClusterInfo 는 클러스터 정보의 응답이다.
@@ -60,6 +85,7 @@ type ClusterInfo struct {
 	Nodes      []NodeVersion `json:"nodes"`
 	Components []Component   `json:"components"`
 	Charts     []Chart       `json:"charts"`
+	Installs   []Install     `json:"installs"`
 }
 
 // components 는 이미지 경로의 끝으로 구성 요소를 찾는다.
@@ -91,6 +117,20 @@ func splitImage(image string) (repo, tag string) {
 		return repo[:i], repo[i+1:]
 	}
 	return repo, ""
+}
+
+// installID 는 워크로드를 설치한 것이다. 둘 다 아니면 빈 문자열이다.
+func installID(namespace string, labels, annotations map[string]string) string {
+	if app, _, ok := strings.Cut(annotations["argocd.argoproj.io/tracking-id"], ":"); ok && app != "" {
+		return "argo:" + app
+	}
+	if release := annotations["meta.helm.sh/release-name"]; release != "" {
+		return "helm:" + cmp.Or(annotations["meta.helm.sh/release-namespace"], namespace) + "/" + release
+	}
+	if release := labels["app.kubernetes.io/instance"]; release != "" && (labels["app.kubernetes.io/managed-by"] == "Helm" || labels["helm.sh/chart"] != "") {
+		return "helm:" + namespace + "/" + release
+	}
+	return ""
 }
 
 type infoFacts struct {
@@ -128,13 +168,15 @@ type infoFacts struct {
 
 // ClusterInfo 는 이 상태에서 보이는 것만으로 클러스터 정보를 만든다.
 func (st *State) ClusterInfo() ClusterInfo {
-	out := ClusterInfo{At: st.At, Nodes: []NodeVersion{}, Components: []Component{}, Charts: []Chart{}}
+	out := ClusterInfo{At: st.At, Nodes: []NodeVersion{}, Components: []Component{}, Charts: []Chart{}, Installs: []Install{}}
 	pods := make([]int, len(components))
 	versions := make([]map[string]bool, len(components))
-	type key struct{ ns, release, chart, version, app string }
+	type key struct{ ns, release, chart, version, app, install string }
 	charts := map[key]*Chart{}
 	apps := map[string]*ChartApp{} // Argo CD 앱 이름 → 앱. 이름이 겹치면 어느 것인지 모르므로 nil
 	appNS := map[string]string{}
+	argo := map[string]*InstallApp{} // 모든 Argo CD 앱. 이름이 겹치면 nil
+	installs := map[string][]InstallWorkload{}
 
 	for _, r := range st.Rows {
 		switch r.Kind {
@@ -174,6 +216,11 @@ func (st *State) ClusterInfo() ClusterInfo {
 				}
 			}
 		case "Application":
+			if _, dup := argo[r.Name]; dup {
+				argo[r.Name] = nil
+			} else {
+				argo[r.Name] = &InstallApp{ResourceRef: ref, Sync: f.Status.Sync, Health: f.Status.Health}
+			}
 			if f.Spec.Source.Chart == "" {
 				continue
 			}
@@ -184,15 +231,19 @@ func (st *State) ClusterInfo() ClusterInfo {
 			apps[r.Name] = &ChartApp{ResourceRef: ref, Chart: f.Spec.Source.Chart, Version: f.Spec.Source.TargetRevision, Sync: f.Status.Sync, Health: f.Status.Health, SyncedAt: f.Status.Operation.FinishedAt}
 			appNS[r.Name] = f.Spec.DestinationNamespace
 		default:
+			install := installID(r.Namespace, f.Meta.Labels, f.Meta.Annotations)
+			if install != "" {
+				installs[install] = append(installs[install], InstallWorkload{ResourceRef: ref, Status: normStatus(r.Status), Reason: r.Reason})
+			}
 			m := chartLabel.FindStringSubmatch(f.Meta.Labels["helm.sh/chart"])
 			if m == nil {
 				continue
 			}
 			app, _, _ := strings.Cut(f.Meta.Annotations["argocd.argoproj.io/tracking-id"], ":")
-			k := key{r.Namespace, f.Meta.Labels["app.kubernetes.io/instance"], m[1], m[2], app}
+			k := key{r.Namespace, f.Meta.Labels["app.kubernetes.io/instance"], m[1], m[2], app, install}
 			c := charts[k]
 			if c == nil {
-				c = &Chart{Chart: k.chart, Version: k.version, Namespace: k.ns, Release: k.release}
+				c = &Chart{Chart: k.chart, Version: k.version, Namespace: k.ns, Release: k.release, Install: k.install}
 				charts[k] = c
 			}
 			c.Workloads++
@@ -227,9 +278,22 @@ func (st *State) ClusterInfo() ClusterInfo {
 	// 라벨로 찾지 못한 차트(CRD 만 있거나 하위 차트만 라벨이 있는 것)는 앱의 설정으로 보여 준다.
 	for name, app := range apps {
 		if app != nil && !covered[name] {
-			out.Charts = append(out.Charts, Chart{Chart: app.Chart, Namespace: appNS[name], Release: name, App: app})
+			out.Charts = append(out.Charts, Chart{Chart: app.Chart, Namespace: appNS[name], Release: name, App: app, Install: "argo:" + name})
 		}
 	}
+	for name, app := range argo {
+		if id := "argo:" + name; app != nil && installs[id] == nil {
+			installs[id] = []InstallWorkload{}
+		}
+	}
+	for id, ws := range installs {
+		slices.SortFunc(ws, func(a, b InstallWorkload) int {
+			return cmp.Or(severityRank[b.Status]-severityRank[a.Status], strings.Compare(a.Name, b.Name), strings.Compare(a.UID, b.UID))
+		})
+		name, _ := strings.CutPrefix(id, "argo:")
+		out.Installs = append(out.Installs, Install{ID: id, App: argo[name], Workloads: ws})
+	}
+	slices.SortFunc(out.Installs, func(a, b Install) int { return strings.Compare(a.ID, b.ID) })
 	sort.Slice(out.Nodes, func(i, j int) bool { return out.Nodes[i].Node.Name < out.Nodes[j].Node.Name })
 	sort.Slice(out.Charts, func(i, j int) bool {
 		a, b := out.Charts[i], out.Charts[j]

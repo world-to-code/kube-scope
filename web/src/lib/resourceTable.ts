@@ -20,7 +20,8 @@ export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
     // 구성: 앱이 읽는 설정(ConfigMap, Secret 은 화면의 따로 된 탭)과, 워크로드에 거는 규칙(자동 확장, 중단 한도, 할당량, 기본 한도, 우선순위).
   { key: "config", label: "구성", kinds: ["ConfigMap", "HorizontalPodAutoscaler", "PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass"] },
   { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume", "StorageClass", "VolumeAttachment"] },
-  { key: "operators", label: "오퍼레이터", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate"] },
+  // 설치한 프로그램과 그것이 더한 종류. kinds 는 상태까지 수집해 표가 따로 있는 종류다.
+  { key: "operators", label: "애드온", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate"] },
   { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application"] },
 ];
 

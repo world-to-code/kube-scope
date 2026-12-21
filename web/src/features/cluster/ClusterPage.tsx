@@ -1,21 +1,18 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { catalogKindsQuery, clusterInfoQuery, crdsQuery, kindResourcesQuery, metaQuery, nodeHistoryQuery, nodeUsageQuery } from "../../api/queries";
-import type { CatalogKind, ClusterChart, ClusterComponent, ClusterInfo, ResourceRef } from "../../api/types";
-import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { clusterInfoQuery, kindResourcesQuery, metaQuery, nodeHistoryQuery, nodeUsageQuery } from "../../api/queries";
+import type { ClusterComponent, ClusterInfo, ResourceRef } from "../../api/types";
+import { ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { UsageChart } from "../../components/UsageChart";
-import { kindKey } from "../../lib/browse";
 import { errorMessage } from "../../lib/errors";
-import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
-import { formatAge, parseQuantity } from "../../lib/resourceTable";
+import { parseQuantity } from "../../lib/resourceTable";
 import { STATUS_LABEL } from "../../lib/status";
 import { useStoredFlag } from "../../lib/storage";
-import { formatSpan, parseTime } from "../../lib/time";
+import { formatSpan } from "../../lib/time";
 import { pointsOf, USAGE_RANGES } from "../../lib/usage";
-import { useRefTime } from "../../lib/useRefTime";
 import { UsageDonut } from "./UsageDonut";
 
 const ROLES: Array<[ClusterComponent["role"], string]> = [
@@ -24,9 +21,6 @@ const ROLES: Array<[ClusterComponent["role"], string]> = [
   ["storage", "저장소"],
   ["addon", "그 밖의 구성 요소"],
 ];
-const TH = "h-9 border-b border-line-strong px-3 text-left text-xs font-semibold text-ink-2 whitespace-nowrap";
-const TD = "border-b border-line px-3 py-2 align-top text-sm";
-
 function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section aria-label={title} className="flex flex-col gap-2">
@@ -34,25 +28,6 @@ function Section({ title, note, children }: { title: string; note?: ReactNode; c
       {note ? <p className="text-sm text-ink-3">{note}</p> : null}
       {children}
     </section>
-  );
-}
-
-function Table({ head, children }: { head: readonly string[]; children: ReactNode }) {
-  return (
-    <div className="overflow-x-auto rounded-md border border-line">
-      <table className="w-full min-w-[860px] border-collapse">
-        <thead className="bg-raised">
-          <tr>
-            {head.map((h) => (
-              <th key={h} scope="col" className={TH}>
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
   );
 }
 
@@ -72,97 +47,6 @@ function Versions({ values }: { values: readonly string[] }) {
       {values.join(", ") || "알 수 없음"}
       {values.length > 1 ? <span className="ml-2 font-sans font-semibold text-st-degraded">버전이 섞여 있음</span> : null}
     </span>
-  );
-}
-
-function ChartRow({ chart: c, now }: { chart: ClusterChart; now: number }) {
-  const oldest = parseTime(c.oldest);
-  const synced = parseTime(c.app?.syncedAt ?? null);
-  const own = c.app?.chart === c.chart ? c.app : null;
-  // 앱에 적은 버전과 실행 중인 것이 다르면 업그레이드가 아직 끝나지 않은 것일 수 있다. 앞의 v 는 무시한다.
-  const differs = own !== null && c.version !== "" && /^v?\d+\.\d+\.\d+/.test(own.version) && own.version.replace(/^v/, "").replace(/\+/g, "_") !== c.version.replace(/^v/, "");
-  return (
-    <tr>
-      <td className={`${TD} font-semibold text-ink`}>
-        {c.chart}
-        {c.app && !own ? <span className="block text-xs font-normal text-ink-3">{c.app.chart} 앱이 배포</span> : null}
-      </td>
-      <td className={`${TD} font-mono`}>
-        {c.version || own?.version || "알 수 없음"}
-        {c.version === "" && own ? <span className="block font-sans text-xs text-ink-3">Argo CD 설정 기준</span> : null}
-        {differs ? <span className="block font-sans text-xs font-semibold text-st-degraded">설정은 {own.version}</span> : null}
-      </td>
-      <td className={`${TD} font-mono`}>{c.appVersion || "-"}</td>
-      <td className={TD}>{c.namespace ? namespaceLabel(c.namespace) : "-"}</td>
-      <td className={TD}>
-        {c.app ? (
-          <>
-            <ResourceLink target={c.app} />
-            <span className="block text-xs text-ink-3">{[c.app.sync, c.app.health].filter(Boolean).join(", ")}</span>
-          </>
-        ) : (
-          "연결된 앱 없음"
-        )}
-      </td>
-      <td className={`${TD} tnum whitespace-nowrap`}>{oldest === null ? "-" : `${formatAge(now - oldest)} 전`}</td>
-      <td className={`${TD} tnum whitespace-nowrap`}>{synced === null ? "-" : `${formatAge(now - synced)} 전`}</td>
-    </tr>
-  );
-}
-
-function Crds() {
-  const [url] = useUrlState();
-  const [q, setQ] = useState("");
-  const crds = useQuery(crdsQuery());
-  const kinds = useQuery(catalogKindsQuery());
-  const groups = useMemo(() => {
-    const byName = new Map<string, CatalogKind>((kinds.data?.items ?? []).map((k) => [`${k.resource}.${k.group}`, k]));
-    const out = new Map<string, Array<{ name: string; kind: CatalogKind | undefined }>>();
-    for (const c of crds.data ?? []) {
-      const kind = byName.get(c.name);
-      if (!`${c.name} ${kind?.kind ?? ""}`.toLowerCase().includes(q.trim().toLowerCase())) continue;
-      const group = c.name.slice(c.name.indexOf(".") + 1);
-      out.set(group, [...(out.get(group) ?? []), { name: c.name, kind }]);
-    }
-    return [...out].sort(([a], [b]) => a.localeCompare(b));
-  }, [crds.data, kinds.data, q]);
-
-  return (
-    <Section title="CRD" note={`설치한 사용자 정의 리소스의 종류입니다. ${crds.data ? `모두 ${crds.data.length}개. ` : ""}과거 시점을 봐도 최근에 수집한 목록을 보여 줍니다.`}>
-      <input type="search" aria-label="CRD 찾기" placeholder="종류나 API 그룹으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} className="h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 sm:w-80" />
-      {crds.isError && !crds.data ? <ErrorState error={crds.error} onRetry={() => void crds.refetch()} /> : null}
-      {crds.isPending ? <SkeletonRows rows={4} /> : null}
-      {crds.data && groups.length === 0 ? <p className="text-sm text-ink-2">{q ? "맞는 CRD가 없습니다." : "볼 수 있는 CRD가 없습니다."}</p> : null}
-      <div className="flex flex-col gap-1.5">
-        {groups.map(([group, items]) => (
-          // 찾는 중에는 결과가 바로 보이게 펼친다.
-          <details key={`${group}-${q !== ""}`} open={q !== ""} className="rounded-md border border-line">
-            <summary className="cursor-pointer px-3 py-2 text-sm font-semibold break-all text-ink hover:bg-raised">
-              {group} <span className="tnum font-normal text-ink-3">{items.length}개</span>
-            </summary>
-            <ul className="border-t border-line px-3 py-1">
-              {items.map(({ name, kind }) => (
-                <li key={name} className="flex flex-wrap items-baseline gap-x-3 py-1 text-sm">
-                  {kind ? (
-                    <Link to={{ pathname: "/browse", search: `?${new URLSearchParams([...new URLSearchParams(carrySearch(url)), ["type", kindKey(kind)]]).toString()}` }} className="font-bold text-accent hover:underline">
-                      {kind.kind}
-                    </Link>
-                  ) : (
-                    <span className="font-semibold break-all text-ink">{name.slice(0, name.indexOf("."))}</span>
-                  )}
-                  {kind ? <span className="font-mono text-ink-2">{kind.version}</span> : null}
-                  {kind && kind.count !== null ? (
-                    <span className="tnum text-ink-3">
-                      객체 {kind.count}개{kind.truncated ? " 이상" : ""}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </details>
-        ))}
-      </div>
-    </Section>
   );
 }
 
@@ -317,8 +201,6 @@ export function ClusterOverview() {
   );
 }
 
-type InstalledPart = "components" | "charts" | "crds";
-
 function Components({ data }: { data: ClusterInfo }) {
   return (
     <Section title="구성 요소" note="실행 중인 Pod의 이미지 태그입니다. 알려진 구성 요소만 찾습니다.">
@@ -349,47 +231,13 @@ function Components({ data }: { data: ClusterInfo }) {
   );
 }
 
-function Charts({ data }: { data: ClusterInfo }) {
-  const now = useRefTime();
-  return (
-    <Section
-      title="Helm 차트"
-      note="워크로드의 라벨과 Argo CD 설정으로 찾습니다. Helm의 설치 기록은 Secret에 있어 읽지 않습니다. 그래서 일부 차트와 업그레이드 기록은 나오지 않을 수 있습니다."
-    >
-      {data.charts.length === 0 ? (
-        <EmptyState title="찾은 차트가 없습니다" />
-      ) : (
-        <Table head={["차트", "차트 버전", "앱 버전", "네임스페이스", "Argo CD 앱", "가장 오래된 워크로드", "마지막 동기화"]}>
-          {data.charts.map((c) => (
-            <ChartRow key={[c.chart, c.version, c.namespace, c.release, c.app?.uid].join("|")} chart={c} now={now} />
-          ))}
-        </Table>
-      )}
-    </Section>
-  );
-}
-
-/** 클러스터에 무엇이 설치돼 있는지: 구성 요소, Helm 차트, CRD. 한 번에 하나씩 고른다. */
-export function ClusterInstalled() {
+/** 쿠버네티스를 이루는 구성 요소와 그 버전. Helm 차트와 CRD 는 애드온 화면에 있다. */
+export function ClusterComponents() {
   const query = useClusterInfo();
-  const crds = useQuery(crdsQuery());
-  const [part, setPart] = useState<InstalledPart>("components");
-  const data = query.data;
-  if (!data) return <Loading query={query} />;
-  const count = (n: number | undefined) => (n === undefined ? "" : ` ${n}`);
+  if (!query.data) return <Loading query={query} />;
   return (
     <div className="flex h-full min-h-0 flex-col gap-5 overflow-y-auto bg-surface px-4 py-5 sm:px-6">
-      <Segmented
-        label="설치된 것"
-        value={part}
-        options={[
-          { value: "components", label: `구성 요소${count(data.components.length)}` },
-          { value: "charts", label: `Helm 차트${count(data.charts.length)}` },
-          { value: "crds", label: `CRD${count(crds.data?.length)}` },
-        ]}
-        onChange={setPart}
-      />
-      {part === "components" ? <Components data={data} /> : part === "charts" ? <Charts data={data} /> : <Crds />}
+      <Components data={query.data} />
     </div>
   );
 }

@@ -73,6 +73,23 @@ func TestClusterInfo(t *testing.T) {
 	if strings.Join(got, " ") != want {
 		t.Errorf("차트: %s", strings.Join(got, " "))
 	}
+	var ids []string
+	for _, in := range info.Installs {
+		s := in.ID + "="
+		for _, w := range in.Workloads {
+			s += w.Name + ","
+		}
+		if in.App != nil {
+			s += in.App.Health
+		}
+		ids = append(ids, s)
+	}
+	if got, want := strings.Join(ids, " "), "argo:git-only= argo:kps=d1,d2,Healthy argo:loki=loki,Healthy helm:cicd/argocd=argocd, helm:x/x=bad,"; got != want {
+		t.Errorf("설치: %s\n기대: %s", got, want)
+	}
+	if info.Charts[0].Install != "helm:cicd/argocd" || info.Charts[1].Install != "argo:kps" || info.Charts[2].Install != "argo:kps" {
+		t.Errorf("차트를 설치한 것: %+v", info.Charts)
+	}
 	if c := info.Charts[2]; c.Workloads != 2 || c.Oldest == nil || c.Oldest.Day() != 1 || c.AppVersion != "9.9" {
 		t.Errorf("합친 차트: %+v", c)
 	}
@@ -85,7 +102,7 @@ func TestClusterInfoEndpoint(t *testing.T) {
 	if code := get(t, h, "/api/v1/cluster/info", &out); code != 200 {
 		t.Fatalf("응답 %d", code)
 	}
-	for _, k := range []string{"nodes", "components", "charts"} {
+	for _, k := range []string{"nodes", "components", "charts", "installs"} {
 		if v, ok := out[k].([]any); !ok || len(v) != 0 {
 			t.Errorf("%s: %v", k, out[k])
 		}

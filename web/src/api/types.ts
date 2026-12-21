@@ -795,6 +795,8 @@ export interface CatalogObject {
   uid: string;
   createdAt: string | null;
   cells: Record<string, string>;
+  /** CRD 만: 설치한 것. argo:<앱> 또는 helm:<네임스페이스>/<릴리스> */
+  installer?: string;
 }
 
 export interface ClusterComponent {
@@ -814,6 +816,16 @@ export interface ClusterChart {
   workloads: number;
   oldest: string | null;
   app: (ResourceRef & { chart: string; version: string; sync: string; health: string; syncedAt: string | null }) | null;
+  /** 이 차트를 설치한 것 (ClusterInstall.id) */
+  install: string;
+}
+
+/** Argo CD 앱이나 Helm 릴리스 하나가 설치한 워크로드 */
+export interface ClusterInstall {
+  /** argo:<앱> 또는 helm:<네임스페이스>/<릴리스> */
+  id: string;
+  app: (ResourceRef & { sync: string; health: string }) | null;
+  workloads: Array<ResourceRef & { status: Status; reason: string }>;
 }
 
 export interface ClusterInfo {
@@ -821,6 +833,7 @@ export interface ClusterInfo {
   nodes: Array<{ node: ResourceRef; kubelet: string; runtime: string; os: string; kernel: string; arch: string }>;
   components: ClusterComponent[];
   charts: ClusterChart[];
+  installs: ClusterInstall[];
 }
 
 export interface CatalogObjectsParams {

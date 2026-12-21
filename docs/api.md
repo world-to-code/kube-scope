@@ -325,7 +325,8 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 
 ```ts
 { items: Array<{ group: string; resource: string; namespace: string; name: string; uid: string;
-                 createdAt: string | null; cells: Record<string, string> }>;
+                 createdAt: string | null; cells: Record<string, string>;
+                 installer?: string }>;         // CRD 만: argo:<앱> 또는 helm:<네임스페이스>/<릴리스>
   nextCursor: string | null }
 ```
 - `group`, `resource`, `namespace`, `name` 순서로 정렬하고, 마지막 항목 다음부터 이어 읽는 커서를 쓴다. 뒤쪽을 읽어도 느려지지 않는다.
@@ -668,10 +669,15 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
   nodes: Array<{ node: ResourceRef; kubelet: string; runtime: string; os: string; kernel: string; arch: string }>;
   components: Array<{ role: "control" | "network" | "storage" | "addon"; name: string; versions: string[]; pods: number }>;
   charts: Array<{ chart: string; version: string; appVersion: string; namespace: string; release: string; workloads: number; oldest: string | null;
-                  app: (ResourceRef & { chart: string; version: string; sync: string; health: string; syncedAt: string | null }) | null }> }
+                  app: (ResourceRef & { chart: string; version: string; sync: string; health: string; syncedAt: string | null }) | null;
+                  install: string }>;       // 이 차트를 설치한 것 (installs 의 id)
+  installs: Array<{ id: string;             // argo:<앱> 또는 helm:<네임스페이스>/<릴리스>
+                    app: (ResourceRef & { sync: string; health: string }) | null;
+                    workloads: Array<ResourceRef & { status: Status; reason: string }> }> }   // 문제가 큰 것부터
 ```
 - 이미 수집한 것만 모은다. 로그인한 사용자가 볼 수 있는 리소스만 쓰므로, 권한이 좁으면 일부만 나온다.
 - 구성 요소는 실행 중인 Pod 의 이미지로 찾고 버전은 태그다. 정해 둔 것만 찾는다. OCI 런타임(runc 등)은 쿠버네티스 API 에 없어서 알 수 없다.
+- `installs` 는 워크로드의 Argo CD 추적 표시, 없으면 Helm 이 남긴 표시로 묶는다. `GET /catalog/objects` 의 CRD 에 오는 `installer` 와 같은 값이라, 어느 프로그램이 어느 종류를 들여왔는지 이을 수 있다. 차트의 `crds/` 디렉터리로 `helm install` 한 CRD 에는 표시가 없어 `installer` 가 비어 있다.
 - 차트는 Deployment, StatefulSet, DaemonSet 의 `helm.sh/chart` 라벨과 Argo CD 앱의 차트 설정으로 찾는다. **Helm 의 릴리스 기록은 Secret 에 있어 읽지 않는다.** 그래서 Argo CD 를 쓰지 않고 이 라벨도 없는 차트는 나오지 않고, 업그레이드 기록도 없다. `version` 은 라벨의 값이고(없으면 빈 문자열), `app.version` 은 앱에 적은 값이다. `oldest` 는 가장 오래된 워크로드가 만들어진 때라 설치한 때와 다를 수 있다.
 
 ## GET /api/v1/security/rbac?at=&namespace=

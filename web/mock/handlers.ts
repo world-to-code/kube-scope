@@ -1,5 +1,5 @@
 // docs/api.md 의 모든 엔드포인트를 목 클러스터 위에서 구현한다.
-import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, CATALOG_KINDS } from "./access.ts";
+import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, ADDON_KINDS, CATALOG_KINDS, addonObjects } from "./access.ts";
 import type {
   Change,
   ChangesResponse,
@@ -832,7 +832,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/incidents/evidence") return incidentEvidence(q);
     if (path === "/cluster/info") {
       const app = (name: string, chart: string, version: string) => ({ uid: `app-${name}`, kind: "Application", namespace: "argocd", name, chart, version, sync: "Synced", health: "Healthy", syncedAt: new Date(clock() - 26 * 3600_000).toISOString() });
-      const chart = (name: string, version: string, appVersion: string, namespace: string, by: ReturnType<typeof app> | null) => ({ chart: name, version, appVersion, namespace, release: name, workloads: version ? 1 : 0, oldest: version ? new Date(clock() - 40 * 86_400_000).toISOString() : null, app: by });
+      const chart = (name: string, version: string, appVersion: string, namespace: string, by: ReturnType<typeof app> | null) => ({ chart: name, version, appVersion, namespace, release: name, workloads: version ? 1 : 0, oldest: version ? new Date(clock() - 40 * 86_400_000).toISOString() : null, app: by, install: by ? `argo:${by.name}` : `helm:${namespace}/${name}` });
+      const install = (id: string, namespace: string, by: ReturnType<typeof app> | null) => ({ id, app: by, workloads: resources(new URLSearchParams([["namespace", namespace], ["kind", "Deployment,StatefulSet,DaemonSet"], ["limit", "100"]])).items.map((r) => ({ uid: r.uid, kind: r.kind, namespace: r.namespace, name: r.name, status: r.status, reason: r.reason })) });
       const node = (name: string, kubelet: string, runtime: string) => ({ node: { uid: w.list.find((r) => r.ref.kind === "Node" && r.ref.name === name)?.ref.uid ?? `node-${name}`, kind: "Node", namespace: "", name }, kubelet, runtime, os: "Rocky Linux 10.1 (Red Quartz)", kernel: "6.12.0-124.56.1.el10_1.x86_64", arch: "amd64" });
       return {
         at: new Date(clock()).toISOString(),
@@ -851,12 +852,17 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
           chart("grafana", "12.4.1", "13.0.1", "monitoring", app("kube-prometheus-stack", "kube-prometheus-stack", "86.0.1")),
           chart("kube-prometheus-stack", "", "", "monitoring", app("kube-prometheus-stack", "kube-prometheus-stack", "86.0.1")),
         ],
+        installs: [
+          install("helm:argocd/argo-cd", "argocd", null),
+          install("argo:cert-manager", "cert-manager", app("cert-manager", "cert-manager", "v1.21.3")),
+          install("argo:kube-prometheus-stack", "monitoring", app("kube-prometheus-stack", "kube-prometheus-stack", "86.0.1")),
+        ],
       };
     }
     if (path === "/catalog/objects" && q.get("resource") === "customresourcedefinitions")
-      return { items: ["ciliumnodes.cilium.io", "certificates.cert-manager.io", "issuers.cert-manager.io"].map((name) => ({ group: "apiextensions.k8s.io", resource: "customresourcedefinitions", namespace: "", name, uid: name, createdAt: null, cells: {} })), nextCursor: null };
-    if (path === "/catalog/kinds") return { items: CATALOG_KINDS, nextCursor: null };
-    if (path === "/catalog/objects") return { items: [], nextCursor: null };
+      return { items: ADDON_KINDS.map(([k, installer]) => ({ group: "apiextensions.k8s.io", resource: "customresourcedefinitions", namespace: "", name: `${k.resource}.${k.group}`, uid: `crd-${k.resource}`, createdAt: null, cells: {}, ...(installer ? { installer } : {}) })), nextCursor: null };
+    if (path === "/catalog/kinds") return { items: [...CATALOG_KINDS, ...ADDON_KINDS.map(([k]) => k)], nextCursor: null };
+    if (path === "/catalog/objects") return { items: addonObjects(q.get("group") ?? "", q.get("resource") ?? "").filter((o) => nsMatcher(q)(o.namespace)), nextCursor: null };
     if (path === "/access/me") return ACCESS_ME;
     if (path === "/access/directory") return ACCESS_DIR;
     if (path === "/access/binder") return ACCESS_BINDER;

@@ -25,7 +25,7 @@ func TestCatalog(t *testing.T) {
 		p := &flusher.CatalogPage{Group: group, Resource: resource, Columns: []string{"Ready"}, Done: done}
 		for _, n := range names {
 			ns, name, _ := strings.Cut(n, "/")
-			p.Items = append(p.Items, flusher.CatalogItem{Namespace: ns, Name: name, UID: n, CreatedAt: t0, Cells: map[string]string{"Ready": "True"}})
+			p.Items = append(p.Items, flusher.CatalogItem{Namespace: ns, Name: name, UID: n, CreatedAt: t0, Cells: map[string]string{"Ready": "True"}, Installer: "argo:" + name})
 		}
 		write(flusher.Catalog{ScanAt: at, Page: p})
 	}
@@ -40,6 +40,9 @@ func TestCatalog(t *testing.T) {
 		}
 		var out []string
 		for _, r := range rows {
+			if r.Installer != "argo:"+r.Name {
+				t.Errorf("설치한 것: %+v", r)
+			}
 			out = append(out, r.Resource+":"+r.Namespace+"/"+r.Name)
 		}
 		return strings.Join(out, " ")
