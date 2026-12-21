@@ -13,6 +13,7 @@ import {
   SEGMENT_LABEL,
   actorLabel,
   countSeries,
+  keySteps,
   laneGroups,
   limitLanes,
   pct,
@@ -267,49 +268,44 @@ export function LanesPanel({ mode }: { mode: PanelMode }) {
 // ---- 단계 기록 ----
 
 export const LIMITS_NOTE =
-  '알아 둘 한계: Event 의 시각은 초 단위라, 같은 초에 일어난 일의 순서는 구성요소의 순서(컨트롤러 → 스케줄러 → kubelet)로 놓았습니다. "누가" 는 그 일을 한 쿠버네티스 구성요소이지, 변경을 일으킨 사람이나 도구가 아닙니다 — 그것을 알려면 감사 로그나 Argo CD 기록이 필요한데, 아직 수집하지 않습니다.';
+  'Event 의 시각은 초 단위라, 같은 초에 일어난 일은 컨트롤러, 스케줄러, kubelet 차례로 놓았습니다. "누가" 는 그 일을 한 쿠버네티스 구성요소이며, 변경을 일으킨 사람이나 도구가 아닙니다.';
 
 export function StepsPanel({ mode }: { mode: PanelMode }) {
-  const { story, steps, currentIndex, refTime, reduced, playing, seek, patch, actorParam, objectUid } = useView();
+  const { story, steps, currentIndex, refTime, reduced, playing, seek, patch, allSteps, actorParam, objectUid } = useView();
   const [note, setNote] = useState(false);
   const dock = mode === "dock";
   const actors = useMemo(() => [...new Set(story.steps.map((s) => s.source))], [story.steps]);
+  const keys = useMemo(() => keySteps(story.steps).length, [story.steps]);
+  const now = steps[currentIndex];
   const objects = useMemo(() => {
     const seen = new Map<string, { uid: string; label: string }>();
     for (const s of story.steps) if (!seen.has(s.object.uid)) seen.set(s.object.uid, { uid: s.object.uid, label: `${KIND_SHORT[s.object.kind] ?? s.object.kind} ${s.object.name}` });
     return [...seen.values()];
   }, [story.steps]);
-  const select = `rounded-md border border-line-strong bg-surface px-2 text-sm font-medium text-ink ${dock ? "h-8 w-[168px] min-w-[64px] shrink" : "h-9 max-w-[260px]"}`;
+  const select = "h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2 text-sm font-medium text-ink";
 
   return (
     <Frame
       id="steps"
       mode={mode}
-      hint={`${steps.length.toLocaleString("ko-KR")}건${steps.length !== story.steps.length ? ` (전체 ${story.steps.length.toLocaleString("ko-KR")}건 중)` : ""}${steps.length > 0 && !dock ? ". 행을 누르면 그 시각으로 옮깁니다." : ""}`}
+      hint={
+        <span role="group" aria-label="보일 단계" className="inline-flex overflow-hidden rounded-md border border-line-strong">
+          {[false, true].map((all) => (
+            <button
+              key={String(all)}
+              type="button"
+              aria-pressed={all === allSteps}
+              title={all ? "이미지 받기, 컨테이너 시작 같은 단계까지 봅니다" : "경고, 배포, 파드 수, Pod 의 생성·준비·삭제만 봅니다"}
+              onClick={() => patch(all ? { steps: "all" } : { steps: null, actor: null, obj: null })}
+              className={`tnum h-8 px-2.5 text-sm ${all ? "border-l border-line-strong" : ""} ${all === allSteps ? "bg-ink font-bold text-surface" : "font-medium text-ink-2 hover:bg-raised"}`}
+            >
+              {all ? "전부" : "주요 단계"} {(all ? story.steps.length : keys).toLocaleString("ko-KR")}
+            </button>
+          ))}
+        </span>
+      }
       aside={
         <>
-          <label className="flex min-w-0 items-center gap-2 text-sm whitespace-nowrap text-ink-2">
-            누가
-            <select className={select} value={actorParam ?? ""} onChange={(e) => patch({ actor: e.target.value || null })}>
-              <option value="">전부</option>
-              {actors.map((a) => (
-                <option key={a || "__change"} value={a === "" ? "__change" : a}>
-                  {actorLabel(a)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex min-w-0 items-center gap-2 text-sm whitespace-nowrap text-ink-2">
-            대상
-            <select className={select} value={objectUid ?? ""} onChange={(e) => patch({ obj: e.target.value || null })}>
-              <option value="">전부</option>
-              {objects.map((o) => (
-                <option key={o.uid} value={o.uid}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
           {dock ? (
             <button
               type="button"
@@ -325,6 +321,32 @@ export function StepsPanel({ mode }: { mode: PanelMode }) {
         </>
       }
     >
+      {allSteps ? (
+        <div className="grid shrink-0 grid-cols-2 gap-3 border-b border-line px-4 py-1.5">
+          <label className="flex min-w-0 items-center gap-2 text-sm whitespace-nowrap text-ink-2">
+            누가
+            <select className={select} value={actorParam ?? ""} onChange={(e) => patch({ steps: "all", actor: e.target.value || null })}>
+              <option value="">전부</option>
+              {actors.map((a) => (
+                <option key={a || "__change"} value={a === "" ? "__change" : a}>
+                  {actorLabel(a)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-w-0 items-center gap-2 text-sm whitespace-nowrap text-ink-2">
+            대상
+            <select className={select} value={objectUid ?? ""} onChange={(e) => patch({ steps: "all", obj: e.target.value || null })}>
+              <option value="">전부</option>
+              {objects.map((o) => (
+                <option key={o.uid} value={o.uid}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : null}
       {dock && note ? <p className="shrink-0 border-b border-line bg-raised px-4 py-2.5 text-xs text-ink-2">{LIMITS_NOTE}</p> : null}
       {steps.length === 0 ? (
         <p className={`px-5 text-sm text-ink-3 ${dock ? "py-4" : "pb-5"}`}>{story.steps.length === 0 ? "이 구간에 기록된 단계가 없습니다." : "고른 조건에 맞는 단계가 없습니다."}</p>
@@ -335,6 +357,14 @@ export function StepsPanel({ mode }: { mode: PanelMode }) {
       ) : (
         <StepList steps={steps} currentIndex={currentIndex} refTime={refTime} smooth={!reduced && !playing} onPick={seek} />
       )}
+      {now && now.message && (now.type === "event" || now.type === "security") ? (
+        <div className="max-h-[30%] shrink-0 overflow-y-auto border-t border-line bg-raised px-4 py-2.5 text-sm" data-testid="step-detail">
+          <p className="text-xs text-ink-3">
+            {actorLabel(now.source)} <span className="font-mono">{now.reason}</span>
+          </p>
+          <p className="mt-0.5 break-words text-ink">{now.message}</p>
+        </div>
+      ) : null}
     </Frame>
   );
 }

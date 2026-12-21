@@ -6,21 +6,17 @@ function openIds(api: DockviewApi): PanelId[] {
   return api.panels.map((p) => p.id).filter(isPanelId);
 }
 
-/** 기본 배치: 왼쪽에 관계 재연(위) · Pod 별 생애와 파드 수 흐름(아래, 탭), 오른쪽에 단계 기록과 이 시각의 상태(탭). */
+/** 기본 배치: 왼쪽에 그림(관계 재연 · Pod 별 생애 · 파드 수 흐름 탭), 오른쪽에 단계 기록과 이 시각의 상태 탭. */
 function applyDefault(api: DockviewApi): void {
-  const add = (id: PanelId, position?: { referencePanel: PanelId; direction: "right" | "below" | "within" }, inactive = false) =>
+  const add = (id: PanelId, position?: { referencePanel: PanelId; direction: "right" | "within" }, inactive = false) =>
     api.addPanel({ id, component: id, title: PANEL_TITLE[id], ...(position ? { position } : {}), inactive });
   add("scene");
   add("steps", { referencePanel: "scene", direction: "right" });
-  add("lanes", { referencePanel: "scene", direction: "below" });
-  add("count", { referencePanel: "lanes", direction: "within" }, true);
+  add("lanes", { referencePanel: "scene", direction: "within" }, true);
+  add("count", { referencePanel: "scene", direction: "within" }, true);
   add("state", { referencePanel: "steps", direction: "within" }, true);
-  const { width, height } = api;
-  if (width > 0 && height > 0) {
-    api.getPanel("steps")?.group.api.setSize({ width: Math.round(Math.min(width * 0.34, 560)) });
-    // 관계 재연이 주인공이다. 아래에는 시간 축으로 보는 패널을 낮게 둔다.
-    api.getPanel("lanes")?.group.api.setSize({ height: Math.round(Math.min(Math.max(height * 0.3, 180), 280)) });
-  }
+  // 그림이 주인공이다. 단계 기록은 한 줄을 읽을 만큼만.
+  if (api.width > 0) api.getPanel("steps")?.group.api.setSize({ width: Math.round(Math.min(api.width * 0.3, 440)) });
   api.getPanel("scene")?.api.setActive();
 }
 

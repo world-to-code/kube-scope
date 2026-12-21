@@ -80,6 +80,8 @@ const STORY: StoryResponse = {
   ],
 };
 
+/** 단계를 전부 보이고 구간의 끝에서 연다 */
+const OPEN = `/replay/web?from=${FROM}&to=${TO}&steps=all&t=${TO}`;
 const page = (
   <Routes>
     <Route path="/replay/:uid" element={<ReplayPage />} />
@@ -94,7 +96,7 @@ const param = (key: string) => new URLSearchParams((screen.getByTestId("location
 describe("ReplayPage", () => {
   it("구간에 격리 이벤트가 있으면 사건 경과를 펼치거나 보안 화면으로 잇는다", async () => {
     stub({ ...STORY, steps: [...STORY.steps, ev(150, "kubescope (격리 라벨)", "Quarantined", oldPod, "보안 탐지로 격리됨", "WARN")] });
-    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    renderApp(page, OPEN);
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent(`이 구간에 보안 탐지로 격리된 파드가 있습니다: ${oldPod.name}`);
     expect(within(note).getByRole("link", { name: "보안 화면에서 보기" }).getAttribute("href")).toBe("/security?view=quarantine&namespace=shop");
@@ -114,9 +116,9 @@ describe("ReplayPage", () => {
         }),
       ],
     } as StoryResponse);
-    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    renderApp(page, OPEN);
     await screen.findByTestId("headline");
-    const more = screen.queryByRole("button", { name: "요약 펼치기" });
+    const more = screen.queryByRole("button", { name: "배포 2건 보기" });
     if (more) await userEvent.setup().click(more);
     const rows = within(await screen.findByTestId("deploys")).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
@@ -128,10 +130,9 @@ describe("ReplayPage", () => {
 
   it("받은 기록으로 한 줄 요약, Pod 줄, 단계 기록을 그린다", async () => {
     const { calls } = stub();
-    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    renderApp(page, OPEN);
     expect(await screen.findByTestId("headline")).toHaveTextContent(`web: ${clock(120)} 에 새 ReplicaSet 이 만들어지고 Pod 1개가 교체됐습니다. 새 Pod 가 준비되기까지 13초, 예전 Pod 가 다 사라지기까지 45초 걸렸습니다.`);
     expect(calls[0]).toBe(`/api/v1/resources/web/story?from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}`);
-    expect(screen.getByText("끝이 고정된 과거 구간이라 자동 갱신하지 않습니다")).toBeInTheDocument();
 
     // 새 ReplicaSet 이 먼저, 그 아래 Pod 줄에 노드와 이미지
     const groups = screen.getAllByRole("region", { name: /^ReplicaSet / });
@@ -165,12 +166,11 @@ describe("ReplayPage", () => {
 
   it("←/→ 로 단계를 옮기면 커서, 강조된 단계, '이 시각의 상태', URL 의 t 가 같이 움직인다", async () => {
     stub();
-    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    renderApp(page, OPEN);
     await screen.findByTestId("headline");
     // 처음에는 끝: 마지막 단계가 강조되고 새 Pod 만 남아 있다
     expect(current()).toHaveTextContent("지워졌습니다");
     expect(stateText()).toContain("Pod 1개: 준비 완료 1");
-    expect(param("t")).toBeNull();
 
     fireEvent.keyDown(window, { key: "ArrowLeft" }); // 마지막 단계의 시각
     fireEvent.keyDown(window, { key: "ArrowLeft" }); // 그 앞 단계 (Killing)
@@ -195,15 +195,39 @@ describe("ReplayPage", () => {
     expect(current()).toHaveTextContent("이미지를 받기 시작했습니다");
     expect(stateText()).toContain("이미지 받는 중 1");
     // 탐색기로: 이 시각과 워크로드를 들고 간다
-    const link = screen.getByRole("link", { name: /이 시각의 클러스터 보기/ });
+    const link = screen.getByRole("link", { name: /이 시각의 클러스터/ });
     expect(link.getAttribute("href")).toBe(`/explore?at=${encodeURIComponent(at(121).replace(".000Z", "Z"))}&uid=web`);
+  });
+
+  it("처음에서 시작해 주요 단계만 보여 주고, '전부' 로 나머지를 연다", async () => {
+    stub();
+    const user = userEvent.setup();
+    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    await screen.findByTestId("headline");
+    expect(current()).toBeUndefined();
+    expect(screen.getByRole("button", { name: "재생" })).toBeInTheDocument();
+    expect(param("t")).toBeNull();
+    // 파드 수 변경, 준비 검사 실패, 준비됨, 지워짐
+    expect(steps()).toHaveLength(4);
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(current()).toHaveTextContent("준비 상태 검사(readiness)에 실패했습니다");
+    // 원문은 지금 단계의 것만
+    expect(screen.getByTestId("step-detail")).toHaveTextContent("Readiness probe failed: HTTP probe failed with statuscode: 503");
+    await user.click(screen.getByRole("button", { name: "전부 9" }));
+    expect(param("steps")).toBe("all");
+    expect(steps()).toHaveLength(9);
+    await user.selectOptions(screen.getByRole("combobox", { name: "누가" }), "스케줄러");
+    await user.click(screen.getByRole("button", { name: "주요 단계 4" }));
+    expect(param("actor")).toBeNull();
+    expect(steps()).toHaveLength(4);
   });
 
   it("스페이스로 재생/일시정지한다. 끝에서 재생하면 처음부터", async () => {
     stub();
-    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    renderApp(page, OPEN);
     await screen.findByTestId("headline");
-    const play = screen.getByRole("button", { name: "처음부터" });
+    const play = screen.getByRole("button", { name: "다시 재생" });
     expect(play).toHaveAttribute("aria-pressed", "false");
     fireEvent.keyDown(window, { key: " ", code: "Space" });
     expect(screen.getByRole("button", { name: "일시정지" })).toHaveAttribute("aria-pressed", "true");
@@ -218,12 +242,12 @@ describe("ReplayPage", () => {
   it("누가·대상으로 단계를 거르면 URL 에 남고, 단계 이동도 걸러진 것만 지난다", async () => {
     stub();
     const user = userEvent.setup();
-    renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+    renderApp(page, OPEN);
     await screen.findByTestId("headline");
     await user.selectOptions(screen.getByRole("combobox", { name: "누가" }), "kubelet (노드)");
     expect(param("actor")).toBe("kubelet");
     expect(steps()).toHaveLength(4);
-    expect(screen.getByText(/4건 \(전체 9건 중\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "전부 9" })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "ArrowLeft" });
     expect(current()).toHaveTextContent("컨테이너를 멈추고 있습니다");
     fireEvent.keyDown(window, { key: "ArrowLeft" });
@@ -246,8 +270,8 @@ describe("ReplayPage", () => {
     const user = userEvent.setup();
     renderApp(page, "/replay/web");
     expect(await screen.findByTestId("headline")).toHaveTextContent("web: 이 구간에는 변화가 없습니다.");
-    expect(screen.getByText(/구간을 넓혀 보세요/)).toBeInTheDocument();
-    expect(screen.getByText(/지금까지 이어지는 구간 — 10초마다 갱신/)).toBeInTheDocument();
+    expect(screen.getByText(/구간을 넓히면/)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /~ 지금/ })).toBeInTheDocument();
     const first = new URL(calls[0] ?? "", "http://x");
     expect(first.searchParams.get("to")).toBeNull();
     expect(Date.now() - Date.parse(first.searchParams.get("from") ?? "")).toBeGreaterThan(3_590_000);
@@ -267,7 +291,7 @@ const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
 const openWorkspace = async (story: StoryResponse = STORY) => {
   stubWide();
   stub(story);
-  renderApp(page, `/replay/web?from=${FROM}&to=${TO}`);
+  renderApp(page, OPEN);
   await screen.findByTestId("headline");
   await waitFor(() => expect(screen.getAllByRole("tab").length).toBeGreaterThan(0));
 };
@@ -281,13 +305,12 @@ describe("ReplayPage 작업 공간", () => {
     expect(tabs()).toEqual(DEFAULT_TABS);
     // 머리말과 재생 막대는 패널 밖에 그대로 있다
     expect(screen.getByRole("group", { name: "재생" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "요약 펼치기" })).toHaveAttribute("aria-expanded", "false");
     // 패널 안의 내용도 같은 커서를 본다: 패널 안에 초점이 있어도 ←/→ 가 단계를 옮긴다
     // 탭이 보인 뒤 패널 내용이 한 박자 늦게 붙을 수 있어 기다린다 (CI 에서 간헐 실패, 12-04)
     await screen.findByRole("list", { name: "단계 기록" });
     expect(current()).toHaveTextContent("지워졌습니다");
     fireEvent.keyDown(steps()[0] as HTMLElement, { key: "ArrowLeft" });
-    fireEvent.keyDown(screen.getByRole("tabpanel", { name: "Pod 별 생애" }), { key: "ArrowLeft" });
+    fireEvent.keyDown(screen.getByRole("tabpanel", { name: "관계 재연" }), { key: "ArrowLeft" });
     expect(current()).toHaveTextContent("컨테이너를 멈추고 있습니다");
     expect(stateText()).toContain(clock(134));
     // 탭 줄에서의 ←/→ 는 탭 사이를 옮기는 키라 커서를 건드리지 않는다
@@ -331,13 +354,13 @@ describe("ReplayPage 작업 공간", () => {
     expect(groups[1]).toHaveTextContent("종료 중");
   });
 
-  it("화면 구성(톱니바퀴)의 체크로 패널을 닫고 연다. Escape 로 닫힌다", async () => {
+  it("재연 설정(톱니바퀴)의 체크로 패널을 닫고 연다. Escape 로 닫힌다", async () => {
     await openWorkspace();
     const user = userEvent.setup();
-    const gear = screen.getByRole("button", { name: "화면 구성" });
+    const gear = screen.getByRole("button", { name: "재연 설정" });
     expect(gear).toHaveAttribute("aria-expanded", "false");
     await user.click(gear);
-    const menu = screen.getByRole("dialog", { name: "화면 구성" });
+    const menu = screen.getByRole("dialog", { name: "재연 설정" });
     const box = (name: RegExp) => within(menu).getByRole("checkbox", { name });
     expect(box(/^파드 수 흐름/)).toBeChecked();
     expect(box(/^경고만/)).not.toBeChecked();
@@ -363,9 +386,9 @@ describe("ReplayPage 작업 공간", () => {
     await user.click(within(warnings[0] as HTMLElement).getByRole("button"));
     expect(stateText()).toContain(clock(128));
     // 메뉴 밖을 눌렀으므로 메뉴는 닫혔다
-    expect(screen.queryByRole("dialog", { name: "화면 구성" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "재연 설정" })).toBeNull();
     await user.click(gear);
-    const again = screen.getByRole("dialog", { name: "화면 구성" });
+    const again = screen.getByRole("dialog", { name: "재연 설정" });
     const box2 = (name: RegExp) => within(again).getByRole("checkbox", { name });
 
     // 다시 켜면 기본 자리(Pod 별 생애 옆의 탭)로 돌아온다
@@ -381,16 +404,16 @@ describe("ReplayPage 작업 공간", () => {
 
     // Escape 로 닫히고 초점이 톱니바퀴로 돌아간다
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog", { name: "화면 구성" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "재연 설정" })).toBeNull();
     expect(gear).toHaveFocus();
   });
 
-  it("패널의 닫기 버튼으로 닫아도 화면 구성의 체크가 따라 꺼진다", async () => {
+  it("패널의 닫기 버튼으로 닫아도 재연 설정의 체크가 따라 꺼진다", async () => {
     await openWorkspace();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "이 시각의 상태 패널 닫기" }));
     await waitFor(() => expect(tabs()).toEqual(["관계 재연", "Pod 별 생애", "파드 수 흐름", "단계 기록"]));
-    await user.click(screen.getByRole("button", { name: "화면 구성" }));
-    expect(within(screen.getByRole("dialog", { name: "화면 구성" })).getByRole("checkbox", { name: /^이 시각의 상태/ })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "재연 설정" }));
+    expect(within(screen.getByRole("dialog", { name: "재연 설정" })).getByRole("checkbox", { name: /^이 시각의 상태/ })).not.toBeChecked();
   });
 });

@@ -3,17 +3,18 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import type { StoryStep } from "../../api/types";
 import { WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
+import { stepLine } from "../../lib/feedText";
 import { actorLabel, describeStep, stepKey, stepTime } from "../../lib/replay";
 import { useElementSize } from "../../lib/hooks";
 import { formatClock, formatFull, parseTime } from "../../lib/time";
 
 const ROW_HEIGHT = 60;
-/** 좁은 패널에서는 네 칸을 세 줄로 접는다. */
-const COMPACT_ROW_HEIGHT = 82;
+/** 좁은 패널에서는 네 칸을 두 줄로 접는다. */
+const COMPACT_ROW_HEIGHT = 58;
 const COMPACT_BELOW = 700;
 const GRID = "grid grid-cols-[var(--time-col)_148px_minmax(0,0.9fr)_minmax(0,1.6fr)] items-center gap-4 px-5";
 
-const Row = memo(function Row({ step, current, past, refTime, compact, onPick }: { step: StoryStep; current: boolean; past: boolean; refTime: number; compact: boolean; onPick: (t: number) => void }) {
+const Row = memo(function Row({ step, current, refTime, compact, onPick }: { step: StoryStep; current: boolean; refTime: number; compact: boolean; onPick: (t: number) => void }) {
   const ms = parseTime(step.at);
   const playMs = stepTime(step);
   const what = describeStep(step);
@@ -22,37 +23,32 @@ const Row = memo(function Row({ step, current, past, refTime, compact, onPick }:
   const detail = step.type === "event" ? step.message : sec ? `${step.message ?? ""}${step.target && step.target !== (step.message ?? "").split(" ")[0] ? ` → ${step.target}` : ""}` : undefined;
   const tone = `border-b border-l-4 border-line text-left focus-visible:outline-offset-[-2px] ${
     current ? "border-l-accent bg-accent-soft" : sec ? "border-l-st-error bg-st-error-soft/40 hover:bg-raised" : warn ? "border-l-st-degraded hover:bg-raised" : "border-l-transparent hover:bg-raised"
-  } ${past || current ? "" : "opacity-60"}`;
+  }`;
   const warnText = sec ? "font-bold text-st-error" : "font-bold text-st-degraded";
   if (compact) {
-    // 좁은 패널: 시각 · 누가 / 무슨 일 / 대상 · 원문. 읽는 순서는 넓은 표와 같다.
+    const line = stepLine(step);
+    // 좁은 패널: 시각과 무슨 일 / 대상과 누가. 원문은 목록 아래에 지금 단계의 것만 나온다.
     return (
-      <button type="button" onClick={() => (playMs === null ? undefined : onPick(playMs))} aria-current={current ? "step" : undefined} title="이 단계의 시각으로 옮기기" className={`flex h-full w-full flex-col justify-center gap-0.5 px-4 ${tone}`}>
-        <span className="flex w-full min-w-0 items-baseline gap-2.5">
-          <time dateTime={step.at} title={ms === null ? undefined : formatFull(ms)} className="tnum shrink-0 text-sm font-semibold whitespace-nowrap text-ink">
+      <button type="button" onClick={() => (playMs === null ? undefined : onPick(playMs))} aria-current={current ? "step" : undefined} title={detail ? `${step.reason}: ${detail}` : "이 단계의 시각으로 옮기기"} className={`flex h-full w-full flex-col justify-center gap-1 px-4 ${tone}`}>
+        <span className="flex w-full min-w-0 items-center gap-2.5">
+          <time dateTime={step.at} title={ms === null ? undefined : formatFull(ms)} className="tnum shrink-0 text-sm whitespace-nowrap text-ink-2">
             {ms === null ? "—" : formatClock(ms, refTime)}
           </time>
-          <span className={`truncate text-xs ${step.source === "" ? "text-ink-3" : "font-medium text-ink-2"}`} title={step.source || "구성요소의 기록이 아니라, 수집기가 관측한 상태 변화입니다"}>
-            {actorLabel(step.source)}
+          <span className={`flex min-w-0 items-center gap-1.5 text-sm ${warn ? warnText : "font-semibold text-ink"}`}>
+            {warn ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
+            {warn ? <span className="sr-only">경고: </span> : null}
+            <span className="truncate" title={what.text}>
+              {line.text}
+            </span>
           </span>
           {step.count !== undefined && step.count > 1 ? <span className="tnum ml-auto shrink-0 text-xs font-semibold text-ink-3">{step.count}번</span> : null}
         </span>
-        <span className={`flex w-full min-w-0 items-center gap-1.5 text-sm ${warn ? warnText : "font-medium text-ink"}`}>
-          {warn ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
-          {warn ? <span className="sr-only">경고: </span> : null}
-          <span className="truncate" title={what.text}>
-            {what.text}
-          </span>
-        </span>
         <span className="flex w-full min-w-0 items-center gap-2 text-xs text-ink-3">
-          <KindBadge kind={step.object.kind} className="h-5" />
-          <span className="max-w-[55%] shrink-0 truncate text-ink-2" title={step.object.name}>
-            {step.object.name}
+          <KindBadge kind={line.object.kind} className="h-5" />
+          <span className="min-w-0 truncate text-ink-2" title={line.object.name}>
+            {line.object.name}
           </span>
-          <span className="truncate" title={detail ? `${step.reason}: ${detail}` : step.reason}>
-            {what.translated && (step.type === "event" || sec) ? <span className="mr-1.5 font-mono">{step.reason}</span> : null}
-            {detail}
-          </span>
+          {step.source ? <span className="ml-auto shrink-0">{actorLabel(step.source)}</span> : null}
         </span>
       </button>
     );
@@ -111,7 +107,7 @@ export const StepList = memo(function StepList({
   refTime: number;
   /** 스크롤을 부드럽게 움직일지 (움직임 줄이기 설정이면 false) */
   smooth: boolean;
-  /** 패널 안: 남는 높이를 다 쓰고, 폭이 좁으면 행을 세 줄로 접는다 */
+  /** 패널 안: 남는 높이를 다 쓰고, 폭이 좁으면 행을 두 줄로 접는다 */
   fill?: boolean;
   /** 목록의 이름 (화면 낭독기용) */
   label?: string;
@@ -122,7 +118,7 @@ export const StepList = memo(function StepList({
   // 탭 뒤로 숨으면 크기가 0 으로 보고된다. 그때는 마지막으로 보였던 폭을 그대로 쓴다.
   const [width, setWidth] = useState<number | null>(null);
   if (size && size.width > 0 && size.width !== width) setWidth(size.width);
-  const compact = fill && width !== null && width < COMPACT_BELOW;
+  const compact = width !== null && width < COMPACT_BELOW;
   const rowHeight = compact ? COMPACT_ROW_HEIGHT : ROW_HEIGHT;
   const virtualizer = useVirtualizer({
     count: steps.length,
@@ -171,7 +167,7 @@ export const StepList = memo(function StepList({
             if (!step) return null;
             return (
               <div key={stepKey(step, v.index)} role="listitem" className="absolute top-0 left-0 w-full" style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
-                <Row step={step} current={v.index === currentIndex} past={v.index < currentIndex} refTime={refTime} compact={compact} onPick={onPick} />
+                <Row step={step} current={v.index === currentIndex} refTime={refTime} compact={compact} onPick={onPick} />
               </div>
             );
           })}

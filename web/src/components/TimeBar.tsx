@@ -25,7 +25,7 @@ import {
   toIso,
 } from "../lib/time";
 import { useTimeline } from "../lib/useTimeline";
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, RewindIcon } from "./icons";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, RewindIcon } from "./icons";
 import { MomentPanel } from "./MomentPanel";
 import { useNarrow } from "../lib/useNarrow";
 
@@ -113,13 +113,12 @@ export function TimeBar() {
   const keyTimer = useRef<number | null>(null);
   const [openPref, setOpenPref] = useStoredFlag("kubescope.timebar.open", false);
   const refresh = useRefreshSetting();
-  const [hintSeen, setHintSeen] = useStoredFlag("kubescope.timebar.hintSeen", false);
 
   const draftActive = draft !== null && (draft.committedFrom === undefined || draft.committedFrom === url.atMs);
   const cursor = draftActive ? draft.value : url.atMs;
   const isLive = cursor === null;
-  // 과거를 보는 중이면 항상 펼친다. LIVE 에서는 사용자가 고른 대로.
-  const open = openPref || url.atMs !== null || !isLive;
+  // 구간을 골라 재생하는 동안은 막대가 있어야 한다. 그 밖에는 사용자가 고른 대로.
+  const open = openPref || url.clip !== null;
 
   const commit = useCallback(
     (value: number | null, patch?: UrlPatch) => {
@@ -277,18 +276,37 @@ export function TimeBar() {
       ? "시간 기록을 불러오지 못했습니다."
       : "시간 기록을 불러오는 중…";
 
+  const steps = (
+    <div className="flex items-center gap-1" role="group" aria-label="문제가 생긴 시점으로 이동">
+      <button type="button" className={btn} disabled={prevBad === null} onClick={() => jump(prevBad)} aria-label="이전 문제 시점" title="경고가 있었거나 리소스가 나빠진 바로 앞 시점으로 갑니다">
+        <ChevronLeftIcon width={14} height={14} />
+        이전 문제
+      </button>
+      <button type="button" className={btn} disabled={nextBad === null} onClick={() => jump(nextBad)} aria-label="다음 문제 시점" title="경고가 있었거나 리소스가 나빠진 바로 다음 시점으로 갑니다">
+        다음 문제
+        <ChevronRightIcon width={14} height={14} />
+      </button>
+    </div>
+  );
+
   if (!open) {
     return (
-      <footer className="flex h-12 shrink-0 items-center gap-3 border-t border-line bg-surface px-3 sm:px-5">
-        <span className="inline-flex shrink-0 items-center gap-2 text-base font-bold text-live">
-          <span className="live-dot inline-block h-2.5 w-2.5 rounded-full bg-live" aria-hidden />
-          지금 (LIVE)
-        </span>
-        <span className="hidden shrink-0 text-sm font-semibold text-ink-2 sm:inline">{refreshLabel(refresh)}</span>
-        <span className="hidden min-w-0 truncate sm:inline text-sm text-ink-2">{summary}</span>
+      <footer className={`flex h-12 shrink-0 items-center gap-3 border-t bg-surface px-3 sm:px-5 ${isLive ? "border-line" : "border-past-line"}`} aria-label="시점 이동">
+        {isLive ? (
+          <>
+            <span className="inline-flex shrink-0 items-center gap-2 text-base font-bold text-live">
+              <span className="live-dot inline-block h-2.5 w-2.5 rounded-full bg-live" aria-hidden />
+              지금 (LIVE)
+            </span>
+            <span className="hidden shrink-0 text-sm font-semibold text-ink-2 sm:inline">{refreshLabel(refresh)}</span>
+          </>
+        ) : (
+          steps
+        )}
+        <span className="hidden min-w-0 truncate text-sm text-ink-2 sm:inline">{summary}</span>
         <button type="button" onClick={() => setOpenPref(true)} aria-expanded={false} className={`${btn} ml-auto`}>
           <RewindIcon width={15} height={15} />
-          과거 시점 보기
+          {isLive ? "과거 시점 보기" : "막대 펼치기"}
         </button>
       </footer>
     );
@@ -298,21 +316,11 @@ export function TimeBar() {
 
   return (
     <footer className={`shrink-0 border-t bg-surface px-5 pt-2.5 pb-2 ${isLive ? "border-line" : "border-past-line"}`} aria-label="시점 이동">
-      {/* 제목과 조작 */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <h2 className="display text-lg">시점 이동</h2>
-        <span className="text-sm text-ink-2">{summary}</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1" role="group" aria-label="문제가 생긴 시점으로 이동">
-            <button type="button" className={btn} disabled={prevBad === null} onClick={() => jump(prevBad)} title="경고가 있었거나 리소스가 나빠진 바로 앞 시점으로 갑니다">
-              <ChevronLeftIcon width={14} height={14} />
-              이전 문제 시점
-            </button>
-            <button type="button" className={btn} disabled={nextBad === null} onClick={() => jump(nextBad)} title="경고가 있었거나 리소스가 나빠진 바로 다음 시점으로 갑니다">
-              다음 문제 시점
-              <ChevronRightIcon width={14} height={14} />
-            </button>
-          </div>
+        <h2 className="sr-only">시점 이동</h2>
+        <span className="text-sm text-ink-2 max-sm:hidden">막대를 누르면 그때의 화면을 보고, 끌면 구간을 골라 재생합니다</span>
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {steps}
           <div role="radiogroup" aria-label="보이는 시간 범위" className="flex overflow-hidden rounded-md border border-line-strong">
             {ranges.map((r) => {
               const active = r.key === url.range;
@@ -332,18 +340,7 @@ export function TimeBar() {
               );
             })}
           </div>
-          <button
-            type="button"
-            aria-pressed={isLive}
-            onClick={() => commit(null)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm font-bold whitespace-nowrap ${
-              isLive ? "border-transparent bg-live-soft text-live" : "border-past bg-past text-surface hover:opacity-90"
-            }`}
-          >
-            <span className={`inline-block h-2 w-2 rounded-full ${isLive ? "live-dot bg-live" : "bg-surface"}`} aria-hidden />
-            지금 (LIVE)
-          </button>
-          {isLive ? (
+          {url.clip === null ? (
             <button type="button" onClick={() => setOpenPref(false)} aria-expanded aria-label="시점 이동 접기" title="접기" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-ink">
               <ChevronDownIcon />
             </button>
@@ -351,25 +348,16 @@ export function TimeBar() {
         </div>
       </div>
 
-      {!hintSeen ? (
-        <p className="mt-1.5 flex items-center gap-2 rounded-md bg-accent-soft px-3 py-1.5 text-sm font-medium text-accent">
-          <span className="min-w-0">막대를 클릭하면 그 시각의 클러스터와 그 무렵 일어난 일을 봅니다. 빈 곳을 끌면 구간을 골라 재생할 수 있고, 손잡이를 끌면 시점만 옮깁니다. 키보드로는 ←/→ 로 한 칸씩, End 로 지금으로 돌아옵니다.</span>
-          <button type="button" onClick={() => setHintSeen(true)} aria-label="안내 닫기" className="ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-surface">
-            <CloseIcon width={14} height={14} />
-          </button>
-        </p>
-      ) : null}
-
       {/* 줄 이름 + 막대 */}
       <div className="mt-7 flex items-stretch gap-3">
-        <div className="flex w-[132px] shrink-0 flex-col text-sm font-semibold" style={{ gap: LANE_GAP }} aria-hidden>
-          <span className="flex items-center gap-2 text-st-degraded" style={{ height: LANE_H }}>
+        <div className="tnum flex w-[84px] shrink-0 flex-col text-sm font-semibold" style={{ gap: LANE_GAP }} aria-hidden>
+          <span className="flex items-center gap-2 text-st-degraded" style={{ height: LANE_H }} title={`최근 ${rangeLabel}의 경고 이벤트`}>
             <span className="inline-block h-3 w-3 shrink-0 bg-st-degraded" />
-            경고 이벤트
+            경고 {totals.warnings.toLocaleString("ko-KR")}
           </span>
-          <span className="flex items-center gap-2 text-st-error" style={{ height: LANE_H }}>
+          <span className="flex items-center gap-2 text-st-error" style={{ height: LANE_H }} title={`최근 ${rangeLabel} 동안 나빠진 리소스`}>
             <span className="inline-block h-3 w-3 shrink-0 bg-st-error" />
-            나빠진 리소스
+            나빠짐 {totals.bad.toLocaleString("ko-KR")}
           </span>
         </div>
 
@@ -444,7 +432,7 @@ export function TimeBar() {
               <div
                 data-handle
                 className={`tnum pointer-events-auto absolute bottom-full mb-0.5 flex h-6 cursor-ew-resize items-center gap-1 rounded-md px-2 text-sm font-bold whitespace-nowrap text-surface ${isLive ? "bg-live" : "bg-past"} ${
-                  cursorFraction > 0.9 ? "right-[-6px]" : cursorFraction < 0.1 ? "left-[-6px]" : "left-1/2 -translate-x-1/2"
+                  cursorFraction > (axisNarrow ? 0.7 : 0.9) ? "right-[-6px]" : cursorFraction < (axisNarrow ? 0.3 : 0.1) ? "left-[-6px]" : "left-1/2 -translate-x-1/2"
                 }`}
               >
                 <svg width="8" height="12" viewBox="0 0 8 12" fill="currentColor" aria-hidden>
@@ -460,16 +448,22 @@ export function TimeBar() {
             </div>
           </div>
 
-          <div ref={axisRef} className="relative mt-1.5 h-4 text-2xs text-ink-3" aria-hidden>
+          <div ref={axisRef} className="relative mt-1.5 h-4 text-2xs text-ink-3">
             {ticks.map((t, i) => (
               <span
                 key={i}
+                aria-hidden
                 className={`tnum absolute top-0 whitespace-nowrap ${i === 0 ? "" : i === ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2"}`}
                 style={{ left: `${(i / (ticks.length - 1)) * 100}%` }}
               >
-                {i === ticks.length - 1 && win.anchoredToNow ? "지금" : formatTick(t, win.to - win.from)}
+                {i === ticks.length - 1 && win.anchoredToNow ? (isLive ? "지금" : "") : formatTick(t, win.to - win.from)}
               </span>
             ))}
+            {!isLive && win.anchoredToNow ? (
+              <button type="button" onClick={() => commit(null)} title="지금으로 돌아갑니다" className="absolute -top-1 right-0 rounded px-1 text-xs font-bold text-live underline-offset-2 hover:underline">
+                지금
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

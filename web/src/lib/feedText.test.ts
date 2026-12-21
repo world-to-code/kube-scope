@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Change, KubeEvent, Kind, Status } from "../api/types";
-import { eventLines, eventName, strandsOf, summarizeChanges } from "./feedText";
+import type { Change, KubeEvent, Kind, Status, StoryStep } from "../api/types";
+import { eventLines, eventName, stepLine, strandsOf, summarizeChanges } from "./feedText";
+import { keySteps } from "./replay";
 
 let n = 0;
 const at = (min: number) => new Date(Date.UTC(2026, 11, 22, 3, min)).toISOString();
@@ -71,5 +72,33 @@ describe("이벤트", () => {
     const lines = eventLines([e(9, "Pulled", "ok", { severity: "INFO" }), e(8, "BackOff", "a"), e(3, "BackOff", "a"), e(2, "BackOff", "b"), e(1, "Quarantined", "x")]);
     expect(lines.map((l) => [l.latest.reason, l.latest.message, l.count])).toEqual([["Quarantined", "x", 2], ["BackOff", "a", 4], ["BackOff", "b", 2], ["Pulled", "ok", 2]]);
     expect(lines[1]?.firstTs).toBe(at(2));
+  });
+});
+
+describe("재연의 단계 한 줄", () => {
+  const rs = { uid: "r", kind: "ReplicaSet" as const, namespace: "shop", name: "web-1" };
+  const pod = { uid: "p", kind: "Pod" as const, namespace: "shop", name: "web-1-a" };
+  const step = (p: Partial<StoryStep>): StoryStep => ({ at: "2026-12-01T00:00:00Z", type: "change", source: "", reason: "", object: pod, ...p });
+
+  it("파드 수 변경은 바뀐 ReplicaSet 과 숫자만 적는다", () => {
+    const line = stepLine(step({ type: "event", reason: "ScalingReplicaSet", message: "Scaled up replica set web-1 from 0 to 1", object: { ...rs, uid: "d", kind: "Deployment", name: "web" } }));
+    expect(line).toEqual({ text: "파드 0 → 1개로 늘림", object: { kind: "ReplicaSet", name: "web-1" } });
+  });
+
+  it("상태 변화는 앞뒤 상태와 까닭을, 설정 변경은 바뀐 키를 적는다", () => {
+    expect(stepLine(step({ change: "Updated", prevStatus: "pending", status: "error", reason: "ErrImagePull" })).text).toBe("대기 → 오류, 이미지를 받지 못함");
+    expect(stepLine(step({ change: "Updated", prevStatus: "pending", status: "healthy" })).text).toBe("대기 → 정상");
+    expect(stepLine(step({ change: "Deleted", status: "terminating" })).text).toBe("지워짐");
+    expect(stepLine(step({ type: "config", keys: ["application.yaml"] })).text).toBe("설정 변경: application.yaml");
+  });
+
+  it("주요 단계는 되풀이되는 이벤트와 ReplicaSet 의 상태를 빼고, 남는 것이 없으면 전부다", () => {
+    const pulled = step({ type: "event", reason: "Pulled", severity: "INFO" });
+    const warn = step({ type: "event", reason: "BackOff", severity: "WARN" });
+    const ready = step({ change: "Updated", prevStatus: "pending", status: "healthy" });
+    const ending = step({ change: "Updated", prevStatus: "healthy", status: "terminating" });
+    const owner = step({ object: rs, change: "Updated", prevStatus: "pending", status: "healthy" });
+    expect(keySteps([pulled, warn, ready, ending, owner])).toEqual([warn, ready]);
+    expect(keySteps([pulled])).toEqual([pulled]);
   });
 });

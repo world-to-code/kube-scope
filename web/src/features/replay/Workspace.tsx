@@ -76,7 +76,7 @@ function Empty() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 bg-surface px-6 text-center">
       <p className="text-lg font-bold text-ink">열려 있는 패널이 없습니다</p>
-      <p className="text-sm text-ink-2">오른쪽 위의 화면 구성(톱니바퀴)에서 볼 패널을 고르세요.</p>
+      <p className="text-sm text-ink-2">오른쪽 위의 재연 설정(톱니바퀴)에서 볼 패널을 고르세요.</p>
       <button type="button" onClick={dock?.reset} className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised">
         기본 배치로 되돌리기
       </button>
