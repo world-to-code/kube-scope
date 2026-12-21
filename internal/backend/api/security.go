@@ -367,6 +367,15 @@ func (s *podSettings) findings() []Finding {
 		}
 		return !c.RunAsNonRoot
 	})
+	add("nonRootNotDeclared", "low", func(i int) bool {
+		c := s.Containers[i]
+		return c.RunAsUser != nil && *c.RunAsUser != 0 && !c.RunAsNonRoot // restricted 는 runAsNonRoot 를 적어야 통과한다
+	})
+	add("capabilitiesAdded", "low", func(i int) bool {
+		return slices.ContainsFunc(s.Containers[i].CapAdd, func(c string) bool {
+			return slices.Contains(baselineCaps, capName(c)) && capName(c) != "NET_BIND_SERVICE"
+		})
+	})
 	// privileged 면 아래 둘은 이미 뜻이 없다
 	add("privilegeEscalation", "low", func(i int) bool { return !s.Containers[i].Privileged && !s.Containers[i].NoEscalation })
 	add("capabilitiesNotDropped", "low", func(i int) bool {

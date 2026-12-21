@@ -75,6 +75,14 @@ sidebar:
 
 리소스를 만들거나 YAML 을 고치는 화면에서도 네트워크 정책이면 "통신 영향 보기" 가 나옵니다.
 
+### Pod 권한
+
+![baseline 기준을 걸면 거절될 워크로드와 고칠 설정](../../../assets/screens/pod-standards.png)
+
+쿠버네티스의 파드 보안 기준(baseline, restricted)을 네임스페이스에 걸면 새 파드가 거절될 워크로드를 보여 줍니다. 펼치면 걸린 설정과 매니페스트에 적을 값이 나옵니다.
+
+AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않으므로, 걸기 전에 화면에 나오는 `kubectl label --dry-run=server` 로 API 서버에 한 번 더 물어보세요.
+
 ### 클러스터
 
 ![클러스터 화면: 노드마다 버전, 런타임, CPU와 메모리 사용률](../../../assets/screens/cluster.png)

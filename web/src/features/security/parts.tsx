@@ -1,5 +1,9 @@
-import type { Coverage, SecurityFinding } from "../../api/types";
+import { Link } from "react-router";
+import type { Coverage, ResourceRef, SecurityFinding } from "../../api/types";
+import { KindBadge } from "../../components/KindBadge";
 import { WarnIcon } from "../../components/icons";
+import { namespaceParam } from "../../lib/kinds";
+import { carrySearch, useUrlState } from "../../lib/params";
 import { COVERAGE_HINT, COVERAGE_LABEL, findingText } from "../../lib/security";
 
 const COVERAGE_CLASS: Record<Coverage, string> = {
@@ -33,5 +37,23 @@ export function FindingList({ findings, compact = false }: { findings: readonly 
         );
       })}
     </ul>
+  );
+}
+
+/** 관계 그래프로 가는 리소스 이름 */
+export function TargetLink({ target, count }: { target: ResourceRef; count?: number }) {
+  const [url] = useUrlState();
+  return (
+    <span className="flex min-w-0 items-center gap-2.5">
+      <KindBadge kind={target.kind} />
+      <Link
+        to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(target.namespace), uid: target.uid }) }}
+        title={`${target.name}: 관계 그래프에서 보기`}
+        className="min-w-0 truncate text-sm font-bold text-ink hover:text-accent hover:underline"
+      >
+        {target.name}
+      </Link>
+      {count !== undefined && target.kind !== "Pod" ? <span className="tnum shrink-0 text-xs text-ink-3">Pod {count}개</span> : null}
+    </span>
   );
 }

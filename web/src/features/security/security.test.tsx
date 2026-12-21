@@ -122,13 +122,28 @@ describe("SecurityPage", () => {
   it("Pod 권한과 Kyverno 위반 (같은 소유자는 한 줄)", async () => {
     stubFetch({ "/api/v1/security": () => DATA });
     renderApp(<SecurityPage />, "/security?view=pods");
-    expect(await screen.findByText("특권 컨테이너")).toBeInTheDocument();
+    const row = within(await screen.findByRole("list", { name: "네임스페이스별 결과" })).getAllByRole("listitem")[0] as HTMLElement;
+    expect(row).toHaveTextContent("1/3개 거절"); // safe, web, agent 가운데 agent
+    expect(row).toHaveTextContent("privileged: false");
+    expect(row).toHaveTextContent("--dry-run=server");
     await userEvent.click(screen.getByRole("button", { name: "Kyverno 검사" }));
     expect(screen.getByText("기록만 함 (Audit)")).toBeInTheDocument();
     const rows = within(screen.getByRole("list", { name: "통과하지 못한 리소스" })).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("backup");
     expect(rows[0]).toHaveTextContent("2건");
+  });
+
+  it("restricted 는 낮은 항목까지 보고, 설정을 모르면 통과라고 하지 않는다", async () => {
+    const root = { code: "mayRunAsRoot", severity: "low" as const, containers: ["web"] };
+    stubFetch({ "/api/v1/security": () => ({ ...DATA, pods: [pod("a", { findings: [root] }), pod("b", { settings: false })] }) });
+    renderApp(<SecurityPage />, "/security?view=pods");
+    const list = await screen.findByRole("list", { name: "네임스페이스별 결과" });
+    expect(list).toHaveTextContent("일부 확인 못 함");
+    expect(list).not.toHaveTextContent("모두 통과");
+    await userEvent.click(screen.getByRole("button", { name: "restricted" }));
+    expect(list).toHaveTextContent("1/2개 거절");
+    expect(list).toHaveTextContent("runAsNonRoot: true");
   });
 
   it("수집하지 않은 것을 없다고 하지 않는다", async () => {
