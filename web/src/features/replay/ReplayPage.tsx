@@ -21,6 +21,7 @@ import {
   commitUrl,
   shortRevision,
   filterSteps,
+  keySteps,
   formatElapsed,
   stateAt,
   stepIndexAt,
@@ -93,14 +94,16 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const [cursorState, setCursor] = useState<number | null>(() => parseTime(sp.get("t")));
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>(4);
-  const cursor = Math.min(domain.to, Math.max(domain.from, cursorState ?? domain.to));
+  const cursor = Math.min(domain.to, Math.max(domain.from, cursorState ?? domain.from));
   const atEnd = cursor >= domain.to;
 
   const actorParam = sp.get("actor");
   // 출처가 빈 문자열인 것(관측된 상태 변화)은 URL 에 "__change" 로 적는다.
   const actor = actorParam === null ? null : actorParam === "__change" ? "" : actorParam;
   const objectUid = sp.get("obj");
-  const steps = useMemo(() => filterSteps(story.steps, actor, objectUid), [story.steps, actor, objectUid]);
+  // 고른 누가·대상이 있으면 그 단계는 전부 보여 준다.
+  const allSteps = sp.get("steps") === "all" || actor !== null || objectUid !== null;
+  const steps = useMemo(() => (allSteps ? filterSteps(story.steps, actor, objectUid) : keySteps(story.steps)), [allSteps, story.steps, actor, objectUid]);
   const currentIndex = useMemo(() => stepIndexAt(steps, cursor), [steps, cursor]);
 
   const [showOld] = useStoredFlag(OLD_REPLICA_SETS, false);
@@ -158,12 +161,12 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
     return () => window.clearInterval(id);
   }, [playing, speed, reduced]);
 
-  // 멈춰 있을 때의 커서 위치를 URL 에 둔다 (그 순간을 링크로 나눌 수 있게). 끝에 있으면 지운다.
+  // 멈춰 있을 때의 커서 위치를 URL 에 둔다 (그 순간을 링크로 나눌 수 있게). 처음에 있으면 지운다.
   useEffect(() => {
     if (playing) return;
-    const id = window.setTimeout(() => patch({ t: cursorState === null || cursorState >= domain.to ? null : new Date(cursor).toISOString() }), 250);
+    const id = window.setTimeout(() => patch({ t: cursorState === null || cursor <= domain.from ? null : new Date(cursor).toISOString() }), 250);
     return () => window.clearTimeout(id);
-  }, [playing, cursorState, cursor, domain.to, patch]);
+  }, [playing, cursorState, cursor, domain.from, patch]);
 
   // 키보드: 스페이스 = 재생/일시정지, ←/→ = 이전/다음 단계. 입력 칸에서는 건드리지 않는다.
   useEffect(() => {
@@ -209,13 +212,13 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const wide = useMediaQuery(DOCK_QUERY);
   const dockMode = wide && typeof window.matchMedia === "function";
   const dock = useDock();
-  const [headerOpen, setHeaderOpen] = useStoredFlag("kubescope.replay.header.open", false);
-  /** 요약을 다 펼쳐 보이는가. 쌓기에서는 늘 펼친다. */
-  const full = !dockMode || headerOpen;
+  const [deploysOpen, setDeploysOpen] = useStoredFlag("kubescope.replay.deploys.open", false);
+  /** 처음부터 끝까지 트는 데 걸리는 시간 */
+  const playMs = clock.toPlay(domain.to) - clock.toPlay(domain.from);
 
   const view = useMemo<ReplayView>(
-    () => ({ story, win, domain, refTime, cursor, playing, reduced, live, scene, until, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state }),
-    [story, win, domain, refTime, cursor, playing, reduced, live, scene, until, seek, patch, showAll, canZoom, steps, currentIndex, actorParam, objectUid, state],
+    () => ({ story, win, domain, refTime, cursor, playing, reduced, live, scene, until, seek, patch, showAll, canZoom, steps, allSteps, playMs, currentIndex, actorParam, objectUid, state }),
+    [story, win, domain, refTime, cursor, playing, reduced, live, scene, until, seek, patch, showAll, canZoom, steps, allSteps, playMs, currentIndex, actorParam, objectUid, state],
   );
 
   // ---- 구간 바꾸기 ----
@@ -256,18 +259,44 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
       </button>
     </span>
   );
-  const windowText = (
-    <span className="tnum whitespace-nowrap" title={`${formatFull(win.from)} ~ ${formatFull(win.to)}`}>
-      구간 <span className="font-bold text-ink">{formatClock(win.from, refTime)}</span> ~ <span className="font-bold text-ink">{live ? "지금" : formatClock(win.to, refTime)}</span> ({formatElapsed(win.to - win.from)})
-    </span>
+  const windowText = `${formatClock(win.from, refTime)} ~ ${live ? "지금" : formatClock(win.to, refTime)} (${formatElapsed(win.to - win.from)})`;
+  const windowSelect = (
+    <select
+      aria-label="재연 구간"
+      title={`${formatFull(win.from)} ~ ${formatFull(win.to)}${live ? `\n지금까지 이어지는 구간, ${refreshLabel(refresh)}` : ""}`}
+      value=""
+      onChange={(e) => (e.target.value === "widen" ? widen() : recent(Number(e.target.value)))}
+      className="tnum h-9 min-w-0 rounded-md border border-line-strong bg-surface px-2 text-sm font-semibold text-ink hover:border-ink-3 max-sm:w-full"
+    >
+      <option value="" disabled>
+        {windowText}
+      </option>
+      <option value="widen" disabled={win.to - win.from >= MAX_SPAN}>
+        구간 2배로 넓히기
+      </option>
+      <option value="1">최근 1시간</option>
+      <option value="6">최근 6시간</option>
+    </select>
+  );
+
+  const settings = (
+    <LayoutMenu
+      open={dock.open}
+      dock={dockMode}
+      skipQuiet={skipQuiet}
+      onSkipQuiet={setSkipQuiet}
+      notes={warnCount > 0 ? { warn: `${warnCount.toLocaleString("ko-KR")}건` } : undefined}
+      onToggle={dock.toggle}
+      onReset={dock.reset}
+    />
   );
 
   return (
     <ReplayViewContext.Provider value={view}>
       <div className={`h-full bg-bg ${dockMode ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`} data-testid="replay" data-layout={dockMode ? "dock" : "stack"}>
         {/* ---- 한 줄 요약 ---- */}
-        <header className={`shrink-0 bg-surface px-5 ${full ? "pt-4 pb-5" : "pt-2.5 pb-3"}`}>
-          <div className={`flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-ink-2 ${full ? "mb-2" : "mb-1.5"}`}>
+        <header className="shrink-0 bg-surface px-5 pt-3 pb-3">
+          <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-ink-2">
             <Link to={viaLink} className="font-semibold text-accent underline-offset-2 hover:underline">
               {VIA_LABEL[via].label}
             </Link>
@@ -275,19 +304,9 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
             <KindBadge kind={w.kind} />
             <span className="font-bold text-ink">{w.name}</span>
             <span>{namespaceLabel(w.namespace)}</span>
-            {state.status ? <StatusPill status={state.status} reason={state.reason} /> : null}
-            {dockMode ? (
-              <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                {full ? null : windowText}
-                {full ? null : windowButtons}
-                <button type="button" className={btn} aria-expanded={headerOpen} onClick={() => setHeaderOpen(!headerOpen)} title={headerOpen ? "요약을 접어 패널에 자리를 내줍니다" : "요약 전체와 배포 내역을 봅니다"}>
-                  {headerOpen ? "요약 접기" : "요약 펼치기"}
-                  <ChevronDownIcon width={14} height={14} className={headerOpen ? "rotate-180" : ""} />
-                </button>
-              </span>
-            ) : null}
+            <span className="ml-auto max-sm:ml-0 max-sm:w-full">{windowSelect}</span>
           </div>
-          <p className={full ? "display max-w-[70ch] text-2xl text-balance text-ink" : "display line-clamp-2 text-lg text-ink"} title={full ? undefined : headline.text} data-testid="headline">
+          <p className="display text-lg text-balance text-ink" data-testid="headline">
             {headline.text}
           </p>
           {jailed.length > 0 ? (
@@ -313,21 +332,20 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               <JailStories namespace={w.namespace} pods={jailed} />
             </div>
           ) : null}
-          {full ? (
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-2">
-              {windowText}
-              <span className="text-ink-3">{live ? `지금까지 이어지는 구간 — ${refreshLabel(refresh)}` : "끝이 고정된 과거 구간이라 자동 갱신하지 않습니다"}</span>
-              <span className="ml-auto">{windowButtons}</span>
-            </div>
-          ) : lastDeploy ? (
-            <p className="mt-1 truncate text-sm text-ink-2" data-testid="deploys-brief">
-              <span className="font-semibold text-ink">Argo CD 배포 {deploys.length}건</span> — <span className="tnum">{lastDeployMs === null ? "—" : formatClock(lastDeployMs, refTime)}</span> 앱 <span className="font-bold text-ink">{lastDeploy.application.name}</span> 커밋{" "}
-              <span className="font-mono font-bold text-ink">{shortRevision(lastDeploy.revision)}</span>
-              {deploys.length > 1 ? ` 외 ${deploys.length - 1}건` : ""}
-              <span className="text-ink-3"> · 자세한 내역은 요약 펼치기</span>
+          {lastDeploy ? (
+            <p className="mt-1 flex min-w-0 items-baseline gap-x-2 text-sm text-ink-2" data-testid="deploys-brief">
+              <span className="min-w-0 truncate">
+                <span className="tnum">{lastDeployMs === null ? "—" : formatClock(lastDeployMs, refTime)}</span> 배포 <span className="font-bold text-ink">{lastDeploy.application.name}</span>{" "}
+                <span className="font-mono font-bold text-ink">{shortRevision(lastDeploy.revision)}</span>
+                {lastDeploy.commit ? ` ${lastDeploy.commit.title}` : ""}
+              </span>
+              <button type="button" aria-expanded={deploysOpen} onClick={() => setDeploysOpen(!deploysOpen)} className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-accent hover:underline">
+                배포 {deploys.length}건 {deploysOpen ? "접기" : "보기"}
+                <ChevronDownIcon width={14} height={14} className={deploysOpen ? "rotate-180" : ""} />
+              </button>
             </p>
           ) : null}
-          {full && deploys.length > 0 ? (
+          {deploysOpen && deploys.length > 0 ? (
             <ul className="mt-3 flex flex-col gap-1.5 rounded-md border border-line bg-raised px-3 py-2.5 text-sm text-ink-2" data-testid="deploys" aria-label="이 구간의 Argo CD 배포">
               {deploys.map((d) => {
                 const url = commitUrl(d.repoURL, d.revision);
@@ -377,21 +395,22 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               })}
             </ul>
           ) : null}
-          {full && headline.quiet ? (
-            <p className="mt-3 rounded-md border border-line bg-raised px-3 py-2 text-sm text-ink-2">
-              이 구간에는 이 워크로드와 그 아래 Pod 에 기록된 변화가 없습니다. 위의 버튼으로 구간을 넓혀 보세요 (최대 24시간).
-            </p>
+          {headline.quiet ? (
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-2">
+              <span>구간을 넓히면 기록이 있을 수 있습니다 (최대 24시간).</span>
+              {windowButtons}
+            </div>
           ) : null}
           {recordedFrom !== null ? (
-            <p className={`text-sm text-ink-2 ${full ? "mt-3" : "mt-1"}`} data-testid="recorded-from">
+            <p className="mt-1 text-sm text-ink-2" data-testid="recorded-from">
               이 워크로드의 기록은 <span className="tnum font-bold text-ink">{formatClock(recordedFrom, refTime)}</span> 부터 있어, 거기서부터 재연합니다. 그 전의 일은 알 수 없습니다.
             </p>
           ) : null}
-          {story.truncated ? <p className={`text-sm text-st-degraded ${full ? "mt-3" : "mt-1"}`}>단계가 2,000개를 넘어 최근 것만 보여 줍니다. 구간을 줄이면 전부 볼 수 있습니다.</p> : null}
+          {story.truncated ? <p className="mt-1 text-sm text-st-degraded">단계가 2,000개를 넘어 최근 것만 보여 줍니다. 구간을 줄이면 전부 볼 수 있습니다.</p> : null}
         </header>
 
         {/* ---- 재생 ---- */}
-        <div className={`z-30 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-y border-line-strong bg-surface px-5 py-2.5 ${dockMode ? "relative" : "sticky top-0"}`} role="group" aria-label="재생">
+        <div className={`z-30 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-y border-line-strong bg-surface px-5 py-2 ${dockMode ? "relative" : "sticky top-0"}`} role="group" aria-label="재생">
           <div className="flex items-center gap-1.5">
             <button type="button" className={iconBtn} onClick={() => stepBy(-1)} aria-label="이전 단계" title="이전 단계 (←)">
               <StepBackIcon width={16} height={16} />
@@ -404,35 +423,27 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               className="inline-flex h-9 w-[104px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90"
             >
               {playing ? <PauseIcon width={15} height={15} /> : <PlayIcon width={15} height={15} />}
-              {playing ? "일시정지" : atEnd ? "처음부터" : "재생"}
+              {playing ? "일시정지" : atEnd ? "다시 재생" : "재생"}
             </button>
             <button type="button" className={iconBtn} onClick={() => stepBy(1)} aria-label="다음 단계" title="다음 단계 (→)">
               <StepForwardIcon width={16} height={16} />
             </button>
           </div>
-          <div role="group" aria-label="재생 속도" className="inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong" title="실제 시간의 몇 배로 재생할지. 일이 몰린 곳은 하나씩 볼 수 있게 더 천천히 갑니다">
-            {SPEEDS.map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-pressed={s === speed}
-                onClick={() => setSpeed(s)}
-                className={`tnum h-9 border-l border-line-strong px-2.5 text-sm font-semibold first:border-l-0 ${s === speed ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
-              >
-                {s}×
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className={skipQuiet ? btn.replace("border-line-strong bg-surface", "border-accent bg-accent-soft").replace("text-ink hover:bg-raised", "text-accent") : btn}
-            aria-pressed={skipQuiet}
-            onClick={() => setSkipQuiet(!skipQuiet)}
-            title="아무 일도 없는 동안은 다음 일까지 빨리 감습니다"
+          <select
+            aria-label="재생 속도"
+            title="실제 시간의 몇 배로 재생할지. 일이 몰린 곳은 하나씩 볼 수 있게 더 천천히 갑니다"
+            value={speed}
+            onChange={(e) => setSpeed(Number(e.target.value) as Speed)}
+            className="tnum h-9 shrink-0 rounded-md border border-line-strong bg-surface px-2 text-sm font-semibold text-ink hover:border-ink-3"
           >
-            조용한 구간 건너뛰기
-          </button>
-          <label className="relative flex min-w-[160px] flex-1 items-center gap-2 text-sm text-ink-2">
+            {SPEEDS.map((s) => (
+              <option key={s} value={s}>
+                {s}배속
+              </option>
+            ))}
+          </select>
+          {dockMode ? null : <span className="ml-auto flex sm:hidden">{settings}</span>}
+          <label className="relative flex min-w-[160px] flex-1 items-center max-sm:order-last max-sm:basis-full gap-2 text-sm text-ink-2">
             <span className="sr-only">재연 시각</span>
             {/* 손잡이의 절반(8px)만큼 안쪽이 실제로 움직이는 폭이다 */}
             <span className="pointer-events-none absolute inset-x-2 top-0 h-2" aria-hidden data-testid="slider-marks">
@@ -452,21 +463,21 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
             />
           </label>
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-sm" aria-live={playing ? "off" : "polite"} data-testid="state-at">
-            <span className="whitespace-nowrap text-ink-3">이 시각의 상태</span>
             <span className="tnum text-lg font-bold text-ink">{formatClock(cursor, refTime)}</span>
             {state.desired !== null ? (
               <span className="tnum whitespace-nowrap text-ink-2">
                 준비 <span className={`font-bold ${state.ready !== null && state.ready < state.desired ? "text-st-degraded" : "text-ink"}`}>{state.ready ?? "—"}</span>/{state.desired}
               </span>
             ) : null}
-            <span className="min-w-0 truncate text-ink-2" title={state.pods.map((p) => p.name).join("\n")}>
+            <span className="min-w-0 truncate text-ink-2 max-2xl:sr-only" title={state.pods.map((p) => p.name).join("\n")}>
               Pod {state.pods.length}개{state.pods.length > 0 ? `: ${summarizePods(state.pods)}` : ""}
             </span>
           </div>
-          <Link to={{ pathname: "/explore", search: `?${exploreSearch.toString()}` }} className={btn} title="관계 그래프에서 이 시각의 클러스터 상태를 봅니다">
-            <GraphIcon width={15} height={15} />이 시각의 클러스터 보기
+          {state.status ? <span className="max-sm:hidden" title={state.reason || undefined}><StatusPill status={state.status} /></span> : null}
+          <Link to={{ pathname: "/explore", search: `?${exploreSearch.toString()}` }} className="inline-flex h-9 shrink-0 items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-accent hover:underline" title="관계 그래프에서 이 시각의 클러스터 상태를 봅니다">
+            <GraphIcon width={15} height={15} />이 시각의 클러스터
           </Link>
-          {dockMode ? <LayoutMenu open={dock.open} notes={warnCount > 0 ? { warn: `${warnCount.toLocaleString("ko-KR")}건` } : undefined} onToggle={dock.toggle} onReset={dock.reset} /> : null}
+          <span className={dockMode ? "flex" : "hidden sm:flex"}>{settings}</span>
         </div>
 
         {dockMode ? (
@@ -488,9 +499,9 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
         ) : (
           <>
             <ScenePanel mode="stack" />
-            <CountPanel mode="stack" />
-            <LanesPanel mode="stack" />
             <StepsPanel mode="stack" />
+            <LanesPanel mode="stack" />
+            <CountPanel mode="stack" />
             <p className="flex items-start gap-2 border-t border-line bg-surface px-5 py-4 text-sm text-ink-2">
               <InfoIcon width={16} height={16} className="mt-0.5 shrink-0 text-ink-3" />
               <span>{LIMITS_NOTE}</span>

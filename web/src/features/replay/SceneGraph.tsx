@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
+import { Background, BackgroundVariant, Controls, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { resourceUsageQuery } from "../../api/queries";
 import type { Status } from "../../api/types";
@@ -13,7 +13,8 @@ import { STATUS_TEXT } from "../../components/statusClasses";
 import { useElementSize } from "../../lib/hooks";
 import { kindShape } from "../../lib/kindShape";
 import { KIND_SHORT, namespaceLabel, namespaceParam } from "../../lib/kinds";
-import { actorLabel, describeStep } from "../../lib/replay";
+import { stepLine } from "../../lib/feedText";
+import { formatElapsed } from "../../lib/replay";
 import { lastAtOrBefore, STAGES, sceneAt, sceneLayoutInput, sceneTimes, type NodeView, type SceneNode, type SceneView } from "../../lib/scene";
 import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { formatClock, parseTime, toIso } from "../../lib/time";
@@ -90,6 +91,9 @@ const Card = memo(function Card({ node, v, usage, selected, onSelect }: { node: 
   const detail = bad ? v.reason || STATUS_LABEL[v.status] : v.status === "terminating" ? STATUS_LABEL[v.status] : v.impact ? "문제와 이어져 있음" : "";
   const color = bad || v.status === "terminating" ? STATUS_TEXT[v.status] : v.impact ? STATUS_TEXT[v.impact] : "";
   const facts = v.life === "unrecorded" ? "아직 기록 없음" : v.serves === "unknown" ? "Pod 연결 기록 없음" : v.serves !== null ? `Pod ${v.serves}개로 연결` : v.counts ? `준비 ${v.counts.was !== null ? `${v.counts.was} → ` : ""}${v.counts.ready}/${v.counts.desired}` : "";
+  // 멀리서 보면 작은 글자는 읽히지 않는다. 종류와 상태, 이름만 크게 남긴다.
+  const far = useStore((s) => s.transform[2] < FAR);
+  const name = far && node.kind === "Pod" ? `…${node.name.split("-").slice(-1)[0] ?? node.name}` : node.name;
   const label = `${node.kind} ${node.name}, ${STATUS_LABEL[v.status]}${detail ? `, ${detail}` : ""}${v.phase ? `, ${v.phase}` : ""}${facts ? `, ${facts}` : ""}${shown ? `, ${usageText(shown).join(", ")}` : ""}`;
   return (
     <>
@@ -117,22 +121,22 @@ const Card = memo(function Card({ node, v, usage, selected, onSelect }: { node: 
             className={`flex h-full w-full items-center gap-2 ${v.pulse?.kind === "status" && v.status === "error" ? "scene-shake" : ""} ${node.kind === "Deployment" ? "pt-2.5" : node.kind === "ReplicaSet" ? "pt-1" : ""}`}
             style={{ paddingLeft: shape.padX + 2, paddingRight: shape.padX + 2 }}
           >
-            <StatusIcon status={v.status} size={bad ? 22 : 16} decorative />
+            <StatusIcon status={v.status} size={far ? 26 : bad ? 22 : 16} decorative />
             <span className="flex min-w-0 flex-1 flex-col justify-center">
-              <span className="flex items-baseline gap-1.5 text-xs leading-4 font-semibold text-ink-3">
+              <span className={`flex items-baseline gap-1.5 font-semibold text-ink-3 ${far ? "text-[19px] leading-[22px]" : "text-xs leading-4"}`}>
                 <span className="shrink-0">{KIND_SHORT[node.kind] ?? node.kind}</span>
                 {detail ? <span className={`truncate font-bold ${color}`}>{detail}</span> : null}
-                {facts ? <span className={`tnum shrink-0 ${v.counts?.was != null ? "font-bold text-ink" : "text-ink-2"}`}>{facts}</span> : null}
-                {v.phase && v.phase !== detail && alive ? <span className="shrink-0 text-ink-2">{v.phase}</span> : null}
+                {facts && !(far && detail) ? <span className={`tnum shrink-0 ${v.counts?.was != null ? "font-bold text-ink" : "text-ink-2"}`}>{facts}</span> : null}
+                {v.phase && v.phase !== detail && alive && !(far && (detail || facts)) ? <span className="shrink-0 text-ink-2">{v.phase}</span> : null}
               </span>
-              <span className={`text-sm leading-4 text-ink ${shown || v.progress !== null ? "truncate" : "line-clamp-2 break-all"} ${bad ? "font-bold" : "font-medium"}`}>{node.name}</span>
+              <span className={`text-ink ${far ? "truncate text-[25px] leading-[28px]" : `text-sm leading-4 ${shown || v.progress !== null ? "truncate" : "line-clamp-2 break-all"}`} ${bad || far ? "font-bold" : "font-medium"}`}>{name}</span>
               {v.progress !== null ? (
                 <span className="mt-1 grid grid-cols-5 gap-1" title={STAGES.map((s) => s.label).join(" → ")}>
                   {STAGES.map((s, i) => (
                     <span key={s.phase} className={`h-1 rounded-full transition-colors duration-300 ${i < (v.progress ?? 0) ? "bg-accent" : "bg-line-strong"}`} />
                   ))}
                 </span>
-              ) : shown ? (
+              ) : shown && !far ? (
                 <span className="mt-0.5 grid grid-cols-2 gap-2">
                   {METRICS.map((m) => {
                     const u = shown[m];
@@ -152,10 +156,10 @@ const Card = memo(function Card({ node, v, usage, selected, onSelect }: { node: 
             </span>
           </span>
         </button>
-        {v.note && alive ? (
+        {v.note && alive && (!far || v.note.warn) ? (
           <span
             key={`${v.note.at}${v.note.text}`}
-            className={`rise-in pointer-events-none absolute -top-4 left-5 z-10 flex max-w-[260px] items-center gap-1 rounded-md border bg-surface px-2 py-0.5 text-xs font-semibold shadow-[var(--shadow-pop)] ${v.note.warn ? "border-st-degraded text-st-degraded" : "border-line-strong text-ink"}`}
+            className={`rise-in pointer-events-none absolute ${far ? "-top-7" : "-top-4"} left-5 z-10 flex max-w-[260px] items-center gap-1 rounded-md border bg-surface px-2 py-0.5 font-semibold shadow-[var(--shadow-pop)] ${far ? "text-[17px]" : "text-xs"} ${v.note.warn ? "border-st-degraded text-st-degraded" : "border-line-strong text-ink"}`}
           >
             {v.note.warn ? <WarnIcon width={12} height={12} className="shrink-0" /> : null}
             <span className="truncate">{v.note.text}</span>
@@ -191,12 +195,13 @@ function LaneBox({ data }: NodeProps<LaneNode>) {
   const uid = lane.node?.uid ?? null;
   const v = uid ? view.nodes.get(uid) : undefined;
   const bad = v !== undefined && isProblem(v.status);
+  const far = useStore((s) => s.transform[2] < FAR);
   const head = (
     <>
       {v ? <StatusIcon status={v.status} size={20} decorative /> : null}
       <span className="flex min-w-0 flex-1 flex-col text-left">
-        {lane.node ? <span className="text-xs leading-4 font-semibold text-ink-3">Node{bad ? `, ${v.reason || STATUS_LABEL[v.status]}` : ""}</span> : null}
-        <span className={`truncate text-base leading-5 font-bold ${lane.node ? "text-ink" : "text-ink-2"}`}>{lane.node?.name ?? LANE_TITLE[lane.kind]}</span>
+        {lane.node && !(far && !bad) ? <span className={`truncate font-semibold text-ink-3 ${far ? "text-[17px] leading-5" : "text-xs leading-4"}`}>Node{bad ? `, ${v.reason || STATUS_LABEL[v.status]}` : ""}</span> : null}
+        <span className={`truncate font-bold ${far ? "text-[25px] leading-7" : "text-base leading-5"} ${lane.node ? "text-ink" : "text-ink-2"}`}>{lane.node?.name ?? LANE_TITLE[lane.kind]}</span>
       </span>
     </>
   );
@@ -254,6 +259,11 @@ const NODE_TYPES = { resource: ResourceBox, lane: LaneBox, frame: FrameBox };
 const EDGE_TYPES = { elbow: SceneEdge };
 /** 그림 아래의 설명이 차지하는 높이 */
 const CAPTION_H = 64;
+/** 이 배율보다 작으면 상자의 글자를 키운다. */
+const FAR = 0.68;
+/** 전체를 맞춘 배율이 이보다 작으면 전체 대신 지금 단계의 리소스를 따라간다. */
+const FOLLOW_BELOW = 0.34;
+const FOLLOW_ZOOM = 0.5;
 const FIT = { padding: 26, minZoom: 0.2, maxZoom: 1.1 };
 
 // ---- 고른 리소스 ----
@@ -372,7 +382,7 @@ function useUsageAt() {
 }
 
 function Inner({ inPage }: { inPage: boolean }) {
-  const { story, scene, cursor, until, refTime, currentIndex, steps } = useView();
+  const { story, scene, cursor, until, refTime, currentIndex, steps, reduced, playMs } = useView();
   const flow = useReactFlow<AnyNode, Edge>();
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -414,10 +424,30 @@ function Inner({ inPage }: { inPage: boolean }) {
     },
     [flow, corners],
   );
-  // 사용자가 직접 옮긴 뒤에는 시야를 건드리지 않는다.
+  const followed = steps[currentIndex]?.object.uid ?? story.workload.uid;
+  const look = useCallback(
+    (duration?: number) => {
+      const pane = paneRef.current;
+      if (!pane || pane.clientWidth === 0) return;
+      const height = Math.max(120, pane.clientHeight - CAPTION_H);
+      const whole = fitViewport(corners, { width: pane.clientWidth, height }, FIT);
+      const at = nodes.find((n) => n.id === followed) ?? nodes.find((n) => n.id === story.workload.uid);
+      if (!whole || whole.zoom >= FOLLOW_BELOW || !at) {
+        if (whole) void flow.setViewport(whole, { duration });
+        return;
+      }
+      void flow.setViewport({ x: pane.clientWidth / 2 - (at.position.x + NODE_W / 2) * FOLLOW_ZOOM, y: height / 2 - (at.position.y + NODE_H / 2) * FOLLOW_ZOOM, zoom: FOLLOW_ZOOM }, { duration });
+    },
+    [flow, corners, nodes, followed, story.workload.uid],
+  );
+  // 사용자가 직접 옮긴 뒤에는 시야를 건드리지 않는다. 따라갈 리소스가 바뀔 때만 미끄러지고, 크기가 바뀌면 바로 맞춘다.
+  const lookedAt = useRef("");
   useEffect(() => {
-    if (!moved.current) fit();
-  }, [fit, size?.width, size?.height]);
+    if (moved.current) return;
+    const slide = lookedAt.current !== "" && lookedAt.current !== followed && !reduced;
+    lookedAt.current = followed;
+    look(slide ? 300 : undefined);
+  }, [look, followed, reduced, size?.width, size?.height]);
 
   const state = useMemo<SceneState>(() => ({ view, usage, selected, select: setSelected }), [view, usage, selected]);
   const chosen = selected ? scene.nodes.find((n) => n.uid === selected) : undefined;
@@ -457,12 +487,16 @@ function Inner({ inPage }: { inPage: boolean }) {
           <Controls showInteractive={false} showFitView={false} position="bottom-right" aria-label="확대/축소" />
         </ReactFlow>
         <div className="pointer-events-none absolute top-3 left-3 z-[6] flex flex-wrap items-center gap-2 text-xs font-bold">
-          <span className="tnum rounded-md border border-line bg-surface px-2 py-1 text-ink">{formatClock(cursor, refTime)}</span>
           <span className={`tnum rounded-md border px-2 py-1 transition-colors duration-500 ${bad > 0 ? "border-st-error bg-st-error-soft text-st-error" : "border-line bg-surface text-st-healthy"}`}>{bad > 0 ? `오류·저하 ${bad}` : "오류·저하 없음"}</span>
+          {bad > 0 ? (
+            <span className="rounded-md border border-line bg-surface px-2 py-1 font-semibold text-ink-2" title="설정상 이어진 곳입니다. 원인이나 실제 영향을 뜻하지는 않습니다.">
+              색 선은 문제와 이어진 곳
+            </span>
+          ) : null}
           <button
             type="button"
             onClick={() => {
-              moved.current = false;
+              moved.current = true;
               fit(250);
             }}
             className="pointer-events-auto inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-1 text-ink hover:bg-raised"
@@ -479,17 +513,17 @@ function Inner({ inPage }: { inPage: boolean }) {
                 {currentIndex + 1}/{steps.length}
               </span>
               <span className="tnum mr-2 text-ink-2">{formatClock(stepAt, refTime)}</span>
-              {step.source ? <span className="mr-1.5 text-ink-2">{actorLabel(step.source)}</span> : null}
-              <span className="mr-1.5 font-bold text-ink">{step.object.name}</span>
-              <span className="text-ink">{describeStep(step).text}</span>
+              <span className="mr-1.5 font-bold text-ink">{stepLine(step).object.name}</span>
+              <span className="text-ink">{stepLine(step).text}</span>
               </p>
-              {step.message && step.type === "event" ? (
-                <p className="truncate text-xs text-ink-3">
-                  <span className="mr-1.5 font-mono">{step.reason}</span>
-                  {step.message}
-                </p>
-              ) : null}
             </div>
+          </div>
+        ) : null}
+        {!step && steps.length > 0 ? (
+          <div className="pointer-events-none absolute inset-x-14 bottom-3 z-[6] flex justify-center">
+            <p className="max-w-full rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-sm text-ink-2 shadow-[var(--shadow-pop)]">
+              재생하면 <span className="font-bold text-ink">{steps.length.toLocaleString("ko-KR")}단계</span>를 약 {formatElapsed(Math.max(1000, playMs))} 동안 차례로 보여 줍니다
+            </p>
           </div>
         ) : null}
         {chosen && chosenView ? (

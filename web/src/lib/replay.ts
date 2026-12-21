@@ -622,6 +622,27 @@ export function stepTime(s: StoryStep): number | null {
   return parseTime(s.playAt ?? s.at);
 }
 
+/** 경고가 아니어도 무슨 일이 있었는지를 말해 주는 이벤트. 나머지는 배포마다 되풀이되거나 Pod 의 변화로 이미 보인다. */
+const TELLING: ReadonlySet<string> = new Set(["ScalingReplicaSet", "SuccessfulRescale", "Quarantined", "Completed", "SawCompletedJob", "Preempted", "Evicted", "NodeNotReady", "NodeReady", "Rebooted"]);
+const isBad = (s: Status | null | undefined) => s === "error" || s === "degraded";
+
+/** 무슨 일이 있었는지를 말해 주는 단계인가. 경고와 파드 수, Pod 의 생성·준비·삭제, 나빠지거나 회복한 변화가 남는다. */
+export function isKeyStep(s: StoryStep): boolean {
+  if (s.type !== "event" && s.type !== "change") return true;
+  if (s.type === "event") return s.severity === "WARN" || TELLING.has(s.reason);
+  // ReplicaSet 의 상태는 그 아래 Pod 의 상태를 따라간다
+  if (s.object.kind === "ReplicaSet") return false;
+  const moved = s.status !== s.prevStatus;
+  if (s.object.kind === "Pod") return s.change !== "Updated" || (moved && s.status !== "terminating");
+  return moved && (isBad(s.status) || isBad(s.prevStatus));
+}
+
+/** 주요 단계만. 하나도 없으면 전부. */
+export function keySteps(steps: StoryStep[]): StoryStep[] {
+  const key = steps.filter(isKeyStep);
+  return key.length > 0 ? key : steps;
+}
+
 /** 커서 시각까지 일어난 마지막 단계의 순번. 아직 아무 일도 없으면 -1. */
 export function stepIndexAt(steps: readonly StoryStep[], t: number): number {
   let idx = -1;

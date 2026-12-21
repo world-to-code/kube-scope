@@ -356,6 +356,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
   const namespaces = (meta.data?.namespaces ?? []).filter((ns) => ns !== "");
   // URL 의 네임스페이스가 목록에 없어도(과거에만 있던 것 등) 선택 상태가 보이게 한다.
   const extra = url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM && !namespaces.includes(url.namespace) ? url.namespace : null;
+  const past = timeless(location.pathname) ? null : url.atMs;
   const newest = parseTime(meta.data?.newest);
   const lag = newest === null ? null : now - newest;
   const group = location.pathname.startsWith("/resources/") ? findGroup(location.pathname.split("/")[2]) : null;
@@ -393,7 +394,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
             : (group?.label ?? "KubeScope");
 
   return (
-    <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-surface px-3 py-2 sm:px-5 lg:flex-nowrap">
+    <header className={`flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2 sm:px-5 lg:flex-nowrap ${past ? "past-stripes border-past-line bg-past-soft" : "border-line bg-surface"}`}>
       {onMenu ? (
         <button type="button" onClick={onMenu} aria-label="메뉴 열기" className="-mr-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink hover:bg-raised">
           <MenuIcon width={20} height={20} />
@@ -445,30 +446,27 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
         ) : meta.isError ? (
           <span className="font-semibold text-st-error">백엔드 연결 안 됨</span>
         ) : null}
-        <RefreshControl />
+        {past ? <PastChip at={past} /> : <RefreshControl />}
         <TopActions />
       </div>
     </header>
   );
 }
 
-function PastBanner() {
-  const [url, update] = useUrlState();
+/** 과거 시점을 보는 동안 새로고침 자리에 두는 시각과 돌아가기. 과거는 바뀌지 않아 새로고침이 필요 없다. */
+function PastChip({ at }: { at: number }) {
+  const [, update] = useUrlState();
   const now = useNow();
-  if (url.atMs === null) return null;
   return (
-    <div role="status" className="past-stripes flex min-h-11 shrink-0 items-center gap-3 border-b border-past-line bg-past-soft px-5 py-1.5 text-base text-past">
-      <RewindIcon width={18} height={18} className="shrink-0" />
-      <span className="min-w-0">
-        <strong className="font-bold">과거 시점 보는 중:</strong> <span className="tnum font-bold">{formatFull(url.atMs)}</span>
-        <span className="ml-2.5 text-sm">{formatRelative(url.atMs, now)}. 자동 갱신은 멈췄고, 화면의 상대 시간은 이 시점을 기준으로 합니다.</span>
+    <div role="status" className="flex shrink-0 items-center gap-2 text-past sm:gap-3" title={`${formatFull(at)}의 모습입니다. 자동 갱신은 멈췄고, "몇 분 전" 은 이 시점을 기준으로 합니다.`}>
+      <RewindIcon width={18} height={18} className="shrink-0 max-sm:hidden" />
+      <span className="flex items-baseline gap-2">
+        <span className="font-bold max-sm:sr-only">과거 시점</span>
+        <span className="tnum text-base font-bold whitespace-nowrap">{formatClock(at, now)}</span>
+        <span className="text-sm whitespace-nowrap max-lg:hidden">{formatRelative(at, now)}</span>
       </span>
-      <button
-        type="button"
-        onClick={() => update({ at: null }, { replace: false })}
-        className="ml-auto inline-flex h-8 shrink-0 items-center rounded-md border border-past bg-surface px-3 text-sm font-bold text-past hover:bg-past hover:text-surface"
-      >
-        지금으로 돌아가기
+      <button type="button" onClick={() => update({ at: null, clip: null }, { replace: false })} className="inline-flex h-9 shrink-0 items-center rounded-md bg-past px-3 text-sm font-bold text-surface hover:opacity-90">
+        지금으로
       </button>
     </div>
   );
@@ -509,7 +507,6 @@ export function AppShell() {
         {phone ? null : <Rail compact={compact} canToggle={roomy} onToggle={() => setRailOpen(!railOpen)} />}
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <TopBar onMenu={phone ? () => setMenu(true) : undefined} />
-          {past ? <PastBanner /> : null}
           <main ref={main} className="min-h-0 min-w-0 flex-1 overflow-hidden">
             <Suspense
               fallback={

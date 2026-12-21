@@ -26,8 +26,12 @@ export interface ReplayView {
   patch: (changes: Record<string, string | null>) => void;
   showAll: boolean;
   canZoom: boolean;
-  /** 누가·대상으로 거른 단계 */
+  /** 보이는 단계: 주요 단계이거나, 누가·대상으로 거른 전부 */
   steps: StoryStep[];
+  /** 주요 단계만이 아니라 전부 보는가 */
+  allSteps: boolean;
+  /** 처음부터 끝까지 트는 데 걸리는 시간 (ms) */
+  playMs: number;
   currentIndex: number;
   actorParam: string | null;
   objectUid: string | null;

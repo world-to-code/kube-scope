@@ -7,8 +7,6 @@ import { useView, type PanelMode } from "./view";
 // 그래프 라이브러리는 크다. 그릴 때에만 받는다.
 const SceneGraph = lazy(() => import("./SceneGraph"));
 
-const HINT = "색이 흐르는 선은 문제가 있는 리소스와 이어진 곳입니다. 설정상의 연결이며, 원인이나 실제 영향을 뜻하지는 않습니다.";
-
 export function ScenePanel({ mode }: { mode: PanelMode }) {
   const { scene, story } = useView();
   const notes = [
@@ -17,8 +15,8 @@ export function ScenePanel({ mode }: { mode: PanelMode }) {
     story.linksApprox ? "변화가 너무 많아, 선이 이어지고 끊긴 때는 정확하지 않습니다" : "",
   ].filter(Boolean);
   return (
-    <Frame id="scene" mode={mode} hint={notes.length > 0 ? <span title={HINT}>{notes.join(". ")}.</span> : <span className="text-xs text-ink-3">{HINT}</span>}>
-      <div className={`relative ${mode === "dock" ? "min-h-0 flex-1" : "h-[560px] border-t border-line"}`}>
+    <Frame id="scene" mode={mode} hint={notes.length > 0 ? `${notes.join(". ")}.` : undefined}>
+      <div className={`relative ${mode === "dock" ? "min-h-0 flex-1" : "h-[400px] border-t sm:h-[560px] border-line"}`}>
         <SecurityTheater />
         <Suspense
           fallback={

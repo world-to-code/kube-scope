@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { errorMessage } from "../lib/errors";
+import { eventName, reasonLine } from "../lib/feedText";
 import { namespaceLabel } from "../lib/kinds";
 import { momentSteps, nextStep, prevStep, type Moment, type MomentType } from "../lib/moments";
 import { carrySearch, useUrlState, type UrlPatch } from "../lib/params";
@@ -23,14 +24,19 @@ const SPEEDS = [
 const TYPE_LABEL: Record<MomentType, string> = { warn: "경고", bad: "나빠짐", recovered: "회복", other: "변화" };
 const CHANGE_LABEL = { Created: "생성", Updated: "변경", Deleted: "삭제" } as const;
 
-function describe(m: Moment): string {
-  if (m.event) return `${m.event.reason}${m.event.count > 1 ? ` (누적 ${m.event.count}회)` : ""}: ${m.event.message}`;
+/** 무슨 일인지 우리말로, 쿠버네티스가 적은 원문은 따로. */
+function describe(m: Moment): { text: string; raw: string } {
+  if (m.event) {
+    const times = m.event.count > 1 ? ` ${m.event.count}번` : "";
+    const name = eventName(m.event);
+    return { text: `${name ?? m.event.reason}${times}`, raw: m.event.message };
+  }
   const c = m.change;
-  if (!c) return "";
-  const why = c.reason ? ` (${c.reason})` : "";
-  if (c.change === "Deleted") return "삭제됨";
-  if (c.prevStatus === null || c.prevStatus === c.status) return `${CHANGE_LABEL[c.change]}: ${STATUS_LABEL[c.status]}${why}`;
-  return `${STATUS_LABEL[c.prevStatus]} → ${STATUS_LABEL[c.status]}${why}`;
+  if (!c) return { text: "", raw: "" };
+  const raw = c.reason ? reasonLine(c.reason) : "";
+  if (c.change === "Deleted") return { text: "삭제됨", raw: "" };
+  if (c.prevStatus === null || c.prevStatus === c.status) return { text: `${CHANGE_LABEL[c.change]}: ${STATUS_LABEL[c.status]}`, raw };
+  return { text: `${STATUS_LABEL[c.prevStatus]} → ${STATUS_LABEL[c.status]}`, raw };
 }
 
 const iconBtn = "inline-flex h-8 w-8 items-center justify-center rounded-md border border-line-strong text-ink hover:bg-raised disabled:opacity-50 disabled:hover:bg-transparent";
@@ -44,22 +50,25 @@ const Row = memo(function Row({ m, current, future, refTime, onPick }: { m: Mome
         type="button"
         onClick={() => onPick(m)}
         aria-current={current ? "step" : undefined}
-        title={what}
-        className={`grid w-full grid-cols-[var(--time-col)_72px_minmax(0,1.1fr)_minmax(0,1.6fr)] items-center gap-3 border-l-4 px-3 py-1 text-left text-sm focus-visible:outline-offset-[-2px] ${
+        title={what.raw ? `${what.text}: ${what.raw}` : what.text}
+        className={`grid w-full grid-cols-[var(--time-col)_minmax(0,1fr)] sm:grid-cols-[var(--time-col)_minmax(0,1fr)_minmax(0,1.7fr)] items-center gap-3 border-l-4 px-3 py-1 text-left text-sm focus-visible:outline-offset-[-2px] ${
           current ? "border-l-past bg-raised" : "border-l-transparent hover:bg-raised"
         } ${future ? "opacity-60" : ""}`}
       >
         <span className="tnum font-semibold whitespace-nowrap text-ink">{formatClock(m.ts, refTime)}</span>
-        <span className={`inline-flex items-center gap-1.5 font-bold whitespace-nowrap ${tone}`}>
-          {m.type === "warn" || !m.change ? <WarnIcon width={14} height={14} /> : <StatusIcon status={m.change.status} size={14} decorative />}
-          {TYPE_LABEL[m.type]}
-        </span>
         <span className="flex min-w-0 items-center gap-2">
+          <span className={`shrink-0 ${tone}`} title={TYPE_LABEL[m.type]}>
+            {m.type === "warn" || !m.change ? <WarnIcon width={14} height={14} /> : <StatusIcon status={m.change.status} size={14} decorative />}
+            <span className="sr-only">{TYPE_LABEL[m.type]}</span>
+          </span>
           <KindBadge kind={m.resource.kind} />
           <span className="truncate font-semibold text-ink">{m.resource.name}</span>
           <span className="shrink truncate text-xs text-ink-3">{namespaceLabel(m.resource.namespace)}</span>
         </span>
-        <span className="truncate text-ink-2">{what}</span>
+        <span className="truncate max-sm:col-span-2">
+          <span className={`font-semibold ${m.type === "other" ? "text-ink-2" : tone}`}>{what.text}</span>
+          {what.raw ? <span className="ml-2 text-ink-3">{what.raw}</span> : null}
+        </span>
       </button>
     </li>
   );
@@ -73,7 +82,7 @@ export function MomentPanel({ now, cursor, onSeek }: { now: number; cursor: numb
   const { pathname } = useLocation();
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(1);
-  const [listOpen, setListOpen] = useStoredFlag("kubescope.moments.open", true);
+  const [listOpen, setListOpen] = useStoredFlag("kubescope.moments.expanded", false);
   const listRef = useRef<HTMLUListElement>(null);
 
   const clip = url.clip;
@@ -135,7 +144,7 @@ export function MomentPanel({ now, cursor, onSeek }: { now: number; cursor: numb
           className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 text-base font-bold text-ink hover:bg-raised"
         >
           <ChevronRightIcon width={15} height={15} className={`shrink-0 transition-transform ${listOpen ? "rotate-90" : ""}`} />
-          {clip ? "고른 구간" : "이 무렵"}
+          {clip ? "고른 구간" : "이 무렵 일어난 일"}
         </button>
         <span className="tnum text-sm text-ink-2">
           {formatClock(span.from, now)} ~ {formatClock(Math.min(span.to, now), now)}
@@ -146,10 +155,12 @@ export function MomentPanel({ now, cursor, onSeek }: { now: number; cursor: numb
             경고 {counts.warn}건, 나빠짐 {counts.bad}건, 회복 {counts.recovered}건
           </span>
         ) : null}
-        <label className="inline-flex items-center gap-1.5 text-sm text-ink-2">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-          생성·삭제도 보기
-        </label>
+        {listOpen ? (
+          <label className="inline-flex items-center gap-1.5 text-sm text-ink-2">
+            <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+            생성·삭제도 보기
+          </label>
+        ) : null}
         {clip ? (
           <div className="ml-auto flex flex-wrap items-center gap-2" role="group" aria-label="구간 재생">
             <button type="button" className={iconBtn} disabled={prev === null} onClick={() => seek(prev)} aria-label="이전 일" title="이전 일">
@@ -181,9 +192,7 @@ export function MomentPanel({ now, cursor, onSeek }: { now: number; cursor: numb
               구간 해제
             </button>
           </div>
-        ) : (
-          <span className="ml-auto text-sm text-ink-3">막대를 끌면 구간을 골라 재생할 수 있습니다</span>
-        )}
+        ) : null}
       </div>
       {!listOpen ? null : truncated ? <p className="mt-1 text-sm text-st-degraded">일어난 일이 많아 구간 끝에서 가까운 것만 보여 줍니다. 구간을 좁히면 전부 볼 수 있습니다.</p> : null}
       {!listOpen ? null : query.isError && !query.data ? (
@@ -193,7 +202,7 @@ export function MomentPanel({ now, cursor, onSeek }: { now: number; cursor: numb
       ) : moments.length === 0 ? (
         <p className="py-2 text-sm text-ink-2">{clip ? "이 구간에는" : "이 무렵에는"} 경고도, 나빠지거나 회복한 리소스도 없습니다.</p>
       ) : (
-        <ul ref={listRef} className="mt-1.5 max-h-28 overflow-y-auto">
+        <ul ref={listRef} className="mt-1.5 max-h-40 overflow-y-auto">
           {moments.map((m) => (
             <Row key={m.key} m={m} current={m.step === currentStep} future={m.step > here} refTime={now} onPick={pick} />
           ))}

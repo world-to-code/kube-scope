@@ -5,7 +5,10 @@ import { renderApp, stubFetch } from "../test/utils";
 import { TimeBar } from "./TimeBar";
 
 // 기본은 접힌 상태다. 조작을 보는 시험은 펼쳐 둔 상태에서 시작한다.
-beforeEach(() => localStorage.setItem("kubescope.timebar.open", "1"));
+beforeEach(() => {
+  localStorage.setItem("kubescope.timebar.open", "1");
+  localStorage.setItem("kubescope.moments.expanded", "1");
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -44,7 +47,7 @@ describe("TimeBar", () => {
     renderApp(<TimeBar />, "/explore?namespace=shop");
     const slider = screen.getByRole("slider", { name: "시점 선택" });
     expect(slider).toHaveAttribute("aria-valuetext", "지금 (LIVE)");
-    expect(screen.getByRole("button", { name: /지금 \(LIVE\)/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "지금" })).toBeNull();
     await waitFor(() => expect(calls.some((c) => c.startsWith("/api/v1/timeline?"))).toBe(true));
     const q = new URLSearchParams(calls.find((c) => c.startsWith("/api/v1/timeline?"))?.split("?")[1]);
     expect(q.get("buckets")).toBe("120");
@@ -65,7 +68,7 @@ describe("TimeBar", () => {
     expect(atOf()).toBeNull(); // 아직 반영 전 (디바운스)
     await waitFor(() => expect(atOf()).not.toBeNull());
     expect(Date.parse(atOf() ?? "") / 1000).toBe(liveValue - 60);
-    expect(screen.getByRole("button", { name: /지금 \(LIVE\)/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "지금" })).toBeInTheDocument();
   });
 
   it("Shift+← 는 열 칸, → 로 끝에 닿거나 End 를 누르면 LIVE 로 돌아온다", async () => {
@@ -85,7 +88,7 @@ describe("TimeBar", () => {
     expect(slider).toHaveAttribute("aria-valuetext", "지금 (LIVE)");
   });
 
-  it("URL 에 at 이 있으면 과거 시점으로 시작하고, LIVE 버튼이 at 을 지운다", async () => {
+  it("URL 에 at 이 있으면 과거 시점으로 시작하고, 축 끝의 '지금' 이 at 을 지운다", async () => {
     stubTimeline();
     const at = new Date(Math.floor((Date.now() - 20 * 60_000) / 1000) * 1000).toISOString().replace(".000Z", "Z");
     const user = userEvent.setup();
@@ -93,8 +96,7 @@ describe("TimeBar", () => {
     const slider = screen.getByRole("slider", { name: "시점 선택" });
     expect(Number(slider.getAttribute("aria-valuenow"))).toBe(Date.parse(at) / 1000);
     expect(screen.getByRole("heading", { name: "시점 이동" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "시점 이동 접기" })).toBeNull(); // 과거를 보는 중에는 접을 수 없다
-    await user.click(screen.getByRole("button", { name: /지금 \(LIVE\)/ }));
+    await user.click(screen.getByRole("button", { name: "지금" }));
     await waitFor(() => expect(atOf()).toBeNull());
     expect(slider).toHaveAttribute("aria-valuetext", "지금 (LIVE)");
   });
@@ -119,12 +121,37 @@ describe("TimeBar", () => {
     await user.click(screen.getByRole("button", { name: "과거 시점 보기" }));
     expect(screen.getByRole("slider", { name: "시점 선택" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "시점 이동" })).toBeInTheDocument();
-    expect(screen.getByText(/막대를 클릭하면 그 시각의 클러스터와/)).toBeInTheDocument();
-    // 안내는 닫으면 다시 나오지 않는다
-    await user.click(screen.getByRole("button", { name: "안내 닫기" }));
-    expect(screen.queryByText(/막대를 클릭하면 그 시각의/)).toBeNull();
+    expect(screen.getByText(/막대를 누르면 그때의 화면을/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "시점 이동 접기" }));
     expect(screen.queryByRole("slider")).toBeNull();
+  });
+
+  it("과거를 보는 중에도 접을 수 있고, 접은 줄에서 문제 시점을 오간다", async () => {
+    stubTimeline();
+    const user = userEvent.setup();
+    renderApp(<TimeBar />, "/explore");
+    const prev = screen.getByRole("button", { name: "이전 문제 시점" });
+    await waitFor(() => expect(prev).toBeEnabled());
+    await user.click(prev);
+    await waitFor(() => expect(atOf()).not.toBeNull());
+    const first = atOf();
+    await user.click(screen.getByRole("button", { name: "시점 이동 접기" }));
+    expect(screen.queryByRole("slider")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "이전 문제 시점" }));
+    await waitFor(() => expect(atOf()).not.toBe(first));
+    await user.click(screen.getByRole("button", { name: "막대 펼치기" }));
+    expect(screen.getByRole("slider", { name: "시점 선택" })).toBeInTheDocument();
+  });
+
+  it("그 무렵의 일은 건수만 보이고, 누르면 목록이 펼쳐진다", async () => {
+    localStorage.removeItem("kubescope.moments.expanded");
+    stubTimeline();
+    renderApp(<TimeBar />, `/explore?at=${new Date(Date.now() - 600_000).toISOString()}`);
+    const more = await screen.findByRole("button", { name: "이 무렵 일어난 일" });
+    expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("checkbox", { name: "생성·삭제도 보기" })).toBeNull();
+    await userEvent.setup().click(more);
+    expect(screen.getByRole("checkbox", { name: "생성·삭제도 보기" })).toBeInTheDocument();
   });
 
   it("'이전 문제 시점' 은 경고가 있었거나 리소스가 나빠진 가장 가까운 과거 구간으로 옮긴다", async () => {

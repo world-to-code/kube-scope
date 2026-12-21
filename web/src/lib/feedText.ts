@@ -1,8 +1,8 @@
 // 변화 기록과 이벤트의 한 줄: 무슨 일이 있었고 어떻게 끝났는지를 말로 적는다.
-import type { Change, KubeEvent, ResourceRef } from "../api/types";
+import type { Change, KubeEvent, ResourceRef, StoryStep } from "../api/types";
 import { changeType } from "./moments";
 import { explainReason } from "./problems";
-import { formatElapsed } from "./replay";
+import { changedKeysText, describeStep, formatElapsed } from "./replay";
 import { STATUS_LABEL, isCompleted, isProblem, statusRank } from "./status";
 import { parseTime } from "./time";
 
@@ -214,4 +214,21 @@ export function eventLines(events: readonly KubeEvent[]): EventLine[] {
   }
   const rank = (l: EventLine) => (l.latest.reason === "Quarantined" ? 0 : l.latest.severity === "WARN" ? 1 : 2);
   return [...out.values()].sort((a, b) => rank(a) - rank(b));
+}
+
+/** 재연의 단계 한 줄. 대상은 옆에 따로 적으므로 문장에는 일어난 일만 둔다. */
+export function stepLine(s: StoryStep): { text: string; object: Pick<ResourceRef, "kind" | "name"> } {
+  const object = s.object;
+  if (s.type === "event") {
+    const m = s.reason === "ScalingReplicaSet" ? (s.message ?? "").match(/Scaled (up|down) replica set (\S+) (?:from (\d+) )?to (\d+)/) : null;
+    if (m) return { text: `파드 ${m[3] === undefined ? "" : `${m[3]} → `}${m[4]}개로 ${m[1] === "up" ? "늘림" : "줄임"}`, object: { kind: "ReplicaSet", name: m[2] ?? object.name } };
+    return { text: eventName({ reason: s.reason, message: s.message ?? "" }) ?? describeStep(s).text, object };
+  }
+  if (s.type === "config") return { text: `설정 변경: ${changedKeysText(s)}`, object };
+  if (s.type !== "change") return { text: describeStep(s).text, object };
+  const why = s.reason && s.status && isProblem(s.status) && s.reason !== "Pending" ? (explainReason(s.reason) ?? (object.kind === "Pod" ? s.reason : "")) : "";
+  if (s.change === "Deleted") return { text: s.reason === "GoneWhileUnwatched" ? "사라짐 (수집이 끊긴 사이)" : "지워짐", object };
+  const status = s.status ? STATUS_LABEL[s.status] : "";
+  const head = s.change === "Created" ? "만들어짐" : s.prevStatus && s.prevStatus !== s.status ? `${STATUS_LABEL[s.prevStatus]} → ${status}` : status || "상태 바뀜";
+  return { text: why ? `${head}, ${why}` : head, object };
 }

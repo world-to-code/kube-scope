@@ -150,6 +150,7 @@ const Lane = memo(function Lane({ member, win, domain, refTime, gutterClass, onS
     .map((r) => SEGMENT_LABEL[r.kind])
     .join(" → ");
 
+  const tail = Math.max(0, member.name.lastIndexOf("-"));
   return (
     <li
       className={`${gutterClass} relative border-b border-line outline-offset-[-2px] ${open ? "bg-raised" : ""}`}
@@ -165,8 +166,10 @@ const Lane = memo(function Lane({ member, win, domain, refTime, gutterClass, onS
       onBlur={() => setOpen(false)}
     >
       <div className="flex min-w-0 flex-col justify-center pr-3 pl-5">
-        <span className="truncate text-sm font-semibold text-ink" title={member.name}>
-          {member.name}
+        <span className="flex min-w-0 text-sm font-semibold text-ink" title={member.name}>
+          {/* 좁으면 형제끼리 같은 앞부분을 줄이고 구별되는 끝을 남긴다 */}
+          <span className="truncate">{member.name.slice(0, tail)}</span>
+          <span className="shrink-0">{member.name.slice(tail)}</span>
         </span>
         <span className="truncate text-xs text-ink-3" title={image}>
           {member.node ?? "노드 미정"}
