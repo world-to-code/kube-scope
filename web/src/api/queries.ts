@@ -269,6 +269,32 @@ export const securityQuery = (namespace: string | null, at: string | null) =>
     staleTime: stale(at),
   });
 
+/** 정책으로 계산한 통신 가능 여부. uid 를 바꾸는 동안 앞의 그림을 남긴다. */
+export const reachQuery = (namespace: string | null, uid: string, at: string | null) =>
+  queryOptions({
+    queryKey: ["reach", namespace, uid, at] as const,
+    queryFn: ({ signal }) => api.reach({ namespace: opt(namespace), uid: uid || undefined, at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    placeholderData: keepPreviousData,
+  });
+
+export interface ReachRequest {
+  from: string;
+  to: string;
+  port: string;
+  protocol: string;
+}
+export const reachCheckQuery = (r: ReachRequest, at: string | null) =>
+  queryOptions({
+    queryKey: ["reach-check", r, at] as const,
+    queryFn: ({ signal }) => api.reachCheck({ from: r.from, to: r.to, port: r.port || undefined, protocol: r.protocol, at: opt(at) }, signal),
+    enabled: r.from !== "" && r.to !== "",
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+    retry: false,
+  });
+
 export const schedulingQuery = (uid: string, at: string | null) =>
   queryOptions({
     queryKey: ["scheduling", uid, at] as const,

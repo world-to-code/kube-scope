@@ -632,6 +632,62 @@ export interface QuarantineResponse {
   to: string;
 }
 
+export type ReachVerdict = "allow" | "limited" | "deny" | "mixed" | "unknown";
+export interface ReachWorkload {
+  target: ResourceRef;
+  pods: number;
+  ingress: Coverage;
+  egress: Coverage;
+}
+export interface ReachPeer {
+  target: ResourceRef;
+  pods: number;
+  verdict: ReachVerdict;
+  /** limited 일 때 통하는 포트 */
+  ports: string[];
+  except: string[];
+  /** 막은 쪽 */
+  blocked: "" | "egress" | "ingress" | "both";
+}
+/** 클러스터 밖과의 통신. limited 면 items 만 허용한다. 주소 * 는 모든 곳 */
+export interface ReachOutside {
+  verdict: ReachVerdict;
+  items: { address: string; ports: string[] }[];
+}
+/** 정책으로 계산한 통신 가능 여부 (GET /security/reach) */
+export interface ReachMap {
+  at: string;
+  collected: boolean;
+  workloads: ReachWorkload[];
+  subject: ReachWorkload | null;
+  in: ReachPeer[];
+  out: ReachPeer[];
+  outsideIn: ReachOutside | null;
+  outsideOut: ReachOutside | null;
+}
+export interface ReachStep {
+  kind: "dns" | "egress" | "service" | "ingress";
+  verdict: ReachVerdict;
+  reason: string;
+  policies: AnyRef[];
+  ports: string[];
+  except: string[];
+  l7: string[];
+}
+/** 요청 하나의 판정 (GET /security/reach/check) */
+export interface ReachCheck {
+  at: string;
+  from: ResourceRef;
+  to: { kind: "workload" | "service" | "ip" | "name"; target: ResourceRef | null; host: string; pods: number };
+  /** 0: 정하지 않음 */
+  port: number;
+  /** Service 가 Pod 로 넘기는 포트 */
+  targetPort: string;
+  protocol: string;
+  verdict: ReachVerdict;
+  steps: ReachStep[];
+}
+
 export interface SecurityResponse {
   at: string;
   /** false 는 "없다" 가 아니라 "모른다" */

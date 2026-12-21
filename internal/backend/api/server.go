@@ -184,6 +184,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/incidents/evidence", h(s.incidentEvidence))
 	mux.Handle("GET /api/v1/timeline", h(s.timeline))
 	mux.Handle("GET /api/v1/security", h(s.security))
+	mux.Handle("GET /api/v1/security/reach", h(s.reach))
+	mux.Handle("GET /api/v1/security/reach/check", h(s.reachCheck))
 	mux.Handle("GET /api/v1/quarantine", h(s.quarantines))
 	mux.Handle("GET /api/v1/quarantine/{uid}", h(s.quarantineStory))
 	mux.Handle("GET /api/v1/security/rbac", h(s.rbac))
