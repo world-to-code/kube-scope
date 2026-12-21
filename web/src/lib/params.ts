@@ -36,6 +36,8 @@ export interface UrlState {
   allChanges: boolean;
   /** 이벤트: INFO 도 표시 */
   includeInfo: boolean;
+  /** 변화 기록·이벤트: 이 결과(이유)만. 탭을 옮기면 풀린다 */
+  only: string;
   /** 리소스 표: 정렬 열 (비어 있으면 기본: 문제 먼저, 그다음 이름) */
   sort: string;
   /** 리소스 표: 정렬 방향 */
@@ -70,6 +72,7 @@ export function parseUrlState(sp: URLSearchParams): UrlState {
     focus: sp.get("focus") || null,
     allChanges: sp.get("allChanges") === "1",
     includeInfo: sp.get("info") === "1",
+    only: sp.get("only") ?? "",
     sort: sp.get("sort") ?? "",
     dir: sp.get("dir") === "desc" ? "desc" : "asc",
   };
@@ -89,6 +92,7 @@ export function patchSearchParams(prev: URLSearchParams, patch: UrlPatch): URLSe
   if ("clip" in patch) setOrDelete(sp, "clip", patch.clip ? `${toIso(patch.clip.from)}~${toIso(patch.clip.to)}` : null);
   if ("uid" in patch) setOrDelete(sp, "uid", patch.uid);
   if (patch.tab !== undefined) setOrDelete(sp, "tab", patch.tab === "graph" ? null : patch.tab);
+  if (patch.only !== undefined || patch.tab !== undefined) setOrDelete(sp, "only", patch.only);
   if (patch.kinds !== undefined) setOrDelete(sp, "kind", patch.kinds.join(","));
   if (patch.statuses !== undefined) setOrDelete(sp, "status", patch.statuses.join(","));
   if (patch.q !== undefined) setOrDelete(sp, "q", patch.q);

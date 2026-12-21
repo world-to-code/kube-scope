@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 /** 자동으로 더 부르려면 지난번보다 줄이 이만큼은 늘어야 한다. */
@@ -6,7 +6,7 @@ const MIN_GROWTH = 8;
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * 높이가 같은 행의 가상 목록. 끝에 닿으면 다음 쪽을 부른다.
+ * 가상 목록. 줄의 높이는 그린 뒤 잰다 (펼친 줄은 내용만큼 높다). 끝에 닿으면 다음 쪽을 부른다.
  * 묶여서 접힌 목록은 더 불러도 줄이 거의 늘지 않는다. 그럴 때 기록을 끝까지 부르지 않게 멈추고 버튼을 둔다.
  */
 export function VirtualFeed<T>({
@@ -20,6 +20,7 @@ export function VirtualFeed<T>({
   label,
 }: {
   items: readonly T[];
+  /** 재기 전에 어림할 높이 */
   rowHeight: number;
   getKey: (item: T) => string;
   renderRow: (item: T) => ReactNode;
@@ -39,8 +40,6 @@ export function VirtualFeed<T>({
       return item === undefined ? i : getKey(item);
     },
   });
-  // 칸의 너비에 따라 줄 높이가 바뀌면 자리를 다시 잡는다.
-  useLayoutEffect(() => virtualizer.measure(), [rowHeight, virtualizer]);
   const virtualItems = virtualizer.getVirtualItems();
   const lastIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
 
@@ -69,7 +68,7 @@ export function VirtualFeed<T>({
           const item = items[v.index];
           if (item === undefined) return null;
           return (
-            <div key={v.key} role="listitem" className={`absolute top-0 left-0 w-full ${top.fresh.has(String(v.key)) ? "row-new" : ""}`} style={{ height: v.size, transform: `translateY(${v.start}px)` }}>
+            <div key={v.key} ref={virtualizer.measureElement} data-index={v.index} role="listitem" className={`absolute top-0 left-0 w-full ${top.fresh.has(String(v.key)) ? "row-new" : ""}`} style={{ transform: `translateY(${v.start}px)` }}>
               {renderRow(item)}
             </div>
           );

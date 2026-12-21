@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Change, Kind, Resource, Status } from "../../api/types";
+import type { Kind, Resource, Status } from "../../api/types";
 import { renderApp, stubFetch } from "../../test/utils";
-import { ChangeRow } from "./ChangesFeed";
 import { ResourceList } from "./ResourceList";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -99,51 +98,5 @@ describe("ResourceList", () => {
     fail = false;
     await user.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("option", { name: /cart-config/ })).toBeInTheDocument();
-  });
-});
-
-describe("ChangeRow", () => {
-  const change: Change = {
-    id: "c1",
-    observedAt: "2026-11-30T10:39:39Z",
-    change: "Updated",
-    resource: { uid: "uid-1", kind: "Pod", namespace: "payments", name: "checkout-api-9f-abcde" },
-    status: "error",
-    reason: "CrashLoopBackOff",
-    prevStatus: "healthy",
-  };
-
-  it("시각, 리소스, 이전 상태 → 지금 상태, 이유를 보여 준다", () => {
-    renderApp(<ChangeRow change={change} selected={false} showNamespace onSelect={() => undefined} onJump={() => undefined} />);
-    const d = new Date(change.observedAt);
-    const clock = [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":");
-    expect(screen.getByText(new RegExp(`${clock}$`))).toBeInTheDocument();
-    expect(screen.getByText("checkout-api-9f-abcde")).toBeInTheDocument();
-    expect(screen.getByText("payments")).toBeInTheDocument();
-    expect(screen.getByText("Pod")).toBeInTheDocument();
-    expect(screen.getByText("변경")).toBeInTheDocument();
-    expect(screen.getByText("정상")).toBeInTheDocument();
-    expect(screen.getByText("오류")).toBeInTheDocument();
-    expect(screen.getByText("CrashLoopBackOff")).toBeInTheDocument();
-  });
-
-  it("행을 누르면 리소스를 고르고, 시계 버튼은 그 시각으로 보낸다", async () => {
-    const onSelect = vi.fn();
-    const onJump = vi.fn();
-    const user = userEvent.setup();
-    renderApp(<ChangeRow change={change} selected={false} showNamespace={false} onSelect={onSelect} onJump={onJump} />);
-    await user.click(screen.getByText("checkout-api-9f-abcde"));
-    expect(onSelect).toHaveBeenCalledWith("uid-1");
-    await user.click(screen.getByRole("button", { name: "이 시각의 클러스터 상태 보기" }));
-    expect(onJump).toHaveBeenCalledWith("2026-11-30T10:39:39Z");
-    expect(onSelect).toHaveBeenCalledTimes(1);
-  });
-
-  it("첫 관측(prevStatus 없음)은 화살표 없이 지금 상태만", () => {
-    render(<div />);
-    renderApp(<ChangeRow change={{ ...change, change: "Created", prevStatus: null, status: "pending", reason: "ContainerCreating" }} selected showNamespace={false} onSelect={() => undefined} onJump={() => undefined} />);
-    expect(screen.getByText("생성")).toBeInTheDocument();
-    expect(screen.getByText("대기")).toBeInTheDocument();
-    expect(screen.queryByText("정상")).not.toBeInTheDocument();
   });
 });

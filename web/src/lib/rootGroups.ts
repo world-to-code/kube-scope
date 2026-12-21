@@ -36,22 +36,24 @@ export function groupByRoot<T>(items: readonly T[], read: (item: T) => { key: st
   return out;
 }
 
-/** 목록의 한 줄: 묶음의 머리, 펼친 묶음 안의 것(inner), 혼자인 것. */
-export type FeedRow<T> = { type: "group"; key: string; group: RootGroup<T>; open: boolean; partial: boolean } | { type: "item"; key: string; item: T; inner: boolean };
+/** 목록의 한 줄. 묶지 않거나 하나뿐이면 items 가 하나다. */
+export interface FeedRow<T> {
+  key: string;
+  group: RootGroup<T>;
+  open: boolean;
+  /** 아직 안 불러온 이전 기록이 이어질 수 있다 */
+  partial: boolean;
+}
 
-/**
- * 묶음을 목록의 줄로 편다. 하나뿐인 묶음은 그냥 한 줄이다.
- * 펼쳤는지는 묶음이 아니라 그 안의 항목(expanded)으로 기억한다. 앞뒤로 기록이 더해져도 펼친 채로 있다.
- * more 면 아직 안 불러온 이전 기록이 이어질 수 있는 묶음을 partial 로 알린다.
- */
-export function feedRows<T>(items: readonly T[], read: (item: T) => { key: string; ts: number; root: ResourceRef }, expanded: ReadonlySet<string>, more: boolean): FeedRow<T>[] {
+/** 펼쳤는지는 묶음이 아니라 그 안의 항목(expanded)으로 기억한다. 앞뒤로 기록이 더해져도 펼친 채로 있다. */
+export function feedRows<T>(items: readonly T[], read: (item: T) => { key: string; ts: number; root: ResourceRef }, expanded: ReadonlySet<string>, more: boolean, grouped = true): FeedRow<T>[] {
   const last = items.at(-1);
   const oldest = last === undefined ? 0 : read(last).ts;
-  return groupByRoot(items, read).flatMap((group): FeedRow<T>[] => {
-    if (group.items.length === 1) return [{ type: "item", key: group.key, item: group.latest, inner: false }];
-    const open = group.items.some((it) => expanded.has(read(it).key));
-    const partial = more && read(group.first).ts - oldest <= GROUP_GAP_MS;
-    const head: FeedRow<T> = { type: "group", key: `g:${group.key}`, group, open, partial };
-    return open ? [head, ...group.items.map((item): FeedRow<T> => ({ type: "item", key: read(item).key, item, inner: true }))] : [head];
-  });
+  const groups = grouped ? groupByRoot(items, read) : items.map((it): RootGroup<T> => ({ key: read(it).key, root: read(it).root, items: [it], latest: it, first: it }));
+  return groups.map((group) => ({
+    key: group.key,
+    group,
+    open: group.items.some((it) => expanded.has(read(it).key)),
+    partial: grouped && more && read(group.first).ts - oldest <= GROUP_GAP_MS,
+  }));
 }

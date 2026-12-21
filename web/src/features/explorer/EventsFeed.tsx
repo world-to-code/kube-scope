@@ -1,43 +1,56 @@
-import { memo, useCallback, useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { eventsQuery, quarantineQuery } from "../../api/queries";
 import type { KubeEvent, Quarantine } from "../../api/types";
-import { InfoIcon, ReplayIcon, WarnIcon } from "../../components/icons";
-import { ResourceName } from "../../components/ResourceBits";
+import { InfoIcon, WarnIcon } from "../../components/icons";
+import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
-import { TimeText } from "../../components/TimeText";
 import { VirtualFeed } from "../../components/VirtualFeed";
-import { useUrlState } from "../../lib/params";
 import { useNow } from "../../lib/clock";
+import { eventLines, eventName, reasonName, type EventLine } from "../../lib/feedText";
+import { useUrlState } from "../../lib/params";
 import { groupReplay } from "../../lib/replay";
-import { parseTime } from "../../lib/time";
-import { JumpButton } from "./ChangesFeed";
-import { NARROW_FEED, NARROW_ROW, useNarrow } from "../../lib/useNarrow";
+import { formatClock, formatFull, parseTime } from "../../lib/time";
 import { useFeedGroups } from "../../lib/useFeedGroups";
-import { FeedGroupRow, InnerRow } from "./FeedGroup";
+import { useRefTime } from "../../lib/useRefTime";
+import { NothingLoaded } from "./ChangesFeed";
+import { FEED_ROW, FeedItem, FilterChips, NameButton } from "./FeedGroup";
 
-const ROW_HEIGHT = 68;
+/** 새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안의 정상적인 실패 */
+function Expected({ event }: { event: KubeEvent }) {
+  if (!event.expected) return null;
+  return (
+    <span className="shrink-0 rounded border border-line px-1.5 text-xs font-medium text-ink-2" title="새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안 잠깐 준비되지 않은 것이라 경고로 세지 않습니다.">
+      {event.expected === "starting" ? "시작하는 동안, 정상" : "종료하는 동안, 정상"}
+    </span>
+  );
+}
+
+/** 우리말 이름과 쿠버네티스의 이유 코드. */
+function EventTitle({ event }: { event: KubeEvent }) {
+  const name = eventName(event);
+  return (
+    <>
+      <b className={`shrink-0 font-bold ${event.severity === "WARN" ? "text-st-degraded" : "text-ink-2"}`}>{name ?? event.reason}</b>
+      {name ? <span className="text-xs text-ink-3">{event.reason}</span> : null}
+    </>
+  );
+}
+
+const SeverityMark = ({ warn, size }: { warn: boolean; size: number }) => (
+  <>
+    {warn ? <WarnIcon width={size} height={size} className="shrink-0 text-st-degraded" /> : <InfoIcon width={size} height={size} className="shrink-0 text-ink-3" />}
+    <span className="sr-only">{warn ? "경고" : "정보"}</span>
+  </>
+);
 
 export function SeverityReason({ event }: { event: KubeEvent }) {
-  const warn = event.severity === "WARN";
   return (
-    <span className={`inline-flex min-w-0 items-center gap-1.5 text-sm font-bold ${warn ? "text-st-degraded" : "text-ink-2"}`}>
-      {warn ? <WarnIcon width={15} height={15} className="shrink-0" /> : <InfoIcon width={15} height={15} className="shrink-0" />}
-      <span className="sr-only">{warn ? "경고" : "정보"}</span>
-      <span className="truncate" title={event.reason}>
-        {event.reason}
-      </span>
-      {event.expected ? (
-        <span className="shrink-0 rounded bg-raised px-1.5 text-xs font-medium text-ink-2" title="새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안 잠깐 준비되지 않은 것이라 경고로 세지 않습니다.">
-          {event.expected === "starting" ? "시작하는 동안, 정상" : "종료하는 동안, 정상"}
-        </span>
-      ) : null}
-      {event.count > 1 ? (
-        <span className="tnum shrink-0 rounded bg-raised px-1.5 text-xs font-medium text-ink-2" title={`${event.count}번 반복`}>
-          {event.count}회
-        </span>
-      ) : null}
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm">
+      <SeverityMark warn={event.severity === "WARN"} size={15} />
+      <EventTitle event={event} />
+      <Expected event={event} />
+      {event.count > 1 ? <span className="tnum shrink-0 rounded bg-raised px-1.5 text-xs font-medium text-ink-2" title={`${event.count}번 반복`}>{`${event.count}회`}</span> : null}
     </span>
   );
 }
@@ -72,158 +85,159 @@ function JailNow({ state, by }: { state: JailState; by?: string }) {
   );
 }
 
-const EventRow = memo(function EventRow({
-  event,
-  selected,
-  showNamespace,
-  narrow,
-  replayTo,
-  jail,
-  onSelect,
-  onJump,
-}: {
-  event: KubeEvent;
-  jail?: Pick<Quarantine, "state" | "deletedBy">;
-  selected: boolean;
-  showNamespace: boolean;
-  narrow: boolean;
-  replayTo: { pathname: string; search: string } | null;
-  onSelect: (uid: string) => void;
-  onJump: (iso: string) => void;
-}) {
-  const isJail = isThreat(event);
-  // 끝난 격리(지워짐·풀림)는 강조하지 않는다. 상태를 모르면(목록 기간 밖, 권한 없음) 예전처럼 강조한다.
-  const threat = isJail && (jail === undefined || jail.state === "held");
+/** 펼친 내용: 대상과 메시지마다 하나. 메시지는 자르지 않는다. */
+function EventDetail({ line, titled, named, onSelect }: { line: EventLine; /** 줄의 머리가 이미 말한 이름과 대상은 되풀이하지 않는다 */ titled: boolean; named: boolean; onSelect: (uid: string) => void }) {
+  const ref = useRefTime();
+  const e = line.latest;
+  const from = parseTime(line.firstTs) ?? 0;
+  const to = parseTime(e.ts) ?? 0;
   return (
-    <div className={`flex h-full items-stretch border-b border-line ${threat ? "border-l-4 border-l-st-error" : ""} ${selected ? "bg-accent-soft" : threat ? "bg-st-error-soft/40 hover:bg-raised" : "hover:bg-raised"}`}>
-      <button
-        type="button"
-        onClick={() => onSelect(event.object.uid)}
-        aria-current={selected ? "true" : undefined}
-        className={narrow ? "flex min-w-0 flex-1 flex-col justify-center gap-1 pr-2 pl-3 text-left focus-visible:outline-offset-[-2px]" : "grid min-w-0 flex-1 grid-cols-[var(--time-col)_minmax(0,1fr)] items-center gap-3.5 pr-3 pl-5 text-left focus-visible:outline-offset-[-2px]"}
-      >
-        <TimeText iso={event.ts} stacked={!narrow} />
-        <span className="flex w-full min-w-0 flex-col gap-1">
-          <span className="flex min-w-0 items-center gap-3">
-            <ResourceName resource={event.object} showNamespace={showNamespace} />
-            {isJail ? <ThreatChip /> : null}
-            {isJail && jail ? <JailNow state={jail.state} by={jail.deletedBy} /> : null}
-          </span>
-          <span className="flex min-w-0 items-center gap-2.5">
-            <span className="flex max-w-[45%] shrink-0">
-              <SeverityReason event={event} />
-            </span>
-            <span className="min-w-0 truncate text-sm text-ink-2" title={event.message}>
-              {event.message}
-            </span>
-          </span>
+    <li className="flex flex-col gap-1 border-t border-line py-2.5 first:border-t-0">
+      {titled ? (
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm">
+          <SeverityMark warn={e.severity === "WARN"} size={15} />
+          <EventTitle event={e} />
+          <Expected event={e} />
         </span>
-      </button>
-      {replayTo ? (
-        <Link
-          to={replayTo}
-          aria-label={`${event.root?.name ?? event.object.name} 에서 이때 일어난 일을 재연으로 보기`}
-          title={threat ? "공격 시도, Tetragon 차단, 격리, 새 파드까지 순서대로 봅니다" : "이 리소스가 속한 워크로드에 이때 앞뒤로 일어난 일을 순서대로 봅니다"}
-          className="mr-1 inline-flex h-8 shrink-0 items-center gap-1.5 self-center rounded-md border border-line px-2.5 text-xs font-semibold text-ink-2 hover:border-accent hover:bg-accent-soft hover:text-accent"
-        >
-          <ReplayIcon width={14} height={14} />
-          <span className="hidden 2xl:inline">재연</span>
-        </Link>
       ) : null}
-      <JumpButton iso={event.ts} onJump={onJump} />
-    </div>
+      <span className="text-sm break-words text-ink">{e.message}</span>
+      {named ? (
+        <span className="flex min-w-0 items-center gap-2">
+          <KindBadge kind={e.object.kind} />
+          <NameButton resource={e.object} onSelect={onSelect} />
+        </span>
+      ) : null}
+      <span className="tnum text-xs text-ink-3" title={`${formatFull(from)} ~ ${formatFull(to)}`}>
+        {[line.count > 1 && from < to ? `${formatClock(from, ref)} ~ ${formatClock(to, ref)}` : formatClock(to, ref), line.count > 1 ? `${line.count}회` : "", e.component ? `보고: ${e.component}` : ""].filter(Boolean).join(" · ")}
+      </span>
+    </li>
   );
-});
+}
 
 const readEvent = (e: KubeEvent) => ({ key: e.id, ts: parseTime(e.ts) ?? 0, root: e.root ?? e.object });
+/** 거르기 단추로 보이는 이유의 수 */
+const REASONS = 6;
 
 export function EventsFeed() {
   const [url, update] = useUrlState();
   const query = useInfiniteQuery(eventsQuery({ namespace: url.namespace, at: url.at, severity: url.includeInfo ? null : "WARN" }));
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const only = url.only;
+  const picked = useMemo(() => (only ? items.filter((e) => e.reason === only) : items), [items, only]);
+  const chips = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const e of items) n.set(e.reason, (n.get(e.reason) ?? 0) + 1);
+    const top = [...n].sort((a, b) => Number(b[0] === "Quarantined") - Number(a[0] === "Quarantined") || b[1] - a[1]).slice(0, REASONS);
+    if (only && !top.some(([r]) => r === only)) top.push([only, n.get(only) ?? 0]);
+    return top.map(([id, count]) => ({ id, label: reasonName(id) ?? id, count }));
+  }, [items, only]);
   const onSelect = useCallback((uid: string) => update({ uid }, { replace: false }), [update]);
   const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
   const { fetchNextPage } = query;
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
-  const showNamespace = url.namespace === null;
-  const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readEvent, query.hasNextPage);
+  const { grouped, setGrouped, rows, toggle } = useFeedGroups(picked, readEvent, query.hasNextPage);
   const jails = useQuery({ ...quarantineQuery(url.namespace, url.at), enabled: items.some(isThreat) });
   const jailOf = useMemo(() => new Map((jails.data?.items ?? []).map((q) => [q.pod.uid, q] as const)), [jails.data]);
   const now = useNow();
-  const [feedRef, narrow] = useNarrow(NARROW_FEED);
-  const rowHeight = narrow ? NARROW_ROW : ROW_HEIGHT;
+  const ref = useRefTime();
 
   return (
-    <div ref={feedRef} className="flex h-full min-h-0 flex-col">
-      <div className={`flex min-h-12 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-1.5 ${narrow ? "px-3" : "px-5"}`}>
-        <Toggle checked={url.includeInfo} onChange={(v) => update({ includeInfo: v })} title="기본은 경고(WARN)만 보여 줍니다">
-          정보(INFO) 이벤트도 보기
-        </Toggle>
-        <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다">
-          워크로드별로 묶기
-        </Toggle>
-        <span className="tnum ml-auto text-xs text-ink-3">
-          {query.data ? `${items.length.toLocaleString("ko-KR")}건${query.hasNextPage ? "+" : ""}` : ""}
-          {query.isError && query.data ? <span className="ml-2 text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
-        </span>
+    <div className="@container flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-2 @2xl:flex-nowrap @2xl:px-5">
+        {query.data && items.length > 0 ? <FilterChips label="이유로 거르기" chips={chips} total={items.length} value={only} onChange={(id) => update({ only: id })} /> : null}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 @2xl:ml-auto">
+          <Toggle checked={url.includeInfo} onChange={(v) => update({ includeInfo: v })} title="기본은 경고(WARN)만 보여 줍니다">
+            정보 이벤트도 보기
+          </Toggle>
+          <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다">
+            워크로드별로 묶기
+          </Toggle>
+          {query.isError && query.data ? <span className="text-xs text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
+        </div>
       </div>
       {query.isPending ? (
-        <SkeletonRows rows={10} height={rowHeight} />
+        <SkeletonRows rows={10} height={FEED_ROW} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
         <EmptyState
           title={url.includeInfo ? "이벤트가 없습니다" : "경고 이벤트가 없습니다"}
-          hint={url.includeInfo ? "이 범위에서 수집된 이벤트가 없습니다." : "정보(INFO) 이벤트까지 보려면 위의 스위치를 켜세요."}
+          hint={url.includeInfo ? "이 범위에서 수집된 이벤트가 없습니다." : "정보 이벤트까지 보려면 위의 스위치를 켜세요."}
         />
+      ) : rows.length === 0 ? (
+        <NothingLoaded label={reasonName(only) ?? only} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "" })} />
       ) : (
         <VirtualFeed
           items={rows}
-          rowHeight={rowHeight}
+          rowHeight={FEED_ROW}
           label="이벤트"
           getKey={(r) => r.key}
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={(r) => {
-            if (r.type === "item")
-              return (
-                <InnerRow inner={r.inner}>
-                  <EventRow
-                    event={r.item}
-                    selected={r.item.object.uid === url.uid}
-                    showNamespace={showNamespace}
-                    narrow={narrow}
-                    replayTo={r.inner ? null : groupReplay(readEvent(r.item).root, readEvent(r.item).ts, readEvent(r.item).ts, now, url.namespace, "events")}
-                    jail={jailOf.get(r.item.object.uid)}
-                    onSelect={onSelect}
-                    onJump={onJump}
-                  />
-                </InnerRow>
-              );
-            const { root, items: inside, latest, first } = r.group;
-            const warn = inside.filter((e) => e.severity === "WARN").length;
-            const threats = inside.filter(isThreat).length;
+          renderRow={({ group, open }) => {
+            const lines = eventLines(group.items);
+            const lead = lines[0];
+            if (!lead) return null;
+            const e = lead.latest;
+            const root = group.items.length === 1 ? e.object : group.root;
+            const threat = group.items.find(isThreat);
+            const jail = threat ? jailOf.get(threat.object.uid) : undefined;
+            // 끝난 격리(지워짐·풀림)는 강조하지 않는다. 상태를 모르면(목록 기간 밖, 권한 없음) 강조한다.
+            const alarm = group.items.some((x) => isThreat(x) && (jailOf.get(x.object.uid)?.state ?? "held") === "held");
+            const others = [...new Set(lines.slice(1).map((l) => eventName(l.latest) ?? l.latest.reason))].filter((n) => n !== (eventName(e) ?? e.reason));
+            const count = lines.reduce((n, l) => n + l.count, 0);
+            const first = Math.min(...lines.map((l) => parseTime(l.firstTs) ?? Infinity));
             return (
-              <FeedGroupRow
+              <FeedItem
                 root={root}
-                latest={latest.ts}
-                count={inside.length}
-                partial={r.partial}
-                open={r.open}
-                showNamespace={showNamespace}
-                narrow={narrow}
-                summary={
-                  <span className="tnum flex gap-2">
-                    {threats > 0 ? <ThreatChip /> : null}
-                    {warn > 0 ? <span className="font-bold text-st-degraded">경고 {warn}</span> : null}
-                    {inside.length > warn ? <span>정보 {inside.length - warn}</span> : null}
+                latest={group.latest.ts}
+                mark={<SeverityMark warn={lines.some((l) => l.latest.severity === "WARN")} size={18} />}
+                what={
+                  <span className="flex min-w-0 flex-col">
+                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                      <EventTitle event={e} />
+                      <Expected event={e} />
+                      {others.length > 0 ? <span className="text-xs text-ink-2">{`함께: ${others.join(", ")}`}</span> : null}
+                    </span>
+                    {open ? null : (
+                      <span className="truncate text-ink-2" title={e.message}>
+                        {e.message}
+                      </span>
+                    )}
                   </span>
                 }
-                detail={[...new Set(inside.map((e) => e.reason))].join(", ")}
-                replayTo={groupReplay(root, readEvent(first).ts, readEvent(latest).ts, now, url.namespace, "events")}
-                onToggle={() => toggle(inside, !r.open)}
-              />
+                side={
+                  count > 1 ? (
+                    <>
+                      <span className="font-semibold text-ink-2">{`${count}회`}</span>
+                      {Number.isFinite(first) ? <span title={formatFull(first)}>{`${formatClock(first, ref)} 부터`}</span> : null}
+                    </>
+                  ) : null
+                }
+                tags={
+                  threat ? (
+                    <>
+                      <ThreatChip />
+                      {jail ? <JailNow state={jail.state} by={jail.deletedBy} /> : null}
+                    </>
+                  ) : null
+                }
+                open={open}
+                alarm={alarm}
+                selected={url.uid !== null && group.items.some((x) => x.object.uid === url.uid)}
+                showNamespace={url.namespace === null}
+                replayTo={groupReplay(group.root, readEvent(group.first).ts, readEvent(group.latest).ts, now, url.namespace, "events")}
+                onSelect={onSelect}
+                onJump={onJump}
+                onToggle={() => toggle(group.items, !open)}
+              >
+                <ul className="flex flex-col">
+                  {lines.map((line) => (
+                    <EventDetail key={line.key} line={line} titled={lines.length > 1} named={line.latest.object.uid !== root.uid} onSelect={onSelect} />
+                  ))}
+                </ul>
+              </FeedItem>
             );
           }}
         />

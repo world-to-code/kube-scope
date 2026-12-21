@@ -12,10 +12,7 @@ type Read<T> = (item: T) => { key: string; ts: number; root: ResourceRef };
 export function useFeedGroups<T>(items: readonly T[], read: Read<T>, more: boolean) {
   const [grouped, setGrouped] = useStoredFlag(GROUP_FEEDS, true);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const rows = useMemo(
-    () => (grouped ? feedRows(items, read, expanded, more) : items.map((item) => ({ type: "item" as const, key: read(item).key, item, inner: false }))),
-    [grouped, items, read, expanded, more],
-  );
+  const rows = useMemo(() => feedRows(items, read, expanded, more, grouped), [grouped, items, read, expanded, more]);
   const toggle = useCallback(
     (group: readonly T[], open: boolean) =>
       setExpanded((prev) => {
