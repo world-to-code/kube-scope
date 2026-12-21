@@ -714,6 +714,45 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
 - `reason`: `no_policy`, `allowed`, `not_listed`(허용 목록에 없음), `denied`(차단 규칙), `host_network`, `unclear`, `served`, `port_not_served`, `no_backend`, `no_selector`. `l7` 이 있으면 HTTP 등의 내용으로 더 막힐 수 있다.
 - `from` 을 찾지 못하면 404.
 
+## POST /api/v1/security/reach/preview
+
+적용하지 않은 네트워크 정책이 바꿀 통신을 계산한다. 저장하거나 클러스터에 보내지 않는다. 볼 수 있는 조건은 `/security/reach` 와 같다.
+
+본문은 `{ yaml: string }` 이다. 128KiB 까지, `---` 로 나눈 정책 10개까지 받는다. NetworkPolicy(`networking.k8s.io/v1`), CiliumNetworkPolicy·CiliumClusterwideNetworkPolicy(`cilium.io/v2`) 만 된다. 읽을 수 없으면 400 과 까닭을 돌려준다.
+
+```ts
+{ at: string;
+  policies: { kind: string; namespace: string; name: string; replaces: boolean }[];  // replaces: 같은 이름의 정책을 바꾸는 것으로 계산했다
+  impact: ReachImpact }
+
+interface ReachImpact {
+  workloads: number;             // 바뀐 정책이 고르는 워크로드 수
+  changes: { from: ResourceRef | null; to: ResourceRef | null; before: ReachState; after: ReachState }[];
+  omitted: number;               // 1000건을 넘어 싣지 못한 수
+}
+interface ReachState { verdict: "allow" | "limited" | "deny" | "mixed" | "unknown"; ports: string[]; except: string[] }
+```
+
+- 판정이나 포트가 달라진 통신만 싣는다. 새로 막힌 것, 새로 열린 것, 나머지 순서다.
+- `from` 이나 `to` 가 null 이면 클러스터 밖이다. 이때 `ports` 는 허용한 주소와 포트다 (`github.com 443/TCP`).
+- YAML 의 문법과 규칙의 모양만 본다. API 서버의 검사나 승인 정책은 거치지 않는다.
+
+## GET /api/v1/security/policy-changes?at=&namespace=
+
+`at` 까지 7일 동안 만들어지거나 규칙이 바뀌거나 지워진 네트워크 정책이다. 최근 것부터 100건까지. Pod 와 모든 정책의 이력을 클러스터 전체에서 볼 수 있어야 한다.
+
+```ts
+{ from: string; to: string; truncated: boolean;
+  items: { at: string; change: "Created" | "Updated" | "Deleted"; policy: ResourceRef;
+           before: object | null; after: object | null }[] }   // 규칙. 없었거나 너무 커서 저장하지 못했으면 null
+```
+
+라벨만 바뀐 것과, 에이전트가 멈춘 사이에 생겨 만든 때를 모르는 것은 뺀다. `namespace` 를 주어도 클러스터 전체에 적용되는 정책은 싣는다.
+
+## GET /api/v1/security/policy-changes/impact?uid=&at=
+
+그 변경으로 달라진 통신을 `ReachImpact` 로 준다. `uid` 와 `at` 은 목록의 `policy.uid` 와 `at` 그대로다. 그때 있던 Pod 와 정책으로 계산한다. 그 시각에 바뀐 것이 없으면 404 다.
+
 ## GET /api/v1/security/rbac?at=&namespace=
 
 `{ at, collected, roles, bindings }`. 로그인을 켰으면 최고 관리자만 본다. 아니면 403. `namespace` 를 주면 그 네임스페이스와 클러스터 전체의 바인딩을 준다.

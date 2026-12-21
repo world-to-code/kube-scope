@@ -2,16 +2,16 @@ import { useMemo, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { accessMeQuery, meQuery, quarantineQuery, securityQuery } from "../../api/queries";
-import type { AnyRef, NetworkPolicyInfo, ResourceRef, SecurityResponse, Violation } from "../../api/types";
-import { ChevronRightIcon } from "../../components/icons";
+import type { AnyRef, ResourceRef, SecurityResponse, Violation } from "../../api/types";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
-import { describePolicy, findingGroups, highCount, type PodGroup } from "../../lib/security";
+import { findingGroups, highCount, type PodGroup } from "../../lib/security";
 import { FindingList } from "./parts";
 import { ReachView } from "./ReachView";
 import { QuarantineView } from "./QuarantineView";
+import { PoliciesView } from "./PoliciesView";
 import { ProposalsView } from "./ProposalsView";
 import { RuntimeView } from "./RuntimeView";
 import { RbacView } from "./RbacView";
@@ -72,62 +72,6 @@ function Rows({ groups, label, grid, head, children }: { groups: readonly PodGro
         ))}
       </ul>
     </div>
-  );
-}
-
-function PolicyItem({ policy, open }: { policy: NetworkPolicyInfo; open: boolean }) {
-  const rules = useMemo(() => describePolicy(policy), [policy]);
-  return (
-    <details open={open} className="group border-b border-line">
-      <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-3 px-5 py-2 hover:bg-raised focus-visible:outline-offset-[-2px] [&::-webkit-details-marker]:hidden">
-        <ChevronRightIcon width={14} height={14} className="shrink-0 text-ink-3 group-open:rotate-90" />
-        <span className="min-w-0 truncate text-sm font-bold text-ink">{policy.name}</span>
-        <span className="shrink-0 text-xs text-ink-3">{policy.kind}</span>
-        <span className="ml-auto shrink-0 text-sm text-ink-2">{namespaceLabel(policy.namespace)}</span>
-        <span className={`tnum w-24 shrink-0 text-right text-sm ${policy.pods.length === 0 ? "text-ink-3" : "text-ink"}`}>{policy.readable ? `Pod ${policy.pods.length}개` : "알 수 없음"}</span>
-      </summary>
-      <div className="flex flex-col gap-4 bg-raised px-5 py-4 pl-12 text-sm">
-        {!policy.readable ? <p className="text-ink-2">정책이 너무 커서 내용을 저장하지 못했습니다.</p> : null}
-        {rules.map((rule, i) => (
-          <div key={i} className="flex flex-col gap-2">
-            <p className="break-words text-ink">
-              <span className="text-ink-3">대상 </span>
-              {rule.select}
-            </p>
-            {rule.sections.length === 0 ? <p className="text-ink-3">통신 규칙이 없습니다.</p> : null}
-            {rule.sections.map((s) => (
-              <div key={s.title}>
-                <p className={`font-bold ${s.deny ? "text-st-error" : "text-ink"}`}>{s.title}</p>
-                {s.lines.length === 0 ? <p className="text-ink-2">{s.empty}</p> : null}
-                <ul>
-                  {s.lines.map((l, j) => (
-                    <li key={j} className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-4 border-b border-line py-1 text-ink-2 last:border-b-0">
-                      <span className="break-words">{l.peer}</span>
-                      <span className="tnum break-words">{l.ports}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </details>
-  );
-}
-
-function PoliciesView({ data }: { data: SecurityResponse }) {
-  // 통신 확인에서 넘어오면 그 정책을 펼쳐 둔다
-  const picked = useSearchParams()[0].get("policy");
-  if (data.policies.length === 0)
-    return <EmptyState title="네트워크 정책이 없습니다" hint={data.collected.networkPolicies ? "이 네임스페이스에 적용되는 정책이 없습니다." : "이 시점에는 정책이 없거나 아직 수집되지 않았습니다."} />;
-  return (
-    <>
-      <Note>정책을 누르면 허용하거나 차단하는 통신을 볼 수 있습니다. 한 Pod 에 여러 정책이 적용되면 허용은 합쳐지고, Cilium 의 차단 규칙이 허용보다 먼저입니다.</Note>
-      {data.policies.map((p) => (
-        <PolicyItem key={p.uid} policy={p} open={p.uid === picked} />
-      ))}
-    </>
   );
 }
 
@@ -255,7 +199,7 @@ export default function SecurityPage() {
   const views = VIEWS.filter((v) => v.key !== "rbac" || root || auth?.enabled === false);
   const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "reach";
   const all = sp.get("all") === "1";
-  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "reach" && view !== "quarantine" && view !== "rbac" && view !== "runtime" && view !== "proposals" });
+  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "reach" && view !== "policies" && view !== "quarantine" && view !== "rbac" && view !== "runtime" && view !== "proposals" });
   // 격리 중인 파드 수를 탭에 보인다. 보안 화면 권한(정책 전체)이 없어도 볼 수 있는 파드만큼은 보인다.
   const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held").length;
   const data = query.data;
@@ -299,6 +243,10 @@ export default function SecurityPage() {
         <div className="min-h-0 flex-1">
           <ReachView />
         </div>
+      ) : view === "policies" ? (
+        <div className="min-h-0 flex-1">
+          <PoliciesView />
+        </div>
       ) : view === "rbac" ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <RbacView />
@@ -321,7 +269,7 @@ export default function SecurityPage() {
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          {view === "policies" ? <PoliciesView data={data} /> : view === "pods" ? <PodsView data={data} all={all} /> : <KyvernoView data={data} />}
+          {view === "pods" ? <PodsView data={data} all={all} /> : <KyvernoView data={data} />}
         </div>
       )}
     </div>

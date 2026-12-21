@@ -71,7 +71,10 @@ import type {
   QuarantineResponse,
   RuntimeResponse,
   QuarantineStory,
+  PolicyChangesResponse,
   ReachCheck,
+  ReachImpact,
+  ReachPreview,
   ReachMap,
   SecurityResponse,
   StoryResponse,
@@ -490,6 +493,13 @@ export const api = {
   security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),
   reach: (p: { namespace?: string; uid?: string; at?: string }, signal?: AbortSignal) => getJson<ReachMap>("/security/reach", { namespace: p.namespace, uid: p.uid, at: p.at }, signal),
+  /** 아직 적용하지 않은 정책이 바꿀 통신을 계산한다. 저장하거나 적용하지 않는다. */
+  reachPreview: async (yaml: string): Promise<ReachPreview> => {
+    const cluster = getCluster();
+    return (await (await send("POST", `/security/reach/preview${cluster ? `?cluster=${encodeURIComponent(cluster)}` : ""}`, { yaml })).json()) as ReachPreview;
+  },
+  policyChanges: (p: { namespace?: string; at?: string }, signal?: AbortSignal) => getJson<PolicyChangesResponse>("/security/policy-changes", { namespace: p.namespace, at: p.at }, signal),
+  policyChangeImpact: (p: { uid: string; at: string }, signal?: AbortSignal) => getJson<ReachImpact>("/security/policy-changes/impact", { uid: p.uid, at: p.at }, signal),
   reachCheck: (p: { from: string; to: string; port?: string; protocol: string; at?: string }, signal?: AbortSignal) =>
     getJson<ReachCheck>("/security/reach/check", { from: p.from, to: p.to, port: p.port, protocol: p.protocol, at: p.at }, signal),
 

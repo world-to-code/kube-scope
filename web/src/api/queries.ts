@@ -295,6 +295,22 @@ export const reachCheckQuery = (r: ReachRequest, at: string | null) =>
     retry: false,
   });
 
+/** 지난 7일의 네트워크 정책 변경 */
+export const policyChangesQuery = (namespace: string | null, at: string | null) =>
+  queryOptions({
+    queryKey: ["policy-changes", namespace, at] as const,
+    queryFn: ({ signal }) => api.policyChanges({ namespace: opt(namespace), at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+  });
+
+export const policyChangeImpactQuery = (uid: string, at: string) =>
+  queryOptions({
+    queryKey: ["policy-change-impact", uid, at] as const,
+    queryFn: ({ signal }) => api.policyChangeImpact({ uid, at }, signal),
+    staleTime: Infinity,
+  });
+
 export const schedulingQuery = (uid: string, at: string | null) =>
   queryOptions({
     queryKey: ["scheduling", uid, at] as const,

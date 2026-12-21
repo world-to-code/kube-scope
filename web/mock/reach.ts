@@ -1,4 +1,5 @@
-import type { Coverage, NetworkPolicyInfo, ReachCheck, ReachMap, ReachPeer, ReachStep, ReachVerdict, ReachWorkload, ResourceRef } from "../src/api/types";
+import { parseAllDocuments } from "yaml";
+import type { Coverage, NetworkPolicyInfo, PolicyChange, ReachChange, ReachCheck, ReachImpact, ReachMap, ReachPeer, ReachPreview, ReachState, ReachStep, ReachVerdict, ReachWorkload, ResourceRef } from "../src/api/types";
 
 // 데모의 네트워크 정책: shop 은 들어오는 통신을, payments 는 양쪽을 제한한다. 나머지 네임스페이스에는 정책이 없다.
 type Policy = { uid: string; kind: "NetworkPolicy" | "CiliumNetworkPolicy"; namespace: string; name: string };
@@ -58,11 +59,13 @@ const coverage = (t: ResourceRef, dir: "in" | "out"): Coverage => (isHost(t) ? "
 const workload = (w: MockWorkload): ReachWorkload => ({ ...w, ingress: coverage(w.target, "in"), egress: coverage(w.target, "out") });
 
 function between(from: MockWorkload, to: MockWorkload, shown: MockWorkload): ReachPeer {
-  const o = egress(from.target, to.target, "", "TCP");
-  const i = ingress(to.target, from.target, "", "TCP");
+  return { ...shown, ...pair(egress(from.target, to.target, "", "TCP"), ingress(to.target, from.target, "", "TCP")) };
+}
+
+function pair(o: Side, i: Side): Omit<ReachPeer, "target" | "pods"> {
   const denied = [o.verdict === "deny" && "egress", i.verdict === "deny" && "ingress"].filter(Boolean);
   const verdict: ReachVerdict = denied.length > 0 ? "deny" : o.verdict === "unknown" || i.verdict === "unknown" ? "unknown" : o.verdict === "limited" || i.verdict === "limited" ? "limited" : "allow";
-  return { ...shown, verdict, ports: verdict === "limited" ? [...o.ports, ...i.ports] : [], except: [], blocked: denied.length === 2 ? "both" : ((denied[0] || "") as ReachPeer["blocked"]) };
+  return { verdict, ports: verdict === "limited" ? [...o.ports, ...i.ports] : [], except: [], blocked: denied.length === 2 ? "both" : ((denied[0] || "") as ReachPeer["blocked"]) };
 }
 
 export function reachMap(all: readonly MockWorkload[], at: string, inScope: (ns: string) => boolean, uid: string): ReachMap {
@@ -118,4 +121,109 @@ export function reachCheck(all: readonly MockWorkload[], at: string, q: URLSearc
   const rank: Record<ReachVerdict, number> = { allow: 0, limited: 1, mixed: 2, unknown: 3, deny: 4 };
   const verdict = steps.reduce<ReachVerdict>((worst, s) => (rank[s.verdict] > rank[worst] ? s.verdict : worst), "allow");
   return { at, from: from.target, to: { kind, target: to?.target ?? null, host, pods: to?.pods ?? 0 }, port: Number(port) || 0, targetPort, protocol: proto, verdict, steps };
+}
+
+// ── 정책이 바뀔 때 ──
+
+type Rec = Record<string, unknown>;
+const rec = (v: unknown): Rec => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Rec) : {});
+const recs = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(rec) : []);
+const state = (p: Pick<ReachPeer, "verdict" | "ports">): ReachState => ({ verdict: p.verdict, ports: p.ports, except: [] });
+const order = (c: ReachChange) => (c.after.verdict === "deny" ? 0 : c.before.verdict === "deny" ? 1 : 2);
+
+/** 데모용 간단한 판정: NetworkPolicy 의 app 라벨, 네임스페이스 이름, 포트만 본다. */
+export function reachPreview(all: readonly MockWorkload[], at: string, text: string): ReachPreview | string {
+  const docs = parseAllDocuments(text).map((d) => ("errors" in d && d.errors.length === 0 ? rec(d.toJS()) : null));
+  if (docs.length === 0 || docs.some((d) => d === null)) return "YAML 을 읽을 수 없습니다";
+  const list = docs as Rec[];
+  if (list.some((d) => d.kind !== "NetworkPolicy")) return "데모에서는 NetworkPolicy 만 볼 수 있습니다";
+  const app = (sel: unknown, w: ResourceRef) => {
+    const labels = rec(rec(sel).matchLabels);
+    return Object.entries(labels).every(([k, v]) => /^app(\.kubernetes\.io\/name)?$/.test(k) && v === w.name);
+  };
+  const apply = (before: Side, me: ResourceRef, other: ResourceRef | null, dir: "Ingress" | "Egress"): Side => {
+    let out = before;
+    for (const d of list) {
+      const spec = rec(d.spec);
+      const ns = String(rec(d.metadata).namespace ?? "");
+      const types = Array.isArray(spec.policyTypes) ? spec.policyTypes : ["Ingress"];
+      if (isHost(me) || me.namespace !== ns || !types.includes(dir) || !app(spec.podSelector, me)) continue;
+      const add: string[] = [];
+      let full = false;
+      for (const r of recs(dir === "Ingress" ? spec.ingress : spec.egress)) {
+        const peers = recs(dir === "Ingress" ? r.from : r.to);
+        const hit = peers.length === 0 || peers.some((p) => {
+          if (!other) return "ipBlock" in p;
+          if ("ipBlock" in p) return false;
+          const wanted = rec(rec(p.namespaceSelector).matchLabels)["kubernetes.io/metadata.name"];
+          return (p.namespaceSelector ? wanted === undefined || wanted === other.namespace : other.namespace === ns) && app(p.podSelector, other);
+        });
+        if (!hit) continue;
+        const ports = recs(r.ports);
+        if (ports.length === 0) full = true;
+        add.push(...ports.map((p) => `${String(p.port)}/${String(p.protocol ?? "TCP")}`));
+      }
+      if (out.verdict === "allow" && out.reason !== "no_policy") continue;
+      if (out.verdict === "unknown" && !full) continue; // 이미 정책이 있으면 더해도 막히지 않는다
+      const kept = out.reason === "no_policy" ? [] : out.ports;
+      out = full ? side("allow", "allowed") : add.length + kept.length > 0 ? side("limited", "allowed", [], [...new Set([...kept, ...add])]) : side("deny", "not_listed");
+    }
+    return out;
+  };
+  const hit = all.filter((w) => !isHost(w.target) && list.some((d) => rec(d.metadata).namespace === w.target.namespace && app(rec(d.spec).podSelector, w.target)));
+  const changes: ReachChange[] = [];
+  const add = (from: ResourceRef | null, to: ResourceRef | null, a: ReachState, b: ReachState) => {
+    if (JSON.stringify(a) !== JSON.stringify(b)) changes.push({ from, to, before: a, after: b });
+  };
+  for (const w of hit) {
+    const me = w.target;
+    for (const dir of ["Egress", "Ingress"] as const) {
+      const closed = coverage(me, dir === "Egress" ? "out" : "in") === "covered";
+      if (closed) continue;
+      const after = state(apply(side("allow", "no_policy"), me, null, dir));
+      add(dir === "Egress" ? me : null, dir === "Egress" ? null : me, { verdict: "allow", ports: [], except: [] }, after.verdict === "limited" ? { ...after, ports: after.ports.map((p) => `* ${p}`) } : after);
+    }
+    for (const o of all) {
+      if (o === w) continue;
+      for (const [f, t] of [[me, o.target], ...(hit.includes(o) ? [] : [[o.target, me]])] as [ResourceRef, ResourceRef][]) {
+        const e = egress(f, t, "", "TCP");
+        const i = ingress(t, f, "", "TCP");
+        add(f, t, state(pair(e, i)), state(pair(apply(e, f, t, "Egress"), apply(i, t, f, "Ingress"))));
+      }
+    }
+  }
+  changes.sort((a, b) => order(a) - order(b));
+  return {
+    at, policies: list.map((d) => ({ kind: "NetworkPolicy", namespace: String(rec(d.metadata).namespace ?? ""), name: String(rec(d.metadata).name ?? ""), replaces: POLICIES.some((p) => p.name === rec(d.metadata).name && p.namespace === rec(d.metadata).namespace) })),
+    impact: { workloads: hit.length, changes: changes.slice(0, 1000), omitted: Math.max(0, changes.length - 1000) },
+  };
+}
+
+/** 지난 변경: 3시간 전 payments 의 허용 목록에 도메인이 하나 늘었고, 이틀 전 shop 의 정책이 처음 생겼다. */
+export function policyChanges(now: number): PolicyChange[] {
+  const [shop, , pay] = POLICIES;
+  if (!shop || !pay) return [];
+  const after = pay.detail;
+  const before = JSON.parse(JSON.stringify(after).replace(',{"matchPattern":"*.toss.im"}', "")) as Rec;
+  const ago = (h: number) => new Date(Math.floor(now / 3_600_000) * 3_600_000 - h * 3_600_000).toISOString();
+  return [
+    { at: ago(3), change: "Updated", policy: PAY, before, after },
+    { at: ago(49), change: "Created", policy: SHOP, before: null, after: shop.detail },
+  ];
+}
+
+export function policyImpact(all: readonly MockWorkload[], uid: string): ReachImpact {
+  const none: ReachState = { verdict: "allow", ports: [], except: [] };
+  if (uid === PAY.uid) {
+    const hit = all.filter((w) => w.target.namespace === "payments");
+    const only = { verdict: "limited" as const, except: [], ports: ["api.stripe.com 443/TCP"] };
+    return { workloads: hit.length, omitted: 0, changes: hit.map((w) => ({ from: w.target, to: null, before: only, after: { ...only, ports: ["*.toss.im 443/TCP", "api.stripe.com 443/TCP"] } })) };
+  }
+  const hit = all.filter((w) => w.target.namespace === "shop");
+  const changes = hit.flatMap((w) => [
+    { from: null, to: w.target, before: none, after: { ...none, verdict: "deny" as const } },
+    ...all.filter((o) => o.target.namespace !== "shop" && o.target.namespace !== "payments").map((o) => ({ from: o.target, to: w.target, before: none, after: state(pair(side("allow", "no_policy"), ingress(w.target, o.target, "", "TCP"))) })),
+  ]);
+  changes.sort((a, b) => order(a) - order(b));
+  return { workloads: hit.length, changes: changes.slice(0, 1000), omitted: Math.max(0, changes.length - 1000) };
 }
