@@ -128,7 +128,7 @@ describe("ResourcesPage", () => {
     const panel = await screen.findByRole("complementary", { name: "리소스 상세" });
     expect(await within(panel).findByText("컨테이너 이미지")).toBeInTheDocument();
     expect(within(panel).getByText("registry.example/envoy:1.33")).toBeInTheDocument();
-    expect(within(panel).getByText("컨테이너가 시작하자마자 죽기를 반복합니다")).toBeInTheDocument();
+    expect(within(panel).getByText("시작 직후 종료 반복")).toBeInTheDocument();
     const link = within(panel).getByRole("link", { name: "관계 그래프에서 보기" });
     expect(link.getAttribute("href")).toBe("/explore?namespace=shop&uid=p-cart-7d9-aaa&focus=p-cart-7d9-aaa");
     // 소유자를 누르면 그 종류의 표로 옮겨 간다

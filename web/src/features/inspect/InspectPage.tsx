@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { meQuery, resourceDetailQuery } from "../../api/queries";
+import { resourceDetailQuery } from "../../api/queries";
 import type { ResourceRef } from "../../api/types";
 import { ChevronLeftIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
@@ -9,8 +9,11 @@ import { StatusPill } from "../../components/StatusIcon";
 import { containerNames } from "../../lib/containers";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
+import { UNLINKED_KINDS } from "../../lib/graph";
 import { groupOfKind } from "../../lib/resourceTable";
-import { useCluster } from "../../lib/cluster";
+import { canReplay } from "../../lib/replay";
+import { incidentsLink, workloadOf } from "../../lib/recordLinks";
+import { useFixesVisible } from "../../lib/useFixesVisible";
 import { useLiveValues } from "../../lib/useLiveValues";
 import { TargetFixes } from "../fixes/TargetFixes";
 import { PodLogsView } from "../explorer/PodLogs";
@@ -41,8 +44,7 @@ export default function InspectPage() {
   };
   const live = useLiveValues();
   // 수정안은 챗봇이 보는 (이 KubeScope 의) 클러스터의 것만 있다
-  const signedIn = Boolean(useQuery(meQuery()).data?.user);
-  const cluster = useCluster();
+  const fixesVisible = useFixesVisible();
   const query = useQuery({ ...resourceDetailQuery(uid, url.at), enabled: uid !== "" });
   const data = query.data;
 
@@ -66,6 +68,7 @@ export default function InspectPage() {
   };
   const onSelect = (next: ResourceRef) => void navigate({ pathname: `/inspect/${encodeURIComponent(next.uid)}`, search: carrySearch(url) });
   const group = groupOfKind(r.kind);
+  const workload = workloadOf(r, data.owners); // 장애와 수정안은 Pod 이 아니라 워크로드에 붙는다
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
@@ -82,11 +85,23 @@ export default function InspectPage() {
             {namespaceLabel(r.namespace)}
             {r.deleted ? ", 삭제됨" : ""}
           </span>
+          <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
+          {canReplay(workload.kind) ? (
+            <Link to={incidentsLink(workload)} className="text-sm font-bold text-accent hover:underline">
+              장애 기록
+            </Link>
+          ) : null}
+          {!UNLINKED_KINDS.has(r.kind) ? (
+            <Link to={{ pathname: "/explore", search: carrySearch(url, { uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }} className="text-sm font-bold text-accent hover:underline">
+              관계 그래프
+            </Link>
+          ) : null}
           {group ? (
-            <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className="ml-auto text-sm font-bold text-accent hover:underline">
+            <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className="text-sm font-bold text-accent hover:underline">
               목록에서 보기
             </Link>
           ) : null}
+          </span>
         </div>
         {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
           <div className="flex flex-wrap items-start gap-2 mt-2">
@@ -94,7 +109,7 @@ export default function InspectPage() {
             <DeleteAction key={`delete-${r.uid}`} target={r} />
           </div>
         ) : null}
-        {signedIn && cluster === "" ? <TargetFixes kind={r.kind} namespace={r.namespace} name={r.name} /> : null}
+        {fixesVisible ? <TargetFixes {...workload} /> : null}
         <nav aria-label="보기" className="mt-1 -mb-px flex gap-1">
           {views.map((v) => {
             const on = v === view;

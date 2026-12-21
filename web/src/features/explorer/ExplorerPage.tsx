@@ -87,7 +87,7 @@ export default function ExplorerPage() {
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
-      <h2 className="sr-only">탐색기, {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h2>
+      <h2 className="sr-only">살펴보기, {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h2>
       {listBeside ? (
         <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 280 }}>
           <ResourceList />

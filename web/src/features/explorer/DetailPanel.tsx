@@ -4,8 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { quarantineQuery, resourceDetailQuery } from "../../api/queries";
 import { AskAbout } from "../channels/AskAbout";
+import { TargetFixes } from "../fixes/TargetFixes";
+import { incidentsLink, workloadOf } from "../../lib/recordLinks";
+import { useFixesVisible } from "../../lib/useFixesVisible";
 import type { ChangeType, EdgeType, HistoryEntry, KubeEvent, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, ReplayIcon, RewindIcon, WarnIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, ReplayIcon, RewindIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
@@ -473,6 +476,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const refTime = useRefTime();
   const uid = url.uid;
   const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
+  const fixesVisible = useFixesVisible();
   const query = useQuery({ ...resourceDetailQuery(uid ?? "", url.at), enabled: uid !== null });
   const onSelect = useCallback((next: ResourceRef) => (onNavigate ? onNavigate(next) : update({ uid: next.uid }, { replace: false })), [update, onNavigate]);
   const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
@@ -527,6 +531,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const data = query.data;
   if (!data) return null;
   const r = data.resource;
+  const workload = workloadOf(r, data.owners);
   const why = isProblem(r.status) ? explainReason(r.reason) : null;
   const facts = summaryFacts(r, { refTime });
   const blocks = detailBlocks(r.kind, r.detail);
@@ -596,8 +601,19 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                   재연 보기
                 </Link>
               ) : null}
+              {canReplay(workload.kind) ? (
+                <Link
+                  to={incidentsLink(workload)}
+                  title={`최근 7일 동안 ${workload.name} 에 생긴 장애를 봅니다`}
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                >
+                  <IncidentIcon width={16} height={16} />
+                  장애 기록
+                </Link>
+              ) : null}
               <AskAbout resource={{ uid: r.uid, kind: r.kind, namespace: r.namespace, name: r.name }} at={url.at} />
           </div>
+          {fixesVisible ? <TargetFixes {...workload} /> : null}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
             <dt className="text-ink-3">이 상태가 된 때</dt>
             <dd>

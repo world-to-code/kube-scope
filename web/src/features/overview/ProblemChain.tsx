@@ -134,13 +134,12 @@ export function ProblemChain({
   return (
     <section
       aria-label={`${group.root.name} 의 앞뒤`}
-      className="border-t border-line bg-raised/40 px-7 py-4"
+      className="border-t border-line pt-3"
     >
-      <p className="text-sm text-ink-2">
-        문제가 시작되기 1시간 전부터 30분 뒤까지, 이 워크로드와{" "}
-        <b className="font-semibold text-ink">기록된 관계</b>로 이어진 일을 시간
-        순서로 놓았습니다. 앞에 일어났다고 원인이라는 뜻은 아닙니다.
-      </p>
+      <h3 className="text-sm font-bold text-ink">
+        앞뒤로 일어난 일
+        <span className="ml-2 text-xs font-normal text-ink-3">시작 1시간 전 ~ 30분 뒤 · 시간 순서이며 원인 판정이 아닙니다</span>
+      </h3>
       {story.isError ? (
         <p className="mt-2 text-xs text-ink-3">{`이 워크로드의 배포·설정 기록은 넣지 못했습니다: ${errorMessage(story.error)}`}</p>
       ) : null}

@@ -92,7 +92,7 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
         <Link
           to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.pod.namespace), uid: q.pod.uid, at: podAt }) }}
           className="min-w-0 truncate text-sm font-bold break-all text-ink hover:text-accent hover:underline"
-          title="탐색기에서 이 파드 보기"
+          title="관계 그래프에서 이 파드 보기"
         >
           {q.pod.name}
         </Link>

@@ -139,4 +139,18 @@ describe("장애", () => {
     await user.click(screen.getByRole("button", { name: "7일" }));
     expect(await screen.findByText(/7일 동안 장애가 없습니다/)).toBeTruthy();
   });
+
+  it("이름으로 좁혀 열리고, 이름은 자세히 보기로 간다", async () => {
+    const user = setup({ from: "", to: "", items: [OOM, { ...VOLUME, members: [] }], more: false }, "/incidents?q=api&span=7d");
+    expect(await screen.findByRole("link", { name: "api" })).toHaveAttribute("href", "/inspect/d");
+    expect(screen.queryByRole("link", { name: "pg" })).toBeNull();
+    expect(screen.getByText(/‘api’ 장애 1건/)).toBeInTheDocument();
+    const box = screen.getByRole("searchbox", { name: "장애 찾기" });
+    await user.clear(box);
+    await user.type(box, "없는이름");
+    expect(screen.getByTestId("location").textContent).toContain("span=7d");
+    await user.click(await screen.findByRole("button", { name: "전체 장애 보기" }));
+    expect(await screen.findByRole("link", { name: "pg" })).toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/incidents?span=7d");
+  });
 });

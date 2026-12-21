@@ -2,7 +2,8 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { targetFixesQuery } from "../../api/queries";
 import { ChevronRightIcon } from "../../components/icons";
-import { StateBadge } from "./FixesPage";
+import { fixesLink } from "../../lib/recordLinks";
+import { StateBadge } from "./StateBadge";
 
 /** 리소스 상세 머리의 한 줄: 이 리소스를 대상으로 한 챗봇 수정안. 없거나 볼 수 없으면 아무것도 그리지 않는다. */
 export function TargetFixes({ kind, namespace, name }: { kind: string; namespace: string; name: string }) {
@@ -20,7 +21,7 @@ export function TargetFixes({ kind, namespace, name }: { kind: string; namespace
         <ChevronRightIcon width={13} height={13} />
       </Link>
       {rest.length > 0 ? (
-        <Link to={{ pathname: "/fixes", search: `?all=1&namespace=${encodeURIComponent(namespace)}` }} className="ml-auto text-xs font-bold text-ink-2 hover:text-ink">
+        <Link to={fixesLink({ namespace, name })} className="ml-auto text-xs font-bold text-ink-2 hover:text-ink">
           외 {rest.length}개
         </Link>
       ) : null}

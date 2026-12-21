@@ -151,7 +151,8 @@ describe("채널", () => {
     await user.click(within(firingCard).getByRole("button", { name: /DemoWebshell/ }));
     expect(within(firingCard).getByText("웹셸 의심")).toBeTruthy();
     expect(within(firingCard).getByRole("link", { name: "런북" }).getAttribute("href")).toBe("https://rb/x");
-    expect(within(firingCard).getByRole("link", { name: "demo 워크로드 보기" })).toBeTruthy();
+    expect(within(firingCard).getByRole("link", { name: "demo-app-x2 보기" })).toHaveAttribute("href", "/find?kind=Pod&namespace=demo&name=demo-app-x2");
+    expect(within(firingCard).getByRole("link", { name: "장애 기록" })).toBeInTheDocument();
     expect(within(firingCard).getByText(/아직 해소되지 않음/)).toBeTruthy();
     // 일반 채널에는 채널로 보내기가 없다
     expect(within(firingCard).queryByRole("button", { name: "채널로 보내기" })).toBeNull();

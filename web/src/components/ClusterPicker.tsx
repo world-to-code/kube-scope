@@ -10,7 +10,7 @@ import { switchCluster } from "../lib/switchCluster";
 export function ClusterPicker() {
   const me = useQuery(meQuery());
   const access = useQuery({ ...accessMeQuery(), enabled: Boolean(me.data?.user) });
-  const root = access.data?.root === true;
+  const root = Boolean(me.data?.user) && access.data?.root === true;
   const list = useQuery({ ...clustersQuery(), enabled: root });
   const cluster = useCluster();
   const items = list.data?.items ?? [];

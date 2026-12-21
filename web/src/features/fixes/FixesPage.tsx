@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useDiffColors } from "../../lib/codeColor";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   channelsQuery,
@@ -19,6 +19,8 @@ import {
   namespaceLabel,
 } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
+import { channelLink, findLink, incidentsLink } from "../../lib/recordLinks";
+import { useSearchText } from "../../lib/useSearchText";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { FixActions } from "./FixActions";
 import { FixChain, FixRetroBox } from "./FixRetro";
@@ -33,51 +35,8 @@ import {
 } from "./fixFlow";
 import { FixSteps, FixSummary } from "./FixStory";
 import { GitHubViewer } from "./GitHubViewer";
+import { StateBadge } from "./StateBadge";
 import { Conversation, Files } from "./FixReview";
-
-// 상태 색: 끝나고 잘 된 것, 실패·막힌 것, 사람을 기다리는 것, 진행 중인 것
-const GOOD = new Set(["merged", "applied", "pr_open"]);
-const BAD = new Set([
-  "failed",
-  "blocked",
-  "rejected",
-  "checks_failed",
-  "error",
-]);
-const WAITING = new Set(["ready", "needs_review"]);
-
-function tone(f: Pick<Fix, "state" | "terminal">): string {
-  if (BAD.has(f.state)) return "bg-st-error-soft text-st-error";
-  if (GOOD.has(f.state)) return "bg-st-healthy-soft text-st-healthy";
-  if (WAITING.has(f.state)) return "bg-st-degraded-soft text-st-degraded";
-  if (f.terminal) return "bg-raised text-ink-2";
-  return "bg-accent-soft text-accent";
-}
-
-export function StateBadge({
-  fix,
-  fit = false,
-}: {
-  fix: Pick<Fix, "state" | "label" | "terminal">;
-  fit?: boolean;
-}) {
-  const text = fix.label || fix.state;
-  // fit: 좁은 칸에서는 칸 너비에서 자르고 전체는 title 로
-  return fit ? (
-    <span
-      title={text}
-      className={`inline-block h-6 max-w-full truncate rounded px-2 text-xs leading-6 font-bold ${tone(fix)}`}
-    >
-      {text}
-    </span>
-  ) : (
-    <span
-      className={`inline-flex h-6 shrink-0 items-center rounded px-2 text-xs font-bold whitespace-nowrap ${tone(fix)}`}
-    >
-      {text}
-    </span>
-  );
-}
 
 const KIND_TEXT: Record<string, string> = { config: "설정", code: "코드" };
 
@@ -147,6 +106,7 @@ export function StageBar({
 }
 
 function Row({ fix, now }: { fix: Fix; now: number }) {
+  const { search } = useLocation(); // 상세에서 돌아올 때 보던 목록 그대로
   const at = parseTime(fix.updatedAt) ?? now;
   const t = fix.targets[0];
   const turn = HUMAN_TURN.has(fix.state) && !fix.acting;
@@ -163,7 +123,7 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
         ) : null}
         <span className="flex min-w-0 flex-col gap-0.5">
           <Link
-            to={`/fixes/${encodeURIComponent(fix.id)}`}
+            to={{ pathname: `/fixes/${encodeURIComponent(fix.id)}`, search }}
             className="truncate text-base font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
             title={fix.title}
           >
@@ -171,7 +131,7 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
           </Link>
           <span className="truncate text-xs text-ink-3">
             {KIND_TEXT[fix.kind] ?? fix.kind} 수정안
-            {fix.incident ? ` · 장애 #${fix.incident}` : ""}
+            {fix.incident ? ` · 챗봇 사건 #${fix.incident}` : ""}
             {fix.channelName ? ` · ${fix.channelName}` : ""}
           </span>
         </span>
@@ -257,7 +217,7 @@ function matches(f: Fix, q: string): boolean {
 function FixList() {
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
-  const [text, setText] = useState("");
+  const [text, setText] = useSearchText();
   const now = useNow();
   const view = viewOf(sp);
   const namespace =
@@ -291,14 +251,8 @@ function FixList() {
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <div className="flex shrink-0 flex-col gap-3 border-b border-line px-5 py-4">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="text-lg font-bold text-ink">
-            {namespace
-              ? `${namespaceLabel(namespace)} 네임스페이스의 수정안`
-              : "수정안"}
-          </h2>
           <p className="min-w-0 text-sm text-ink-2">
-            챗봇이 조사 끝에 낸 설정·코드 변경입니다. 줄을 누르면 바뀌는 줄을
-            보고 PR 을 올리거나 버릴 수 있습니다.
+            챗봇이 만든 설정·코드 변경
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -561,7 +515,7 @@ function Investigation({
       ) : null}
       {channel ? (
         <Link
-          to={`/channels/${encodeURIComponent(channel)}`}
+          to={channelLink(channel, card.id)}
           className="inline-flex items-center gap-1 self-start text-sm font-bold text-accent hover:underline"
         >
           {channelName || "채널"} 에서 스레드 전체 보기
@@ -646,6 +600,9 @@ function FixDetail({ id }: { id: string }) {
   const tab: Tab = params.get("tab") === "log" ? "log" : "files";
   const tabsRef = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState<string>();
+  const listParams = new URLSearchParams(params);
+  listParams.delete("tab");
+  const listSearch = listParams.size ? `?${listParams}` : "";
   const f = query.data;
   const reviewQuery = useQuery({
     ...fixReviewQuery(id),
@@ -653,7 +610,7 @@ function FixDetail({ id }: { id: string }) {
   });
   const back = (
     <Link
-      to="/fixes"
+      to={{ pathname: "/fixes", search: listSearch }}
       className="inline-flex items-center gap-1 text-sm font-semibold text-ink-2 hover:text-ink"
     >
       <ChevronLeftIcon width={14} height={14} />
@@ -687,7 +644,15 @@ function FixDetail({ id }: { id: string }) {
           : undefined
     : undefined;
   const go = (t: Tab) =>
-    setParams(t === "files" ? {} : { tab: t }, { replace: true });
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (t === "files") next.delete("tab");
+        else next.set("tab", t);
+        return next;
+      },
+      { replace: true },
+    );
   const tabs: { key: Tab; label: string; extra?: string }[] = [
     { key: "files", label: "바뀐 파일", extra: filesBadge(f, review) },
     { key: "log", label: "기록 · 댓글" },
@@ -716,7 +681,7 @@ function FixDetail({ id }: { id: string }) {
           </div>
           <p className="text-sm text-ink-2">
             {KIND_TEXT[f.kind] ?? f.kind} 수정안
-            {f.incident ? ` · 장애 #${f.incident}` : ""} · {by(f)} ·{" "}
+            {f.incident ? ` · 챗봇 사건 #${f.incident}` : ""} · {by(f)} ·{" "}
             <span title={formatFull(created)}>
               {formatRelative(created, now)} 만듦
             </span>{" "}
@@ -811,12 +776,25 @@ function FixDetail({ id }: { id: string }) {
                 {f.targets.map((t) => (
                   <li
                     key={`${t.kind}/${t.namespace}/${t.name}`}
-                    className="flex min-w-0 items-center gap-2 text-sm text-ink"
+                    className="flex min-w-0 items-start gap-2 text-sm text-ink"
                   >
                     <TargetKind kind={t.kind} />
-                    <span className="truncate">
-                      {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
-                      {t.name}
+                    <span className="flex min-w-0 flex-col">
+                      <Link
+                        to={findLink(t)}
+                        title="지금 상태, 로그, YAML 을 봅니다"
+                        className="truncate font-semibold text-accent hover:underline"
+                      >
+                        {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
+                        {t.name}
+                      </Link>
+                      <Link
+                        to={incidentsLink(t)}
+                        aria-label={`${t.name} 장애 기록`}
+                        className="self-start text-xs text-ink-2 hover:text-accent hover:underline"
+                      >
+                        장애 기록
+                      </Link>
                     </span>
                   </li>
                 ))}
@@ -842,7 +820,7 @@ function FixDetail({ id }: { id: string }) {
           {f.channel ? (
             <Side title="진행 글">
               <Link
-                to={`/channels/${encodeURIComponent(f.channel)}`}
+                to={channelLink(f.channel, f.message?.id ?? f.investigation?.[0]?.id)}
                 className="inline-flex items-center gap-1 text-sm font-bold text-accent hover:underline"
               >
                 {f.channelName || "채널"} 에서 보기
