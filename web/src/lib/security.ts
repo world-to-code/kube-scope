@@ -14,16 +14,6 @@ export const COVERAGE_HINT: Record<Coverage, string> = {
   unknown: "정책이나 Pod 설정이 아직 수집되지 않았거나, 정책이 너무 크거나, 수집하지 않는 라벨로 고르는 정책입니다",
 };
 
-/** 적용되는 정책 이름. 모르는 것을 "없음" 이라고 하지 않는다. */
-export function policyNames(p: PodSecurity): string {
-  if (p.ingress === "exempt") return "해당 없음";
-  const names = p.policies.map((x) => x.name);
-  if (p.ingress === "unknown" || p.egress === "unknown") return names.length > 0 ? `${names.join(", ")} (더 있을 수 있음)` : "알 수 없음";
-  return names.join(", ") || "없음";
-}
-
-const COVERAGE_RANK: Record<Coverage, number> = { none: 0, unknown: 1, exempt: 2, covered: 3 };
-
 /** 권한 설정에서 눈에 띄는 점. [이름, 설명] */
 const FINDING: Record<string, readonly [string, string]> = {
   privileged: ["특권 컨테이너", "노드의 장치와 커널 기능을 거의 그대로 쓸 수 있습니다"],
@@ -65,11 +55,6 @@ export function groupPods(pods: readonly PodSecurity[], signature: (p: PodSecuri
 }
 
 const byName = (a: PodGroup, b: PodGroup) => a.target.namespace.localeCompare(b.target.namespace) || a.target.name.localeCompare(b.target.name);
-
-export function coverageGroups(pods: readonly PodSecurity[]): PodGroup[] {
-  const rank = (g: PodGroup) => Math.min(COVERAGE_RANK[g.sample.ingress], COVERAGE_RANK[g.sample.egress]);
-  return groupPods(pods, (p) => [p.ingress, p.egress, p.policies.map((x) => x.uid)]).sort((a, b) => rank(a) - rank(b) || byName(a, b));
-}
 
 export const highCount = (p: PodSecurity) => p.findings.filter((f) => f.severity === "high").length;
 

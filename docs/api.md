@@ -680,6 +680,40 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 - `installs` 는 워크로드의 Argo CD 추적 표시, 없으면 Helm 이 남긴 표시로 묶는다. `GET /catalog/objects` 의 CRD 에 오는 `installer` 와 같은 값이라, 어느 프로그램이 어느 종류를 들여왔는지 이을 수 있다. 차트의 `crds/` 디렉터리로 `helm install` 한 CRD 에는 표시가 없어 `installer` 가 비어 있다.
 - 차트는 Deployment, StatefulSet, DaemonSet 의 `helm.sh/chart` 라벨과 Argo CD 앱의 차트 설정으로 찾는다. **Helm 의 릴리스 기록은 Secret 에 있어 읽지 않는다.** 그래서 Argo CD 를 쓰지 않고 이 라벨도 없는 차트는 나오지 않고, 업그레이드 기록도 없다. `version` 은 라벨의 값이고(없으면 빈 문자열), `app.version` 은 앱에 적은 값이다. `oldest` 는 가장 오래된 워크로드가 만들어진 때라 설치한 때와 다를 수 있다.
 
+## GET /api/v1/security/reach?at=&namespace=&uid=
+
+```ts
+type Verdict = "allow" | "limited" | "deny" | "mixed" | "unknown";
+type Peer = { target: ResourceRef; pods: number; verdict: Verdict; ports: string[]; except: string[]; blocked: "" | "egress" | "ingress" | "both" };
+type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string[] }> };   // limited 면 items 만 허용
+{ at: string; collected: boolean;
+  workloads: Array<{ target: ResourceRef; pods: number; ingress: Coverage; egress: Coverage }>;   // namespace 안의 것
+  subject: { target; pods; ingress; egress } | null;   // uid: 워크로드나 Pod
+  in: Peer[]; out: Peer[];                             // 상대는 모든 네임스페이스
+  outsideIn: Outside | null; outsideOut: Outside | null }
+```
+- 수집한 NetworkPolicy, CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy 로 계산한다. **요청을 실제로 보내지 않는다.** 보내는 쪽의 나가는 정책과 받는 쪽의 들어오는 정책이 모두 허용해야 `allow` 다.
+- `limited` 는 정해진 포트만 통하는 것이다. `ports` 는 `8080/TCP`, `9000-9010/TCP`, `53`(모든 프로토콜) 모양이고, `except` 는 차단 규칙이 뺀 포트다. 이름으로 적은 포트는 받는 Pod 의 컨테이너 포트 번호로 바꾼다.
+- `mixed` 는 같은 워크로드의 Pod 마다 답이 다른 것이다 (일부만 격리됐거나 배포 중).
+- 확실하지 않으면 `unknown` 이다: 너무 커서 잘린 정책, 해석하지 않는 조건(`toServices`, `toGroups`, 노드 조건 등), 수집하지 않는 라벨, Cilium 이 아닌 CNI 에서 Pod 주소에 걸린 `ipBlock`.
+- 보지 않는 것: 상대가 그 포트를 듣고 있는지, 방화벽, 서비스 메시의 규칙, 노드를 고르는 Cilium 정책.
+- 권한은 `GET /security` 와 같다.
+
+## GET /api/v1/security/reach/check?at=&from=&to=&port=&protocol=
+
+```ts
+{ at: string; from: ResourceRef;
+  to: { kind: "workload" | "service" | "ip" | "name"; target: ResourceRef | null; host: string; pods: number };
+  port: number; targetPort: string; protocol: string; verdict: Verdict;
+  steps: Array<{ kind: "dns" | "service" | "egress" | "ingress"; verdict: Verdict; reason: string;
+                 policies: ResourceRef[]; ports: string[]; except: string[]; l7: string[] }> }
+```
+- `from` 은 워크로드나 Pod 의 uid, `to` 는 uid, Service 이름(`web`, `web.shop`, `web.shop.svc.cluster.local`), ClusterIP, Pod 주소, 바깥 도메인이나 IP. `protocol` 은 TCP(기본), UDP, SCTP.
+- 이름으로 부르면 CoreDNS(`kube-system` 의 `k8s-app=kube-dns`)까지 UDP 53 이 통하는지를 `dns` 관문으로 먼저 본다.
+- Service 는 연 포트와 받을 Pod 가 있는지 보고, Pod 의 포트(`targetPort`)로 바꿔 정책을 본다. `port` 를 비우면 Service 의 첫 포트다.
+- `reason`: `no_policy`, `allowed`, `not_listed`(허용 목록에 없음), `denied`(차단 규칙), `host_network`, `unclear`, `served`, `port_not_served`, `no_backend`, `no_selector`. `l7` 이 있으면 HTTP 등의 내용으로 더 막힐 수 있다.
+- `from` 을 찾지 못하면 404.
+
 ## GET /api/v1/security/rbac?at=&namespace=
 
 `{ at, collected, roles, bindings }`. 로그인을 켰으면 최고 관리자만 본다. 아니면 403. `namespace` 를 주면 그 네임스페이스와 클러스터 전체의 바인딩을 준다.

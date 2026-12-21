@@ -28,6 +28,7 @@ import type { MockResource, Obs, World } from "./world.ts";
 import { buildChannels } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { phaseFinder } from "./phase.ts";
+import { POLICIES, reachCheck, reachMap, type MockWorkload } from "./reach.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
@@ -220,20 +221,16 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       }
       return up;
     };
-    const covered = new Set(["shop", "payments", "kubescope"]);
+    const covered = new Set(["shop", "payments"]);
     const egress = new Set(["payments"]);
     const system = new Set(["kube-system", "longhorn-system", "monitoring"]);
-    const policies: { uid: string; kind: string; namespace: string; name: string; pods: string[]; readable: boolean; detail: Record<string, unknown> }[] = [];
+    const policies = POLICIES.map((p) => ({ ...p, pods: [] as string[] }));
     const pods = [];
     for (const res of w.list) {
       if (res.ref.kind !== "Pod" || !alive(res, at)) continue;
       const ns = res.ref.namespace;
-      let pol = policies.find((p) => p.namespace === ns);
-      if (!pol && covered.has(ns)) {
-        pol = { uid: `np-${ns}`, kind: "NetworkPolicy", namespace: ns, name: "default-deny", pods: [], readable: true, detail: { podSelector: {}, policyTypes: egress.has(ns) ? ["Ingress", "Egress"] : ["Ingress"] } };
-        policies.push(pol);
-      }
-      pol?.pods.push(res.ref.uid);
+      const pol = policies.filter((p) => p.namespace === ns);
+      for (const p of pol) p.pods.push(res.ref.uid);
       const name = res.ref.name;
       const findings: { code: string; severity: "high" | "low"; containers: string[] }[] = [];
       if (system.has(ns) && /node|exporter|cilium|longhorn|csi/.test(name)) findings.push({ code: "hostPath", severity: "high", containers: [] }, { code: "hostNetwork", severity: "high", containers: [] });
@@ -242,9 +239,9 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       pods.push({
         pod: res.ref,
         owner: top(res.ref.uid),
-        ingress: pol ? "covered" : system.has(ns) ? "exempt" : "none",
-        egress: pol && egress.has(ns) ? "covered" : system.has(ns) ? "exempt" : "none",
-        policies: pol ? [{ uid: pol.uid, kind: pol.kind, namespace: ns, name: pol.name }] : [],
+        ingress: pol.length > 0 ? "covered" : system.has(ns) ? "exempt" : "none",
+        egress: egress.has(ns) ? "covered" : system.has(ns) ? "exempt" : "none",
+        policies: pol.map(({ uid, kind, namespace, name: n }) => ({ uid, kind, namespace, name: n })),
         findings,
         settings: true,
         partial: false,
@@ -260,6 +257,25 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       resultsOmitted: 0,
       violations: [],
     };
+  }
+
+  const topUid = (uid: string): string => {
+    const up = w.resources.get(uid)?.ownerUid;
+    return up ? topUid(up) : uid;
+  };
+
+  /** 실행 중인 Pod 를 가장 위 소유자로 묶는다 */
+  function reachWorkloads(at: number): MockWorkload[] {
+    const out = new Map<string, MockWorkload>();
+    for (const res of w.list) {
+      if (res.ref.kind !== "Pod" || !alive(res, at)) continue;
+      let cur = res;
+      for (let up = cur.ownerUid ? w.resources.get(cur.ownerUid) : undefined; up; up = up.ownerUid ? w.resources.get(up.ownerUid) : undefined) cur = up;
+      const found = out.get(cur.ref.uid);
+      if (found) found.pods += 1;
+      else out.set(cur.ref.uid, { target: cur.ref, pods: 1 });
+    }
+    return [...out.values()].sort((a, b) => a.target.namespace.localeCompare(b.target.namespace) || a.target.name.localeCompare(b.target.name));
   }
 
   function meta(): Meta {
@@ -811,6 +827,12 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       };
     }
     if (path === "/security") return security(q);
+    if (path === "/security/reach") return reachMap(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), nsMatcher(q), topUid(q.get("uid") ?? ""));
+    if (path === "/security/reach/check") {
+      const r = reachCheck(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q);
+      if (!r) throw new MockHttpError(404, "not_found", "보내는 워크로드를 찾을 수 없습니다");
+      return r;
+    }
     if (path === "/quarantine") return quarantine(q);
     if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
     if (path === "/integrations") return integrations();

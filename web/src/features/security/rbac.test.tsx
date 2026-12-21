@@ -62,7 +62,7 @@ describe("RBAC 도우미", () => {
 describe("RBAC 화면", () => {
   it("최고 관리자가 아니면 탭도 없고 묻지도 않는다", async () => {
     const calls = page(false);
-    expect(await screen.findByRole("button", { name: "정책 적용 범위", pressed: true })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "통신 확인", pressed: true })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "RBAC" })).toBeNull();
     expect(calls.some((c) => c.startsWith("/api/v1/security/rbac"))).toBe(false);
   });

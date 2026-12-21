@@ -71,6 +71,8 @@ import type {
   QuarantineResponse,
   RuntimeResponse,
   QuarantineStory,
+  ReachCheck,
+  ReachMap,
   SecurityResponse,
   StoryResponse,
   TimelineParams,
@@ -487,6 +489,9 @@ export const api = {
 
   security: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<SecurityResponse>("/security", { namespace: p.namespace, at: p.at }, signal),
+  reach: (p: { namespace?: string; uid?: string; at?: string }, signal?: AbortSignal) => getJson<ReachMap>("/security/reach", { namespace: p.namespace, uid: p.uid, at: p.at }, signal),
+  reachCheck: (p: { from: string; to: string; port?: string; protocol: string; at?: string }, signal?: AbortSignal) =>
+    getJson<ReachCheck>("/security/reach/check", { from: p.from, to: p.to, port: p.port, protocol: p.protocol, at: p.at }, signal),
 
   quarantine: (p: { namespace?: string; at?: string }, signal?: AbortSignal) =>
     getJson<QuarantineResponse>("/quarantine", { namespace: p.namespace, at: p.at }, signal),

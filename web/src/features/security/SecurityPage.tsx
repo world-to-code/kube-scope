@@ -8,15 +8,16 @@ import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
-import { coverageGroups, describePolicy, findingGroups, highCount, policyNames, type PodGroup } from "../../lib/security";
-import { CoverageTag, FindingList } from "./parts";
+import { describePolicy, findingGroups, highCount, type PodGroup } from "../../lib/security";
+import { FindingList } from "./parts";
+import { ReachView } from "./ReachView";
 import { QuarantineView } from "./QuarantineView";
 import { ProposalsView } from "./ProposalsView";
 import { RuntimeView } from "./RuntimeView";
 import { RbacView } from "./RbacView";
 
 const VIEWS = [
-  { key: "coverage", label: "정책 적용 범위" },
+  { key: "reach", label: "통신 확인" },
   { key: "policies", label: "네트워크 정책" },
   { key: "pods", label: "Pod 권한" },
   { key: "kyverno", label: "Kyverno 검사" },
@@ -74,40 +75,10 @@ function Rows({ groups, label, grid, head, children }: { groups: readonly PodGro
   );
 }
 
-function CoverageView({ data, all }: { data: SecurityResponse; all: boolean }) {
-  const groups = useMemo(() => coverageGroups(data.pods), [data.pods]);
-  const shown = all ? groups : groups.filter((g) => [g.sample.ingress, g.sample.egress].some((c) => c === "none" || c === "unknown"));
-  return (
-    <>
-      <Note>
-        네트워크 정책이 <strong>각 방향의 통신을 다루는지</strong>를 봅니다. 실제로 오간 통신이 아닙니다. 정책이 적용돼도 내용에 따라 모두 허용할 수 있으니 &apos;네트워크 정책&apos; 에서 함께 확인하세요.
-      </Note>
-      {!data.collected.networkPolicies ? <Note>이 시점에는 네트워크 정책이 없거나 아직 수집되지 않았습니다. 둘을 구분할 수 없어 &apos;판단 불가&apos; 로 표시합니다.</Note> : null}
-      {shown.length === 0 ? (
-        <EmptyState title={groups.length === 0 ? "실행 중인 Pod 가 없습니다" : "정책이 없거나 판단할 수 없는 Pod 가 없습니다"} hint={groups.length > 0 ? "'전체 보기' 를 켜면 모든 워크로드가 나옵니다." : undefined} />
-      ) : (
-        <Rows groups={shown} label="정책 적용 범위" grid="grid grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_120px_120px_minmax(0,1.6fr)] items-center gap-4 px-5" head={["워크로드", "네임스페이스", "들어오는 통신", "나가는 통신", "적용되는 정책"]}>
-          {(g) => (
-            <>
-              <span>
-                <CoverageTag value={g.sample.ingress} />
-              </span>
-              <span>
-                <CoverageTag value={g.sample.egress} />
-              </span>
-              <span className="text-sm break-words text-ink-2">{policyNames(g.sample)}</span>
-            </>
-          )}
-        </Rows>
-      )}
-    </>
-  );
-}
-
-function PolicyItem({ policy }: { policy: NetworkPolicyInfo }) {
+function PolicyItem({ policy, open }: { policy: NetworkPolicyInfo; open: boolean }) {
   const rules = useMemo(() => describePolicy(policy), [policy]);
   return (
-    <details className="group border-b border-line">
+    <details open={open} className="group border-b border-line">
       <summary className="flex min-h-[48px] cursor-pointer list-none items-center gap-3 px-5 py-2 hover:bg-raised focus-visible:outline-offset-[-2px] [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon width={14} height={14} className="shrink-0 text-ink-3 group-open:rotate-90" />
         <span className="min-w-0 truncate text-sm font-bold text-ink">{policy.name}</span>
@@ -146,13 +117,15 @@ function PolicyItem({ policy }: { policy: NetworkPolicyInfo }) {
 }
 
 function PoliciesView({ data }: { data: SecurityResponse }) {
+  // 통신 확인에서 넘어오면 그 정책을 펼쳐 둔다
+  const picked = useSearchParams()[0].get("policy");
   if (data.policies.length === 0)
     return <EmptyState title="네트워크 정책이 없습니다" hint={data.collected.networkPolicies ? "이 네임스페이스에 적용되는 정책이 없습니다." : "이 시점에는 정책이 없거나 아직 수집되지 않았습니다."} />;
   return (
     <>
       <Note>정책을 누르면 허용하거나 차단하는 통신을 볼 수 있습니다. 한 Pod 에 여러 정책이 적용되면 허용은 합쳐지고, Cilium 의 차단 규칙이 허용보다 먼저입니다.</Note>
       {data.policies.map((p) => (
-        <PolicyItem key={p.uid} policy={p} />
+        <PolicyItem key={p.uid} policy={p} open={p.uid === picked} />
       ))}
     </>
   );
@@ -280,9 +253,9 @@ export default function SecurityPage() {
   const auth = useQuery(meQuery()).data;
   const root = useQuery({ ...accessMeQuery(), enabled: auth?.enabled === true }).data?.root === true;
   const views = VIEWS.filter((v) => v.key !== "rbac" || root || auth?.enabled === false);
-  const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "coverage";
+  const view: ViewKey = views.find((v) => v.key === sp.get("view"))?.key ?? "reach";
   const all = sp.get("all") === "1";
-  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "quarantine" && view !== "rbac" && view !== "runtime" && view !== "proposals" });
+  const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view !== "reach" && view !== "quarantine" && view !== "rbac" && view !== "runtime" && view !== "proposals" });
   // 격리 중인 파드 수를 탭에 보인다. 보안 화면 권한(정책 전체)이 없어도 볼 수 있는 파드만큼은 보인다.
   const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held").length;
   const data = query.data;
@@ -307,7 +280,7 @@ export default function SecurityPage() {
               key={v.key}
               type="button"
               aria-pressed={v.key === view}
-              onClick={() => setParam("view", v.key === "coverage" ? null : v.key)}
+              onClick={() => setParam("view", v.key === "reach" ? null : v.key)}
               className={`h-8 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${v.key === view ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
             >
               {v.label}
@@ -315,14 +288,18 @@ export default function SecurityPage() {
             </button>
           ))}
         </div>
-        {view === "coverage" || view === "pods" ? (
-          <Toggle checked={all} onChange={(v) => setParam("all", v ? "1" : null)} title={view === "coverage" ? "끄면 정책이 없거나 판단할 수 없는 것만 봅니다" : "끄면 권한이 넓은 것만 봅니다"}>
+        {view === "pods" ? (
+          <Toggle checked={all} onChange={(v) => setParam("all", v ? "1" : null)} title="끄면 권한이 넓은 것만 봅니다">
             전체 보기
           </Toggle>
         ) : null}
         {query.isError && data ? <p className="text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
       </div>
-      {view === "rbac" ? (
+      {view === "reach" ? (
+        <div className="min-h-0 flex-1">
+          <ReachView />
+        </div>
+      ) : view === "rbac" ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <RbacView />
         </div>
@@ -344,7 +321,7 @@ export default function SecurityPage() {
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
-          {view === "coverage" ? <CoverageView data={data} all={all} /> : view === "policies" ? <PoliciesView data={data} /> : view === "pods" ? <PodsView data={data} all={all} /> : <KyvernoView data={data} />}
+          {view === "policies" ? <PoliciesView data={data} /> : view === "pods" ? <PodsView data={data} all={all} /> : <KyvernoView data={data} />}
         </div>
       )}
     </div>
