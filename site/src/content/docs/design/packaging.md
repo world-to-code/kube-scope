@@ -22,9 +22,8 @@ flowchart LR
   H[손으로 쓰는 것<br/>values · 들어오는 길 · 비밀값 생성 · 값 확인<br/>채널 hooks · 다른 클러스터 수집 · extraObjects] --> C
   C --> CI{deploy CI}
   CI -->|genchart -check| S1[deploy/ 와 같은지]
-  CI -->|게시본과 비교| S2[바꿨으면 version 도 올렸는지]
   CI -->|kind| S3[설치 · Ready · 빠른 시작 · 업그레이드 · 두 번째 클러스터]
-  S3 -->|main| P[OCI 게시<br/>ghcr.io/.../charts]
+  C -->|버전 태그| P[release: OCI 게시<br/>ghcr.io/.../charts]
 ```
 
 **kustomize 가 원본.** `deploy/base` 는 부품, `deploy/cluster` 는 클러스터 범위의 권한과 정책, `deploy/install` 은 설치용 덧씌우기, `deploy/components` 는 골라 켜는 것(Cilium 네트워크 정책, External Secrets, Prometheus, Loki, Hubble, GitHub, MCP 클라이언트)입니다.
@@ -40,15 +39,27 @@ flowchart LR
 | `go` | `go vet`, `go test -race` (PostgreSQL 시험 포함), 부품 이미지 넷 빌드와 게시 |
 | `web` | lint, 시험, 빌드, web 이미지 |
 | `deploy` · kustomize | 설치 묶음이 만들어지는지, 설치 묶음에 특정 환경의 값(도메인, 특정 CNI·오퍼레이터 리소스)이 섞이지 않았는지 |
-| `deploy` · chart | 차트가 `deploy/` 에서 만든 것과 같은지, 같은 버전의 게시본과 내용이 다르면 실패, `helm lint`, 값 조합마다 렌더링, 잘못된 값(다른 네임스페이스, 경로가 붙은 주소, 모르는 CNI, 대문자 클러스터 이름) 거절, 기본값에 특정 환경의 값이 없는지 |
+| `deploy` · chart | 차트가 `deploy/` 에서 만든 것과 같은지, `helm lint`, 값 조합마다 렌더링, 잘못된 값(다른 네임스페이스, 경로가 붙은 주소, 모르는 CNI, 대문자 클러스터 이름) 거절, 기본값에 특정 환경의 값이 없는지 |
 | `deploy` · helm-install | 일회용 kind 클러스터에 설치해 모든 Job 완료·Deployment Ready, 처음 로그인 링크, 빠른 시작과 같은 값으로 설치해 `/` 는 web, `/api` 는 backend 가 받는지 (인그레스는 Traefik), 업그레이드 뒤 비밀값 유지, 두 번째 kind 클러스터의 agent 가 키로 들어오고 키를 지우면 끊기는지 |
-| `deploy` · publish | main 에서 위가 모두 통과하면 새 버전의 차트를 OCI 로 게시 |
+| `rollout` | `go` 와 `web` 이 모두 성공하면 바뀐 구성 요소의 이미지 태그를 올려 main 에 커밋 |
 
-## 차트 버전 규칙
+## 병합에서 배포까지
 
-- `charts/` 가 바뀌면(이미지 태그를 올리는 배포 커밋 포함) `Chart.yaml` 의 `version` 을 함께 올립니다.
-- 이미지 태그만 바뀌면 patch, 값이나 리소스가 바뀌면 minor 를 올리고, README 와 사이트의 `--version` 도 맞춥니다.
-- 이미 올라간 버전과 내용이 다른데 버전이 같으면 CI 가 실패합니다. 게시본을 받아 `Chart.yaml` 을 뺀 모든 파일을 비교합니다.
+```mermaid
+flowchart LR
+  m["PR 병합"] --> g["go: 시험, 이미지"]
+  m --> w["web: 시험, 이미지"]
+  g --> r{"둘 다 성공"}
+  w --> r
+  r -- 예 --> c["rollout: 태그 커밋"]
+  r -- 아니오 --> x["배포하지 않음"]
+  c --> a["Argo CD 등이<br/>main 의 차트를 반영"]
+```
+
+- `hack/rollout.sh` 가 구성 요소마다 지금 태그의 커밋과 새 커밋을 견줘, 코드가 바뀐 것만 올립니다. Go 구성 요소는 `go list -deps` 로 실제로 쓰는 패키지만 봅니다.
+- main 의 차트를 보는 GitOps 도구가 있으면 병합만으로 배포됩니다. 버전을 고정해 설치한 곳에는 영향이 없습니다.
+- 되돌릴 때는 문제가 된 PR 을 되돌리는 PR 을 병합합니다. 태그 커밋만 되돌리면 다음 병합 때 다시 새 버전으로 올라갑니다.
+- 차트의 `version` 은 릴리스 때만 바뀝니다. 규칙은 [릴리스 내기](/kube-scope/reference/releasing/)에 있습니다.
 
 ## 기술 선택
 
