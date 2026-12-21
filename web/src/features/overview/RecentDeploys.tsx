@@ -6,7 +6,7 @@ import { RolloutCommit } from "../../components/RolloutCommit";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
-import { replaySearch, rolloutWindow } from "../../lib/replay";
+import { rolloutId } from "../../lib/rollouts";
 import { useNow } from "../../lib/clock";
 
 const SPAN_MS = 6 * 60 * 60 * 1000;
@@ -14,7 +14,7 @@ const SHOWN = 5;
 
 /**
  * 최근 배포: 지난 6시간에 시작된 배포와 그 커밋. 문제가 생겼을 때 "방금 뭐가 나갔나" 를 개요에서 바로 본다.
- * 줄을 누르면 그 배포의 재연으로 간다. 배포가 없으면 자리를 차지하지 않는다.
+ * 줄을 누르면 그 배포의 상세로 간다. 배포가 없으면 자리를 차지하지 않는다.
  */
 export function RecentDeploys() {
   const [url] = useUrlState();
@@ -35,15 +35,14 @@ export function RecentDeploys() {
       </div>
       <ul aria-label="최근 배포">
         {items.slice(0, SHOWN).map((r) => {
-          const win = rolloutWindow(r, now);
           return (
             <li key={`${r.replicaSet.uid}-${r.startedAt}`} className="border-t border-line">
               <div className="relative flex items-start gap-3 px-5 py-2 hover:bg-raised">
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="flex min-w-0 items-baseline gap-2">
                     <Link
-                      to={{ pathname: `/replay/${encodeURIComponent(r.workload.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, via: "overview" }) }}
-                      aria-label={`${r.workload.name} 재연 보기`}
+                      to={{ pathname: `/rollouts/${encodeURIComponent(rolloutId(r))}`, search: carrySearch(url) }}
+                      aria-label={`${r.workload.name} 배포 보기`}
                       title={r.workload.name}
                       className="truncate text-sm font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
                     >

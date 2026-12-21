@@ -5,11 +5,12 @@ import { fixesQuery, incidentEvidenceQuery, incidentsQuery } from "../../api/que
 import type { Fix, Incident } from "../../api/types";
 import { ChevronLeftIcon, FileIcon, ReplayIcon, RewindIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
+import { Course } from "../../components/Course";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
 import { reasonLine } from "../../lib/feedText";
-import { causesOf, findIncident, momentsOf, type Cause, type Moment } from "../../lib/incidentDetail";
+import { causesOf, findIncident, momentsOf, type Cause } from "../../lib/incidentDetail";
 import { LEVEL_LABEL, causeWarning, durationText, headline, incidentFixes, incidentReplay, spanOf, warningTitle } from "../../lib/incidents";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, withView } from "../../lib/params";
@@ -114,57 +115,6 @@ function CauseList({ causes }: { causes: readonly Cause[] }) {
         </button>
       ) : null}
     </>
-  );
-}
-
-const DOT: Record<Moment["kind"], string> = {
-  change: "border-2 border-ink-3 bg-surface",
-  start: "bg-st-error",
-  restart: "bg-st-degraded",
-  fix: "bg-accent",
-  end: "bg-st-healthy",
-};
-
-/** 앞의 변경부터 회복까지, 시각 순으로. */
-function Course({ moments, ongoing }: { moments: readonly Moment[]; ongoing: boolean }) {
-  return (
-    <ol aria-label="경과" className="flex flex-col">
-      {moments.map((m, i) => (
-        <li key={m.key} className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-3 sm:grid-cols-[var(--time-col)_12px_minmax(0,1fr)]">
-          <span className="hidden pb-5 text-right sm:block">
-            <TimeText iso={m.at} relative={false} />
-            {m.when ? <span className="block text-xs text-ink-3">{m.when}</span> : null}
-          </span>
-          <span aria-hidden className="relative flex justify-center">
-            {i < moments.length - 1 || ongoing ? <span className={`absolute top-3 bottom-[-6px] border-l ${ongoing && i === moments.length - 1 ? "border-dashed border-st-error" : "border-line-strong"}`} /> : null}
-            <span className={`relative mt-1.5 h-2.5 w-2.5 rounded-full ${DOT[m.kind]}`} />
-          </span>
-          <span className="flex min-w-0 flex-col pb-5">
-            {m.fix ? (
-              <Link to={`/fixes/${m.fix}`} className="text-sm font-semibold break-words text-accent hover:underline">
-                {m.title}
-              </Link>
-            ) : (
-              <span className="text-sm font-semibold break-words text-ink">{m.title}</span>
-            )}
-            {m.detail ? <span className="text-sm break-words text-ink-2">{m.detail}</span> : null}
-            <span className="flex gap-2 text-xs text-ink-3 sm:hidden">
-              <TimeText iso={m.at} relative={false} className="[&>span]:text-xs [&>span]:text-ink-3" />
-              {m.when}
-            </span>
-          </span>
-        </li>
-      ))}
-      {ongoing ? (
-        <li className="grid grid-cols-[12px_minmax(0,1fr)] gap-x-3 sm:grid-cols-[var(--time-col)_12px_minmax(0,1fr)]">
-          <span className="hidden text-right text-sm text-ink-2 sm:block">지금</span>
-          <span aria-hidden className="flex justify-center">
-            <span className="mt-1.5 h-2.5 w-2.5 animate-pulse rounded-full bg-st-error" />
-          </span>
-          <span className="text-sm font-semibold text-st-error">이어지는 중</span>
-        </li>
-      ) : null}
-    </ol>
   );
 }
 
@@ -350,7 +300,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
             <SkeletonRows rows={3} height={44} />
           ) : (
             <>
-              <Course moments={momentsOf(it, ev ?? { findings: [], restarts: [] }, fixes)} ongoing={ongoing} />
+              <Course moments={momentsOf(it, ev ?? { findings: [], restarts: [] }, fixes)} ongoing={ongoing ? "이어지는 중" : null} />
               {ev?.truncated ? <p className="mt-3 text-xs text-ink-3">관측이 많아 최근 것만 살폈습니다.</p> : null}
             </>
           )}

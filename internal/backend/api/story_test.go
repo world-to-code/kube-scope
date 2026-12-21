@@ -6,6 +6,7 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/tetragon"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -135,6 +136,45 @@ func TestRollouts(t *testing.T) {
 	if it.Workload.Name != "web" || it.Workload.UID != "d1" || it.ReplicaSet.UID != "rs1" || it.Pods != 1 ||
 		it.FinishedAt == nil || !it.FinishedAt.Equal(t0.Add(3*time.Minute)) {
 		t.Fatalf("%+v", it)
+	}
+}
+
+// 배포로 바뀐 것: 앞 기록이 없으면 비우고, 비교했으면 이미지·요청·제한의 앞뒤 값을 가까운 배포에 붙인다.
+func TestRolloutChanges(t *testing.T) {
+	dep := func(image, memory string, replicas int) store.ResourceRow {
+		return withJSON(row("d1", "Deployment", "demo", "web", "healthy"), map[string]any{"spec": map[string]any{"replicas": replicas,
+			"template": map[string]any{"containers": []map[string]any{{"name": "app", "image": image, "resources": map[string]any{"limits": map[string]string{"memory": memory}}}}}}})
+	}
+	rs := func(uid string) store.ResourceRow {
+		return ownedBy(row(uid, "ReplicaSet", "demo", "web-"+uid, "pending", "d1"), "Deployment", "web")
+	}
+	before := dep("r/web:1", "1Gi", 1)
+	before.ObservedAt = t0.Add(-time.Hour)
+	f := &fakeReader{rows: []store.ResourceRow{before}, obs: []store.ObservationRow{
+		obsRow(dep("r/web:2", "2Gi", 1), 10, "Updated"), obsRow(rs("a"), 10, "Created"),
+		obsRow(dep("r/web:2", "2Gi", 3), 20, "Updated"), // 수만 늘린 것은 배포가 아니다
+		obsRow(rs("b"), 40, "Created"),                  // 템플릿 가운데 저장하지 않는 곳만 바뀐 배포
+	}}
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return t0.Add(time.Hour) }
+	var out struct{ Items []rolloutItem }
+	get(t, h, "/api/v1/rollouts", &out)
+	if len(out.Items) != 2 {
+		t.Fatalf("%+v", out.Items)
+	}
+	if c := out.Items[0].Changes; c == nil || len(c) != 0 {
+		t.Fatalf("비교했는데 그대로면 빈 배열이어야 한다: %+v", c)
+	}
+	want := []rolloutChange{{"image", "app", "r/web:1", "r/web:2"}, {"limits.memory", "app", "1Gi", "2Gi"}}
+	if !slices.Equal(out.Items[1].Changes, want) {
+		t.Fatalf("%+v", out.Items[1].Changes)
+	}
+	// 처음 생긴 Deployment 는 견줄 앞 기록이 없다
+	f.rows, f.obs = nil, f.obs[:2]
+	out.Items = nil
+	get(t, h, "/api/v1/rollouts", &out)
+	if len(out.Items) != 1 || out.Items[0].Changes != nil {
+		t.Fatalf("%+v", out.Items)
 	}
 }
 

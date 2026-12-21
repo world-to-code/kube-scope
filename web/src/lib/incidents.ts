@@ -133,7 +133,7 @@ const EXIT_CODE: Record<string, string> = {
   "143": "종료 신호(SIGTERM)",
 };
 
-const SPEC_LABEL: Record<string, string> = {
+export const SPEC_LABEL: Record<string, string> = {
   image: "이미지",
   container: "컨테이너 추가",
   replicas: "복제본 수",

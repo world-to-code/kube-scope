@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import type { Rollout, RolloutSync } from "../../api/types";
+import type { Incident, Rollout, RolloutSync } from "../../api/types";
 import { renderApp, stubFetch } from "../../test/utils";
+import RolloutPage from "./RolloutPage";
 import RolloutsPage from "./RolloutsPage";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -19,10 +20,27 @@ const FRESH: Rollout = { workload: ref("Deployment", "web"), replicaSet: ref("Re
 const page = (
   <Routes>
     <Route path="/rollouts" element={<RolloutsPage />} />
+    <Route path="/rollouts/:id" element={<RolloutPage />} />
   </Routes>
 );
-const stub = (items: Rollout[], syncs?: RolloutSync[]) => stubFetch({ "/api/v1/rollouts": () => ({ from: iso(360), to: iso(0), truncated: false, items, syncs }) });
-const sec = (v: string) => new Date(Math.floor(Date.parse(v) / 1000) * 1000).toISOString().replace(".000Z", "Z");
+const stub = (items: Rollout[], syncs: RolloutSync[] = [], incidents: Incident[] = []) =>
+  stubFetch({
+    "/api/v1/rollouts": () => ({ from: iso(360), to: iso(0), truncated: false, items, syncs }),
+    "/api/v1/incidents": () => ({ from: iso(360), to: iso(0), items: incidents, more: false }),
+    "/api/v1/resources/uid-search-api/story": () => STORY,
+  });
+const at = (r: Rollout, sec: number) => new Date(Date.parse(r.startedAt) + sec * 1000).toISOString();
+const member = (uid: string, kind: string, owner: string, extra = {}) => ({ uid, kind, namespace: "demo", name: uid, owner, createdAt: null, deletedAt: null, phases: [], points: [], ...extra });
+const STORY = {
+  from: iso(52), to: iso(33), truncated: false, workload: member("uid-search-api", "Deployment", ""), deploys: [],
+  members: [
+    member("new-1", "Pod", "uid-search-api-8v66r77pr", { phases: [{ name: "ready", at: at(OPEN, 9) }] }),
+    member("new-2", "Pod", "uid-search-api-8v66r77pr"),
+    member("old-1", "Pod", "rs-old", { deletedAt: at(OPEN, 41) }),
+  ],
+  steps: [{ at: at(OPEN, -20), type: "config", object: { uid: "cm", kind: "ConfigMap", namespace: "demo", name: "search-config" }, reason: "DataChanged", source: "", keys: ["app.yaml"] }],
+};
+const INCIDENT: Incident = { id: "uid-search-api@x", root: OPEN.workload, start: at(OPEN, 12), end: null, severe: true, reasons: [{ reason: "ErrImagePull", resources: 1 }], restarts: 0, oomKills: 0, members: [], memberCount: 1, warnings: null };
 
 const SYNC: RolloutSync = {
   application: { uid: "app-1", kind: "Application", namespace: "cicd", name: "kube-chatops-demo-attack-runner" },
@@ -38,92 +56,74 @@ const SYNC: RolloutSync = {
 };
 
 describe("RolloutsPage", () => {
-  it("새 ReplicaSet 없이 끝난 Argo CD 동기화도 시간순으로 끼워 보이고, 바뀐 리소스는 펼쳐 본다", async () => {
-    stub([FRESH, OPEN], [SYNC]);
-    const user = userEvent.setup();
-    renderApp(page, "/rollouts?namespace=demo");
-    const list = await screen.findByRole("list", { name: "배포 기록" });
-    const rows = within(list).getAllByRole("listitem");
-    expect(rows[1]).toHaveAttribute("data-testid", "rollout-sync"); // 5분 전 FRESH, 20분 전 동기화, 50분 전 OPEN
-    expect(rows[1]).toHaveTextContent("kube-chatops-demo-attack-runner");
-    expect(rows[1]).toHaveTextContent("a8e4302");
-    expect(rows[1]).toHaveTextContent("바뀐 리소스 3개: CronJob attack-runner, ConfigMap attack-runner 외 1개");
-    expect(rows[1]).toHaveTextContent("Argo CD 동기화");
-    expect(screen.getByText(/최근 6시간 동안 시작된 배포 3건/)).toBeInTheDocument();
-    await user.click(within(rows[1] as HTMLElement).getByRole("button", { name: "바뀐 것 보기" }));
-    const changed = screen.getByRole("list", { name: "kube-chatops-demo-attack-runner 동기화로 바뀐 리소스" });
-    expect(within(changed).getAllByRole("listitem")).toHaveLength(3);
-    expect(changed).toHaveTextContent("load-gen변경");
-  });
-
-
-  it("배포를 표로 보여 주고, 끝난 시각이 없으면 실패라 하지 않고 '진행 중 / 끝난 시각 모름' 이라고 한다", async () => {
-    const { calls } = stub([FRESH, OPEN, DONE]);
-    renderApp(page, "/rollouts?namespace=demo");
-    const list = await screen.findByRole("list", { name: "배포 기록" });
-    // 줄마다 재연으로 가는 링크 하나 (글은 줄 전체에서 읽는다)
-    expect(within(list).getAllByRole("link")).toHaveLength(3);
-    const rows = within(list).getAllByRole("listitem");
-    expect(rows[2]).toHaveTextContent("load-gen");
-    expect(rows[2]).toHaveTextContent("load-gen-787958f6cc");
-    expect(rows[2]).toHaveTextContent("32초");
-    expect(rows[1]).toHaveTextContent("진행 중 / 끝난 시각 모름");
-    expect(rows[1]).not.toHaveTextContent(/실패/);
-    expect(screen.getByText(/최근 6시간 동안 시작된 배포 3건/)).toBeInTheDocument();
-
-    // 기본 구간은 6시간, 네임스페이스를 따른다. LIVE 에서는 to 를 보내지 않는다.
-    const first = new URL(calls[0] ?? "", "http://x");
-    expect(first.searchParams.get("namespace")).toBe("demo");
-    expect(first.searchParams.get("to")).toBeNull();
-    expect(Date.now() - Date.parse(first.searchParams.get("from") ?? "")).toBeGreaterThan(6 * 3_600_000 - 5000);
-    expect(Date.now() - Date.parse(first.searchParams.get("from") ?? "")).toBeLessThan(6 * 3_600_000 + 60_000);
-  });
-
-  it("행은 그 배포 앞뒤(시작 2분 전 ~ 끝 2분 뒤)의 재연 화면으로 간다. 끝을 모르면 시작 + 15분, 지금을 넘으면 끝을 비운다", async () => {
-    stub([FRESH, OPEN, DONE]);
-    renderApp(page, "/rollouts?namespace=demo");
-    const rows = within(await screen.findByRole("list", { name: "배포 기록" })).getAllByRole("link");
-    const target = (el: HTMLElement | undefined) => new URL(el?.getAttribute("href") ?? "", "http://x");
-
-    const done = target(rows[2]);
-    expect(done.pathname).toBe("/replay/uid-load-gen");
-    expect(done.searchParams.get("namespace")).toBe("demo");
-    expect(done.searchParams.get("from")).toBe(sec(new Date(Date.parse(DONE.startedAt) - 120_000).toISOString()));
-    expect(done.searchParams.get("to")).toBe(new Date(Math.ceil((Date.parse(DONE.finishedAt ?? "") + 120_000) / 1000) * 1000).toISOString().replace(".000Z", "Z"));
-
-    const open = target(rows[1]);
-    expect(open.searchParams.get("from")).toBe(sec(new Date(Date.parse(OPEN.startedAt) - 120_000).toISOString()));
-    expect(open.searchParams.get("to")).toBe(sec(new Date(Date.parse(OPEN.startedAt) + 17 * 60_000).toISOString()));
-
-    // 5분 전에 시작해 아직 끝나지 않은 배포: 끝이 지금을 넘으므로 "지금까지" (to 없음)
-    const fresh = target(rows[0]);
-    expect(fresh.pathname).toBe("/replay/uid-web");
-    expect(fresh.searchParams.get("to")).toBeNull();
-  });
-
-  it("어느 커밋의 배포였나: 원본 커밋을 앞세우고 PR·이슈를 적는다. 커밋을 못 읽었으면 번호만, Argo CD 가 관리하지 않으면 ReplicaSet 이름만", async () => {
-    const origin = { application: { uid: "app1", kind: "Application" as const, namespace: "cicd", name: "shop" }, revision: "dddd111000000000000000000000000000000000", deployedAt: iso(5), repoURL: "https://github.com/me/deploy", automated: true, anchoredAt: iso(5), anchor: ref("ReplicaSet", "web-5d9") };
-    const source = { repo: "me/app", sha: "a2b1ea0fff000000000000000000000000000000", title: "결제 재시도 고침", author: "dev", at: iso(6), url: "https://github.com/me/app/commit/a2b1ea0", pulls: [{ number: 31, title: "결제", url: "https://github.com/me/app/pull/31", author: "dev" }], issues: [{ number: 7, title: "재시도", url: "https://github.com/me/app/issues/7", state: "closed", author: "ops" }] };
-    stub([
-      { ...FRESH, origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "chore: 이미지 갱신 a2b1ea0", author: "ci", at: iso(5), url: "u", pulls: [], source } } },
-      { ...OPEN, origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "설정 고침", author: "me", at: iso(5), url: "u", pulls: [] } } },
-      { ...DONE, origin },
-      { ...DONE, workload: ref("Deployment", "plain"), replicaSet: ref("ReplicaSet", "plain-1") },
-    ]);
+  it("줄마다 바뀐 것과 결과를 보이고, Argo CD 동기화도 시간순으로 끼운다", async () => {
+    const { calls } = stub([{ ...FRESH, changes: [{ what: "image", container: "web", from: "r.io/shop/web:1.2.0", to: "r.io/shop/web:1.3.0" }] }, OPEN, DONE], [SYNC]);
     renderApp(page, "/rollouts?namespace=demo");
     const rows = within(await screen.findByRole("list", { name: "배포 기록" })).getAllByRole("listitem");
-    expect(within(rows[0] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent("a2b1ea0 결제 재시도 고침PR #31 · 이슈 #7 · web-5d9");
-    expect(within(rows[1] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent("dddd111 설정 고침직접 커밋 · search-api-8v66r77pr");
-    expect(within(rows[2] as HTMLElement).getByTestId("rollout-commit")).toHaveTextContent(/^dddd111load-gen-787958f6cc$/);
-    expect(within(rows[3] as HTMLElement).queryByTestId("rollout-commit")).toBeNull();
-    // 커밋·PR·이슈는 GitHub 로 가는 링크다. 커밋을 못 읽었어도 저장소 주소로 커밋 링크를 만든다. 줄의 재연 링크는 그대로 하나.
-    const first = within(rows[0] as HTMLElement);
-    expect(first.getByRole("link", { name: "커밋 a2b1ea0" })).toHaveAttribute("href", "https://github.com/me/app/commit/a2b1ea0");
-    expect(first.getByRole("link", { name: "PR #31" })).toHaveAttribute("href", "https://github.com/me/app/pull/31");
-    expect(first.getByRole("link", { name: "이슈 #7" })).toHaveAttribute("href", "https://github.com/me/app/issues/7");
-    expect(first.getByRole("link", { name: "web 재연 보기" }).getAttribute("href")).toMatch(/^\/replay\/uid-web/);
-    expect(within(rows[2] as HTMLElement).getByRole("link", { name: "커밋 dddd111" }).getAttribute("href")).toContain("github.com/me/deploy/commit/dddd111");
-    expect(rows[3]).toHaveTextContent("plain-1");
+    expect(rows.map((r) => r.getAttribute("data-outcome"))).toEqual(["running", "sync", "unknown", "done"]);
+    expect(rows[0]).toHaveTextContent("이미지 web 1.2.0 → 1.3.0");
+    expect(rows[1]).toHaveTextContent("리소스 3개 바뀜: CronJob attack-runner, ConfigMap attack-runner 외 1개");
+    expect(rows[2]).toHaveTextContent("새 ReplicaSet search-api-8v66r77pr");
+    expect(rows[2]).toHaveTextContent("완료 기록 없음");
+    expect(rows[2]).not.toHaveTextContent(/실패/);
+    expect(rows[3]).toHaveTextContent("32초");
+    expect(screen.getByText(/최근 6시간 동안의 배포 4건/)).toBeInTheDocument();
+    // 기본 구간은 6시간, 네임스페이스를 따른다. LIVE 에서는 to 를 보내지 않는다.
+    const first = new URL(calls.find((c) => c.includes("/rollouts")) ?? "", "http://x");
+    expect(first.searchParams.get("namespace")).toBe("demo");
+    expect(first.searchParams.get("to")).toBeNull();
+    expect(Math.abs(Date.now() - Date.parse(first.searchParams.get("from") ?? "") - 6 * 3_600_000)).toBeLessThan(60_000);
+  });
+
+  it("장애로 이어진 배포만 보고, 누르면 상세에서 바뀐 것과 경과를 읽고, 돌아가면 그대로", async () => {
+    const user = userEvent.setup();
+    stub([FRESH, { ...OPEN, changes: [{ what: "limits.memory", container: "app", from: "1Gi", to: "2Gi" }] }, DONE], [], [INCIDENT]);
+    renderApp(page, "/rollouts?namespace=demo");
+    await user.click(await screen.findByRole("button", { name: /배포 뒤 장애 1/ }));
+    const rows = within(screen.getByRole("list", { name: "배포 기록" })).getAllByRole("listitem");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("배포 뒤 장애: 이미지를 받지 못함");
+    await user.click(within(rows[0] as HTMLElement).getByRole("link"));
+    expect(await screen.findByRole("heading", { name: /배포 뒤 장애: 이미지를 받지 못함/ })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "바뀐 이미지와 한도" })).toHaveTextContent("메모리 한도 app1Gi → 2Gi");
+    expect(screen.getByRole("link", { name: "장애 상세 보기" }).getAttribute("href")).toMatch(/^\/incidents\/uid-search-api%40x/);
+    const course = await screen.findByRole("list", { name: "경과" });
+    await within(course).findByText("새 Pod 2개 중 1개 준비됨");
+    expect(within(course).getAllByRole("listitem").map((li) => li.textContent).join("|")).toMatch(/20초 전.*search-config 의 값 바뀜.*배포 시작.*9초 뒤.*준비됨.*12초 뒤.*장애 시작.*41초 뒤.*예전 Pod 1개 종료됨/);
+    const replay = new URL(screen.getByRole("link", { name: "재연으로 보기" }).getAttribute("href") ?? "", "http://x");
+    expect(replay.pathname).toBe("/replay/uid-search-api");
+    expect(replay.searchParams.get("from")).toBe(new Date(Date.parse(OPEN.startedAt) - 120_000).toISOString().replace(".000Z", "Z"));
+    await user.click(screen.getByRole("link", { name: "배포 목록" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/rollouts?namespace=demo&only=trouble");
+  });
+
+  it("상세의 커밋: 원본 커밋을 앞세우고 PR·이슈를 잇는다. 커밋을 못 읽었으면 번호만", async () => {
+    const user = userEvent.setup();
+    const origin = { application: { uid: "app1", kind: "Application" as const, namespace: "cicd", name: "shop" }, revision: "dddd111000000000000000000000000000000000", deployedAt: iso(5), repoURL: "https://github.com/me/deploy", automated: true, anchoredAt: iso(5), anchor: ref("ReplicaSet", "web-5d9") };
+    const source = { repo: "me/app", sha: "a2b1ea0fff000000000000000000000000000000", title: "결제 재시도 고침", author: "dev", at: iso(6), url: "https://github.com/me/app/commit/a2b1ea0", pulls: [{ number: 31, title: "결제", url: "https://github.com/me/app/pull/31", author: "dev" }], issues: [{ number: 7, title: "재시도", url: "https://github.com/me/app/issues/7", state: "closed", author: "ops" }] };
+    stub([{ ...FRESH, changes: [], origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "이미지 갱신 a2b1ea0", author: "ci", at: iso(5), url: "u", pulls: [], source } } }, { ...DONE, changes: null, origin }]);
+    renderApp(page, "/rollouts");
+    await user.click(await screen.findByRole("link", { name: /결제 재시도 고침/ }));
+    const commit = await screen.findByTestId("rollout-commit");
+    expect(within(commit).getAllByRole("listitem")[0]).toHaveTextContent("결제 재시도 고침");
+    expect(within(commit).getByRole("link", { name: "커밋 a2b1ea0" })).toHaveAttribute("href", "https://github.com/me/app/commit/a2b1ea0");
+    expect(within(commit).getByRole("link", { name: "PR #31" })).toHaveAttribute("href", "https://github.com/me/app/pull/31");
+    expect(within(commit).getByRole("link", { name: "이슈 #7" })).toBeInTheDocument();
+    expect(screen.getByText(/이미지와 요청·한도는 그대로입니다/)).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "배포 목록" }));
+    await user.click(await screen.findByRole("link", { name: /load-gen/ }));
+    expect((await screen.findByRole("link", { name: "커밋 dddd111" })).getAttribute("href")).toContain("github.com/me/deploy/commit/dddd111");
+    expect(screen.getByText(/앞 버전의 기록이 없어/)).toBeInTheDocument();
+  });
+
+  it("동기화의 상세는 바뀐 리소스를 모두 보이고, 없는 번호는 목록으로 보낸다", async () => {
+    stub([], [SYNC]);
+    const { unmount } = renderApp(page, `/rollouts/${encodeURIComponent(`app-1@${SYNC.deployedAt}`)}`);
+    expect(within(await screen.findByRole("list", { name: "바뀐 리소스" })).getAllByRole("listitem")).toHaveLength(3);
+    unmount();
+    renderApp(page, `/rollouts/${encodeURIComponent(`none@${iso(5)}`)}`);
+    expect(await screen.findByText("이 배포를 찾지 못했습니다")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "배포 목록 보기" })).toHaveAttribute("href", "/rollouts");
   });
 
   it("구간을 바꾸면 URL 과 요청이 바뀐다", async () => {

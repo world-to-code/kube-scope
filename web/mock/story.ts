@@ -265,6 +265,27 @@ function finishedAt(w: World, deploy: MockResource, rs: MockResource, start: num
   return null;
 }
 
+/** 데모에서 커밋까지 이어진 배포 */
+const COMMITS: Record<string, { title: string; pull: number; author: string }> = {
+  catalog: { title: "상품 목록의 품절 표시를 고침", pull: 128, author: "minji" },
+  "search-api": { title: "검색 순위 모델을 새 버전으로 올림", pull: 64, author: "jihun" },
+};
+
+function originFor(deploy: MockResource, rs: MockResource, t: number): Pick<Rollout, "origin"> {
+  const c = COMMITS[deploy.ref.name];
+  if (!c) return {};
+  const repo = `example/${deploy.ref.name}`;
+  const sha = (n: number) => rs.ref.uid.replace(/-/g, "").repeat(2).slice(n, n + 40).padEnd(40, "0");
+  return {
+    origin: {
+      application: { uid: `app-${deploy.ref.name}`, kind: "Application", namespace: "argocd", name: deploy.ref.name },
+      revision: sha(4), deployedAt: isoMs(t), automated: true, repoURL: "https://github.com/example/deploy", anchoredAt: isoMs(t), anchor: rs.ref,
+      commit: { repo: "example/deploy", sha: sha(4), title: `${deploy.ref.name} 이미지 갱신 ${sha(0).slice(0, 7)}`, author: "ci", at: isoMs(t - 60_000), url: "https://github.com/example/deploy", pulls: [],
+        source: { repo, sha: sha(0), title: c.title, author: c.author, at: isoMs(t - 8 * 60_000), url: `https://github.com/${repo}`, pulls: [{ number: c.pull, title: c.title, url: `https://github.com/${repo}`, author: c.author }] } },
+    },
+  };
+}
+
 export function buildRollouts(w: World, inNs: (ns: string) => boolean, from: number, to: number, now: number): RolloutsResponse {
   const until = Math.min(to, now);
   const items: Array<Rollout & { t: number }> = [];
@@ -279,8 +300,16 @@ export function buildRollouts(w: World, inNs: (ns: string) => boolean, from: num
       const t = w.resources.get(uid)?.obs[0]?.t;
       return t !== undefined && t >= from && t <= until;
     }).length;
-    items.push({ t: first.t, workload: deploy.ref, replicaSet: rs.ref, startedAt: isoMs(first.t), finishedAt: done === null ? null : isoMs(done), pods });
+    const imageOf = (owner: MockResource) => {
+      const pod = w.list.find((p) => p.ref.kind === "Pod" && p.ownerUid === owner.ref.uid);
+      const d = pod?.detail as { containers?: Array<{ image?: string }> } | undefined;
+      return d?.containers?.[0]?.image ?? "";
+    };
+    const prev = w.list.filter((x) => x.ref.kind === "ReplicaSet" && x.ownerUid === deploy.ref.uid && x !== rs && (x.obs[0]?.t ?? 0) < first.t && imageOf(x) !== "").at(-1);
+    const [was, is] = [prev ? imageOf(prev) : "", imageOf(rs)];
+    const changes = !was || !is ? null : was === is ? [] : [{ what: "image", container: deploy.ref.name, from: was, to: is }];
+    items.push({ t: first.t, changes, ...originFor(deploy, rs, first.t), workload: deploy.ref, replicaSet: rs.ref, startedAt: isoMs(first.t), finishedAt: done === null ? null : isoMs(done), pods });
   }
   items.sort((a, b) => b.t - a.t);
-  return { from: isoMs(from), to: isoMs(to), truncated: false, items: items.map((r): Rollout => ({ workload: r.workload, replicaSet: r.replicaSet, startedAt: r.startedAt, finishedAt: r.finishedAt, pods: r.pods })) };
+  return { from: isoMs(from), to: isoMs(to), truncated: false, items: items.map((r): Rollout => ({ workload: r.workload, replicaSet: r.replicaSet, startedAt: r.startedAt, finishedAt: r.finishedAt, pods: r.pods, changes: r.changes, ...(r.origin ? { origin: r.origin } : {}) })) };
 }
