@@ -187,7 +187,7 @@ describe("수정안", () => {
     const summary = screen.getByRole("region", { name: "요약" });
     expect(within(summary).getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
     expect(within(summary).getByText("Pod 가 하나씩 다시 뜹니다")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /demo 알림 에서 보기/ })).toHaveAttribute("href", "/channels/c1");
+    expect(screen.getByRole("link", { name: /demo 알림 에서 보기/ })).toHaveAttribute("href", "/channels/c1?message=3");
     const side = screen.getByRole("complementary", { name: "수정안 정보" });
     expect(within(side).getByText("demo/loki")).toBeInTheDocument();
     // PR 이 없으면 PR 칸을 두지 않는다 (할 일 칸이 다음 걸음을 말한다)
@@ -406,5 +406,17 @@ describe("수정안", () => {
     setup("/fixes/000000000000");
     expect(await screen.findByText("수정안을 볼 수 없습니다")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /수정안 목록/ })).toHaveAttribute("href", "/fixes");
+  });
+
+  it("상세에 다녀와도 보던 목록 그대로이고, 대상과 채널 글로 이어진다", async () => {
+    const user = setup("/fixes?view=all&namespace=demo&q=loki");
+    await user.click(await screen.findByRole("link", { name: FIX.title }));
+    expect(await screen.findByRole("link", { name: "demo/loki" })).toHaveAttribute("href", "/find?kind=StatefulSet&namespace=demo&name=loki");
+    expect(screen.getByRole("link", { name: "loki 장애 기록" })).toHaveAttribute("href", "/incidents?namespace=demo&q=loki&span=7d");
+    expect(screen.getByRole("link", { name: /demo 알림 에서 보기/ })).toHaveAttribute("href", "/channels/c1?message=3");
+    await user.click(screen.getByRole("tab", { name: /기록/ }));
+    await user.click(screen.getByRole("link", { name: "수정안 목록" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("/fixes?view=all&namespace=demo&q=loki");
+    expect(await screen.findByRole("searchbox", { name: "수정안 찾기" })).toHaveValue("loki");
   });
 });

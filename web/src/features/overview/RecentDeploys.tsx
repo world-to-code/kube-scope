@@ -2,9 +2,8 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { rolloutsQuery } from "../../api/queries";
 import { ChevronRightIcon } from "../../components/icons";
-import { KindBadge } from "../../components/KindBadge";
 import { RolloutCommit } from "../../components/RolloutCommit";
-import { TimeText } from "../../components/TimeText";
+import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { replaySearch, rolloutWindow } from "../../lib/replay";
@@ -26,11 +25,11 @@ export function RecentDeploys() {
   return (
     <section aria-labelledby="deploys-title" className="flex min-w-0 flex-col rounded-xl border border-line bg-surface">
       <div className="flex items-baseline justify-between gap-3 px-5 pt-4 pb-2">
-        <h2 id="deploys-title" className="display text-lg">
+        <h2 id="deploys-title" className="text-base font-bold text-ink">
           최근 배포
         </h2>
-        <Link to={{ pathname: "/rollouts", search: carrySearch(url) }} className="inline-flex items-center gap-1 text-sm font-bold text-accent hover:underline">
-          {`6시간 동안 ${items.length}건 모두 보기`}
+        <Link to={{ pathname: "/rollouts", search: carrySearch(url) }} aria-label={`6시간 동안 ${items.length}건 모두 보기`} className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline">
+          {`6시간 ${items.length}건`}
           <ChevronRightIcon width={14} height={14} />
         </Link>
       </div>
@@ -39,10 +38,9 @@ export function RecentDeploys() {
           const win = rolloutWindow(r, now);
           return (
             <li key={`${r.replicaSet.uid}-${r.startedAt}`} className="border-t border-line">
-              <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] items-center gap-3 px-5 py-2 hover:bg-raised">
-                <span className="flex min-w-0 items-center gap-2">
-                  <KindBadge kind={r.workload.kind} />
-                  <span className="flex min-w-0 flex-col">
+              <div className="relative flex items-start gap-3 px-5 py-2 hover:bg-raised">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="flex min-w-0 items-baseline gap-2">
                     <Link
                       to={{ pathname: `/replay/${encodeURIComponent(r.workload.uid)}`, search: replaySearch({ namespace: url.namespace, from: win.from, to: win.to, via: "overview" }) }}
                       aria-label={`${r.workload.name} 재연 보기`}
@@ -51,11 +49,13 @@ export function RecentDeploys() {
                     >
                       {r.workload.name}
                     </Link>
-                    <span className="truncate text-xs text-ink-3">{namespaceLabel(r.workload.namespace)}</span>
+                    <span className="shrink-0 text-xs text-ink-3">{namespaceLabel(r.workload.namespace)}</span>
                   </span>
+                  <RolloutCommit rollout={r} />
                 </span>
-                <RolloutCommit rollout={r} />
-                <TimeText iso={r.startedAt} relative />
+                <time dateTime={r.startedAt} title={formatFull(parseTime(r.startedAt) ?? now)} className="tnum shrink-0 pt-0.5 text-xs text-ink-3">
+                  {formatRelative(parseTime(r.startedAt) ?? now, now)}
+                </time>
               </div>
             </li>
           );

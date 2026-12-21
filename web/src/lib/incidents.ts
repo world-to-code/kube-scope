@@ -10,7 +10,7 @@ const MIN = 60_000;
 const REASON_TITLE: Record<string, string> = {
   Quarantined: "보안 탐지로 격리됨",
   OOMKilled: "메모리 한도를 넘어 강제 종료됨 (OOMKilled)",
-  CrashLoopBackOff: "컨테이너가 시작하자마자 죽기를 반복함 (CrashLoopBackOff)",
+  CrashLoopBackOff: "시작 직후 종료 반복 (CrashLoopBackOff)",
   CreateContainerConfigError: "컨테이너 설정 오류 (없는 ConfigMap·Secret 등)",
   InvalidImageName: "이미지 이름이 잘못됨",
   ImagePullBackOff: "이미지를 받지 못함 (ImagePullBackOff)",

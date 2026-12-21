@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ChangedConfig, Resource, ResourceRef, SharedProblem } from "../../api/types";
 import { ClockProvider } from "../../lib/clock";
 import { renderApp, stubFetch } from "../../test/utils";
@@ -52,7 +53,7 @@ const page = (
 );
 
 describe("OverviewPage", () => {
-  it("진행 중인 수정안이 있으면 맨 위에 수와 사람을 기다리는 수를 알린다", async () => {
+  it("사람이 정할 수정안이 있으면 맨 위에 알리고 내 차례 목록으로 잇는다", async () => {
     const now = new Date().toISOString();
     const fix = (id: string, state: string, title: string) => ({ id, state, label: state === "ready" ? "PR 을 올릴 수 있음" : "검사 중", terminal: false, kind: "config", title, attempts: 1,
       targets: [], changes: [], impact: [], history: [], createdBy: "dev", createdVia: "kubescope", createdAt: now, updatedAt: now });
@@ -61,10 +62,10 @@ describe("OverviewPage", () => {
       "/api/v1/fixes": () => ({ items: [fix("f3a9c1aa00bb", "ready", "loki 설정 수정안"), fix("aaaabbbbcccc", "checking", "web 설정 수정안")] }),
     });
     renderApp(page, "/");
-    const strip = await screen.findByRole("region", { name: "진행 중인 수정안" });
-    expect(within(strip).getByText("진행 중인 수정안 2개")).toBeInTheDocument();
-    expect(within(strip).getByText("사람을 기다림 1")).toBeInTheDocument();
-    expect(within(strip).getByRole("link", { name: "수정안 보기" })).toHaveAttribute("href", "/fixes");
+    const strip = await screen.findByRole("region", { name: "정할 수정안" });
+    expect(within(strip).getByText("정할 수정안 1개")).toBeInTheDocument();
+    expect(within(strip).getByText("loki 설정 수정안")).toBeInTheDocument();
+    expect(within(strip).getByRole("link")).toHaveAttribute("href", "/fixes?view=turn");
   });
 
   it("로그인하지 않았으면 수정안을 묻지 않는다", async () => {
@@ -72,7 +73,7 @@ describe("OverviewPage", () => {
     renderApp(page, "/");
     await screen.findByRole("heading", { name: "모든 리소스가 정상입니다" });
     expect(calls.some((c) => c.startsWith("/api/v1/fixes"))).toBe(false);
-    expect(screen.queryByRole("region", { name: "진행 중인 수정안" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "정할 수정안" })).toBeNull();
   });
 
   it("문제를 최상위 워크로드로 묶어 한 문장과 목록으로 말한다", async () => {
@@ -82,17 +83,19 @@ describe("OverviewPage", () => {
     // 멀쩡한 ReplicaSet 의 조상을 물어서 Deployment 이름으로 보여 준다
     expect(calls.some((c) => c.startsWith("/api/v1/resources/rs-cart"))).toBe(true);
     expect(calls.find((c) => c.startsWith("/api/v1/resources?"))).toContain("status=error%2Cdegraded%2Cpending");
-    const list = screen.getAllByRole("list")[0] as HTMLElement;
-    const row = within(list).getByRole("link", { name: /탐색기에서 열기/ });
-    expect(within(row).getByText("cart")).toBeInTheDocument();
-    expect(within(row).getByText("컨테이너가 시작하자마자 죽기를 반복합니다")).toBeInTheDocument();
-    expect(within(row).getByText("Pod 2개 CrashLoopBackOff")).toBeInTheDocument();
-    expect(within(row).getByText("35분째")).toBeInTheDocument();
-    expect(within(row).getByText("Back-off restarting failed container cart")).toBeInTheDocument();
-    expect(row.getAttribute("href")).toBe("/explore?namespace=shop&uid=p-cart-7d9-a");
-    expect(within(row).getByText("탐색기에서 열기")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "문제" });
+    expect(within(list).getByRole("link", { name: "cart" })).toHaveAttribute("href", "/inspect/d-cart");
+    expect(within(list).getByText("시작 직후 종료 반복")).toBeInTheDocument();
+    expect(within(list).getByText("Pod 2개 CrashLoopBackOff")).toBeInTheDocument();
+    expect(within(list).getByText("35분째")).toBeInTheDocument();
+    // 줄을 펼치면 경고 원문과 다른 화면으로 가는 길
+    expect(within(list).queryByText("Back-off restarting failed container cart")).toBeNull();
+    await userEvent.setup().click(within(list).getByRole("button", { name: "cart 펼치기" }));
+    expect(within(list).getByText("Back-off restarting failed container cart")).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: "관계 그래프" })).toHaveAttribute("href", "/explore?namespace=shop&uid=p-cart-7d9-a");
+    expect(within(list).getByRole("link", { name: "장애 기록" })).toHaveAttribute("href", "/incidents?namespace=shop&q=cart&span=7d");
     // 묶인 워크로드의 재연으로: 문제가 시작되기 5분 전부터 지금까지
-    const replay = new URL(within(list).getByRole("link", { name: "cart 재연" }).getAttribute("href") ?? "", "http://x");
+    const replay = new URL(within(list).getByRole("link", { name: "재연" }).getAttribute("href") ?? "", "http://x");
     expect(replay.pathname).toBe("/replay/d-cart");
     expect(replay.searchParams.get("to")).toBeNull();
     const from = Date.parse(replay.searchParams.get("from") ?? "");
@@ -120,7 +123,7 @@ describe("OverviewPage", () => {
     });
     renderApp(page, "/");
     expect(await screen.findByText(/^1개, 리소스 12개/)).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /탐색기로 열기/ })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /관계 그래프로 열기/ })).toHaveLength(1);
     expect(await screen.findByRole("link", { name: "Node 2개" })).toHaveAttribute("href", "/resources/cluster?kind=Node");
     expect(screen.getByRole("link", { name: "PV 26개" })).toHaveAttribute("href", "/resources/storage?kind=PersistentVolume");
     expect(screen.getByRole("link", { name: "네임스페이스 없는 경고 7건" })).toHaveAttribute("href", "/explore?namespace=_cluster&tab=events");
@@ -130,12 +133,10 @@ describe("OverviewPage", () => {
     const node: Resource = { uid: "n1", kind: "Node", namespace: "", name: "worker-1", status: "error", reason: "NodeStatusUnknown", observedAt: iso(1), firstSeenAt: iso(500), owner: null };
     stub([pod("cart-7d9-a")], [{ resource: node, since: iso(40), affected: [{ root: deploy, status: "error", pods: 1, since: null }] }]);
     renderApp(page, "/");
-    const box = (await screen.findByRole("heading", { name: "함께 쓰는 리소스에도 문제가 있습니다" })).closest("section") as HTMLElement;
-    expect(within(box).getByText("노드가 응답하지 않습니다")).toBeInTheDocument();
-    expect(within(box).getByText("이 노드에서 실행되는 워크로드 1개에도 문제가 있습니다")).toBeInTheDocument();
-    expect(within(box).getByRole("link", { name: /cart/ })).toHaveTextContent("시작 시각 모름");
-    expect(within(box).getByRole("link", { name: /cart/ }).getAttribute("href")).toContain("uid=d-cart");
-    expect(within(box).getByText(/어느 쪽이 원인인지는 판단하지 않습니다/)).toBeInTheDocument();
+    const hint = await screen.findByRole("link", { name: "노드 문제 worker-1" });
+    expect(hint.getAttribute("href")).toContain("uid=n1");
+    expect(hint.title).toContain("노드 응답 없음");
+    expect(hint.title).toContain("원인 판정이 아닙니다");
   });
 
   it("문제가 시작되기 전에 바뀐 ConfigMap 을 잇고, 시작 시각을 모르는 것은 잇지 않는다", async () => {
@@ -148,13 +149,11 @@ describe("OverviewPage", () => {
     const change = { resource: conf, at: iso(40), keys: ["app.yaml"], keysMore: true, keysHidden: true };
     stub([pod("cart-7d9-a")], [], [{ ...change, affected: affected(35) }, { ...change, resource: { ...conf, uid: "cm2", name: "unlinked" }, affected: affected(0).slice(1) }]);
     renderApp(page, "/");
-    const box = (await screen.findByRole("heading", { name: "문제가 시작되기 전에 설정이 바뀌었습니다" })).closest("section") as HTMLElement;
-    await within(box).findByText("이 ConfigMap 을 쓰는 워크로드 1개에서 그 뒤에 문제가 시작됐습니다");
-    expect(within(box).getByText(/바뀐 키: app.yaml 외 더 있음 \(볼 권한이 없는 키는 빠져 있습니다\)/)).toBeInTheDocument();
-    expect(within(box).getByText(/원인이라는 뜻은 아닙니다/)).toBeInTheDocument();
-    expect(within(box).queryByText("since-start")).toBeNull();
-    expect(within(box).queryByText("unlinked")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "함께 쓰는 리소스에도 문제가 있습니다" })).toBeNull();
+    const hint = await screen.findByRole("link", { name: /설정 변경 shared-config/ });
+    expect(hint.getAttribute("href")).toContain("uid=cm");
+    expect(hint.title).toMatch(/바뀐 키: app.yaml 외 더 있음 \(볼 권한이 없는 키는 빠져 있습니다\)/);
+    expect(hint.title).toContain("원인 판정이 아닙니다");
+    expect(screen.queryByText("unlinked")).toBeNull();
   });
 
   it("앞뒤 보기: 기록된 관계로 이어진 일을 시간 순서로 놓고, 원인이라고 하지 않는다", async () => {
@@ -175,12 +174,12 @@ describe("OverviewPage", () => {
         ],
       }),
     });
-    const user = (await import("@testing-library/user-event")).default.setup();
+    const user = userEvent.setup();
     renderApp(page, "/");
-    await user.click(await screen.findByRole("button", { name: "cart 앞뒤 보기" }));
+    await user.click(await screen.findByRole("button", { name: "cart 펼치기" }));
     const box = await screen.findByRole("region", { name: "cart 의 앞뒤" });
     await within(box).findByText("Argo CD 가 배포했습니다");
-    expect(within(box).getByText(/원인이라는 뜻은 아닙니다/)).toBeInTheDocument();
+    expect(within(box).getByText(/원인 판정이 아닙니다/)).toBeInTheDocument();
     const titles = [...box.querySelectorAll("li")].map((e) => e.textContent);
     expect(titles).toEqual([
       "Argo CD 가 배포했습니다",
@@ -213,8 +212,27 @@ describe("OverviewPage", () => {
     });
     renderApp(page, "/");
     const banner = await screen.findByRole("region", { name: "격리된 파드" });
-    expect(banner).toHaveTextContent("보안 탐지로 격리된 파드 1개");
-    expect(banner).toHaveTextContent("shop/cart-x (DemoCompromiseBlocked)");
-    expect(within(banner).getByRole("link", { name: "사건 경과 보기" }).getAttribute("href")).toContain("view=quarantine");
+    expect(banner).toHaveTextContent("격리된 파드 1개");
+    expect(banner).toHaveTextContent("shop/cart-x · DemoCompromiseBlocked");
+    expect(within(banner).getByRole("link").getAttribute("href")).toContain("view=quarantine");
+  });
+
+  it("지나간 경고에는 지금 문제인 것을 빼고, 숨기면 되돌릴 수 있다", async () => {
+    localStorage.clear();
+    const ev = (id: string, object: ResourceRef, minutesAgo: number) => ({ id, ts: iso(minutesAgo), firstTs: null, count: 1, severity: "WARN", reason: "Unhealthy", message: "probe", component: "kubelet", object });
+    const web: ResourceRef = { uid: "d-web", kind: "Deployment", namespace: "shop", name: "web" };
+    const { fn } = stub([pod("cart-7d9-a")]);
+    const inner = fn.getMockImplementation();
+    fn.mockImplementation(async (input) =>
+      String(input).includes("/events") ? new Response(JSON.stringify({ items: [ev("1", web, 2), ev("2", pod("cart-7d9-a"), 3), ev("3", web, 50)], nextCursor: null })) : inner ? inner(input) : new Response("{}"),
+    );
+    renderApp(page, "/");
+    const list = await screen.findByRole("list", { name: "지나간 경고" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    const user = userEvent.setup();
+    await user.click(within(list).getByRole("button", { name: "web 숨기기" }));
+    expect(screen.queryByRole("button", { name: "web 숨기기" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "숨긴 1건 다시 보기" }));
+    expect(screen.getByRole("button", { name: "web 숨기기" })).toBeInTheDocument();
   });
 });

@@ -87,7 +87,7 @@ function RuntimeCard({ j, url }: { j: RuntimeJudgement; url: UrlState }) {
         <span className={`rounded px-1.5 py-px text-xs font-bold ${lv.tone}`}>{`${lv.label} ${j.score.toFixed(2)}`}</span>
         <KindBadge kind="Pod" />
         {podLink ? (
-          <Link to={podLink} className="min-w-0 truncate text-sm font-bold break-all text-ink hover:text-accent hover:underline" title="탐색기에서 이 파드 보기">
+          <Link to={podLink} className="min-w-0 truncate text-sm font-bold break-all text-ink hover:text-accent hover:underline" title="관계 그래프에서 이 파드 보기">
             {j.pod}
           </Link>
         ) : (

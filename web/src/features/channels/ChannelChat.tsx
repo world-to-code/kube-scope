@@ -24,6 +24,7 @@ import {
 } from "../../components/icons";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { useNow } from "../../lib/clock";
+import { alertTarget, findLink, incidentsLink } from "../../lib/recordLinks";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, FIELD, Failure } from "../access/parts";
@@ -64,6 +65,7 @@ function dayLabel(t: number, now: number): string {
 }
 
 /** 타임라인에서 글의 시각. 알림은 시작 시각, 나머지는 받은 때. */
+const SEEK_PAGES = 10; // 찾는 글이 나올 때까지 더 읽는 이전 기록 쪽수
 const when = (m: ChannelMessage) =>
   parseTime(m.kind === "alert" ? (m.startsAt ?? m.createdAt) : m.createdAt) ??
   0;
@@ -161,7 +163,8 @@ function waitingFor(items: ChannelMessage[], now: number): Map<number, string> {
   return out;
 }
 
-export function ChannelChat({ channel }: { channel: Channel }) {
+/** target: 이 글을 찾아 보여 준다 (수정안 화면에서 올 때). 불러온 범위에 없으면 이전 기록을 몇 쪽까지 더 읽는다. */
+export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?: number }) {
   const now = useNow();
   const client = useQueryClient();
   const firing = useQuery(channelMessagesQuery(channel.id, true));
@@ -170,6 +173,7 @@ export function ChannelChat({ channel }: { channel: Channel }) {
   const [next, setNext] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [olderError, setOlderError] = useState(false);
+  const [pages, setPages] = useState(0); // 더 읽은 이전 기록 쪽수
   const [reply, setReply] = useState<ChannelMessage | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [seen, setSeen] = useState(0); // 맨 아래에서 마지막으로 본 글
@@ -269,6 +273,42 @@ export function ChannelChat({ channel }: { channel: Channel }) {
     setAtBottom(true);
     setSeen(last);
   };
+  const more = next ?? recent.data?.next ?? 0;
+  const readOlder = () =>
+    api
+      .channelMessages(channel.id, more, false)
+      .then((page) => {
+        keep.current = scroller.current
+          ? scroller.current.scrollHeight - scroller.current.scrollTop
+          : null;
+        setOlder((v) => [...v, ...page.items]);
+        setNext(page.next);
+        setPages((n) => n + 1);
+      })
+      .catch(() => setOlderError(true));
+  const loadOlder = () => {
+    setLoading(true);
+    setOlderError(false);
+    void readOlder().finally(() => setLoading(false));
+  };
+
+  const hit = target ? timeline.find((m) => m.id === target) : undefined;
+  // 답글이면 접혀 있을 수 있으므로 위 글로 간다
+  const spot = hit
+    ? (shown.find((m) => m.id === hit.id || (hit.parent && m.fingerprint === hit.parent && !m.parent))?.id ?? 0)
+    : 0;
+  const seek = target > 0 && !hit && more > 0 && pages < SEEK_PAGES && !olderError;
+  useEffect(() => {
+    if (seek) void readOlder();
+    // 한 쪽을 읽어 more 가 바뀔 때마다 다시 본다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seek, more]);
+  useEffect(() => {
+    if (!spot) return;
+    stick.current = false;
+    document.getElementById(`msg-${spot}`)?.scrollIntoView({ block: "center" });
+  }, [spot]);
+
   const below = !atBottom && last > seen; // 맨 아래가 아닐 때 새 글이 왔다
 
   if (recent.isPending)
@@ -289,7 +329,6 @@ export function ChannelChat({ channel }: { channel: Channel }) {
   const active = (firing.data?.items ?? []).filter(
     (m) => m.kind === "alert" && m.status === "firing",
   );
-  const cursor = next ?? recent.data.next;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -306,32 +345,22 @@ export function ChannelChat({ channel }: { channel: Channel }) {
         }}
       >
         <div className="mx-auto flex max-w-[880px] flex-col gap-2 px-4 py-4 sm:px-6">
-          {cursor > 0 ? (
+          {more > 0 ? (
             <div className="flex justify-center pb-2">
               <button
                 type="button"
-                disabled={loading}
+                disabled={loading || seek}
                 className={BUTTON}
-                onClick={() => {
-                  setLoading(true);
-                  setOlderError(false);
-                  void api
-                    .channelMessages(channel.id, cursor, false)
-                    .then((page) => {
-                      keep.current = scroller.current
-                        ? scroller.current.scrollHeight -
-                          scroller.current.scrollTop
-                        : null;
-                      setOlder((v) => [...v, ...page.items]);
-                      setNext(page.next);
-                    })
-                    .catch(() => setOlderError(true))
-                    .finally(() => setLoading(false));
-                }}
+                onClick={loadOlder}
               >
-                {loading ? "불러오는 중…" : olderError ? "이전 기록을 읽지 못했습니다 · 다시 시도" : "이전 기록 더 보기"}
+                {loading || seek ? "불러오는 중…" : olderError ? "이전 기록을 읽지 못했습니다 · 다시 시도" : "이전 기록 더 보기"}
               </button>
             </div>
+          ) : null}
+          {target > 0 && !hit && !seek && !loading ? (
+            <p role="status" className="rounded-md border border-line bg-surface px-3 py-2 text-center text-sm text-ink-2">
+              찾는 글이 오래되었거나 지워져 이 채널의 최근 글을 보여 줍니다.
+            </p>
           ) : null}
           {timeline.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-16 text-center">
@@ -367,7 +396,8 @@ export function ChannelChat({ channel }: { channel: Channel }) {
               <div
                 key={m.id}
                 id={`msg-${m.id}`}
-                className="flex flex-col gap-2"
+                aria-current={m.id === spot ? "true" : undefined}
+                className={`flex flex-col gap-2 ${m.id === spot ? "rounded-lg outline-2 outline-offset-4 outline-accent" : ""}`}
               >
                 {sep ? (
                   <div
@@ -572,6 +602,7 @@ function AlertCard({
     a.localeCompare(b),
   );
   const ns = m.labels?.namespace;
+  const about = alertTarget(m.labels);
   const where = [ns, m.labels?.pod ?? m.labels?.deployment ?? m.labels?.service]
     .filter(Boolean)
     .join("/");
@@ -651,7 +682,16 @@ function AlertCard({
                 {l.label || "링크"}
               </a>
             ))}
-            {ns ? (
+            {about ? (
+              <>
+                <Link to={findLink(about)} className={BUTTON}>
+                  {`${about.name} 보기`}
+                </Link>
+                <Link to={incidentsLink(about)} className={BUTTON}>
+                  장애 기록
+                </Link>
+              </>
+            ) : ns ? (
               <Link
                 to={`/resources/workloads?namespace=${encodeURIComponent(ns)}`}
                 className={BUTTON}

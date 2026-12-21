@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { rolloutsQuery } from "../../api/queries";
-import type { Rollout, RolloutSync } from "../../api/types";
+import { incidentsQuery, rolloutsQuery } from "../../api/queries";
+import type { Incident, Rollout, RolloutSync } from "../../api/types";
 import { ChevronRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -10,6 +10,8 @@ import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
 import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
+import { incidentsLink } from "../../lib/recordLinks";
+import { parseTime } from "../../lib/time";
 import { DeployCommit, RolloutCommit } from "../../components/RolloutCommit";
 import { replaySearch, rolloutDuration, rolloutWindow } from "../../lib/replay";
 
@@ -23,7 +25,16 @@ const DEFAULT_SPAN = "6h";
 
 const GRID = "grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.4fr)_168px_minmax(150px,0.8fr)_72px_92px] items-center gap-4 px-5";
 
-function Row({ rollout, namespace, now }: { rollout: Rollout; namespace: string | null; now: number }) {
+/** 배포한 지 한 시간 안에 같은 워크로드에서 시작된 장애 수. 시간 순서만 본 것이라 원인이라고 하지 않는다. */
+function troubleAfter(r: Rollout, incidents: readonly Incident[]): number {
+  const at = parseTime(r.startedAt) ?? 0;
+  return incidents.filter((i) => {
+    const start = parseTime(i.start) ?? 0;
+    return i.root.uid === r.workload.uid && start >= at && start <= at + HOUR;
+  }).length;
+}
+
+function Row({ rollout, namespace, now, trouble }: { rollout: Rollout; namespace: string | null; now: number; trouble: number }) {
   const win = rolloutWindow(rollout, now);
   const unfinished = rollout.finishedAt === null;
   return (
@@ -49,6 +60,15 @@ function Row({ rollout, namespace, now }: { rollout: Rollout; namespace: string 
           title={unfinished ? "Deployment 가 다시 안정된 시각이 기록되지 않았습니다. 아직 진행 중이거나, 알 수 없는 경우입니다. 실패했다는 뜻은 아닙니다." : undefined}
         >
           {rolloutDuration(rollout)}
+          {trouble > 0 ? (
+            <Link
+              to={incidentsLink(rollout.workload)}
+              title="배포가 시작된 뒤 한 시간 안에 이 워크로드에서 시작된 장애입니다. 원인이라는 뜻은 아닙니다."
+              className="relative z-10 block w-fit text-xs font-bold text-st-error hover:underline"
+            >
+              {`배포 뒤 장애 ${trouble}건`}
+            </Link>
+          ) : null}
         </span>
         <span className="tnum text-right text-sm text-ink">{rollout.pods}</span>
         <span className="inline-flex h-8 items-center justify-end gap-1 text-sm font-bold whitespace-nowrap text-accent group-hover:underline">
@@ -117,6 +137,7 @@ export default function RolloutsPage() {
   const span = SPANS.find((s) => s.key === sp.get("span")) ?? SPANS.find((s) => s.key === DEFAULT_SPAN) ?? SPANS[1];
   const query = useQuery(rolloutsQuery({ namespace: url.namespace, spanMs: span.ms, at: url.at }));
   const items = query.data?.items ?? [];
+  const incidents = useQuery(incidentsQuery({ namespace: url.namespace, spanMs: span.ms, at: url.at })).data?.items ?? [];
   const syncs = query.data?.syncs ?? [];
   // 새 ReplicaSet 배포와 Argo CD 동기화를 한 줄로 시간순(최신 먼저)
   const entries = [
@@ -146,7 +167,7 @@ export default function RolloutsPage() {
             {until}
             {span.label} 동안 시작된 배포{query.data ? ` ${entries.length}건` : ""}
           </span>
-          <span className="ml-2">배포 = Deployment 가 새 ReplicaSet 을 만든 때, 그리고 새 ReplicaSet 없이 Argo CD 동기화로 리소스가 바뀐 때. 워크로드 행을 누르면 그때 일어난 일을 순서대로 다시 봅니다.</span>
+          <span className="ml-2">새 ReplicaSet 을 만든 배포와 Argo CD 동기화</span>
         </p>
         <div role="group" aria-label="구간" className="ml-auto inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong">
           {SPANS.map((s) => (
@@ -198,7 +219,7 @@ export default function RolloutsPage() {
             </div>
             <ul aria-label="배포 기록">
               {entries.map((e) =>
-                e.rollout ? <Row key={e.key} rollout={e.rollout} namespace={url.namespace} now={now} /> : e.sync ? <SyncRow key={e.key} sync={e.sync} /> : null,
+                e.rollout ? <Row key={e.key} rollout={e.rollout} namespace={url.namespace} now={now} trouble={troubleAfter(e.rollout, incidents)} /> : e.sync ? <SyncRow key={e.key} sync={e.sync} /> : null,
               )}
             </ul>
             {query.data?.truncated ? <p className="px-5 py-3 text-sm text-ink-3">배포가 많아 최근 것만 보여 줍니다. 구간을 줄이거나 네임스페이스를 고르세요.</p> : null}

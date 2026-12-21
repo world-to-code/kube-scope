@@ -64,6 +64,11 @@ const GROUP_ICON: Record<GroupKey, (size: { width: number; height: number }) => 
 /** 네임스페이스나 시점과 무관한 화면 */
 const NO_SCOPE: ReadonlySet<string> = new Set(["/settings", "/access", "/audit"]);
 
+/** 지금의 기록만 있는 화면(채널·수정안): 과거 시점을 보다가 와도 시간 막대와 과거 표시를 두지 않는다. 시점은 주소에 남아 돌아가면 이어진다. */
+const timeless = (pathname: string) => NO_SCOPE.has(pathname) || /^\/(channels|fixes)(\/|$)/.test(pathname);
+/** 네임스페이스로 거를 것이 없는 화면. 수정안은 목록만 거른다. */
+const scopeless = (pathname: string) => NO_SCOPE.has(pathname) || pathname === "/find" || /^\/(channels(\/|$)|fixes\/)/.test(pathname);
+
 const EXPLORER_TITLE: Record<ExplorerTab, string> = { graph: "관계 그래프", changes: "변화 기록", events: "이벤트" };
 
 function Logo({ compact }: { compact: boolean }) {
@@ -379,7 +384,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
               ? "수정안"
             : location.pathname === "/create"
               ? "리소스 만들기"
-            : /^\/inspect(\/|$)/.test(location.pathname)
+            : /^\/(inspect(\/|$)|find$)/.test(location.pathname)
               ? "자세히 보기"
             : location.pathname === "/settings"
               ? "설정"
@@ -398,7 +403,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
       <ClusterPicker />
 
       {/* 휴대폰에서는 네임스페이스를 둘째 줄 전체로, 새로고침은 첫 줄 오른쪽에 둔다. */}
-      <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 max-sm:order-last max-sm:w-full ${NO_SCOPE.has(location.pathname) ? "hidden" : "flex"}`}>
+      <label className={`min-w-0 items-center gap-2 text-sm text-ink-2 max-sm:order-last max-sm:w-full ${scopeless(location.pathname) ? "hidden" : "flex"}`}>
         <span className="shrink-0">네임스페이스</span>
         <select
           value={url.namespace ?? ""}
@@ -415,7 +420,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
           <option value={CLUSTER_NAMESPACE_PARAM}>클러스터 공통 (Node, PV 등)</option>
         </select>
       </label>
-      {url.namespace && !NO_SCOPE.has(location.pathname) ? (
+      {url.namespace && !scopeless(location.pathname) ? (
         <button
           type="button"
           onClick={() => update({ namespace: null, uid: null }, { replace: false })}
@@ -472,8 +477,9 @@ function PastBanner() {
 export function AppShell() {
   const [url] = useUrlState();
   const location = useLocation();
-  // 탐색기와 리소스 표는 가로로 넓게 쓰므로 더 넓어야 메뉴를 펼쳐 둘 수 있다.
-  const roomy = useMediaQuery(location.pathname === "/" ? "(min-width: 1280px)" : "(min-width: 1640px)");
+  // 메뉴 너비는 모든 화면에서 같아야 한다. 화면마다 다르면 옮길 때마다 본문이 옆으로 밀린다.
+  const roomy = useMediaQuery("(min-width: 1440px)");
+  const past = url.atMs !== null && !timeless(location.pathname);
   const [railOpen, setRailOpen] = useStoredFlag("kubescope.rail.open", true);
   // 좁은 화면에서는 아이콘과 짧은 이름만 남긴다. 넓으면 사용자가 고른 대로.
   const compact = !roomy || !railOpen;
@@ -488,12 +494,12 @@ export function AppShell() {
   const docked = dock.open && signedIn && !dockHiddenAt(location.pathname);
 
   return (
-    <ClockProvider frozen={url.atMs !== null}>
+    <ClockProvider frozen={past}>
       <div className="relative flex h-full min-w-0">
         {phone ? null : <Rail compact={compact} canToggle={roomy} onToggle={() => setRailOpen(!railOpen)} />}
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <TopBar onMenu={phone ? () => setMenu(true) : undefined} />
-          <PastBanner />
+          {past ? <PastBanner /> : null}
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
             <Suspense
               fallback={
@@ -506,7 +512,7 @@ export function AppShell() {
             </Suspense>
           </main>
           {/* 재연 화면은 자기 시간 축을 가지고 설정과 권한은 시점과 무관하므로, 시점 이동 막대는 두지 않는다. */}
-          {location.pathname.startsWith("/replay/") || NO_SCOPE.has(location.pathname) ? null : <TimeBar />}
+          {location.pathname.startsWith("/replay/") || timeless(location.pathname) ? null : <TimeBar />}
         </div>
         {docked && dockSide ? (
           <div className="h-full w-[420px] shrink-0 border-l border-line">

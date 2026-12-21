@@ -41,7 +41,7 @@ function TargetLink({ target, count }: { target: ResourceRef; count?: number }) 
       <KindBadge kind={target.kind} />
       <Link
         to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(target.namespace), uid: target.uid }) }}
-        title={`${target.name}: 탐색기에서 보기`}
+        title={`${target.name}: 관계 그래프에서 보기`}
         className="min-w-0 truncate text-sm font-bold text-ink hover:text-accent hover:underline"
       >
         {target.name}
