@@ -904,15 +904,14 @@ export function Files({
         <p className="rounded-md border border-line bg-raised px-3 py-2 text-sm text-ink-2">
           {fix.pr
             ? reviewNote
-            : "PR 을 올리기 전 챗봇이 만든 초안입니다. PR 을 올리면 GitHub 의 실제 바뀐 줄과 리뷰 댓글이 여기에 보입니다."}
+            : "PR 을 올리기 전 챗봇이 만든 초안입니다. 줄 머리의 + 로 댓글을 달아 함께 논의합니다. PR 을 올리면 GitHub 의 실제 바뀐 줄과 리뷰 댓글이 여기에 보입니다."}
         </p>
-        {fix.diff ? (
-          draft
-        ) : (
+        {fix.diff ? null : (
           <p className="text-sm text-ink-3">
             아직 바뀌는 줄이 없습니다. 챗봇이 고칠 곳을 찾으면 생깁니다.
           </p>
         )}
+        {draft}
       </div>
     );
   }

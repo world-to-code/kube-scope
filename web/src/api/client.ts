@@ -18,6 +18,7 @@ import type {
   GitHubMe,
   FixReviewAction,
   FixReviewWrite,
+  FixTalk,
   GitHubStatus,
   AccessCheck,
   AccessRequest,
@@ -297,6 +298,18 @@ export const api = {
   /** 수정안 PR 에 내 GitHub 계정으로 쓴다 (comment·reply·resolve·unresolve·submit·note). */
   fixReviewWrite: async (id: string, action: FixReviewAction, body: FixReviewWrite) => {
     await send("POST", `/fixes/${encodeURIComponent(id)}/review/${action}`, body);
+  },
+
+  /** 초안 논의: 초대, 댓글, 고른 댓글로 다시 쓰기 */
+  fixTalk: {
+    get: (id: string, signal?: AbortSignal) => getJson<FixTalk>(`/fixes/${encodeURIComponent(id)}/talk`, {}, signal),
+    people: (id: string, q: string, signal?: AbortSignal) => getJson<{ items: { id: string; name: string }[] }>(`/fixes/${encodeURIComponent(id)}/people`, { q }, signal),
+    invite: async (id: string, user: string) => void (await send("PUT", `/fixes/${encodeURIComponent(id)}/members/${encodeURIComponent(user)}`)),
+    uninvite: async (id: string, user: string) => void (await send("DELETE", `/fixes/${encodeURIComponent(id)}/members/${encodeURIComponent(user)}`)),
+    comment: async (id: string, body: { body: string; line?: number; draft?: string; parent?: number }) => void (await send("POST", `/fixes/${encodeURIComponent(id)}/comments`, body)),
+    resolve: async (id: string, comment: number, resolved: boolean) => void (await send("PUT", `/fixes/${encodeURIComponent(id)}/comments/${comment}/resolved`, { resolved })),
+    remove: async (id: string, comment: number) => void (await send("DELETE", `/fixes/${encodeURIComponent(id)}/comments/${comment}`)),
+    revise: async (id: string, comments: number[]) => void (await send("POST", `/fixes/${encodeURIComponent(id)}/revise`, { comments })),
   },
 
   channelAct: async (id: string, message: number, action: string) => {

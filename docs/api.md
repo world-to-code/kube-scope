@@ -911,18 +911,23 @@ interface Member extends ResourceRef {
 - `POST /channels/{id}/questions/{qid}/scope` `{wide}`: `confirm` 상태의 질문을 넘긴다. `wide: true` 면 그 질문 하나만 묻는 사람의 권한 전체로 (`channel.ask.widen` 감사), 아니면 채널 안에서만. 묻는 사람만, 질문하고 10분 안에.
 - `GET /rooms/access`, `POST /rooms/ask` 는 리소스 상세에서 묻는 "나만 보는 질문방" 이다.
 - `POST /channels/{id}/messages/{message}/act`: 챗봇 글의 버튼 누르기 (`channel.act`). KubeScope 는 누른 것을 적어 둘 뿐 조치를 실행하지 않는다.
-- `GET /fixes?open=true&namespace=&kind=&name=`, `GET /fixes/{id}`: 챗봇이 낸 수정안. 진행 글이 들어간 채널을 볼 수 있으면 보인다. 진행 글이 채널에 없으면 같은 Slack 스레드(`thread`)의 보고서 카드가 있는 채널로 본다. `namespace`·`kind`·`name` 은 대상 하나가 모두 맞는 것만. `actions` 는 지금 누를 수 있는 버튼, `acting` 은 누른 뒤 챗봇이 처리하는 중인 것이다. 상세에만 `diff`, 진행 글(`message`), 조사(`investigation`: 진행 글이 달린 스레드의 첫 글과 수정안을 만들기 전에 달린 답글, 20개까지)가 있다.
+- `GET /fixes?open=true&namespace=&kind=&name=`, `GET /fixes/{id}`: 챗봇이 낸 수정안. 진행 글이 들어간 채널을 볼 수 있거나 초안 논의에 초대받았으면 보인다. 초대만 받았으면 `invited: true` 이고 `channel`, `message`, `investigation` 이 없다. 진행 글이 채널에 없으면 같은 Slack 스레드(`thread`)의 보고서 카드가 있는 채널로 본다. `namespace`·`kind`·`name` 은 대상 하나가 모두 맞는 것만. `actions` 는 지금 누를 수 있는 버튼, `acting` 은 누른 뒤 챗봇이 처리하는 중인 것이다. 상세에만 `diff`, 진행 글(`message`), 조사(`investigation`: 진행 글이 달린 스레드의 첫 글과 수정안을 만들기 전에 달린 답글, 20개까지)가 있다.
 - `GET /fixes/{id}/pull`: 수정안 PR 의 지금 상태(열림·병합·닫힘, 리뷰한 사람마다 마지막 판정, head 커밋의 검사). 연결한 GitHub App 으로 읽고 1분 기억한다. 읽지 못하면 `pull: null` 과 `reason`(`no_pr`, `not_linked`, `unreadable`).
 - `GET /fixes/{id}/review`: 수정안 PR 의 바뀐 파일(`files`: 경로, 상태, 더한·뺀 줄, `patch`, 너무 크면 `truncated`), 줄 댓글 스레드(`threads`: 경로, 줄, `side` LEFT·RIGHT, 해결·낡음, 댓글), 일의 차례(`events`: opened · committed · reviewed · commented · merged · closed · reopened · ready · draft · force_pushed · review_requested)와 `headSha`. 연결한 GitHub App 으로 읽고 1분 기억한다. 스레드를 읽지 못하면 `noThreads`. 읽지 못하면 `review: null` 과 `reason`.
 - `POST /fixes/{id}/review/{action}`: 수정안 PR 에 내 GitHub 계정으로 쓴다. 수정안을 볼 수 있어야 하고, 그 저장소 앱으로 GitHub 계정을 이었어야 한다(아니면 409 `github_not_linked`). `comment` `{head?, comment: {path, line, side: LEFT|RIGHT, startLine?, body}}`, `reply` `{replyTo: 댓글 id, body}`, `resolve`·`unresolve` `{thread}`, `submit` `{head?, event: COMMENT|APPROVE|REQUEST_CHANGES, body?, comments?}`(줄 댓글 50개까지), `note` `{body}`(PR 대화 댓글). 글은 20000자까지. GitHub 가 거절하면 403 `github_forbidden` 또는 400 `github_rejected`(GitHub 의 까닭). 감사 기록 `fix.review`(글 내용 없음). 쓴 뒤 그 PR 의 기억을 버린다.
 - `POST /fixes/{id}/act` `{"action": "act_fix_pr"}`: 수정안 버튼을 누른다. 수정안이 보이는 채널의 `channel.act` 가 있어야 한다("기타 알림" 은 최고 관리자). 지금 `actions` 에 있는 버튼만 되고, 같은 버튼은 1분 안에 다시 누를 수 없다(429). 누른 것은 채널 버튼과 같이 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리하고, 감사 기록에 `fix.act` 로 남는다.
+- `GET /fixes/{id}/talk`: PR 을 올리기 전 초안의 논의. `{draft, open, manage, members, comments}`. `draft` 는 지금 초안의 표시, `open` 은 댓글을 달 수 있는지(PR 전), `manage` 는 초대하고 다시 쓰게 할 수 있는지다. 댓글의 `line` 은 지금 초안(`diff`)의 몇 번째 줄인지(0부터)이고, 지난 초안의 줄이면 없고 `quote` 만 남는다. `reply` 는 다시 쓴 챗봇의 답이다.
+- `POST /fixes/{id}/comments` `{"body", "line"?, "draft"?, "parent"?}`: 초안에 댓글을 단다. 수정안을 볼 수 있으면 된다. 줄 댓글은 보던 `draft` 를 함께 보내고, 그 사이 초안이 바뀌었으면 409 `draft_changed`. PR 을 올렸거나 끝났으면 409 `talk_closed`. 한 수정안에 200개, 하나에 2,000자까지.
+- `PUT /fixes/{id}/comments/{comment}/resolved` `{"resolved": true}`, `DELETE /fixes/{id}/comments/{comment}`: 해결로 두거나 다시 열고, 자기 댓글을 지운다(답글이나 챗봇의 답이 달리면 지울 수 없다).
+- `GET /fixes/{id}/people?q=`, `PUT /fixes/{id}/members/{user}`, `DELETE /fixes/{id}/members/{user}`: 이름 두 글자 이상으로 사람을 찾아 초대하고 뺀다. 그 채널의 `channel.act` 가 있어야 한다(초대받은 사람은 자기만 뺄 수 있다). 초대는 그 수정안 하나를 보는 것만 준다. 감사 기록에 `fix.invite`, `fix.uninvite`.
+- `POST /fixes/{id}/revise` `{"comments": [1, 2]}`: 고른 댓글(20개까지)과 답글을 챗봇에게 넘겨 초안을 다시 쓰게 한다. `channel.act` 가 있어야 하고, 챗봇이 `act_fix_revise` 버튼을 보낸 때만 된다. 쓴 사람의 이름은 넘기지 않는다. 버튼과 같이 `fix.act` 로 남는다.
 - `GET|POST /channels/{id}/hooks`, `GET|POST /channel-hooks`, `DELETE /channel-hooks/{id}`: 받는 토큰. 채널에 묶인 것과 묶이지 않은 것(최고 관리자)이 있다.
 
 `/hooks/*` 는 `/api` 밖이라 공개 주소(web)로는 나가지 않고, 받는 토큰(`Authorization: Bearer`)으로만 부른다.
 
 - `POST /hooks/alertmanager`: Alertmanager 의 webhook 본문 그대로.
 - `POST /hooks/messages`: 챗봇 같은 프로그램의 글. `reply_to` 가 있으면 질문의 답, 같은 `key` 면 한 줄을 고친다.
-- `POST /hooks/fixes`: 챗봇이 낸 수정안 하나를 통째로 (채널에 묶이지 않은 토큰만). 같은 `id` 면 한 줄을 고친다. `place` 는 진행 글의 key, `thread` 는 진행 글이 달린 Slack 스레드, `slack` 은 진행 글이 있는 Slack 채널 ID 다. `actions` 는 지금 누를 수 있는 버튼(`act_fix_` 로 시작하고 값이 그 수정안 `id` 인 것, 4개까지)이다. 본문 256KiB 까지.
+- `POST /hooks/fixes`: 챗봇이 낸 수정안 하나를 통째로 (채널에 묶이지 않은 토큰만). 같은 `id` 면 한 줄을 고친다. `place` 는 진행 글의 key, `thread` 는 진행 글이 달린 Slack 스레드, `slack` 은 진행 글이 있는 Slack 채널 ID 다. `actions` 는 지금 누를 수 있는 버튼(`act_fix_` 로 시작하고 값이 그 수정안 `id` 인 것, 4개까지)이다. 본문 256KiB 까지. `review` `{round, replies: [{comment, done, text}]}` 는 댓글로 다시 쓴 결과다. 같은 `round` 는 한 번만 적고, `done` 인 댓글은 해결로 둔다.
 - `GET /hooks/questions?wait=`: 챗봇이 아직 가져가지 않은 질문과 눌린 버튼(`actions`)을 가져간다. 최대 20초 기다린다.
 
 ## 대화 도구 계정 연결 /api/v1/chat-links/* 와 /hooks/chat-links/*, /hooks/delegations

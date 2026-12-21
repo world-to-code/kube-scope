@@ -10,6 +10,7 @@ import { BUTTON, DANGER, Failure, PRIMARY } from "../access/parts";
 import { useBot } from "../channels/useBot";
 import { ActionBar } from "../channels/ChannelActions";
 import { HUMAN_TURN, nextStep } from "./fixFlow";
+import { REWRITE_ACTION } from "./talk";
 
 /** 챗봇이 이보다 늦게 가져가면 실행하지 않는다 (서버 actPickup 과 같다). */
 const PICKUP_MS = 2 * 60_000;
@@ -40,6 +41,7 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
   // 채널 목록을 읽는 중이거나 읽지 못했으면 권한이 없다고 말하지 않는다
   const list = useQuery(channelsQuery());
   const bot = useBot();
+  const buttons = actions.filter((x) => x.id !== REWRITE_ACTION); // 댓글로 다시 쓰기는 논의 칸에서 댓글을 골라 누른다
   const label = (id: string) => actions.find((x) => x.id === id)?.label ?? id;
   return (
     <section aria-label="할 일" className={`flex flex-col gap-3 rounded-lg border px-4 py-3 ${tone}`}>
@@ -48,10 +50,10 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
         <p className="text-sm text-ink">{nextStep(fix)}</p>
         {fix.error ? <p className="text-sm text-st-error">{fix.error}</p> : null}
       </div>
-      {actions.length > 0 ? (
+      {buttons.length > 0 ? (
         <div className="flex flex-col gap-2">
           <div role="group" aria-label="수정안 버튼" className="flex flex-wrap gap-2">
-            {actions.map((x) => (
+            {buttons.map((x) => (
               <button
                 key={x.id}
                 type="button"
@@ -78,6 +80,8 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
             <p className="text-xs text-st-degraded">채널 목록을 읽지 못해 버튼을 누를 수 있는지 확인하지 못했습니다. 새로고침해 보세요.</p>
           ) : can && bot && !bot.online ? (
             <p className="text-xs text-st-degraded">챗봇이 응답하지 않아 지금 누르면 처리되지 않을 수 있습니다.</p>
+          ) : !can && fix.invited && !fix.channel ? (
+            <p className="text-xs text-ink-3">초대받은 수정안입니다. 보고 댓글을 달 수 있고, 결정은 채널의 ‘챗봇 조치 승인’ 권한이 있는 사람이 합니다.</p>
           ) : !can ? (
             <p className="text-xs text-ink-3">
               버튼은 {fix.channelName ? `‘${fix.channelName}’ 채널의` : "이 채널의"} ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다. Slack 진행 글에서도 같은 버튼을 누를 수 있습니다.
@@ -93,7 +97,7 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
 }
 
 /** 누르기 전 확인 창. 문구는 챗봇이 정한 고정 문구(모델이 쓴 글이 아님)를 그대로 보인다. */
-function ConfirmFix({ fix, action, onClose }: { fix: Fix; action: ChannelAction; onClose: () => void }) {
+export function ConfirmFix({ fix, action, onClose, run }: { fix: Fix; action: ChannelAction; onClose: () => void; /** 버튼 대신 보낼 것 (고른 댓글과 함께 다시 쓰기) */ run?: () => Promise<void> }) {
   const change = useChange();
   const client = useQueryClient();
   const panel = useRef<HTMLDivElement>(null);
@@ -133,7 +137,7 @@ function ConfirmFix({ fix, action, onClose }: { fix: Fix; action: ChannelAction;
             className={action.style === "danger" || /discard|reject/.test(action.id) ? DANGER : PRIMARY}
             onClick={() =>
               change.mutate(async () => {
-                await api.fixAct(fix.id, action.id);
+                await (run ? run() : api.fixAct(fix.id, action.id));
                 await client.invalidateQueries({ queryKey: ["channels", "fix", fix.id] });
                 await client.invalidateQueries({ queryKey: ["channels", "fixes"] });
                 onClose();

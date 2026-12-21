@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ChangesResponse, Fix, FixPull, FixReview, GraphResponse, NamespacesResponse, QuarantineResponse, ResourceDetailResponse, ResourcesResponse, RolloutsResponse, StoryResponse, TimelineResponse } from "../src/api/types";
+import type { ChangesResponse, Fix, FixPull, FixReview, FixTalk, GraphResponse, NamespacesResponse, QuarantineResponse, ResourceDetailResponse, ResourcesResponse, RolloutsResponse, StoryResponse, TimelineResponse } from "../src/api/types";
 import { createHandlers, MockHttpError } from "./handlers";
 import { buildWorld } from "./world";
 
@@ -241,6 +241,9 @@ describe("배포 기록과 재연", () => {
     if (!ready) throw new Error("초안이 없다");
     expect(get<FixReview>(`/fixes/${ready.id}/review`).reason).toBe("no_pr");
     expect(get<Fix>(`/fixes/${all[2]?.id ?? ""}`).retro?.canRework).toBe(true);
+    const talk = get<FixTalk>(`/fixes/${ready.id}/talk`);
+    const lines = (ready.diff ?? "").split("\n");
+    expect(talk.comments.filter((c) => c.line !== undefined).every((c) => lines[c.line ?? -1] === c.quote)).toBe(true);
     expect(() => get("/fixes/nope")).toThrow(MockHttpError);
   });
 });

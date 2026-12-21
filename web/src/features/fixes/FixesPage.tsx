@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { useDiffColors } from "../../lib/codeColor";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -7,6 +6,7 @@ import {
   fixesQuery,
   fixQuery,
   fixReviewQuery,
+  fixTalkQuery,
 } from "../../api/queries";
 import type { ChannelMessage, Fix } from "../../api/types";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../components/icons";
@@ -25,8 +25,6 @@ import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { FixActions } from "./FixActions";
 import { FixChain, FixRetroBox } from "./FixRetro";
 import {
-  diffRows,
-  diffStat,
   filesBadge,
   HUMAN_TURN,
   progressOf,
@@ -37,6 +35,9 @@ import { FixSteps, FixSummary } from "./FixStory";
 import { GitHubViewer } from "./GitHubViewer";
 import { StateBadge } from "./StateBadge";
 import { Conversation, Files } from "./FixReview";
+import { DiffLines } from "./DiffLines";
+import { Discussion, DraftTalk, Members } from "./FixTalk";
+import { threadsOf } from "./talk";
 
 const KIND_TEXT: Record<string, string> = { config: "설정", code: "코드" };
 
@@ -133,6 +134,9 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
             {KIND_TEXT[fix.kind] ?? fix.kind} 수정안
             {fix.incident ? ` · 챗봇 사건 #${fix.incident}` : ""}
             {fix.channelName ? ` · ${fix.channelName}` : ""}
+            {fix.invited ? (
+              <b className="ml-1.5 font-semibold text-accent">초대받음</b>
+            ) : null}
           </span>
         </span>
         <span className="flex min-w-0 flex-col items-start gap-1.5">
@@ -360,83 +364,6 @@ function FixList() {
   );
 }
 
-/** 사람이 읽는 diff: 줄 머리의 +, - 로 색을 나누고, @@ 머리가 있으면 원래·새 줄 번호를 붙인다. */
-export function DiffLines({ diff, path }: { diff: string; path?: string }) {
-  const { add, del } = diffStat(diff);
-  const rows = useMemo(() => diffRows(diff), [diff]);
-  const colors = useDiffColors(path, rows);
-  const numbered = rows.some((r) => r.o || r.n);
-  return (
-    <div className="overflow-hidden rounded-md border border-line">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-raised px-3 py-2 text-xs">
-        <span className="min-w-0 flex-1 truncate font-mono font-semibold text-ink">
-          {path || "바뀌는 줄"}
-        </span>
-        <span className="tnum font-bold text-st-healthy">+{add}</span>
-        <span className="tnum font-bold text-st-error">−{del}</span>
-        <button
-          type="button"
-          onClick={() => void navigator.clipboard?.writeText(diff)}
-          className="rounded border border-line-strong bg-surface px-2 py-0.5 font-semibold text-ink-2 hover:text-ink"
-        >
-          복사
-        </button>
-      </div>
-      <pre
-        aria-label="바뀌는 줄"
-        className="overflow-auto bg-surface py-1 font-mono text-xs leading-5"
-      >
-        {rows.map((r, i) => {
-          const cls =
-            r.kind === "add"
-              ? "bg-st-healthy-soft text-st-healthy"
-              : r.kind === "del"
-                ? "bg-st-error-soft text-st-error"
-                : r.kind === "head"
-                  ? "text-ink-3"
-                  : "text-ink";
-          return (
-            <span key={i} className={`flex ${cls}`}>
-              {numbered ? (
-                <span
-                  aria-hidden
-                  className="tnum w-20 shrink-0 pr-2 text-right text-ink-3 select-none"
-                >
-                  <span className="inline-block w-8">{r.o}</span>
-                  <span className="inline-block w-8">{r.n}</span>
-                </span>
-              ) : null}
-              <span
-                className="block px-3 whitespace-pre"
-                data-diff={
-                  r.kind === "add"
-                    ? "add"
-                    : r.kind === "del"
-                      ? "del"
-                      : undefined
-                }
-              >
-                {colors?.[i]?.length ? (
-                  <>
-                    {r.l[0]}
-                    {colors[i]?.map((c, k) => (
-                      <span key={k} className={c.cls || "text-ink"}>
-                        {c.text}
-                      </span>
-                    ))}
-                  </>
-                ) : (
-                  r.l || " "
-                )}
-              </span>
-            </span>
-          );
-        })}
-      </pre>
-    </div>
-  );
-}
-
 type Tab = "files" | "log";
 
 /** 단계 표시: 이름과 막대. 지금 단계는 굵게, 멈춘 단계는 붉게. */
@@ -610,6 +537,8 @@ function FixDetail({ id }: { id: string }) {
     ...fixReviewQuery(id),
     enabled: Boolean(f?.pr && f.repo),
   });
+  // 옛 서버에는 없다: 읽지 못하면 초안만 보인다
+  const talk = useQuery({ ...fixTalkQuery(id), enabled: Boolean(f) }).data;
   const back = (
     <Link
       to={{ pathname: "/fixes", search: listSearch }}
@@ -659,7 +588,12 @@ function FixDetail({ id }: { id: string }) {
     { key: "files", label: "바뀐 파일", extra: filesBadge(f, review) },
     { key: "log", label: "기록 · 댓글" },
   ];
-  const draft = f.diff ? <DiffLines diff={f.diff} path={f.path} /> : null;
+  const threads = threadsOf(talk);
+  const draft = talk && (f.diff || threads.length || talk.open) ? (
+    <DraftTalk fix={f} talk={talk} now={now} />
+  ) : f.diff ? (
+    <DiffLines diff={f.diff} path={f.path} />
+  ) : null;
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto bg-bg">
       <header className="flex flex-col gap-3 border-b border-line bg-surface px-5 py-4">
@@ -695,7 +629,7 @@ function FixDetail({ id }: { id: string }) {
         </div>
         <Stages progress={progressOf(f)} />
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-5 px-5 py-4 lg:flex-row lg:items-start">
+      <div className="flex shrink-0 flex-col gap-5 px-5 py-4 lg:flex-row lg:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-4">
           {/* 지켜보는 중·나아짐은 결과 칸이 말한다 */}
           {(f.state === "verifying" || f.state === "verified") && !f.actions?.length ? null : (
@@ -754,6 +688,7 @@ function FixDetail({ id }: { id: string }) {
                 focus={focus}
               />
             ) : (
+              <div className="flex flex-col gap-6">
               <Conversation
                 fix={f}
                 review={review}
@@ -764,6 +699,10 @@ function FixDetail({ id }: { id: string }) {
                   go("files");
                 }}
               />
+              {review && talk && threads.length ? (
+                <Discussion fix={f} talk={talk} threads={threads} now={now} all />
+              ) : null}
+              </div>
             )}
           </div>
         </div>
@@ -772,6 +711,11 @@ function FixDetail({ id }: { id: string }) {
           className="flex w-full shrink-0 flex-col gap-4 rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-0 lg:w-[320px]"
         >
           {f.repo ? <GitHubViewer repo={f.repo} /> : null}
+          {talk && (talk.open || talk.members.length) ? (
+            <Side title="함께 보는 사람">
+              <Members fix={f} talk={talk} />
+            </Side>
+          ) : null}
           <Side title="대상">
             {f.targets.length ? (
               <ul className="flex flex-col gap-1.5">

@@ -16,6 +16,7 @@ export function Composer({
   error,
   initial = "",
   autoFocus,
+  hint: hintText = "Markdown 그대로 GitHub 에 갑니다 · Ctrl+Enter 로 보내기",
 }: {
   label: string;
   placeholder?: string;
@@ -26,6 +27,7 @@ export function Composer({
   error?: unknown;
   initial?: string;
   autoFocus?: boolean;
+  hint?: string;
 }) {
   const [text, setText] = useState(initial);
   const [preview, setPreview] = useState(false);
@@ -90,7 +92,7 @@ export function Composer({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <span id={hint} className="mr-auto text-xs text-ink-3">
-          Markdown 그대로 GitHub 에 갑니다 · Ctrl+Enter 로 보내기
+          {hintText}
         </span>
         {onCancel ? (
           <button

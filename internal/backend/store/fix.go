@@ -99,6 +99,8 @@ type FixIncoming struct {
 	Next     string    `json:"next"`
 	// 조사 근거, 챗봇이 돌린 검사, 반영 확인 기준과 값 (화면이 문제 → 검사 → 반영 확인으로 보인다)
 	Report *FixReport `json:"report"`
+	// 댓글로 다시 쓴 결과: 몇 번째인지와 댓글마다 챗봇의 답 (fix_talk.go)
+	Review *FixRewrite `json:"review"`
 }
 
 // FixReport 는 수정안이 무엇을 근거로 무엇을 검사했고, 반영 뒤 무엇으로 판정하는지다.
@@ -283,6 +285,7 @@ func (f *FixIncoming) Clean() error {
 	f.Actions = cleanFixActions(f.Actions, f.ID)
 	f.Retro = f.Retro.clean()
 	f.Report = f.Report.clean()
+	f.Review = f.Review.clean()
 	if f.Next != "" && !fixID.MatchString(f.Next) {
 		f.Next = ""
 	}
@@ -376,7 +379,12 @@ func (s *Store) SaveFix(ctx context.Context, h Hook, f FixIncoming) error {
 	if history == nil {
 		history = []FixStep{}
 	}
-	_, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("수정안 저장: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	_, err = tx.Exec(ctx, `
 insert into fix_proposal (id, state, label, terminal, kind, incident, title, reason, hypothesis, repo, path, branch, pr, attempts, error,
   targets, changes, impact, diff, history, place, created_by, created_at, thread, slack, actions, retro, previous, next_fix, report)
 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20::jsonb,$21,$22,$23,$24,$25,$26::jsonb,$27::jsonb,$28::jsonb,$29,$30::jsonb)
@@ -394,6 +402,12 @@ on conflict (id) do update set state = excluded.state, label = excluded.label, t
 		f.ID, f.State, f.Label, f.Terminal, f.Kind, f.Incident, f.Title, f.Reason, f.Hypothesis, f.Repo, f.Path, f.Branch, f.PR, f.Attempts, f.Error,
 		j(targets), j(changes), j(impact), f.Diff, j(history), f.Place, f.CreatedBy, created, f.Thread, f.Slack, j(f.Actions), retroJSON(f.Retro), j(f.Previous), f.Next, jsonOrNil(f.Report))
 	if err != nil {
+		return fmt.Errorf("수정안 저장: %w", err)
+	}
+	if err := saveRewrite(ctx, tx, f.ID, f.Review); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("수정안 저장: %w", err)
 	}
 	return nil
@@ -453,6 +467,7 @@ type Fix struct {
 	Previous    []string    `json:"previous"`
 	Next        string      `json:"next,omitempty"`
 	Message     *Message    `json:"message,omitempty"`
+	Invited     bool        `json:"invited,omitempty"` // 초안 논의에 초대받았다 (채널을 못 봐도 이 수정안만 본다)
 	// 상세에만: 이 수정안의 근거인 조사. 진행 글이 달린 스레드의 첫 글(보고서 카드)과, 수정안을 만들기 전에 그 아래 달린 답글(상세 조사).
 	Investigation []Message `json:"investigation,omitempty"`
 }
@@ -468,11 +483,11 @@ type FixFilter struct {
 
 const fixCols = `f.id, f.state, f.label, f.terminal, f.kind, f.incident, f.title, f.reason, f.hypothesis, f.repo, f.path, f.branch, f.pr, f.attempts,
   f.error, f.targets, f.changes, f.impact, f.history, f.created_by, coalesce(u.name, ''), f.created_at, f.updated_at,
-  case when f.slack <> '' and f.place <> '' or v.mid <> 0 then f.actions else '[]' end,
+  case when f.slack <> '' and f.place <> '' or coalesce(v.mid, 0) <> 0 then f.actions else '[]' end,
   (select jsonb_build_object('action', a.action_id, 'by', coalesce(au.name, ''), 'status', a.status, 'at', a.created_at)
    from channel_action a left join access_user au on au.id = a.user_id
    where a.fix_id = f.id and a.created_at > f.updated_at order by a.id desc limit 1),
-  f.retro, f.previous, f.next_fix, f.report`
+  f.retro, f.previous, f.next_fix, f.report, fm.user_id is not null`
 
 func scanFix(r pgx.Row, more ...any) (Fix, error) {
 	var f Fix
@@ -480,7 +495,7 @@ func scanFix(r pgx.Row, more ...any) (Fix, error) {
 	var by, name string
 	err := r.Scan(append([]any{&f.ID, &f.State, &f.Label, &f.Terminal, &f.Kind, &f.Incident, &f.Title, &f.Reason, &f.Hypothesis, &f.Repo, &f.Path,
 		&f.Branch, &f.PR, &f.Attempts, &f.Error, &targets, &changes, &impact, &history, &by, &name, &f.CreatedAt, &f.UpdatedAt, &actions, &acting,
-		&retro, &previous, &f.Next, &report}, more...)...)
+		&retro, &previous, &f.Next, &report, &f.Invited}, more...)...)
 	if len(report) > 0 {
 		f.Report = &FixReport{}
 		if json.Unmarshal(report, f.Report) != nil {
@@ -596,15 +611,19 @@ func (s *Store) visibleChannels(ctx context.Context, who Actor) ([]string, map[s
 	return ids, names, unsorted, nil
 }
 
-// 진행 글이 볼 수 있는 채널에 있는 수정안. 진행 글은 그 채널의 첫 것 (채널 ID 순).
+// 진행 글이 볼 수 있는 채널에 있거나, 초안 논의에 초대받은 수정안 ($3 = 보는 사람). 진행 글은 그 채널의 첫 것 (채널 ID 순).
+// where 에 fixSeen 을 함께 쓴다.
 const fixVisible = `
 from fix_proposal f
 left join access_user u on f.created_by = 'kubescope:' || u.id::text
-join lateral (
+left join fix_member fm on fm.fix_id = f.id and fm.user_id::text = $3
+left join lateral (
   select coalesce(m.channel_id::text, '` + UnsortedChannel + `') ch, case when m.fingerprint = f.place then m.id else 0 end mid from channel_message m
   where m.kind = 'bot' and (m.fingerprint = f.place and f.place <> '' or m.thread = f.thread and f.thread <> '' and m.parent = '')
     and (m.channel_id::text = any($1) or ($2 and m.channel_id is null))
   order by m.fingerprint = f.place desc, m.channel_id nulls last, m.id limit 1) v on true`
+
+const fixSeen = `(v.ch is not null or fm.user_id is not null)`
 
 // Fixes 는 볼 수 있는 수정안을 최근에 바뀐 것부터 준다 (diff 는 빼고).
 func (s *Store) Fixes(ctx context.Context, who Actor, filter FixFilter) ([]Fix, error) {
@@ -615,11 +634,11 @@ func (s *Store) Fixes(ctx context.Context, who Actor, filter FixFilter) ([]Fix, 
 	if filter.Limit <= 0 || filter.Limit > fixListMax {
 		filter.Limit = fixListMax
 	}
-	rows, err := s.pool.Query(ctx, `select `+fixCols+`, v.ch `+fixVisible+`
-where (($3 = '' and $6 = '' and $7 = '') or exists (select 1 from jsonb_array_elements(f.targets) t
-  where ($3 = '' or t->>'namespace' = $3) and ($6 = '' or t->>'kind' = $6) and ($7 = '' or t->>'name' = $7)))
+	rows, err := s.pool.Query(ctx, `select `+fixCols+`, coalesce(v.ch, '') `+fixVisible+`
+where `+fixSeen+` and (($8 = '' and $6 = '' and $7 = '') or exists (select 1 from jsonb_array_elements(f.targets) t
+  where ($8 = '' or t->>'namespace' = $8) and ($6 = '' or t->>'kind' = $6) and ($7 = '' or t->>'name' = $7)))
   and (not $4 or not f.terminal)
-order by f.updated_at desc limit $5`, ids, unsorted, filter.Namespace, filter.Open, filter.Limit, filter.Kind, filter.Name)
+order by f.updated_at desc limit $5`, ids, unsorted, who.ID, filter.Open, filter.Limit, filter.Kind, filter.Name, filter.Namespace)
 	if err != nil {
 		return nil, fmt.Errorf("수정안 목록: %w", err)
 	}
@@ -650,7 +669,7 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 	var ch string
 	var mid int64
 	var diff, thread string
-	f, err := scanFix(s.pool.QueryRow(ctx, `select `+fixCols+`, v.ch, v.mid, f.diff, f.thread `+fixVisible+` where f.id = $3`, ids, unsorted, id), &ch, &mid, &diff, &thread)
+	f, err := scanFix(s.pool.QueryRow(ctx, `select `+fixCols+`, coalesce(v.ch, ''), coalesce(v.mid, 0), f.diff, f.thread `+fixVisible+` where f.id = $4 and `+fixSeen, ids, unsorted, who.ID, id), &ch, &mid, &diff, &thread)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Fix{}, access.ErrNotFound
 	}
@@ -668,6 +687,9 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 		f.Message = &m
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return Fix{}, fmt.Errorf("수정안 진행 글: %w", err)
+	}
+	if f.Channel == "" { // 초대만 받았다: 채널의 조사 글은 채널을 볼 수 있는 사람의 것
+		return f, nil
 	}
 	if f.Investigation, err = s.fixInvestigation(ctx, f, thread); err != nil {
 		return Fix{}, err
@@ -714,6 +736,14 @@ order by id limit $5`, channel, parent, thread, f.CreatedAt, investigationMax)
 // ActFix 는 수정안 화면에서 버튼을 누른다. 수정안이 보이는 채널의 챗봇 조치 승인(channel.act, "기타 알림" 은 최고 관리자)이 있어야 한다.
 // 채널 버튼과 같이 감사 기록에 남고, 챗봇이 가져가 Slack 진행 글에서 누른 것처럼 처리한다. 처리하면 수정안이 새 상태로 다시 온다.
 func (s *Store) ActFix(ctx context.Context, who Actor, id, action string) error {
+	if action == FixRewriteAction { // 댓글을 골라야 한다: ReviseFix
+		return access.ErrInvalid
+	}
+	return s.pressFix(ctx, who, id, action, nil)
+}
+
+// pressFix 는 버튼을 누른 것으로 적는다. value 가 있으면 버튼의 값 대신 그것이 만든 값을 넘긴다.
+func (s *Store) pressFix(ctx context.Context, who Actor, id, action string, value func(tx pgx.Tx, detail map[string]any) (string, error)) error {
 	f, err := s.FixDetail(ctx, who, id) // 볼 수 없으면 ErrNotFound
 	if err != nil {
 		return err
@@ -723,11 +753,7 @@ func (s *Store) ActFix(ctx context.Context, who Actor, id, action string) error 
 		if !access.Catalog[access.ChannelAct].Ready {
 			return "", access.ErrDenied
 		}
-		if f.Channel == UnsortedChannel {
-			if !st.Root(who.ID) {
-				return "", access.ErrDenied
-			}
-		} else if _, err := channelUnit(ctx, tx, st, who.ID, f.Channel, access.ChannelAct); err != nil {
+		if err := mayActFix(ctx, tx, st, who.ID, f.Channel); err != nil {
 			return "", err
 		}
 		var raw []byte
@@ -755,6 +781,12 @@ func (s *Store) ActFix(ctx context.Context, who Actor, id, action string) error 
 			return "", access.ErrInvalid // 버튼이 없어졌다 (이미 처리되어 상태가 바뀜), 또는 넘길 Slack 글을 모른다
 		}
 		c.detail["label"] = picked.Label
+		send := picked.Value
+		if value != nil {
+			if send, err = value(tx, c.detail); err != nil {
+				return "", err
+			}
+		}
 		var recent bool
 		if err := tx.QueryRow(ctx, `select exists (select 1 from channel_action where (fix_id = $1 or message_id = $2) and action_id = $3 and created_at > $4)`,
 			id, message, action, time.Now().Add(-actRepeatWait)).Scan(&recent); err != nil {
@@ -765,7 +797,7 @@ func (s *Store) ActFix(ctx context.Context, who Actor, id, action string) error 
 		}
 		var aid int64
 		if err := tx.QueryRow(ctx, `insert into channel_action (message_id, fix_id, action_id, value, user_id) values ($1, $2, $3, $4, $5) returning id`,
-			message, id, action, picked.Value, who.ID).Scan(&aid); err != nil {
+			message, id, action, send, who.ID).Scan(&aid); err != nil {
 			return "", fmt.Errorf("버튼 기록 저장: %w", err)
 		}
 		return strconv.FormatInt(aid, 10), nil

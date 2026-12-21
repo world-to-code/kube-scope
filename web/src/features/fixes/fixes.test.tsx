@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
-import type { Channel, Fix, FixPull, FixReview, GitHubMe } from "../../api/types";
+import type { Channel, Fix, FixPull, FixReview, GitHubMe, FixTalk } from "../../api/types";
 import { renderApp } from "../../test/utils";
 import FixesPage from "./FixesPage";
 
@@ -71,6 +71,19 @@ const RETRO: Fix = {
 };
 const DONE: Fix = { ...FIX, id: "aaaabbbbcccc", state: "merged", label: "병합됨", terminal: true, pr: 57, title: "데모 앱 재시도 줄이기", createdBy: "Slack 사용자", createdVia: "slack" };
 
+const REWRITE = { id: "act_fix_revise", value: FIX.id, label: "댓글로 다시 쓰기", confirm: { title: "댓글로 다시 쓰기", text: "고른 댓글로 초안을 다시 씁니다.", ok: "확인" } };
+const TALK: FixTalk = {
+  draft: "d1", open: true, manage: true,
+  members: [{ id: "u-kim", name: "kim", by: "boss", at: now }],
+  comments: [
+    { id: 1, line: 1, path: "v.yaml", quote: "+  memory: 2Gi", body: "3Gi 로 해 주세요", author: "kim", mine: false, createdAt: now, resolved: false },
+    { id: 2, parent: 1, body: "저도 같은 생각입니다", author: "lee", mine: false, createdAt: now, resolved: false },
+    { id: 3, path: "v.yaml", quote: "+  cpu: 1", body: "지난 초안의 의견", author: "lee", mine: true, createdAt: now, resolved: false,
+      reply: { done: false, text: "허용 범위 밖입니다", round: 1, at: new Date(Date.now() + 1000).toISOString() } },
+  ],
+};
+let talk: FixTalk | null = null;
+let shown: Fix = DETAIL;
 let asked: string[] = [];
 let posted: { path: string; body: unknown }[] = [];
 let pull: FixPull = { pull: null, reason: "no_pr" };
@@ -83,12 +96,14 @@ function setup(path: string) {
     const u = new URL(String(input), "http://x");
     const p = u.pathname.replace("/api/v1", "");
     asked.push(p + u.search);
-    if (init?.method === "POST") {
-      posted.push({ path: p, body: JSON.parse(String(init.body ?? "{}")) });
+    if (init?.method && init.method !== "GET") {
+      posted.push({ path: init.method === "POST" ? p : `${init.method} ${p}`, body: JSON.parse(String(init.body ?? "{}")) });
       return new Response(null, { status: 204 });
     }
     if (p === "/fixes") return new Response(JSON.stringify({ items: u.searchParams.get("open") === "true" ? [FIX] : [FIX, DONE] }));
-    if (p === `/fixes/${FIX.id}`) return new Response(JSON.stringify(DETAIL));
+    if (p === `/fixes/${FIX.id}`) return new Response(JSON.stringify(shown));
+    if (p === `/fixes/${FIX.id}/talk` && talk) return new Response(JSON.stringify(talk));
+    if (p === `/fixes/${FIX.id}/people`) return new Response(JSON.stringify({ items: [{ id: "u-park", name: "park" }] }));
     if (p === `/fixes/${LEGACY.id}`) return new Response(JSON.stringify(LEGACY));
     if (p === `/fixes/${PRFIX.id}`) return new Response(JSON.stringify(PRFIX));
     if (p === `/fixes/${RETRO.id}`) return new Response(JSON.stringify(RETRO));
@@ -107,7 +122,11 @@ function setup(path: string) {
   return userEvent.setup();
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  talk = null;
+  shown = DETAIL;
+});
 
 describe("수정안", () => {
   it("목록은 진행 중인 것부터, 보기마다 개수를 보이고, 전체로 넓히면 끝난 것과 PR 번호도 보인다", async () => {
@@ -418,5 +437,65 @@ describe("수정안", () => {
     await user.click(screen.getByRole("link", { name: "수정안 목록" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/fixes?view=all&namespace=demo&q=loki");
     expect(await screen.findByRole("searchbox", { name: "수정안 찾기" })).toHaveValue("loki");
+  });
+
+  it("초안의 줄에 댓글을 달고, 고른 댓글로 다시 쓰게 한다", async () => {
+    talk = TALK;
+    shown = { ...DETAIL, diff: "-  memory: 1Gi\n+  memory: 2Gi", actions: [...(DETAIL.actions ?? []), REWRITE] };
+    const user = setup(`/fixes/${FIX.id}`);
+    await screen.findByRole("region", { name: "논의" });
+    const diff = screen.getByRole("group", { name: "바뀌는 줄" });
+    expect(within(diff).getByText("3Gi 로 해 주세요")).toBeInTheDocument();
+    await user.click(within(diff).getByRole("button", { name: "1번째 줄에 댓글" }));
+    await user.type(within(diff).getByRole("textbox", { name: "줄 댓글" }), "지금 값은 왜 1Gi 인가요");
+    await user.click(within(diff).getByRole("button", { name: "댓글 달기" }));
+    expect(posted).toEqual([{ path: `/fixes/${FIX.id}/comments`, body: { body: "지금 값은 왜 1Gi 인가요", line: 0, draft: "d1" } }]);
+
+    // 할 일 칸에는 없다: 댓글을 골라야 하므로 논의 칸에서 누른다
+    expect(within(screen.getByRole("region", { name: "할 일" })).queryByRole("button", { name: "댓글로 다시 쓰기" })).not.toBeInTheDocument();
+    const box = screen.getByRole("region", { name: "논의" });
+    expect(within(box).getByText("반영하지 않음")).toBeInTheDocument();
+    // 챗봇이 이미 답한 댓글은 저절로 고르지 않는다
+    expect(within(box).getByRole("checkbox", { name: /3Gi 로/ })).toBeChecked();
+    expect(within(box).getByRole("checkbox", { name: /지난 초안/ })).not.toBeChecked();
+    await user.click(within(box).getByRole("checkbox", { name: /지난 초안/ }));
+    await user.click(within(box).getByRole("button", { name: "댓글 2개로 다시 쓰기" }));
+    await user.click(within(screen.getByRole("dialog", { name: "댓글로 다시 쓰기" })).getByRole("button", { name: "확인" }));
+    expect(posted[1]).toEqual({ path: `/fixes/${FIX.id}/revise`, body: { comments: [1, 3] } });
+  });
+
+  it("이름으로 찾아 초대하고 뺀다", async () => {
+    talk = TALK;
+    const user = setup(`/fixes/${FIX.id}`);
+    const side = await screen.findByRole("region", { name: "함께 보는 사람" });
+    await user.click(within(side).getByRole("button", { name: "사람 초대" }));
+    await user.type(within(side).getByRole("searchbox"), "p");
+    expect(asked.some((a) => a.includes("/people"))).toBe(false);
+    await user.type(within(side).getByRole("searchbox"), "ark");
+    await user.click(await within(side).findByRole("button", { name: "park 님 초대" }));
+    await user.click(within(side).getByRole("button", { name: "kim 님 빼기" }));
+    expect(posted.map((x) => x.path)).toEqual([`PUT /fixes/${FIX.id}/members/u-park`, `DELETE /fixes/${FIX.id}/members/u-kim`]);
+  });
+
+  it("초대만 받은 사람은 보고 댓글을 달지만 결정하지 못하고, PR 뒤에는 읽기만 한다", async () => {
+    talk = { ...TALK, manage: false, members: [{ id: "me", name: "나", by: "boss", me: true, at: now }] };
+    shown = { ...DETAIL, invited: true, channel: "", channelName: "", actions: [...(DETAIL.actions ?? []), REWRITE] };
+    setup(`/fixes/${FIX.id}`);
+    const box = await screen.findByRole("region", { name: "논의" });
+    expect(within(box).getByRole("textbox", { name: "수정안에 댓글" })).toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: /다시 쓰기/ })).not.toBeInTheDocument();
+    expect(await screen.findByText(/초대받은 수정안입니다/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "PR 올리기" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "논의에서 나가기" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "사람 초대" })).not.toBeInTheDocument();
+  });
+
+  it("닫힌 논의에는 쓰는 칸이 없다", async () => {
+    talk = { ...TALK, open: false };
+    setup(`/fixes/${FIX.id}`);
+    const box = await screen.findByRole("region", { name: "논의" });
+    expect(within(box).getByText("지난 초안의 의견")).toBeInTheDocument();
+    expect(within(box).queryByRole("textbox")).not.toBeInTheDocument();
+    expect(within(box).queryByRole("button", { name: "답글" })).not.toBeInTheDocument();
   });
 });
