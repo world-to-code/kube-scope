@@ -20,6 +20,7 @@ type Obs struct {
 	Status                     string // healthy | degraded | error | pending | terminating | unknown
 	Reason                     string
 	Deleted                    bool
+	Created                    bool // 이 관측에서 만들어졌다 (에이전트가 다시 뜨며 보낸 현재 상태는 아니다)
 	// Pod 만: 모든 컨테이너가 준비됐나 (컨테이너 상태가 없으면 false), 재시작 수의 합, 직전 종료 이유들
 	Ready       bool
 	Restarts    int64
@@ -42,6 +43,7 @@ type Stretch struct {
 	Reasons    []string // 처음 나온 순서
 	Restarts   int64
 	OOMKills   int64
+	New        bool // 새로 만들어진 Pod·ReplicaSet 이 아직 한 번도 준비되지 않은 구간 (뜨는 중)
 }
 
 // 이유별로, 이만큼 이어져야 장애로 본다. 없는 이유는 soft.
@@ -61,6 +63,12 @@ var notIncident = map[string]bool{"OutOfSync": true, "Released": true}
 
 // Argo CD Application 의 상태는 자식에서 나온다. 자식(워크로드)이 아프면 그쪽이 장애로 잡히므로, 앱 자체는 더 오래 이어질 때만 본다.
 const appMin = 10 * time.Minute
+
+// 새 Pod 는 이미지를 받고 앱이 뜰 때까지 준비 전인 것이 정상이다. 쿠버네티스가 롤아웃을 실패로 보는 기본 기한(10분)까지 기다린다.
+const startMin = 10 * time.Minute
+
+// 만들어진 뒤 이 안에 나빠졌으면 뜨는 중으로 본다 (ReplicaSet 은 만든 직후의 관측에 아직 상태가 없다).
+const startGap = time.Minute
 
 // Hard 는 짧아도 장애로 보는 이유다.
 func Hard(reason string) bool {
@@ -85,6 +93,8 @@ func (s Stretch) Significant() bool {
 		t := threshold(r)
 		if s.Kind == "Application" {
 			t = max(t, appMin)
+		} else if s.New && t == soft {
+			t = startMin
 		}
 		if d >= t {
 			return true
@@ -131,11 +141,15 @@ func stretchesOf(obs []Obs, end time.Time) []Stretch {
 	var out []Stretch
 	var cur *Stretch
 	prev := int64(-1)
+	var born time.Time // 만들어진 때. 한 번 준비된 뒤에는 비운다
 	for _, o := range obs {
 		ref := Ref{UID: o.UID, Kind: o.Kind, Namespace: o.Namespace, Name: o.Name}
+		if o.Created && (o.Kind == "Pod" || o.Kind == "ReplicaSet") {
+			born = o.At
+		}
 		if bad(o) {
 			if cur == nil {
-				cur = &Stretch{Ref: ref, Start: o.At}
+				cur = &Stretch{Ref: ref, Start: o.At, New: !born.IsZero() && o.At.Sub(born) <= startGap}
 			}
 			cur.add(o.Reason)
 		}
@@ -160,7 +174,7 @@ func stretchesOf(obs []Obs, end time.Time) []Stretch {
 		if cur != nil && !bad(o) {
 			cur.End = o.At
 			out = append(out, *cur)
-			cur = nil
+			cur, born = nil, time.Time{}
 		}
 	}
 	if cur != nil {

@@ -64,6 +64,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"Creations": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.Creations(ctx, c, from, to, 100)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
 		"Quarantines": func(ctx context.Context) (out []string, err error) {
 			rows, err := s.Quarantines(ctx, c, nil, from, to, 100)
 			for _, r := range rows {
@@ -244,6 +251,7 @@ func TestScope(t *testing.T) {
 				out["Quarantines"] = append(out["Quarantines"], u)
 			}
 		}
+		out["Creations"] = out["Quarantines"] // Pod 는 모두 만들어진 관측으로 들어 있다
 		out["Subtree"] = nil
 		if slices.Contains(uids, "pod-a") {
 			out["Subtree"] = []string{"pod-a"}

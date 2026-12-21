@@ -112,7 +112,7 @@ func (s *Server) trueStarts(ctx context.Context, all []incident.Stretch, from ti
 		if !ok || all[i].Start.After(from) || !e.Start.Before(all[i].Start) {
 			continue
 		}
-		all[i].Start = e.Start
+		all[i].Start, all[i].New = e.Start, e.New
 		reasons := slices.Clone(e.Reasons)
 		for _, r := range all[i].Reasons {
 			if !slices.Contains(reasons, r) {
@@ -295,12 +295,29 @@ func memberRank(m incidentMember) int {
 	return n
 }
 
-// transientChanges 는 변화 가운데 배포 중 잠깐 생겼다 회복한 것(장애가 아닌 구간의 시작과 끝)을 찾는다.
-func (s *Server) transientChanges(ctx context.Context, rows []store.ChangeRow) (map[int64]bool, error) {
+// 상태 전환이 장애가 아닐 때의 갈래.
+const (
+	phaseRollout = "rollout" // 배포로 새 Pod 가 뜨고 예전 Pod 가 빠지는 과정
+	phaseBrief   = "brief"   // 배포와 상관없이 잠깐 흔들렸다 회복함
+)
+
+const (
+	rolloutBefore = 5 * time.Minute // 새 Pod 가 만들어지고 이 안에 시작한 전환은 그 배포의 과정으로 본다
+	rolloutAfter  = time.Minute
+	maxCreations  = 5000
+)
+
+// changePhases 는 변화 가운데 장애가 아닌 전환(배포 과정이거나 잠깐 흔들린 것)을 찾는다. 답에 없으면 진짜 나빠지거나 회복한 것이다.
+// 아직 끝나지 않은 것은 배포 과정일 때만 넣는다: 배포가 아니면 곧 회복할지 알 수 없다.
+func (s *Server) changePhases(ctx context.Context, rows []store.ChangeRow, roots map[string]ResourceRef) (map[int64]string, error) {
 	var uids []string
 	var first, last time.Time
 	for _, c := range rows {
-		if c.PrevStatus == nil || normStatus(*c.PrevStatus) == normStatus(c.Status) || !(problemStatus(c.Status) || problemStatus(*c.PrevStatus)) {
+		prev := ""
+		if c.PrevStatus != nil {
+			prev = *c.PrevStatus
+		}
+		if normStatus(prev) == normStatus(c.Status) || !(problemStatus(c.Status) || problemStatus(prev)) {
 			continue
 		}
 		uids = append(uids, c.UID)
@@ -311,7 +328,7 @@ func (s *Server) transientChanges(ctx context.Context, rows []store.ChangeRow) (
 			last = c.ObservedAt
 		}
 	}
-	out := map[int64]bool{}
+	out := map[int64]string{}
 	if len(uids) == 0 {
 		return out, nil
 	}
@@ -320,12 +337,70 @@ func (s *Server) transientChanges(ctx context.Context, rows []store.ChangeRow) (
 	if err != nil {
 		return nil, err
 	}
+	ss = slices.DeleteFunc(ss, incident.Stretch.Significant)
+	rolling, err := s.rollingOut(ctx, ss, roots)
+	if err != nil {
+		return nil, err
+	}
 	for _, c := range rows {
-		if st, ok := incident.Find(ss, c.UID, c.ObservedAt.UTC()); ok && !st.Open && !st.Significant() {
-			out[c.Seq] = true
+		st, ok := incident.Find(ss, c.UID, c.ObservedAt.UTC())
+		switch {
+		case !ok:
+		case rolling(st):
+			out[c.Seq] = phaseRollout
+		case !st.Open:
+			out[c.Seq] = phaseBrief
 		}
 	}
 	return out, nil
+}
+
+// rollingOut 은 구간이 배포 과정인지 답하는 함수를 준다: 스스로 뜨는 중이거나, 같은 워크로드에서 그 무렵 새 Pod·ReplicaSet 이 만들어졌다.
+func (s *Server) rollingOut(ctx context.Context, ss []incident.Stretch, roots map[string]ResourceRef) (func(incident.Stretch) bool, error) {
+	own := func(st incident.Stretch) bool { return st.New || slices.Contains(st.Reasons, "Progressing") }
+	var from, to time.Time
+	for _, st := range ss {
+		if own(st) {
+			continue
+		}
+		if from.IsZero() || st.Start.Before(from) {
+			from = st.Start
+		}
+		if st.End.After(to) {
+			to = st.End
+		}
+	}
+	if from.IsZero() {
+		return own, nil
+	}
+	made, err := s.store.Creations(ctx, s.cl(ctx), from.Add(-rolloutBefore), to.Add(rolloutAfter), maxCreations)
+	if err != nil {
+		return nil, err
+	}
+	uids := make([]string, len(made))
+	for i, c := range made {
+		uids[i] = c.UID
+	}
+	madeRoots, err := s.rootsOf(ctx, uids)
+	if err != nil {
+		return nil, err
+	}
+	rootUID := func(m map[string]ResourceRef, uid string) string {
+		if r, ok := m[uid]; ok {
+			return r.UID
+		}
+		return uid
+	}
+	at := map[string][]time.Time{}
+	for _, c := range made {
+		root := rootUID(madeRoots, c.UID)
+		at[root] = append(at[root], c.At)
+	}
+	return func(st incident.Stretch) bool {
+		return own(st) || slices.ContainsFunc(at[rootUID(roots, st.UID)], func(t time.Time) bool {
+			return !t.Before(st.Start.Add(-rolloutBefore)) && !t.After(st.End.Add(rolloutAfter))
+		})
+	}, nil
 }
 
 func problemStatus(s string) bool { return slices.Contains(store.ProblemStatuses, normStatus(s)) }

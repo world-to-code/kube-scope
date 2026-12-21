@@ -38,6 +38,7 @@ type fakeReader struct {
 	problems       []incident.Obs
 	lastProb       store.ProblemFilter
 	warnings       []store.WarningSum
+	creations      []store.Creation
 	subtree        []store.ResourceRow
 	usage          []store.PodUsage
 	noLogs         bool
@@ -101,6 +102,15 @@ func (f *fakeReader) ProblemSince(context.Context, string, []string, time.Time) 
 }
 func (f *fakeReader) ConfigChanges(context.Context, string, []string, time.Time, time.Time) ([]store.ConfigChange, error) {
 	return nil, nil
+}
+func (f *fakeReader) Creations(_ context.Context, _ string, from, to time.Time, _ int) ([]store.Creation, error) {
+	var out []store.Creation
+	for _, c := range f.creations {
+		if !c.At.Before(from) && !c.At.After(to) {
+			out = append(out, c)
+		}
+	}
+	return out, f.err
 }
 func (f *fakeReader) ProblemObservations(_ context.Context, _ string, flt store.ProblemFilter) ([]incident.Obs, error) {
 	if len(flt.UIDs) == 0 {

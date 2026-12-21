@@ -14,7 +14,7 @@ export function groupTrouble(items: readonly Trouble[], limit: number): TroubleG
   return groupByRoot(items, (it) => ({ key: it.key, ts: it.ts, root: (it.type === "event" ? it.event.root : it.change.root) ?? it.resource })).slice(0, limit);
 }
 
-/** WARN 이벤트와 "나쁜 상태로 바뀐" 변화를 시간순으로 섞는다. */
+/** WARN 이벤트와 "나쁜 상태로 바뀐" 변화를 시간순으로 섞는다. 배포 과정과 잠깐 흔들린 것은 뺀다. */
 export function mergeTrouble(events: readonly KubeEvent[], changes: readonly Change[], limit: number): Trouble[] {
   const out: Trouble[] = [];
   for (const e of events) {
@@ -22,7 +22,7 @@ export function mergeTrouble(events: readonly KubeEvent[], changes: readonly Cha
     out.push({ type: "event", key: `e:${e.id}`, ts: parseTime(e.ts) ?? 0, iso: e.ts, resource: e.object, event: e });
   }
   for (const c of changes) {
-    if (c.change === "Deleted" || !isProblem(c.status) || c.status === c.prevStatus) continue;
+    if (c.change === "Deleted" || c.transient || !isProblem(c.status) || c.status === c.prevStatus) continue;
     out.push({ type: "change", key: `c:${c.id}`, ts: parseTime(c.observedAt) ?? 0, iso: c.observedAt, resource: c.resource, change: c });
   }
   out.sort((a, b) => b.ts - a.ts);

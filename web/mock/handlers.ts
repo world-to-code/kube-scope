@@ -27,6 +27,7 @@ import type {
 import type { MockResource, Obs, World } from "./world.ts";
 import { buildChannels } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
+import { phaseFinder } from "./phase.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
@@ -459,6 +460,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     const from = parseTimeParam(q, "from");
     const to = Math.min(parseTimeParam(q, "to") ?? now, now);
     const onlyStatus = q.get("onlyStatus") === "true";
+    const phaseOf = phaseFinder(w, now);
     const all: Change[] = [];
     for (const c of w.changes) {
       if (c.t > to) continue;
@@ -468,7 +470,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       if (!res || !inNs(res.ref.namespace)) continue;
       if (kinds && !kinds.has(res.ref.kind)) continue;
       if (onlyStatus && c.change === "Updated" && c.status === c.prevStatus) continue;
-      all.push({ id: c.id, observedAt: iso(c.t), change: c.change, resource: res.ref, status: c.status, reason: c.reason, prevStatus: c.prevStatus, ...rootOf(c.uid) });
+      const phase = phaseOf(c);
+      all.push({ id: c.id, observedAt: iso(c.t), change: c.change, resource: res.ref, status: c.status, reason: c.reason, prevStatus: c.prevStatus, ...rootOf(c.uid), ...(phase ? { transient: true, phase } : {}) });
     }
     return page(all, q);
   }
@@ -499,6 +502,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
         if (e.severity === "WARN") b.warnings += 1;
       }
     }
+    const phaseOf = phaseFinder(w, now);
     for (const c of w.changes) {
       if (c.t > visibleUntil) continue;
       if (c.t < from) break;
@@ -507,7 +511,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       const b = buckets[index(c.t)];
       if (!b) continue;
       b.changes += 1;
-      if (BAD.has(c.status) && c.status !== c.prevStatus && c.change !== "Deleted") b.bad += 1;
+      if (BAD.has(c.status) && c.status !== c.prevStatus && c.change !== "Deleted" && phaseOf(c) === null) b.bad += 1;
     }
     return { from: iso(from), to: iso(to), bucketSeconds, buckets };
   }
