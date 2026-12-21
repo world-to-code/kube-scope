@@ -84,6 +84,16 @@ describe("BrowsePage", () => {
     expect(asked.map((p) => `${p.get("group")}/${p.get("resource")}/${p.get("cursor")}`)).toEqual(["longhorn.io/volumes/null", "longhorn.io/volumes/next"]);
   });
 
+  it("첫 화면은 모든 종류를 한 번만 보이고, 고르면 목록이 옆으로 간다", async () => {
+    setup("/browse");
+    const kinds = await screen.findByRole("navigation", { name: "리소스 종류" });
+    expect(screen.queryByRole("complementary", { name: "API 종류" })).toBeNull();
+    await userEvent.type(screen.getByRole("searchbox", { name: "종류 이름으로 찾기" }), "strimzi");
+    expect(within(kinds).getAllByRole("button")).toHaveLength(1);
+    await userEvent.click(within(kinds).getByRole("button", { name: /^Kafka/ }));
+    expect(await screen.findByRole("complementary", { name: "API 종류" })).toBeInTheDocument();
+  });
+
   it("모든 종류에서 찾은 것 중 자세히 수집하는 것은 상세 화면으로 잇는다", async () => {
     const asked = setup("/browse?q=web");
     expect(await screen.findByRole("link", { name: "web-1" })).toHaveAttribute("href", "/resources/workloads?uid=uid-web-1&kind=Pod");

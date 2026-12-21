@@ -153,6 +153,16 @@ export function formatRelative(ms: number, ref: number): string {
   return `${Math.floor(abs / (24 * HOUR))}일 ${suffix}`;
 }
 
+/** 목록을 나누는 때: 최근 1시간, 오늘, 어제, 그 앞은 날짜. */
+export function formatWhen(ms: number, ref: number): string {
+  if (ref - ms < HOUR) return "최근 1시간";
+  const d = new Date(ms);
+  const day = new Date(ref);
+  if (sameDay(d, day)) return "오늘";
+  day.setDate(day.getDate() - 1);
+  return sameDay(d, day) ? "어제" : `${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+
 /** 눈금 위치(창 안에서 고르게 n 개). */
 export function axisTicks(w: TimeWindow, n: number): number[] {
   const out: number[] = [];

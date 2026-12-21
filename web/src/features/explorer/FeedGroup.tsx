@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { ResourceRef } from "../../api/types";
-import { ChevronRightIcon, ReplayIcon, RewindIcon } from "../../components/icons";
+import { ChevronRightIcon, ReplayIcon, RewindIcon, SearchIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { MidName } from "../../components/MidName";
-import { TimeText } from "../../components/TimeText";
+import { Toggle } from "../../components/States";
 import { namespaceLabel } from "../../lib/kinds";
+import { formatClock, formatFull, formatRelative, parseTime } from "../../lib/time";
+import { useRefTime } from "../../lib/useRefTime";
 
 /** 재기 전에 어림하는 접힌 줄의 높이 */
-export const FEED_ROW = 65;
+export const FEED_ROW = 69;
 
 /** 리소스 이름. 누르면 상세 패널이 열린다. */
 export function NameButton({ resource, onSelect, strong = false }: { resource: ResourceRef; onSelect: (uid: string) => void; strong?: boolean }) {
@@ -26,11 +28,12 @@ export function NameButton({ resource, onSelect, strong = false }: { resource: R
  * 줄을 누르면 그 자리에서 펼치고, 이름을 누르면 상세를 연다.
  */
 export function FeedItem({
+  head,
   root,
   latest,
   mark,
   what,
-  side,
+  count,
   tags,
   open,
   selected,
@@ -42,11 +45,14 @@ export function FeedItem({
   onToggle,
   children,
 }: {
+  /** 이 줄 위에 놓을 때의 제목 */
+  head: string | null;
   root: ResourceRef;
   latest: string;
   mark: ReactNode;
   what: ReactNode;
-  side: ReactNode;
+  /** 묶인 수 */
+  count: ReactNode;
   tags?: ReactNode;
   open: boolean;
   selected: boolean;
@@ -60,13 +66,16 @@ export function FeedItem({
   /** 펼친 내용 */
   children: ReactNode;
 }) {
+  const ref = useRefTime();
+  const ms = parseTime(latest) ?? 0;
   const action = "inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-sm font-semibold text-ink-2 hover:border-accent hover:text-accent";
   return (
+    <>
+    {head ? <h2 className="border-b border-line bg-raised px-4 py-1.5 text-sm font-bold text-ink-2 @2xl:px-5">{head}</h2> : null}
     <div className={`border-b border-line ${alarm ? "border-l-4 border-l-st-error" : ""} ${selected ? "bg-accent-soft" : open ? "bg-raised" : alarm ? "bg-st-error-soft/40" : ""}`}>
       <div className="relative">
         <button type="button" aria-expanded={open} aria-label={`${root.name} ${open ? "접기" : "펼치기"}`} onClick={onToggle} className="absolute inset-0 w-full hover:bg-raised/70 focus-visible:outline-offset-[-2px]" />
-        <div className="pointer-events-none relative grid grid-cols-[20px_minmax(0,1fr)_16px] items-start gap-x-3 px-3 py-2.5 @2xl:grid-cols-[var(--time-col)_20px_minmax(0,1fr)_auto_16px] @2xl:px-5">
-          <TimeText iso={latest} stacked className="hidden @2xl:flex" />
+        <div className="pointer-events-none relative grid grid-cols-[20px_minmax(0,1fr)_16px] items-start gap-x-3 px-4 py-3 @2xl:grid-cols-[20px_minmax(0,1fr)_auto_16px] @2xl:px-5">
           <span className="flex h-6 items-center justify-center">{mark}</span>
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex min-h-6 min-w-0 items-center gap-2">
@@ -76,17 +85,25 @@ export function FeedItem({
               {tags}
             </div>
             <div className="min-w-0 text-sm">{what}</div>
-            <div className="tnum flex items-baseline gap-3 text-xs text-ink-3 @2xl:hidden">
-              <TimeText iso={latest} />
-              {side}
+            <div className="tnum flex items-baseline gap-2 text-xs text-ink-3 @2xl:hidden">
+              <time dateTime={latest}>{`${formatRelative(ms, ref)} · ${formatClock(ms, ref)}`}</time>
+              {count}
             </div>
           </div>
-          <div className="tnum hidden flex-col items-end pt-0.5 text-xs text-ink-3 @2xl:flex">{side}</div>
+          <div className="tnum hidden flex-col items-end @2xl:flex">
+            <time dateTime={latest} title={formatFull(ms)} className="text-sm leading-6 font-semibold text-ink-2">
+              {formatRelative(ms, ref)}
+            </time>
+            <span className="flex gap-2 text-xs text-ink-3">
+              {count}
+              <span>{formatClock(ms, ref)}</span>
+            </span>
+          </div>
           <ChevronRightIcon width={16} height={16} className={`mt-1 text-ink-3 transition-transform ${open ? "rotate-90" : ""}`} />
         </div>
       </div>
       {open ? (
-        <div className="px-3 pb-4 pl-11 @2xl:pl-[calc(var(--time-col)+64px)] @2xl:pr-14">
+        <div className="px-4 pb-4 pl-12 @2xl:pr-14 @2xl:pl-[52px]">
           {children}
           <div className="mt-3 flex flex-wrap gap-2">
             {replayTo ? (
@@ -103,6 +120,7 @@ export function FeedItem({
         </div>
       ) : null}
     </div>
+    </>
   );
 }
 
@@ -115,7 +133,7 @@ export interface FilterChip {
 /** 거르기: 고른 것 하나만. 다시 누르면 풀린다. 수는 불러온 기록에서 센 것이다. */
 export function FilterChips({ label, chips, total, value, onChange }: { label: string; chips: readonly FilterChip[]; total: number; value: string; onChange: (id: string) => void }) {
   return (
-    <div role="group" aria-label={label} className="flex w-full min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none] @2xl:w-auto @2xl:flex-1">
+    <div role="group" aria-label={label} className="flex w-full min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none] @2xl:flex-wrap">
       {[{ id: "", label: "전체", count: total }, ...chips].map((c) => {
         const on = c.id === value;
         return (
@@ -131,6 +149,37 @@ export function FilterChips({ label, chips, total, value, onChange }: { label: s
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** 목록 위의 줄: 이름으로 찾기, 보기 스위치, 거르기 단추. */
+export function FeedBar({ label, text, onText, toggles, stale, chips }: { label: string; text: string; onText: (v: string) => void; toggles: ReadonlyArray<{ label: string; title: string; on: boolean; onChange: (v: boolean) => void }>; stale: boolean; chips: ReactNode }) {
+  return (
+    <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-4 py-3 @2xl:px-5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div className="relative w-full @2xl:w-72">
+          <SearchIcon width={15} height={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+          <input
+            type="search"
+            aria-label={label}
+            placeholder="이름이나 네임스페이스로 찾기"
+            maxLength={120}
+            value={text}
+            onChange={(e) => onText(e.target.value)}
+            className="h-9 w-full rounded-md border border-line-strong bg-surface pr-2 pl-8 text-sm text-ink placeholder:text-ink-3 hover:border-ink-3"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 @2xl:ml-auto">
+          {stale ? <span className="text-xs font-semibold text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
+          {toggles.map((t) => (
+            <Toggle key={t.label} checked={t.on} onChange={t.onChange} title={t.title}>
+              {t.label}
+            </Toggle>
+          ))}
+        </div>
+      </div>
+      {chips}
     </div>
   );
 }

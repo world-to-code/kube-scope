@@ -15,6 +15,7 @@ export default function FindPage() {
   const namespace = sp.get("namespace") ?? "";
   const name = sp.get("name") ?? "";
   const known = isKind(kind);
+  const scope = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
   const query = useQuery({
     queryKey: ["find", kind, namespace, name],
     enabled: known && name !== "",
@@ -24,15 +25,16 @@ export default function FindPage() {
       return page.items.find((r) => r.name === name && r.namespace === namespace) ?? null;
     },
   });
-  if (known && name !== "" && query.isPending) return <SkeletonRows rows={8} />;
+  // 이름이 없으면 찾을 것이 없다: 리소스를 고르는 화면으로
+  if (name === "") return <Navigate replace to={{ pathname: "/inspect", search: scope }} />;
+  if (known && query.isPending) return <SkeletonRows rows={8} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  const scope = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
   if (query.data) return <Navigate replace to={{ pathname: `/inspect/${encodeURIComponent(query.data.uid)}`, search: scope }} />;
   const group = known ? groupOfKind(kind) : null;
   return (
     <EmptyState
       title="지금은 없는 리소스입니다"
-      hint={`${kind} ${namespace ? `${namespace}/` : ""}${name} 을(를) 찾지 못했습니다. 지워졌거나 새것으로 바뀌었거나, 볼 권한이 없습니다.`}
+      hint={`${kind} ${namespace ? `${namespace}/` : ""}${name}. 지워졌거나 새것으로 바뀌었거나, 볼 권한이 없습니다.`}
       action={
         <span className="flex flex-wrap justify-center gap-2">
           <Link to={incidentsLink({ namespace, name })} className={BUTTON}>

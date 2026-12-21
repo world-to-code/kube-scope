@@ -4,19 +4,21 @@ import { changesQuery } from "../../api/queries";
 import type { Change } from "../../api/types";
 import { ArrowRightIcon, RolloutIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
-import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { VirtualFeed } from "../../components/VirtualFeed";
 import { useNow } from "../../lib/clock";
 import { OUTCOMES, OUTCOME_LABEL, reasonLine, stepLabel, strandsOf, summarizeChanges, type ChangeSummary, type Strand } from "../../lib/feedText";
+import { named, whenHeads } from "../../lib/feedList";
 import { useUrlState } from "../../lib/params";
 import { groupReplay } from "../../lib/replay";
 import { isProblem } from "../../lib/status";
 import { formatClock, formatFull, parseTime } from "../../lib/time";
 import { useFeedGroups } from "../../lib/useFeedGroups";
 import { useRefTime } from "../../lib/useRefTime";
-import { FEED_ROW, FeedItem, FilterChips, NameButton } from "./FeedGroup";
+import { useSearchText } from "../../lib/useSearchText";
+import { FEED_ROW, FeedBar, FeedItem, FilterChips, NameButton } from "./FeedGroup";
 
 const PASSING = {
   rollout: "배포로 새 파드가 뜨고 예전 파드가 빠지는 동안의 상태입니다. 장애로 세지 않습니다.",
@@ -107,62 +109,73 @@ const readChange = (c: Change) => ({ key: c.id, ts: parseTime(c.observedAt) ?? 0
 export function ChangesFeed() {
   const [url, update] = useUrlState();
   const query = useInfiniteQuery(changesQuery({ namespace: url.namespace, at: url.at, onlyStatus: !url.allChanges }));
-  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const [text, setText] = useSearchText();
+  const found = text.trim();
+  const loaded = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const items = useMemo(() => {
+    const hit = named(found);
+    return found ? loaded.filter((c) => hit(c.root, c.resource)) : loaded;
+  }, [loaded, found]);
   const onSelect = useCallback((uid: string) => update({ uid }, { replace: false }), [update]);
   const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
   const { fetchNextPage } = query;
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
   const { grouped, setGrouped, rows, toggle } = useFeedGroups(items, readChange, query.hasNextPage);
   const now = useNow();
+  const ref = useRefTime();
 
   const all = useMemo(() => rows.flatMap((r) => { const s = summarizeChanges(r.group.items); return s ? [{ ...r, s }] : []; }), [rows]);
   const only = OUTCOMES.find((o) => o === url.only) ?? "";
   const shown = useMemo(() => (only ? all.filter((r) => r.s.outcome === only) : all), [all, only]);
+  const rowsShown = useMemo(() => {
+    const heads = whenHeads(shown.map((r) => readChange(r.group.latest).ts), ref);
+    return shown.map((r, i) => ({ ...r, head: heads[i] ?? null }));
+  }, [shown, ref]);
   const chips = OUTCOMES.map((id) => ({ id, label: OUTCOME_LABEL[id], count: all.filter((r) => r.s.outcome === id).length })).filter((c) => c.count > 0 || c.id === only);
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-2 @2xl:flex-nowrap @2xl:px-5">
-        {query.data ? <FilterChips label="결과로 거르기" chips={chips} total={all.length} value={only} onChange={(id) => update({ only: id })} /> : null}
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 @2xl:ml-auto">
-          <Toggle checked={!url.allChanges} onChange={(v) => update({ allChanges: !v })} title="끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다">
-            상태가 바뀐 것만
-          </Toggle>
-          <Toggle checked={grouped} onChange={setGrouped} title="같은 워크로드에서 10분 안에 잇따라 일어난 변화를 한 줄로 묶습니다">
-            워크로드별로 묶기
-          </Toggle>
-          {query.isError && query.data ? <span className="text-xs text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
-        </div>
-      </div>
+      <FeedBar
+        label="변화 기록 찾기"
+        text={text}
+        onText={setText}
+        stale={query.isError && query.data !== undefined}
+        toggles={[
+          { label: "상태가 바뀐 것만", title: "끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다", on: !url.allChanges, onChange: (v) => update({ allChanges: !v }) },
+          { label: "워크로드별로 묶기", title: "같은 워크로드에서 10분 안에 잇따라 일어난 변화를 한 줄로 묶습니다", on: grouped, onChange: setGrouped },
+        ]}
+        chips={query.data ? <FilterChips label="결과로 거르기" chips={chips} total={all.length} value={only} onChange={(id) => update({ only: id })} /> : null}
+      />
       {query.isPending ? (
         <SkeletonRows rows={12} height={FEED_ROW} />
       ) : query.isError && !query.data ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
-      ) : items.length === 0 ? (
+      ) : loaded.length === 0 ? (
         <EmptyState
           title={url.at ? "이 시점까지 기록된 변화가 없습니다" : "아직 기록된 변화가 없습니다"}
           hint={url.allChanges ? "리소스 상태가 관측되면 여기에 쌓입니다." : "상태가 그대로인 갱신도 보려면 '상태가 바뀐 것만' 을 끄세요."}
         />
       ) : shown.length === 0 ? (
-        <NothingLoaded label={only ? OUTCOME_LABEL[only] : ""} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "" })} />
+        <NothingLoaded label={[found, only ? OUTCOME_LABEL[only] : ""].filter(Boolean).join(", ")} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "", q: "" })} />
       ) : (
         <VirtualFeed
-          items={shown}
+          items={rowsShown}
           rowHeight={FEED_ROW}
           label="리소스 변화"
           getKey={(r) => r.key}
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={({ group, open, partial, s }) => {
+          renderRow={({ group, open, partial, s, head }) => {
             const root = group.items.length === 1 ? group.latest.resource : group.root;
             return (
               <FeedItem
+                head={head}
                 root={root}
                 latest={group.latest.observedAt}
                 mark={<OutcomeMark s={s} />}
                 what={<ChangeText s={s} />}
-                side={group.items.length > 1 ? <span title={partial ? "이전 기록을 더 불러오면 늘어날 수 있습니다" : undefined}>{`변화 ${group.items.length}번${partial ? " 이상" : ""}`}</span> : null}
+                count={group.items.length > 1 ? <span title={partial ? "이전 기록을 더 불러오면 늘어날 수 있습니다" : undefined}>{`변화 ${group.items.length}번${partial ? " 이상" : ""}`}</span> : null}
                 open={open}
                 selected={url.uid !== null && group.items.some((c) => c.resource.uid === url.uid)}
                 showNamespace={url.namespace === null}

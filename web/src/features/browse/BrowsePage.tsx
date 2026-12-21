@@ -76,34 +76,30 @@ function KindNav({ groups, active, onPick }: { groups: readonly CategoryGroup[];
   );
 }
 
-/** 종류를 고르지 않았을 때: 용도별 요약 */
+/** 종류를 고르지 않았을 때: 용도별로 모든 종류. 고르면 이 목록이 옆으로 간다. */
 function Summary({ groups, onPick }: { groups: readonly CategoryGroup[]; onPick: (k: CatalogKind) => void }) {
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-4 p-5">
-      {groups.map((g) => {
-        const top = [...g.kinds].sort((a, b) => (b.count ?? -1) - (a.count ?? -1)).slice(0, 5);
-        return (
-          <section key={g.key} aria-label={g.label} className="flex flex-col rounded-lg border border-line-strong bg-surface p-4">
-            <h3 className="flex items-baseline gap-2 text-lg font-bold text-ink">
-              {g.label}
-              <span className="tnum ml-auto text-sm font-semibold text-ink-2">{num(g.objects)}개</span>
-            </h3>
-            <p className="mb-2 text-sm text-ink-3">{g.hint}</p>
-            <ul>
-              {top.map((k) => (
-                <li key={kindKey(k)}>
-                  <button type="button" onClick={() => onPick(k)} title={`${k.resource}.${groupName(k.group)}`} className="-mx-2 flex min-h-9 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 text-left hover:bg-raised">
-                    <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${k.access === "allowed" ? "text-ink" : "text-ink-3"}`}>{k.kind}</span>
-                    <KindCount kind={k} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {g.kinds.length > top.length ? <p className="mt-1 text-xs text-ink-3">종류 {g.kinds.length - top.length}개가 왼쪽 목록에 더 있습니다.</p> : null}
-          </section>
-        );
-      })}
-    </div>
+    <nav aria-label="리소스 종류" className="gap-4 p-5 [columns:300px]">
+      {groups.map((g) => (
+        <section key={g.key} aria-label={g.label} className="mb-4 break-inside-avoid rounded-xl border border-line bg-surface p-4 shadow-card">
+          <h3 className="flex items-baseline gap-2 text-base font-bold text-ink">
+            {g.label}
+            <span className="tnum ml-auto text-sm font-semibold text-ink-2">{num(g.objects)}개</span>
+          </h3>
+          <p className="mb-2 text-xs text-ink-3">{g.hint}</p>
+          <ul>
+            {g.kinds.map((k) => (
+              <li key={kindKey(k)}>
+                <button type="button" onClick={() => onPick(k)} title={`${k.resource}.${groupName(k.group)}`} className="-mx-2 flex min-h-9 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 text-left hover:bg-raised">
+                  <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${k.access === "allowed" ? "text-ink" : "text-ink-3"}`}>{k.kind}</span>
+                  <KindCount kind={k} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </nav>
   );
 }
 
@@ -154,22 +150,26 @@ export default function BrowsePage() {
   const listed = parseTime(kind?.listedAt);
   const unknown = active !== null && kind === null;
   const searching = kind === null && !unknown && q.length >= 2;
-  const open = active !== null || searching;
+  const landing = active === null && !searching;
+  const kindTools = (
+    <>
+      <SearchBox value={kindFilter} onChange={setKindFilter} label="종류 이름으로 찾기" className={landing ? "w-[260px] max-w-full" : ""} />
+      <Toggle checked={showEmpty} onChange={setShowEmpty}>
+        비어 있는 종류도 보기
+      </Toggle>
+    </>
+  );
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-surface md:flex-row">
-      <SidePanel id="browse" name="API 종류" covered={open}>
-        <div className="flex shrink-0 flex-col gap-1.5 px-4 py-3">
-          <SearchBox value={kindFilter} onChange={setKindFilter} label="종류 이름으로 찾기" />
-          <Toggle checked={showEmpty} onChange={setShowEmpty}>
-            비어 있는 종류도 보기
-          </Toggle>
-        </div>
-        {groups.length > 0 ? <KindNav groups={groups} active={active} onPick={pick} /> : <EmptyState title="맞는 종류가 없습니다" />}
-      </SidePanel>
+      {active === null ? null : (
+        <SidePanel id="browse" name="API 종류" covered>
+          <div className="flex shrink-0 flex-col gap-1.5 px-4 py-3">{kindTools}</div>
+          {groups.length > 0 ? <KindNav groups={groups} active={active} onPick={pick} /> : <EmptyState title="맞는 종류가 없습니다" />}
+        </SidePanel>
+      )}
 
-      {/* 좁은 화면에서는 검색창이 위, 종류 목록이 아래다. 고르거나 찾으면 결과만 남는다. */}
-      <section className={`order-first flex min-h-0 min-w-0 flex-col md:order-none md:h-full md:flex-1 ${open ? "flex-1" : "shrink-0"}`}>
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col md:h-full">
         <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-5 py-3">
           {active ? (
             <button type="button" onClick={() => setParams(null, "", false)} className="inline-flex h-8 items-center gap-1 self-start rounded-md text-sm font-bold text-accent hover:underline">
@@ -207,6 +207,7 @@ export default function BrowsePage() {
                 label={kind ? `${kind.kind} 이름으로 찾기` : "모든 종류에서 이름으로 찾기 (두 글자 이상)"}
                 className="w-[360px] max-w-full"
               />
+              {landing ? kindTools : null}
               {secrets ? null : <span className="text-xs text-ink-3">
                 {url.at ? "과거 시점을 보는 중이어도 여기는 최근에 읽은 목록을 보여 줍니다. " : ""}
                 {listed !== null ? `${formatRelative(listed, now)} 읽음, 10분마다 갱신` : "약 10분마다 갱신"}
@@ -215,7 +216,7 @@ export default function BrowsePage() {
           )}
           {kind?.truncated ? <p className="text-sm font-semibold text-st-degraded">리소스가 너무 많아 앞부분만 읽었습니다.</p> : null}
         </div>
-        <div className={`min-h-0 flex-1 overflow-auto md:block ${open ? "" : "hidden"}`}>
+        <div className={`min-h-0 flex-1 overflow-auto ${landing ? "bg-bg" : ""}`}>
           {unknown ? (
             <EmptyState title="이 종류가 지금 클러스터에 없습니다" hint={active ?? undefined} />
           ) : secrets && cluster !== "" ? (
@@ -229,7 +230,7 @@ export default function BrowsePage() {
           ) : kind || searching ? (
             <Objects key={kind ? kindKey(kind) : "search"} kind={kind} kinds={byKey} q={q} onPick={pick} />
           ) : (
-            <Summary groups={overview} onPick={pick} />
+            groups.length > 0 ? <Summary groups={groups} onPick={pick} /> : <EmptyState title="맞는 종류가 없습니다" />
           )}
         </div>
       </section>
