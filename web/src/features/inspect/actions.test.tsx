@@ -266,3 +266,25 @@ describe("DrainPanel", () => {
     expect(sent.at(-1)).toEqual({ name: "n1", uid: "n-1", unmanaged: true, localData: false });
   });
 });
+
+describe("NodeLogsPanel", () => {
+  it("고른 서비스의 로그를 읽고, kubelet 이 조회를 켜지 않았으면 서버의 안내를 보인다", async () => {
+    const sent: unknown[] = [];
+    let off = false;
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return off
+        ? new Response(JSON.stringify({ error: { code: "log_query_off", message: "이 노드의 kubelet 이 노드 로그 조회를 켜지 않았습니다" } }), { status: 409, headers: { "Content-Type": "application/json" } })
+        : new Response(JSON.stringify({ text: "I1222 containerd started", truncated: false, readAt: "2026-12-22T00:00:00Z" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    renderApp(<NodeActions target={{ uid: "n-1", kind: "Node", namespace: "", name: "n1" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "노드 로그" }));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "서비스" }), "containerd");
+    await userEvent.click(screen.getByRole("button", { name: "마지막 500줄 읽기" }));
+    expect(await screen.findByText("I1222 containerd started")).toBeInTheDocument();
+    expect(sent).toEqual([{ name: "n1", service: "containerd", lines: 500 }]);
+    off = true;
+    await userEvent.click(screen.getByRole("button", { name: "마지막 500줄 읽기" }));
+    expect(await screen.findByText(/노드 로그 조회를 켜지 않았습니다/)).toBeInTheDocument();
+  });
+});

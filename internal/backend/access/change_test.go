@@ -51,7 +51,8 @@ func TestChangePermissions(t *testing.T) {
 func TestChangeCatalog(t *testing.T) {
 	for p, info := range Catalog {
 		changes := strings.HasSuffix(string(p), ".create") || strings.HasSuffix(string(p), ".patch") || strings.HasSuffix(string(p), ".delete") ||
-			strings.HasSuffix(string(p), ".edit") || strings.HasSuffix(string(p), ".exec") || strings.HasSuffix(string(p), ".scale") || strings.HasSuffix(string(p), ".restart") || strings.HasSuffix(string(p), ".cordon") || strings.HasSuffix(string(p), ".drain")
+			strings.HasSuffix(string(p), ".edit") || strings.HasSuffix(string(p), ".exec") || strings.HasSuffix(string(p), ".scale") || strings.HasSuffix(string(p), ".restart") || strings.HasSuffix(string(p), ".cordon") || strings.HasSuffix(string(p), ".drain") ||
+			p == NodeLogs // 읽기지만 kubelet API 로 가는 문이라 만료를 꼭 정한다
 		if !info.Management && changes != info.Change {
 			t.Errorf("%s: Change=%v", p, info.Change)
 		}

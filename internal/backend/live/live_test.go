@@ -100,6 +100,11 @@ func (f *fakeStore) AuditChange(_ context.Context, _ store.Actor, c store.Worklo
 	}
 	return f.auditErr
 }
+func (f *fakeStore) AuditNodeLogs(_ context.Context, _ store.Actor, node, service, reason string) error {
+	f.audits = append(f.audits, "node.logs|"+node+"|"+service+"|"+reason)
+	return f.auditErr
+}
+
 func (f *fakeStore) PodsOnNode(_ context.Context, _, node string) ([]store.ResourceRow, error) {
 	return f.nodePods[node], nil
 }

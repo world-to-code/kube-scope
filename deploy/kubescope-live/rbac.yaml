@@ -273,6 +273,20 @@ rules:
     resources: [pods/eviction]
     verbs: [create]
 ---
+# 노드 로그 (kubelet, 컨테이너 런타임). 쿠버네티스의 노드 로그 조회(/api/v1/nodes/<노드>/proxy/logs/?query=kubelet)를 쓴다.
+# 주의: nodes/proxy 는 kubelet API 전체로 가는 문이다 (Pod exec 포함, admission 을 거치지 않는다).
+# 이 신원은 live 를 거쳐서만 쓰이고 live 는 /logs/ 만 부른다. 사용자에게 이 신원의 토큰을 내주는 기능과 함께 쓰지 않는다.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kubescope-user-node-logs }
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+---
 # ConfigMap 값 수정. changes-policy.yaml 이 이미 있는 키 하나의 값으로 좁힌다. 그 정책 없이 쓰지 않는다.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole

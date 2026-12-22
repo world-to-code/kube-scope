@@ -1270,6 +1270,12 @@ export interface DrainResponse {
   at: string;
 }
 
+export interface NodeLogResult {
+  text: string;
+  truncated: boolean;
+  readAt: string;
+}
+
 export interface WorkloadChangeResult {
   /** 바꾸기 전의 크기. DaemonSet 은 없다 */
   replicas?: number;

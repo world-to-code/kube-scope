@@ -97,6 +97,7 @@ func run(log *slog.Logger) error {
 		WithSecrets(live.ImpersonateSecrets(kube)).
 		WithLister(live.ImpersonateList(kube)).
 		WithEvict(live.ImpersonateEvict(kube)).
+		WithNodeLogs(live.ImpersonateNodeLogs(kube)).
 		WithSchema(live.ImpersonateOpenAPI(kube))
 	srv.Routes(mux)
 	h := manage.RecordClient(cfg.ipHeader, auth.New(cfg.auth, st, log).Protect(mux))

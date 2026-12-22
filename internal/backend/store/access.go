@@ -884,6 +884,15 @@ func (s *Store) AuditLogRead(ctx context.Context, who Actor, namespace, name, ui
 		detail: map[string]any{"namespace": namespace, "name": name, "uid": uid, "container": container, "previous": previous, "follow": follow}, reason: reason}, outcome)
 }
 
+// AuditNodeLogs 는 노드 로그(kubelet, 런타임)를 보려 한 것을 남긴다. 로그 내용은 남기지 않는다. reason 이 있으면 거부한 것이다.
+func (s *Store) AuditNodeLogs(ctx context.Context, who Actor, node, service, reason string) error {
+	outcome := "allowed"
+	if reason != "" {
+		outcome = "denied"
+	}
+	return audit(ctx, s.pool, who, change{action: "node.logs.view", target: node, detail: map[string]any{"name": node, "service": service}, reason: reason}, outcome)
+}
+
 // AuditConfigRead 는 ConfigMap 키 하나의 값을 보려 한 것을 남긴다. 값은 남기지 않는다. reason 이 있으면 거부한 것이다.
 func (s *Store) AuditConfigRead(ctx context.Context, who Actor, namespace, name, key, reason string) error {
 	outcome := "allowed"
