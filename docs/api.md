@@ -255,7 +255,7 @@ type Result = "excluded" | "unknown" | "passed";
 | `configmap.keys.view` | ConfigMap 의 키 이름. 없으면 키와 키의 수를 뺀다. 뺀 키가 있으면 `keysHidden: true` |
 | `pod.metrics` | Pod 의 CPU·메모리 사용량 (`resource.view` 포함) |
 
-실시간 조회와 변경의 권한(`pod.logs`, `resource.yaml.view`, `configmap.values.view`, `secret.view`, `secret.values.view`, `workload.restart`, `workload.scale`, `node.cordon`, `node.drain`, `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete`, `pod.exec`)은 아래 `/live/*` 의 엔드포인트마다 적는다. 모든 권한의 목록은 `internal/backend/access/catalog.go` 의 `Catalog` 다.
+실시간 조회와 변경의 권한(`pod.logs`, `resource.yaml.view`, `configmap.values.view`, `secret.view`, `secret.values.view`, `workload.restart`, `workload.scale`, `node.cordon`, `node.drain`, `node.logs`, `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete`, `pod.exec`)은 아래 `/live/*` 의 엔드포인트마다 적는다. 모든 권한의 목록은 `internal/backend/access/catalog.go` 의 `Catalog` 다.
 
 - 등록되지 않았거나 사용 중지된 계정은 403 `not_registered`, 권한을 확인하지 못하면 503 `authz_unavailable`.
 - Event 에는 대상의 API 그룹이 없다. 자세히 수집하는 종류는 종류 이름으로 맞추고(다른 API 그룹의 이름이 같은 종류와 구별하지 못한다), 나머지는 모든 종류의 `resource.events` 권한이 있어야 보인다.
@@ -485,6 +485,21 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 볼 권한이 없는 Pod 도 쫓아내지만 이름은 빼고 `hidden` 에 결과별로 센다. 한 번에 250개까지 다루고 나머지는 `omitted` 로 센다.
 - 감사 기록: 시작과 결과를 `node.drain` 으로 남기고, 쫓아낸 Pod 마다 `pod.evict` 를 남긴다. 정책(`changes-policy.yaml`)은 사용자 신원의 eviction 에서 종료 대기를 바꾸는 것을 막고, UID 를 적게 한다.
 - 답: `{ "unschedulable": false, "pods": [{ "uid", "namespace", "name", "owner", "group", "unmanaged", "localData", "result" }], "hidden": { "ok": 2 }, "omitted": 0, "applied": true, "at": "…" }`
+
+## POST /api/v1/live/nodes/logs
+
+노드의 kubelet 이나 컨테이너 런타임 로그를 노드에 들어가지 않고 읽는다. 쿠버네티스의 노드 로그 조회(`/api/v1/nodes/<노드>/proxy/logs/?query=<서비스>`)를 사용자의 신원으로 부른다.
+
+```json
+{ "name": "worker-1", "service": "kubelet", "lines": 500 }
+```
+
+- `service` 는 `kubelet`, `containerd`, `crio` 중 하나, `lines` 는 2000 까지다 (0 이면 500). 1MiB 를 넘으면 자르고 `truncated` 다.
+- KubeScope 의 `node.logs` 와 RBAC(역할 `kubescope-user-node-logs`: nodes get, nodes/proxy get)이 **모두** 허용해야 한다.
+- **주의**: `nodes/proxy` 는 kubelet API 전체로 가는 문이다. Pod exec 를 포함하고, admission 을 거치지 않는다. live 는 `/logs/` 만 부르지만, 역할을 받은 신원 자체는 그보다 넓다. 그래서 `node.logs` 는 읽기지만 바꾸는 권한처럼 만료를 꼭 정한다.
+- kubelet 이 노드 로그 조회를 켜지 않았으면 409 `log_query_off` 다. kubelet 설정에서 `enableSystemLogHandler`, `enableSystemLogQuery` 를 켜야 하고, 1.30 전이면 기능 게이트 `NodeLogQuery` 도 켜야 한다.
+- 감사 기록은 `node.logs.view` 이고 로그 내용은 남기지 않는다. 기록하지 못하면 로그도 주지 않는다.
+- 답: `{ "text": "…", "truncated": false, "readAt": "…" }`
 
 ## POST /api/v1/live/resources/edit
 

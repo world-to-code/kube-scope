@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { NodeChange, ResourceRef } from "../../api/types";
 import { DrainPanel } from "./DrainPanel";
+import { NodeLogsPanel } from "./NodeLogsPanel";
 
 type Action = NodeChange["action"];
 type State = { at: "closed" } | { at: "checking" } | { at: "ready" } | { at: "running" } | { at: "done" } | { at: "failed"; message: string };
@@ -53,6 +54,7 @@ export function NodeActions({ target }: { target: ResourceRef }) {
   };
 
   const [draining, setDraining] = useState(false);
+  const [logs, setLogs] = useState(false);
   const busy = state.at === "checking" || state.at === "running";
   return (
     <div className="flex flex-col gap-2">
@@ -74,7 +76,15 @@ export function NodeActions({ target }: { target: ResourceRef }) {
         >
           비우기 (drain)
         </button>
+        <button type="button" aria-expanded={logs} onClick={() => setLogs((v) => !v)} className={BUTTON}>
+          노드 로그
+        </button>
       </div>
+      {logs ? (
+        <section aria-label="노드 로그" className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
+          <NodeLogsPanel name={name} onClose={() => setLogs(false)} />
+        </section>
+      ) : null}
       {draining ? (
         <section aria-label="비우기 (drain)" className="flex max-w-2xl flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
           <DrainPanel target={target} onClose={() => setDraining(false)} />
