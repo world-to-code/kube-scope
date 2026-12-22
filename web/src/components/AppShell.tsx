@@ -160,8 +160,9 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
   const items = [...all.filter((c) => !c.room), ...all.filter((c) => c.room)];
   if (items.length === 0) return null;
   const small = compact ? iconSize : { width: 16, height: 16 };
-  // 접으면 채널 항목을 숨기고, 새 글 수 합계를 "채널 목록" 에 붙인다. 지금 보고 있는 채널이 있으면 접혀 있어도 그 채널은 보인다.
-  const shown = open || compact ? items : items.filter((c) => location.pathname === `/channels/${encodeURIComponent(c.id)}`);
+  // 채널을 접었거나 메뉴를 좁혔으면 채널 항목을 숨기고, 새 글 수 합계를 "채널 목록" 에 붙인다. 지금 보고 있는 채널은 그래도 보인다.
+  const folded = compact || !open;
+  const shown = !folded ? items : items.filter((c) => location.pathname === `/channels/${encodeURIComponent(c.id)}`);
   const unread = items.reduce((n, c) => n + c.unread, 0);
   const firing = items.some((c) => c.firing > 0);
   return (
@@ -173,7 +174,7 @@ function RailChannels({ compact, iconSize }: { compact: boolean; iconSize: { wid
           active={location.pathname === "/channels"}
           compact={compact}
           icon={<ChatsIcon {...iconSize} />}
-          badge={open || compact ? 0 : unread}
+          badge={folded ? unread : 0}
           badgeLabel={`모든 채널의 새 글 ${unread}개`}
           badgeAlert={firing}
         >
