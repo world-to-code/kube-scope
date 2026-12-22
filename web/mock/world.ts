@@ -689,7 +689,9 @@ export function buildWorld(now: number): World {
     const gw = lens("Gateway.networking.istio.io", "shop", "shop-gateway", { "spec.servers[].hosts[]": ["shop.example.com"], "spec.servers[].port.number": [443], "spec.servers[].port.protocol": ["HTTPS"], "spec.servers[].tls.mode": ["SIMPLE"] });
     const vs = lens("VirtualService", "shop", "catalog", {
       "spec.hosts[]": ["catalog", "shop.example.com"], "spec.gateways[]": ["shop-gateway", "mesh"], "spec.http[].match[].uri": [{ prefix: "/catalog" }],
-      "spec.http[].route[].destination.host": ["catalog"], "spec.http[].route[].destination.subset": ["v1", "v2"], "spec.http[].route[].weight": [90, 10], "spec.http[].timeout": ["3s"], "spec.http[].retries.attempts": [2],
+      "spec.http[].route[].destination.host": ["catalog"], "spec.http[].route[].destination.subset": ["v1", "v2"], "spec.http[].route[].weight": [90, 10],
+      "spec.http[].route[]{destination.host,destination.subset,weight}": [{ "destination.host": "catalog", "destination.subset": "v1", weight: "90" }, { "destination.host": "catalog", "destination.subset": "v2", weight: "10" }],
+      "spec.http[].timeout": ["3s"], "spec.http[].retries.attempts": [2],
     });
     const dr = lens("DestinationRule", "shop", "catalog", { "spec.host": "catalog", "spec.subsets[].name": ["v1", "v2"], "spec.subsets[].labels": [{ version: "v1" }, { version: "v2" }], "spec.trafficPolicy.tls.mode": "ISTIO_MUTUAL", "spec.trafficPolicy.outlierDetection.consecutive5xxErrors": 5 });
     link(gw, vs, "routes");

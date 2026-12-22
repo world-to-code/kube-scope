@@ -31,6 +31,7 @@ import { buildChannels, buildProposals, buildQuestions } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { phaseFinder } from "./phase.ts";
 import { POLICIES, selects, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, manifestHints, type MockWorkload } from "./reach.ts";
+import { pathsOf } from "./paths.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
@@ -990,6 +991,11 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/namespaces") return namespaces(q);
     if (path === "/resources") return resources(q);
     if (path === "/rollouts") return rollouts(q);
+    if (path.startsWith("/resources/") && path.endsWith("/paths")) {
+      const found = pathsOf(w, decodeURIComponent(path.slice("/resources/".length, -"/paths".length)), new Date(resolveAt(q)).toISOString());
+      if (!found) throw new MockHttpError(400, "bad_request", "Service 만 요청이 가는 길을 보일 수 있다");
+      return found;
+    }
     if (path.startsWith("/resources/") && path.endsWith("/story")) return story(decodeURIComponent(path.slice("/resources/".length, -"/story".length)), q);
     if (path.startsWith("/resources/")) return resource(decodeURIComponent(path.slice("/resources/".length)), q);
     if (path === "/problems/context") {

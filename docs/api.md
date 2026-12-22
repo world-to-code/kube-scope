@@ -189,6 +189,28 @@ type Result = "excluded" | "unknown" | "passed";
 - 남은 양은 볼 수 있는 Pod 의 요청량만 빼서 구한다. 실제보다 크게 나올 수는 있어도 작게 나오지는 않으므로 부족하다는 판단은 맞다. 모르는 Pod 가 있으면 부족하지 않을 때 `unknown` 이다. 실행 중에 요청량을 바꾼 Pod(in-place resize)는 spec 의 값만 쓴다.
 - Pod 사이의 조건(affinity, 분산), 볼륨, hostPort, 장치 할당, 선점은 계산하지 않는다.
 
+## 요청이 가는 길 GET /api/v1/resources/{uid}/paths
+
+`?at=`. Service 만 (아니면 400). 그 시각의 생태계 리소스 설정으로 이 Service 로 들어오는 길을 모은다. 실제로 오간 요청이 아니라 설정에서 읽은 길이다.
+
+```ts
+{ at: string;
+  service: ResourceRef;
+  pods: number;                 // Service 셀렉터가 고른 돌고 있는 Pod
+  entries: Array<{
+    via: ResourceRef[];         // 입구(Istio Gateway 등). 비면 클러스터 안의 요청
+    route: ResourceRef;         // 경로 규칙(VirtualService, HTTPRoute, Ingress 등)
+    hosts: string[]; match: string[]; timeout?: string; retries?: string;
+    splits: Array<{ subset?: string; weight?: number; pods?: number }> }>;
+  rules: Array<{ ref: ResourceRef; tls?: string; outlier?: string;
+                 subsets: Array<{ name: string; labels: Record<string, string>; pods: number }> }>;
+  watchers: ResourceRef[] }     // ServiceMonitor 처럼 지표를 모으는 것
+```
+
+- 경로 규칙은 이 Service 로 `routes` 선을 긋는 것이고, 입구는 그 경로 규칙으로 `routes` 선을 긋는 것이다.
+- 나눔은 VirtualService 의 목적지마다 남긴 줄(`spec.http[].route[]{destination.host,destination.subset,weight}`)에서 이 Service 로 가는 것만 고른다. 판별 Pod 수는 대상 규칙의 판 라벨로 센다.
+- 대상 규칙은 이 Service 를 `refers` 로 가리키는 경로 역할의 렌즈 종류다(DestinationRule).
+
 ## 로그인 /api/v1/auth/*
 
 로그인 방식은 **하나만** 쓴다. 사용자, 그룹, 권한은 방식과 관계없이 그대로이고 로그인 수단만 따로 저장한다.

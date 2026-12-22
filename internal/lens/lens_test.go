@@ -159,3 +159,16 @@ func TestAgentRBACCoversLenses(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsKeepEachItem(t *testing.T) {
+	obj := map[string]any{"spec": map[string]any{"http": []any{map[string]any{"route": []any{
+		map[string]any{"destination": map[string]any{"host": "a", "subset": "v1"}, "weight": 50.0},
+		map[string]any{"destination": map[string]any{"host": "a", "subset": "v2"}, "weight": 50.0},
+	}}}}}
+	l := Lens{Keep: []string{"spec.http[].route[]{destination.host,destination.subset,weight}"}}
+	f := l.Extract(obj)["lens"].(map[string]any)["fields"].(map[string]any)
+	rows, _ := f["spec.http[].route[]{destination.host,destination.subset,weight}"].([]any)
+	if len(rows) != 2 || rows[1].(map[string]any)["destination.subset"] != "v2" || rows[1].(map[string]any)["weight"] != "50" {
+		t.Errorf("줄 %+v", rows)
+	}
+}

@@ -172,6 +172,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/resources/{uid}", h(s.resource))
 	mux.Handle("GET /api/v1/resources/{uid}/story", h(s.story))
 	mux.Handle("GET /api/v1/resources/{uid}/scheduling", h(s.scheduling))
+	mux.Handle("GET /api/v1/resources/{uid}/paths", h(s.paths))
 	mux.Handle("GET /api/v1/manifest-hints", h(s.manifestHints))
 	mux.Handle("GET /api/v1/resources/{uid}/usage", h(s.resourceUsage))
 	mux.Handle("GET /api/v1/usage/pods", h(s.podUsageList))

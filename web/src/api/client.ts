@@ -65,6 +65,7 @@ import type {
   RolloutsResponse,
   IncidentsResponse,
   IncidentEvidence,
+  PathsResponse,
   SchedulingResponse,
   AskAbout,
   PodMessage,
@@ -615,6 +616,7 @@ export const api = {
   rollouts: (p: RolloutsParams, signal?: AbortSignal) =>
     getJson<RolloutsResponse>("/rollouts", { namespace: p.namespace, from: p.from, to: p.to }, signal),
 
+  paths: (uid: string, p: { at?: string }, signal?: AbortSignal) => getJson<PathsResponse>(`/resources/${encodeURIComponent(uid)}/paths`, { at: p.at }, signal),
   scheduling: (uid: string, p: { at?: string }, signal?: AbortSignal) =>
     getJson<SchedulingResponse>(`/resources/${encodeURIComponent(uid)}/scheduling`, { at: p.at }, signal),
 
