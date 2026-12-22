@@ -68,9 +68,12 @@ const (
 // RoleNodeCordon 은 노드의 배치를 멈추고 다시 여는 역할이다. 노드는 네임스페이스가 없어 클러스터 전체로 연결한다.
 const RoleNodeCordon = "kubescope-user-node-cordon"
 
+// RoleNodeDrain 은 Pod 를 쫓아내는(eviction) 역할이다. 어느 Pod 인지는 live 가 노드의 Pod 로 좁힌다.
+const RoleNodeDrain = "kubescope-user-node-drain"
+
 // ClusterWide 는 ClusterRoleBinding 으로 연결하는 역할이다: 네임스페이스가 없는 리소스(노드)만 다룬다.
 // 그 밖의 역할은 클러스터 전체로 연결하지 않는다. 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.
-func ClusterWide(role string) bool { return role == RoleNodeCordon }
+func ClusterWide(role string) bool { return role == RoleNodeCordon || role == RoleNodeDrain }
 
 // RoleResources 는 역할이 다루는 "그룹/리소스" 다 (하위 리소스 제외). deploy/kubescope-live/rbac.yaml 과 같아야 한다 (시험이 확인한다).
 // 권한의 종류가 이 중 하나와 맞을 때만 그 역할을 연결한다. 이름과 소유자는 RBAC 으로 좁힐 수 없어 네임스페이스 단위다.
@@ -100,6 +103,7 @@ var RoleResources = map[string][]string{
 	"kubescope-user-workload-create":  {"/pods", "apps/deployments", "apps/statefulsets", "apps/daemonsets", "batch/jobs", "batch/cronjobs"},
 	"kubescope-user-resource-create":  {"/services", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
 	RoleNodeCordon:                    {"/nodes"},
+	RoleNodeDrain:                     {"/nodes"},
 }
 
 // 생태계 프로젝트(렌즈 표)의 네임스페이스 종류도 보는 역할에 든다. deploy/kubescope-live/rbac.yaml 에도 같은 줄이 있다.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { NodeChange, ResourceRef } from "../../api/types";
+import { DrainPanel } from "./DrainPanel";
 
 type Action = NodeChange["action"];
 type State = { at: "closed" } | { at: "checking" } | { at: "ready" } | { at: "running" } | { at: "done" } | { at: "failed"; message: string };
@@ -51,16 +52,34 @@ export function NodeActions({ target }: { target: ResourceRef }) {
     setState({ at: "closed" });
   };
 
+  const [draining, setDraining] = useState(false);
   const busy = state.at === "checking" || state.at === "running";
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
         {(["cordon", "uncordon"] as const).map((a) => (
-          <button key={a} type="button" disabled={busy} aria-expanded={state.at !== "closed" && action === a} onClick={() => void start(a)} className={BUTTON}>
+          <button key={a} type="button" disabled={busy || draining} aria-expanded={state.at !== "closed" && action === a} onClick={() => void start(a)} className={BUTTON}>
             {LABEL[a]}
           </button>
         ))}
+        <button
+          type="button"
+          disabled={busy || draining}
+          aria-expanded={draining}
+          onClick={() => {
+            close();
+            setDraining(true);
+          }}
+          className={BUTTON}
+        >
+          비우기 (drain)
+        </button>
       </div>
+      {draining ? (
+        <section aria-label="비우기 (drain)" className="flex max-w-2xl flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
+          <DrainPanel target={target} onClose={() => setDraining(false)} />
+        </section>
+      ) : null}
       {state.at === "closed" ? null : (
         <section aria-label={LABEL[action]} className="flex max-w-xl flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
           {state.at === "checking" ? (

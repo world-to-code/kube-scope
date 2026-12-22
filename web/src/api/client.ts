@@ -48,6 +48,8 @@ import type {
   WorkloadChangeResult,
   NodeChange,
   NodeChangeResult,
+  DrainRequest,
+  DrainResponse,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -510,6 +512,11 @@ export const api = {
   changeNode: async (change: NodeChange, signal?: AbortSignal) => {
     const res = await send("POST", "/live/nodes/change", change, { ...(signal ? { signal } : {}), cache: "no-store" });
     return (await res.json()) as NodeChangeResult;
+  },
+
+  drainNode: async (req: DrainRequest, signal?: AbortSignal) => {
+    const res = await send("POST", "/live/nodes/drain", req, { ...(signal ? { signal } : {}), cache: "no-store" });
+    return (await res.json()) as DrainResponse;
   },
 
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),

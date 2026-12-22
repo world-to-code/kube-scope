@@ -255,7 +255,7 @@ type Result = "excluded" | "unknown" | "passed";
 | `configmap.keys.view` | ConfigMap 의 키 이름. 없으면 키와 키의 수를 뺀다. 뺀 키가 있으면 `keysHidden: true` |
 | `pod.metrics` | Pod 의 CPU·메모리 사용량 (`resource.view` 포함) |
 
-실시간 조회와 변경의 권한(`pod.logs`, `resource.yaml.view`, `configmap.values.view`, `secret.view`, `secret.values.view`, `workload.restart`, `workload.scale`, `node.cordon`, `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete`, `pod.exec`)은 아래 `/live/*` 의 엔드포인트마다 적는다. 모든 권한의 목록은 `internal/backend/access/catalog.go` 의 `Catalog` 다.
+실시간 조회와 변경의 권한(`pod.logs`, `resource.yaml.view`, `configmap.values.view`, `secret.view`, `secret.values.view`, `workload.restart`, `workload.scale`, `node.cordon`, `node.drain`, `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete`, `pod.exec`)은 아래 `/live/*` 의 엔드포인트마다 적는다. 모든 권한의 목록은 `internal/backend/access/catalog.go` 의 `Catalog` 다.
 
 - 등록되지 않았거나 사용 중지된 계정은 403 `not_registered`, 권한을 확인하지 못하면 503 `authz_unavailable`.
 - Event 에는 대상의 API 그룹이 없다. 자세히 수집하는 종류는 종류 이름으로 맞추고(다른 API 그룹의 이름이 같은 종류와 구별하지 못한다), 나머지는 모든 종류의 `resource.events` 권한이 있어야 보인다.
@@ -457,6 +457,34 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - KubeScope 의 `node.cordon` 과 쿠버네티스 RBAC(역할 `kubescope-user-node-cordon`)이 **모두** 허용해야 한다. 노드는 네임스페이스가 없어 관리기가 이 역할을 ClusterRoleBinding 으로 연결한다. RBAC 은 모든 노드에 열리고, 어느 노드인지는 KubeScope 권한의 이름으로 좁힌다. 정책(`changes-policy.yaml`)은 사용자 신원으로 노드의 `spec.unschedulable` 말고는 바꿀 수 없게 한다.
 - 이미 그 상태면 409 `unchanged` 다. 그 밖의 미리 보기, dry-run, UID 확인, 감사 기록(`node.cordon`, `node.uncordon`)의 단계는 `workloads/change` 와 같다.
 - 답: `{ "unschedulable": false, "applied": true, "at": "…" }`. `unschedulable` 은 바꾸기 전의 상태다.
+
+## POST /api/v1/live/nodes/drain
+
+노드를 비운다: 새 Pod 배치를 멈추고(`cordon`), 노드의 Pod 를 하나씩 쫓아낸다(eviction). 강제로 지우지 않는다.
+
+```json
+{ "name": "worker-1", "uid": "…", "preview": true, "unmanaged": false, "localData": false }
+```
+
+- KubeScope 의 `node.drain`(배치 멈춤 포함)과 RBAC(역할 `kubescope-user-node-drain`: nodes get·patch, pods/eviction create)이 **모두** 허용해야 한다. 역할은 ClusterRoleBinding 으로 연결한다.
+- 노드의 Pod 는 수집한 기록에서 찾는다. 사용자 신원에 Pod 목록 권한을 주지 않으려는 것이다. 그래서 수집이 늦으면 방금 뜬 Pod 가 빠질 수 있다. 끝난 뒤 다시 비우면 된다.
+- Pod 를 kubectl drain 과 같은 기준으로 나눈다 (`group`).
+  - `move`: 쫓아낼 Pod.
+  - `daemonset`, `static`(kubelet 이 띄운 정적 Pod), `finished`: 노드에 남는다.
+- 관리자 없는 Pod(`unmanaged`)와 emptyDir 이 있는 Pod(`localData`)는 요청에 같은 이름의 값을 켜야 쫓아낸다. 켜지 않으면 `skipped` 다.
+- `preview: true` 면 바꾸지 않고 Pod 마다 eviction 을 dry-run 으로 보낸다. 실행할 때도 배치 멈춤을 먼저 dry-run 한다.
+- Pod 마다의 `result`:
+  - `ok`
+  - `blocked`: PodDisruptionBudget 이 지금은 막는다.
+  - `forbidden`: RBAC 이 막는다.
+  - `policy`: 정책이 막는다. 보호하는 네임스페이스는 최고 관리자만 옮긴다.
+  - `gone`
+  - `error`: 쫓아냈을 수도 있다.
+  - `left`: 20초 안에 끝내지 못해 하지 않았다.
+  - `skipped`
+- 볼 권한이 없는 Pod 도 쫓아내지만 이름은 빼고 `hidden` 에 결과별로 센다. 한 번에 250개까지 다루고 나머지는 `omitted` 로 센다.
+- 감사 기록: 시작과 결과를 `node.drain` 으로 남기고, 쫓아낸 Pod 마다 `pod.evict` 를 남긴다. 정책(`changes-policy.yaml`)은 사용자 신원의 eviction 에서 종료 대기를 바꾸는 것을 막고, UID 를 적게 한다.
+- 답: `{ "unschedulable": false, "pods": [{ "uid", "namespace", "name", "owner", "group", "unmanaged", "localData", "result" }], "hidden": { "ok": 2 }, "omitted": 0, "applied": true, "at": "…" }`
 
 ## POST /api/v1/live/resources/edit
 

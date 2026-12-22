@@ -76,6 +76,7 @@ stateDiagram-v2
 | `secret.view`, `secret.values.view` | Secret 의 목록, 키와 값 보기 |
 | `workload.restart`, `workload.scale` | 재시작, 크기 조정 |
 | `node.cordon` | 노드 배치 멈춤·재개. 범위는 종류 `nodes` 와 노드 이름이고, 네임스페이스는 비웁니다 |
+| `node.drain` | 노드 비우기 (배치 멈춤 포함). 노드의 Pod 를 eviction 으로 옮깁니다. 쿠버네티스 역할은 모든 Pod 의 eviction 에 열리고, 어느 Pod 인지는 KubeScope 가 노드로 좁힙니다 |
 | `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete` | ConfigMap 값 수정, YAML 수정, 만들기, 삭제 |
 | `pod.exec` | 터미널 접속 |
 | `channel.*`, `role.*`, `user.*`, `group.*`, `unit.*`, `grant.*` | 채널과 관리 권한. 네임스페이스가 아니라 관리 영역마다 줍니다 |

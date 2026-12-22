@@ -38,6 +38,7 @@ type fakeStore struct {
 	actorErr error
 	grants   []access.Grant
 	root     bool
+	nodePods map[string][]store.ResourceRow
 	auditErr error
 	// auditFail 은 기록하지 못할 변경의 단계다.
 	auditFail  string
@@ -99,6 +100,10 @@ func (f *fakeStore) AuditChange(_ context.Context, _ store.Actor, c store.Worklo
 	}
 	return f.auditErr
 }
+func (f *fakeStore) PodsOnNode(_ context.Context, _, node string) ([]store.ResourceRow, error) {
+	return f.nodePods[node], nil
+}
+
 func (f *fakeStore) OwnerScopes(_ context.Context, _, uid string) ([]string, error) {
 	return f.owners[uid], nil
 }

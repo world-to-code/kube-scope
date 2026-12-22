@@ -1101,8 +1101,10 @@ func changeAction(action string) string {
 		return string(access.ResourcePatch)
 	case "exec":
 		return string(access.PodExec)
-	case "cordon", "uncordon":
+	case "cordon", "uncordon", "drain":
 		return "node." + action
+	case "evict":
+		return "pod.evict"
 	}
 	return "workload." + action
 }

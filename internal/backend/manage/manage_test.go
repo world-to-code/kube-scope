@@ -320,7 +320,7 @@ func TestClusterGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 최고 관리자는 노드 역할을 클러스터 전체에 하나 받는다 (네임스페이스 없음).
-	if got := st.Bindings(nil); !slices.Equal(got, []access.Binding{{User: root, Role: access.RoleNodeCordon}, binding(root)}) {
+	if got := st.Bindings(nil); !slices.Equal(got, []access.Binding{{User: root, Role: access.RoleNodeCordon}, {User: root, Role: access.RoleNodeDrain}, binding(root)}) {
 		t.Errorf("남은 바인딩: %v", got)
 	}
 }

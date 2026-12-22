@@ -328,3 +328,27 @@ func TestSecurityKindsHiddenFromHistory(t *testing.T) {
 		t.Fatalf("시점 조회에는 있어야 한다: %v", err)
 	}
 }
+
+// 노드의 Pod 는 마지막 상태로 판단한다: 다른 노드로 옮겨진 것, 지워진 것, 다른 클러스터의 것은 빠진다.
+func TestPodsOnNode(t *testing.T) {
+	s, ctx := open(t)
+	on := func(uid, rv, node string, et normalizer.EventType, m int) normalizer.ResourceObservation {
+		o := obs(uid, rv, et, t0.Add(time.Duration(m)*time.Minute))
+		o.StatusJSON = json.RawMessage(`{"spec":{"nodeName":"` + node + `"}}`)
+		return o
+	}
+	other := on("x", "1", "n1", normalizer.EventTypeCreated, 0)
+	other.ClusterID = "other"
+	if _, err := s.Write(ctx, nil, []normalizer.ResourceObservation{
+		on("a", "1", "n1", normalizer.EventTypeCreated, 0),
+		on("b", "1", "n1", normalizer.EventTypeCreated, 0), on("b", "2", "n2", normalizer.EventTypeUpdated, 1),
+		on("c", "1", "n1", normalizer.EventTypeCreated, 0), on("c", "2", "n1", normalizer.EventTypeDeleted, 2),
+		other,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.PodsOnNode(ctx, "default", "n1")
+	if err != nil || len(rows) != 1 || rows[0].UID != "a" {
+		t.Fatalf("%+v %v", rows, err)
+	}
+}

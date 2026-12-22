@@ -47,6 +47,8 @@ type Store interface {
 	// AuditTerminalFlag 는 터미널 세션 판단이 이상 단계로 오른 것을 남긴다.
 	AuditTerminalFlag(ctx context.Context, who store.Actor, f store.TerminalFlag) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
+	// PodsOnNode 는 수집한 기록에서 그 노드에 배정된 Pod 다.
+	PodsOnNode(ctx context.Context, cluster, node string) ([]store.ResourceRow, error)
 }
 
 // GetConfigMap 은 username 의 신원으로 ConfigMap 을 읽는다.
@@ -81,6 +83,7 @@ type Server struct {
 	follow     followLimits
 	slots      slots
 	terminals  Terminals    // 없으면 터미널을 쓰지 않는다
+	evict      EvictPod     // 없으면 노드 비우기를 쓰지 않는다
 	schemas    *schemaCache // 없으면 스키마 API 를 두지 않는다
 	origin     string
 	exec       execLimits
@@ -124,6 +127,9 @@ func (s *Server) Routes(outer *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)
 	mux.HandleFunc("POST "+Path+"workloads/change", s.changeWorkload)
 	mux.HandleFunc("POST "+Path+"nodes/change", s.changeNode)
+	if s.evict != nil {
+		mux.HandleFunc("POST "+Path+"nodes/drain", s.drainNode)
+	}
 	mux.HandleFunc("POST "+Path+"resources/delete", s.deleteResource)
 	mux.HandleFunc("POST "+Path+"resources/edit", s.editResource)
 	mux.HandleFunc("POST "+Path+"resources/create", s.createResource)
