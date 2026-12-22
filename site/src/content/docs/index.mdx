@@ -24,7 +24,7 @@ hero:
 
 import { LinkCard, CardGrid, LinkButton, Tabs, TabItem } from "@astrojs/starlight/components";
 import Shot from "../../components/Shot.astro";
-import Story from "../../components/Story.astro";
+import Tour from "../../components/Tour.astro";
 import Tile from "../../components/Tile.astro";
 import Arch from "../../components/Arch.astro";
 import Head from "../../components/Head.astro";
@@ -67,9 +67,9 @@ import quarantine from "../../assets/screens/landing-quarantine.png";
 
 <section class="ks-sec">
   <Head id="walkthrough" eyebrow="따라가 보기" title="장애 하나를 처음부터 따라갑니다.">
-    데모의 checkout-api 장애를 개요에서 수정안까지 따라갑니다. 모두 데모에서 그대로 눌러 볼 수 있습니다.
+    데모의 checkout-api 장애를 개요에서 수정안까지 네 단계로 따라갑니다. 단계를 누르면 그 화면이 나옵니다.
   </Head>
-  <Story
+  <Tour
     steps={[
       { title: "개요에서 문제를 봅니다", text: "checkout-api 가 맨 위에 빨갛게 뜹니다. Pod 하나가 <code>CrashLoopBackOff</code> 인 것, 몇 분째인지, 그 앞의 설정 변경이 한 줄에 붙습니다.", src: overview, path: "/", alt: "개요: 지금 문제가 있는 워크로드 목록과 경고 이벤트 추이, 최근 배포" },
       { title: "장애 화면에서 근거를 봅니다", text: "언제 시작해 몇 번 재시작했는지, 종료 코드가 무엇이었는지 기록으로 보입니다. 3분 전의 <code>checkout-api-config</code> 변경처럼 앞서 있었던 일을 경과에 함께 놓습니다.", src: incident, path: "/incidents/checkout-api", alt: "checkout-api 장애: 크래시 루프, 재시작 6회, 원인 근거와 3분 전의 ConfigMap 변경" },
