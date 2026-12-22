@@ -30,7 +30,7 @@ import { StatusIcon } from "../../components/StatusIcon";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { OLD_REPLICA_SETS } from "../../lib/oldReplicaSets";
-import { edgeId, filterGraph, focusGraph, problemChains, problemOrder, structureKey } from "../../lib/graph";
+import { edgeId, filterGraph, focusGraph, namespaceQuotas, problemChains, problemOrder, QUOTA_WARN, structureKey, type NamespaceQuota } from "../../lib/graph";
 import { KIND_ORDER, KIND_SHORT, CLUSTER_NAMESPACE_PARAM, graphNamespace, kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { kindShape } from "../../lib/kindShape";
 import { carrySearch, useUrlState } from "../../lib/params";
@@ -180,6 +180,8 @@ interface FrameData extends Record<string, unknown> {
   isolated: number;
   worst: Status | null;
   problems: number;
+  /** 가장 많이 찬 할당량 */
+  quota: NamespaceQuota | null;
 }
 type FrameNode = Node<FrameData, "frame">;
 
@@ -199,7 +201,7 @@ function FrameHint() {
 
 const FrameBox = memo(function FrameBox({ data }: NodeProps<FrameNode>) {
   const zoom = useStore(zoomOf);
-  const { frame, isolated, problems, worst } = data;
+  const { frame, isolated, problems, worst, quota } = data;
   const title = Math.min(48, Math.max(22, 15 / zoom));
   const small = Math.min(30, Math.max(15, 11 / zoom));
   return (
@@ -221,6 +223,17 @@ const FrameBox = memo(function FrameBox({ data }: NodeProps<FrameNode>) {
           <span className={`tnum shrink-0 font-bold ${STATUS_TEXT[worst]}`} style={{ fontSize: small }}>
             문제 {problems}
           </span>
+        ) : null}
+        {quota ? (
+          <button
+            type="button"
+            data-quota={quota.uid}
+            title={`할당량 ${quota.name}: ${quota.item} 를 ${quota.percent}% 썼습니다. 누르면 이 할당량을 봅니다`}
+            className={`tnum nopan shrink-0 rounded-full border px-3 py-0.5 font-semibold hover:bg-sunken ${quota.percent >= QUOTA_WARN ? "border-st-degraded text-st-degraded" : "border-line-strong text-ink-2"}`}
+            style={{ fontSize: small }}
+          >
+            할당량 {quota.percent}%
+          </button>
         ) : null}
         {isolated > 0 ? (
           <button
@@ -477,6 +490,7 @@ function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
   const rawEdges = query.data?.edges;
   const focus = url.focus;
   const focusNode = useMemo(() => (focus ? (rawNodes ?? []).find((n) => n.uid === focus) : undefined), [focus, rawNodes]);
+  const quotas = useMemo(() => namespaceQuotas(rawNodes ?? []), [rawNodes]);
   const filtered = useMemo(() => {
     const all = rawNodes ?? [];
     const links = rawEdges ?? [];
@@ -541,11 +555,11 @@ function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
         selectable: false,
         ariaLabel: `네임스페이스 ${namespaceLabel(frame.namespace)}`,
         style: { pointerEvents: "none" },
-        data: { frame, isolated: filtered.isolatedByNamespace.get(frame.namespace) ?? 0, problems: statuses.length, worst: statuses.length > 0 ? worstStatus(statuses) : null },
+        data: { frame, quota: quotas.get(frame.namespace) ?? null, isolated: filtered.isolatedByNamespace.get(frame.namespace) ?? 0, problems: statuses.length, worst: statuses.length > 0 ? worstStatus(statuses) : null },
       };
     });
     return [...frames, ...boxes, ...resourceNodes];
-  }, [lanes, resourceNodes, filtered, url.uid, focus, around.warnings]);
+  }, [lanes, resourceNodes, filtered, quotas, url.uid, focus, around.warnings]);
   const warnTotal = useMemo(() => [...around.warnings.values()].reduce((a, b) => a + b, 0), [around.warnings]);
 
   // 간선은 배치(=구조)가 바뀔 때만 다시 만든다. 선택된 노드에 닿은 간선만 굵게 바꾼다.
@@ -665,6 +679,11 @@ function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
     (event: MouseEvent, node: AnyNode) => {
       if (node.type === "frame") {
         const namespace = namespaceParam(node.data.frame.namespace);
+        const quota = event.target instanceof Element ? event.target.closest("[data-quota]")?.getAttribute("data-quota") : null;
+        if (quota) {
+          update({ namespace, uid: quota }, { replace: false });
+          return;
+        }
         const isolated = event.target instanceof Element && event.target.closest("[data-isolated]") !== null;
         update(isolated ? { namespace, uid: null, showIsolated: true } : { namespace, uid: null }, { replace: false });
         return;

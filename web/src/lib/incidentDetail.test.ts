@@ -43,3 +43,17 @@ describe("번호로 찾기", () => {
     expect(findIncident([IT], "없음")).toBeNull();
   });
 });
+
+describe("할당량 원인", () => {
+  it("만들지 못한 ReplicaSet 아래에 할당량으로 가는 주소를 단다", () => {
+    const rs: ResourceRef = { uid: "r", kind: "ReplicaSet", namespace: "shop", name: "web-5d9" };
+    const [c] = causesOf([f({ code: "quota", resource: rs, container: undefined, data: { quota: "compute", requested: "requests.memory=512Mi", used: "requests.memory=1Gi", limited: "requests.memory=1Gi", count: 7 } })], START);
+    expect(c?.title).toBe("할당량 compute 을 넘어 Pod 를 만들지 못함 (×7)");
+    expect(c?.detail).toBe("요청 requests.memory=512Mi, 이미 씀 requests.memory=1Gi, 한도 requests.memory=1Gi.");
+    expect(c?.where).toEqual(["web-5d9"]);
+    expect(c?.href).toBe("/find?kind=ResourceQuota&namespace=shop&name=compute");
+    const [l] = causesOf([f({ code: "limitrange", resource: rs, container: undefined, data: { message: "maximum memory usage per Container is 1Gi, but limit is 2Gi" } })], START);
+    expect(l?.title).toBe("LimitRange 의 최소·최대에 걸려 Pod 를 만들지 못함");
+    expect(l?.href).toBeUndefined();
+  });
+});

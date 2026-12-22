@@ -1814,3 +1814,21 @@ func TestExtractPodUses(t *testing.T) {
 		t.Errorf("싣지 말아야 할 것이 있다: %s", b)
 	}
 }
+
+// LimitRanger 가 채운 칸은 어노테이션 하나만 싣는다. 다른 어노테이션은 싣지 않는다.
+func TestExtractPodLimitRanger(t *testing.T) {
+	u := makeObj("v1", "Pod", "default", "web-0")
+	u.SetAnnotations(map[string]string{limitRangerAnnotation: "LimitRanger plugin set: cpu, memory request for container app", "secret-note": "hidden"})
+	b, err := json.Marshal(extractPod(u))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"limitRanger":"LimitRanger plugin set: cpu, memory request for container app"`) || strings.Contains(string(b), "hidden") {
+		t.Errorf("%s", b)
+	}
+	u.SetAnnotations(map[string]string{limitRangerAnnotation: strings.Repeat("x", 2000)})
+	spec := extractPod(u)["spec"].(map[string]interface{})
+	if got := len(spec["limitRanger"].(string)); got != maxLimitRanger {
+		t.Errorf("길이 %d", got)
+	}
+}

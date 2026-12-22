@@ -484,6 +484,13 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	if uses := extractPodUses(raw); len(uses) > 0 {
 		spec["uses"] = uses
 	}
+	// API 서버의 LimitRanger 가 채운 요청·제한 (어노테이션 하나만, 값이 아니라 어느 칸인지만 적힌다)
+	if v := obj.GetAnnotations()[limitRangerAnnotation]; v != "" {
+		if len(v) > maxLimitRanger {
+			v = v[:maxLimitRanger]
+		}
+		spec["limitRanger"] = v
+	}
 	spec["security"] = extractPodSecurity(raw)
 	spec["scheduling"] = extractScheduling(raw)
 	// 어디에 배정될 수 있나: 스케줄링 조건 (값이 아니라 조건만 있는 필드들)
@@ -519,6 +526,11 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	}
 	return result
 }
+
+const (
+	limitRangerAnnotation = "kubernetes.io/limit-ranger"
+	maxLimitRanger        = 512
+)
 
 // maxPodContainers caps how many containers are recorded per Pod.
 const maxPodContainers = 16

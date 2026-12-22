@@ -221,8 +221,28 @@ function coreBlocks(kind: string, d: Obj, spec: Obj, status: Obj): Array<DetailB
   }
 }
 
+/**
+ * API 서버의 LimitRanger 가 채운 칸. 어노테이션 kubernetes.io/limit-ranger 의 모양:
+ * "LimitRanger plugin set: cpu, memory request for container app; cpu limit for init container setup"
+ * 돌려주는 것: 컨테이너 이름 → "cpu request", "memory limit" 같은 칸.
+ */
+export function limitRangerFilled(text: string): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const body = text.replace(/^LimitRanger plugin set:\s*/, "");
+  for (const part of body.split(";")) {
+    const m = /^\s*(.+?) (request|limit) for (?:init )?container (\S+)\s*$/.exec(part);
+    if (!m) continue;
+    const [, names = "", which = "", container = ""] = m;
+    const set = out.get(container) ?? new Set<string>();
+    for (const r of names.split(",")) set.add(`${r.trim()} ${which}`);
+    out.set(container, set);
+  }
+  return out;
+}
+
 function containerGroups(spec: Obj, status: Obj): DetailGroup[] {
   const byName = new Map(list(status.containerStatuses).map((s) => [str(s.name), s]));
+  const filled = limitRangerFilled(str(spec.limitRanger));
   return list(spec.containers).map((c) => {
     const s = byName.get(str(c.name));
     const res = obj(c.resources);
@@ -234,7 +254,12 @@ function containerGroups(spec: Obj, status: Obj): DetailGroup[] {
     if (state.text) rows.push({ key: "상태", value: state.text, ...(state.warn ? { tone: "warn" } : {}) });
     if (restarts !== null) rows.push({ key: "재시작", value: `${restarts}회`, ...(restarts > 0 ? { tone: "warn" } : {}) });
     const names = [...new Set([...Object.keys(requests), ...Object.keys(limits)])].sort();
-    for (const n of names) rows.push({ key: `${n} 요청 / 제한`, value: `${str(requests[n]) || "없음"} / ${str(limits[n]) || "없음"}` });
+    const set = filled.get(str(c.name));
+    for (const n of names) {
+      const from = [set?.has(`${n} request`) ? "요청" : "", set?.has(`${n} limit`) ? "제한" : ""].filter(Boolean);
+      const value = `${str(requests[n]) || "없음"} / ${str(limits[n]) || "없음"}`;
+      rows.push({ key: `${n} 요청 / 제한`, value: from.length ? `${value} (${from.join("·")}은 LimitRange 기본값, 매니페스트에 없음)` : value });
+    }
     if (names.length === 0) rows.push({ key: "요청 / 제한", value: "지정하지 않음" });
     rows.push(...containerSetup(c));
     return { title: str(c.name), rows };

@@ -134,3 +134,24 @@ describe("종류별 설정", () => {
     }
   });
 });
+
+describe("LimitRange 기본값", () => {
+  it("API 서버가 채운 요청·제한을 컨테이너 줄에 표시한다", () => {
+    const bs = detailBlocks("Pod", {
+      spec: {
+        limitRanger: "LimitRanger plugin set: cpu, memory request for container app; memory limit for container app; cpu request for init container setup",
+        containers: [
+          { name: "app", image: "i", resources: { requests: { cpu: "100m", memory: "128Mi" }, limits: { memory: "256Mi" } } },
+          { name: "side", image: "i", resources: { requests: { cpu: "50m" } } },
+        ],
+      },
+      status: {},
+    });
+    const c = find(bs, "containers");
+    expect(c?.groups[0]?.rows.filter((r) => r.key.includes("요청"))).toEqual([
+      { key: "cpu 요청 / 제한", value: "100m / 없음 (요청은 LimitRange 기본값, 매니페스트에 없음)" },
+      { key: "memory 요청 / 제한", value: "128Mi / 256Mi (요청·제한은 LimitRange 기본값, 매니페스트에 없음)" },
+    ]);
+    expect(c?.groups[1]?.rows.find((r) => r.key.includes("요청"))?.value).toBe("50m / 없음");
+  });
+});

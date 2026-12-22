@@ -338,11 +338,14 @@ export function buildWorld(now: number): World {
   def("payments", "pg-gateway", 2);
   def("payments", "settlement-worker", 1, { service: false });
   addStateful("payments", "postgres", 2, "30Gi");
+  add("ResourceQuota", "payments", "compute", {
+    detail: { spec: {}, status: { hard: { "requests.cpu": "8", "requests.memory": "16Gi", pods: "40" }, used: { "requests.cpu": "5200m", "requests.memory": "14Gi", pods: "23" } } } });
 
   def("search", "search-api", 3, { ingress: true });
   def("search", "indexer", 2, { service: false });
   def("search", "suggest", 2);
   addStateful("search", "opensearch", 3, "40Gi");
+  add("ResourceQuota", "search", "compute", { detail: { spec: {}, status: { hard: { "requests.cpu": "12", "requests.memory": "48Gi" }, used: { "requests.cpu": "5", "requests.memory": "21Gi" } } } });
 
   def("batch", "scheduler", 1);
   def("batch", "worker", 3, { service: false });

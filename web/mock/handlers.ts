@@ -33,7 +33,7 @@ import { phaseFinder } from "./phase.ts";
 import { POLICIES, selects, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, manifestHints, type MockWorkload } from "./reach.ts";
 import { pathsOf } from "./paths.ts";
 import { buildRollouts, buildStory } from "./story.ts";
-import { summaryOf } from "./summary.ts";
+import { summaryOf, tightestQuota } from "./summary.ts";
 
 export class MockHttpError extends Error {
   constructor(
@@ -457,7 +457,9 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     const nodes: GraphResponse["nodes"] = [];
     for (const res of w.list) {
       const o = state.get(res.ref.uid);
-      if (o && include.has(res.ref.uid)) nodes.push({ ...res.ref, status: o.status, reason: o.reason });
+      if (!o || !include.has(res.ref.uid)) continue;
+      const quota = res.ref.kind === "ResourceQuota" ? tightestQuota(res.detail) : null;
+      nodes.push({ ...res.ref, status: o.status, reason: o.reason, ...(quota ? { quota } : {}) });
     }
     const truncated = nodes.length > 2000;
     return { at: iso(at), nodes: truncated ? nodes.slice(0, 2000) : nodes, edges, truncated };
