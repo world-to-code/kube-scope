@@ -43,6 +43,8 @@ sidebar:
   - 재시작, 크기 조정, 삭제, 노드 작업은 미리 보기까지만 열고, 실행은 화면에서 누릅니다.
   - `exec`, `port-forward`, `get --raw`, `config`, 파이프와 모르는 인자는 까닭과 함께 거절합니다.
 
+![kubectl 입력: exec 를 적으면 Pod 의 터미널 탭을 쓰라고 거절합니다](../../../assets/screens/kubectl-bar.png)
+
 ## 자주 쓰는 화면
 
 ### 장애
