@@ -1,0 +1,104 @@
+---
+// 장애 하나를 따라가는 단계: 위에 단계 탭, 아래에 그 단계의 캡처 하나.
+// 몇 초마다 다음 단계로 넘어가며, 마우스를 올리거나 탭을 누르면 멈춘다. 움직임을 줄인 설정이면 넘어가지 않는다.
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface TourStep {
+  title: string;
+  text: string;
+  src: ImageMetadata;
+  alt: string;
+  path: string;
+}
+interface Props {
+  steps: TourStep[];
+}
+const { steps } = Astro.props;
+---
+
+<div class="ks-tour" data-ks-tour>
+  <div class="ks-tour-tabs" role="tablist" aria-label="장애를 따라가는 단계">
+    {
+      steps.map((s, i) => (
+        <button type="button" role="tab" id={`ks-tour-tab-${i}`} aria-controls={`ks-tour-panel-${i}`} aria-selected={i === 0 ? "true" : "false"} tabindex={i === 0 ? 0 : -1} data-i={i}>
+          <span class="ks-tour-bar" aria-hidden="true"><i /></span>
+          <span class="ks-tour-n">{String(i + 1).padStart(2, "0")}</span>
+          <span class="ks-tour-title">{s.title}</span>
+          <span class="ks-tour-text" set:html={s.text} />
+        </button>
+      ))
+    }
+  </div>
+  <figure class="ks-shot ks-tour-stage">
+    <div class="ks-shot-bar" aria-hidden="true">
+      <span /><span /><span />
+      {steps.map((s, i) => <code data-i={i} class:list={{ "is-on": i === 0 }}>kubescope{s.path}</code>)}
+    </div>
+    <div class="ks-tour-frames">
+      {
+        steps.map((s, i) => (
+          <div role="tabpanel" id={`ks-tour-panel-${i}`} aria-labelledby={`ks-tour-tab-${i}`} data-i={i} class:list={{ "is-on": i === 0 }}>
+            <Image src={s.src} alt={s.alt} loading={i === 0 ? "eager" : "lazy"} />
+          </div>
+        ))
+      }
+    </div>
+  </figure>
+</div>
+
+<script>
+  const DWELL = 7000;
+  for (const root of document.querySelectorAll<HTMLElement>("[data-ks-tour]")) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const parts = [...root.querySelectorAll<HTMLElement>(".ks-tour-frames > [data-i], .ks-shot-bar code")];
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let cur = 0;
+    let timer = 0;
+    let held = still;
+    const show = (i: number, focus = false) => {
+      cur = (i + tabs.length) % tabs.length;
+      for (const t of tabs) {
+        const on = Number(t.dataset.i) === cur;
+        t.setAttribute("aria-selected", String(on));
+        t.tabIndex = on ? 0 : -1;
+        t.classList.remove("is-run");
+      }
+      for (const p of parts) p.classList.toggle("is-on", Number(p.dataset.i) === cur);
+      if (focus) tabs[cur].focus();
+      run();
+    };
+    const run = () => {
+      clearTimeout(timer);
+      if (held) return;
+      const t = tabs[cur];
+      void t.offsetWidth; // 진행 막대를 처음부터 다시
+      t.classList.add("is-run");
+      timer = window.setTimeout(() => show(cur + 1), DWELL);
+    };
+    const hold = (v: boolean) => {
+      held = v || still;
+      if (held) {
+        clearTimeout(timer);
+        for (const t of tabs) t.classList.remove("is-run");
+      } else run();
+    };
+    root.classList.add("is-live");
+    tabs.forEach((t, i) => {
+      t.addEventListener("click", () => {
+        hold(true);
+        show(i);
+      });
+      t.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          hold(true);
+          show(cur + (e.key === "ArrowRight" ? 1 : -1), true);
+        }
+      });
+    });
+    root.addEventListener("mouseenter", () => hold(true));
+    // 화면에 보일 때만 넘어간다.
+    new IntersectionObserver(([e]) => hold(!e.isIntersecting)).observe(root);
+  }
+</script>

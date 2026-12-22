@@ -99,7 +99,7 @@
   background: var(--sl-color-black);
 }
 
-/* 기능 타일: 6칸 격자에 큰 칸과 작은 칸을 번갈아 놓는다 (4·2, 2·4, 3·3) */
+/* 기능 칸: 같은 크기 3×2. 캡처는 16:10 으로 잘라 두었고 아래쪽이 흐려진다 */
 .sl-markdown-content .ks-tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
@@ -107,30 +107,7 @@
 }
 @media (min-width: 60rem) {
   .sl-markdown-content .ks-tiles {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .sl-markdown-content .ks-tiles > :nth-child(1),
-  .sl-markdown-content .ks-tiles > :nth-child(4) {
-    grid-column: span 4;
-  }
-  .sl-markdown-content .ks-tiles > :nth-child(2),
-  .sl-markdown-content .ks-tiles > :nth-child(3) {
-    grid-column: span 2;
-  }
-  .sl-markdown-content .ks-tiles > :nth-child(5),
-  .sl-markdown-content .ks-tiles > :nth-child(6) {
-    grid-column: span 3;
-  }
-  /* 큰 칸은 낮고 넓게, 옆의 작은 칸은 그 높이에 맞춰 캡처를 채운다 */
-  .sl-markdown-content .ks-tiles > :nth-child(1) img,
-  .sl-markdown-content .ks-tiles > :nth-child(4) img {
-    aspect-ratio: 2.1 / 1;
-  }
-  .sl-markdown-content .ks-tiles > :nth-child(2) img,
-  .sl-markdown-content .ks-tiles > :nth-child(3) img {
-    flex: 1 1 auto;
-    min-height: 9rem;
-    aspect-ratio: auto;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 .sl-markdown-content .ks-tile {
@@ -152,14 +129,15 @@
   transform: translateY(-2px);
 }
 .sl-markdown-content .ks-tile img {
-  margin: 0 0 0.5rem;
-  width: 100%;
-  aspect-ratio: 16 / 9;
+  width: calc(100% - 1.5rem);
+  margin: 0.75rem 0.75rem 0.25rem;
+  aspect-ratio: 16 / 10;
   object-fit: cover;
   object-position: top left;
-  border: 0;
-  border-bottom: 1px solid var(--sl-color-gray-5);
-  border-radius: 0;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+  -webkit-mask-image: linear-gradient(to bottom, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 .ks-tile-title {
   padding-inline: 1rem;
@@ -443,81 +421,108 @@
   color: var(--sl-color-white);
 }
 
-/* 따라가 보기: 좁은 화면은 단계마다 캡처를 아래에 */
-.sl-markdown-content .ks-story-steps {
+/* 따라가 보기: 위에 단계 탭, 아래에 캡처 하나 */
+.sl-markdown-content .ks-tour-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+  margin-bottom: 1.25rem;
+}
+@media (min-width: 60rem) {
+  .sl-markdown-content .ks-tour-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.sl-markdown-content .ks-tour-tabs button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
   margin: 0;
-  padding: 0;
-  list-style: none;
+  padding: 0.9rem 0 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--sl-color-gray-3);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.25s;
 }
-.sl-markdown-content .ks-story-step {
-  margin: 0 0 2.5rem;
+.sl-markdown-content .ks-tour-tabs button:hover,
+.sl-markdown-content .ks-tour-tabs button[aria-selected="true"] {
+  opacity: 1;
 }
-.sl-markdown-content .ks-story-step h3 {
-  margin: 0.25rem 0 0.5rem;
+.sl-markdown-content .ks-tour-tabs button:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 4px;
+  border-radius: 0.25rem;
 }
-.sl-markdown-content .ks-story-n {
+.ks-tour-bar {
+  position: relative;
+  height: 2px;
+  margin-bottom: 0.6rem;
+  background: var(--sl-color-gray-5);
+  overflow: hidden;
+}
+.ks-tour-bar i {
+  position: absolute;
+  inset: 0;
+  background: var(--sl-color-accent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+[aria-selected="true"] .ks-tour-bar i {
+  transform: scaleX(1);
+}
+.ks-tour.is-live .is-run .ks-tour-bar i {
+  animation: ks-fill 7s linear forwards;
+}
+@keyframes ks-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.ks-tour-n {
   font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-sm);
+  font-size: var(--sl-text-xs);
   font-weight: 600;
   color: var(--sl-color-accent-high);
 }
-.sl-markdown-content .ks-story-inline {
-  margin-top: 1rem;
+.ks-tour-title {
+  font-weight: 600;
+  color: var(--sl-color-white);
 }
-.sl-markdown-content .ks-story-stage {
+.ks-tour-text {
+  font-size: var(--sl-text-sm);
+  line-height: 1.55;
+}
+@media (max-width: 59.99rem) {
+  .ks-tour-text {
+    display: none;
+  }
+}
+.ks-tour-stage .ks-shot-bar code {
   display: none;
 }
-/* 넓은 화면: 오른쪽 캡처가 붙어 있고 지나가는 단계에 맞춰 바뀐다 */
-@media (min-width: 60rem) {
-  .sl-markdown-content .ks-story.is-live {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    gap: 3rem;
-  }
-  .ks-story.is-live .ks-story-step {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    min-height: 62vh;
-    margin: 0;
-    padding-inline-start: 1.25rem;
-    border-inline-start: 2px solid var(--sl-color-gray-5);
-    opacity: 0.4;
-    transition: opacity 0.4s, border-color 0.4s;
-  }
-  .ks-story.is-live .ks-story-step[aria-current] {
-    opacity: 1;
-    border-color: var(--sl-color-accent);
-  }
-  .ks-story.is-live .ks-story-inline {
-    display: none;
-  }
-  .sl-markdown-content .ks-story.is-live .ks-story-stage {
-    display: block;
-    position: sticky;
-    top: calc(var(--sl-nav-height, 4rem) + 12vh);
-    align-self: start;
-    margin-top: 10vh;
-  }
-  .ks-story-stage .ks-shot-bar code {
-    display: none;
-  }
-  .ks-story-stage .ks-shot-bar code.is-on {
-    display: inline;
-  }
-  .ks-story-frames {
-    display: grid;
-  }
-  .sl-markdown-content .ks-story-frames img {
-    grid-area: 1 / 1;
-    opacity: 0;
-    transform: scale(1.01);
-    transition: opacity 0.45s ease, transform 0.6s ease;
-  }
-  .sl-markdown-content .ks-story-frames img.is-on {
-    opacity: 1;
-    transform: none;
-  }
+.ks-tour-stage .ks-shot-bar code.is-on {
+  display: inline;
+}
+.ks-tour-frames {
+  display: grid;
+}
+.ks-tour-frames > div {
+  grid-area: 1 / 1;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.45s ease, visibility 0s 0.45s;
+}
+.ks-tour-frames > div.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.45s ease;
 }
 
 /* 부드러운 색 띠 (비교 표) */
