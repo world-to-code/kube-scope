@@ -103,9 +103,9 @@ export function buildFixes(now: number): { fixes: Fix[]; reviews: Record<string,
       before: "준비 실패 시간당 70회", after: "준비 실패 시간당 71회", canRework: true, reworkLeft: 1,
     },
     actions: [
-      { id: "act_fix_reverify", value: "d3m0reco0003", label: "다시 확인", style: "primary", confirm: { title: "다시 확인", text: "지금 자료로 반영 결과를 다시 봅니다. 기준을 지키면 ‘나아짐’ 으로 바뀝니다. 저장소는 바꾸지 않습니다.", ok: "다시 확인" } },
-      { id: "act_fix_rework", value: "d3m0reco0003", label: "다시 고치기" },
-      { id: "act_fix_revert", value: "d3m0reco0003", label: "되돌리기", style: "danger" },
+      { id: "act_fix_reverify", value: "d3m0reco0003", label: "다시 확인", confirm: { title: "다시 확인", text: "지금 자료로 반영 결과를 다시 봅니다. 기준을 지키면 ‘나아짐’ 으로 바뀝니다. 저장소는 바꾸지 않습니다.", ok: "다시 확인" } },
+      { id: "act_fix_rework", value: "d3m0reco0003", label: "다시 고치기", style: "primary" },
+      { id: "act_fix_revert", value: "d3m0reco0003", label: "되돌리기" },
       { id: "act_fix_discard", value: "d3m0reco0003", label: "그대로 두기" },
     ],
     report: {
