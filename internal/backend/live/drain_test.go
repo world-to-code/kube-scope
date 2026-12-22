@@ -78,7 +78,11 @@ func TestDrainNode(t *testing.T) {
 			evicted: []string{"run web-1", "run db-0", "run pay-1"},
 			results: map[string]string{"web-1": "error"}, hidden: map[string]int{"ok": 1},
 			audits: []string{"started|", "unknown|error", "done|ok", "done|ok", "done|"}},
-		{name: "cordon 만 받았다", body: `{"name":"n1","uid":"n-1"}`, grants: []access.Grant{func() access.Grant { g := grant(access.NodeCordon, n1); g.Expires = time.Now().Add(time.Hour); return g }()},
+		{name: "cordon 만 받았다", body: `{"name":"n1","uid":"n-1"}`, grants: []access.Grant{func() access.Grant {
+			g := grant(access.NodeCordon, n1)
+			g.Expires = time.Now().Add(time.Hour)
+			return g
+		}()},
 			status: 403, audits: []string{"denied|forbidden"}},
 		{name: "다른 노드", body: `{"name":"n2","uid":"n-1"}`, grants: []access.Grant{drain}, status: 404, audits: []string{"denied|not_found"}},
 		{name: "모르는 필드", body: `{"name":"n1","uid":"n-1","force":true}`, grants: []access.Grant{drain}, status: 400},
