@@ -1,0 +1,23 @@
+---
+// 장애 하나를 따라가는 한 단계: 번호, 제목, 글, 캡처. 홀수와 짝수가 좌우를 바꾼다.
+import type { ImageMetadata } from "astro";
+import Shot from "./Shot.astro";
+
+interface Props {
+  n: number;
+  title: string;
+  src: ImageMetadata;
+  alt: string;
+  path: string;
+}
+const { n, title, src, alt, path } = Astro.props;
+---
+
+<section class="ks-step">
+  <div class="ks-step-text">
+    <p class="ks-step-n">{String(n).padStart(2, "0")}</p>
+    <h3>{title}</h3>
+    <slot />
+  </div>
+  <Shot src={src} alt={alt} path={path} />
+</section>

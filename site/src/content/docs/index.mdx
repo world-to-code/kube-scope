@@ -1,10 +1,10 @@
 ---
 title: KubeScope
-description: 쿠버네티스 클러스터에서 무슨 일이 언제 일어났는지 시간 순서대로 되짚는 대시보드
+description: 지나간 장애를 시각 순서대로 다시 재생하는 쿠버네티스 대시보드
 template: splash
 hero:
-  title: 클러스터의 지난 일을 시간 순서로 되짚습니다
-  tagline: 배포가 어떻게 진행됐는지, 어느 Pod 가 왜 재시작했는지, 경고가 언제부터 쌓였는지를 한 화면에서 봅니다. 이미 사라진 Pod 와 Event 도 보존 기간 안이면 남아 있습니다.
+  title: 지나간 장애를 <span class="ks-accent">다시 재생합니다</span>
+  tagline: 쿠버네티스는 Event 를 1시간 뒤에 지우고, 지워진 Pod 는 아무것도 남기지 않습니다. KubeScope 는 리소스가 바뀔 때마다 기록해 두었다가, 장애 앞뒤에 무엇이 어떤 순서로 바뀌었는지 보여 줍니다.
   actions:
     - text: 데모 열기
       link: /kube-scope/demo/
@@ -22,57 +22,67 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid, LinkCard, Tabs, TabItem } from "@astrojs/starlight/components";
-import { Image } from "astro:assets";
+import { LinkCard, CardGrid, Tabs, TabItem } from "@astrojs/starlight/components";
+import Shot from "../../components/Shot.astro";
+import Step from "../../components/Step.astro";
+import Tile from "../../components/Tile.astro";
 import overview from "../../assets/screens/overview.png";
-import incidents from "../../assets/screens/incidents.png";
-import replay from "../../assets/screens/replay.png";
+import incident from "../../assets/screens/landing-incident.png";
+import replay from "../../assets/screens/landing-replay.png";
 import graph from "../../assets/screens/graph.png";
+import reach from "../../assets/screens/reach.png";
+import ecosystem from "../../assets/screens/ecosystem.png";
+import channel from "../../assets/screens/channel.png";
+import changes from "../../assets/screens/changes.png";
 import quarantine from "../../assets/screens/security-quarantine.png";
 
-<Image src={overview} alt="개요 화면: 격리된 파드와 정할 수정안, 지금 문제가 있는 워크로드, 경고 추이와 최근 배포" />
+<Shot src="/kube-scope/replay.gif" path="/replay/checkout-api" width={960} height={600} eager alt="재연 화면이 재생되는 모습: 설정 변경, 생존 검사 실패, 재시작 반복, Deployment 저하가 단계 기록에 차례로 쌓이고 관계 그림의 Pod 가 빨갛게 바뀝니다">
+  데모의 checkout-api 장애를 재생한 모습입니다. ConfigMap 을 바꾼 뒤 생존 검사가 실패하기 시작해, Pod 가 재시작을 되풀이하다 Deployment 가 저하로 바뀝니다.
+</Shot>
 
-<p class="ks-caption">데모의 가짜 클러스터입니다. 같은 화면을 설치 없이 <a href="/kube-scope/demo/" target="_blank">데모</a>에서 눌러 볼 수 있습니다.</p>
+<ul class="ks-facts">
+  <li><strong>읽기 권한만</strong>에이전트는 get, list, watch 만 씁니다</li>
+  <li><strong>지워진 것까지</strong>사라진 Pod 와 Event 도 보존 기간(기본 7일) 동안</li>
+  <li><strong>생태계 40종</strong>Istio, Flux, KEDA, cert-manager 등의 CRD</li>
+  <li><strong>Helm 차트 하나</strong>PostgreSQL 하나에 기록을 쌓습니다</li>
+</ul>
 
-## 이런 때 씁니다
+## 장애 하나를 따라가 봅니다
 
-<CardGrid>
-  <Card title="배포한 뒤 오류가 늘었다" icon="rocket">
-    배포 기록에서 그 배포를 고르면 새 ReplicaSet 이 생기고 Pod 가 바뀐 과정을 다시 재생합니다. 같은 시간선에 커밋과 PR, 함께 바뀐 ConfigMap, 첫 경고가 놓입니다.
-  </Card>
-  <Card title="밤새 Pod 가 재시작했다" icon="warning">
-    장애 화면이 재시작·OOM·크래시 루프를 워크로드별로 묶고, 그때의 메모리 한도와 사용량, 종료 코드, 앞서 있었던 변경을 근거로 붙입니다.
-  </Card>
-  <Card title="누가 무엇을 바꿨는지 모른다" icon="magnifier">
-    리소스마다 상태와 설정이 언제 어떻게 바뀌었는지 남습니다. kubectl, Helm, Argo CD 가운데 어느 도구가 바꿨는지도 함께 봅니다.
-  </Card>
-  <Card title="파드가 공격받았다" icon="error">
-    보안 도구가 파드를 격리하면 셸에서 실행한 명령, 막힌 실행, 알림, 격리, 새 Pod 를 시각 순으로 잇습니다.
-  </Card>
-</CardGrid>
+<Step n={1} title="개요에서 문제를 봅니다" src={overview} path="/" alt="개요 화면: 지금 문제가 있는 워크로드 목록과 경고 이벤트 추이, 최근 배포">
+  checkout-api 가 맨 위에 빨갛게 뜹니다. Pod 하나가 `CrashLoopBackOff` 라는 것, 몇 분째인지, 그 앞에 있었던 설정 변경이 한 줄에 같이 붙습니다.
+</Step>
 
-## 화면 둘러보기
+<Step n={2} title="장애 화면에서 근거를 봅니다" src={incident} path="/incidents/checkout-api" alt="checkout-api 장애 상세: 크래시 루프, 재시작 6회, 원인 근거와 3분 전의 ConfigMap 변경">
+  언제 시작해 얼마나 갔는지, 몇 번 재시작했는지, 종료 코드가 무엇이었는지를 기록으로 보입니다. 3분 전의 `checkout-api-config` 변경처럼 앞서 있었던 일은 경과에 함께 놓고, 근거가 확실한 것만 "원인" 이라고 씁니다.
+</Step>
 
-<Tabs>
-  <TabItem label="장애와 근거">
-    <Image src={incidents} alt="장애 화면: 지난 24시간의 장애를 워크로드별로 묶고 한 줄 결론과 걸린 시간을 보여 줍니다" />
-    지난 기간의 장애를 워크로드별로 묶습니다. 장애마다 그때의 한도와 사용량, 앞서 있었던 배포·설정 변경을 "원인", "가능성 높음", "참고" 로 나눠 붙입니다. 원인이라고 단정하지는 않습니다.
-  </TabItem>
-  <TabItem label="배포 재연">
-    <Image src={replay} alt="재연 화면: 관계 그림에서 문제가 난 Pod 가 빨갛게 표시되고, 오른쪽에 단계 기록이 시간 순으로 쌓입니다" />
-    워크로드 하나에 구간 동안 일어난 일을 관계 그림, Pod 별 생애, 단계 기록으로 다시 재생합니다. 재생 위치를 옮기면 그 시각의 상태가 그림에 그려집니다.
-  </TabItem>
-  <TabItem label="관계 그래프">
-    <Image src={graph} alt="관계 그래프: 네임스페이스 상자 안에 워크로드, ReplicaSet, Pod, Service, 노드가 이어져 있습니다" />
-    네임스페이스 상자 안에 워크로드, Pod, Service, 경로, 볼륨, 노드가 어떻게 이어져 있는지 봅니다. 아래의 시점 이동으로 과거 어느 때의 모습도 그립니다.
-  </TabItem>
-  <TabItem label="격리된 파드">
-    <Image src={quarantine} alt="보안 화면의 격리된 파드 탭: 터미널 접속, 권한 상승 시도, 차단, 격리까지 실행 기록이 시간 순으로 놓입니다" />
-    격리된 파드마다 근거, 공격 흐름, 대응 시간을 한 화면에 놓습니다. 실행한 명령은 그 파드의 로그를 볼 권한이 있는 사람에게만 보입니다.
-  </TabItem>
-</Tabs>
+<Step n={3} title="재연으로 순서를 다시 봅니다" src={replay} path="/replay/checkout-api" alt="checkout-api 재연: 관계 그림에서 크래시 루프 Pod 가 빨갛고, 단계 기록에 설정 변경부터 Deployment 저하까지 쌓여 있습니다">
+  맨 위의 움직이는 그림이 이 단계입니다. 장애 10분 전부터 상태 변화와 Event 를 재생 막대로 넘겨 보면, 설정 변경 → 생존 검사 실패 → 재시작 반복 → Deployment 저하의 순서가 그림 위에서 다시 일어납니다.
+</Step>
 
-메뉴마다 보는 것은 [화면 둘러보기](/kube-scope/guide/screens/)에 있습니다.
+## 그 밖에 보는 것
+
+<div class="ks-tiles">
+  <Tile href="/kube-scope/guide/screens/" title="관계 그래프" src={graph} alt="관계 그래프: 네임스페이스 안의 워크로드, Pod, Service, 노드">
+    워크로드, Pod, Service, 경로, 볼륨, 노드가 이어진 모습을 지금이나 과거 어느 시각으로든 그립니다.
+  </Tile>
+  <Tile href="/kube-scope/guide/screens/" title="통신 확인" src={reach} alt="통신 확인: 네임스페이스 사이에 허용된 통신과 막힌 통신">
+    네트워크 정책을 계산해 어디서 어디로 보낼 수 있는지 보이고, 정책을 고치기 전에 영향을 미리 봅니다.
+  </Tile>
+  <Tile href="/kube-scope/guide/ecosystem/" title="생태계 리소스" src={ecosystem} alt="VirtualService 목록: 호스트, 입구, 나눔 칸">
+    Istio VirtualService, Flux Kustomization, KEDA ScaledObject 를 하는 일에 맞는 메뉴와 그래프 자리에 놓습니다.
+  </Tile>
+  <Tile href="/kube-scope/guide/features/" title="변화 기록" src={changes} alt="변화 기록: 리소스마다 상태와 설정이 바뀐 시각과 바꾼 도구">
+    무엇이 언제 바뀌었는지, kubectl·Helm·Argo CD 가운데 누가 바꿨는지 남깁니다. 배포 중 잠깐의 준비 실패는 나빠짐으로 세지 않습니다.
+  </Tile>
+  <Tile href="/kube-scope/guide/channels/" title="채널과 수정안" src={channel} alt="채널: 알림 카드와 챗봇 답, 수정안 PR">
+    알림을 채널로 받고, 챗봇이 기록을 읽어 원인을 설명하고, 고칠 YAML 을 PR 로 올립니다.
+  </Tile>
+  <Tile href="/kube-scope/guide/screens/" title="격리된 파드" src={quarantine} alt="격리된 파드: 셸 명령, 막힌 실행, 격리까지의 시간선">
+    보안 도구가 파드를 격리하면 실행한 명령, 막힌 실행, 알림, 새 Pod 를 시각 순서로 잇습니다.
+  </Tile>
+</div>
 
 ## 다른 도구와 다른 점
 
@@ -133,7 +143,7 @@ flowchart LR
 
 <CardGrid>
   <LinkCard title="빠르게 써 보기" description="노트북의 kind 클러스터에서 5분 안에" href="/kube-scope/start/quickstart/" />
-  <LinkCard title="할 수 있는 일" description="기록 보기, 화면에서 바로 하기, 알림, 권한 관리" href="/kube-scope/guide/features/" />
-  <LinkCard title="권한 구조" description="두 겹 검사와 사용자 신원이 맞물리는 방식" href="/kube-scope/design/access-model/" />
-  <LinkCard title="AI 에이전트 잇기 (MCP)" description="읽기 전용 도구 여덟 개, 답마다 화면 링크" href="/kube-scope/guide/mcp/" />
+  <LinkCard title="화면 둘러보기" description="메뉴마다 보는 것과 누르는 것" href="/kube-scope/guide/screens/" />
+  <LinkCard title="권한 구조" description="KubeScope 권한과 RBAC 두 겹 검사" href="/kube-scope/design/access-model/" />
+  <LinkCard title="AI 에이전트 잇기 (MCP)" description="읽기 전용 도구, 답마다 화면 링크" href="/kube-scope/guide/mcp/" />
 </CardGrid>
