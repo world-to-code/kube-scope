@@ -24,22 +24,26 @@ const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.m
  * 워크로드를 재시작하거나 크기를 바꾼다. 서버가 로그인한 사용자의 권한으로 먼저 확인하고(dry-run), 한 번 더 눌러야 바꾼다.
  * 다른 리소스에 다시 쓰지 않도록 key 를 준다.
  */
-export function WorkloadActions({ target }: { target: ResourceRef }) {
-  const [action, setAction] = useState<Action>("restart");
-  const [state, setState] = useState<State>({ at: "closed" });
-  const [size, setSize] = useState("");
+/** open 은 kubectl 입력이 연 작업이다. 미리 보기까지만 하고 실행은 사람이 누른다. */
+export function WorkloadActions({ target, open }: { target: ResourceRef; open?: { action: Action; replicas: string } | undefined }) {
+  const ready = open && (open.action === "restart" || (/^\d{1,3}$/.test(open.replicas) && Number(open.replicas) <= MAX));
+  const [action, setAction] = useState<Action>(open?.action ?? "restart");
+  const [state, setState] = useState<State>(!open ? { at: "closed" } : ready ? { at: "checking" } : { at: "edit" });
+  const [size, setSize] = useState(open?.action === "scale" ? open.replicas : "");
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
 
   const { kind, namespace, name, uid } = target;
   const replicas = Number(size);
   const base = (next: Action): WorkloadChange => ({ action: next, kind, namespace, name, uid, ...(next === "scale" ? { replicas } : {}) });
 
   const check = async (next: Action) => {
+    setState({ at: "checking" });
+    await preview(next);
+  };
+  const preview = async (next: Action) => {
     request.current?.abort();
     const mine = new AbortController();
     request.current = mine;
-    setState({ at: "checking" });
     let after: State;
     try {
       after = { at: "ready", result: await api.changeWorkload({ ...base(next), preview: true }, mine.signal) };
@@ -74,6 +78,14 @@ export function WorkloadActions({ target }: { target: ResourceRef }) {
     if (!/^\d{1,3}$/.test(size) || replicas > MAX) setState({ at: "edit", message: `0에서 ${MAX} 사이의 수를 적으세요.` });
     else void check("scale");
   };
+
+  // 처음 한 번만: kubectl 입력이 연 작업의 미리 보기
+  const first = useRef(ready ? open.action : null);
+  useEffect(() => {
+    if (first.current && canChange(kind)) void preview(first.current);
+    return () => request.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 처음 열 때만
+  }, []);
 
   if (!canChange(kind)) return null;
   const busy = state.at === "checking" || state.at === "running";

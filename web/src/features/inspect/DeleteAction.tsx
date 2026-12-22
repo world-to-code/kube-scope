@@ -19,19 +19,22 @@ const EFFECT: Record<string, string> = {
  * 리소스 하나를 지운다. 서버가 로그인한 사용자의 권한으로 먼저 확인하고(dry-run), 이름을 적어야 지울 수 있다.
  * Pod 는 이름을 적지 않는다. 다른 리소스에 다시 쓰지 않도록 key 를 준다.
  */
-export function DeleteAction({ target }: { target: ResourceRef }) {
-  const [state, setState] = useState<State>({ at: "closed" });
+/** open 은 kubectl 입력이 연 것이다. 미리 보기까지만 하고, 이름을 적고 눌러야 지운다. */
+export function DeleteAction({ target, open = false }: { target: ResourceRef; open?: boolean }) {
+  const [state, setState] = useState<State>(open ? { at: "checking" } : { at: "closed" });
   const [typed, setTyped] = useState("");
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
 
   const { kind, namespace, name, uid } = target;
   const body = { kind, namespace, name, uid };
   const check = async () => {
-    const mine = new AbortController();
-    request.current = mine;
     setTyped("");
     setState({ at: "checking" });
+    await preview();
+  };
+  const preview = async () => {
+    const mine = new AbortController();
+    request.current = mine;
     let next: State;
     try {
       next = { at: "ready", result: await api.deleteResource({ ...body, preview: true }, mine.signal) };
@@ -40,6 +43,12 @@ export function DeleteAction({ target }: { target: ResourceRef }) {
     }
     if (!mine.signal.aborted) setState(next);
   };
+  const first = useRef(open);
+  useEffect(() => {
+    if (first.current) void preview();
+    return () => request.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 처음 열 때만
+  }, []);
   const run = async () => {
     setState({ at: "running" });
     try {

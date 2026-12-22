@@ -288,3 +288,16 @@ describe("NodeLogsPanel", () => {
     expect(await screen.findByText(/노드 로그 조회를 켜지 않았습니다/)).toBeInTheDocument();
   });
 });
+
+describe("kubectl 입력이 연 작업", () => {
+  it("미리 보기까지만 하고 실행은 누를 때 한다", async () => {
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ unschedulable: true, applied: false, at: "2026-12-22T00:00:00Z" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    renderApp(<NodeActions target={{ uid: "n-1", kind: "Node", namespace: "", name: "n1" }} open="cordon" />);
+    await screen.findByRole("button", { name: /^배치 멈추기$|실행|멈추기/ });
+    expect(sent).toEqual([{ action: "cordon", name: "n1", uid: "n-1", preview: true }]);
+  });
+});
