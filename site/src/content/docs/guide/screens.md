@@ -188,7 +188,7 @@ AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않습니다.
 
 ## 재연
 
-![재연 화면: 왼쪽에 관계 그림, 오른쪽에 주요 단계](../../../assets/screens/replay.png)
+<img src="/kube-scope/replay.gif" width="960" height="600" alt="재연을 재생하는 모습: 장애 목록에서 checkout-api 를 고르고 재연으로 들어가 재생하면, 설정 변경부터 Deployment 저하까지 단계 기록이 차례로 쌓이고 관계 그림의 Pod 가 빨갛게 바뀝니다" />
 
 **재연** 은 워크로드 하나가 바뀐 과정을 처음부터 다시 보여 줍니다. 메뉴에 따로 없고 개요, 장애, 이벤트, 변화 기록, 배포 기록, 보안에서 들어갑니다.
 
