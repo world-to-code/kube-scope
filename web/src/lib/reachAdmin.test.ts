@@ -29,3 +29,10 @@ describe("Antrea 의 설명", () => {
     expect(explainStep(step({ tier: "antrea", rule: "securityops 계층 규칙 no-web(1번째)", policies: [acnp] }), "web", "db")).toBe("Antrea 정책 drop-web (securityops 계층 규칙 no-web(1번째)) 에서 막습니다.");
   });
 });
+
+describe("Istio 의 설명", () => {
+  it("PeerAuthentication 과 ALLOW", () => {
+    const pa = { uid: "p", kind: "PeerAuthentication", namespace: "istio-system", name: "default" };
+    expect(explainStep(step({ tier: "istio", rule: "PeerAuthentication STRICT: 메시 밖의 평문", policies: [pa] }), "web", "db")).toBe("Istio 정책 default (PeerAuthentication STRICT: 메시 밖의 평문) 에서 막습니다.");
+  });
+});

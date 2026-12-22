@@ -804,13 +804,14 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
 - 한쪽의 계산 순서: AdminNetworkPolicy(priority 가 작은 것부터, 정책 안에서는 규칙 순서) → NetworkPolicy·Cilium 정책 → BaselineAdminNetworkPolicy → 허용. 관리자 정책에서 맞는 규칙의 `Allow`·`Deny` 가 곧 결과이고, `Pass` 면 NetworkPolicy 로 넘긴다. 기준선은 NetworkPolicy 가 고르지 않은 Pod 에만 쓴다. 같은 priority 끼리는 이름 순으로 본다.
 - Calico 정책이 있으면 NetworkPolicy 자리에서 Calico 의 계층으로 계산한다. 계층은 Tier 의 `order` 순(없는 계층은 맨 뒤, 모으지 못한 default 계층은 1000000), 계층 안에서는 정책 `order` 순(없으면 맨 뒤, 같으면 이름 순)이다. 첫 번째로 맞는 규칙의 `Allow`·`Deny` 가 결과이고, `Pass` 는 다음 계층, `Log` 는 다음 규칙이다. 그 계층에 이 Pod 를 고른 정책이 있는데 맞는 규칙이 없으면 계층 끝에서 막힌다 (`defaultAction: Pass` 면 다음 계층). Kubernetes NetworkPolicy 는 default 계층의 order 1000 자리에 있다. 선택자 식(`==`, `!=`, `has()`, `in`, `not in`, `contains`, `starts with`, `ends with`, `!`, `&&`, `||`), `nets`·`notNets`, 포트(번호, `a:b`, 이름), 프로토콜을 본다. 서비스 계정·서비스 조건은 `unknown`, 호스트 끝점에만 쓰는 정책(`doNotTrack`, `preDNAT`, `applyOnForward`)은 뺀다. 이때 `tier` 는 `calico`, `rule` 은 `security 계층 2번째 규칙`(계층 끝에서 막혔으면 `security 계층`)이다.
 - Antrea 정책이 있으면 계층(Tier)의 priority(기본 계층 Emergency 50, SecurityOps 100, NetworkOps 150, Platform 200, Application 250, Baseline 253), 정책 priority(같으면 클러스터 정책이 먼저), 규칙 순서로 첫 번째로 맞는 규칙이 정한다. `Allow`·`Drop`·`Reject` 가 결과이고 `Pass` 는 남은 계층을 건너뛰고 NetworkPolicy 로 넘긴다. Calico 와 달리 계층 끝에서 막지 않는다. Baseline 계층은 NetworkPolicy 가 고르지 않은 Pod 에만 쓴다. 모르는 계층의 정책은 읽지 못한 것으로 보아 `unknown` 이 된다. `group`, `serviceAccount`, `service`, `toServices` 는 계산하지 않아 `unknown` 이다. 이때 `tier` 는 `antrea`, `rule` 은 `securityops 계층 규칙 no-web(1번째)` 이다.
+- 받는 Pod 가 Istio 메시에 들었으면(에이전트가 `istio-proxy` 컨테이너, `sidecar.istio.io/status`, `ambient.istio.io/redirection` 으로 알아 `spec.mesh` 에 적는다) 네트워크 정책이 열어 둔 통신을 메시가 한 번 더 거른다. PeerAuthentication 이 STRICT 면(워크로드 > 네임스페이스 > 루트 `istio-system`, 포트 설정이 앞선다) 메시 밖에서 오는 통신은 막힌다. AuthorizationPolicy 는 CUSTOM(외부 인가라 `unknown`) → DENY → ALLOW 순이고, ALLOW 정책이 걸려 있으면 맞는 규칙이 있어야 통한다. 출발지의 principals·namespaces 는 메시 안의 상대만 갖는다(신뢰 도메인은 보지 않는다). 메서드·경로·호스트 조건은 요청마다 달라 `l7: ["http"]` 로 "일부 요청만" 을 알린다. `when`, `requestPrincipals`, `remoteIpBlocks` 는 `unknown`. 웨이포인트에 거는 정책(`targetRefs`)은 뺀다. 이때 `tier` 는 `istio` 다. 에이전트는 이 두 종류의 spec(selector, action, rules, mtls)을 렌즈 칸과 별도로 그대로 남긴다.
 - 포트를 정한 관리자 규칙은 그 포트만 정한다: `Deny` 는 `except` 로, `Allow` 는 아래 층이 막아도 그 포트를 `limited` 로 연다. 관리자 정책의 `nodes` 상대는 계산하지 않아 노드나 밖의 주소에는 `unknown` 이 될 수 있다.
 - 지키는 것을 찾았는데 그 가운데 아무도 관리자 정책을 모르면(예: Cilium) 관리자 정책은 계산에서 빼고 `unenforced` 에 담는다. 지키는 것을 못 찾았으면 모두 넣는다.
 - `limited` 는 정해진 포트만 통하는 것이다. `ports` 는 `8080/TCP`, `9000-9010/TCP`, `53`(모든 프로토콜) 모양이고, `except` 는 차단 규칙이 뺀 포트다. 이름으로 적은 포트는 받는 Pod 의 컨테이너 포트 번호로 바꾼다.
 - `uid` 가 `ns:이름` 이면 네임스페이스의 모든 Pod 를 한 덩어리로 본다. 안쪽의 상대와는 자기 자신을 뺀 나머지로 계산한다.
 - `mixed` 는 같은 워크로드의 Pod 마다 답이 다른 것이다 (일부만 격리됐거나 배포 중).
 - 확실하지 않으면 `unknown` 이다: 너무 커서 잘린 정책, 해석하지 않는 조건(`toServices`, `toGroups`, 노드 조건 등), 수집하지 않는 라벨, Cilium 이 아닌 CNI 에서 Pod 주소에 걸린 `ipBlock`.
-- 보지 않는 것: 상대가 그 포트를 듣고 있는지, 방화벽, 서비스 메시의 규칙, 노드를 고르는 Cilium 정책, Multus 보조 네트워크(MultiNetworkPolicy 포함). 보조 네트워크는 에이전트가 Pod 어노테이션 `k8s.v1.cni.cncf.io/network-status`(없으면 `k8s.v1.cni.cncf.io/networks`)에서 이름·인터페이스·주소만 읽어 `networks` 에 적는다. 주 네트워크와 MAC 은 버리고 여덟 개까지 싣는다.
+- 보지 않는 것: 상대가 그 포트를 듣고 있는지, 방화벽, Istio 밖의 서비스 메시(Linkerd 등)의 규칙, 노드를 고르는 Cilium 정책, Multus 보조 네트워크(MultiNetworkPolicy 포함). 보조 네트워크는 에이전트가 Pod 어노테이션 `k8s.v1.cni.cncf.io/network-status`(없으면 `k8s.v1.cni.cncf.io/networks`)에서 이름·인터페이스·주소만 읽어 `networks` 에 적는다. 주 네트워크와 MAC 은 버리고 여덟 개까지 싣는다.
 - 권한은 `GET /security` 와 같다.
 
 ## GET /api/v1/security/reach/check?at=&from=&to=&port=&protocol=
@@ -821,7 +822,7 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
   port: number; targetPort: string; protocol: string; verdict: Verdict;
   steps: Array<{ kind: "dns" | "service" | "egress" | "ingress"; verdict: Verdict; reason: string;
                  policies: ResourceRef[]; ports: string[]; except: string[]; l7: string[];
-                 tier?: "admin" | "baseline" | "calico" | "antrea"; rule?: string }> }   // 관리자 층, Calico, Antrea 가 정했으면 그 층과 규칙
+                 tier?: "admin" | "baseline" | "calico" | "antrea" | "istio"; rule?: string }> }   // 관리자 층, Calico, Antrea, Istio 가 정했으면 그 층과 규칙
 ```
 - `from` 은 워크로드나 Pod 의 uid 또는 `ns:이름`, `to` 는 uid, `ns:이름`, Service 이름(`web`, `web.shop`, `web.shop.svc.cluster.local`), ClusterIP, Pod 주소, 바깥 도메인이나 IP. `protocol` 은 TCP(기본), UDP, SCTP.
 - 이름으로 부르면 CoreDNS(`kube-system` 의 `k8s-app=kube-dns`)까지 UDP 53 이 통하는지를 `dns` 관문으로 먼저 본다.

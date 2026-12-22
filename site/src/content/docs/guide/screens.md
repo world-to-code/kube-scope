@@ -161,7 +161,7 @@ Deployment 나 Argo Rollouts 의 Rollout 이 새 ReplicaSet 을 만든 때와, �
 
 화면 맨 위에는 이 클러스터에서 정책을 실제로 지키는 것(Cilium, Calico, Antrea, k3s 내장 컨트롤러 등)과 그 근거인 DaemonSet 이 나옵니다. 지키는 것을 찾지 못하면 Flannel 처럼 망만 맡는 CNI 와 함께 "정책이 적용되지 않을 수 있다" 고 크게 알립니다. 이때의 막힘과 허용은 설정상 결과일 뿐입니다.
 
-수집한 네트워크 정책(NetworkPolicy, Cilium, AdminNetworkPolicy·BaselineAdminNetworkPolicy, Calico, Antrea)으로 계산할 뿐 요청을 보내지 않습니다. 관리자 정책이나 Calico 가 결과를 정했으면 판정 단계에 "관리자 정책 X (규칙 Y) 에서 막습니다", "Calico 정책 X (security 계층 2번째 규칙) 에서 막습니다" 처럼 그 층과 규칙을 적고, 정책을 지키는 것(Cilium 등)이 관리자 정책을 모르면 계산에서 빼고 맨 위 줄에 따로 적습니다. Multus 로 보조 네트워크를 더 붙인 Pod 는 "보조 네트워크 shop/macvlan (net1) 은 이 계산 밖입니다" 라고 적고, Pod 상세의 실행 설정에 그 이름과 주소를 보입니다. 상대가 그 포트를 듣고 있는지, 방화벽, 서비스 메시의 규칙은 보지 않습니다. 정책만으로 확실하지 않은 곳은 "알 수 없음" 으로 나옵니다.
+수집한 네트워크 정책(NetworkPolicy, Cilium, AdminNetworkPolicy·BaselineAdminNetworkPolicy, Calico, Antrea)과 Istio 의 PeerAuthentication·AuthorizationPolicy 로 계산할 뿐 요청을 보내지 않습니다. 받는 Pod 가 Istio 메시에 들었으면 STRICT mTLS 와 인가 정책을 한 번 더 거치고, 경로·메서드 조건은 요청마다 달라 "일부 요청만" 으로 적습니다. 관리자 정책이나 Calico 가 결과를 정했으면 판정 단계에 "관리자 정책 X (규칙 Y) 에서 막습니다", "Calico 정책 X (security 계층 2번째 규칙) 에서 막습니다" 처럼 그 층과 규칙을 적고, 정책을 지키는 것(Cilium 등)이 관리자 정책을 모르면 계산에서 빼고 맨 위 줄에 따로 적습니다. Multus 로 보조 네트워크를 더 붙인 Pod 는 "보조 네트워크 shop/macvlan (net1) 은 이 계산 밖입니다" 라고 적고, Pod 상세의 실행 설정에 그 이름과 주소를 보입니다. 상대가 그 포트를 듣고 있는지, 방화벽, 서비스 메시의 규칙은 보지 않습니다. 정책만으로 확실하지 않은 곳은 "알 수 없음" 으로 나옵니다.
 
 ### 네트워크 정책
 

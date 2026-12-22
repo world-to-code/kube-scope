@@ -183,8 +183,10 @@ type podFacts struct {
 		Phase string `json:"phase"`
 	} `json:"status"`
 	Spec struct {
-		Security   *podSettings `json:"security"`
-		Containers []struct {
+		Security       *podSettings `json:"security"`
+		ServiceAccount string       `json:"serviceAccountName"`
+		Mesh           string       `json:"mesh"` // Istio: sidecar, ambient
+		Containers     []struct {
 			Name  string `json:"name"`
 			Image string `json:"image"`
 		} `json:"containers"`
