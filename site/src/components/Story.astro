@@ -1,0 +1,70 @@
+---
+// 장애 하나를 따라가는 단계. 넓은 화면에서는 오른쪽 캡처가 붙어 있고, 왼쪽 글을 내리면 그 단계의 캡처로 바뀐다.
+// 좁은 화면이나 JS 가 없으면 단계마다 캡처가 글 아래에 나온다.
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface StoryStep {
+  title: string;
+  text: string;
+  src: ImageMetadata;
+  alt: string;
+  path: string;
+}
+interface Props {
+  steps: StoryStep[];
+}
+const { steps } = Astro.props;
+---
+
+<div class="ks-story" data-ks-story>
+  <ol class="ks-story-steps">
+    {
+      steps.map((s, i) => (
+        <li class="ks-story-step" data-step={i} aria-current={i === 0 ? "step" : undefined}>
+          <span class="ks-story-n">{String(i + 1).padStart(2, "0")}</span>
+          <h3>{s.title}</h3>
+          <p set:html={s.text} />
+          <figure class="ks-story-inline ks-shot">
+            <div class="ks-shot-bar" aria-hidden="true">
+              <span /><span /><span />
+              <code>kubescope{s.path}</code>
+            </div>
+            <Image src={s.src} alt={s.alt} loading="lazy" />
+          </figure>
+        </li>
+      ))
+    }
+  </ol>
+  <div class="ks-story-stage" aria-hidden="true">
+    <figure class="ks-shot">
+      <div class="ks-shot-bar">
+        <span /><span /><span />
+        {steps.map((s, i) => <code data-step={i}>kubescope{s.path}</code>)}
+      </div>
+      <div class="ks-story-frames">
+        {steps.map((s, i) => <Image src={s.src} alt="" data-step={i} loading={i === 0 ? "eager" : "lazy"} />)}
+      </div>
+    </figure>
+  </div>
+</div>
+
+<script>
+  // 화면 가운데 줄을 지나는 단계를 고른다.
+  for (const root of document.querySelectorAll<HTMLElement>("[data-ks-story]")) {
+    const steps = [...root.querySelectorAll<HTMLElement>(".ks-story-step")];
+    const show = (i: string) => {
+      for (const el of root.querySelectorAll<HTMLElement>("[data-step]")) el.classList.toggle("is-on", el.dataset.step === i);
+      for (const s of steps) s.toggleAttribute("aria-current", s.dataset.step === i);
+    };
+    root.classList.add("is-live");
+    show("0");
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) if (e.isIntersecting) show((e.target as HTMLElement).dataset.step ?? "0");
+      },
+      { rootMargin: "-45% 0px -45% 0px" },
+    );
+    for (const s of steps) io.observe(s);
+  }
+</script>

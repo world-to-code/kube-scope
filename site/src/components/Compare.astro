@@ -1,0 +1,28 @@
+---
+// 1시간 뒤 kubectl 로 본 것과 KubeScope 에 남은 기록을 나란히 놓는다. 데모의 checkout-api 장애.
+---
+
+<div class="ks-compare">
+  <figure class="ks-term">
+    <figcaption>1시간 뒤 kubectl 로 본 것</figcaption>
+    <pre><span class="p">$</span> kubectl get events -n payments
+<span class="dim">No resources found in payments namespace.</span>
+
+<span class="p">$</span> kubectl logs checkout-api-9fswrc6v6-fd7gm --previous
+<span class="err">Error from server (NotFound): pods "checkout-api-9fswrc6v6-fd7gm" not found</span>
+
+<span class="p">$</span> kubectl rollout history deploy/checkout-api -n payments
+REVISION  CHANGE-CAUSE
+3         <span class="dim">&lt;none&gt;</span></pre>
+  </figure>
+  <figure class="ks-log">
+    <figcaption>KubeScope 에 남은 기록</figcaption>
+    <ol>
+      <li class="cause"><time>19:18</time><span><b>ConfigMap checkout-api-config</b> 의 <code>DB_HOST</code> 가 바뀜</span></li>
+      <li class="warn"><time>19:19</time><span>생존 검사(liveness) 실패 시작</span></li>
+      <li class="bad"><time>19:21</time><span>컨테이너 재시작 반복 <code>CrashLoopBackOff</code>, 종료 코드 1</span></li>
+      <li class="warn"><time>19:22</time><span>Deployment 저하, 준비된 Pod 부족</span></li>
+      <li class="note"><time></time><span>지워진 Pod 의 마지막 로그: <code>dial tcp: lookup ledger-db: no such host</code></span></li>
+    </ol>
+  </figure>
+</div>
