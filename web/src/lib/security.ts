@@ -72,12 +72,12 @@ export const FINDING_FIX: Record<string, string> = {
   mayRunAsRoot: "runAsNonRoot: true", nonRootNotDeclared: "runAsNonRoot: true", privilegeEscalation: "allowPrivilegeEscalation: false", capabilitiesNotDropped: "capabilities.drop: [ALL]",
 };
 
-/** 노드 권한이 원래 필요한 구성 요소의 이름과 까닭 */
+/** 노드 권한이 원래 필요한 것의 이름과 까닭 */
 export const ROLE_TEXT: Record<NonNullable<PodSecurity["role"]>, readonly [string, string]> = {
-  node: ["노드 에이전트", "노드마다 하나씩 도는 DaemonSet 입니다. 노드의 디스크, 네트워크, 프로세스를 다루려고 이 권한을 씁니다"],
-  storage: ["저장소 드라이버", "CSI 드라이버입니다. 노드에 볼륨을 붙이려고 노드 경로와 특권이 필요합니다"],
-  system: ["쿠버네티스 시스템", "kube-system 의 구성 요소입니다. 클러스터가 돌아가는 데 이 권한이 필요합니다"],
-  component: ["구성 요소가 만든 Pod", "같은 네임스페이스의 노드 에이전트나 저장소 드라이버가 띄운 Pod 입니다"],
+  node: ["노드용 프로그램", "노드마다 돌며 노드를 직접 다루는 프로그램(DaemonSet)이라 이 권한이 필요합니다"],
+  storage: ["저장소 드라이버", "노드에 디스크를 붙이는 드라이버(CSI)라 이 권한이 필요합니다"],
+  system: ["쿠버네티스 시스템", "클러스터를 돌리는 kube-system 의 구성 요소라 이 권한이 필요합니다"],
+  component: ["드라이버가 띄운 Pod", "같은 네임스페이스의 노드용 프로그램이 띄운 Pod 라 이 권한이 필요합니다"],
 };
 
 export interface NamespaceStandard {
@@ -105,7 +105,11 @@ export function namespaceStandards(pods: readonly PodSecurity[], level: PodStand
     .map(([namespace, groups]) => {
       const blocked = groups.filter((g) => blockedBy(g.sample, level).length > 0).sort((a, b) => blockedBy(b.sample, level).length - blockedBy(a.sample, level).length || byName(a, b));
       const counts = new Map<string, Set<string>>();
-      for (const g of blocked) for (const f of blockedBy(g.sample, level)) counts.set(f.code, (counts.get(f.code) ?? new Set()).add(g.target.uid));
+      // 고칠 것이 있으면 그것의 항목만 센다. 노드 권한이 원래 필요한 것은 고칠 것이 아니다
+      const fix = blocked.some((g) => !g.sample.role) ? blocked.filter((g) => !g.sample.role) : blocked;
+      // 고칠 것을 먼저 보인다
+      blocked.sort((a, b) => Number(!!a.sample.role) - Number(!!b.sample.role));
+      for (const g of fix) for (const f of blockedBy(g.sample, level)) counts.set(f.code, (counts.get(f.code) ?? new Set()).add(g.target.uid));
       return {
         namespace,
         workloads: names(groups),
@@ -120,17 +124,15 @@ export function namespaceStandards(pods: readonly PodSecurity[], level: PodStand
     .sort((a, b) => b.apps - a.apps || b.components - a.components || a.namespace.localeCompare(b.namespace));
 }
 
-/** 네임스페이스에 거는 라벨의 뜻 */
+/** 네임스페이스에 지금 켜진 기준. 없으면 빈 문자열 */
 export function psaText(psa: NamespacePSA | null): string {
-  if (!psa) return "";
-  if (!psa.enforce) return psa.warn || psa.audit ? `걸린 기준 없음 (경고만: ${psa.warn || psa.audit})` : "걸린 기준 없음";
-  return `${psa.enforce} 기준이 걸려 있음`;
+  return psa?.enforce ? `${psa.enforce} 켜짐` : "";
 }
 
-/** 네임스페이스 한 줄의 판정: 고칠 앱이 있나, 예외로 둘 구성 요소만 있나, 예외가 이미 지정됐나. */
+/** 네임스페이스 한 줄의 판정: 고칠 것이 있나. 노드 권한이 원래 필요한 것은 고칠 것이 아니다. */
 export function standardVerdict(s: Pick<NamespaceStandard, "apps" | "components" | "psa" | "unknown">): { text: string; tone: "bad" | "note" | "ok" | "muted" } {
-  if (s.apps > 0) return { text: `앱 ${s.apps}개 거절될 것${s.components > 0 ? ` · 구성 요소 ${s.components}` : ""}`, tone: "bad" };
-  if (s.components > 0) return s.psa?.enforce === "privileged" ? { text: `예외 지정됨 · 구성 요소 ${s.components}`, tone: "muted" } : { text: `예외 필요 · 구성 요소 ${s.components}`, tone: "note" };
+  if (s.apps > 0) return { text: `고칠 것 ${s.apps}개`, tone: "bad" };
+  if (s.components > 0) return { text: "고칠 것 없음", tone: "muted" };
   if (s.unknown.length > 0) return { text: "일부 확인 못 함", tone: "muted" };
   return { text: "통과", tone: "ok" };
 }

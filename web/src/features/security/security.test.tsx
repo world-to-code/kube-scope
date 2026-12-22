@@ -131,7 +131,7 @@ describe("SecurityPage", () => {
     expect(await within(todo).findByText(/볼 권한이 없는 것: 정책 제안/)).toBeInTheDocument(); // 응답이 없는 것을 없다고 하지 않는다
     const row = within(screen.getByRole("table", { name: "네임스페이스별 상태" })).getAllByRole("row")[1] as HTMLElement;
     expect(row).toHaveTextContent("demo");
-    expect(row).toHaveTextContent("앱 1개 거절될 것");
+    expect(row).toHaveTextContent("고칠 것 1개");
     expect(row).toHaveTextContent("1개 위반");
   });
 
@@ -139,7 +139,7 @@ describe("SecurityPage", () => {
     stubFetch({ "/api/v1/security": () => DATA });
     renderApp(<SecurityPage />, "/security?view=pods");
     const row = within(await screen.findByRole("list", { name: "네임스페이스별 결과" })).getAllByRole("listitem")[0] as HTMLElement;
-    expect(row).toHaveTextContent("앱 1개 거절될 것"); // safe, web, agent 가운데 agent
+    expect(row).toHaveTextContent("고칠 것 1개"); // safe, web, agent 가운데 agent
     expect(row).toHaveTextContent("privileged: false");
     await userEvent.click(screen.getByRole("button", { name: "Kyverno 검사" }));
     expect(await screen.findByText("기록만 함 (Audit)")).toBeInTheDocument();
@@ -149,7 +149,7 @@ describe("SecurityPage", () => {
     expect(rows[0]).toHaveTextContent("2건");
   });
 
-  it("권한이 원래 필요한 구성 요소는 고칠 것이 아니라 예외로: 라벨을 권하고, 이미 지정됐으면 할 일 없음", async () => {
+  it("노드 권한이 원래 필요한 것은 고칠 것이 아니다: 고칠 값을 보이지 않는다", async () => {
     const hp = { code: "hostPath", severity: "high" as const, containers: [] };
     const sys = (ns: string, name: string, role: PodSecurity["role"]) => pod(name, { pod: { ...ref("Pod", name), namespace: ns }, owner: { ...ref("DaemonSet", name), namespace: ns }, findings: [hp], role });
     stubFetch({
@@ -162,13 +162,12 @@ describe("SecurityPage", () => {
     renderApp(<SecurityPage />, "/security?view=pods");
     const rows = within(await screen.findByRole("list", { name: "네임스페이스별 결과" })).getAllByRole("listitem");
     const storage = rows.find((r) => r.textContent?.startsWith("storage")) as HTMLElement;
-    expect(storage).toHaveTextContent("예외 필요 · 구성 요소 2");
-    expect(storage).toHaveTextContent("pod-security.kubernetes.io/enforce=privileged");
-    expect(storage).toHaveTextContent("필요한 권한. 바꾸면 동작하지 않습니다");
+    expect(storage).toHaveTextContent("고칠 것 없음");
+    expect(storage).toHaveTextContent("그대로 두면 됩니다");
     expect(storage).not.toHaveTextContent("hostPath 볼륨 빼기");
     const kube = rows.find((r) => r.textContent?.startsWith("kube-system")) as HTMLElement;
-    expect(kube).toHaveTextContent("예외 지정됨 · 구성 요소 1");
-    expect(kube).toHaveTextContent("privileged 기준이 걸려 있음");
+    expect(kube).toHaveTextContent("고칠 것 없음");
+    expect(kube).toHaveTextContent("privileged 켜짐");
   });
 
   it("restricted 는 낮은 항목까지 보고, 설정을 모르면 통과라고 하지 않는다", async () => {
@@ -179,7 +178,7 @@ describe("SecurityPage", () => {
     expect(list).toHaveTextContent("일부 확인 못 함");
     expect(list).not.toHaveTextContent("모두 통과");
     await userEvent.click(screen.getByRole("button", { name: "restricted" }));
-    expect(list).toHaveTextContent("앱 1개 거절될 것");
+    expect(list).toHaveTextContent("고칠 것 1개");
     expect(list).toHaveTextContent("runAsNonRoot: true");
   });
 

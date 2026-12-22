@@ -166,14 +166,11 @@ Deployment 가 새 ReplicaSet 을 만든 때와, 새 ReplicaSet 없이 리소스
 
 ![baseline 기준을 걸면 거절될 워크로드와 고칠 설정](../../../assets/screens/pod-standards.png)
 
-쿠버네티스의 Pod 보안 기준(Pod Security Standards)은 네임스페이스 라벨(`pod-security.kubernetes.io/enforce`)로 겁니다. 걸면 API 서버가 기준 밖의 새 Pod 를 거절합니다. 이 화면은 baseline, restricted 를 걸었을 때 거절될 워크로드를 미리 보여 줍니다. KubeScope 가 기준을 걸지는 않습니다.
+쿠버네티스의 Pod 보안 기준(baseline, restricted)을 네임스페이스에 켰을 때 새 Pod 가 막히는 워크로드를 보여 줍니다. 기준은 네임스페이스 라벨 `pod-security.kubernetes.io/enforce` 로 켭니다.
 
-- **앱**: 펼치면 걸린 설정과 매니페스트에 적을 값이 나옵니다. 고칠 대상입니다.
-- **권한이 필요한 구성 요소**: 노드 에이전트(DaemonSet), 저장소 드라이버(CSI), kube-system, 그것들이 띄운 Pod 입니다. 노드의 디스크, 네트워크, 프로세스를 다뤄야 해서 고치면 동작하지 않습니다.
-  - "예외 필요" 로 따로 셉니다.
-  - 네임스페이스를 `privileged` 로 예외 지정하는 라벨을 권합니다.
-  - 이미 지정했으면 "예외 지정됨" 으로 나옵니다.
-- 줄마다 그 네임스페이스에 지금 걸린 기준을 함께 적습니다.
+- **고칠 것 N개**: 펼치면 걸린 설정과 매니페스트에 적을 값이 나옵니다.
+- **고칠 것 없음**: 걸리는 것이 노드용 프로그램(DaemonSet), 저장소 드라이버(CSI), kube-system 처럼 노드 권한이 원래 필요한 것뿐입니다. 그대로 둡니다.
+- 고칠 것과 노드용 프로그램이 한 네임스페이스에 섞여 있으면, 기준을 켤 때 노드용 프로그램도 막힙니다. 먼저 다른 네임스페이스로 옮깁니다.
 
 AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않습니다.
 
