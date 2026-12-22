@@ -29,7 +29,7 @@ import type { MockResource, Obs, World } from "./world.ts";
 import { buildChannels, buildProposals, buildQuestions } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { phaseFinder } from "./phase.ts";
-import { POLICIES, selects, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, type MockWorkload } from "./reach.ts";
+import { POLICIES, selects, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, manifestHints, type MockWorkload } from "./reach.ts";
 import { buildRollouts, buildStory } from "./story.ts";
 import { summaryOf } from "./summary.ts";
 
@@ -760,14 +760,14 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
 
   /** 클러스터에 있는 도구와 켠 연동. 목 클러스터에는 Tetragon 만 있는 것으로 둔다. */
   function integrations(): IntegrationList {
-    const mk = (id: string, name: string, state: "on" | "off" | "available", detected: boolean, adds: string) => ({ id, name, state, detected, adds, setup: "" });
+    const mk = (id: string, name: string, state: "on" | "off" | "available", detected: boolean, adds: string, setup = "") => ({ id, name, state, detected, adds, setup });
     return {
       items: [
         mk("tetragon", "Tetragon", "on", true, "막은 실행과 격리된 파드의 사건 경과"),
-        mk("prometheus", "Prometheus", "off", false, "48시간보다 앞의 사용량, 노드 사용 추이, CPU 스로틀링 근거"),
+        mk("prometheus", "Prometheus", "off", false, "48시간보다 앞의 사용량, 노드 사용 추이, CPU 스로틀링 근거", "prometheus.url"),
         mk("runtimeJudge", "런타임 판단기", "on", true, "파드 안 세션의 위험도"),
-        mk("hubble", "Hubble", "off", false, "격리된 파드의 네트워크 흐름"),
-        mk("istio", "Istio", "off", false, "서비스 사이의 요청 흐름"),
+        mk("hubble", "Hubble", "off", false, "격리된 파드의 네트워크 흐름", "integrations.hubble.enabled, integrations.hubble.relay (기본 hubble-relay.kube-system.svc:80)"),
+        mk("istio", "Istio", "off", false, "앱이 접근 로그를 남기지 않아도 사이드카(istio-proxy)의 접근 로그에서 웹 요청을 찾습니다", "integrations.istio.enabled (meshConfig.accessLogFile=/dev/stdout)"),
       ],
       builtin: ["kubescope"],
     };
@@ -883,6 +883,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       if (typeof r === "string") throw new MockHttpError(400, "bad_request", r);
       return r;
     }
+    if (path === "/manifest-hints") return manifestHints(reachWorkloads(clock()), q.get("namespace") ?? "");
     if (path === "/security/reach/matrix") return reachMatrix(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q.get("namespace"));
     if (path === "/security/reach/test") return reachTest(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), JSON.parse(q.get("body") ?? "{}") as Parameters<typeof reachTest>[2]);
     if (path === "/security/reach/check") {

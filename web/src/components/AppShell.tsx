@@ -326,7 +326,7 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/browse", search: carry }} active={location.pathname === "/browse"} compact={compact} icon={<SearchIcon {...iconSize} />}>
           전체 종류
         </RailLink>
-        {me.data?.user ? <RailAdmin compact={compact} iconSize={iconSize} /> : null}
+        {me.data?.user || DEMO ? <RailAdmin compact={compact} iconSize={iconSize} /> : null}
       </div>
 
       {canToggle ? (

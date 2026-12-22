@@ -23,6 +23,8 @@ func TestManifestHints(t *testing.T) {
 		factsRow("p1", "Pod", "demo", "web-1", `{"meta":{"labels":{"app":"web","tier":"front"}},"spec":{"containers":[{"image":"ghcr.io/me/web:1.2"},{"image":"busybox:1.36"}]}}`),
 		factsRow("p2", "Pod", "demo", "web-2", `{"meta":{"labels":{"app":"web"}},"spec":{"containers":[{"image":"ghcr.io/me/web:1.3"}]}}`),
 		factsRow("p3", "Pod", "other", "db-0", `{"meta":{"labels":{"app":"db"}},"spec":{"containers":[{"image":"postgres:17"}]}}`),
+		factsRow("s1", "Namespace", "", "demo", `{"meta":{"labels":{"kubernetes.io/metadata.name":"demo","team":"shop"}}}`),
+		factsRow("s2", "Namespace", "", "other", `{"meta":{"labels":{"kubernetes.io/metadata.name":"other"}}}`),
 		factsRow("d1", "Deployment", "demo", "web", `{"meta":{"labels":{"ignored":"yes"}}}`),
 	}}
 	_, h := newTestServer(f)
@@ -43,6 +45,17 @@ func TestManifestHints(t *testing.T) {
 	}
 	if !slices.Equal(got.Images, []string{"busybox:1.36", "ghcr.io/me/web:1.2", "ghcr.io/me/web:1.3", "postgres:17"}) {
 		t.Errorf("이미지 %v", got.Images)
+	}
+	if len(got.NamespaceLabels["kubernetes.io/metadata.name"]) != 2 || !slices.Equal(got.NamespaceLabels["team"], []string{"shop"}) {
+		t.Errorf("네임스페이스 라벨 %v", got.NamespaceLabels)
+	}
+	// 여러 네임스페이스와 모든 네임스페이스 (namespaceSelector 가 고른 곳)
+	for _, q := range []string{"demo,other", "*"} {
+		var many manifestHints
+		get(t, h, "/api/v1/manifest-hints?namespace="+q, &many)
+		if !slices.Equal(many.PodLabels["app"], []string{"web", "db"}) {
+			t.Errorf("%s: Pod 라벨 %v", q, many.PodLabels)
+		}
 	}
 	// 네임스페이스가 없으면 Pod 라벨은 비운다
 	var all manifestHints

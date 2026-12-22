@@ -1538,6 +1538,8 @@ export interface ManifestFacts {
   taints: { key: string; value?: string; effect: string }[];
   /** namespace 를 줬을 때 그 네임스페이스 Pod 의 라벨 */
   podLabels: Record<string, string[]>;
+  /** 네임스페이스의 라벨 (namespaceSelector 추천). 예전 서버는 주지 않는다 */
+  namespaceLabels?: Record<string, string[]>;
   images: string[];
 }
 

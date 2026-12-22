@@ -348,3 +348,18 @@ export function policyImpact(all: readonly MockWorkload[], uid: string): ReachIm
   changes.sort((a, b) => order(a) - order(b));
   return { workloads: hit.length, changes: changes.slice(0, 1000), omitted: Math.max(0, changes.length - 1000) };
 }
+
+/** YAML 추천의 지금 클러스터 값. 데모의 Pod 라벨은 app 과 app.kubernetes.io/name (미리 보기가 읽는 라벨) 이다. */
+export function manifestHints(all: readonly MockWorkload[], namespace: string) {
+  const want = new Set(namespace.split(",").filter(Boolean));
+  const mine = all.filter((w) => namespace === "*" || want.has(w.target.namespace));
+  const names = [...new Set(mine.map((w) => w.target.name))].sort();
+  const spaces = [...new Set(all.map((w) => w.target.namespace))].sort();
+  return {
+    nodeLabels: { "kubernetes.io/hostname": ["worker-1", "worker-2"], "kubernetes.io/os": ["linux"], "node-role.kubernetes.io/worker": [""] },
+    taints: [],
+    podLabels: mine.length ? { app: names, "app.kubernetes.io/name": names } : {},
+    namespaceLabels: { "kubernetes.io/metadata.name": spaces, "pod-security.kubernetes.io/enforce": ["baseline", "restricted"] },
+    images: [],
+  };
+}

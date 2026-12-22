@@ -12,7 +12,8 @@ const hints: ManifestHints = {
     return {
       nodeLabels: { "kubernetes.io/hostname": ["n1", "n2"], disk: ["ssd", "hdd"] },
       taints: [{ key: "gpu", value: "yes", effect: "NoSchedule" }, { key: "node-role.kubernetes.io/control-plane", effect: "NoSchedule" }],
-      podLabels: ns === "demo" ? { app: ["web", "api"], tier: ["front"] } : {},
+      podLabels: ns === "demo" ? { app: ["web", "api"], tier: ["front"] } : ns === "shop" ? { app: ["cart"] } : ns === "*" ? { app: ["web", "api", "cart"], tier: ["front"] } : {},
+      namespaceLabels: { "kubernetes.io/metadata.name": ["demo", "shop"], team: ["store"] },
       images: ["ghcr.io/me/web:1.2", "ghcr.io/me/web:1.3", "nginx:1.27"],
     };
   },
@@ -155,8 +156,30 @@ describe("지금 클러스터의 값", () => {
     expect(asked).toEqual([]);
   });
 
-  it("namespaceSelector 는 Pod 라벨이 아니라 네임스페이스 이름 라벨", async () => {
-    expect(labels(await at("kind: NetworkPolicy\nmetadata:\n  namespace: demo\nspec:\n  ingress:\n    - from:\n        - namespaceSelector:\n            matchLabels:\n              |"))).toEqual(["kubernetes.io/metadata.name"]);
+  it("namespaceSelector 는 네임스페이스 라벨, 이름 라벨이 먼저", async () => {
+    const np = "kind: NetworkPolicy\nmetadata:\n  namespace: demo\nspec:\n  ingress:\n    - from:\n        - namespaceSelector:\n            matchLabels:\n";
+    expect(labels(await at(np + "              |"))).toEqual(["kubernetes.io/metadata.name", "team"]);
+    expect(labels(await at(np + "              team: |"))).toEqual(["store"]);
+    const ex = "kind: NetworkPolicy\nmetadata:\n  namespace: demo\nspec:\n  egress:\n    - to:\n        - namespaceSelector:\n            matchExpressions:\n              - key: kubernetes.io/metadata.name\n                operator: In\n                values:\n                  - |";
+    expect(labels(await at(ex))).toEqual(["demo", "shop"]);
+  });
+
+  it("상대의 podSelector 는 같은 항목의 namespaceSelector 가 고른 곳의 Pod 라벨", async () => {
+    const head = "kind: NetworkPolicy\nmetadata:\n  namespace: demo\nspec:\n  ingress:\n    - from:\n";
+    // 이름으로 고른 네임스페이스
+    const named = head + "        - namespaceSelector:\n            matchLabels:\n              kubernetes.io/metadata.name: shop\n          podSelector:\n            matchLabels:\n              app: |";
+    const r = await at(named);
+    expect(labels(r)).toEqual(["cart"]);
+    expect(r?.options[0]?.detail).toBe("shop Pod 에 있는 값");
+    // podSelector 가 먼저 와도 같다
+    expect(labels(await at(head + "        - podSelector:\n            matchLabels:\n              app: |\n          namespaceSelector:\n            matchLabels:\n              kubernetes.io/metadata.name: shop\n"))).toEqual(["cart"]);
+    // 모든 네임스페이스
+    expect(labels(await at(head + "        - namespaceSelector: {}\n          podSelector:\n            matchLabels:\n              app: |"))).toEqual(["web", "api", "cart"]);
+    // namespaceSelector 가 없으면 정책의 네임스페이스, 다음 항목의 것은 보지 않는다
+    expect(labels(await at(head + "        - podSelector:\n            matchLabels:\n              app: |\n        - namespaceSelector:\n            matchLabels:\n              kubernetes.io/metadata.name: shop\n"))).toEqual(["web", "api"]);
+    // 조건의 키와 값
+    const ex = head + "        - namespaceSelector:\n            matchLabels:\n              kubernetes.io/metadata.name: shop\n          podSelector:\n            matchExpressions:\n              - key: app\n                operator: In\n                values:\n                  - |";
+    expect(labels(await at(ex))).toEqual(["cart"]);
   });
 
   it("toleration 은 노드의 taint 키와 값", async () => {
