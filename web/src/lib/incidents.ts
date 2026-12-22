@@ -183,6 +183,8 @@ const ACTION_LABEL: Record<string, string> = {
   "resource.patch": "YAML 수정",
   "resource.delete": "삭제",
   "workload.restart": "재시작",
+  "node.cordon": "노드 배치 멈춤",
+  "node.uncordon": "노드 다시 배치",
   "workload.scale": "복제본 수 조정",
   "configmap.value.edit": "ConfigMap 값 수정",
 };

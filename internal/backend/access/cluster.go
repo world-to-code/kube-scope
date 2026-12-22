@@ -65,6 +65,13 @@ const (
 	RoleSecretRead = "kubescope-user-secret-read"
 )
 
+// RoleNodeCordon 은 노드의 배치를 멈추고 다시 여는 역할이다. 노드는 네임스페이스가 없어 클러스터 전체로 연결한다.
+const RoleNodeCordon = "kubescope-user-node-cordon"
+
+// ClusterWide 는 ClusterRoleBinding 으로 연결하는 역할이다: 네임스페이스가 없는 리소스(노드)만 다룬다.
+// 그 밖의 역할은 클러스터 전체로 연결하지 않는다. 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.
+func ClusterWide(role string) bool { return role == RoleNodeCordon }
+
 // RoleResources 는 역할이 다루는 "그룹/리소스" 다 (하위 리소스 제외). deploy/kubescope-live/rbac.yaml 과 같아야 한다 (시험이 확인한다).
 // 권한의 종류가 이 중 하나와 맞을 때만 그 역할을 연결한다. 이름과 소유자는 RBAC 으로 좁힐 수 없어 네임스페이스 단위다.
 var RoleResources = map[string][]string{
@@ -92,6 +99,7 @@ var RoleResources = map[string][]string{
 	"kubescope-user-resource-edit":    {"/services", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
 	"kubescope-user-workload-create":  {"/pods", "apps/deployments", "apps/statefulsets", "apps/daemonsets", "batch/jobs", "batch/cronjobs"},
 	"kubescope-user-resource-create":  {"/services", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
+	RoleNodeCordon:                    {"/nodes"},
 }
 
 // 생태계 프로젝트(렌즈 표)의 네임스페이스 종류도 보는 역할에 든다. deploy/kubescope-live/rbac.yaml 에도 같은 줄이 있다.
@@ -126,7 +134,7 @@ func RolesFor(p Permission, group, resource string) []string {
 	return slices.Compact(out)
 }
 
-// Binding 은 사용자 한 명에게 네임스페이스 하나에서 연결할 ClusterRole 이다.
+// Binding 은 사용자 한 명에게 네임스페이스 하나에서 연결할 ClusterRole 이다. Namespace 가 비면 클러스터 전체(ClusterWide 역할만)다.
 type Binding struct{ User, Namespace, Role string }
 
 func compareBinding(a, b Binding) int {
@@ -156,6 +164,10 @@ func rootBindings(user string, namespaces []string) []Binding {
 	var out []Binding
 	for role := range RoleResources {
 		if explicitRole(role) {
+			continue
+		}
+		if ClusterWide(role) {
+			out = append(out, Binding{User: user, Role: role})
 			continue
 		}
 		for _, ns := range namespaces {
@@ -219,10 +231,23 @@ func (s *State) Recipients(g Grant) []string {
 
 func (s *State) grantBindings(g Grant, users, namespaces []string) []Binding {
 	roles := RolesFor(g.Permission, g.Scope.Group, g.Scope.Resource)
-	// 클러스터 범위 리소스(네임스페이스 없음)는 RoleBinding 으로 줄 수 없다. 보호하는 네임스페이스에는 연결하지 않는다.
-	if len(roles) == 0 || g.Scope.Namespace == "" || s.Validate(g.Permission, g.Scope) != nil { // 저장된 값이 잘못됐으면 연결하지 않는다
+	if len(roles) == 0 || s.Validate(g.Permission, g.Scope) != nil { // 저장된 값이 잘못됐으면 연결하지 않는다
 		return nil
 	}
+	// 클러스터 범위 리소스(네임스페이스 없음)는 ClusterWide 역할만 클러스터 전체로 연결한다.
+	// 그 밖의 역할은 RoleBinding 으로만 준다. 보호하는 네임스페이스에는 연결하지 않는다.
+	if g.Scope.Namespace == "" {
+		var out []Binding
+		for _, id := range users {
+			for _, role := range roles {
+				if ClusterWide(role) {
+					out = append(out, Binding{User: id, Role: role})
+				}
+			}
+		}
+		return out
+	}
+	roles = slices.DeleteFunc(roles, ClusterWide)
 	if !strings.Contains(g.Scope.Namespace, Any) && !clusterNamespace(g.Scope.Namespace) {
 		return nil
 	}

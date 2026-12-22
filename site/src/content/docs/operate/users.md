@@ -75,6 +75,7 @@ stateDiagram-v2
 | `configmap.keys.view`, `configmap.values.view` | ConfigMap 의 키 이름, 값 보기 (키 단위로 줄 수 있음) |
 | `secret.view`, `secret.values.view` | Secret 의 목록, 키와 값 보기 |
 | `workload.restart`, `workload.scale` | 재시작, 크기 조정 |
+| `node.cordon` | 노드 배치 멈춤·재개. 범위는 종류 `nodes` 와 노드 이름이고, 네임스페이스는 비웁니다 |
 | `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete` | ConfigMap 값 수정, YAML 수정, 만들기, 삭제 |
 | `pod.exec` | 터미널 접속 |
 | `channel.*`, `role.*`, `user.*`, `group.*`, `unit.*`, `grant.*` | 채널과 관리 권한. 네임스페이스가 아니라 관리 영역마다 줍니다 |

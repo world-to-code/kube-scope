@@ -255,7 +255,7 @@ type Result = "excluded" | "unknown" | "passed";
 | `configmap.keys.view` | ConfigMap 의 키 이름. 없으면 키와 키의 수를 뺀다. 뺀 키가 있으면 `keysHidden: true` |
 | `pod.metrics` | Pod 의 CPU·메모리 사용량 (`resource.view` 포함) |
 
-실시간 조회와 변경의 권한(`pod.logs`, `resource.yaml.view`, `configmap.values.view`, `secret.view`, `secret.values.view`, `workload.restart`, `workload.scale`, `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete`, `pod.exec`)은 아래 `/live/*` 의 엔드포인트마다 적는다. 모든 권한의 목록은 `internal/backend/access/catalog.go` 의 `Catalog` 다.
+실시간 조회와 변경의 권한(`pod.logs`, `resource.yaml.view`, `configmap.values.view`, `secret.view`, `secret.values.view`, `workload.restart`, `workload.scale`, `node.cordon`, `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete`, `pod.exec`)은 아래 `/live/*` 의 엔드포인트마다 적는다. 모든 권한의 목록은 `internal/backend/access/catalog.go` 의 `Catalog` 다.
 
 - 등록되지 않았거나 사용 중지된 계정은 403 `not_registered`, 권한을 확인하지 못하면 503 `authz_unavailable`.
 - Event 에는 대상의 API 그룹이 없다. 자세히 수집하는 종류는 종류 이름으로 맞추고(다른 API 그룹의 이름이 같은 종류와 구별하지 못한다), 나머지는 모든 종류의 `resource.events` 권한이 있어야 보인다.
@@ -279,7 +279,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 바꾸는 요청은 `Origin` 이 `PUBLIC_URL` 과 같아야 하고, 본문은 16KB 까지이며 모르는 필드가 있으면 400 이다. 볼 수 없는 대상은 없는 대상과 똑같이 404, 보이지만 할 수 없는 일은 403 이다. 바꾼 일과 거부한 일은 감사 기록에 남는다 (해석할 수 없는 본문은 제외).
 
 - `GET /access/me` → `{ id, name, root, grants, catalog, live }`. `live` 는 백엔드에 `LIVE_ENABLED=true` 를 넣었는지이며, 화면의 값, 로그, YAML 보기에만 쓴다. 내 권한에는 누가 줬는지 나오지 않는다. `catalog` 의 `ready` 가 false 인 권한은 줄 수 없고, `cluster` 가 true 면 쿠버네티스 권한이다.
-- **쿠버네티스 권한(RBAC)은 따로 주지 않는다.** 실시간 조회나 변경에 쓰는 KubeScope 권한(`pod.logs`, `workload.restart` 등)을 주면, 관리기가 그 권한에 정해 둔 ClusterRole(`kubescope-user-*`, `internal/backend/access` 의 `Catalog[].Roles`)을 받은 사용자의 쿠버네티스 신원에 네임스페이스마다 RoleBinding 으로 연결한다. RBAC 은 이름이나 소유자로 좁힐 수 없어서 바인딩은 권한의 네임스페이스 전체에 걸리고, 이름·키·워크로드의 범위는 KubeScope 가 지킨다. 네임스페이스를 `team-*` 나 `*` 로 줬으면 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 일반 사용자의 역할을 연결하지 않고 패턴에서도 뺀다. 최고 관리자에게는 받지 않아도 모든 네임스페이스에 모든 역할을 연결하며, 앞의 다섯 곳에는 표시 역할 `kubescope-user-root` 를 먼저 연결한다 (정책이 이 표시를 확인한다).
+- **쿠버네티스 권한(RBAC)은 따로 주지 않는다.** 실시간 조회나 변경에 쓰는 KubeScope 권한(`pod.logs`, `workload.restart` 등)을 주면, 관리기가 그 권한에 정해 둔 ClusterRole(`kubescope-user-*`, `internal/backend/access` 의 `Catalog[].Roles`)을 받은 사용자의 쿠버네티스 신원에 네임스페이스마다 RoleBinding 으로 연결한다. 네임스페이스가 없는 노드의 역할(`kubescope-user-node-*`)만 ClusterRoleBinding 으로 연결한다. RBAC 은 이름이나 소유자로 좁힐 수 없어서 바인딩은 권한의 네임스페이스 전체에 걸리고, 이름·키·워크로드의 범위는 KubeScope 가 지킨다. 네임스페이스를 `team-*` 나 `*` 로 줬으면 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 일반 사용자의 역할을 연결하지 않고 패턴에서도 뺀다. 최고 관리자에게는 받지 않아도 모든 네임스페이스에 모든 역할을 연결하며, 앞의 다섯 곳에는 표시 역할 `kubescope-user-root` 를 먼저 연결한다 (정책이 이 표시를 확인한다).
   - 예전에는 쿠버네티스 권한(`cluster.configmaps.get`, `cluster.workloads.restart` 등 `cluster.*`)을 따로 줬다. 이제 줄 수 없고(`catalog` 의 `ready: false`), 남아 있던 것은 스키마를 적용할 때 지우고 감사 기록에 남긴다 (2026-12-03).
   - 관리기(`cmd/binder`)가 10초마다 맞춘다. 그래서 KubeScope 권한은 바로 바뀌지만 RBAC 은 조금 늦다. `me` 와 `directory` 의 RBAC 이 따라오는 권한에는 `cluster` 상태가 붙는다: `applied`, `pending`(아직 확인되지 않았거나 2분 넘게 확인하지 못함), `none`(받을 사람이 없음), `denied`(정책이나 RBAC 이 막음), `missing`(네임스페이스가 없음), `conflict`(같은 이름의 다른 바인딩), `error`. 그룹이나 패턴이면 사용자와 네임스페이스의 상태 가운데 가장 나쁜 것이다.
 - `GET /access/clusters` → `{ items: [{ id, local, createdAt?, createdBy?, lastSeen? }] }`. 이 클러스터와 등록한 다른 클러스터. 최고 관리자만.
@@ -444,6 +444,19 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - `preview: true` 면 서버 dry-run 으로 권한과 정책을 확인만 한다. 실행할 때도 먼저 dry-run 을 한다. 크기를 실행하려면 미리보기의 `replicas` 를 `from` 으로 보내야 하고, 그 뒤에 바뀌었으면 409 `changed` 다. 다시 만들어진 객체도 바꾸지 않는다.
 - 답: `{ "replicas": 2, "argocd": true, "onDelete": false, "applied": true, "at": "…" }`. `replicas` 는 바꾸기 전의 크기다 (DaemonSet 은 없다).
 - 실행하면 감사 기록에 시도(`phase: started`)를 먼저 남기고, 남기지 못하면 바꾸지 않는다. 그다음 결과(`done`, `failed`, `unknown`)를 남긴다. API 서버의 답을 받지 못하면 502 `unknown_result` 이고 바뀌었을 수도 있다. 허용된 미리보기는 남기지 않고, 거부된 것은 남긴다.
+
+## POST /api/v1/live/nodes/change
+
+로그인한 사용자의 쿠버네티스 신원으로 노드에 새 Pod 가 배치되지 않게 하거나(`cordon`) 다시 연다(`uncordon`).
+
+```json
+{ "action": "cordon", "name": "worker-1", "uid": "…", "preview": false }
+```
+
+- `spec.unschedulable` 만 바꾼다. 다시 열 때는 필드를 지운다 (kubectl uncordon 과 같다). 지금 도는 Pod 는 그대로다.
+- KubeScope 의 `node.cordon` 과 쿠버네티스 RBAC(역할 `kubescope-user-node-cordon`)이 **모두** 허용해야 한다. 노드는 네임스페이스가 없어 관리기가 이 역할을 ClusterRoleBinding 으로 연결한다. RBAC 은 모든 노드에 열리고, 어느 노드인지는 KubeScope 권한의 이름으로 좁힌다. 정책(`changes-policy.yaml`)은 사용자 신원으로 노드의 `spec.unschedulable` 말고는 바꿀 수 없게 한다.
+- 이미 그 상태면 409 `unchanged` 다. 그 밖의 미리 보기, dry-run, UID 확인, 감사 기록(`node.cordon`, `node.uncordon`)의 단계는 `workloads/change` 와 같다.
+- 답: `{ "unschedulable": false, "applied": true, "at": "…" }`. `unschedulable` 은 바꾸기 전의 상태다.
 
 ## POST /api/v1/live/resources/edit
 

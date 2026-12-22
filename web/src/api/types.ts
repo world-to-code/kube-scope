@@ -1221,6 +1221,21 @@ export interface DeleteResult {
   at: string;
 }
 
+/** 노드의 배치를 멈추거나(cordon) 다시 연다(uncordon). preview 면 서버가 확인만 한다. */
+export interface NodeChange {
+  action: "cordon" | "uncordon";
+  name: string;
+  uid: string;
+  preview?: boolean;
+}
+
+export interface NodeChangeResult {
+  /** 바꾸기 전에 배치가 멈춰 있었나 */
+  unschedulable: boolean;
+  applied: boolean;
+  at: string;
+}
+
 export interface WorkloadChangeResult {
   /** 바꾸기 전의 크기. DaemonSet 은 없다 */
   replicas?: number;

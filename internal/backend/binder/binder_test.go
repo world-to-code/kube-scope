@@ -87,8 +87,8 @@ func writes(kube *fake.Clientset) []string {
 	for _, a := range kube.Actions() {
 		switch v := a.(type) {
 		case ktest.CreateAction:
-			rb, _ := v.GetObject().(*rbacv1.RoleBinding)
-			out = append(out, "create "+a.GetNamespace()+" "+rb.Name)
+			rb, _ := v.GetObject().(metav1.Object)
+			out = append(out, "create "+a.GetNamespace()+" "+rb.GetName())
 		case ktest.DeleteAction:
 			out = append(out, "delete "+a.GetNamespace()+" "+v.GetName())
 		default:
@@ -141,6 +141,44 @@ func TestSync(t *testing.T) {
 	kube.ClearActions()
 	if err := b.Sync(context.Background()); err != nil || !slices.Equal(writes(kube), []string{"delete shop " + rb.Name}) || len(st.saved) != 0 {
 		t.Errorf("%v %v %v", err, writes(kube), st.saved)
+	}
+}
+
+// 노드 권한은 ClusterRoleBinding 하나로 연결하고, 거두면 지운다. 노드 역할이 아닌 ClusterRoleBinding 은 표시가 있어도 건드리지 않는다.
+func TestSyncClusterWide(t *testing.T) {
+	node := access.Grant{ID: "n", User: user1, Permission: access.NodeCordon, Scope: access.Scope{Resource: "nodes", Name: "n1"}, Expires: time.Now().Add(time.Hour)}
+	st := &fakeStore{grants: []access.Grant{node}}
+	other := &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: access.RoleView + ".u-" + user2, Labels: map[string]string{managedLabel: manager}},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: access.RoleView},
+		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: "u-" + user2, Namespace: "kubescope-users"}},
+	}
+	b, kube := build(st, other)
+	if err := b.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	name := access.RoleNodeCordon + ".u-" + user1
+	if got := writes(kube); !slices.Equal(got, []string{"create  " + name}) {
+		t.Errorf("%v", got)
+	}
+	crb, err := kube.RbacV1().ClusterRoleBindings().Get(context.Background(), name, metav1.GetOptions{})
+	if err != nil || crb.RoleRef.Name != access.RoleNodeCordon || crb.Subjects[0].Name != "u-"+user1 {
+		t.Fatalf("%+v %v", crb, err)
+	}
+	if st.saved[access.Binding{User: user1, Role: access.RoleNodeCordon}] != store.BindingApplied {
+		t.Errorf("상태: %v", st.saved)
+	}
+	kube.ClearActions()
+	if err := b.Sync(context.Background()); err != nil || len(writes(kube)) != 0 {
+		t.Errorf("이미 맞음: %v %v", err, writes(kube))
+	}
+	st.grants = nil
+	kube.ClearActions()
+	if err := b.Sync(context.Background()); err != nil || !slices.Equal(writes(kube), []string{"delete  " + name}) {
+		t.Errorf("거둠: %v %v", err, writes(kube))
+	}
+	if _, err := kube.RbacV1().ClusterRoleBindings().Get(context.Background(), other.Name, metav1.GetOptions{}); err != nil {
+		t.Error("노드 역할이 아닌 것을 지웠다")
 	}
 }
 
@@ -279,7 +317,7 @@ func TestSyncReadsGrantsLast(t *testing.T) {
 	st := &fakeStore{grants: []access.Grant{logs(user1, "shop")}}
 	b, kube := build(st)
 	listed := false
-	st.onLoad = func() { listed = len(kube.Actions()) == 2 && len(writes(kube)) == 0 }
+	st.onLoad = func() { listed = len(kube.Actions()) == 3 && len(writes(kube)) == 0 } // RoleBinding, ClusterRoleBinding, 네임스페이스 목록
 	if err := b.Sync(context.Background()); err != nil || !listed {
 		t.Errorf("권한을 목록보다 먼저 읽었다: %v", err)
 	}

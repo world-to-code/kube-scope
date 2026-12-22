@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ResourceRef } from "../../api/types";
 import { changeText } from "../../lib/audit";
 import { renderApp } from "../../test/utils";
+import { NodeActions } from "./NodeActions";
 import { DeleteAction } from "./DeleteAction";
 import { WorkloadActions } from "./WorkloadActions";
 import { YamlEdit } from "./YamlEdit";
@@ -200,4 +201,28 @@ it("감사 기록에서 시도를 성공으로 보여 주지 않는다", () => {
   expect(changeText({ action: "resource.delete", outcome: "allowed", detail: { phase: "started" } })).toMatch(/시작함/);
   expect(entry("denied", "denied")).toBeNull();
   expect(changeText({ action: "login", outcome: "allowed", detail: {} })).toBeNull();
+});
+
+describe("NodeActions", () => {
+  it("배치 멈춤: 먼저 확인하고 한 번 더 눌러야 바꾼다", async () => {
+    const calls: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      calls.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ unschedulable: false, applied: !JSON.parse(String(init.body)).preview, at: "2026-12-22T00:00:00Z" }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    renderApp(<NodeActions target={{ uid: "n-1", kind: "Node", namespace: "", name: "n1" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "배치 멈춤 (cordon)" }));
+    expect(await screen.findByText(/새 Pod 가 배치되지 않게 합니다/)).toBeInTheDocument();
+    expect(calls).toEqual([{ action: "cordon", name: "n1", uid: "n-1", preview: true }]);
+    await userEvent.click(screen.getByRole("button", { name: "배치 멈추기" }));
+    expect(await screen.findByText(/API 서버가 변경을 받았습니다/)).toBeInTheDocument();
+    expect(calls[1]).toEqual({ action: "cordon", name: "n1", uid: "n-1" });
+  });
+
+  it("이미 멈춰 있으면 서버의 이유를 보인다", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: { code: "unchanged", message: "이미 배치가 멈춰 있습니다" } }), { status: 409, headers: { "Content-Type": "application/json" } }));
+    renderApp(<NodeActions target={{ uid: "n-1", kind: "Node", namespace: "", name: "n1" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "배치 멈춤 (cordon)" }));
+    expect(await screen.findByText("이미 배치가 멈춰 있습니다")).toBeInTheDocument();
+  });
 });

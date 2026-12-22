@@ -27,6 +27,7 @@ const (
 	ConfigEdit      Permission = "configmap.values.edit"
 	SecretView      Permission = "secret.view"        // 이름, 종류, 키 개수. 그때 사용자의 신원으로 읽고 저장하지 않는다
 	SecretValues    Permission = "secret.values.view" // 키 이름과 값
+	NodeCordon      Permission = "node.cordon"        // 노드의 spec.unschedulable 만 바꾼다
 )
 
 // 관리 권한. 범위는 관리 영역이다.
@@ -88,6 +89,7 @@ var (
 	configs = []string{"/configmaps"}
 	podOnly = []string{"/pods"}
 	secrets = []string{"/secrets"}
+	nodes   = []string{"/nodes"}
 )
 
 // Catalog 는 줄 수 있는 모든 권한이다. 여기 없는 권한은 없다.
@@ -111,6 +113,8 @@ var Catalog = map[Permission]Info{
 	// 최고 관리자도 권한을 받아야 본다 (Explicit).
 	SecretView:   {Label: "Secret 목록 보기", Resources: secrets, Roles: []string{RoleSecretList}, Ready: true, Explicit: true},
 	SecretValues: {Label: "Secret 값 보기", Keyed: true, Resources: secrets, Implies: []Permission{SecretView}, Roles: []string{RoleSecretRead}, Ready: true, Explicit: true},
+	// 노드는 네임스페이스가 없어 ClusterRoleBinding 으로 연결한다 (ClusterWide). RBAC 은 모든 노드에 열리고 이름은 KubeScope 가 좁힌다.
+	NodeCordon: {Label: "노드 배치 멈춤·재개 (cordon)", Implies: view, Resources: nodes, Roles: []string{RoleNodeCordon}, Change: true, Ready: true},
 
 	// 예전의 쿠버네티스 권한. 이제 위의 권한(Roles)에서 저절로 연결하므로 줄 수 없고(Ready 아님), 남은 것은 연결하지 않는다.
 	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.

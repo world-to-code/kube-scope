@@ -1084,7 +1084,11 @@ func (s *Store) AuditChange(ctx context.Context, who Actor, c WorkloadChange) er
 	if c.Preview {
 		detail["preview"] = true
 	}
-	return audit(ctx, s.pool, who, change{action: changeAction(c.Action), target: c.Namespace + "/" + c.Name, detail: detail, reason: c.Reason}, outcome)
+	target := c.Namespace + "/" + c.Name
+	if c.Namespace == "" { // 노드처럼 네임스페이스가 없는 것
+		target = c.Name
+	}
+	return audit(ctx, s.pool, who, change{action: changeAction(c.Action), target: target, detail: detail, reason: c.Reason}, outcome)
 }
 
 func changeAction(action string) string {
@@ -1097,6 +1101,8 @@ func changeAction(action string) string {
 		return string(access.ResourcePatch)
 	case "exec":
 		return string(access.PodExec)
+	case "cordon", "uncordon":
+		return "node." + action
 	}
 	return "workload." + action
 }
