@@ -51,6 +51,35 @@ func extractAdminPolicy(obj *unstructured.Unstructured) map[string]interface{} {
 	return map[string]interface{}{"spec": pick(spec, "priority", "subject", "ingress", "egress")}
 }
 
+// extractCalicoPolicy 는 Calico 의 NetworkPolicy 와 GlobalNetworkPolicy 에 같이 쓴다. 계층, 순서, 대상, 규칙을 남긴다.
+// 규칙의 HTTP 조건은 내용을 버리고 있었다는 사실만 남긴다 (l7).
+func extractCalicoPolicy(obj *unstructured.Unstructured) map[string]interface{} {
+	spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
+	out := pick(spec, "tier", "order", "selector", "namespaceSelector", "serviceAccountSelector", "types", "doNotTrack", "preDNAT", "applyOnForward")
+	for _, section := range []string{"ingress", "egress"} {
+		rules := objects(spec[section])
+		if _, ok := spec[section]; !ok {
+			continue
+		}
+		list := make([]interface{}, 0, len(rules))
+		for _, r := range rules {
+			rule := pick(r, "action", "protocol", "notProtocol", "ipVersion", "source", "destination", "icmp", "notICMP")
+			if _, ok := r["http"]; ok {
+				rule["l7"] = true
+			}
+			list = append(list, rule)
+		}
+		out[section] = list
+	}
+	return map[string]interface{}{"spec": out}
+}
+
+// extractCalicoTier 는 Calico 계층의 순서와 끝의 동작만 남긴다.
+func extractCalicoTier(obj *unstructured.Unstructured) map[string]interface{} {
+	spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
+	return map[string]interface{}{"spec": pick(spec, "order", "defaultAction")}
+}
+
 // ciliumPeerFields 는 그대로 남기는 상대 조건이다 (라벨, 주소, 이름).
 var ciliumPeerFields = []string{"fromEndpoints", "toEndpoints", "fromEntities", "toEntities", "fromCIDR", "toCIDR",
 	"fromCIDRSet", "toCIDRSet", "toFQDNs", "toServices", "fromNodes", "toNodes", "icmps"}

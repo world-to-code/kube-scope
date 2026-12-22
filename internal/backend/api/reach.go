@@ -473,6 +473,7 @@ type reachModel struct {
 
 	admin, baseline []adminPolicy       // 계산 순서대로
 	unenforced      []store.ResourceRow // 지키는 것이 모르는 정책
+	calicoTiers     []calicoTier        // Calico 정책이 있을 때만. 계산 순서대로
 }
 
 func (m *reachModel) nsLabel(ns, key string) (string, bool, bool) {
@@ -764,7 +765,12 @@ func (m *reachModel) side(p *reachPod, ingress bool, peer reachPeer, port *portS
 	if !p.settings || !m.collected {
 		return sideResult{verdict: reachUnknown, reason: "unclear"}
 	}
-	return m.withAdmin(p, ingress, peer, port, dst, func() sideResult { return m.policySide(p, ingress, peer, port, dst) })
+	return m.withAdmin(p, ingress, peer, port, dst, func() sideResult {
+		if len(m.calicoTiers) > 0 {
+			return m.calicoSide(p, ingress, peer, port, dst)
+		}
+		return m.policySide(p, ingress, peer, port, dst)
+	})
 }
 
 // policySide 는 NetworkPolicy·Cilium 정책 층의 판정이다.
@@ -934,8 +940,25 @@ func (m *reachModel) variantKey(p *reachPod) string {
 func newReachModel(s *State) *reachModel {
 	m := &reachModel{state: s, nsLabels: map[string]map[string]string{}}
 	enf := enforcement(s)
+	var calico []calicoPolicy
+	var tiers []store.ResourceRow
 	for _, r := range s.security {
 		switch r.Kind {
+		case "Tier.crd.projectcalico.org":
+			tiers = append(tiers, r)
+		case "NetworkPolicy.crd.projectcalico.org", "GlobalNetworkPolicy.crd.projectcalico.org":
+			if !enf.knows("Calico 정책") {
+				m.unenforced = append(m.unenforced, r)
+				continue
+			}
+			m.collected = true
+			switch p, ok, skip := calicoPolicyOf(r); {
+			case skip:
+			case ok:
+				calico = append(calico, p)
+			default:
+				m.unread = append(m.unread, r)
+			}
 		case "AdminNetworkPolicy", "BaselineAdminNetworkPolicy":
 			if !enf.knows(r.Kind) {
 				m.unenforced = append(m.unenforced, r)
@@ -963,6 +986,9 @@ func newReachModel(s *State) *reachModel {
 	}
 	sortAdmin(m.admin)
 	sortAdmin(m.baseline)
+	if len(calico) > 0 {
+		m.calicoTiers = calicoTiersOf(calico, tiers)
+	}
 	for _, r := range s.Rows {
 		switch r.Kind {
 		case "Namespace":

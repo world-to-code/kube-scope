@@ -43,9 +43,11 @@ export function explainStep(s: ReachStep, from: string, to: string): string {
   const names = s.policies.map((p) => p.name).join(", ");
   if (s.kind === "dns") return s.verdict === "deny" ? `${from}에서 DNS 서버로 나갈 수 없어 이름을 주소로 바꾸지 못합니다.` : "이름을 주소로 바꿀 수 있습니다.";
   if (s.kind === "service") return `${stepText(s)}.`;
+  if (s.tier === "calico" && s.reason === "not_listed") return `Calico ${s.rule ?? ""}에서 이 파드를 고른 정책(${names})에 맞는 규칙이 없어 막힙니다.`;
   if (s.tier) {
-    // 관리자 층이 정하면 NetworkPolicy 는 보지 않는다
-    const by = `${s.tier === "admin" ? "관리자 정책" : "기준선 정책"} ${names}${s.rule ? ` (규칙 ${s.rule})` : ""}`;
+    // 앞 층이 정하면 NetworkPolicy 는 보지 않는다
+    const layer = { admin: "관리자 정책", baseline: "기준선 정책", calico: "Calico 정책" }[s.tier];
+    const by = `${layer} ${names}${s.rule ? ` (${s.tier === "calico" ? s.rule : `규칙 ${s.rule}`})` : ""}`;
     if (s.verdict === "deny") return `${by} 에서 막습니다.`;
     if (s.verdict === "unknown") return `${by} 이 걸리는지 알 수 없습니다.`;
     if (s.verdict === "limited") return `${by} 에서 ${portText(s.ports, s.except)}만 허용합니다.`;

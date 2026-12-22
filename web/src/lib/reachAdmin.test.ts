@@ -14,3 +14,11 @@ describe("관리자 층의 설명", () => {
     expect(explainStep(step({}), "web", "db")).toBe("deny-pay의 차단 규칙에 걸립니다.");
   });
 });
+
+describe("Calico 의 설명", () => {
+  it("계층과 규칙 순번을 적는다", () => {
+    const calico = { uid: "c", kind: "GlobalNetworkPolicy.crd.projectcalico.org", namespace: "", name: "security.block" };
+    expect(explainStep(step({ tier: "calico", rule: "security 계층 1번째 규칙", policies: [calico] }), "web", "db")).toBe("Calico 정책 security.block (security 계층 1번째 규칙) 에서 막습니다.");
+    expect(explainStep(step({ tier: "calico", reason: "not_listed", rule: "security 계층", policies: [calico] }), "web", "db")).toBe("Calico security 계층에서 이 파드를 고른 정책(security.block)에 맞는 규칙이 없어 막힙니다.");
+  });
+});

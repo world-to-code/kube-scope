@@ -85,6 +85,9 @@ var OptionalGVRs = map[string]schema.GroupVersionResource{
 	"ciliumclusterwidenetworkpolicies.cilium.io":            {Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"},
 	"adminnetworkpolicies.policy.networking.k8s.io":         {Group: "policy.networking.k8s.io", Version: "v1alpha1", Resource: "adminnetworkpolicies"},
 	"baselineadminnetworkpolicies.policy.networking.k8s.io": {Group: "policy.networking.k8s.io", Version: "v1alpha1", Resource: "baselineadminnetworkpolicies"},
+	"networkpolicies.crd.projectcalico.org":                 {Group: "crd.projectcalico.org", Version: "v1", Resource: "networkpolicies"},
+	"globalnetworkpolicies.crd.projectcalico.org":           {Group: "crd.projectcalico.org", Version: "v1", Resource: "globalnetworkpolicies"},
+	"tiers.crd.projectcalico.org":                           {Group: "crd.projectcalico.org", Version: "v1", Resource: "tiers"},
 	"validatingpolicies.policies.kyverno.io":                {Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"},
 	"imagevalidatingpolicies.policies.kyverno.io":           {Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"},
 	"namespacedvalidatingpolicies.policies.kyverno.io":      {Group: "policies.kyverno.io", Version: "v1", Resource: "namespacedvalidatingpolicies"},
@@ -128,11 +131,21 @@ var kindOf = map[string]string{
 	"clusterrolebindings":  "ClusterRoleBinding",
 }
 
+// GroupKinds 는 기본 종류와 이름이 겹쳐 그룹을 붙여 저장하는 종류다 (Calico 의 NetworkPolicy 가 Kubernetes 의 것과 섞이지 않게).
+var GroupKinds = map[schema.GroupResource]string{
+	{Group: "crd.projectcalico.org", Resource: "networkpolicies"}:       "NetworkPolicy.crd.projectcalico.org",
+	{Group: "crd.projectcalico.org", Resource: "globalnetworkpolicies"}: "GlobalNetworkPolicy.crd.projectcalico.org",
+	{Group: "crd.projectcalico.org", Resource: "tiers"}:                 "Tier.crd.projectcalico.org",
+}
+
 // KindOf returns the Kind for gvr, or "" when unknown.
 func KindOf(gvr schema.GroupVersionResource) string {
 	// 렌즈는 그룹까지 보고 정한다 (Knative services 가 Service 로, Istio gateways 가 Gateway 로 섞이지 않게).
 	if l, ok := lens.For(gvr.Group, gvr.Resource); ok {
 		return l.Stored()
+	}
+	if k, ok := GroupKinds[gvr.GroupResource()]; ok {
+		return k
 	}
 	return kindOf[gvr.Resource]
 }
@@ -153,6 +166,8 @@ var clusterScopedResources = map[schema.GroupVersionResource]bool{
 	{Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"}:                  true,
 	{Group: "policy.networking.k8s.io", Version: "v1alpha1", Resource: "adminnetworkpolicies"}:         true,
 	{Group: "policy.networking.k8s.io", Version: "v1alpha1", Resource: "baselineadminnetworkpolicies"}: true,
+	{Group: "crd.projectcalico.org", Version: "v1", Resource: "globalnetworkpolicies"}:                 true,
+	{Group: "crd.projectcalico.org", Version: "v1", Resource: "tiers"}:                                 true,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:                      true,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}:                 true,
 }

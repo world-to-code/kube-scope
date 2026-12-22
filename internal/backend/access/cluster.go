@@ -93,7 +93,7 @@ var RoleResources = map[string][]string{
 		"autoscaling/horizontalpodautoscalers", "policy/poddisruptionbudgets", "events.k8s.io/events", "metrics.k8s.io/pods",
 		"gateway.networking.k8s.io/gateways", "gateway.networking.k8s.io/httproutes", "gateway.networking.k8s.io/grpcroutes",
 		"argoproj.io/applications", "argoproj.io/workflows", "postgresql.cnpg.io/clusters", "serving.kserve.io/inferenceservices",
-		"cert-manager.io/certificates", "cilium.io/ciliumnetworkpolicies", "wgpolicyk8s.io/policyreports",
+		"cert-manager.io/certificates", "cilium.io/ciliumnetworkpolicies", "crd.projectcalico.org/networkpolicies", "wgpolicyk8s.io/policyreports",
 		"kyverno.io/policies", "policies.kyverno.io/namespacedvalidatingpolicies", "policies.kyverno.io/namespacedimagevalidatingpolicies"},
 	"kubescope-user-configmap-read":   {"/configmaps"},
 	RoleRoot:                          {"kubescope.io/namespaces"},

@@ -756,8 +756,8 @@ export interface ReachStep {
   except: string[];
   l7: string[];
   /** 결과를 정한 관리자 층: admin(AdminNetworkPolicy), baseline(BaselineAdminNetworkPolicy). NetworkPolicy 층이면 없다 */
-  tier?: "admin" | "baseline";
-  /** 관리자 층에서 결과를 정한 규칙의 이름 */
+  tier?: "admin" | "baseline" | "calico";
+  /** 결과를 정한 규칙. Calico 면 "<계층> 계층 N번째 규칙", 계층 끝에서 막혔으면 "<계층> 계층" */
   rule?: string;
 }
 /** 요청 하나의 판정 (GET /security/reach/check) */

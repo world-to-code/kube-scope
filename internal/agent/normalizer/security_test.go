@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 func parseObj(t *testing.T, s string) *unstructured.Unstructured {
@@ -126,5 +127,23 @@ func TestExtractAdminPolicy(t *testing.T) {
 	 "status":{"conditions":[]}}`)))
 	if got != `{"spec":{"egress":[],"ingress":[{"action":"Deny","from":[{"namespaces":{}}],"name":"r"}],"priority":10,"subject":{"namespaces":{}}}}` {
 		t.Fatal(got)
+	}
+}
+
+// Calico 정책은 계층·순서·대상·규칙을 남기고, HTTP 조건은 있었다는 것만 남긴다. 기본 NetworkPolicy 와 섞이지 않게 그룹을 붙여 저장한다.
+func TestExtractCalicoPolicy(t *testing.T) {
+	got := asJSON(t, extractCalicoPolicy(parseObj(t, `{"spec":{"tier":"security","order":10,"selector":"app == 'db'","types":["Ingress"],
+	 "ingress":[{"action":"Allow","protocol":"TCP","source":{"selector":"app == 'web'"},"destination":{"ports":[5432]},"http":{"paths":[{"exact":"/secret"}]}}]}}`)))
+	for _, want := range []string{`"tier":"security"`, `"order":10`, `"l7":true`, `"ports":[5432]`, `"selector":"app == 'web'"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s 가 없다: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "/secret") {
+		t.Errorf("HTTP 조건의 내용이 남았다: %s", got)
+	}
+	gvr := schema.GroupVersionResource{Group: "crd.projectcalico.org", Version: "v1", Resource: "networkpolicies"}
+	if k := kindFor(gvr, parseObj(t, `{"kind":"NetworkPolicy"}`)); k != "NetworkPolicy.crd.projectcalico.org" {
+		t.Errorf("종류 %s", k)
 	}
 }
