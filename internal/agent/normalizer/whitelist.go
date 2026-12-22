@@ -7,6 +7,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"github.com/world-to-code/kube-scope/internal/agent/informer"
 	"github.com/world-to-code/kube-scope/internal/lens"
 )
 
@@ -48,6 +49,9 @@ var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 	{Group: "cilium.io", Version: "v2", Resource: "ciliumclusterwidenetworkpolicies"}:                  extractCiliumPolicy,
 	{Group: "policy.networking.k8s.io", Version: "v1alpha1", Resource: "adminnetworkpolicies"}:         extractAdminPolicy,
 	{Group: "policy.networking.k8s.io", Version: "v1alpha1", Resource: "baselineadminnetworkpolicies"}: extractAdminPolicy,
+	{Group: "crd.projectcalico.org", Version: "v1", Resource: "networkpolicies"}:                       extractCalicoPolicy,
+	{Group: "crd.projectcalico.org", Version: "v1", Resource: "globalnetworkpolicies"}:                 extractCalicoPolicy,
+	{Group: "crd.projectcalico.org", Version: "v1", Resource: "tiers"}:                                 extractCalicoTier,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:                      extractAdmissionPolicy,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}:                 extractAdmissionPolicy,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "namespacedvalidatingpolicies"}:            extractAdmissionPolicy,
@@ -121,6 +125,9 @@ func extractorFor(gvr schema.GroupVersionResource) (extractorFn, bool) {
 func kindFor(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) string {
 	if l, ok := lens.For(gvr.Group, gvr.Resource); ok {
 		return l.Stored()
+	}
+	if k, ok := informer.GroupKinds[gvr.GroupResource()]; ok {
+		return k
 	}
 	return obj.GetKind()
 }

@@ -269,18 +269,5 @@ func (m *reachModel) withAdmin(p *reachPod, ingress bool, peer reachPeer, port *
 			top.refs = append(top.refs, low.refs...)
 		}
 	}
-	// 포트를 정한 관리자 규칙: Allow 한 포트는 아래 층이 막아도 열리고, Deny 한 포트는 아래 층이 열어도 막힌다.
-	if len(top.ports) > 0 && res.verdict == reachDeny {
-		return sideResult{verdict: reachLimited, reason: "allowed", tier: tierAdmin, policies: top.refs, ports: top.ports}
-	}
-	if len(top.except) > 0 && (res.verdict == reachAllow || res.verdict == reachLimited) {
-		res.verdict, res.except = reachLimited, append(res.except, top.except...)
-		for _, r := range top.refs {
-			res.policies = addRef(res.policies, r)
-		}
-	}
-	if len(top.ports) > 0 && res.verdict == reachLimited && len(res.ports) > 0 {
-		res.ports = append(res.ports, top.ports...)
-	}
-	return res
+	return partial{tier: tierAdmin, ports: top.ports, except: top.except, refs: top.refs}.apply(res)
 }

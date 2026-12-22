@@ -237,6 +237,7 @@ type ChangeRow struct {
 // SecurityKinds 는 보안 보기에서만 쓰는 종류다. 정책 검사 보고서는 리소스마다 하나씩 생겼다 사라지므로,
 // 변화 기록·재연·시간 막대에 넣으면 정작 볼 것이 묻힌다.
 var SecurityKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy", "AdminNetworkPolicy", "BaselineAdminNetworkPolicy",
+	"NetworkPolicy.crd.projectcalico.org", "GlobalNetworkPolicy.crd.projectcalico.org", "Tier.crd.projectcalico.org",
 	"ValidatingPolicy", "ImageValidatingPolicy", "NamespacedValidatingPolicy", "NamespacedImageValidatingPolicy", "ClusterPolicy", "Policy", "PolicyReport"}
 
 // SecurityGateKinds 는 보안 화면을 열려면 클러스터 전체에서 볼 수 있어야 하는 종류다. 네트워크 정책을 일부만 보면
@@ -246,7 +247,8 @@ var SecurityGateKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "Cilium
 	"ValidatingPolicy", "ImageValidatingPolicy", "PolicyReport"}
 
 // PolicyKinds 는 SecurityKinds 가운데 사람이 배포하는 정책이다 (검사 보고서 PolicyReport 는 빠진다). 배포 기록의 동기화에 쓴다.
-var PolicyKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy", "AdminNetworkPolicy", "BaselineAdminNetworkPolicy", "ValidatingPolicy", "ImageValidatingPolicy",
+var PolicyKinds = []string{"NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy", "AdminNetworkPolicy", "BaselineAdminNetworkPolicy",
+	"NetworkPolicy.crd.projectcalico.org", "GlobalNetworkPolicy.crd.projectcalico.org", "Tier.crd.projectcalico.org", "ValidatingPolicy", "ImageValidatingPolicy",
 	"NamespacedValidatingPolicy", "NamespacedImageValidatingPolicy", "ClusterPolicy", "Policy"}
 
 // ChangeFilter 는 Changes 의 조건이다.

@@ -99,6 +99,16 @@ rules:
       - list
       - watch
   - apiGroups:
+      - crd.projectcalico.org
+    resources:
+      - networkpolicies
+      - globalnetworkpolicies
+      - tiers
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - policies.kyverno.io
     resources:
       - validatingpolicies
