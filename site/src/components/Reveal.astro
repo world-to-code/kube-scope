@@ -1,0 +1,20 @@
+---
+// 첫 페이지 구역이 화면에 들어올 때 살짝 떠오르게 한다. JS 가 없거나 움직임을 줄인 설정이면 그대로 보인다.
+---
+
+<script>
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    document.documentElement.classList.add("ks-js");
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries)
+          if (e.isIntersecting) {
+            e.target.classList.add("is-in");
+            io.unobserve(e.target);
+          }
+      },
+      { rootMargin: "0px 0px -10% 0px" },
+    );
+    for (const el of document.querySelectorAll(".ks-reveal")) io.observe(el);
+  }
+</script>

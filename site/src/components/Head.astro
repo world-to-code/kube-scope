@@ -1,0 +1,16 @@
+---
+// 첫 페이지 구역의 머리: 작은 갈래 이름, 한 줄 제목, 회색 보충 한 줄.
+interface Props {
+  id: string;
+  eyebrow: string;
+  title: string;
+  center?: boolean;
+}
+const { id, eyebrow, title, center = false } = Astro.props;
+---
+
+<header class:list={["ks-head", { "ks-head-center": center }]}>
+  <p class="ks-eyebrow">{eyebrow}</p>
+  <h2 id={id}>{title}</h2>
+  {Astro.slots.has("default") && <p class="ks-sub"><slot /></p>}
+</header>
