@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -56,8 +56,22 @@ function TargetKind({ kind }: { kind: string }) {
 function by(f: Fix): string {
   if (!f.createdBy) return "만든 사람 기록 없음";
   return f.createdVia === "kubescope"
-    ? `${f.createdBy} · KubeScope`
+    ? `${f.createdBy} (KubeScope 에서)`
     : f.createdBy;
+}
+
+/** 경로는 "/" 뒤에서 줄을 바꾼다 (단어 중간에서 끊지 않는다) */
+function slashBreaks(path: string) {
+  return path.split("/").map((part, i, all) => (
+    <Fragment key={i}>
+      {part}
+      {i < all.length - 1 ? (
+        <>
+          /<wbr />
+        </>
+      ) : null}
+    </Fragment>
+  ));
 }
 
 function prURL(f: Fix): string | null {
@@ -767,9 +781,14 @@ function FixDetail({ id }: { id: string }) {
             </Side>
           ) : null}
           <Side title="고칠 곳">
-            <p className="font-mono text-xs break-all text-ink">
-              {f.repo ? `${f.repo}${f.path ? ` · ${f.path}` : ""}` : "—"}
-            </p>
+            {f.repo ? (
+              <p className="flex flex-col font-mono text-xs text-ink [overflow-wrap:anywhere]">
+                <span>{slashBreaks(f.repo)}</span>
+                {f.path ? <span className="text-ink-2">{slashBreaks(f.path)}</span> : null}
+              </p>
+            ) : (
+              <p className="text-xs text-ink-3">—</p>
+            )}
             {!f.pr && f.branch ? (
               <p className="text-xs text-ink-2">{`브랜치 ${f.branch} · PR 아직 없음`}</p>
             ) : null}

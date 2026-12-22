@@ -99,7 +99,12 @@ export function StrandLine({ strand, named = true, onSelect, onJump }: { strand:
           </button>
         ) : null}
       </span>
-      {reasons.length > 0 ? <span className="px-1 text-xs break-words text-ink-3">{reasons.map(reasonLine).join(" · ")}</span> : null}
+      {reasons.length > 0 ? (
+        <span className="px-1 text-xs break-words text-ink-3">
+          {/* 이유는 그 이유가 붙은 상태와 짝지어 적는다 */}
+          {reasons.map((r) => [steps.find((c) => c.reason === r), r] as const).map(([c, r]) => (c ? `${stepLabel(c)}: ${reasonLine(r)}` : reasonLine(r))).join(" · ")}
+        </span>
+      ) : null}
     </li>
   );
 }
@@ -175,7 +180,7 @@ export function ChangesFeed() {
                 latest={group.latest.observedAt}
                 mark={<OutcomeMark s={s} />}
                 what={<ChangeText s={s} />}
-                count={group.items.length > 1 ? <span title={partial ? "이전 기록을 더 불러오면 늘어날 수 있습니다" : undefined}>{`변화 ${group.items.length}번${partial ? " 이상" : ""}`}</span> : null}
+                count={group.items.length > 1 ? <span title={partial ? "이전 기록을 더 불러오면 늘어날 수 있습니다" : undefined}>{`변화 ${group.items.length}회${partial ? " 이상" : ""}`}</span> : null}
                 open={open}
                 selected={url.uid !== null && group.items.some((c) => c.resource.uid === url.uid)}
                 showNamespace={url.namespace === null}

@@ -13,7 +13,7 @@ const at = (iso: string | null) => parseTime(iso) ?? 0;
 /** 묶음의 결과. bad = 문제가 남았거나 회복한 기록이 없음 */
 export type Outcome = "bad" | "recovered" | "rollout" | "brief" | "other";
 export const OUTCOMES: readonly Outcome[] = ["bad", "recovered", "rollout", "brief", "other"];
-export const OUTCOME_LABEL: Record<Outcome, string> = { bad: "나빠짐", recovered: "회복", rollout: "배포 과정", brief: "잠깐", other: "그 밖" };
+export const OUTCOME_LABEL: Record<Outcome, string> = { bad: "나빠짐", recovered: "회복", rollout: "배포 과정", brief: "일시적", other: "기타" };
 
 export interface ChangeSummary {
   outcome: Outcome;
