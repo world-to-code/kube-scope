@@ -147,3 +147,17 @@ func TestExtractCalicoPolicy(t *testing.T) {
 		t.Errorf("종류 %s", k)
 	}
 }
+
+// Antrea 정책은 계층·우선순위·대상·규칙을 남기고, L7 조건은 있었다는 것만 남긴다.
+func TestExtractAntreaPolicy(t *testing.T) {
+	got := asJSON(t, extractAntreaPolicy(parseObj(t, `{"spec":{"tier":"securityops","priority":5,"appliedTo":[{"podSelector":{}}],
+	 "ingress":[{"name":"r","action":"Drop","from":[{"group":"g"}],"ports":[{"protocol":"TCP","port":22}],"l7Protocols":[{"http":{"path":"/secret"}}]}]}}`)))
+	for _, want := range []string{`"tier":"securityops"`, `"priority":5`, `"l7Protocols":true`, `"group":"g"`, `"port":22`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s 가 없다: %s", want, got)
+		}
+	}
+	if strings.Contains(got, "/secret") {
+		t.Errorf("L7 조건의 내용이 남았다: %s", got)
+	}
+}

@@ -80,6 +80,35 @@ func extractCalicoTier(obj *unstructured.Unstructured) map[string]interface{} {
 	return map[string]interface{}{"spec": pick(spec, "order", "defaultAction")}
 }
 
+// extractAntreaPolicy 는 Antrea 의 ClusterNetworkPolicy 와 NetworkPolicy 에 같이 쓴다. 계층, 우선순위, 대상, 규칙을 남긴다.
+// L7 조건(l7Protocols)은 내용을 버리고 있었다는 것만 남긴다.
+func extractAntreaPolicy(obj *unstructured.Unstructured) map[string]interface{} {
+	spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
+	out := pick(spec, "tier", "priority", "appliedTo")
+	for _, section := range []string{"ingress", "egress"} {
+		if _, ok := spec[section]; !ok {
+			continue
+		}
+		rules := objects(spec[section])
+		list := make([]interface{}, 0, len(rules))
+		for _, r := range rules {
+			rule := pick(r, "name", "action", "from", "to", "appliedTo", "ports", "protocols", "toServices")
+			if _, ok := r["l7Protocols"]; ok {
+				rule["l7Protocols"] = true
+			}
+			list = append(list, rule)
+		}
+		out[section] = list
+	}
+	return map[string]interface{}{"spec": out}
+}
+
+// extractAntreaTier 는 Antrea 계층의 priority 만 남긴다.
+func extractAntreaTier(obj *unstructured.Unstructured) map[string]interface{} {
+	spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
+	return map[string]interface{}{"spec": pick(spec, "priority")}
+}
+
 // ciliumPeerFields 는 그대로 남기는 상대 조건이다 (라벨, 주소, 이름).
 var ciliumPeerFields = []string{"fromEndpoints", "toEndpoints", "fromEntities", "toEntities", "fromCIDR", "toCIDR",
 	"fromCIDRSet", "toCIDRSet", "toFQDNs", "toServices", "fromNodes", "toNodes", "icmps"}

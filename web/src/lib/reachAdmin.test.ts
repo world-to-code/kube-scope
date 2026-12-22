@@ -22,3 +22,10 @@ describe("Calico 의 설명", () => {
     expect(explainStep(step({ tier: "calico", reason: "not_listed", rule: "security 계층", policies: [calico] }), "web", "db")).toBe("Calico security 계층에서 이 파드를 고른 정책(security.block)에 맞는 규칙이 없어 막힙니다.");
   });
 });
+
+describe("Antrea 의 설명", () => {
+  it("계층과 규칙 이름을 적는다", () => {
+    const acnp = { uid: "a", kind: "ClusterNetworkPolicy.crd.antrea.io", namespace: "", name: "drop-web" };
+    expect(explainStep(step({ tier: "antrea", rule: "securityops 계층 규칙 no-web(1번째)", policies: [acnp] }), "web", "db")).toBe("Antrea 정책 drop-web (securityops 계층 규칙 no-web(1번째)) 에서 막습니다.");
+  });
+});
