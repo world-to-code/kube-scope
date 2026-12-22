@@ -3,6 +3,7 @@ package informer
 import (
 	"context"
 	"errors"
+	"github.com/world-to-code/kube-scope/internal/lens"
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -67,7 +68,32 @@ func TestFactorySkipsUnusable(t *testing.T) {
 
 func TestExpandExtras(t *testing.T) {
 	got := expandExtras([]string{"namespaces", "all"})
-	if len(got) != len(OptionalGVRs) || got[0] != "namespaces" {
+	if len(got) != len(OptionalGVRs)+len(lens.All()) || got[0] != "namespaces" {
 		t.Errorf("all: %d개, 처음 %q", len(got), got[0])
+	}
+}
+
+// 렌즈는 서버가 주는 첫 판을 보고, 어느 판도 없으면 건너뛴다.
+func TestFactoryLensVersion(t *testing.T) {
+	f := NewFactory(fake.NewSimpleDynamicClient(runtime.NewScheme()), FactoryConfig{
+		ExtraResources: []string{"virtualservices.networking.istio.io", "scaledobjects.keda.sh"},
+		Usable: func(gvr schema.GroupVersionResource) (bool, string) {
+			return gvr.Group == "networking.istio.io" && gvr.Version == "v1beta1", "API 서버에 없음"
+		},
+	})
+	if err := f.RegisterHandlers(&noopHandler{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Skipped(); len(got) != 1 || got["scaledobjects.keda.sh"] != "API 서버에 없음" {
+		t.Errorf("건너뛴 것 %v", got)
+	}
+	found := false
+	for _, gvr := range f.RegisteredGVRs() {
+		if gvr.Resource == "virtualservices" {
+			found = gvr.Version == "v1beta1"
+		}
+	}
+	if !found {
+		t.Error("v1 이 없으면 v1beta1 을 본다")
 	}
 }

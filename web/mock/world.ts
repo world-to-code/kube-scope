@@ -372,6 +372,7 @@ export function buildWorld(now: number): World {
     return a;
   };
 
+
   // ---- 사건 1: payments/checkout-api 가 95분 전부터 CrashLoopBackOff (진행 중) ----
   {
     const a = getApp("payments/checkout-api");
@@ -670,5 +671,67 @@ export function buildWorld(now: number): World {
   }
   changes.sort((a, b) => b.t - a.t || (a.id < b.id ? -1 : 1));
 
+  // 생태계 프로젝트(렌즈) 리소스: Istio, KEDA, Flux, cert-manager, External Secrets, Prometheus Operator, Velero.
+  // detail 은 에이전트가 담는 모양({ lens: { fields } , status: { conditions } })이고, 선은 백엔드가 refs 로 긋는 것과 같다.
+  {
+    const ready = (ok: boolean, reason = "") => ({ conditions: [{ type: "Ready", status: ok ? "True" : "False", ...(reason ? { reason } : {}) }] });
+    const lens = (kind: Kind, ns: string, name: string, fields: Record<string, unknown>, opts: { status?: Status; reason?: string; ok?: boolean } = {}) =>
+      add(kind, ns, name, { status: opts.status ?? "healthy", reason: opts.reason ?? "", detail: { lens: { fields }, ...(opts.ok === undefined ? {} : { status: ready(opts.ok, opts.reason) }) } });
+    const link = (source: MockResource, target: MockResource | null | undefined, type: MockEdge["type"]) => {
+      if (target) edges.push({ source: source.ref.uid, target: target.ref.uid, type });
+    };
+    const catalog = getApp("shop/catalog");
+    const storefront = getApp("shop/storefront");
+    const checkout = getApp("payments/checkout-api");
+    const worker = getApp("batch/worker");
+
+    // Istio: 입구 → 경로 규칙(90/10) → catalog Service, 대상 규칙의 판
+    const gw = lens("Gateway.networking.istio.io", "shop", "shop-gateway", { "spec.servers[].hosts[]": ["shop.example.com"], "spec.servers[].port.number": [443], "spec.servers[].port.protocol": ["HTTPS"], "spec.servers[].tls.mode": ["SIMPLE"] });
+    const vs = lens("VirtualService", "shop", "catalog", {
+      "spec.hosts[]": ["catalog", "shop.example.com"], "spec.gateways[]": ["shop-gateway", "mesh"], "spec.http[].match[].uri": [{ prefix: "/catalog" }],
+      "spec.http[].route[].destination.host": ["catalog"], "spec.http[].route[].destination.subset": ["v1", "v2"], "spec.http[].route[].weight": [90, 10], "spec.http[].timeout": ["3s"], "spec.http[].retries.attempts": [2],
+    });
+    const dr = lens("DestinationRule", "shop", "catalog", { "spec.host": "catalog", "spec.subsets[].name": ["v1", "v2"], "spec.subsets[].labels": [{ version: "v1" }, { version: "v2" }], "spec.trafficPolicy.tls.mode": "ISTIO_MUTUAL", "spec.trafficPolicy.outlierDetection.consecutive5xxErrors": 5 });
+    link(gw, vs, "routes");
+    link(vs, catalog.svc, "routes");
+    link(dr, catalog.svc, "refers");
+    lens("ServiceEntry", "shop", "payment-provider", { "spec.hosts[]": ["api.payment-provider.example"], "spec.ports[].number": [443], "spec.ports[].protocol": ["TLS"], "spec.location": "MESH_EXTERNAL", "spec.resolution": "DNS" });
+    // 결제는 storefront 의 서비스 계정에서 오는 POST 만 받는다. 상호 TLS 는 STRICT.
+    const ap = lens("AuthorizationPolicy.security.istio.io", "payments", "checkout-from-storefront", {
+      "spec.action": "ALLOW", "spec.selector.matchLabels": { app: "checkout-api" }, "spec.rules[].from[].source.principals[]": ["cluster.local/ns/shop/sa/storefront"],
+      "spec.rules[].to[].operation.methods[]": ["POST"], "spec.rules[].to[].operation.paths[]": ["/api/checkout/*"],
+    });
+    for (const pod of checkout.pods) link(ap, pod, "protects");
+    const pa = lens("PeerAuthentication", "payments", "strict", { "spec.mtls.mode": "STRICT" });
+    for (const pod of list.filter((r) => r.ref.kind === "Pod" && r.ref.namespace === "payments")) link(pa, pod, "protects");
+
+    // KEDA: Kafka 지연으로 batch/worker 를 늘린다
+    const so = lens("ScaledObject", "batch", "worker", { "spec.scaleTargetRef.name": "worker", "spec.minReplicaCount": 1, "spec.maxReplicaCount": 20, "spec.triggers[].type": ["kafka"], "status.hpaName": "keda-hpa-worker" }, { ok: true });
+    link(so, worker.deploy, "scales");
+
+    // Flux: Git 소스 → Kustomization, Helm 저장소 → HelmRelease
+    const git = lens("GitRepository", "platform", "platform-config", { "spec.url": "https://github.com/example-org/platform-config", "spec.ref.branch": "main", "spec.interval": "1m", "status.artifact.revision": "main@sha1:4f2a9c1" }, { ok: true });
+    const ks = lens("Kustomization", "platform", "apps", { "spec.path": "./clusters/demo/apps", "spec.interval": "10m", "spec.sourceRef.kind": "GitRepository", "spec.sourceRef.name": "platform-config", "status.lastAppliedRevision": "main@sha1:4f2a9c1" }, { ok: true });
+    link(ks, git, "refers");
+    const repo = lens("HelmRepository", "platform", "bitnami", { "spec.url": "oci://registry-1.docker.io/bitnamicharts", "spec.type": "oci", "spec.interval": "1h" }, { ok: true });
+    const hr = lens("HelmRelease", "platform", "keycloak", { "spec.chart.spec.chart": "keycloak", "spec.chart.spec.version": "24.4.x", "spec.chart.spec.sourceRef.name": "bitnami", "status.lastAttemptedRevision": "24.4.3" }, { status: "pending", reason: "Progressing", ok: false });
+    link(hr, repo, "refers");
+
+    // cert-manager 발급처, External Secrets: Vault 에서 Keycloak DB 비밀을 가져오다 실패
+    lens("ClusterIssuer", "", "letsencrypt", { "spec.acme.server": "https://acme-v02.api.letsencrypt.org/directory" }, { ok: true });
+    const store = lens("ClusterSecretStore", "", "vault", { "spec.provider.vault.server": "https://vault.platform.svc:8200" }, { ok: true });
+    const es = lens("ExternalSecret", "platform", "keycloak-db", { "spec.secretStoreRef.kind": "ClusterSecretStore", "spec.secretStoreRef.name": "vault", "spec.target.name": "keycloak-db", "spec.refreshInterval": "1h", "status.refreshTime": new Date(base - 26 * 3_600_000).toISOString() }, { status: "error", reason: "SecretSyncedError", ok: false });
+    link(es, store, "refers");
+
+    // Prometheus Operator: storefront·catalog Service 의 지표, 경보 규칙
+    const sm = lens("ServiceMonitor", "shop", "shop-apps", { "spec.selector.matchLabels": { "app.kubernetes.io/part-of": "shop" }, "spec.endpoints[].port": ["metrics"], "spec.endpoints[].interval": ["30s"] });
+    link(sm, storefront.svc, "selects");
+    link(sm, catalog.svc, "selects");
+    lens("PrometheusRule", "monitoring", "shop-alerts", { "spec.groups[].name": ["shop"], "spec.groups[].rules[].alert": ["CatalogHighLatency", "CheckoutErrors", "CartDown"] });
+
+    // Velero: 날마다 결제 네임스페이스 백업
+    lens("Schedule", "platform", "payments-daily", { "spec.schedule": "0 3 * * *", "spec.template.includedNamespaces[]": ["payments"], "status.phase": "Enabled", "status.lastBackup": new Date(base - 9 * 3_600_000).toISOString() });
+    lens("Backup", "platform", "payments-daily-20261222", { "spec.includedNamespaces[]": ["payments"], "spec.ttl": "720h0m0s", "status.phase": "Completed", "status.completionTimestamp": new Date(base - 9 * 3_600_000 + 240_000).toISOString() });
+  }
   return { clusterId: "demo-cluster", base, oldest, resources, list, children, edges, events, changes };
 }

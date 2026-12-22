@@ -13,6 +13,7 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/agent/informer"
 	"github.com/world-to-code/kube-scope/internal/agent/metrics"
+	"github.com/world-to-code/kube-scope/internal/lens"
 )
 
 // maxStatusJSONBytes caps status_json at ~8 KB per observation (docs/early-design/AGENT.md §3).
@@ -124,7 +125,7 @@ func (n *Normalizer) hasWhitelistedChange(gvr schema.GroupVersionResource, oldOb
 		return false
 	}
 
-	extractor, ok := gvrExtractors[gvr]
+	extractor, ok := extractorFor(gvr)
 	if !ok {
 		// Unknown GVR — emit conservatively so we don't silently drop observations.
 		return true
@@ -167,7 +168,7 @@ func (n *Normalizer) buildObservation(
 	obs := ResourceObservation{
 		ClusterID:       n.clusterID,
 		UID:             uid,
-		Kind:            obj.GetKind(),
+		Kind:            kindFor(gvr, obj),
 		Namespace:       obj.GetNamespace(),
 		Name:            obj.GetName(),
 		ResourceVersion: rv,
@@ -179,7 +180,7 @@ func (n *Normalizer) buildObservation(
 	}
 
 	// Populate status_json from whitelisted fields.
-	if extractor, ok := gvrExtractors[gvr]; ok {
+	if extractor, ok := extractorFor(gvr); ok {
 		fields := extractAll(gvr, extractor, obj)
 		// 만들어진 시각은 종류와 상관없이 싣는다 (나이 표시용). 바뀌지 않는 값이라 변경 감지에는 넣지 않는다.
 		if ts := obj.GetCreationTimestamp(); !ts.IsZero() {
@@ -299,6 +300,10 @@ var (
 // computeDerivedStatus maps a resource's current state to the normalised
 // DerivedStatus + StatusReason pair (BACKEND.md §4.2).
 func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) (DerivedStatus, string) {
+	if l, ok := lens.For(gvr.Group, gvr.Resource); ok {
+		s, reason := l.Health(obj.Object)
+		return DerivedStatus(s), reason
+	}
 	switch gvr {
 	case podGVR:
 		return podDerivedStatus(obj)

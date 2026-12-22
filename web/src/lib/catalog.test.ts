@@ -1,3 +1,4 @@
+import { isLensKind } from "./lens";
 import { describe, expect, it } from "vitest";
 import type { EdgeType, GraphEdge, GraphNode, Kind } from "../api/types";
 import { TREE_INDENT, laneLayout } from "../features/explorer/lanes";
@@ -19,7 +20,8 @@ describe("종류 목록", () => {
   it("종류마다 윤곽이 다르다", () => {
     for (const [w, h] of [[220, 56], [34, 20]] as const) {
       const seen = new Map<string, Kind>();
-      for (const k of KIND_ORDER) {
+      // 렌즈 종류(생태계 프로젝트)는 기본 윤곽을 함께 쓴다
+      for (const k of KIND_ORDER.filter((k) => !isLensKind(k))) {
         const { body, back, lines } = kindShape(k, w, h);
         const key = JSON.stringify([body, back, lines]);
         expect(seen.get(key), `${k} (${w}x${h})`).toBeUndefined();

@@ -1,4 +1,5 @@
 import type { CatalogKind, Kind } from "../api/types";
+import { LENSES, lensKind, lensRecord } from "./lens";
 import { formatMemory, groupOfKind, type Cell } from "./resourceTable";
 
 /** 용도별 묶음. 순서가 곧 화면 순서다. */
@@ -100,10 +101,17 @@ const DETAILED: Record<Exclude<Kind, "Endpoints">, string> = {
   StorageClass: "storage.k8s.io", VolumeAttachment: "storage.k8s.io",
   Gateway: "gateway.networking.k8s.io", HTTPRoute: "gateway.networking.k8s.io", GRPCRoute: "gateway.networking.k8s.io", GatewayClass: "gateway.networking.k8s.io",
   Application: "argoproj.io", Workflow: "argoproj.io", Cluster: "postgresql.cnpg.io", InferenceService: "serving.kserve.io", Certificate: "cert-manager.io",
+  ...lensRecord((l) => l.group),
 };
 
 /** 상세 화면이 있는 종류면 그 종류와 메뉴 묶음. */
 export function detailedKind(k: Pick<CatalogKind, "group" | "kind">): { kind: Kind; section: string } | null {
+  // 렌즈는 저장 이름이 다를 수 있다 (Istio Gateway → Gateway.networking.istio.io)
+  const lens = LENSES.find((l) => l.kind === k.kind && l.group === k.group);
+  if (lens) {
+    const section = groupOfKind(lensKind(lens));
+    return section ? { kind: lensKind(lens), section: section.key } : null;
+  }
   for (const [kind, group] of Object.entries(DETAILED) as Array<[Kind, string]>) {
     const section = kind === k.kind && group === k.group ? groupOfKind(kind) : null;
     if (section) return { kind, section: section.key };

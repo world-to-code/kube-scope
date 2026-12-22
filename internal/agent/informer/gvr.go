@@ -2,7 +2,11 @@
 // resource types plus both Kubernetes Event APIs.
 package informer
 
-import "k8s.io/apimachinery/pkg/runtime/schema"
+import (
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/world-to-code/kube-scope/internal/lens"
+)
 
 // WatchedGVRs contains the 16 resource types that the KubeScope agent watches.
 // The order follows the owner→dependent relationship (owners first) so that
@@ -122,7 +126,13 @@ var kindOf = map[string]string{
 }
 
 // KindOf returns the Kind for gvr, or "" when unknown.
-func KindOf(gvr schema.GroupVersionResource) string { return kindOf[gvr.Resource] }
+func KindOf(gvr schema.GroupVersionResource) string {
+	// 렌즈는 그룹까지 보고 정한다 (Knative services 가 Service 로, Istio gateways 가 Gateway 로 섞이지 않게).
+	if l, ok := lens.For(gvr.Group, gvr.Resource); ok {
+		return l.Stored()
+	}
+	return kindOf[gvr.Resource]
+}
 
 // clusterScopedResources maps GVRs that have no namespace to true.
 // These resources always bypass namespace exclusion filtering.
@@ -144,6 +154,9 @@ var clusterScopedResources = map[schema.GroupVersionResource]bool{
 
 // IsClusterScoped reports whether gvr is a cluster-scoped (non-namespaced) resource.
 func IsClusterScoped(gvr schema.GroupVersionResource) bool {
+	if l, ok := lens.For(gvr.Group, gvr.Resource); ok {
+		return l.Cluster
+	}
 	return clusterScopedResources[gvr]
 }
 

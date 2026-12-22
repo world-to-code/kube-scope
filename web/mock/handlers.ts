@@ -1,4 +1,5 @@
 // docs/api.md 의 모든 엔드포인트를 목 클러스터 위에서 구현한다.
+import { LENS_KINDS } from "../src/lib/lens.ts";
 import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, ADDON_KINDS, CATALOG_KINDS, addonObjects } from "./access.ts";
 import type {
   Change,
@@ -50,6 +51,7 @@ const KINDS: Kind[] = [
   "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "ServiceAccount",
   "PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass", "StorageClass", "VolumeAttachment",
   "IngressClass", "GatewayClass", "GRPCRoute", "Cluster", "InferenceService", "Certificate", "Workflow",
+  ...LENS_KINDS,
 ];
 const BAD = new Set<Status>(["error", "degraded", "pending"]);
 

@@ -12,6 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/dynamic/dynamicinformer"
+
+	"github.com/world-to-code/kube-scope/internal/lens"
 )
 
 // DefaultResyncPeriod is the default SharedInformer resync period (10 minutes).
@@ -91,6 +93,15 @@ func (f *Factory) RegisterHandlers(handler ResourceHandler) error {
 	allGVRs := AllWatchedGVRs()
 	for _, name := range expandExtras(f.config.ExtraResources) {
 		gvr, ok := OptionalGVRs[name]
+		if l, isLens := lensByKey(name); isLens {
+			// 렌즈는 판을 여럿 적는다. 서버가 주는 첫 판을 쓴다.
+			gvr, ok = f.lensGVR(l, name)
+			if !ok {
+				continue
+			}
+			allGVRs = append(allGVRs, gvr)
+			continue
+		}
 		if !ok {
 			return fmt.Errorf("informer factory: unknown extra resource %q", name)
 		}
@@ -143,6 +154,9 @@ func expandExtras(names []string) []string {
 		all := make([]string, 0, len(OptionalGVRs))
 		for k := range OptionalGVRs {
 			all = append(all, k)
+		}
+		for _, l := range lens.All() {
+			all = append(all, l.Key())
 		}
 		sort.Strings(all)
 		for _, k := range all {
@@ -267,4 +281,38 @@ func (f *Factory) LiveUIDs() (kinds, uids []string) {
 		}
 	}
 	return kinds, uids
+}
+
+func lensByKey(name string) (lens.Lens, bool) {
+	for _, l := range lens.All() {
+		if l.Key() == name {
+			return l, true
+		}
+	}
+	return lens.Lens{}, false
+}
+
+// lensGVR 는 렌즈의 판 가운데 볼 수 있는 첫 판이다. 하나도 없으면 건너뛴 까닭을 남긴다.
+func (f *Factory) lensGVR(l lens.Lens, name string) (schema.GroupVersionResource, bool) {
+	why := ""
+	for _, v := range l.Versions {
+		gvr := schema.GroupVersionResource{Group: l.Group, Version: v, Resource: l.Resource}
+		if f.config.Usable == nil {
+			return gvr, true
+		}
+		ok, reason := f.config.Usable(gvr)
+		if ok {
+			return gvr, true
+		}
+		if why == "" {
+			why = reason
+		}
+	}
+	f.mu.Lock()
+	if f.skipped == nil {
+		f.skipped = map[string]string{}
+	}
+	f.skipped[name] = why
+	f.mu.Unlock()
+	return schema.GroupVersionResource{}, false
 }

@@ -201,6 +201,11 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 			}
 		}
 	}
+	for _, e := range lensEdges(rows) {
+		if !slices.Contains(s.out[e.Source], e) {
+			add(e)
+		}
+	}
 	for _, l := range platformLinks(rows) {
 		if t, ok := named[l.target]; ok {
 			e := Edge{Source: l.uid, Target: t, Type: l.edge}
