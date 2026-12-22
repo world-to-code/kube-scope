@@ -87,7 +87,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: binder
-          image: ghcr.io/world-to-code/kube-scope/binder:d0f37beb8220046ebe3922e3bf2dab489c7a083b
+          image: ghcr.io/world-to-code/kube-scope/binder:a2a4cbca400c40497558194272b9b32030bb995c
           ports:
             - { name: http, containerPort: 8080 }
           env:
