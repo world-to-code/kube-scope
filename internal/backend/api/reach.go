@@ -37,6 +37,8 @@ type ReachWorkload struct {
 	Egress  string      `json:"egress"`
 	// Labels 는 모든 Pod 가 같이 가진 라벨이다 (배포마다 바뀌는 것은 뺀다). 이 워크로드만 고르는 정책을 만들 때 쓴다.
 	Labels map[string]string `json:"labels"`
+	// Networks 는 Pod 가 Multus 로 더 붙은 보조 네트워크다 ("shop/macvlan (net1)"). 이 계산은 주 네트워크만 본다.
+	Networks []string `json:"networks,omitempty"`
 }
 
 // ReachPeer 는 고른 워크로드와 상대 하나 사이의 한 방향이다.
@@ -451,7 +453,8 @@ type reachPod struct {
 	ip       netip.Addr
 	ports    []portSpec
 	settings bool
-	host     bool // hostNetwork
+	host     bool     // hostNetwork
+	networks []string // Multus 보조 네트워크
 }
 
 // reachPeer 는 상대다: Pod, 클러스터 밖의 주소, 이름 가운데 하나.
@@ -1041,11 +1044,28 @@ func newReachModel(s *State) *reachModel {
 					PodIP string `json:"podIP"`
 				} `json:"status"`
 			}
+			var multus struct {
+				Spec struct {
+					Networks []struct {
+						Name      string `json:"name"`
+						Interface string `json:"interface"`
+					} `json:"networks"`
+				} `json:"spec"`
+			}
 			if !r.Truncated && len(r.StatusJSON) > 0 && json.Unmarshal(r.StatusJSON, &p.facts) == nil && json.Unmarshal(r.StatusJSON, &more) == nil {
 				if set := p.facts.Spec.Security; set != nil {
 					p.settings, p.host = true, set.HostNetwork
 				}
 				p.ip, _ = netip.ParseAddr(more.Status.PodIP) //nolint:errcheck // 없으면 비어 있는 주소
+				if json.Unmarshal(r.StatusJSON, &multus) == nil {
+					for _, n := range multus.Spec.Networks {
+						label := n.Name
+						if n.Interface != "" {
+							label += " (" + n.Interface + ")"
+						}
+						p.networks = append(p.networks, label)
+					}
+				}
 				for _, c := range more.Spec.Containers {
 					for _, x := range c.Ports {
 						p.ports = append(p.ports, portSpec{proto: cmp.Or(x.Protocol, "TCP"), lo: x.ContainerPort, hi: x.ContainerPort, name: x.Name})
@@ -1186,7 +1206,15 @@ func (m *reachModel) workload(g *reachGroup) ReachWorkload {
 		}
 		maps.DeleteFunc(labels, func(k, v string) bool { return p.facts.Meta.Labels[k] != v })
 	}
-	return ReachWorkload{Target: g.target, Pods: len(g.pods), Ingress: merge(true), Egress: merge(false), Labels: labels}
+	var nets []string
+	for _, p := range g.pods {
+		for _, n := range p.networks {
+			if !slices.Contains(nets, n) {
+				nets = append(nets, n)
+			}
+		}
+	}
+	return ReachWorkload{Target: g.target, Pods: len(g.pods), Ingress: merge(true), Egress: merge(false), Labels: labels, Networks: nets}
 }
 
 // outside 는 클러스터 밖과의 통신이다. 막혀 있으면 정책이 허용한 주소를 모은다.

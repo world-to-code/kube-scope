@@ -3,6 +3,7 @@ package normalizer
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -503,6 +504,9 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 		}
 		spec["limitRanger"] = v
 	}
+	if nets := secondaryNetworks(obj.GetAnnotations()); len(nets) > 0 {
+		spec["networks"] = nets
+	}
 	spec["security"] = extractPodSecurity(raw)
 	spec["scheduling"] = extractScheduling(raw)
 	// 어디에 배정될 수 있나: 스케줄링 조건 (값이 아니라 조건만 있는 필드들)
@@ -542,6 +546,9 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 const (
 	limitRangerAnnotation = "kubernetes.io/limit-ranger"
 	maxLimitRanger        = 512
+	multusNetworks        = "k8s.v1.cni.cncf.io/networks"
+	multusStatus          = "k8s.v1.cni.cncf.io/network-status"
+	maxNetworks           = 8
 )
 
 // maxPodContainers caps how many containers are recorded per Pod.
@@ -1307,6 +1314,69 @@ func extractTolerations(raw map[string]interface{}) []interface{} {
 			e["tolerationSeconds"] = s
 		}
 		out = append(out, e)
+	}
+	return out
+}
+
+// secondaryNetworks 는 Multus 가 붙인 보조 네트워크다: 이름, 인터페이스, 주소. 주 네트워크(default)는 빼고, MAC·DNS 는 버린다.
+// 붙은 상태(network-status)가 있으면 그것을, 없으면 요청(networks: "a,b" 나 JSON 목록)의 이름만 쓴다.
+func secondaryNetworks(ann map[string]string) []interface{} {
+	var out []interface{}
+	add := func(name, iface string, ips []string) {
+		if len(out) >= maxNetworks || name == "" {
+			return
+		}
+		e := map[string]interface{}{"name": name}
+		if iface != "" {
+			e["interface"] = iface
+		}
+		if len(ips) > 0 {
+			list := make([]interface{}, 0, len(ips))
+			for _, ip := range ips {
+				list = append(list, ip)
+			}
+			e["ips"] = list
+		}
+		out = append(out, e)
+	}
+	var status []struct {
+		Name      string   `json:"name"`
+		Interface string   `json:"interface"`
+		IPs       []string `json:"ips"`
+		Default   bool     `json:"default"`
+	}
+	if v := ann[multusStatus]; v != "" && json.Unmarshal([]byte(v), &status) == nil {
+		for _, s := range status {
+			if !s.Default {
+				add(s.Name, s.Interface, s.IPs)
+			}
+		}
+		return out
+	}
+	v := strings.TrimSpace(ann[multusNetworks])
+	if v == "" {
+		return nil
+	}
+	if strings.HasPrefix(v, "[") {
+		var req []struct {
+			Name      string `json:"name"`
+			Namespace string `json:"namespace"`
+			Interface string `json:"interface"`
+		}
+		if json.Unmarshal([]byte(v), &req) == nil {
+			for _, r := range req {
+				name := r.Name
+				if r.Namespace != "" {
+					name = r.Namespace + "/" + r.Name
+				}
+				add(name, r.Interface, nil)
+			}
+		}
+		return out
+	}
+	for _, n := range strings.Split(v, ",") {
+		name, iface, _ := strings.Cut(strings.TrimSpace(n), "@") // "macvlan-conf@net1"
+		add(name, iface, nil)
 	}
 	return out
 }

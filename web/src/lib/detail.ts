@@ -138,8 +138,24 @@ function volumeRows(spec: Obj): DetailRow[] {
   return rows;
 }
 
+/** Multus 로 더 붙은 보조 네트워크: "shop/macvlan (net1, 192.168.1.5)" */
+export function secondaryNetworks(spec: Obj): string {
+  return list(spec.networks)
+    .map((n) => {
+      const more = [str(n.interface), ...(Array.isArray(n.ips) ? n.ips.map(String) : [])].filter(Boolean);
+      return more.length ? `${str(n.name)} (${more.join(", ")})` : str(n.name);
+    })
+    .join(", ");
+}
+
 const podSetup = (spec: Obj): DetailRow[] =>
-  rowsOf(["재시작 정책", spec.restartPolicy], ["종료 대기", seconds("최대", spec.terminationGracePeriodSeconds)], ["DNS 정책", spec.dnsPolicy], ["노드 네트워크 사용", spec.hostNetwork === true ? "예" : ""]);
+  rowsOf(
+    ["재시작 정책", spec.restartPolicy],
+    ["종료 대기", seconds("최대", spec.terminationGracePeriodSeconds)],
+    ["DNS 정책", spec.dnsPolicy],
+    ["노드 네트워크 사용", spec.hostNetwork === true ? "예" : ""],
+    ["보조 네트워크", secondaryNetworks(spec)],
+  );
 
 function endpointRows(d: Obj): EndpointRow[] {
   return list(d.endpoints).map((e) => {

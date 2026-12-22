@@ -109,3 +109,13 @@ func TestReachAdminStep(t *testing.T) {
 		t.Fatalf("%s %+v", r.Verdict, in)
 	}
 }
+
+// Multus 로 붙은 보조 네트워크는 계산 밖이라 워크로드에 따로 적는다.
+func TestReachSecondaryNetworks(t *testing.T) {
+	pod := reachPodRow("nfv", "shop", `{"app":"nfv"}`, `,"podIP":"10.0.0.9"`)
+	pod.StatusJSON = []byte(strings.Replace(string(pod.StatusJSON), `"spec":{`, `"spec":{"networks":[{"name":"shop/macvlan","interface":"net1"}],`, 1))
+	m := NewState(t0, append(reachRows(pod), idle)).Reach(nil, "nfv")
+	if m.Subject == nil || len(m.Subject.Networks) != 1 || m.Subject.Networks[0] != "shop/macvlan (net1)" {
+		t.Fatalf("%+v", m.Subject)
+	}
+}

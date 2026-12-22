@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailBlocks, type DetailBlock } from "./detail";
+import { detailBlocks, secondaryNetworks, type DetailBlock } from "./detail";
 
 const find = (bs: DetailBlock[], id: string) => bs.find((b) => b.id === id);
 const rows = (b: DetailBlock | undefined) => (b?.groups ?? []).flatMap((g) => g.rows.map((r) => [r.key, r.value]));
@@ -153,5 +153,12 @@ describe("LimitRange 기본값", () => {
       { key: "memory 요청 / 제한", value: "128Mi / 256Mi (요청·제한은 LimitRange 기본값, 매니페스트에 없음)" },
     ]);
     expect(c?.groups[1]?.rows.find((r) => r.key.includes("요청"))?.value).toBe("50m / 없음");
+  });
+});
+
+describe("보조 네트워크", () => {
+  it("이름, 인터페이스, 주소", () => {
+    expect(secondaryNetworks({ networks: [{ name: "shop/macvlan", interface: "net1", ips: ["192.168.1.5"] }, { name: "b" }] })).toBe("shop/macvlan (net1, 192.168.1.5), b");
+    expect(secondaryNetworks({})).toBe("");
   });
 });
