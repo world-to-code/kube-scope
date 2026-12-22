@@ -557,6 +557,16 @@ export interface PodSecurity {
   settings: boolean;
   /** 컨테이너가 많아 일부만 봤다 */
   partial: boolean;
+  /** 노드 권한이 원래 필요한 구성 요소. node: DaemonSet 노드 에이전트, storage: CSI 저장소 드라이버, system: kube-system, component: 그런 구성 요소가 있는 곳에서 오퍼레이터가 만든 Pod */
+  role?: "node" | "storage" | "system" | "component";
+}
+
+/** 네임스페이스에 지금 걸린 Pod 보안 기준 (pod-security.kubernetes.io/*). 없으면 "" */
+export interface NamespacePSA {
+  name: string;
+  enforce: string;
+  warn: string;
+  audit: string;
 }
 
 export interface NetworkPolicyInfo extends AnyRef {
@@ -842,6 +852,8 @@ export interface SecurityResponse {
   results: { policy: string; counts: Record<string, number> }[];
   resultsOmitted: number;
   violations: Violation[];
+  /** 보는 네임스페이스에 지금 걸린 Pod 보안 기준. 예전 백엔드면 없다 */
+  namespaces?: NamespacePSA[];
 }
 
 export interface PodUsage {

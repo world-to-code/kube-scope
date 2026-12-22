@@ -7,12 +7,13 @@ import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { isOpenSide, policyGroups, type FlowSide, type PolicyGroup } from "../../lib/policyMap";
-import { groupViolations, namespaceStandards } from "../../lib/security";
+import { groupViolations, namespaceStandards, standardVerdict } from "../../lib/security";
 import { stageOf } from "./proposalStage";
 
+const STANDARD_TONE = { bad: "font-bold text-st-error", note: "font-semibold text-st-degraded", ok: "text-ink-3", muted: "text-ink-3" } as const;
 const HOT = "bg-st-error-soft text-st-error";
 const WARM = "bg-st-degraded-soft text-st-degraded";
-const GRID = "grid grid-cols-[minmax(120px,1.2fr)_repeat(2,minmax(110px,1fr))_minmax(90px,0.8fr)_minmax(80px,0.7fr)] items-center gap-x-4 px-5";
+const GRID = "grid grid-cols-[minmax(120px,1.2fr)_repeat(2,minmax(110px,1fr))_minmax(150px,1.1fr)_minmax(80px,0.7fr)] items-center gap-x-4 px-5";
 
 function useLink() {
   const [url] = useUrlState();
@@ -67,8 +68,8 @@ export function SecurityOverview() {
     if (!data) return [];
     const groups = policyGroups(data.pods, data.policies);
     const broken = (ns: string) => new Set(violations.filter((v) => v.target.namespace === ns).map((v) => v.target.uid || v.target.name)).size;
-    return namespaceStandards(data.pods, "baseline")
-      .map((s) => ({ namespace: s.namespace, groups: groups.filter((g) => g.namespace === s.namespace), refused: new Set(s.blocked.map((g) => g.target.uid)).size, unknown: s.unknown.length > 0, broken: broken(s.namespace) }))
+    return namespaceStandards(data.pods, "baseline", data.namespaces)
+      .map((s) => ({ namespace: s.namespace, groups: groups.filter((g) => g.namespace === s.namespace), refused: s.apps, standard: standardVerdict(s), broken: broken(s.namespace) }))
       .sort((a, b) => b.refused + b.broken - (a.refused + a.broken) || Number(b.groups.some((g) => g.policies.length > 0)) - Number(a.groups.some((g) => g.policies.length > 0)) || a.namespace.localeCompare(b.namespace));
   }, [data, violations]);
 
@@ -116,7 +117,7 @@ export function SecurityOverview() {
           ) : (
             <div role="table" aria-label="네임스페이스별 상태" className="min-w-[640px] text-sm">
               <div role="row" className={`${GRID} h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}>
-                {["네임스페이스", "들어오는 통신", "나가는 통신", "Pod 권한", "Kyverno"].map((h) => (
+                {["네임스페이스", "들어오는 통신", "나가는 통신", "Pod 보안 기준", "Kyverno"].map((h) => (
                   <span key={h} role="columnheader">
                     {h}
                   </span>
@@ -139,7 +140,7 @@ export function SecurityOverview() {
                     </span>
                     {cell(inText, inTone, "reach")}
                     {cell(outText, outTone, "reach")}
-                    {cell(r.refused > 0 ? `${r.refused}개 어긋남` : r.unknown ? "일부 확인 못 함" : "통과", r.refused > 0 ? "font-bold text-st-error" : "text-ink-3", "pods")}
+                    {cell(r.standard.text, STANDARD_TONE[r.standard.tone], "pods")}
                     {cell(r.broken > 0 ? `${r.broken}개 위반` : data.collected.reports ? "통과" : "보고서 없음", r.broken > 0 ? "font-bold text-st-degraded" : "text-ink-3", "kyverno")}
                   </div>
                 );
@@ -147,7 +148,7 @@ export function SecurityOverview() {
             </div>
           )}
         </div>
-        <p className="text-xs text-ink-3">Pod 권한은 쿠버네티스의 baseline 기준입니다. 제한한 워크로드 수는 네트워크 정책이 걸린 것을 셉니다.</p>
+        <p className="text-xs text-ink-3">Pod 보안 기준은 쿠버네티스의 baseline 을 이 네임스페이스에 걸었을 때 거절될 워크로드입니다. 노드 에이전트, 저장소 드라이버처럼 권한이 원래 필요한 구성 요소는 "예외 필요" 로 따로 셉니다. 제한한 워크로드 수는 네트워크 정책이 걸린 것을 셉니다.</p>
       </section>
     </div>
   );

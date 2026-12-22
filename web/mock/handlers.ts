@@ -250,6 +250,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
         findings,
         settings: true,
         partial: false,
+        // 백엔드처럼: DaemonSet 은 노드 에이전트, csi 컨테이너는 저장소 드라이버, kube-system 은 시스템
+        role: top(res.ref.uid)?.kind === "DaemonSet" ? ("node" as const) : /csi/.test(name) ? ("storage" as const) : ns === "kube-system" ? ("system" as const) : undefined,
       });
     }
     const host = pods.filter((p) => p.findings.some((f) => f.code === "hostNetwork"));
@@ -257,6 +259,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       at: iso(at),
       collected: { networkPolicies: true, podSettings: true, reports: true },
       pods,
+      namespaces: [...new Set(pods.map((p) => p.pod.namespace))].sort().map((name) => ({ name, enforce: name === "kube-system" ? "privileged" : ["shop", "payments"].includes(name) ? "baseline" : "", warn: "", audit: "" })),
       policies: policies.filter((p) => !q.get("namespace") || p.namespace === q.get("namespace")),
       admission: [
         { uid: "kp-1", kind: "ClusterPolicy", namespace: "", name: "disallow-privileged", actions: ["Deny"], resources: ["Pod"] },

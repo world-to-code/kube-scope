@@ -36,7 +36,7 @@ const GROUPS = [
     key: "checks",
     label: "설정 검사",
     tabs: [
-      { view: "pods", part: "", label: "Pod 권한" },
+      { view: "pods", part: "", label: "Pod 보안 기준" },
       { view: "kyverno", part: "", label: "Kyverno 검사" },
       { view: "rbac", part: "", label: "RBAC" },
     ],
