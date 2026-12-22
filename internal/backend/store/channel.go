@@ -735,6 +735,90 @@ type Question struct {
 	Scope *AgentScope `json:"scope,omitempty"`
 	// Wide 는 묻는 사람이 채널 밖까지 자기 권한으로 보라고 고른 질문이다 (네임스페이스에 묶인 채널에서만 뜻이 있다).
 	Wide bool `json:"-"`
+	// History 는 이 질문 앞의 같은 스레드 글이다 (알림, 챗봇 답, 앞 질문). 챗봇이 "그거", "그 파드" 를 여기서 찾는다.
+	// 사람은 "사람", 나머지는 "봇" 으로만 적는다. 스레드의 첫 질문이면 비어 있다.
+	History string `json:"history,omitempty"`
+}
+
+// 챗봇에 넘기는 스레드 앞 글의 상한 (chat-gateway 의 Slack 앞 글과 같다)
+const (
+	historyMax   = 8000
+	historyOne   = 1500
+	historyLimit = 30
+)
+
+type historyRow struct{ kind, title, body string }
+
+// threadHistory 는 스레드의 앞 글(오래된 순)을 "봇: …" / "사람: …" 줄로 만든다. 넘치면 첫 글과 마지막 글들을 남긴다.
+func threadHistory(rows []historyRow) string {
+	lines := make([]string, 0, len(rows))
+	for _, r := range rows {
+		who := "봇"
+		if r.kind == "question" {
+			who = "사람"
+		}
+		// 알림·챗봇 글은 제목과 본문, 질문은 본문(제목은 본문을 줄인 것)
+		var parts []string
+		for _, t := range []string{r.title, r.body} {
+			if r.kind == "question" && t == r.title && r.body != "" {
+				continue
+			}
+			if t = strings.Join(strings.Fields(t), " "); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		text := strings.Join(parts, " / ")
+		if text == "" {
+			continue
+		}
+		lines = append(lines, who+": "+clip(text, historyOne))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	all := strings.Join(lines, "\n")
+	if utf8.RuneCountInString(all) <= historyMax {
+		return all
+	}
+	first := clip(lines[0], historyMax/3)
+	budget := historyMax - utf8.RuneCountInString(first) - 20
+	var tail []string
+	for i := len(lines) - 1; i >= 1; i-- {
+		n := utf8.RuneCountInString(lines[i]) + 1
+		if n > budget {
+			break
+		}
+		budget -= n
+		tail = append([]string{lines[i]}, tail...)
+	}
+	out := []string{first}
+	if skipped := len(lines) - 1 - len(tail); skipped > 0 {
+		out = append(out, fmt.Sprintf("(중간 글 %d개 생략)", skipped))
+	}
+	return strings.Join(append(out, tail...), "\n")
+}
+
+// questionHistory 는 질문 앞의 같은 스레드 글을 읽는다. 스레드의 뿌리 글(id = thread)과 그 답글들.
+func (s *Store) questionHistory(ctx context.Context, q Question) (string, error) {
+	if q.Thread == "" || q.Thread == strconv.FormatInt(q.ID, 10) {
+		return "", nil
+	}
+	rows, err := s.pool.Query(ctx, `
+select kind, title, body from (
+  select id, kind, title, body from channel_message
+  where (id::text = $1 or thread = $1) and id < $2 and coalesce(channel_id::text, '') = $3
+  order by id desc limit $4) t order by id`, q.Thread, q.ID, q.Channel, historyLimit)
+	if err != nil {
+		return "", err
+	}
+	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (historyRow, error) {
+		var h historyRow
+		return h, r.Scan(&h.kind, &h.title, &h.body)
+	})
+	if err != nil {
+		return "", err
+	}
+	return threadHistory(got), nil
 }
 
 // TakeQuestions 는 아직 가져가지 않은 질문을 가져간다고 표시하고 돌려준다. 채널에 묶이지 않은 받는 토큰만 (최고 관리자가 만든 것).
@@ -772,6 +856,12 @@ from taken t left join channel c on c.id = t.channel_id order by t.id`, time.Now
 	})
 	if err != nil {
 		return nil, fmt.Errorf("질문 가져가기: %w", err)
+	}
+	// 앞 글을 읽지 못해도 질문은 넘긴다 (챗봇이 앞 글 없이 답한다)
+	for i := range out {
+		if h, err := s.questionHistory(ctx, out[i]); err == nil {
+			out[i].History = h
+		}
 	}
 	return out, nil
 }

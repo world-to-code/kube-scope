@@ -228,6 +228,10 @@ func TestChannels(t *testing.T) {
 		qs[1].Thread != strconv.FormatInt(q1, 10) {
 		t.Fatalf("가져간 질문: %+v", qs)
 	}
+	// 이어 물은 질문에는 스레드의 앞 글이 붙는다 (첫 질문에는 없다)
+	if qs[0].History != "" || qs[1].History != "사람: demo-app 왜 느려?" {
+		t.Errorf("앞 글: %q / %q", qs[0].History, qs[1].History)
+	}
 	if again, _ := s.TakeQuestions(ctx, Hook{ID: "x"}, 5); len(again) != 0 {
 		t.Errorf("다시 가져갔다: %+v", again)
 	}
