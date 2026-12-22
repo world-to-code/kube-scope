@@ -59,6 +59,11 @@ spec:
       expression: >-
         request.operation == 'UPDATE' && request.resource.group == '' && request.resource.resource == 'nodes' &&
         request.?subResource.orValue('') == ''
+    # Pod 쫓아내기 (노드 비우기). PDB 는 API 서버가 지킨다.
+    - name: evict
+      expression: >-
+        request.operation == 'CREATE' && request.resource.group == '' && request.resource.resource == 'pods' &&
+        request.?subResource.orValue('') == 'eviction'
     - name: config
       expression: >-
         request.operation == 'UPDATE' && request.resource.group == '' && request.resource.resource == 'configmaps' &&
@@ -99,7 +104,7 @@ spec:
         authorizer.group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-root').allowed() &&
         !authorizer.group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-never').allowed())
       message: "kubescope-users: 바꿀 수 없는 네임스페이스다"
-    - expression: "variables.restart || variables.scale || variables.config || variables.remove || variables.edit || variables.create || variables.exec || variables.cordon"
+    - expression: "variables.restart || variables.scale || variables.config || variables.remove || variables.edit || variables.create || variables.exec || variables.cordon || variables.evict"
       message: "kubescope-users: 정해 둔 변경만 할 수 있다"
     # UID 를 적어야 그 사이에 다시 만들어진 것을 지우지 않는다. 종료 대기를 바꾸거나 하위 리소스를 남기는 삭제는 막는다.
     - expression: >-
@@ -113,6 +118,12 @@ spec:
         !variables.remove || request.resource.resource != 'statefulsets' ||
         oldObject.spec.?persistentVolumeClaimRetentionPolicy.?whenDeleted.orValue('Retain') != 'Delete'
       message: "kubescope-users: PVC 까지 지우는 StatefulSet 은 지울 수 없다"
+    # 종료 대기를 줄이거나 없애는 eviction 은 막는다 (강제 삭제와 같아진다). UID 를 적어 다시 만든 Pod 는 쫓아내지 않는다.
+    - expression: >-
+        !variables.evict || (
+        !object.?deleteOptions.?gracePeriodSeconds.hasValue() &&
+        object.?deleteOptions.?preconditions.?uid.orValue('') != '')
+      message: "kubescope-users: UID 를 확인하는 보통 eviction 만 할 수 있다"
     - expression: >-
         !variables.cordon || (
         object.spec.?podCIDR == oldObject.spec.?podCIDR &&

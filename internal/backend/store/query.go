@@ -526,3 +526,26 @@ union select namespace from catalog_object where cluster_id = $1 and namespace <
 	}
 	return out, nil
 }
+
+// PodsOnNode 는 지금 그 노드에 배정된 Pod 다 (수집한 마지막 상태, 지워진 것은 뺀다). 노드를 비울 때 쓴다.
+// 사용자 신원에 클러스터 전체의 Pod 목록 권한을 주지 않으려고, 실시간이 아니라 수집한 기록에서 읽는다.
+func (s *Store) PodsOnNode(ctx context.Context, cluster, node string) ([]ResourceRow, error) {
+	rows, err := s.pool.Query(ctx, `
+with l as (
+  select distinct on (uid) * from resource_observation
+   where cluster_id = $1 and kind = 'Pod'
+   order by uid, observed_at desc, seq desc),
+f as (
+  select uid, min(observed_at) as first_seen from resource_observation where cluster_id = $1 and kind = 'Pod' group by uid)
+select `+stateColumns+` from l join f using (uid)
+ where not l.deleted and l.status_json #>> '{spec,nodeName}' = $2
+ order by l.namespace, l.name`, cluster, node)
+	if err != nil {
+		return nil, fmt.Errorf("노드의 Pod 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (ResourceRow, error) { return scanResource(row) })
+	if err != nil {
+		return nil, fmt.Errorf("노드의 Pod 조회: %w", err)
+	}
+	return out, nil
+}

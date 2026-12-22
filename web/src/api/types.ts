@@ -1236,6 +1236,40 @@ export interface NodeChangeResult {
   at: string;
 }
 
+export interface DrainRequest {
+  name: string;
+  uid: string;
+  preview?: boolean;
+  /** 관리자 없는 Pod 도 쫓아낸다 (다시 생기지 않는다) */
+  unmanaged?: boolean;
+  /** 로컬 데이터(emptyDir)가 있는 Pod 도 쫓아낸다 (데이터가 사라진다) */
+  localData?: boolean;
+}
+
+export type DrainResult = "ok" | "blocked" | "forbidden" | "policy" | "gone" | "error" | "left" | "skipped";
+
+export interface DrainPod {
+  uid: string;
+  namespace: string;
+  name: string;
+  owner?: string;
+  /** move: 쫓아낼 것, daemonset·static·finished: 노드에 남는다 */
+  group: "move" | "daemonset" | "static" | "finished";
+  unmanaged?: boolean;
+  localData?: boolean;
+  result?: DrainResult;
+}
+
+export interface DrainResponse {
+  unschedulable: boolean;
+  pods: DrainPod[];
+  /** 볼 권한이 없는 Pod 의 결과별 수 */
+  hidden: Partial<Record<DrainResult, number>>;
+  omitted: number;
+  applied: boolean;
+  at: string;
+}
+
 export interface WorkloadChangeResult {
   /** 바꾸기 전의 크기. DaemonSet 은 없다 */
   replicas?: number;

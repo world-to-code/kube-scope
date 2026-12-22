@@ -226,3 +226,43 @@ describe("NodeActions", () => {
     expect(await screen.findByText("이미 배치가 멈춰 있습니다")).toBeInTheDocument();
   });
 });
+
+describe("DrainPanel", () => {
+  const preview = {
+    unschedulable: false,
+    pods: [
+      { uid: "1", namespace: "shop", name: "web-1", owner: "ReplicaSet web", group: "move", result: "ok" },
+      { uid: "2", namespace: "shop", name: "db-0", owner: "StatefulSet db", group: "move", result: "blocked" },
+      { uid: "3", namespace: "shop", name: "debug", group: "move", unmanaged: true, result: "skipped" },
+      { uid: "4", namespace: "shop", name: "agent", owner: "DaemonSet agent", group: "daemonset" },
+    ],
+    hidden: { ok: 2 },
+    omitted: 0,
+    applied: false,
+    at: "2026-12-22T00:00:00Z",
+  };
+
+  it("미리 보기로 Pod 마다 옮길 수 있는지 보이고, 고른 뒤 한 번 더 눌러야 비운다", async () => {
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      sent.push(body);
+      const done = { ...preview, applied: true, pods: preview.pods.map((p) => (p.name === "debug" && body.unmanaged ? { ...p, result: "ok" } : p)) };
+      return new Response(JSON.stringify(body.preview ? preview : done), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    renderApp(<NodeActions target={{ uid: "n-1", kind: "Node", namespace: "", name: "n1" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "비우기 (drain)" }));
+    const list = await screen.findByRole("list", { name: "옮길 Pod" });
+    expect(list).toHaveTextContent("PDB 가 막음");
+    expect(list).toHaveTextContent("고르지 않음");
+    expect(screen.getByText("볼 권한이 없는 Pod 2개도 옮깁니다.")).toBeInTheDocument();
+    expect(screen.getByText("DaemonSet 1개는 노드에 남습니다.")).toBeInTheDocument();
+    expect(sent).toEqual([{ name: "n1", uid: "n-1", preview: true, unmanaged: false, localData: false }]);
+    await userEvent.click(screen.getByRole("checkbox", { name: /관리자 없는 Pod 도 옮기기/ }));
+    await screen.findByRole("list", { name: "옮길 Pod" });
+    expect(sent.at(-1)).toMatchObject({ preview: true, unmanaged: true });
+    await userEvent.click(screen.getByRole("button", { name: "비우기" }));
+    expect(await screen.findByText(/에서 4개를 옮겼습니다/)).toBeInTheDocument();
+    expect(sent.at(-1)).toEqual({ name: "n1", uid: "n-1", unmanaged: true, localData: false });
+  });
+});

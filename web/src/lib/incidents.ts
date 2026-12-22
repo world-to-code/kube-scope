@@ -185,6 +185,8 @@ const ACTION_LABEL: Record<string, string> = {
   "workload.restart": "재시작",
   "node.cordon": "노드 배치 멈춤",
   "node.uncordon": "노드 다시 배치",
+  "node.drain": "노드 비우기",
+  "pod.evict": "노드 비우기로 옮김",
   "workload.scale": "복제본 수 조정",
   "configmap.value.edit": "ConfigMap 값 수정",
 };

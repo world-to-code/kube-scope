@@ -51,7 +51,7 @@ func TestChangePermissions(t *testing.T) {
 func TestChangeCatalog(t *testing.T) {
 	for p, info := range Catalog {
 		changes := strings.HasSuffix(string(p), ".create") || strings.HasSuffix(string(p), ".patch") || strings.HasSuffix(string(p), ".delete") ||
-			strings.HasSuffix(string(p), ".edit") || strings.HasSuffix(string(p), ".exec") || strings.HasSuffix(string(p), ".scale") || strings.HasSuffix(string(p), ".restart") || strings.HasSuffix(string(p), ".cordon")
+			strings.HasSuffix(string(p), ".edit") || strings.HasSuffix(string(p), ".exec") || strings.HasSuffix(string(p), ".scale") || strings.HasSuffix(string(p), ".restart") || strings.HasSuffix(string(p), ".cordon") || strings.HasSuffix(string(p), ".drain")
 		if !info.Management && changes != info.Change {
 			t.Errorf("%s: Change=%v", p, info.Change)
 		}
