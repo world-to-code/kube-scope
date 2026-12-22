@@ -3,6 +3,7 @@ import { LENS_KINDS, LENSES, lensKind, lensOf, lensRecord, ROLE } from "./lens";
 import { STATUS_LABEL, isCompleted, statusRank } from "./status";
 import { formatFull, formatRelative, parseTime } from "./time";
 import { formatUsage, latest, METRIC_LABEL, pointsOf, type UsageIndex, type UsageMetric, type UsagePoint } from "./usage";
+import { nameMatches, parseSearch } from "./search";
 
 // ---------- 묶음 ----------
 
@@ -469,10 +470,10 @@ export function sortResources(rows: readonly Resource[], columns: readonly Colum
 }
 
 export function filterRows(rows: readonly Resource[], q: string, statuses: readonly string[]): Resource[] {
-  const needle = q.trim().toLowerCase();
-  if (!needle && statuses.length === 0) return [...rows];
+  const names = parseSearch(q).names;
+  if (names.length === 0 && statuses.length === 0) return [...rows];
   const set = new Set(statuses);
-  return rows.filter((r) => (set.size === 0 || set.has(r.status)) && (!needle || r.name.toLowerCase().includes(needle)));
+  return rows.filter((r) => (set.size === 0 || set.has(r.status)) && nameMatches(r.name, names));
 }
 
 // ---------- 상세 패널의 요약 ----------

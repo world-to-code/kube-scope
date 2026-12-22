@@ -112,7 +112,7 @@ describe("ResourcesPage", () => {
     expect(param("status")).toBe("error");
     expect(rowNames()).toEqual(["cart-7d9-aaa"]);
     await user.click(screen.getByRole("button", { name: /오류 1/ }));
-    await user.type(screen.getByRole("searchbox", { name: "이름으로 찾기" }), "old");
+    await user.type(screen.getByRole("searchbox", { name: /찾기$/ }), "old");
     await waitFor(() => expect(param("q")).toBe("old"));
     expect(rowNames()).toEqual(["old-backend-pod"]);
     expect(screen.getByText(/1개 표시, 전체 3개/)).toBeInTheDocument();

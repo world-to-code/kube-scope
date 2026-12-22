@@ -352,6 +352,7 @@ type Filter struct {
 	Kinds     map[string]bool
 	Statuses  map[string]bool
 	Query     string
+	Match     Match // 라벨, 어노테이션, 이미지, 노드
 }
 
 func (f Filter) match(r store.ResourceRow) bool {
@@ -367,7 +368,7 @@ func (f Filter) match(r store.ResourceRow) bool {
 	if f.Query != "" && !strings.Contains(strings.ToLower(r.Name), strings.ToLower(f.Query)) {
 		return false
 	}
-	return true
+	return f.Match.match(r)
 }
 
 // List 는 조건에 맞는 리소스를 나쁜 순으로 돌려준다.
@@ -465,7 +466,7 @@ const MaxGraphNodes = 2000
 //   - 상태를 주면 그 상태인 노드와 그 소유 사슬(조상)만 온다.
 func (s *State) Graph(f Filter) Graph {
 	keep := map[string]bool{}
-	base := Filter{Namespace: f.Namespace, Kinds: f.Kinds, Query: f.Query}
+	base := Filter{Namespace: f.Namespace, Kinds: f.Kinds, Query: f.Query, Match: f.Match}
 	for _, r := range s.Rows {
 		if !base.match(r) {
 			continue
@@ -491,7 +492,7 @@ func (s *State) Graph(f Filter) Graph {
 			}
 		}
 		// 들어오는 경로는 네임스페이스를 넘는다 (Gateway 와 HTTPRoute 는 보통 따로 있다). 바로 이어진 상대까지만 함께 준다.
-		if f.Statuses == nil && f.Kinds == nil && f.Query == "" {
+		if f.Statuses == nil && f.Kinds == nil && f.Query == "" && f.Match.empty() {
 			var across []string
 			for _, e := range s.Edges {
 				if e.Type == "routes" && keep[e.Source] != keep[e.Target] {

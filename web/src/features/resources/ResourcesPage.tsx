@@ -10,6 +10,8 @@ import { OLD_REPLICA_SETS, withoutOld } from "../../lib/oldReplicaSets";
 import { recallList, rememberList, useStoredFlag } from "../../lib/storage";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
+import { parseSearch, SEARCH_HINT } from "../../lib/search";
+import { SearchNote } from "../../components/SearchNote";
 import { CREATE_KINDS } from "../../lib/changeKinds";
 import { useDebouncedCallback, useMediaQuery, usePanelWidth } from "../../lib/hooks";
 import { CLUSTER_NAMESPACE_PARAM, kindLabel, namespaceLabel } from "../../lib/kinds";
@@ -193,7 +195,8 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
 
   // 클러스터 범위 종류(Node, PV)는 네임스페이스 필터와 상관없이 전부 보여 준다.
   const namespace = isClusterScoped(kind) ? null : url.namespace;
-  const query = useQuery(kindResourcesQuery(kind, namespace, url.at));
+  const parsed = useMemo(() => parseSearch(url.q), [url.q]);
+  const query = useQuery(kindResourcesQuery(kind, namespace, url.at, parsed.match));
 
   const { kinds, counts, pending } = useGroupKinds(group, kind);
 
@@ -263,7 +266,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
         <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-5 py-3">
           <KindTabs group={group} kinds={kinds} active={kind} counts={counts} pending={pending} onChange={changeKind} />
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <div className="relative w-[260px] max-w-full">
+            <div className="relative w-[320px] max-w-full">
               <SearchIcon width={15} height={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
               <input
                 type="search"
@@ -272,11 +275,13 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
                   setText(e.target.value);
                   pushQ(e.target.value);
                 }}
-                placeholder={`${kindLabel(kind)} 이름으로 찾기`}
-                aria-label="이름으로 찾기"
+                placeholder={SEARCH_HINT}
+                title="이름, 라벨(app=web, l:!canary), 어노테이션(a:키=값, 값의 * 는 아무 글자), image:이미지, node:노드. 빈칸으로 나눈 것이 모두 맞아야 나온다."
+                aria-label={`${kindLabel(kind)} 찾기`}
                 className="h-9 w-full rounded-md border border-line-strong bg-surface pr-2 pl-8 text-sm placeholder:text-ink-3 hover:border-ink-3"
               />
             </div>
+            <SearchNote parsed={parsed} />
             {hasStatus ? (
               <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="상태로 거르기">
                 {STATUS_ORDER.filter((s) => statusCounts[s] > 0 || url.statuses.includes(s)).map((s) => {

@@ -44,10 +44,25 @@ describe("ResourceList", () => {
     const user = userEvent.setup();
     renderApp(<ResourceList />, "/explore");
     await screen.findByRole("option", { name: /catalog/ });
-    await user.type(screen.getByRole("searchbox", { name: "리소스 이름으로 찾기" }), "catalog");
+    await user.type(screen.getByRole("searchbox", { name: "리소스 찾기" }), "catalog");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/explore?q=catalog"));
     expect(optionNames()).toEqual(["catalog-5c4-zzzzz"]);
     expect(screen.getByText(/1개 표시/)).toBeInTheDocument();
+  });
+
+  it("라벨·이미지는 서버가 거르고, 이름은 화면이 거르며, 틀린 낱말은 알린다", async () => {
+    const { calls } = stubFetch({
+      "/api/v1/resources": (u) => {
+        const pods = u.searchParams.get("label") === "app=cart" ? ITEMS.filter((r) => r.name.startsWith("cart-api-")) : ITEMS;
+        return { at: "2026-11-30T10:00:00Z", items: pods, nextCursor: null, total: pods.length };
+      },
+    });
+    renderApp(<ResourceList />, `/explore?q=${encodeURIComponent("app=cart image:nginx fghij a:!x,y")}`);
+    await screen.findByRole("option", { name: /cart-api-7d9-fghij/ });
+    expect(optionNames()).toEqual(["cart-api-7d9-fghij"]);
+    expect(calls).toContain("/api/v1/resources?image=nginx&label=app%3Dcart&limit=500");
+    expect(screen.getByText("이름 fghij · 라벨 app=cart · 이미지 nginx")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("낱말 하나에 하나만");
   });
 
   it("상태 칩으로 거르고, 결과가 없으면 필터를 지우는 길을 준다", async () => {

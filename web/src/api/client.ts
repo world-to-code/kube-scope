@@ -596,7 +596,7 @@ export const api = {
   resources: (p: ResourcesParams, signal?: AbortSignal) =>
     getJson<ResourcesResponse>(
       "/resources",
-      { namespace: p.namespace, kind: p.kind, status: p.status, q: p.q, at: p.at, limit: p.limit, cursor: p.cursor },
+      { namespace: p.namespace, kind: p.kind, status: p.status, q: p.q, label: p.label, annotation: p.annotation, image: p.image, node: p.node, at: p.at, limit: p.limit, cursor: p.cursor },
       signal,
     ),
 

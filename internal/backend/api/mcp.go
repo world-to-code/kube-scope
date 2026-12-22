@@ -100,14 +100,18 @@ var readOnly = map[string]any{"readOnlyHint": true, "destructiveHint": false, "i
 var mcpTools = []mcpTool{
 	{
 		Name: "find_resources", Title: "리소스 찾기",
-		Description: "KubeScope 가 모은 쿠버네티스 리소스를 종류·네임스페이스·상태·이름 일부로 찾는다. 문제 있는 것이 먼저 온다. 각 항목에 uid 와 화면 링크가 있다.",
+		Description: "KubeScope 가 모은 쿠버네티스 리소스를 종류·네임스페이스·상태·이름 일부·라벨·어노테이션·이미지·노드로 찾는다. 문제 있는 것이 먼저 온다. 각 항목에 uid 와 화면 링크가 있다.",
 		InputSchema: schema(map[string]any{
-			"kind":      prop("string", "종류, 쉼표로 여러 개 (예: Pod,Deployment). 비우면 모두."),
-			"namespace": prop("string", "네임스페이스. 비우면 볼 수 있는 모든 곳."),
-			"status":    prop("string", "상태, 쉼표로 여러 개: healthy, degraded, error, pending, terminating, unknown."),
-			"query":     prop("string", "이름이나 라벨에 들어 있는 글자."),
-			"at":        atProp,
-			"limit":     map[string]any{"type": "integer", "minimum": 1, "maximum": mcpListMax, "description": "최대 개수 (기본 20)."},
+			"kind":       prop("string", "종류, 쉼표로 여러 개 (예: Pod,Deployment). 비우면 모두."),
+			"namespace":  prop("string", "네임스페이스. 비우면 볼 수 있는 모든 곳."),
+			"status":     prop("string", "상태, 쉼표로 여러 개: healthy, degraded, error, pending, terminating, unknown."),
+			"query":      prop("string", "이름에 들어 있는 글자."),
+			"label":      prop("string", "라벨 선택자, kubectl -l 과 같다 (예: app=web,tier!=db 또는 env in (prod,stage))."),
+			"annotation": prop("string", "어노테이션 조건, 쉼표로 여러 개: key, !key, key=value, key!=value. 값의 * 는 아무 글자 (대소문자 무시)."),
+			"image":      prop("string", "컨테이너 이미지에 들어 있는 글자 (Pod 와 워크로드)."),
+			"node":       prop("string", "Pod 가 뜬 노드 이름에 들어 있는 글자."),
+			"at":         atProp,
+			"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": mcpListMax, "description": "최대 개수 (기본 20)."},
 		}),
 		run: (*Server).toolFind,
 	},
@@ -412,6 +416,10 @@ func (s *Server) toolFind(ctx context.Context, a mcpArgs) (any, error) {
 	setIf(q, "namespace", a.str("namespace"))
 	setIf(q, "status", a.str("status"))
 	setIf(q, "q", a.str("query"))
+	setIf(q, "label", a.str("label"))
+	setIf(q, "annotation", a.str("annotation"))
+	setIf(q, "image", a.str("image"))
+	setIf(q, "node", a.str("node"))
 	setIf(q, "at", a.str("at"))
 	out, err := s.get(ctx, s.resources, q, "")
 	if err != nil {
