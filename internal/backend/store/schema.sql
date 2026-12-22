@@ -707,3 +707,10 @@ create table if not exists node_shell (
   closed_at  timestamptz
 );
 create index if not exists node_shell_open on node_shell (pod) where closed_at is null;
+-- live 의 권한. live 의 DB 역할 Job 이 이 표보다 먼저 돌면 건너뛰므로, 표를 만드는 여기서도 준다.
+do $$ begin
+  if exists (select from pg_roles where rolname = 'kubescope_live') then
+    grant select, insert on node_shell to kubescope_live;
+    grant update (pod, pod_uid, closed_at) on node_shell to kubescope_live;
+  end if;
+end $$;
