@@ -602,8 +602,14 @@ func (s *Server) resource(r *http.Request) (any, error) {
 	}
 	out := map[string]any{"at": at, "resource": res, "owners": owners, "children": children, "related": related,
 		"history": history, "events": toEvents(evs)}
-	// 어디서 왔나: 만들어질 때 적용돼 있던 Argo CD 배포와 (저장소 연결이 있으면) 그 커밋·PR
-	if o := originOf(st, row); o != nil && row.Kind != "Application" {
+	// 어디서 왔나: 만들어질 때 적용돼 있던 Argo CD (없으면 Flux) 배포와 (저장소 연결이 있으면) 그 커밋·PR
+	o := originOf(st, row)
+	if o == nil && !fluxOwnerKind(row.Kind) {
+		if _, anchor := anchorOf(st, row); !anchor.FirstSeenAt.IsZero() {
+			o = s.fluxOrigin(r.Context(), st, row, anchor)
+		}
+	}
+	if o != nil && row.Kind != "Application" {
 		one := []deploy{o.deploy}
 		s.describeDeploys(r.Context(), one)
 		o.deploy = one[0]

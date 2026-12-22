@@ -926,19 +926,24 @@ type Coverage = "covered" | "none" | "exempt" | "unknown";
 
 ## GET /api/v1/rollouts?namespace=&from=&to=
 
-구간 안에서 시작된 배포: Deployment 가 새 ReplicaSet 을 만든 때. 최신순. 기본 구간은 최근 6시간, 최대 24시간.
+구간 안에서 시작된 배포: Deployment 나 Argo Rollouts 의 Rollout 이 새 ReplicaSet 을 만든 때. 최신순. 기본 구간은 최근 6시간, 최대 24시간.
 
 ```ts
 { from: string; to: string; truncated: boolean;
-  items: Array<{ workload: ResourceRef;       // Deployment
+  items: Array<{ workload: ResourceRef;       // Deployment 또는 Rollout
                  replicaSet: ResourceRef;     // 새로 만들어진 ReplicaSet
                  startedAt: string;
-                 finishedAt: string | null;   // Deployment 가 다시 안정된 시각. 아직이거나 알 수 없으면 null
+                 finishedAt: string | null;   // 워크로드가 다시 안정된 시각. 아직이거나 알 수 없으면 null
                  pods: number;                // 그 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
                  changes: null | Array<{      // 앞 템플릿과 견줘 바뀐 이미지·요청·제한. 최근 50건까지
                    what: string;              // image | container | requests.cpu | requests.memory | limits.cpu | limits.memory
-                   container?: string; from: string; to: string }> }> }
+                   container?: string; from: string; to: string }> }>;
+  syncs: Array<{ application: ResourceRef;    // Argo CD Application, 또는 Flux Kustomization·HelmRelease
+                 revision: string; deployedAt: string; repoURL?: string; path?: string;
+                 changed: Array<ResourceRef & { change: "Created" | "Updated" }> }> } // 새 ReplicaSet 없이 끝난 적용
 ```
+
+Flux 는 배포 이력을 남기지 않는다. 리소스의 라벨(`kustomize.toolkit.fluxcd.io/name`, `helm.toolkit.fluxcd.io/name`)로 관리하는 Kustomization·HelmRelease 를 찾고, 쌓인 기록에서 그 리소스의 리비전(`status.lastAppliedRevision`, HelmRelease 는 `status.lastAttemptedRevision`)을 읽는다. `main@sha1:…` 꼴이면 커밋만 남긴다. Flux 의 `syncs` 는 구간 안에서 리비전이 바뀐 때이고, 그 무렵 생겼거나 `kustomize-controller`·`helm-controller` 가 쓴 리소스를 `changed` 에 담는다. 구간의 첫 기록은 앞 리비전을 몰라 세지 않는다.
 
 `changes` 가 null 이면 비교할 앞 기록이 없는 것이고, 빈 배열이면 이미지와 요청·제한이 그대로인 배포다. 환경 변수 값은 저장하지 않아 비교하지 않는다.
 
@@ -1094,7 +1099,7 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 리소스 상세(`GET /api/v1/resources/{uid}`)에는 `origin` 이 붙을 수 있다: 만들어질 때 적용돼 있던 Argo CD 배포. `deploys[]` 와 같은 모양(`commit` 포함)에 `via`(Application 이 직접 관리하는 리소스, 자기 자신이면 없음), `anchor`·`anchoredAt`(배포를 고른 기준: ReplicaSet 아래의 파드면 그 ReplicaSet 을 처음 본 때, 그 밖은 자신을 처음 본 때)이 더해진다. 관리하는 Application 이 없거나 이력이 거기까지 닿지 않으면 필드가 없다.
 `commit.source` 는 커밋 제목에 적힌 다른 커밋이다 (같은 모양, 한 단계만). 같은 저장소를 먼저, 그다음 앱이 읽을 수 있는 다른 저장소 다섯 곳까지 찾고, 못 찾으면 필드가 없다.
 `commit.issues` 는 커밋 메시지의 `#번호` 와 PR 본문이 닫는다고 적은 번호 중 읽을 수 있는 이슈다 (`{number, title, url, state, author}`, 다섯 개까지). `GET /api/v1/access/github` 의 `installations[].permissions` 는 설치가 실제로 받은 권한, `missing` 은 아직 받지 못한 권한 이름, `app.permissionsUrl` 은 권한을 바꾸는 GitHub 화면이다.
-배포 기록(`GET /api/v1/rollouts`)의 각 줄에도 `origin` 이 붙는다 (최근 50건까지, 리소스 상세와 같은 모양).
+배포 기록(`GET /api/v1/rollouts`)의 각 줄에도 `origin` 이 붙는다 (최근 50건까지, 리소스 상세와 같은 모양). Argo CD 가 관리하지 않고 Flux 가 관리하면 그 Kustomization·HelmRelease 가 `application` 자리에 온다.
 앱은 여럿 둘 수 있다. `GET /api/v1/access/github` 는 `{available, reason, permissions, apps: [{id, slug, name, owner, url, installUrl, permissionsUrl, createdAt, createdBy, problem?, installations, missing}]}` 를 준다 (예전의 최상위 `app`, `installations`, `missing`, `problem` 은 앱마다로 옮겼다). 끊기는 `DELETE /api/v1/access/github/{앱 ID}`. 연결된 앱이 있어도 `POST …/manifest` 로 더 만들 수 있다.
 
 ## API 서버 감사 웹훅 POST /api/v1/ingest/k8s-audit

@@ -426,7 +426,7 @@ type rolloutItem struct {
 	StartedAt  time.Time   `json:"startedAt"`
 	FinishedAt *time.Time  `json:"finishedAt"` // 롤아웃이 끝난 것으로 보이는 시각. 아직이거나 알 수 없으면 null
 	Pods       int         `json:"pods"`       // 이 ReplicaSet 아래 구간 안에서 만들어진 Pod 수
-	// Origin 은 이 ReplicaSet 이 만들어질 때 적용돼 있던 Argo CD 배포(커밋)다. Argo CD 가 관리하지 않으면 없다.
+	// Origin 은 이 ReplicaSet 이 만들어질 때 적용돼 있던 Argo CD 나 Flux 의 배포(커밋)다. 둘 다 관리하지 않으면 없다.
 	Origin *origin `json:"origin,omitempty"`
 	// Changes 는 이 배포로 바뀐 이미지·요청·제한이다. 비교할 앞 기록이 없으면 null, 비교했는데 그대로면 빈 배열.
 	Changes []rolloutChange `json:"changes"`
@@ -503,6 +503,10 @@ func nearestRollout(items []*rolloutItem, at time.Time) *rolloutItem {
 }
 
 // rollouts 는 구간 안에서 시작된 배포(Deployment 가 새 ReplicaSet 을 만든 때)를 최신순으로 돌려준다.
+// rolloutOwner 는 새 ReplicaSet 을 만들어 배포하는 종류다. Argo Rollouts 의 Rollout 도 Deployment 처럼 버전마다 ReplicaSet 을 만든다
+// (Rollout 은 점진 배포 중에 pending, 끝나면 healthy 다).
+var rolloutOwner = map[string]bool{"Deployment": true, "Rollout": true}
+
 func (s *Server) rollouts(r *http.Request) (any, error) {
 	from, to, err := s.window(r, 6*time.Hour)
 	if err != nil {
@@ -514,14 +518,14 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 	}
 	items := []*rolloutItem{}
 	byRS := map[string]*rolloutItem{}
-	open := map[string][]*rolloutItem{} // Deployment uid → 아직 끝나지 않은 배포
+	open := map[string][]*rolloutItem{} // Deployment·Rollout uid → 아직 끝나지 않은 배포
 	seenPod := map[string]bool{}
 	for _, o := range obs {
 		switch {
 		case o.Kind == "ReplicaSet" && o.Change == "Created" && !o.Snapshot:
 			for _, ref := range o.OwnerRefs {
-				if ref.Kind == "Deployment" && ref.Controller {
-					it := &rolloutItem{Workload: ResourceRef{UID: ref.UID, Kind: "Deployment", Namespace: o.Namespace, Name: ref.Name},
+				if rolloutOwner[ref.Kind] && ref.Controller {
+					it := &rolloutItem{Workload: ResourceRef{UID: ref.UID, Kind: ref.Kind, Namespace: o.Namespace, Name: ref.Name},
 						ReplicaSet: refOf(o.ResourceRow), StartedAt: o.ObservedAt.UTC(), row: o.ResourceRow}
 					it.row.FirstSeenAt = o.ObservedAt
 					items, byRS[o.UID] = append(items, it), it
@@ -533,7 +537,7 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 			if it := byRS[controllerOf(o.OwnerRefs)]; it != nil {
 				it.Pods++
 			}
-		case o.Kind == "Deployment" && !o.Deleted && normStatus(o.Status) == StatusHealthy && o.Reason != "RollingUpdate":
+		case rolloutOwner[o.Kind] && !o.Deleted && normStatus(o.Status) == StatusHealthy && o.Reason != "RollingUpdate":
 			at := o.ObservedAt.UTC()
 			for _, it := range open[o.UID] {
 				if at.After(it.StartedAt) {
@@ -561,7 +565,12 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 			if i >= 50 {
 				break
 			}
-			if o := originOf(st, it.row); o != nil {
+			o := originOf(st, it.row)
+			if o == nil {
+				_, anchor := anchorOf(st, it.row)
+				o = s.fluxOrigin(r.Context(), st, it.row, anchor)
+			}
+			if o != nil {
 				it.Origin = o
 				found, deploys = append(found, it), append(deploys, o.deploy)
 			}
@@ -582,6 +591,13 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 			catalog = slices.DeleteFunc(catalog, func(c store.CatalogChange) bool { return c.Namespace != *ns })
 		}
 		syncs = syncsOf(st, withPolicies, catalog, from, to, items)
+		if fs := fluxSyncs(st, withPolicies, from, to, items); len(fs) > 0 {
+			syncs = append(syncs, fs...)
+			sort.SliceStable(syncs, func(i, j int) bool { return syncs[i].DeployedAt.After(syncs[j].DeployedAt) })
+			if len(syncs) > maxSyncs {
+				syncs = syncs[:maxSyncs]
+			}
+		}
 		for _, sy := range syncs {
 			deploys = append(deploys, sy.deploy)
 		}

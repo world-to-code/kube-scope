@@ -12,7 +12,7 @@ import { useNow } from "../../lib/clock";
 import { headline } from "../../lib/incidents";
 import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
-import { DEFAULT_SPAN, SPANS, changesText, commitOf, entriesOf, entryMatches, resultOf, type Entry, type Result } from "../../lib/rollouts";
+import { DEFAULT_SPAN, SPANS, changesText, commitOf, deployer, entriesOf, entryMatches, resultOf, type Entry, type Result } from "../../lib/rollouts";
 import { useSearchText } from "../../lib/useSearchText";
 
 const NO_ITEMS: Rollout[] = [];
@@ -45,7 +45,7 @@ function Row({ entry, result, search }: { entry: Entry; result: Result | null; s
   if (!target) return null;
   const spaces = entry.sync ? [...new Set(entry.sync.changed.map((c) => c.namespace))] : [target.namespace];
   const trouble = result?.incidents[0];
-  const ended = result ? result.text : "Argo CD 동기화";
+  const ended = result ? result.text : deployer(target).sync;
   const strong = result?.outcome === "done" || result?.outcome === "running";
   return (
     <li className="border-b border-line" data-outcome={result?.outcome ?? "sync"}>
@@ -156,7 +156,7 @@ export default function RolloutsPage() {
           title={`${until}${span.label} 동안 시작된 배포가 없습니다`}
           hint={
             <>
-              <strong>Deployment 가 새 ReplicaSet 을 만든 때</strong>와 <strong>Argo CD 동기화로 리소스가 바뀐 때</strong>를 배포로 셉니다. Argo CD 밖에서 Pod 수만 바꾼 것과 StatefulSet·DaemonSet 의 변화는 리소스 상세의 "재연 보기" 로 봅니다.
+              <strong>Deployment 나 Argo Rollouts 의 Rollout 이 새 ReplicaSet 을 만든 때</strong>와 <strong>Argo CD·Flux 가 리소스를 바꾼 때</strong>를 배포로 셉니다. Pod 수만 바꾼 것과 StatefulSet·DaemonSet 의 변화는 리소스 상세의 "재연 보기" 로 봅니다.
             </>
           }
           action={

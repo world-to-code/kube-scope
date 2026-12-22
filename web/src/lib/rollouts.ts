@@ -158,3 +158,10 @@ export function rolloutMoments(r: Rollout, res: Result, story: StoryResponse | u
   const t = (m: Moment) => parseTime(m.at) ?? 0;
   return out.map((m, i) => ({ m, i })).sort((a, b) => t(a.m) - t(b.m) || a.i - b.i).map((x) => x.m);
 }
+
+/** 배포를 적용한 도구: Argo CD 앱이나 Flux 의 Kustomization·HelmRelease. */
+export function deployer(app: { kind: string }): { label: string; sync: string } {
+  if (app.kind === "Kustomization") return { label: "Flux Kustomization", sync: "Flux 적용" };
+  if (app.kind === "HelmRelease") return { label: "Flux HelmRelease", sync: "Flux 적용" };
+  return { label: "Argo CD 앱", sync: "Argo CD 동기화" };
+}
