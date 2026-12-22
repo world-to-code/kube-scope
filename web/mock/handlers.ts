@@ -878,7 +878,12 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       };
     }
     if (path === "/security") return security(q);
-    if (path === "/security/reach") return reachMap(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), nsMatcher(q), topUid(q.get("uid") ?? ""));
+    if (path === "/security/reach") {
+      const map = reachMap(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), nsMatcher(q), topUid(q.get("uid") ?? ""));
+      // 정책을 지키는 것: 데모 클러스터의 cilium DaemonSet
+      const ds = [...w.resources.values()].find((r) => r.ref.kind === "DaemonSet" && r.ref.namespace === "kube-system" && r.ref.name === "cilium");
+      return { ...map, enforcement: { ...map.enforcement, enforcers: map.enforcement.enforcers.map((e) => ({ ...e, source: ds?.ref ?? null })) } };
+    }
     if (path === "/security/policy-changes") return { from: iso(clock() - 7 * 86_400_000), to: iso(clock()), items: policyChanges(clock()).filter((c) => nsMatcher(q)(c.policy.namespace)), truncated: false };
     if (path === "/security/policy-changes/impact") return policyImpact(reachWorkloads(clock()), q.get("uid") ?? "");
     if (path === "/security/reach/preview") { // POST 의 본문을 body 로 받는다

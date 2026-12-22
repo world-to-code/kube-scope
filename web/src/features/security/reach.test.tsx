@@ -15,7 +15,7 @@ const peer = (namespace: string, name: string, verdict: ReachPeer["verdict"], pa
 const web = work("shop", "web", { egress: "covered" });
 const LIST = [web, work("shop", "api"), work("pay", "ledger", { ingress: "covered" })];
 const map = (uid: string | null): ReachMap => ({
-  at: "2026-12-21T00:00:00Z", collected: true, cilium: true, workloads: LIST,
+  at: "2026-12-21T00:00:00Z", collected: true, cilium: true, enforcement: { state: "unknown", enforcers: [], networkOnly: [], looked: [] }, workloads: LIST,
   subject: uid === "ns:shop" ? { ...web, target: { uid, kind: "Namespace", namespace: "shop", name: "shop" }, pods: 4 } : (LIST.find((w) => w.target.uid === uid) ?? null),
   out: uid ? [peer("pay", "ledger", "deny", { blocked: "ingress" }), peer("shop", "api", "limited", { ports: ["8080/TCP"] })] : [],
   in: uid ? [peer("pay", "ledger", "allow"), peer("shop", "api", "allow")] : [],

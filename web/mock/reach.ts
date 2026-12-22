@@ -102,7 +102,9 @@ export function reachMap(all: readonly MockWorkload[], at: string, inScope: (ns:
   const subject: ReachWorkload | null = !first ? null : single ? workload(first) : { target: { uid, kind: "Namespace", namespace: ns, name: ns }, pods: mine.reduce((n, w) => n + w.pods, 0), ingress: same("in"), egress: same("out"), labels: {} };
   const peers = (dir: "in" | "out") => (subject ? all.flatMap((o) => merge(mine.filter((w) => w !== o).map((w) => (dir === "out" ? between(w, o, o) : between(o, w, o)))) ?? []) : []);
   return {
-    at, collected: true, cilium: true, workloads: all.filter((w) => inScope(w.target.namespace)).map(workload), subject,
+    at, collected: true, cilium: true,
+    enforcement: { state: "found", enforcers: [{ name: "Cilium", knows: ["NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy"], source: null }], networkOnly: [], looked: [] },
+    workloads: all.filter((w) => inScope(w.target.namespace)).map(workload), subject,
     out: peers("out"), in: peers("in"),
     outsideIn: subject ? outsideOf(mine, "in") : null, outsideOut: subject ? outsideOf(mine, "out") : null,
   };
