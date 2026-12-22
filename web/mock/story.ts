@@ -218,11 +218,13 @@ export function buildStory(w: World, uid: string, from: number, to: number): Sto
       steps.push({ t: o.t, at: isoMs(o.t), type: "change", object: r.ref, reason: o.reason, source: "", change: o.change, status: o.status, ...(prev ? { prevStatus: prev.status } : {}) });
     });
   }
-  // 모의 세계에는 Pod 와 ConfigMap 의 관계가 없다. 같은 네임스페이스의 첫 설정을 쓴다고 보고, 첫 단계 조금 앞에서 바꾼다.
+  // 모의 세계에는 Pod 와 ConfigMap 의 관계가 없다. 같은 네임스페이스의 첫 설정을 쓴다고 보고, 장애 근거(handlers 의 changedConfigs)와
+  // 같게 처음 나빠지기 3분 전에 바꾼다 (생존 검사 실패는 2분 전부터 쌓인다). 나빠진 적이 없으면 첫 단계 조금 앞.
   const around = surroundings(w, root, all, existed, from, to);
   const config = w.list.find((r) => r.ref.kind === "ConfigMap" && r.ref.namespace === root.ref.namespace);
   if (config && steps.length > 0) {
-    const t = Math.max(from + 1, Math.min(...steps.map((s) => s.t)) - 20_000);
+    const bad = steps.filter((s) => s.type === "change" && (s.status === "error" || s.status === "degraded")).map((s) => s.t);
+    const t = Math.max(from + 1, bad.length > 0 ? Math.min(...bad) - 180_000 : Math.min(...steps.map((s) => s.t)) - 20_000);
     steps.push({ t, at: isoMs(t), type: "config", object: config.ref, reason: "DataChanged", source: "", keys: ["application.yaml"] });
     around.related?.push({ ...memberOf(w, config, root, from, to), owner: "" });
     for (const r of all) if (r.ref.kind === "Pod") around.links?.push({ source: r.ref.uid, target: config.ref.uid, type: "uses", spans: [{ from: isoMs(from), to: null }] });

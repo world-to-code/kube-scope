@@ -1,0 +1,19 @@
+---
+// 기능 하나: 작은 캡처와 제목, 한두 문장. 누르면 안내 문서로 간다.
+import { Image } from "astro:assets";
+import type { ImageMetadata } from "astro";
+
+interface Props {
+  href: string;
+  title: string;
+  src: ImageMetadata;
+  alt: string;
+}
+const { href, title, src, alt } = Astro.props;
+---
+
+<a class="ks-tile" href={href}>
+  <Image src={src} alt={alt} loading="lazy" />
+  <span class="ks-tile-title">{title}</span>
+  <span class="ks-tile-text"><slot /></span>
+</a>

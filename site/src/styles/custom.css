@@ -23,3 +23,188 @@
   word-break: keep-all;
   overflow-wrap: break-word;
 }
+
+/* ---- 첫 페이지 ---- */
+
+/* 위쪽에만 은은한 빛과 옅은 격자. 내려가면 기본 배경으로 녹는다. */
+:root[data-has-hero] body {
+  background:
+    radial-gradient(ellipse 70% 420px at 50% 0, color-mix(in srgb, var(--sl-color-accent) 22%, transparent), transparent 75%),
+    linear-gradient(to bottom, transparent, var(--sl-color-black) 900px),
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent) 0 1px, transparent 1px 48px),
+    repeating-linear-gradient(90deg, color-mix(in srgb, var(--sl-color-gray-5) 35%, transparent) 0 1px, transparent 1px 48px),
+    var(--sl-color-black);
+  background-repeat: no-repeat;
+  background-size: 100% 900px, 100% 900px, 100% 900px, 100% 900px, auto;
+}
+:root[data-has-hero] .hero {
+  padding-block: clamp(2rem, 6vw, 4.5rem) 1.5rem;
+}
+:root[data-has-hero] .hero .copy > * {
+  max-width: 34ch;
+}
+:root[data-has-hero] .hero .tagline {
+  max-width: 56ch;
+  font-size: var(--sl-text-lg);
+}
+.ks-accent {
+  background: linear-gradient(90deg, var(--sl-color-accent-high), var(--sl-color-accent));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* 브라우저 창 틀 */
+.ks-shot {
+  margin: 0;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--sl-color-gray-6);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 18px 50px -12px rgb(0 0 0 / 0.35);
+}
+.sl-markdown-content .ks-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}
+.ks-shot-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+}
+.ks-shot-bar span {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: var(--sl-color-gray-4);
+}
+.ks-shot-bar code {
+  margin-inline-start: 0.6rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 0.4rem;
+  background: var(--sl-color-black);
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-xs);
+}
+.sl-markdown-content .ks-shot figcaption {
+  padding: 0.7rem 1rem;
+  border-top: 1px solid var(--sl-color-gray-5);
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-2);
+  background: var(--sl-color-black);
+}
+
+/* 사실 네 줄 */
+.sl-markdown-content .ks-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0;
+  padding: 0;
+  margin-block: 2rem 3rem;
+  list-style: none;
+  border-block: 1px solid var(--sl-color-gray-5);
+}
+.sl-markdown-content .ks-facts li {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  color: var(--sl-color-gray-3);
+  font-size: var(--sl-text-sm);
+}
+.sl-markdown-content .ks-facts li + li {
+  border-inline-start: 1px solid var(--sl-color-gray-5);
+}
+.ks-facts strong {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--sl-color-white);
+  font-size: var(--sl-text-lg);
+}
+
+/* 단계: 글과 캡처를 좌우로, 짝수 단계는 뒤집는다 */
+.sl-markdown-content .ks-step {
+  display: grid;
+  gap: 1.25rem 2.5rem;
+  align-items: center;
+  margin-block: 2.5rem;
+}
+@media (min-width: 60rem) {
+  .sl-markdown-content .ks-step {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  .sl-markdown-content .ks-step:nth-of-type(even) > .ks-step-text {
+    order: 2;
+  }
+}
+.ks-step-text h3 {
+  margin-top: 0.25rem;
+}
+.sl-markdown-content .ks-step-n {
+  margin: 0;
+  font-family: var(--sl-font-mono);
+  font-size: var(--sl-text-sm);
+  font-weight: 600;
+  color: var(--sl-color-accent-high);
+}
+
+/* 기능 타일 */
+.sl-markdown-content .ks-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 1rem;
+}
+@media (min-width: 60rem) {
+  .sl-markdown-content .ks-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.sl-markdown-content .ks-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0 0 1rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  color: var(--sl-color-gray-2);
+  text-decoration: none;
+  background: var(--sl-color-gray-6);
+  transition: border-color 0.15s, transform 0.15s;
+}
+.sl-markdown-content .ks-tile:hover {
+  border-color: var(--sl-color-accent);
+  transform: translateY(-2px);
+}
+.sl-markdown-content .ks-tile img {
+  margin: 0 0 0.5rem;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: top left;
+  border: 0;
+  border-bottom: 1px solid var(--sl-color-gray-5);
+  border-radius: 0;
+}
+.ks-tile-title {
+  padding-inline: 1rem;
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+.ks-tile-text {
+  padding-inline: 1rem;
+  font-size: var(--sl-text-sm);
+  line-height: 1.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sl-markdown-content .ks-tile {
+    transition: none;
+  }
+  .sl-markdown-content .ks-tile:hover {
+    transform: none;
+  }
+}
