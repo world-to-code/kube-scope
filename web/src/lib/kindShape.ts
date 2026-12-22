@@ -1,4 +1,5 @@
 import type { Kind } from "../api/types";
+import { lensOf, type LensRole } from "./lens";
 
 /** 종류별 외곽선. 글자를 읽지 않아도 구분되게 종류마다 윤곽이 다르다 (색은 상태에만 쓴다). */
 export interface KindShape {
@@ -18,8 +19,23 @@ function roundRect(x: number, y: number, w: number, h: number, r: number): strin
   return `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 }
 
+/** 생태계 종류(렌즈)는 하는 일이 같은 기본 종류의 윤곽을 빌린다: 경로 규칙은 HTTPRoute, 통신 보안은 방패, 백업은 원통. */
+const ROLE_SHAPE: Record<LensRole, Kind> = {
+  route: "HTTPRoute", mesh: "PodDisruptionBudget", deploy: "Application", source: "ConfigMap", scale: "HorizontalPodAutoscaler",
+  cert: "Certificate", secret: "ServiceAccount", observe: "ResourceQuota", backup: "PersistentVolume", data: "Cluster",
+  serverless: "InferenceService", node: "Node",
+};
+
 /** w×h 안에 들어가는 윤곽. 작은 배지와 그래프의 큰 노드가 같은 함수를 쓴다. */
 export function kindShape(kind: Kind, w: number, h: number): KindShape {
+  const lens = lensOf(kind);
+  if (lens) {
+    // 빌린 윤곽에 왼쪽 위 모서리를 가로지르는 짧은 줄 하나: 기본 종류와 구별되는 표시
+    const base = kindShape(ROLE_SHAPE[lens.role], w, h);
+    const p = h > 30 ? 2 : 1;
+    const c = Math.min(h * 0.28, 18) * 0.8;
+    return { ...base, lines: [...base.lines, `M${p} ${p + c}L${p + c} ${p}`] };
+  }
   const p = h > 30 ? 2 : 1; // 테두리가 잘리지 않게 두는 여백
   const l = p;
   const t = p;

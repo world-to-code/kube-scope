@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/world-to-code/kube-scope/internal/lens"
 )
 
 // 쿠버네티스 권한. 사용자의 쿠버네티스 신원에 정해 둔 ClusterRole 을 네임스페이스 하나에서 연결한다 (internal/backend/binder).
@@ -90,6 +92,15 @@ var RoleResources = map[string][]string{
 	"kubescope-user-resource-edit":    {"/services", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
 	"kubescope-user-workload-create":  {"/pods", "apps/deployments", "apps/statefulsets", "apps/daemonsets", "batch/jobs", "batch/cronjobs"},
 	"kubescope-user-resource-create":  {"/services", "networking.k8s.io/networkpolicies", "policy/poddisruptionbudgets"},
+}
+
+// 생태계 프로젝트(렌즈 표)의 네임스페이스 종류도 보는 역할에 든다. deploy/kubescope-live/rbac.yaml 에도 같은 줄이 있다.
+func init() {
+	for _, l := range lens.All() {
+		if !l.Cluster {
+			RoleResources[RoleView] = append(RoleResources[RoleView], l.Group+"/"+l.Resource)
+		}
+	}
 }
 
 // RolesFor 는 이 권한을 이 종류에 받았을 때 연결할 역할이다. 포함하는 권한의 역할도 들어간다.
