@@ -64,15 +64,17 @@ type ReachOutsideEntry struct {
 
 // ReachMap 은 워크로드 목록과, 고른 워크로드가 주고받을 수 있는 상대다.
 type ReachMap struct {
-	At         time.Time       `json:"at"`
-	Collected  bool            `json:"collected"` // false: 정책이 없거나 아직 수집되지 않았다
-	Cilium     bool            `json:"cilium"`    // 도메인으로 허용하는 정책을 쓸 수 있다
-	Workloads  []ReachWorkload `json:"workloads"`
-	Subject    *ReachWorkload  `json:"subject"`
-	In         []ReachPeer     `json:"in"`
-	Out        []ReachPeer     `json:"out"`
-	OutsideIn  *ReachOutside   `json:"outsideIn"`
-	OutsideOut *ReachOutside   `json:"outsideOut"`
+	At        time.Time `json:"at"`
+	Collected bool      `json:"collected"` // false: 정책이 없거나 아직 수집되지 않았다
+	Cilium    bool      `json:"cilium"`    // 도메인으로 허용하는 정책을 쓸 수 있다
+	// 정책을 실제로 지키는 것. 없으면 아래 결과는 정책 설정으로 계산한 것일 뿐이다.
+	Enforcement ReachEnforcement `json:"enforcement"`
+	Workloads   []ReachWorkload  `json:"workloads"`
+	Subject     *ReachWorkload   `json:"subject"`
+	In          []ReachPeer      `json:"in"`
+	Out         []ReachPeer      `json:"out"`
+	OutsideIn   *ReachOutside    `json:"outsideIn"`
+	OutsideOut  *ReachOutside    `json:"outsideOut"`
 }
 
 // ReachStep 은 요청이 지나는 관문 하나다.
@@ -1190,7 +1192,7 @@ func sameEntry(a, b ReachOutsideEntry) bool {
 func (s *State) Reach(namespace *string, uid string) ReachMap {
 	m := newReachModel(s)
 	groups := m.groups()
-	out := ReachMap{At: s.At, Collected: m.collected, Cilium: m.cilium, Workloads: []ReachWorkload{}, In: []ReachPeer{}, Out: []ReachPeer{}}
+	out := ReachMap{At: s.At, Collected: m.collected, Cilium: m.cilium, Enforcement: enforcement(s), Workloads: []ReachWorkload{}, In: []ReachPeer{}, Out: []ReachPeer{}}
 	for _, g := range groups {
 		if namespace == nil || g.target.Namespace == *namespace {
 			out.Workloads = append(out.Workloads, m.workload(g))

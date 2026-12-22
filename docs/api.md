@@ -714,11 +714,15 @@ type Verdict = "allow" | "limited" | "deny" | "mixed" | "unknown";
 type Peer = { target: ResourceRef; pods: number; verdict: Verdict; ports: string[]; except: string[]; blocked: "" | "egress" | "ingress" | "both" };
 type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string[] }> };   // limited 면 items 만 허용
 { at: string; collected: boolean; cilium: boolean;     // cilium: 도메인으로 허용하는 정책을 쓸 수 있다
+  enforcement: { state: "found" | "none" | "unknown";  // 정책을 실제로 지키는 것
+                 enforcers: Array<{ name: string; knows: string[]; source: ResourceRef | null; note?: string }>;
+                 networkOnly: string[]; looked: string[] };
   workloads: Array<{ target: ResourceRef; pods: number; ingress: Coverage; egress: Coverage; labels: Record<string, string> }>;   // namespace 안의 것
   subject: { target; pods; ingress; egress; labels } | null;   // uid: 워크로드나 Pod, 또는 ns:이름
   in: Peer[]; out: Peer[];                             // 상대는 모든 네임스페이스
   outsideIn: Outside | null; outsideOut: Outside | null }
 ```
+- `enforcement` 는 정책을 실제로 지키는 것이다. 돌고 있는 Pod 의 컨테이너 이름과 이미지(Cilium, Calico, Antrea, kube-router, AWS VPC CNI 정책 에이전트, Azure NPM, Weave Net, kindnet)와 노드의 kubelet 판(`+k3s`)으로 찾는다. 컨테이너 인자와 env 는 읽지 않는다. `source` 는 그 Pod 를 가진 DaemonSet(없으면 Pod, k3s 는 Node)이다. `none` 이면 정책이 적용되지 않을 수 있고, `networkOnly` 에 망만 맡는 CNI(Flannel)가 있으면 그 이유다. `unknown` 은 판단할 Pod 가 없을 때다.
 - 수집한 NetworkPolicy, CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy 로 계산한다. **요청을 실제로 보내지 않는다.** 보내는 쪽의 나가는 정책과 받는 쪽의 들어오는 정책이 모두 허용해야 `allow` 다.
 - `limited` 는 정해진 포트만 통하는 것이다. `ports` 는 `8080/TCP`, `9000-9010/TCP`, `53`(모든 프로토콜) 모양이고, `except` 는 차단 규칙이 뺀 포트다. 이름으로 적은 포트는 받는 Pod 의 컨테이너 포트 번호로 바꾼다.
 - `uid` 가 `ns:이름` 이면 네임스페이스의 모든 Pod 를 한 덩어리로 본다. 안쪽의 상대와는 자기 자신을 뺀 나머지로 계산한다.

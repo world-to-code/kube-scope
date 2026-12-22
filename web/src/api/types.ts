@@ -716,12 +716,22 @@ export interface ReachMap {
   collected: boolean;
   /** 도메인으로 허용하는 정책을 쓸 수 있다 */
   cilium: boolean;
+  /** 정책을 실제로 지키는 것. 없으면 결과는 정책 설정으로 계산한 것일 뿐이다 */
+  enforcement: ReachEnforcement;
   workloads: ReachWorkload[];
   subject: ReachWorkload | null;
   in: ReachPeer[];
   out: ReachPeer[];
   outsideIn: ReachOutside | null;
   outsideOut: ReachOutside | null;
+}
+export interface ReachEnforcement {
+  /** found: 찾음, none: 돌고 있는 Pod 를 봤지만 못 찾음, unknown: 판단할 Pod 가 없음 */
+  state: "found" | "none" | "unknown";
+  enforcers: Array<{ name: string; knows: string[]; source: ResourceRef | null; note?: string }>;
+  /** 망만 맡고 정책은 지키지 않는 CNI (Flannel 등) */
+  networkOnly: string[];
+  looked: string[];
 }
 export interface ReachStep {
   kind: "dns" | "egress" | "service" | "ingress";

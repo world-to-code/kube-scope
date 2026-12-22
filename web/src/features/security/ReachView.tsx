@@ -16,6 +16,7 @@ import { ReachMatrixCard } from "./ReachMatrixCard";
 import { ReachSpaces } from "./ReachSpaces";
 import { ReachPath } from "./ReachPath";
 import { ReachTestCard } from "./ReachTestCard";
+import { EnforcementLine } from "./EnforcementLine";
 
 const SHUT: Record<ReachWorkload["ingress"], [string, string]> = {
   covered: ["제한", "text-ink-2"],
@@ -231,6 +232,7 @@ export function ReachView() {
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={`flex flex-col gap-6 p-5 ${test ? "" : "max-w-[1200px] min-[2200px]:max-w-none"}`}>
+          {data.enforcement ? <EnforcementLine e={data.enforcement} /> : null}
           {!data.collected ? <p className="text-sm font-semibold text-st-degraded">네트워크 정책이 없거나 아직 수집되지 않아 판단할 수 없습니다.</p> : null}
           {!test && scope !== "" && picked.data && !subject && !picked.isPlaceholderData ? <EmptyState title="실행 중인 파드가 없습니다" hint="왼쪽에서 다른 네임스페이스나 워크로드를 고르세요." /> : null}
           {test ? (
