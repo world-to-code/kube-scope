@@ -474,6 +474,8 @@ type reachModel struct {
 	admin, baseline []adminPolicy       // 계산 순서대로
 	unenforced      []store.ResourceRow // 지키는 것이 모르는 정책
 	calicoTiers     []calicoTier        // Calico 정책이 있을 때만. 계산 순서대로
+	antreaTop       []antreaPolicy      // Baseline 앞의 Antrea 정책. 계산 순서대로
+	antreaBase      []antreaPolicy      // Baseline 계층
 }
 
 func (m *reachModel) nsLabel(ns, key string) (string, bool, bool) {
@@ -765,12 +767,17 @@ func (m *reachModel) side(p *reachPod, ingress bool, peer reachPeer, port *portS
 	if !p.settings || !m.collected {
 		return sideResult{verdict: reachUnknown, reason: "unclear"}
 	}
-	return m.withAdmin(p, ingress, peer, port, dst, func() sideResult {
+	inner := func() sideResult {
 		if len(m.calicoTiers) > 0 {
 			return m.calicoSide(p, ingress, peer, port, dst)
 		}
 		return m.policySide(p, ingress, peer, port, dst)
-	})
+	}
+	if len(m.antreaTop)+len(m.antreaBase) > 0 {
+		npLayer := inner
+		inner = func() sideResult { return m.antreaSide(p, ingress, peer, port, dst, npLayer) }
+	}
+	return m.withAdmin(p, ingress, peer, port, dst, inner)
 }
 
 // policySide 는 NetworkPolicy·Cilium 정책 층의 판정이다.
@@ -941,9 +948,18 @@ func newReachModel(s *State) *reachModel {
 	m := &reachModel{state: s, nsLabels: map[string]map[string]string{}}
 	enf := enforcement(s)
 	var calico []calicoPolicy
-	var tiers []store.ResourceRow
+	var tiers, antreaTiers, antrea []store.ResourceRow
 	for _, r := range s.security {
 		switch r.Kind {
+		case "Tier.crd.antrea.io":
+			antreaTiers = append(antreaTiers, r)
+		case "ClusterNetworkPolicy.crd.antrea.io", "NetworkPolicy.crd.antrea.io":
+			if !enf.knows("Antrea 정책") {
+				m.unenforced = append(m.unenforced, r)
+				continue
+			}
+			m.collected = true
+			antrea = append(antrea, r)
 		case "Tier.crd.projectcalico.org":
 			tiers = append(tiers, r)
 		case "NetworkPolicy.crd.projectcalico.org", "GlobalNetworkPolicy.crd.projectcalico.org":
@@ -989,6 +1005,19 @@ func newReachModel(s *State) *reachModel {
 	if len(calico) > 0 {
 		m.calicoTiers = calicoTiersOf(calico, tiers)
 	}
+	prios := antreaTierPrios(antreaTiers)
+	for _, r := range antrea {
+		switch p, ok := antreaPolicyOf(r, prios); {
+		case !ok:
+			m.unread = append(m.unread, r)
+		case p.tierPrio >= antreaBaselinePrio:
+			m.antreaBase = append(m.antreaBase, p)
+		default:
+			m.antreaTop = append(m.antreaTop, p)
+		}
+	}
+	sortAntrea(m.antreaTop)
+	sortAntrea(m.antreaBase)
 	for _, r := range s.Rows {
 		switch r.Kind {
 		case "Namespace":

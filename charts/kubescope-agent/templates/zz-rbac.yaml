@@ -109,6 +109,16 @@ rules:
       - list
       - watch
   - apiGroups:
+      - crd.antrea.io
+    resources:
+      - clusternetworkpolicies
+      - networkpolicies
+      - tiers
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - policies.kyverno.io
     resources:
       - validatingpolicies

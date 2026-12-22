@@ -88,6 +88,9 @@ var OptionalGVRs = map[string]schema.GroupVersionResource{
 	"networkpolicies.crd.projectcalico.org":                 {Group: "crd.projectcalico.org", Version: "v1", Resource: "networkpolicies"},
 	"globalnetworkpolicies.crd.projectcalico.org":           {Group: "crd.projectcalico.org", Version: "v1", Resource: "globalnetworkpolicies"},
 	"tiers.crd.projectcalico.org":                           {Group: "crd.projectcalico.org", Version: "v1", Resource: "tiers"},
+	"clusternetworkpolicies.crd.antrea.io":                  {Group: "crd.antrea.io", Version: "v1beta1", Resource: "clusternetworkpolicies"},
+	"networkpolicies.crd.antrea.io":                         {Group: "crd.antrea.io", Version: "v1beta1", Resource: "networkpolicies"},
+	"tiers.crd.antrea.io":                                   {Group: "crd.antrea.io", Version: "v1beta1", Resource: "tiers"},
 	"validatingpolicies.policies.kyverno.io":                {Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"},
 	"imagevalidatingpolicies.policies.kyverno.io":           {Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"},
 	"namespacedvalidatingpolicies.policies.kyverno.io":      {Group: "policies.kyverno.io", Version: "v1", Resource: "namespacedvalidatingpolicies"},
@@ -136,6 +139,9 @@ var GroupKinds = map[schema.GroupResource]string{
 	{Group: "crd.projectcalico.org", Resource: "networkpolicies"}:       "NetworkPolicy.crd.projectcalico.org",
 	{Group: "crd.projectcalico.org", Resource: "globalnetworkpolicies"}: "GlobalNetworkPolicy.crd.projectcalico.org",
 	{Group: "crd.projectcalico.org", Resource: "tiers"}:                 "Tier.crd.projectcalico.org",
+	{Group: "crd.antrea.io", Resource: "clusternetworkpolicies"}:        "ClusterNetworkPolicy.crd.antrea.io",
+	{Group: "crd.antrea.io", Resource: "networkpolicies"}:               "NetworkPolicy.crd.antrea.io",
+	{Group: "crd.antrea.io", Resource: "tiers"}:                         "Tier.crd.antrea.io",
 }
 
 // KindOf returns the Kind for gvr, or "" when unknown.
@@ -168,6 +174,8 @@ var clusterScopedResources = map[schema.GroupVersionResource]bool{
 	{Group: "policy.networking.k8s.io", Version: "v1alpha1", Resource: "baselineadminnetworkpolicies"}: true,
 	{Group: "crd.projectcalico.org", Version: "v1", Resource: "globalnetworkpolicies"}:                 true,
 	{Group: "crd.projectcalico.org", Version: "v1", Resource: "tiers"}:                                 true,
+	{Group: "crd.antrea.io", Version: "v1beta1", Resource: "clusternetworkpolicies"}:                   true,
+	{Group: "crd.antrea.io", Version: "v1beta1", Resource: "tiers"}:                                    true,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "validatingpolicies"}:                      true,
 	{Group: "policies.kyverno.io", Version: "v1", Resource: "imagevalidatingpolicies"}:                 true,
 }
