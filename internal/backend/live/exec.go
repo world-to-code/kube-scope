@@ -262,6 +262,33 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	termID := newTermID() // 이 터미널의 명령 기록을 시작, 끝 기록과 잇는다
+	open := s.podTarget
+	if s.nodeShell != nil && in.Namespace == s.nodeShell.cfg.Namespace {
+		open = s.nodeShellTarget // 긴급 노드 셸의 Pod 는 그 셸을 연 사람만, 노드 셸로만 연다
+	}
+	t, ok := open(setup, r, who, in, termID, end)
+	if !ok {
+		return
+	}
+	if t.done != nil {
+		defer t.done()
+	}
+	s.runTerminal(r, conn, out, end, in, t)
+}
+
+// termTarget 은 터미널이 여는 대상이다: 다시 확인하는 것, 셸을 여는 것, 기록하는 것.
+type termTarget struct {
+	recheck func(context.Context) error
+	run     func(context.Context, Terminal) error
+	record  func(phase, reason string) error                  // 시작과 끝
+	command func(context.Context, CommandLine) error          // 친 명령 한 줄. 실패하면 그 입력은 보내지 않는다
+	flag    func(context.Context, string, judge.Result) error // 판단기가 단계를 올렸다
+	max     time.Duration                                     // 0 이면 기본 한도
+	done    func()                                            // 끝난 뒤 (노드 셸: Pod 를 지운다)
+}
+
+// podTarget 은 컨테이너의 셸이다. 사용자 자신의 신원으로 연다.
+func (s *Server) podTarget(setup context.Context, r *http.Request, who store.Actor, in execInput, termID string, end func(string)) (termTarget, bool) {
 	record := func(phase, reason string) error {
 		actx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), recheckLimit)
 		defer cancel()
@@ -278,14 +305,13 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 		}
 		end(reason)
 	}
-
 	// 1. KubeScope 권한. 워크로드로 정한 권한은 이 UID 를 만든 워크로드로 판정한다.
 	scope := access.Scope{Namespace: in.Namespace, Resource: "pods", Name: in.Name}
 	can, err := s.checker(setup, who.ID, scope, in.UID)
 	if err != nil {
 		s.log.Error("권한 조회 실패", "error", err)
 		end("unavailable")
-		return
+		return termTarget{}, false
 	}
 	if !can(access.PodExec) {
 		if can(access.ResourceView) {
@@ -293,14 +319,14 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 		} else {
 			deny("not_found")
 		}
-		return
+		return termTarget{}, false
 	}
 	// 2. 사용자 자신의 쿠버네티스 권한과, 이름의 Pod 가 요청한 그 Pod 인지.
 	username, err := kubeid.Username(s.identities, who.ID)
 	if err != nil {
 		s.log.Error("신원 확인 실패", "error", err)
 		end("unavailable")
-		return
+		return termTarget{}, false
 	}
 	podAccess := func(ctx context.Context) error {
 		allowed, err := s.terminals.CanExec(ctx, username, in.Namespace, in.Name)
@@ -323,9 +349,44 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 		} else {
 			end(reason)
 		}
-		return
+		return termTarget{}, false
 	}
+	// scope 는 1. 에서 정했다
+	return termTarget{
+		recheck: func(ctx context.Context) error {
+			if err := s.stillAllowed(ctx, who.ID, scope, in.UID, access.PodExec); err != nil {
+				return err
+			}
+			return podAccess(ctx)
+		},
+		run: func(ctx context.Context, t Terminal) error {
+			return s.terminals.Exec(ctx, username, in.Namespace, in.Name, in.Container, t)
+		},
+		record: record,
+		command: func(ctx context.Context, l CommandLine) error {
+			return s.store.AuditCommand(ctx, who, in.Namespace, in.Name, in.UID, in.Container, termID, l.Text, l.Approx, l.Cancelled)
+		},
+		flag: func(ctx context.Context, line string, res judge.Result) error {
+			return s.store.AuditTerminalFlag(ctx, who, store.TerminalFlag{Namespace: in.Namespace, Name: in.Name, UID: in.UID, Container: in.Container,
+				Session: termID, Level: res.Level, Score: res.Score, Command: line, Reasons: judgeReasons(res)})
+		},
+	}, true
+}
+
+// judgeReasons 는 판단의 근거를 기록할 글로 바꾼다.
+func judgeReasons(r judge.Result) []string {
+	reasons := make([]string, 0, len(r.Signals))
+	for _, sig := range r.Signals {
+		reasons = append(reasons, sig.Text+" ("+sig.Match+")")
+	}
+	return reasons
+}
+
+// runTerminal 은 열린 연결에 셸을 잇는다. 열려 있는 동안 t.recheck 를 되풀이하고, 하나라도 실패하면 끊는다.
+func (s *Server) runTerminal(r *http.Request, conn *websocket.Conn, out *wsWriter, end func(string), in execInput, t termTarget) {
+
 	// 3. 시도를 먼저 남긴다. 남기지 못하면 열지 않는다.
+	record := t.record
 	if record(store.ChangeStarted, "") != nil {
 		end("unavailable")
 		return
@@ -335,7 +396,11 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 	ctx, stop := context.WithCancelCause(r.Context())
 	defer stop(nil)
 	defer context.AfterFunc(s.stopping, func() { stop(errExecShutdown) })()
-	defer time.AfterFunc(s.exec.max, func() { stop(errExecTimeout) }).Stop()
+	limit := s.exec.max
+	if t.max > 0 && t.max < limit {
+		limit = t.max
+	}
+	defer time.AfterFunc(limit, func() { stop(errExecTimeout) }).Stop()
 	opening := time.AfterFunc(s.exec.setup, func() { stop(errExecSetup) })
 	defer opening.Stop()
 	idle := time.AfterFunc(s.exec.idle, func() { stop(errExecIdle) })
@@ -343,10 +408,7 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 	recheck := func() error {
 		rctx, cancel := context.WithTimeout(ctx, recheckLimit)
 		defer cancel()
-		if err := s.stillAllowed(rctx, who.ID, scope, in.UID, access.PodExec); err != nil {
-			return err
-		}
-		return podAccess(rctx)
+		return t.recheck(rctx)
 	}
 
 	ready := make(chan struct{}) // 셸이 열리고 권한을 다시 확인했다. 그 전의 입력은 보내지 않는다
@@ -373,7 +435,7 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 			_, _ = commands.Write(p)
 			for _, l := range lines {
 				actx, cancel := context.WithTimeout(ctx, recheckLimit)
-				err := s.store.AuditCommand(actx, who, in.Namespace, in.Name, in.UID, in.Container, termID, l.Text, l.Approx, l.Cancelled)
+				err := t.command(actx, l)
 				cancel()
 				if err != nil {
 					s.log.Error("명령 기록 실패", "error", err)
@@ -383,13 +445,8 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 				if r := judged.Add(l.Text); r.Raised {
-					reasons := make([]string, 0, len(r.Signals))
-					for _, sig := range r.Signals {
-						reasons = append(reasons, sig.Text+" ("+sig.Match+")")
-					}
 					actx, cancel := context.WithTimeout(ctx, recheckLimit)
-					err := s.store.AuditTerminalFlag(actx, who, store.TerminalFlag{Namespace: in.Namespace, Name: in.Name, UID: in.UID, Container: in.Container,
-						Session: termID, Level: r.Level, Score: r.Score, Command: l.Text, Reasons: reasons})
+					err := t.flag(actx, l.Text, r)
 					cancel()
 					if err != nil {
 						s.log.Error("터미널 판단 기록 실패", "error", err)
@@ -433,9 +490,10 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 		return len(p), nil
 	})
 
+	var err error
 	done := make(chan error, 1)
 	go func() {
-		done <- s.terminals.Exec(ctx, username, in.Namespace, in.Name, in.Container, Terminal{In: stdin, Out: output, Sizes: queue})
+		done <- t.run(ctx, Terminal{In: stdin, Out: output, Sizes: queue})
 	}()
 	tick := time.NewTicker(s.exec.check)
 	defer tick.Stop()

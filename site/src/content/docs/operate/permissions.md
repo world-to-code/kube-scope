@@ -47,7 +47,7 @@ ConfigMap·Secret 값, 로그, YAML 은 요청할 때 그 자리에서 읽어 �
 
 ## 보호하는 네임스페이스
 
-`kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 다섯 곳에는 **최고 관리자만** 권한이 연결됩니다 (Secret 역할은 최고 관리자에게도 연결하지 않습니다). 일반 사용자에게 `*` 로 줘도 이 다섯은 빠집니다. 정책 `kubescope-users-changes` 는 이 다섯 곳에서의 변경과 터미널을 최고 관리자의 표시 역할(`kubescope-user-root`)이 있을 때만 허락합니다. 목록을 바꾸려면 `deploy/kubescope-access/policy.yaml`, `deploy/kubescope-live/changes-policy.yaml`, `internal/backend/access/cluster.go`, `web/src/lib/policy.ts` 를 함께 고쳐야 합니다 (시험이 서로 같은지 확인합니다).
+`kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users`, `kubescope-breakglass` 여섯 곳에는 **최고 관리자만** 권한이 연결됩니다 (Secret 역할은 최고 관리자에게도 연결하지 않습니다). 일반 사용자에게 `*` 로 줘도 이 여섯은 빠집니다. 정책 `kubescope-users-changes` 는 이 여섯 곳에서의 변경과 터미널을 최고 관리자의 표시 역할(`kubescope-user-root`)이 있을 때만 허락합니다. 목록을 바꾸려면 `deploy/kubescope-access/policy.yaml`, `deploy/kubescope-live/changes-policy.yaml`, `internal/backend/access/cluster.go`, `web/src/lib/policy.ts` 를 함께 고쳐야 합니다 (시험이 서로 같은지 확인합니다).
 
 ## 사용자 신원이 바꿀 수 있는 것
 

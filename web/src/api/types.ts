@@ -1270,6 +1270,14 @@ export interface DrainResponse {
   at: string;
 }
 
+export interface NodeShellResult {
+  namespace: string;
+  pod: string;
+  uid: string;
+  container: string;
+  expires: string;
+}
+
 export interface NodeLogResult {
   text: string;
   truncated: boolean;

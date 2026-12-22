@@ -6,3 +6,10 @@ grant select (user_id, login) on access_password to kubescope_live;
 -- 새 열은 백엔드가 시작할 때 만든다. 이 Job 이 먼저 돌아도 권한을 줄 수 있게 같은 문장을 둔다 (12-03).
 alter table audit_log add column if not exists actor_login text not null default '';
 grant insert (actor_id, actor, actor_login, action, target, outcome, detail, names, client, reason) on audit_log to kubescope_live;
+-- 긴급 노드 셸 (12-23). 표는 백엔드가 만든다. 아직 없으면 건너뛰고, 백엔드가 표를 만들 때 같은 권한을 준다 (schema.sql).
+do $$ begin
+  if to_regclass('node_shell') is not null then
+    grant select, insert on node_shell to kubescope_live;
+    grant update (pod, pod_uid, closed_at) on node_shell to kubescope_live;
+  end if;
+end $$;

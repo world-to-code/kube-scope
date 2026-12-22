@@ -137,7 +137,7 @@ func TestBindings(t *testing.T) {
 	got := root(false)
 	for role := range RoleResources {
 		for _, ns := range existing {
-			expect := (role != RoleRoot || slices.Contains(Protected, ns)) && role != RoleSecretList && role != RoleSecretRead && !ClusterWide(role)
+			expect := (role != RoleRoot || slices.Contains(Protected, ns)) && role != RoleSecretList && role != RoleSecretRead && !ClusterWide(role) && ns != Breakglass
 			if slices.Contains(got, Binding{"r", ns, role}) != expect {
 				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, role, expect)
 			}

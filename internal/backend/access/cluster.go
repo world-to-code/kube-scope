@@ -35,7 +35,11 @@ var (
 // Protected 는 쿠버네티스 권한을 줄 수 없는 네임스페이스다: 클러스터의 핵심과, 권한을 판정하고 연결하는 KubeScope 자신이다.
 // 최고 관리자는 여기서도 볼 수 있지만 바꿀 수는 없다.
 // 관리기의 정책(deploy/kubescope-access/policy.yaml)과 화면(web/src/lib/policy.ts)의 목록과 같다.
-var Protected = []string{"kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users"}
+var Protected = []string{"kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users", Breakglass}
+
+// Breakglass 는 긴급 노드 셸의 Pod 를 두는 곳이다. 최고 관리자에게도 역할을 연결하지 않는다:
+// 셸은 live 가 승인을 확인하고 명령을 기록하며 여는 것만 있어야 한다.
+const Breakglass = "kubescope-breakglass"
 
 // clusterNamespace 는 쿠버네티스 권한에 쓸 수 있는 네임스페이스나 패턴(team-*, *)인지 본다.
 func clusterNamespace(ns string) bool {
@@ -181,6 +185,9 @@ func rootBindings(user string, namespaces []string) []Binding {
 			continue
 		}
 		for _, ns := range namespaces {
+			if ns == Breakglass {
+				continue
+			}
 			if role != RoleRoot || slices.Contains(Protected, ns) {
 				out = append(out, Binding{User: user, Namespace: ns, Role: role})
 			}

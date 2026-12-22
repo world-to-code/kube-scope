@@ -48,6 +48,12 @@ type Store interface {
 	AuditTerminalFlag(ctx context.Context, who store.Actor, f store.TerminalFlag) error
 	OwnerScopes(ctx context.Context, cluster, uid string) ([]string, error)
 	AuditNodeLogs(ctx context.Context, who store.Actor, node, service, reason string) error
+	OpenNodeShell(ctx context.Context, user, node, grant string, expires time.Time) (string, error)
+	SetNodeShellPod(ctx context.Context, id, pod, uid string) error
+	CloseNodeShell(ctx context.Context, id string) error
+	OpenNodeShellByPod(ctx context.Context, pod string) (store.NodeShell, error)
+	AuditNodeShell(ctx context.Context, who store.Actor, node, session, pod, phase, reason string) error
+	AuditNodeCommand(ctx context.Context, who store.Actor, node, session, line string, approx, cancelled bool) error
 	// PodsOnNode 는 수집한 기록에서 그 노드에 배정된 Pod 다.
 	PodsOnNode(ctx context.Context, cluster, node string) ([]store.ResourceRow, error)
 }
@@ -86,6 +92,7 @@ type Server struct {
 	terminals  Terminals    // 없으면 터미널을 쓰지 않는다
 	evict      EvictPod     // 없으면 노드 비우기를 쓰지 않는다
 	nodeLogs   NodeLogs     // 없으면 노드 로그를 쓰지 않는다
+	nodeShell  *nodeShell   // 없으면 긴급 노드 셸을 쓰지 않는다
 	schemas    *schemaCache // 없으면 스키마 API 를 두지 않는다
 	origin     string
 	exec       execLimits
@@ -134,6 +141,9 @@ func (s *Server) Routes(outer *http.ServeMux) {
 	}
 	if s.nodeLogs != nil {
 		mux.HandleFunc("POST "+Path+"nodes/logs", s.readNodeLogs)
+	}
+	if s.nodeShell != nil && s.terminals != nil {
+		mux.HandleFunc("POST "+Path+"nodes/shell", s.openNodeShell)
 	}
 	mux.HandleFunc("POST "+Path+"resources/delete", s.deleteResource)
 	mux.HandleFunc("POST "+Path+"resources/edit", s.editResource)

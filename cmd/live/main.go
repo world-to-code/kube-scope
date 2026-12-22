@@ -29,6 +29,7 @@ type config struct {
 	cluster     string
 	ipHeader    string
 	auth        auth.Config
+	nodeShell   live.NodeShellConfig // 이미지가 없으면 긴급 노드 셸을 켜지 않는다
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -41,6 +42,12 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.httpAddr == "" {
 		c.httpAddr = ":8080"
+	}
+	if img := getenv("NODE_SHELL_IMAGE"); img != "" {
+		c.nodeShell = live.NodeShellConfig{Image: img, Namespace: "kubescope-breakglass"}
+		if !c.nodeShell.Valid() {
+			return c, errors.New("NODE_SHELL_IMAGE 는 digest 로 고정한 이미지여야 한다 (예: busybox@sha256:…)")
+		}
 	}
 	if c.cluster = getenv("CLUSTER_ID"); c.cluster == "" {
 		c.cluster = "default" // 백엔드와 같다
@@ -99,6 +106,15 @@ func run(log *slog.Logger) error {
 		WithEvict(live.ImpersonateEvict(kube)).
 		WithNodeLogs(live.ImpersonateNodeLogs(kube)).
 		WithSchema(live.ImpersonateOpenAPI(kube))
+	if cfg.nodeShell.Image != "" {
+		opener, err := live.OpenerNodeShell(kube, cfg.nodeShell.Namespace)
+		if err != nil {
+			return err
+		}
+		srv.WithNodeShell(cfg.nodeShell, opener)
+		go srv.CleanNodeShells(ctx, 30*time.Second)
+		log.Info("긴급 노드 셸 켬", "namespace", cfg.nodeShell.Namespace)
+	}
 	srv.Routes(mux)
 	h := manage.RecordClient(cfg.ipHeader, auth.New(cfg.auth, st, log).Protect(mux))
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}

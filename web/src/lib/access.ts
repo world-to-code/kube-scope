@@ -82,6 +82,8 @@ const ACTIONS: Record<string, string> = {
   "node.uncordon": "노드 다시 배치",
   "node.drain": "노드 비우기",
   "node.logs.view": "노드 로그 보기",
+  "node.shell": "긴급 노드 셸",
+  "node.shell.command": "긴급 노드 셸 명령",
   "pod.evict": "Pod 쫓아내기 (노드 비우기)",
   "pod.logs.view": "로그 보기",
   "pod.exec.command": "터미널 명령",

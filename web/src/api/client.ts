@@ -51,6 +51,7 @@ import type {
   DrainRequest,
   DrainResponse,
   NodeLogResult,
+  NodeShellResult,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -518,6 +519,11 @@ export const api = {
   drainNode: async (req: DrainRequest, signal?: AbortSignal) => {
     const res = await send("POST", "/live/nodes/drain", req, { ...(signal ? { signal } : {}), cache: "no-store" });
     return (await res.json()) as DrainResponse;
+  },
+
+  openNodeShell: async (name: string) => {
+    const res = await send("POST", "/live/nodes/shell", { name }, { cache: "no-store" });
+    return (await res.json()) as NodeShellResult;
   },
 
   nodeLogs: async (req: { name: string; service: string; lines: number }, signal?: AbortSignal) => {
