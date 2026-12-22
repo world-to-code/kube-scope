@@ -8,7 +8,7 @@ import { blockedBy, FINDING_FIX, findingText, namespaceStandards, psaText, ROLE_
 import { TargetLink } from "./parts";
 
 const LEVELS: { key: PodStandard; hint: string }[] = [
-  { key: "baseline", hint: "알려진 권한 상승을 막는 기준" },
+  { key: "baseline", hint: "노드를 건드리는 위험한 설정을 막는 기준" },
   { key: "restricted", hint: "root 실행까지 막는 엄격한 기준" },
 ];
 const FEW = 3;
@@ -20,11 +20,7 @@ function Workload({ group: g, level }: { group: PodGroup; level: PodStandard }) 
     <li className="grid gap-x-4 gap-y-2 border-t border-line px-4 py-3 first:border-t-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
       <span className="flex min-w-0 flex-col gap-1">
         <TargetLink target={g.target} count={g.count} />
-        {role ? (
-          <span title={role[1]} className="w-fit rounded bg-sunken px-1.5 py-0.5 text-xs font-semibold text-ink-2">
-            {role[0]} · 권한이 필요한 구성 요소
-          </span>
-        ) : null}
+        {role ? <span className="text-xs text-ink-2">{role[1]}. 그대로 두면 됩니다.</span> : null}
       </span>
       {found.length === 0 ? (
         <p className="text-sm text-ink-3">{g.sample.settings ? "컨테이너가 많아 일부만 확인했습니다" : "권한 설정이 수집되지 않았습니다"}</p>
@@ -38,11 +34,7 @@ function Workload({ group: g, level }: { group: PodGroup; level: PodStandard }) 
                   <span className="font-semibold text-ink">{title}</span>
                   {f.containers.length > 0 ? <span className="ml-1.5 text-xs text-ink-3">{f.containers.join(", ")}</span> : null}
                 </span>
-                {role ? (
-                  <span className="text-xs leading-5 text-ink-3">필요한 권한. 바꾸면 동작하지 않습니다</span>
-                ) : (
-                  <code className="min-w-0 font-mono text-xs leading-5 break-words text-ink-2">{FINDING_FIX[f.code]}</code>
-                )}
+                {role ? null : <code className="min-w-0 font-mono text-xs leading-5 break-words text-ink-2">{FINDING_FIX[f.code]}</code>}
               </li>
             );
           })}
@@ -59,32 +51,14 @@ function Verdict({ s }: { s: NamespaceStandard }) {
   return <span className={TONE[v.tone]}>{v.text}</span>;
 }
 
-/** 구성 요소가 기준에 걸리는 네임스페이스에서 할 일: 설정을 고치지 않고 예외로 지정한다. */
-function ComponentNote({ s, level }: { s: NamespaceStandard; level: PodStandard }) {
-  if (s.components === 0) return null;
-  const exempt = s.psa?.enforce === "privileged";
+/** 고칠 것과 노드용 프로그램이 한 네임스페이스에 섞여 있으면, 기준을 켤 때 노드용 프로그램도 막힌다. */
+function MixedNote({ s }: { s: NamespaceStandard }) {
+  if (s.apps === 0 || s.components === 0) return null;
+  const names = [...new Set(s.blocked.filter((g) => g.sample.role).map((g) => g.target.name))].join(", ");
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-line bg-surface px-4 py-3 text-sm text-ink-2">
-      <p>
-        <b className="text-ink">구성 요소 {s.components}개</b>는 노드의 디스크, 네트워크, 프로세스를 다뤄야 해서 이 권한이 원래 필요합니다. 설정을 고치면 동작하지 않으므로 고칠 대상이 아닙니다.
-      </p>
-      {s.apps > 0 ? (
-        <p>
-          같은 네임스페이스에 앱 {s.apps}개가 함께 있습니다. {level} 기준을 걸면 구성 요소도 거절되므로, 구성 요소를 따로 네임스페이스로 옮기거나 이 네임스페이스는 예외로 두고 앱을 고칩니다.
-        </p>
-      ) : exempt ? (
-        <p>이 네임스페이스는 이미 privileged 로 예외 지정되어 있습니다. 할 일이 없습니다.</p>
-      ) : (
-        <>
-          <p>예외라는 것을 라벨로 분명히 남겨 두기를 권합니다. 다른 앱이 이 네임스페이스에 들어와 권한을 얻는 것을 감사 기록과 경고로 알 수 있습니다.</p>
-          <code className="block overflow-x-auto rounded bg-sunken px-3 py-2 font-mono text-xs whitespace-pre text-ink">
-            {`kubectl label namespace ${s.namespace} \
-  pod-security.kubernetes.io/enforce=privileged \
-  pod-security.kubernetes.io/audit=baseline`}
-          </code>
-        </>
-      )}
-    </div>
+    <p className="text-sm text-ink-2">
+      이 기준을 켜면 <b className="text-ink">{names}</b> 도 막힙니다. 켜려면 먼저 다른 네임스페이스로 옮기세요.
+    </p>
   );
 }
 
@@ -97,16 +71,22 @@ function NamespaceRow({ s, level, open }: { s: NamespaceStandard; level: PodStan
           <span className="truncate font-bold text-ink">{s.namespace}</span>
           <Verdict s={s} />
           <span className="col-start-2 col-end-4 min-w-0 text-xs text-ink-2 md:col-auto">
-            {s.psa ? <span className="mr-2 text-ink-3">{psaText(s.psa)} ·</span> : null}
-            {s.reasons
-              .slice(0, FEW)
-              .map((r) => `${findingText(r.code)[0]} ${r.count}`)
-              .join(" · ")}
-            {s.reasons.length > FEW ? ` 외 ${s.reasons.length - FEW}가지` : ""}
+            {psaText(s.psa) ? <span className="mr-2 text-ink-3">{psaText(s.psa)} ·</span> : null}
+            {s.apps > 0 ? (
+              <>
+                {s.reasons
+                  .slice(0, FEW)
+                  .map((r) => `${findingText(r.code)[0]} ${r.count}`)
+                  .join(" · ")}
+                {s.reasons.length > FEW ? ` 외 ${s.reasons.length - FEW}가지` : ""}
+              </>
+            ) : (
+              <span className="text-ink-3">{[...new Set(s.blocked.map((g) => ROLE_TEXT[g.sample.role ?? "node"][0]))].join(", ")} · 원래 필요한 권한</span>
+            )}
           </span>
         </summary>
         <div className="flex flex-col gap-3 bg-raised px-5 py-4 md:pl-12">
-          <ComponentNote s={s} level={level} />
+          <MixedNote s={s} />
           {s.blocked.length + s.unknown.length === 0 ? <p className="text-sm text-ink-2">확인한 항목에 걸리는 워크로드가 없습니다.</p> : (
             <ul aria-label={`${s.namespace} 워크로드`} className="rounded-md border border-line bg-surface">
               {[...s.blocked, ...s.unknown].map((g) => (
@@ -158,7 +138,7 @@ export function PodStandardsView({ data }: { data: SecurityResponse }) {
           ))}
         </div>
         <p title="AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않습니다" className="min-w-0 flex-1 basis-72 text-sm text-ink-2">
-          {LEVELS.find((l) => l.key === level)?.hint}. 쿠버네티스의 Pod 보안 기준(Pod Security Standards)을 네임스페이스 라벨로 걸면, API 서버가 기준 밖의 새 Pod 를 거절합니다. 여기서는 걸었을 때 거절될 것을 미리 봅니다. KubeScope 가 기준을 걸지는 않습니다.
+          {LEVELS.find((l) => l.key === level)?.hint}. 아래는 네임스페이스에 이 기준을 켰을 때 새 Pod 가 막히는 워크로드입니다.
         </p>
       </div>
       {!data.collected.podSettings ? <p className="border-b border-line px-5 py-3 text-sm text-ink-2">이 시점에는 파드 권한 설정이 아직 수집되지 않았습니다.</p> : null}

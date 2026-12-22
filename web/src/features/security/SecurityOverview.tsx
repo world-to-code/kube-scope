@@ -148,7 +148,7 @@ export function SecurityOverview() {
             </div>
           )}
         </div>
-        <p className="text-xs text-ink-3">Pod 보안 기준은 쿠버네티스의 baseline 을 이 네임스페이스에 걸었을 때 거절될 워크로드입니다. 노드 에이전트, 저장소 드라이버처럼 권한이 원래 필요한 구성 요소는 "예외 필요" 로 따로 셉니다. 제한한 워크로드 수는 네트워크 정책이 걸린 것을 셉니다.</p>
+        <p className="text-xs text-ink-3">Pod 보안 기준은 쿠버네티스 baseline 기준을 켰을 때 고쳐야 할 워크로드 수입니다. 제한한 워크로드 수는 네트워크 정책이 걸린 것을 셉니다.</p>
       </section>
     </div>
   );
