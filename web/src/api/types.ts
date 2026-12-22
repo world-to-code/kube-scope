@@ -408,6 +408,12 @@ export interface ResourcesParams {
   kind?: readonly Kind[];
   status?: readonly Status[];
   q?: string;
+  /** 라벨 선택자 (kubectl -l) */
+  label?: string;
+  /** 어노테이션 조건, 쉼표로: key, !key, key=value, key!=value. 값의 * 는 아무 글자 */
+  annotation?: string;
+  image?: string;
+  node?: string;
   at?: string;
   limit?: number;
   cursor?: string;

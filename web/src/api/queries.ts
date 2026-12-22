@@ -3,6 +3,7 @@ import { api, type ReachTarget } from "./client";
 import type { AuditFilter, CatalogObject, CatalogObjectsParams, Kind, Resource, ResourceRef, Severity } from "./types";
 import { unresolvedOwners } from "../lib/problems";
 import { getRefresh, pollInterval } from "../lib/refresh";
+import { hasMatch, type SearchMatch } from "../lib/search";
 import { PROBLEM_STATUSES } from "../lib/status";
 
 // LIVE 일 때의 갱신 주기는 상단 바의 설정(lib/refresh.ts) 하나에서 나온다.
@@ -367,9 +368,9 @@ export const namespacesQuery = (at: string | null) =>
     placeholderData: keepPreviousData,
   });
 
-export const resourcesQuery = (namespace: string | null, at: string | null) =>
+export const resourcesQuery = (namespace: string | null, at: string | null, match: SearchMatch = {}) =>
   queryOptions({
-    queryKey: ["resources", namespace, at] as const,
+    queryKey: hasMatch(match) ? (["resources", namespace, at, match] as const) : (["resources", namespace, at] as const),
     queryFn: async ({ signal }): Promise<AllResources> => {
       const items: Resource[] = [];
       let cursor: string | undefined;
@@ -379,7 +380,7 @@ export const resourcesQuery = (namespace: string | null, at: string | null) =>
       let pinnedAt = opt(at);
       for (let page = 0; page < RESOURCE_MAX_PAGES; page += 1) {
         const res = await api.resources(
-          { namespace: opt(namespace), at: pinnedAt, limit: RESOURCE_PAGE_SIZE, cursor },
+          { namespace: opt(namespace), at: pinnedAt, limit: RESOURCE_PAGE_SIZE, cursor, ...match },
           signal,
         );
         if (page === 0) {
@@ -399,9 +400,9 @@ export const resourcesQuery = (namespace: string | null, at: string | null) =>
   });
 
 /** 리소스 표: 한 종류 전부. 종류는 서버에서 거르고, 검색·상태 필터·정렬은 받은 뒤에 한다. */
-export const kindResourcesQuery = (kind: Kind, namespace: string | null, at: string | null) =>
+export const kindResourcesQuery = (kind: Kind, namespace: string | null, at: string | null, match: SearchMatch = {}) =>
   queryOptions({
-    queryKey: ["resources", "kind", kind, namespace, at] as const,
+    queryKey: hasMatch(match) ? (["resources", "kind", kind, namespace, at, match] as const) : (["resources", "kind", kind, namespace, at] as const),
     queryFn: async ({ signal }): Promise<AllResources> => {
       const items: Resource[] = [];
       let cursor: string | undefined;
@@ -409,7 +410,7 @@ export const kindResourcesQuery = (kind: Kind, namespace: string | null, at: str
       let usedAt = "";
       let pinnedAt = opt(at);
       for (let page = 0; page < RESOURCE_MAX_PAGES; page += 1) {
-        const res = await api.resources({ namespace: opt(namespace), kind: [kind], at: pinnedAt, limit: RESOURCE_PAGE_SIZE, cursor }, signal);
+        const res = await api.resources({ namespace: opt(namespace), kind: [kind], at: pinnedAt, limit: RESOURCE_PAGE_SIZE, cursor, ...match }, signal);
         if (page === 0) {
           usedAt = res.at;
           total = res.total;

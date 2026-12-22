@@ -16,6 +16,8 @@ import { buildRows, countByKind, filterResources, type ListRow } from "../../lib
 import { STATUS_LABEL, STATUS_ORDER, countByStatus, isProblem } from "../../lib/status";
 import { OLD_REPLICA_SETS, withoutOld } from "../../lib/oldReplicaSets";
 import { useStoredFlag, useStoredSet } from "../../lib/storage";
+import { parseSearch, SEARCH_HINT } from "../../lib/search";
+import { SearchNote } from "../../components/SearchNote";
 
 const ROW_HEIGHT = 38;
 const NONE: ReadonlySet<string> = new Set();
@@ -79,7 +81,8 @@ function GroupRow({ row, folded, onToggle }: { row: Extract<ListRow, { type: "gr
 
 export function ResourceList() {
   const [url, update] = useUrlState();
-  const query = useQuery(resourcesQuery(url.namespace, url.at));
+  const parsed = useMemo(() => parseSearch(url.q), [url.q]);
+  const query = useQuery(resourcesQuery(url.namespace, url.at, parsed.match));
   const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
   const loaded = query.data?.items;
   const { items: all, hidden: oldHidden } = useMemo(() => withoutOld(loaded ?? [], showOld, url.uid), [loaded, showOld, url.uid]);
@@ -175,8 +178,9 @@ export function ResourceList() {
                 setText(e.target.value);
                 pushQ(e.target.value);
               }}
-              placeholder="이름으로 찾기"
-              aria-label="리소스 이름으로 찾기"
+              placeholder={SEARCH_HINT}
+              title="이름, 라벨(app=web, l:!canary), 어노테이션(a:키=값, 값의 * 는 아무 글자), image:이미지, node:노드. 빈칸으로 나눈 것이 모두 맞아야 나온다."
+              aria-label="리소스 찾기"
               className="h-9 w-full rounded-md border border-line-strong bg-surface pr-2 pl-8 text-sm placeholder:text-ink-3 hover:border-ink-3"
             />
           </div>
@@ -194,6 +198,7 @@ export function ResourceList() {
             ))}
           </select>
         </div>
+        <SearchNote parsed={parsed} />
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="상태로 거르기">
           {STATUS_ORDER.map((s) => {
             const active = url.statuses.includes(s);

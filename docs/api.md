@@ -110,9 +110,22 @@ interface KubeEvent {
 }> }
 ```
 
-## GET /api/v1/resources?namespace=&kind=&status=&q=&at=&limit=&cursor=
+## GET /api/v1/resources?namespace=&kind=&status=&q=&label=&annotation=&image=&node=&at=&limit=&cursor=
 
 `kind`, `status` 는 쉼표로 여러 개. `q` 는 이름 부분 일치. 정렬: 상태 나쁜 순 → 종류 → 이름.
+
+에이전트가 모은 상태로 거르는 조건 (모두 맞아야 나오고, 과거 시점에서도 된다):
+
+| 질의 | 뜻 |
+|---|---|
+| `label` | 라벨 선택자, kubectl `-l` 과 같다: `app=web,tier!=db`, `env in (prod,stage)`, `canary`, `!canary` |
+| `annotation` | 쉼표로 여러 개: `key`, `!key`, `key=value`, `key!=value`. 값에 `*` 가 있으면 아무 글자로 보고 대소문자를 가리지 않는다 |
+| `image` | 컨테이너 이미지에 든 글자 (Pod 와 워크로드의 Pod 템플릿) |
+| `node` | Pod 가 뜬 노드 이름에 든 글자. Pod 만 나온다 |
+
+틀린 선택자는 400. 어노테이션은 에이전트가 싣는 것만 있다 (Secret·ServiceAccount·RBAC 등의 어노테이션과 `last-applied-configuration` 은 없다).
+
+화면의 검색 칸은 낱말마다 이 조건으로 바꾼다: `app=web` 과 `l:<선택자>` 는 `label`, `a:<조건>` 은 `annotation`, `image:` 와 `node:` 는 그대로, 나머지는 이름.
 
 ```ts
 { at: string; items: Resource[]; nextCursor: string | null; total: number }

@@ -14,6 +14,7 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { formatRelative, parseTime } from "../../lib/time";
 import { Objects } from "./Objects";
 import { SecretsView } from "./Secrets";
+import { hasMatch, parseSearch } from "../../lib/search";
 
 const num = (n: number) => n.toLocaleString("ko-KR");
 
@@ -207,6 +208,11 @@ export default function BrowsePage() {
                 label={kind ? `${kind.kind} 이름으로 찾기` : "모든 종류에서 이름으로 찾기 (두 글자 이상)"}
                 className="w-[360px] max-w-full"
               />
+              {hasMatch(parseSearch(text).match) ? (
+                <span role="status" className="text-xs font-semibold text-st-degraded">
+                  라벨·어노테이션·이미지·노드 검색은 탐색과 리소스 화면에서 됩니다. 여기서는 이름만 찾습니다.
+                </span>
+              ) : null}
               {landing ? kindTools : null}
               {secrets ? null : <span className="text-xs text-ink-3">
                 {url.at ? "과거 시점을 보는 중이어도 여기는 최근에 읽은 목록을 보여 줍니다. " : ""}

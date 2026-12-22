@@ -399,7 +399,11 @@ func (s *Server) filter(r *http.Request) (Filter, error) {
 	if err != nil {
 		return Filter{}, err
 	}
-	return Filter{Namespace: parseNamespace(r), Kinds: kinds, Statuses: statuses, Query: strings.TrimSpace(r.URL.Query().Get("q"))}, nil
+	match, err := parseMatch(r)
+	if err != nil {
+		return Filter{}, err
+	}
+	return Filter{Namespace: parseNamespace(r), Kinds: kinds, Statuses: statuses, Query: strings.TrimSpace(r.URL.Query().Get("q")), Match: match}, nil
 }
 
 // 커서: 불투명한 문자열. 안에는 "시각|키" 가 들어 있다.

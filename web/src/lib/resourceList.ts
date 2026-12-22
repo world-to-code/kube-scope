@@ -1,6 +1,7 @@
 import type { Kind, Resource, Status } from "../api/types";
 import { kindRank } from "./kinds";
 import { compareByStatusThenName, isProblem, statusRank, worstStatus } from "./status";
+import { nameMatches, parseSearch } from "./search";
 
 export interface ResourceFilter {
   kinds: readonly Kind[];
@@ -13,13 +14,11 @@ export type ListRow =
   | { type: "item"; key: string; resource: Resource };
 
 export function filterResources(items: readonly Resource[], f: ResourceFilter): Resource[] {
-  const needle = f.q.trim().toLowerCase();
+  const names = parseSearch(f.q).names;
   const kinds = f.kinds.length > 0 ? new Set<string>(f.kinds) : null;
   const statuses = f.statuses.length > 0 ? new Set<string>(f.statuses) : null;
-  if (!needle && !kinds && !statuses) return [...items];
-  return items.filter(
-    (r) => (!kinds || kinds.has(r.kind)) && (!statuses || statuses.has(r.status)) && (!needle || r.name.toLowerCase().includes(needle)),
-  );
+  if (names.length === 0 && !kinds && !statuses) return [...items];
+  return items.filter((r) => (!kinds || kinds.has(r.kind)) && (!statuses || statuses.has(r.status)) && nameMatches(r.name, names));
 }
 
 /**
