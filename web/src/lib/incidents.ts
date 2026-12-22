@@ -187,6 +187,13 @@ const ACTION_LABEL: Record<string, string> = {
   "configmap.value.edit": "ConfigMap 값 수정",
 };
 
+/** 쿠버네티스 사용자와, system: 이 아닌 그룹. 다른 사람으로 가장했으면 그것도. */
+export function k8sUserText(d: Record<string, unknown>): string {
+  const groups = list(d.groups).filter((g) => !g.startsWith("system:"));
+  const imp = str(d.impersonated);
+  return `${str(d.user)}${groups.length ? ` (그룹 ${groups.join(", ")})` : ""}${imp ? ` → ${imp} 로 가장` : ""}`;
+}
+
 function actorText(d: Record<string, unknown>): string {
   const name = str(d.actor);
   const login = str(d.login);
@@ -199,8 +206,8 @@ export function commitOf(f: IncidentFinding): GitCommit | null {
   return c && typeof c === "object" && typeof c.sha === "string" ? c : null;
 }
 
-const CHANGE_CODES = new Set(["deploy", "kubescope", "manual", "spec", "rollout", "configmap"]);
-const OWNED = new Set(["deploy", "kubescope", "manual"]);
+const CHANGE_CODES = new Set(["deploy", "kubescope", "k8saudit", "manual", "spec", "rollout", "configmap"]);
+const OWNED = new Set(["deploy", "kubescope", "k8saudit", "manual"]);
 
 /**
  * 원인이 된 변경: 장애 앞 30분 안(likely)의 변경 중 시작에 가장 가까운 것.
@@ -281,6 +288,13 @@ export function findingText(f: IncidentFinding, start: string): { title: string;
     }
     case "manual":
       return { title: `${when}: ${commandOf(str(d.manager))} 로 직접 수정`, detail: "Git(Argo CD)을 거치지 않은 변경입니다. 누가 했는지는 API 서버 감사 로그에서 확인합니다." };
+    case "k8saudit": {
+      const changes = list(d.changes);
+      return {
+        title: `${when}: ${k8sUserText(d)} 이 ${str(d.command)} 로 ${str(d.resource)}/${str(d.name)} 변경`,
+        detail: `${changes.length ? `바꾼 칸: ${changes.join(", ")}. ` : ""}${str(d.sourceIP) ? `접속 주소 ${str(d.sourceIP)}. ` : ""}API 서버 감사 로그의 기록입니다.`,
+      };
+    }
     case "kubescope": {
       const key = str(d.key);
       return { title: `${when}: ${actorText(d)} 이 KubeScope 에서 ${ACTION_LABEL[str(d.action)] ?? str(d.action)}${key ? ` (${key})` : ""}`, detail: str(d.target) };

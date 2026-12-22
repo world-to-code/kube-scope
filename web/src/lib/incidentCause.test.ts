@@ -41,3 +41,13 @@ describe("원인이 된 변경", () => {
     expect(formatDated(ms, new Date(2027, 0, 2).getTime())).toBe("2026-12-22 19:18:04");
   });
 });
+
+describe("API 서버 감사 로그", () => {
+  it("사람, 그룹(system: 제외), 명령, 바꾼 칸", () => {
+    const f: IncidentFinding = { code: "k8saudit", level: "likely", at: at(6), data: { user: "lee", groups: ["sre", "system:authenticated"], command: "kubectl set", resource: "deployments", name: "web", sourceIP: "10.0.0.5", changes: ["a.image=web:2"] } };
+    const t = findingText(f, START);
+    expect(t.title).toBe("시작 6분 전: lee (그룹 sre) 이 kubectl set 로 deployments/web 변경");
+    expect(t.detail).toContain("바꾼 칸: a.image=web:2");
+    expect(causeChange([{ code: "spec", level: "likely", at: at(5.5), data: {} }, f])?.code).toBe("k8saudit");
+  });
+});

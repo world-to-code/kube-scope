@@ -202,3 +202,29 @@ func TestEvidenceKubeScopeActor(t *testing.T) {
 		t.Errorf("KubeScope 에서 바꾼 사람: %+v", got)
 	}
 }
+
+// API 서버 감사 로그가 있으면 kubectl 직접 수정에 사람과 명령, 바꾼 칸이 붙고, 도구 이름만 있는 줄은 빠진다.
+func TestEvidenceK8sAudit(t *testing.T) {
+	f := incidentFixture()
+	patch := map[string]any{"manager": "kubectl-patch", "operation": "Update", "time": mins(-12).Format(time.RFC3339)}
+	f.rows = []store.ResourceRow{deployRow(-10, "768Mi", patch)}
+	f.subtree = []store.ResourceRow{deployRow(-60, "768Mi"), deployRow(-12, "768Mi", patch), podRow(-11, 0, "", true), podRow(-5, 1, "OOMKilled", false)}
+	f.k8sAudit = []store.K8sAudit{{At: mins(-12), User: "kim@corp", Groups: []string{"ops"}, Verb: "patch", Resource: "deployments", Namespace: "demo", Name: "api",
+		FieldManager: "kubectl-patch", UserAgent: "kubectl/v1.31.0 (linux/amd64)", SourceIP: "10.0.0.5", Changes: []string{"spec.template.metadata.annotations.x"}}}
+	_, h := newTestServer(f)
+	var ev struct{ Findings []finding }
+	if code := get(t, h, "/api/v1/incidents/evidence?root=api&start="+mins(-5).Format(time.RFC3339), &ev); code != http.StatusOK {
+		t.Fatalf("상태 %d", code)
+	}
+	codes := map[string]finding{}
+	for _, x := range ev.Findings {
+		codes[x.Code] = x
+	}
+	k, ok := codes["k8saudit"]
+	if !ok || k.Data["user"] != "kim@corp" || k.Data["command"] != "kubectl patch" || k.Data["sourceIP"] != "10.0.0.5" {
+		t.Errorf("감사 로그의 사람과 명령: %+v", ev.Findings)
+	}
+	if _, ok := codes["manual"]; ok {
+		t.Errorf("같은 변경의 도구 이름만 있는 줄은 뺀다: %+v", ev.Findings)
+	}
+}

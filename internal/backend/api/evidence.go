@@ -96,7 +96,8 @@ type evidence struct {
 	Rollouts   []rolloutAt         `json:"rollouts"`
 	Deploys    []deploy            `json:"deploys"`
 	Configs    []configChangeItem  `json:"configs"`
-	Actors     []store.ChangeActor `json:"actors"` // KubeScope 에서 이 리소스들을 바꾼 사람
+	Actors     []store.ChangeActor `json:"actors"`   // KubeScope 에서 이 리소스들을 바꾼 사람
+	K8sAudit   []store.K8sAudit    `json:"k8sAudit"` // API 서버 감사 로그의 사람의 변경 (감사 웹훅을 연결했을 때)
 	Usage      *usageResponse      `json:"usage"`
 	Throttle   []throttleItem      `json:"throttle"` // Prometheus 가 있을 때: 장애 앞뒤로 CPU 한도에 막힌 비율
 	Warnings   []incidentWarning   `json:"warnings"`
@@ -297,7 +298,7 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 		return nil, err
 	}
 	ev := evidence{From: from, To: to, Truncated: truncated, Findings: []finding{}, Restarts: []restartItem{}, Exits: []exitItem{}, Containers: []containerLimits{},
-		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Actors: []store.ChangeActor{}, Throttle: []throttleItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
+		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Actors: []store.ChangeActor{}, K8sAudit: []store.K8sAudit{}, Throttle: []throttleItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
 	rootRef := refOf(rootRow)
 
 	// 리소스마다 관측을 나눈다 (이미 uid, 시각 순이다).
@@ -435,6 +436,19 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 		return nil, err
 	}
 	ev.Actors = append(ev.Actors, actors...)
+	targets := []store.K8sTarget{}
+	for _, sr := range all {
+		targets = append(targets, store.K8sTarget{Namespace: sr.ref.Namespace, Name: sr.ref.Name})
+	}
+	for _, n := range cmNames {
+		ns, name, _ := strings.Cut(n, "/")
+		targets = append(targets, store.K8sTarget{Namespace: ns, Name: name})
+	}
+	kaudit, err := s.store.K8sAuditFor(ctx, s.cl(ctx), targets, from, to)
+	if err != nil {
+		return nil, err
+	}
+	ev.K8sAudit = append(ev.K8sAudit, kaudit...)
 	if len(nodeSet) > 0 {
 		ss, _, err := s.stretches(ctx, store.ProblemFilter{UIDs: slices.Sorted(mapsKeys(nodeSet)), From: start.Add(-usageBefore), To: to})
 		if err != nil {
@@ -730,10 +744,19 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 		}
 		return false
 	}
+	// 감사 로그가 같은 도구의 변경을 사람과 함께 말하면, 도구 이름만 있는 직접 수정 줄은 뺀다.
+	audited := func(e editItem) bool {
+		for _, a := range ev.K8sAudit {
+			if a.At.Sub(e.Time).Abs() <= 2*time.Minute && (a.FieldManager == "" || a.FieldManager == e.Manager) {
+				return true
+			}
+		}
+		return false
+	}
 	seenManual := map[string]bool{}
 	for _, e := range ev.Edits {
 		// kubectl annotate 는 동작을 바꾸지 않는 표시(배포 새로고침 요청 등)라 원인 후보에서 뺀다. 같은 도구가 여러 번이면 처음 한 번만.
-		if lv := level(e.Time); lv != "" && e.Tool == "kubectl" && e.Manager != "kubectl-annotate" && !explained(e) && !seenManual[e.Manager] {
+		if lv := level(e.Time); lv != "" && e.Tool == "kubectl" && e.Manager != "kubectl-annotate" && !explained(e) && !audited(e) && !seenManual[e.Manager] {
 			seenManual[e.Manager] = true
 			out = append(out, finding{Code: "manual", Level: lv, At: at(e.Time), Data: map[string]any{"manager": e.Manager, "operation": e.Operation}})
 		}
@@ -754,6 +777,14 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 				data["change"] = d.Change
 			}
 			out = append(out, finding{Code: "deploy", Level: lv, At: at(d.DeployedAt), Resource: &d.Application, Data: data})
+		}
+	}
+	for _, a := range ev.K8sAudit {
+		if lv := level(a.At); lv != "" {
+			out = append(out, finding{Code: "k8saudit", Level: lv, At: at(a.At), Data: map[string]any{
+				"user": a.User, "groups": a.Groups, "impersonated": a.Impersonated, "command": commandOf(a), "verb": a.Verb,
+				"resource": a.Resource, "subresource": a.Subresource, "namespace": a.Namespace, "name": a.Name,
+				"sourceIP": a.SourceIP, "changes": a.Changes}})
 		}
 	}
 	for _, a := range ev.Actors {
@@ -796,4 +827,30 @@ func toolsNear(edits []editItem, t time.Time) []string {
 		}
 	}
 	return out
+}
+
+// commandOf 는 감사 이벤트를 사람이 친 명령 이름으로 적는다 (fieldManager, 하위 리소스, 동사, 도구).
+func commandOf(a store.K8sAudit) string {
+	tool, _, _ := strings.Cut(a.UserAgent, "/")
+	if tool == "" {
+		tool = "kubectl"
+	}
+	switch {
+	case a.Subresource == "scale":
+		return tool + " scale"
+	case a.Verb == "delete":
+		return tool + " delete"
+	case a.Verb == "create":
+		return tool + " create"
+	}
+	if c, ok := managerCommand[a.FieldManager]; ok {
+		return c
+	}
+	return tool + " " + a.Verb
+}
+
+var managerCommand = map[string]string{
+	"kubectl-patch": "kubectl patch", "kubectl-edit": "kubectl edit", "kubectl-set": "kubectl set", "kubectl-rollout": "kubectl rollout",
+	"kubectl-scale": "kubectl scale", "kubectl-client-side-apply": "kubectl apply", "kubectl": "kubectl apply --server-side",
+	"kubectl-label": "kubectl label", "kubectl-annotate": "kubectl annotate", "kubectl-replace": "kubectl replace",
 }

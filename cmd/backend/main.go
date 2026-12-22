@@ -285,6 +285,7 @@ func run(log *slog.Logger) error {
 		w.WriteHeader(http.StatusOK)
 	})
 	mux.Handle("/metrics", promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+	mux.Handle("POST "+ingest.K8sAuditPath, srv.K8sAuditHandler(st))
 	apiSrv := api.New(st, cfg.clusterID, cfg.retentionDays, log)
 	apiSrv.WithClusters(func(ctx context.Context) ([]string, error) {
 		rows, err := st.Clusters(ctx)
@@ -543,6 +544,15 @@ func purgeLoop(ctx context.Context, st *store.Store, keep time.Duration, purged 
 		} else {
 			purged.WithLabelValues("runtime_event").Add(float64(n.Events))
 			purged.WithLabelValues("resource_observation").Add(float64(n.Observations))
+			actx, acancel := context.WithTimeout(ctx, time.Minute)
+			k, err := st.PurgeK8sAudit(actx, time.Now().Add(-keep))
+			acancel()
+			if err != nil {
+				errs.Inc()
+				log.Error("API 서버 감사 기록 정리 실패", "error", err)
+			} else {
+				purged.WithLabelValues("k8s_audit").Add(float64(k))
+			}
 			if n.Events+n.Observations > 0 {
 				log.Info("보존 기간 정리", "events", n.Events, "observations", n.Observations)
 			}

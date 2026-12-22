@@ -33,6 +33,7 @@ type fakeReader struct {
 	changes        []store.ChangeRow
 	buckets        []store.Bucket
 	actors         []store.ChangeActor
+	k8sAudit       []store.K8sAudit
 	obs            []store.ObservationRow
 	owners         map[string]store.OwnerRow
 	quarantine     []store.QuarantineRow
@@ -145,6 +146,16 @@ func (f *fakeReader) Subtree(_ context.Context, _ string, root string, _, _ time
 func (f *fakeReader) Warnings(context.Context, string, []string, time.Time, time.Time) ([]store.WarningSum, error) {
 	return f.warnings, f.err
 }
+func (f *fakeReader) K8sAuditFor(_ context.Context, _ string, targets []store.K8sTarget, from, to time.Time) ([]store.K8sAudit, error) {
+	var out []store.K8sAudit
+	for _, a := range f.k8sAudit {
+		if !a.At.Before(from) && !a.At.After(to) && slices.Contains(targets, store.K8sTarget{Namespace: a.Namespace, Name: a.Name}) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeReader) ChangeActors(_ context.Context, uids, cms []string, from, to time.Time) ([]store.ChangeActor, error) {
 	var out []store.ChangeActor
 	for _, a := range f.actors {
