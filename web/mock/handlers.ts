@@ -707,7 +707,25 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     }
     // 장애 앞에 바뀐 ConfigMap 이 있으면 참고로 붙인다 (개요의 "문제가 시작되기 전에 설정이 바뀌었습니다" 와 같은 것)
     for (const c of changedConfigs(resources(new URLSearchParams([["limit", "500"]])).items)) {
-      if (c.affected.some((x) => x.root.uid === rootUid)) findings.push({ code: "configmap", level: "context", at: c.at, resource: c.resource, data: { keys: c.keys, hidden: c.keysHidden } });
+      if (!c.affected.some((x) => x.root.uid === rootUid)) continue;
+      const level = start - Date.parse(c.at) <= 30 * 60_000 ? "likely" : "context";
+      findings.push({ code: "configmap", level, at: c.at, resource: c.resource, data: { keys: c.keys, hidden: c.keysHidden } });
+      // 데모: 운영자가 KubeScope 에서 값을 고쳤다 (긴급 수정)
+      findings.push({ code: "kubescope", level, at: c.at, data: { actor: "김운영", login: "kim.ops", action: "configmap.value.edit", target: `${c.resource.namespace}/${c.resource.name}`, key: c.keys[0] ?? "" } });
+    }
+    // 데모: 메모리로 죽은 장애는 25분 전 한도를 낮춘 커밋의 배포가 원인 후보다
+    if (it.oomKills > 0) {
+      const at = iso(start - 25 * 60_000);
+      findings.push({
+        code: "deploy", level: "likely", at, resource: { uid: "demo-argo-app", kind: "Application", namespace: "argocd", name: it.root.namespace },
+        data: {
+          revision: "9c41e7d2b8a05f6e3d17c2b94a6e01f5d8c3b72a",
+          commit: {
+            repo: "acme/deploy", sha: "9c41e7d2b8a05f6e3d17c2b94a6e01f5d8c3b72a", title: `${it.root.name} 메모리 한도 4Gi → 2Gi`, author: "park-dev", at,
+            url: "https://github.com/acme/deploy/commit/9c41e7d", pulls: [{ number: 212, title: "비용 줄이기: 메모리 한도 조정", url: "https://github.com/acme/deploy/pull/212", author: "park-dev" }],
+          },
+        },
+      });
     }
     const restarts = it.members
       .filter((m) => m.restarts > 0)

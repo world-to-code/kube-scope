@@ -1,5 +1,5 @@
 // 장애 화면의 계산: 한 줄 결론, 걸린 시간, 재연 주소. 화면과 떼어 두어 따로 시험한다.
-import type { Fix, Incident, IncidentFinding, IncidentWarning } from "../api/types";
+import type { Fix, GitCommit, Incident, IncidentFinding, IncidentWarning } from "../api/types";
 import { formatElapsed, replaySearch, canReplay } from "./replay";
 import { formatUsage } from "./usage";
 import { parseTime } from "./time";
@@ -162,6 +162,60 @@ export function relativeToStart(at: string | undefined, start: string): string {
   return d > 0 ? `시작 ${formatElapsed(d * MIN)} 전` : `시작 ${formatElapsed(-d * MIN)} 뒤`;
 }
 
+/** managedFields 의 manager 를 사람이 친 명령 이름으로. */
+export function commandOf(manager: string): string {
+  const m: Record<string, string> = {
+    "kubectl-patch": "kubectl patch",
+    "kubectl-edit": "kubectl edit",
+    "kubectl-set": "kubectl set",
+    "kubectl-rollout": "kubectl rollout",
+    "kubectl-scale": "kubectl scale",
+    "kubectl-client-side-apply": "kubectl apply",
+    "kubectl-create": "kubectl create",
+    "kubectl-label": "kubectl label",
+    "kubectl-annotate": "kubectl annotate",
+    kubectl: "kubectl apply --server-side",
+  };
+  return m[manager] ?? manager;
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  "resource.patch": "YAML 수정",
+  "resource.delete": "삭제",
+  "workload.restart": "재시작",
+  "workload.scale": "복제본 수 조정",
+  "configmap.value.edit": "ConfigMap 값 수정",
+};
+
+function actorText(d: Record<string, unknown>): string {
+  const name = str(d.actor);
+  const login = str(d.login);
+  return login && login !== name ? `${name}(${login})` : name || login || "누군가";
+}
+
+/** 배포 근거의 커밋. 앱 경로를 바꾼 커밋이 배포 커밋과 다르면 그것이 이 앱을 바꾼 커밋이다. */
+export function commitOf(f: IncidentFinding): GitCommit | null {
+  const c = (f.data.change ?? f.data.commit) as GitCommit | undefined;
+  return c && typeof c === "object" && typeof c.sha === "string" ? c : null;
+}
+
+const CHANGE_CODES = new Set(["deploy", "kubescope", "manual", "spec", "rollout", "configmap"]);
+const OWNED = new Set(["deploy", "kubescope", "manual"]);
+
+/**
+ * 원인이 된 변경: 장애 앞 30분 안(likely)의 변경 중 시작에 가장 가까운 것.
+ * 그 2분 안에 누가 했는지 아는 근거(배포 커밋, KubeScope, 직접 수정)가 있으면 그것을 고른다.
+ */
+export function causeChange(findings: readonly IncidentFinding[]): IncidentFinding | null {
+  const near = findings.filter((f) => CHANGE_CODES.has(f.code) && f.level !== "context" && parseTime(f.at ?? null) !== null);
+  if (near.length === 0) return null;
+  const at = (f: IncidentFinding) => parseTime(f.at ?? null) ?? 0;
+  const latest = near.reduce((a, b) => (at(b) > at(a) ? b : a));
+  if (OWNED.has(latest.code)) return latest;
+  const owned = near.filter((f) => OWNED.has(f.code) && Math.abs(at(f) - at(latest)) <= 2 * MIN);
+  return owned.length > 0 ? owned.reduce((a, b) => (Math.abs(at(b) - at(latest)) < Math.abs(at(a) - at(latest)) ? b : a)) : latest;
+}
+
 /** 근거 하나를 문장으로: 제목과 덧붙임. */
 export function findingText(f: IncidentFinding, start: string): { title: string; detail: string } {
   const d = f.data;
@@ -226,12 +280,18 @@ export function findingText(f: IncidentFinding, start: string): { title: string;
       };
     }
     case "manual":
-      return { title: `${when}: ${str(d.manager)} 로 직접 수정 (${str(d.operation)})`, detail: "Git(Argo CD)을 거치지 않은 변경입니다. 누가 했는지는 API 서버 감사 로그에서 확인합니다." };
+      return { title: `${when}: ${commandOf(str(d.manager))} 로 직접 수정`, detail: "Git(Argo CD)을 거치지 않은 변경입니다. 누가 했는지는 API 서버 감사 로그에서 확인합니다." };
+    case "kubescope": {
+      const key = str(d.key);
+      return { title: `${when}: ${actorText(d)} 이 KubeScope 에서 ${ACTION_LABEL[str(d.action)] ?? str(d.action)}${key ? ` (${key})` : ""}`, detail: str(d.target) };
+    }
     case "rollout":
       return { title: `${when}: 새 ReplicaSet ${f.resource?.name ?? ""} 로 배포 시작${by}`, detail: "" };
     case "deploy": {
       const user = str(d.username);
-      return { title: `${when}: Argo CD 배포 ${str(d.revision).slice(0, 7)}${user ? ` (${user} 가 수동 동기화)` : ""}`, detail: f.resource ? `앱 ${f.resource.name}` : "" };
+      const c = commitOf(f);
+      const head = c ? `커밋 ${c.sha.slice(0, 7)} "${c.title}" (${c.author})` : `커밋 ${str(d.revision).slice(0, 7)}`;
+      return { title: `${when}: Argo CD 가 ${head} 배포${user ? ` · ${user} 가 수동 동기화` : ""}`, detail: f.resource ? `앱 ${f.resource.name}` : "" };
     }
     case "configmap": {
       const keys = list(d.keys);

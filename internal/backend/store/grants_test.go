@@ -901,3 +901,31 @@ func TestTerminalCommands(t *testing.T) {
 		t.Fatalf("상한: %+v", got)
 	}
 }
+
+// KubeScope 에서 끝까지 해낸 변경만 장애 근거의 "누가" 로 읽힌다. 미리 보기, 시작만 한 것, 거부된 것은 빠진다.
+func TestChangeActors(t *testing.T) {
+	s, ctx := open(t)
+	who := Actor{ID: "u1", Name: "김운영", Login: "kim"}
+	for _, c := range []WorkloadChange{
+		{Action: "edit", Kind: "Deployment", Namespace: "shop", Name: "web", UID: "d1", Phase: ChangeStarted},
+		{Action: "edit", Kind: "Deployment", Namespace: "shop", Name: "web", UID: "d1", Phase: ChangeDone},
+		{Action: "edit", Kind: "Deployment", Namespace: "shop", Name: "web", UID: "d1", Phase: ChangeDone, Preview: true},
+		{Action: "scale", Kind: "Deployment", Namespace: "shop", Name: "web", UID: "d1", Phase: ChangeDenied},
+		{Action: "restart", Kind: "Deployment", Namespace: "shop", Name: "api", UID: "d2", Phase: ChangeDone},
+	} {
+		if err := s.AuditChange(ctx, who, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AuditConfigEdit(ctx, who, "shop", "web-config", "DB_HOST", false, ChangeDone, ""); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	got, err := s.ChangeActors(ctx, []string{"d1"}, []string{"shop/web-config"}, now.Add(-time.Minute), now.Add(time.Minute))
+	if err != nil || len(got) != 2 || got[0].Action != "resource.patch" || got[0].Login != "kim" || got[0].UID != "d1" || got[1].Action != "configmap.value.edit" || got[1].Key != "DB_HOST" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, _ := s.ChangeActors(ctx, nil, nil, now.Add(-time.Minute), now.Add(time.Minute)); len(got) != 0 {
+		t.Fatalf("대상 없음: %+v", got)
+	}
+}

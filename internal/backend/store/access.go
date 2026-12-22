@@ -955,6 +955,42 @@ order by seq limit $4`, uid, from, to, limit)
 	return out, nil
 }
 
+// ChangeActor 는 KubeScope 에서 리소스를 바꾼 사람 한 번이다 (장애 근거의 "누가").
+type ChangeActor struct {
+	At     time.Time `json:"at"`
+	Actor  string    `json:"actor"`
+	Login  string    `json:"login,omitempty"`
+	Action string    `json:"action"` // resource.patch, resource.delete, workload.restart, workload.scale, configmap.value.edit
+	Target string    `json:"target"` // 네임스페이스/이름
+	UID    string    `json:"uid,omitempty"`
+	Key    string    `json:"key,omitempty"` // ConfigMap 값 수정의 키
+}
+
+// ChangeActors 는 구간 안에 KubeScope 에서 끝까지 해낸 변경 중, uids 의 리소스나 configMaps("네임스페이스/이름")의 값을 바꾼 것이다.
+// 미리 보기와 거부된 것은 뺀다.
+func (s *Store) ChangeActors(ctx context.Context, uids, configMaps []string, from, to time.Time) ([]ChangeActor, error) {
+	if len(uids) == 0 && len(configMaps) == 0 {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+select ts, actor, actor_login, action, target, coalesce(detail->>'uid', ''), coalesce(detail->>'key', '')
+from audit_log
+where ts >= $3 and ts <= $4 and outcome = 'allowed' and detail->>'phase' = 'done' and coalesce(detail->>'preview', '') <> 'true'
+  and ((action in ('resource.patch', 'resource.delete', 'workload.restart', 'workload.scale') and detail->>'uid' = any($1))
+    or (action = 'configmap.value.edit' and target = any($2)))
+order by ts limit 50`, uids, configMaps, from, to)
+	if err != nil {
+		return nil, fmt.Errorf("변경한 사람 조회: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (c ChangeActor, err error) {
+		return c, r.Scan(&c.At, &c.Actor, &c.Login, &c.Action, &c.Target, &c.UID, &c.Key)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("변경한 사람 해석: %w", err)
+	}
+	return out, nil
+}
+
 // TerminalFlag 는 터미널 세션 판단이 이상 단계로 올라간 것이다 (internal/backend/judge).
 type TerminalFlag struct {
 	Namespace, Name, UID, Container, Session string

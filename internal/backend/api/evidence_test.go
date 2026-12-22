@@ -176,3 +176,29 @@ func TestIncidentEvidenceExit(t *testing.T) {
 		t.Fatalf("%+v", ev.Findings)
 	}
 }
+
+// KubeScope 에서 한도를 바꾼 사람이 근거에 나온다. 범위 밖의 다른 리소스 기록은 나오지 않는다.
+func TestEvidenceKubeScopeActor(t *testing.T) {
+	f := incidentFixture()
+	edit := map[string]any{"manager": "kubescope", "operation": "Update", "time": mins(-12).Format(time.RFC3339)}
+	f.rows = []store.ResourceRow{deployRow(-10, "768Mi", edit)}
+	f.subtree = []store.ResourceRow{deployRow(-60, "1Gi"), deployRow(-12, "768Mi", edit), podRow(-11, 0, "", true), podRow(-5, 1, "OOMKilled", false)}
+	f.actors = []store.ChangeActor{
+		{At: mins(-12), Actor: "김운영", Login: "kim", Action: "resource.patch", Target: "demo/api", UID: "api"},
+		{At: mins(-12), Actor: "남", Login: "other", Action: "resource.patch", Target: "demo/web", UID: "web"},
+	}
+	_, h := newTestServer(f)
+	var ev struct{ Findings []finding }
+	if code := get(t, h, "/api/v1/incidents/evidence?root=api&start="+mins(-5).Format(time.RFC3339), &ev); code != http.StatusOK {
+		t.Fatalf("상태 %d", code)
+	}
+	var got []finding
+	for _, x := range ev.Findings {
+		if x.Code == "kubescope" {
+			got = append(got, x)
+		}
+	}
+	if len(got) != 1 || got[0].Data["login"] != "kim" || got[0].Data["action"] != "resource.patch" || got[0].Level != "likely" {
+		t.Errorf("KubeScope 에서 바꾼 사람: %+v", got)
+	}
+}

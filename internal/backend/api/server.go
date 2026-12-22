@@ -47,6 +47,7 @@ type Reader interface {
 	Quarantines(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]store.QuarantineRow, error)
 	Allowed(ctx context.Context, cluster, uid string, a store.Action) (bool, error)
 	TerminalCommands(ctx context.Context, uid string, from, to time.Time, limit int) ([]store.TerminalCommand, error)
+	ChangeActors(ctx context.Context, uids, configMaps []string, from, to time.Time) ([]store.ChangeActor, error)
 	ProblemObservations(ctx context.Context, cluster string, f store.ProblemFilter) ([]incident.Obs, error)
 	Creations(ctx context.Context, cluster string, from, to time.Time, limit int) ([]store.Creation, error)
 	Warnings(ctx context.Context, cluster string, uids []string, from, to time.Time) ([]store.WarningSum, error)
