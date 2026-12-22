@@ -16,6 +16,10 @@ export interface LensDef {
   cluster?: boolean;
   project: string;
   role: LensRole;
+  /** 관계 그래프에서 빌릴 윤곽: 기본 종류 이름, 또는 split(갈라지는 판), exit(바깥으로 나가는 판) */
+  shape: string;
+  /** 관계 그래프 배지의 약칭 (모든 종류에서 서로 다르다) */
+  short: string;
   label: string;
   keep: string[];
   columns?: { key: string; label: string }[];
@@ -58,8 +62,7 @@ export function lensRecord<T>(f: (l: LensDef) => T): Record<LensKind, T> {
 
 /** 그래프 배지에 쓰는 짧은 이름: 대문자 머리글 (VirtualService → VS). 대문자가 하나면 앞 네 글자. */
 export function lensShort(l: LensDef): string {
-  const caps = l.kind.replace(/[^A-Z]/g, "");
-  return caps.length >= 2 ? caps : l.kind.slice(0, 4);
+  return l.short;
 }
 
 /** 화면의 종류 이름. 다른 종류와 이름이 같은 것은 프로젝트를 붙인다 (Gateway (Istio)). */

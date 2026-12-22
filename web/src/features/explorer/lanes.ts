@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode, Kind } from "../../api/types";
-import { lensKindsOf } from "../../lib/lens";
+import { isLensKind, lensKindsOf } from "../../lib/lens";
 import { kindRank } from "../../lib/kinds";
 import { isProblem } from "../../lib/status";
 import { NODE_H, NODE_W, type Positions } from "./layout";
@@ -133,7 +133,9 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
     if (!parent.has(e.source) || !parent.has(e.target)) continue;
     parent.set(find(e.source), find(e.target));
     const child = byUid.get(e.target);
-    if (e.type === "owns" && child && !owned.has(child.uid)) {
+    // 경로 사슬(Gateway → VirtualService, Gateway → HTTPRoute)도 소유처럼 오른쪽 열에 잇는다. Service 로 가는 마지막 선은 그대로 둔다.
+    const chain = e.type === "routes" && child && child.kind !== "Service" && child.kind !== "Pod" && kindOf(e.source) !== "Service";
+    if ((e.type === "owns" || chain) && child && !owned.has(child.uid)) {
       owned.add(child.uid);
       const list = ownedBy.get(e.source);
       if (list) list.push(child);
@@ -141,6 +143,19 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
     }
   }
   for (const list of ownedBy.values()) list.sort(compare);
+
+  // Service 만 가리키는 생태계 리소스(DestinationRule, ServiceMonitor 등)는 그 Service 밑에 들여 놓는다. 여럿이면 첫 Service 밑.
+  const attachedTo = new Map<string, GraphNode[]>();
+  const attached = new Set<string>();
+  for (const n of nodes) {
+    if (!isLensKind(n.kind)) continue;
+    const out = edges.filter((e) => e.source === n.uid && byUid.has(e.target));
+    if (out.length === 0 || !out.every((e) => (e.type === "refers" || e.type === "selects") && kindOf(e.target) === "Service")) continue;
+    const svc = out.map((e) => e.target).sort()[0] as string;
+    attached.add(n.uid);
+    attachedTo.set(svc, [...(attachedTo.get(svc) ?? []), n]);
+  }
+  for (const list of attachedTo.values()) list.sort(compare);
 
   const groups = new Map<string, GraphNode[]>();
   for (const n of nodes) {
@@ -200,7 +215,7 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
       return Math.max(below, next);
     };
 
-    const roots = group.filter((n) => !owned.has(n.uid) && !scalers.has(n.uid) && n.kind !== "Service" && !isSlice(n.kind));
+    const roots = group.filter((n) => !owned.has(n.uid) && !scalers.has(n.uid) && !attached.has(n.uid) && n.kind !== "Service" && !isSlice(n.kind));
     for (const n of roots) if (n.kind !== "Pod" && n.kind !== "PersistentVolume") row = place(n, FIRST_COLUMN.has(n.kind) ? 0 : 1, row);
     for (const n of roots) if (n.kind === "Pod") row = place(n, 2, row);
     // PV 는 자기를 쓰는 PVC 의 오른쪽
@@ -221,7 +236,7 @@ function layoutSection(prefix: string, nodes: readonly GraphNode[], edges: reado
       placed.add(s.uid);
       cells.push({ uid: s.uid, row: free, x: COL });
       free += 1;
-      for (const c of ownedBy.get(s.uid) ?? []) {
+      for (const c of [...(ownedBy.get(s.uid) ?? []), ...(attachedTo.get(s.uid) ?? [])]) {
         if (placed.has(c.uid)) continue;
         placed.add(c.uid);
         cells.push({ uid: c.uid, row: free, x: COL + TREE_INDENT });

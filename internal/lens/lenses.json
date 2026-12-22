@@ -9,6 +9,8 @@
   "kind": "VirtualService",
   "project": "Istio",
   "role": "route",
+  "shape": "HTTPRoute",
+  "short": "VS",
   "label": "요청 경로 규칙",
   "keep": [
    "spec.hosts[]",
@@ -75,6 +77,8 @@
   "kind": "DestinationRule",
   "project": "Istio",
   "role": "route",
+  "shape": "split",
+  "short": "DR",
   "label": "대상 연결 규칙",
   "keep": [
    "spec.host",
@@ -120,6 +124,8 @@
   "as": "Gateway.networking.istio.io",
   "project": "Istio",
   "role": "route",
+  "shape": "Gateway",
+  "short": "IGW",
   "label": "메시 입구",
   "keep": [
    "spec.servers[].hosts[]",
@@ -150,6 +156,8 @@
   "kind": "ServiceEntry",
   "project": "Istio",
   "role": "route",
+  "shape": "exit",
+  "short": "SE",
   "label": "바깥 서비스 등록",
   "keep": [
    "spec.hosts[]",
@@ -181,6 +189,8 @@
   "as": "AuthorizationPolicy.security.istio.io",
   "project": "Istio",
   "role": "mesh",
+  "shape": "PodDisruptionBudget",
+  "short": "AP",
   "label": "요청 허용 정책",
   "keep": [
    "spec.action",
@@ -222,6 +232,8 @@
   "kind": "PeerAuthentication",
   "project": "Istio",
   "role": "mesh",
+  "shape": "PodDisruptionBudget",
+  "short": "PA",
   "label": "상호 TLS 설정",
   "keep": [
    "spec.mtls.mode",
@@ -255,6 +267,8 @@
   "kind": "Server",
   "project": "Linkerd",
   "role": "mesh",
+  "shape": "Service",
+  "short": "Srv",
   "label": "받는 포트 정의",
   "keep": [
    "spec.port",
@@ -291,6 +305,8 @@
   "as": "AuthorizationPolicy.policy.linkerd.io",
   "project": "Linkerd",
   "role": "mesh",
+  "shape": "PodDisruptionBudget",
+  "short": "LAP",
   "label": "요청 허용 정책",
   "keep": [
    "spec.targetRef.kind",
@@ -330,6 +346,8 @@
   "as": "HTTPRoute.policy.linkerd.io",
   "project": "Linkerd",
   "role": "route",
+  "shape": "HTTPRoute",
+  "short": "LRoute",
   "label": "요청 경로 규칙",
   "keep": [
    "spec.parentRefs[].name",
@@ -373,6 +391,8 @@
   "kind": "ServiceProfile",
   "project": "Linkerd",
   "role": "route",
+  "shape": "split",
+  "short": "SP",
   "label": "서비스 경로 설정",
   "keep": [
    "spec.routes[].name",
@@ -405,6 +425,8 @@
   "kind": "Kustomization",
   "project": "Flux",
   "role": "deploy",
+  "shape": "Application",
+  "short": "Ks",
   "label": "Kustomize 배포",
   "keep": [
    "spec.path",
@@ -453,6 +475,8 @@
   "kind": "HelmRelease",
   "project": "Flux",
   "role": "deploy",
+  "shape": "Application",
+  "short": "HR",
   "label": "Helm 배포",
   "keep": [
    "spec.chart.spec.chart",
@@ -506,6 +530,8 @@
   "kind": "GitRepository",
   "project": "Flux",
   "role": "source",
+  "shape": "ConfigMap",
+  "short": "Git",
   "label": "Git 소스",
   "keep": [
    "spec.url",
@@ -543,6 +569,8 @@
   "kind": "HelmRepository",
   "project": "Flux",
   "role": "source",
+  "shape": "ConfigMap",
+  "short": "Helm",
   "label": "Helm 저장소",
   "keep": [
    "spec.url",
@@ -573,6 +601,8 @@
   "kind": "OCIRepository",
   "project": "Flux",
   "role": "source",
+  "shape": "ConfigMap",
+  "short": "OCI",
   "label": "OCI 저장소",
   "keep": [
    "spec.url",
@@ -604,6 +634,8 @@
   "kind": "Rollout",
   "project": "Argo Rollouts",
   "role": "deploy",
+  "shape": "Deployment",
+  "short": "Ro",
   "label": "점진 배포",
   "keep": [
    "spec.replicas",
@@ -683,6 +715,8 @@
   "kind": "AnalysisRun",
   "project": "Argo Rollouts",
   "role": "deploy",
+  "shape": "Job",
+  "short": "AR",
   "label": "배포 검사",
   "keep": [
    "spec.metrics[].name",
@@ -720,6 +754,8 @@
   "kind": "Canary",
   "project": "Flagger",
   "role": "deploy",
+  "shape": "Deployment",
+  "short": "Canary",
   "label": "카나리 배포",
   "keep": [
    "spec.targetRef.kind",
@@ -776,6 +812,8 @@
   "kind": "ScaledObject",
   "project": "KEDA",
   "role": "scale",
+  "shape": "HorizontalPodAutoscaler",
+  "short": "SO",
   "label": "이벤트 자동 확장",
   "keep": [
    "spec.scaleTargetRef.kind",
@@ -825,6 +863,8 @@
   "kind": "ScaledJob",
   "project": "KEDA",
   "role": "scale",
+  "shape": "HorizontalPodAutoscaler",
+  "short": "SJ",
   "label": "이벤트로 Job 실행",
   "keep": [
    "spec.maxReplicaCount",
@@ -854,6 +894,8 @@
   "kind": "TriggerAuthentication",
   "project": "KEDA",
   "role": "scale",
+  "shape": "ServiceAccount",
+  "short": "TA",
   "label": "확장 신호 인증",
   "keep": [
    "spec.secretTargetRef[].name",
@@ -885,6 +927,8 @@
   "cluster": true,
   "project": "Karpenter",
   "role": "node",
+  "shape": "Node",
+  "short": "NP",
   "label": "노드 자동 준비",
   "keep": [
    "spec.limits.cpu",
@@ -918,6 +962,8 @@
   "cluster": true,
   "project": "Karpenter",
   "role": "node",
+  "shape": "Node",
+  "short": "NC",
   "label": "준비 중인 노드",
   "keep": [
    "spec.nodeClassRef.name",
@@ -964,6 +1010,8 @@
   "kind": "Issuer",
   "project": "cert-manager",
   "role": "cert",
+  "shape": "Certificate",
+  "short": "Issuer",
   "label": "인증서 발급처",
   "keep": [
    "spec.acme.server",
@@ -998,6 +1046,8 @@
   "cluster": true,
   "project": "cert-manager",
   "role": "cert",
+  "shape": "Certificate",
+  "short": "CI",
   "label": "클러스터 인증서 발급처",
   "keep": [
    "spec.acme.server",
@@ -1024,6 +1074,8 @@
   "kind": "ExternalSecret",
   "project": "External Secrets",
   "role": "secret",
+  "shape": "ConfigMap",
+  "short": "ES",
   "label": "바깥 비밀 동기화",
   "keep": [
    "spec.secretStoreRef.kind",
@@ -1077,6 +1129,8 @@
   "kind": "SecretStore",
   "project": "External Secrets",
   "role": "secret",
+  "shape": "StorageClass",
+  "short": "SS",
   "label": "비밀 저장소 연결",
   "keep": [
    "spec.provider.vault.server",
@@ -1105,6 +1159,8 @@
   "cluster": true,
   "project": "External Secrets",
   "role": "secret",
+  "shape": "StorageClass",
+  "short": "CSS",
   "label": "클러스터 비밀 저장소 연결",
   "keep": [
    "spec.provider.vault.server",
@@ -1131,6 +1187,8 @@
   "kind": "ServiceMonitor",
   "project": "Prometheus Operator",
   "role": "observe",
+  "shape": "Endpoints",
+  "short": "SM",
   "label": "Service 지표 수집",
   "keep": [
    "spec.selector.matchLabels",
@@ -1167,6 +1225,8 @@
   "kind": "PodMonitor",
   "project": "Prometheus Operator",
   "role": "observe",
+  "shape": "Endpoints",
+  "short": "PM",
   "label": "Pod 지표 수집",
   "keep": [
    "spec.selector.matchLabels",
@@ -1198,6 +1258,8 @@
   "kind": "PrometheusRule",
   "project": "Prometheus Operator",
   "role": "observe",
+  "shape": "ResourceQuota",
+  "short": "PR",
   "label": "경보 규칙",
   "keep": [
    "spec.groups[].name",
@@ -1220,6 +1282,8 @@
   "kind": "Backup",
   "project": "Velero",
   "role": "backup",
+  "shape": "PersistentVolume",
+  "short": "Backup",
   "label": "백업",
   "keep": [
    "spec.includedNamespaces[]",
@@ -1267,6 +1331,8 @@
   "kind": "Schedule",
   "project": "Velero",
   "role": "backup",
+  "shape": "CronJob",
+  "short": "Sched",
   "label": "백업 일정",
   "keep": [
    "spec.schedule",
@@ -1302,6 +1368,8 @@
   "kind": "Kafka",
   "project": "Strimzi",
   "role": "data",
+  "shape": "Cluster",
+  "short": "Kafka",
   "label": "Kafka 클러스터",
   "keep": [
    "spec.kafka.replicas",
@@ -1331,6 +1399,8 @@
   "kind": "KafkaTopic",
   "project": "Strimzi",
   "role": "data",
+  "shape": "PersistentVolumeClaim",
+  "short": "Topic",
   "label": "Kafka 토픽",
   "keep": [
    "spec.partitions",
@@ -1370,6 +1440,8 @@
   "as": "Service.serving.knative.dev",
   "project": "Knative",
   "role": "serverless",
+  "shape": "InferenceService",
+  "short": "KSvc",
   "label": "서버리스 서비스",
   "keep": [
    "status.url",
@@ -1408,6 +1480,8 @@
   "kind": "Revision",
   "project": "Knative",
   "role": "serverless",
+  "shape": "ReplicaSet",
+  "short": "Rev",
   "label": "서버리스 판",
   "keep": [
    "spec.containerConcurrency",
@@ -1433,6 +1507,8 @@
   "kind": "Route",
   "project": "Knative",
   "role": "serverless",
+  "shape": "HTTPRoute",
+  "short": "KRoute",
   "label": "서버리스 경로",
   "keep": [
    "status.url",
@@ -1470,6 +1546,8 @@
   "kind": "IngressRoute",
   "project": "Traefik",
   "role": "route",
+  "shape": "Ingress",
+  "short": "IR",
   "label": "Traefik 경로",
   "keep": [
    "spec.entryPoints[]",
@@ -1505,6 +1583,8 @@
   "kind": "HTTPProxy",
   "project": "Contour",
   "role": "route",
+  "shape": "Ingress",
+  "short": "Proxy",
   "label": "Contour 경로",
   "keep": [
    "spec.virtualhost.fqdn",

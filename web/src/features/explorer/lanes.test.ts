@@ -1,4 +1,3 @@
-import { isLensKind, LENS_KINDS } from "../../lib/lens";
 import { describe, expect, it } from "vitest";
 import type { EdgeType, GraphEdge, GraphNode, Kind, Status } from "../../api/types";
 import { KIND_ORDER } from "../../lib/kinds";
@@ -134,13 +133,35 @@ describe("선과 도형", () => {
 
   it("종류마다 윤곽이 모두 다르다 (큰 노드와 작은 배지 모두)", () => {
     for (const [w, h] of [[264, 68], [22, 14]] as const) {
-      // 기본 종류는 모두 다르고, 생태계 종류(렌즈)는 역할의 윤곽을 빌리되 기본 종류와는 겹치지 않는다
-      const core = KIND_ORDER.filter((k) => !isLensKind(k));
-      const outlines = core.map((k) => JSON.stringify({ ...kindShape(k, w, h), padX: 0 }));
-      expect(new Set(outlines).size).toBe(core.length);
-      const lenses = LENS_KINDS.map((k) => JSON.stringify({ ...kindShape(k, w, h), padX: 0 }));
-      for (const o of lenses) expect(outlines).not.toContain(o);
-      for (const o of [...outlines, ...lenses]) expect(o).not.toMatch(/NaN|undefined/);
+      // 생태계 종류(렌즈)까지 모두 윤곽이 다르다: 렌즈는 표의 shape 를 빌리고 표시 줄의 개수로 나뉜다
+      const outlines = KIND_ORDER.map((k) => JSON.stringify({ ...kindShape(k, w, h), padX: 0 }));
+      expect(new Set(outlines).size).toBe(KIND_ORDER.length);
+      for (const o of outlines) expect(o).not.toMatch(/NaN|undefined/);
+    }
+  });
+});
+
+describe("생태계 리소스 자리", () => {
+  const nodes = [
+    n("n1", "Node"), n("api", "Deployment"), n("api-rs", "ReplicaSet"), n("api-a", "Pod"), n("svc", "Service"), n("eps", "EndpointSlice"),
+    n("gw", "Gateway.networking.istio.io"), n("vs", "VirtualService"), n("dr", "DestinationRule"), n("sm", "ServiceMonitor"),
+  ];
+  const edges = [
+    e("api", "owns", "api-rs"), e("api-rs", "owns", "api-a"), e("api-a", "runsOn", "n1"), e("svc", "selects", "api-a"), e("svc", "owns", "eps"),
+    e("gw", "routes", "vs"), e("vs", "routes", "svc"), e("dr", "refers", "svc"), e("sm", "selects", "svc"),
+  ];
+  const { positions } = laneLayout(nodes, edges);
+  const at = (uid: string) => positions.get(uid) ?? { x: NaN, y: NaN };
+
+  it("경로 사슬은 한 줄로: 입구 오른쪽에 경로 규칙", () => {
+    expect(at("vs").y).toBe(at("gw").y);
+    expect(at("vs").x).toBeGreaterThan(at("gw").x);
+  });
+
+  it("Service 만 가리키는 것은 그 Service 밑에 들여 놓는다", () => {
+    for (const uid of ["dr", "sm"]) {
+      expect(at(uid).y).toBeGreaterThan(at("svc").y);
+      expect(at(uid).x).toBeGreaterThan(at("svc").x);
     }
   });
 });
