@@ -15,42 +15,78 @@ const uids = (list: ImpactRow["from"]) => list.map((e) => e?.uid ?? "").join();
 
 type Ends = ImpactRow["from"];
 
-/** 하나면 이름, 여럿이면 어느 네임스페이스의 몇 개인지. */
-function endsText(list: Ends): { main: string; sub: string } {
-  const inside = list.filter((e) => e !== null);
-  const out = inside.length < list.length ? "클러스터 밖" : "";
-  const [first] = inside;
-  if (!first) return { main: out, sub: "" };
-  if (inside.length === 1) return { main: [out, first.name].filter(Boolean).join(", "), sub: first.namespace };
-  const spaces = [...new Set(inside.map((e) => e.namespace))];
-  return { main: [out, `워크로드 ${inside.length}개`].filter(Boolean).join(", "), sub: spaces.length <= 2 ? spaces.join(", ") : `네임스페이스 ${spaces.length}개` };
+const OUTSIDE = "클러스터 밖";
+
+/** 네임스페이스마다 몇 개인지, 많은 곳부터. 클러스터 밖은 맨 앞 */
+function bySpace(list: Ends): { ns: string; names: string[] }[] {
+  const spaces = new Map<string, string[]>();
+  for (const e of list) {
+    const key = e ? e.namespace : OUTSIDE;
+    spaces.set(key, [...(spaces.get(key) ?? []), ...(e ? [e.name] : [])]);
+  }
+  return [...spaces]
+    .map(([ns, names]) => ({ ns, names: names.sort() }))
+    .sort((a, b) => (a.ns === OUTSIDE ? -1 : b.ns === OUTSIDE ? 1 : b.names.length - a.names.length || a.ns.localeCompare(b.ns)));
 }
 
+const CHIPS = 3;
+
+/** 하나면 이름과 네임스페이스, 여럿이면 네임스페이스마다 개수 (많은 곳 셋까지) */
 function EndsLabel({ list }: { list: Ends }) {
-  const { main, sub } = endsText(list);
+  const inside = list.filter((e) => e !== null);
+  const [first] = inside;
+  if (list.length === 1)
+    return first ? (
+      <span className="min-w-0 break-words">
+        <span className="font-semibold text-ink">{first.name}</span> <span className="text-xs text-ink-3">{first.namespace}</span>
+      </span>
+    ) : (
+      <span className="font-semibold text-ink">{OUTSIDE}</span>
+    );
+  const spaces = bySpace(list);
+  const shown = spaces.slice(0, CHIPS);
   return (
-    <span className="min-w-0 break-words">
-      <span className="font-semibold text-ink">{main}</span> <span className="text-xs text-ink-3">{sub}</span>
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
+      {shown.map((g) => (
+        <span key={g.ns} className="inline-flex h-6 items-center gap-1 rounded-full border border-line bg-raised px-2 text-xs">
+          <span className="font-semibold text-ink">{g.ns}</span>
+          {g.ns === OUTSIDE ? null : <span className="text-ink-3 tabular-nums">{g.names.length}</span>}
+        </span>
+      ))}
+      {spaces.length > CHIPS ? <span className="text-xs text-ink-3">외 {spaces.length - CHIPS}곳</span> : null}
     </span>
   );
 }
 
+/** 펼친 줄: 네임스페이스마다 한 줄 (이름은 한 줄로 줄이고 누르면 모두) */
 function Names({ title, list }: { title: string; list: Ends }) {
-  const spaces = new Map<string, string[]>();
-  for (const e of list) {
-    const key = e ? e.namespace : "클러스터 밖";
-    spaces.set(key, [...(spaces.get(key) ?? []), ...(e ? [e.name] : [])]);
-  }
+  const [open, setOpen] = useState(false);
+  const spaces = bySpace(list);
+  const count = list.length;
   return (
     <div className="min-w-0">
-      <p className="text-xs font-bold text-ink-3">{title}</p>
-      <ul className="mt-1 flex flex-col gap-1">
-        {[...spaces].map(([ns, names]) => (
-          <li key={ns} className="break-words">
-            <span className="font-semibold text-ink">{ns}</span> <span className="text-ink-2">{names.join(", ")}</span>
-          </li>
+      <p className="flex items-baseline gap-2 text-xs font-bold text-ink-3">
+        {title}
+        <span className="font-normal">{spaces.length > 1 ? `${spaces.length}곳, 워크로드 ${count - (spaces[0]?.ns === OUTSIDE ? 1 : 0)}개` : null}</span>
+      </p>
+      <dl className="mt-1.5 grid grid-cols-[minmax(0,9rem)_2.5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
+        {spaces.map((g) => (
+          <div key={g.ns} className="contents">
+            <dt className="truncate font-semibold text-ink" title={g.ns}>
+              {g.ns}
+            </dt>
+            <dd className="text-right text-ink-3 tabular-nums">{g.ns === OUTSIDE ? "" : g.names.length}</dd>
+            <dd className={`text-ink-2 ${open ? "break-words" : "truncate"}`} title={g.names.join(", ")}>
+              {g.names.join(", ")}
+            </dd>
+          </div>
         ))}
-      </ul>
+      </dl>
+      {spaces.some((g) => g.names.length > 2) ? (
+        <button type="button" onClick={() => setOpen(!open)} className="mt-1.5 text-xs font-semibold text-accent hover:underline">
+          {open ? "이름 줄이기" : "이름 모두 보기"}
+        </button>
+      ) : null}
     </div>
   );
 }

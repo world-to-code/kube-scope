@@ -164,7 +164,8 @@ YAML 편집기의 추천이 쓰는 지금 클러스터의 값이다. 보는 사�
 
 - `nodeLabels`: 노드 라벨의 키 → 값 목록. 많이 쓰인 순으로 키 100개, 키마다 값 20개까지.
 - `taints`: 노드의 taint (`key`, `value`, `effect`), 50개까지.
-- `podLabels`: `namespace` 를 줬을 때 그 네임스페이스 Pod 의 라벨 (셀렉터 추천). 주지 않으면 비어 있다.
+- `podLabels`: `namespace` 에 적은 네임스페이스 Pod 의 라벨 (셀렉터 추천). 쉼표로 여럿을 적을 수 있고 `*` 는 모든 네임스페이스다. 주지 않으면 비어 있다.
+- `namespaceLabels`: 네임스페이스의 라벨 (`namespaceSelector` 추천).
 - `images`: 돌고 있는 Pod 의 이미지(저장소:태그), 200개까지.
 
 ## 배정 설명 GET /api/v1/resources/{uid}/scheduling

@@ -49,7 +49,7 @@ export function Integrations() {
                   {i.detail ? <span className="font-mono text-xs text-ink-3">{i.detail}</span> : null}
                 </div>
                 <p className="mt-1 text-sm text-ink-2">{i.adds}</p>
-                {i.state !== "on" ? (
+                {i.state !== "on" && i.setup ? (
                   <p className="mt-1 text-xs text-ink-3">
                     켜는 값: <code className="rounded bg-raised px-1 font-mono break-all text-ink-2">{i.setup}</code>
                   </p>

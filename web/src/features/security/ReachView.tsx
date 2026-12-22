@@ -62,7 +62,6 @@ function PolicyMaps({ scope, namespace, onPick, onPair }: { scope: string; names
     <section aria-label="정책에 적힌 규칙" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className="text-base font-bold text-ink">정책에 적힌 규칙</h3>
-        {whole && groups.length > 1 ? <span className="text-sm text-ink-2">{`걸린 정책이 달라 ${groups.length}묶음으로 나눴습니다.`}</span> : null}
         {split ? <span className="text-sm font-semibold text-st-degraded">같은 워크로드인데 파드마다 걸린 정책이 다릅니다.</span> : null}
       </div>
       <div className={`grid items-start gap-4 ${groups.length > 1 ? "min-[2200px]:grid-cols-2" : "max-w-[1200px]"}`}>

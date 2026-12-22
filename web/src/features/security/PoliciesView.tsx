@@ -1,13 +1,15 @@
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { policyChangeImpactQuery, policyChangesQuery, securityQuery } from "../../api/queries";
+import { namespacesQuery, policyChangeImpactQuery, policyChangesQuery, securityQuery } from "../../api/queries";
 import type { PolicyChange } from "../../api/types";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../components/icons";
 import { SidePanel } from "../../components/SidePanel";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { YamlEditor } from "../../components/YamlEditor";
 import { useNow } from "../../lib/clock";
+import { suggestManifest, type ManifestHints } from "../../lib/manifestComplete";
+import { catalogNames, manifestFacts, manifestSchema } from "../../lib/manifestNames";
 import { errorMessage } from "../../lib/errors";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
@@ -181,8 +183,17 @@ function PreviewPane() {
   const [url] = useUrlState();
   const ns = url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM ? url.namespace : "default";
   const [text, setText] = useState(() => TEMPLATES[0]?.text(ns) ?? "");
+  const namespaces = useQuery(namespacesQuery(null));
+  // 쓰는 자리의 키와 지금 클러스터의 라벨을 추천한다. 상대의 podSelector 는 같은 항목의 namespaceSelector 가 고른 곳의 Pod 라벨.
+  const hints: ManifestHints = {
+    namespaces: (namespaces.data?.items ?? []).map((n) => n.namespace).filter((n) => n !== "" && n !== CLUSTER_NAMESPACE_PARAM),
+    names: catalogNames,
+    facts: manifestFacts,
+    schema: manifestSchema,
+  };
   return (
-    <div className="flex max-w-[1100px] flex-col gap-4 p-5">
+    <div className="grid items-start gap-5 p-5 min-[1700px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="flex max-w-[1100px] flex-col gap-4 min-[1700px]:sticky min-[1700px]:top-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-semibold text-ink-2">예시</span>
         {TEMPLATES.map((t) => (
@@ -191,8 +202,11 @@ function PreviewPane() {
           </button>
         ))}
       </div>
-      <YamlEditor label="네트워크 정책 YAML" value={text} onChange={setText} className="h-[320px]" />
-      <PolicyPreview text={text} />
+        <YamlEditor label="네트워크 정책 YAML" value={text} onChange={setText} complete={(doc, pos) => suggestManifest(doc, pos, hints)} className="h-[360px]" />
+      </div>
+      <div className="flex max-w-[1100px] min-w-0 flex-col gap-4">
+        <PolicyPreview text={text} />
+      </div>
     </div>
   );
 }

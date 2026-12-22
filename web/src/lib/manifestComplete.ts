@@ -15,10 +15,10 @@ interface Field {
   v?: readonly string[];
   /** 값을 찾을 때 쓰는 이름 목록 */
   names?: NameSource;
-  /** 키·값을 지금 클러스터의 라벨에서 추천하는 map (node: 노드 라벨, pod: 이 네임스페이스 Pod 라벨) */
-  lab?: "node" | "pod";
+  /** 키·값을 지금 클러스터의 라벨에서 추천하는 map (node: 노드 라벨, pod: 이 네임스페이스 Pod 라벨, ns: 네임스페이스 라벨) */
+  lab?: "node" | "pod" | "ns";
   /** 값을 지금 클러스터에서 추천하는 칸 */
-  hint?: "taintKey" | "taintValue" | "image" | "podKey";
+  hint?: "taintKey" | "taintValue" | "image" | "podKey" | "nsKey";
   /** 꼭 써야 하는 하위 키 (API 서버 스키마) */
   r?: readonly string[];
 }
@@ -48,7 +48,7 @@ export type NameSource = keyof typeof NAME_SOURCES;
 
 export interface ManifestHints {
   namespaces: readonly string[];
-  /** 라벨·taint·이미지를 찾는다 (namespace 는 Pod 라벨을 모을 곳). 쓸 때만 부른다 */
+  /** 라벨·taint·이미지를 찾는다 (namespace 는 Pod 라벨을 모을 곳. 쉼표로 여럿, "*" 면 모든 곳). 쓸 때만 부른다 */
   facts?: (namespace: string) => Promise<ManifestFacts>;
   /** 이름을 찾는다 (클러스터 범위 출처는 namespace 가 ""). 쓸 때만 부른다 */
   names?: (namespace: string, resource: NameSource, prefix: string) => Promise<string[]>;
@@ -76,6 +76,7 @@ const map = (d: string): Field => ({ t: "o", d });
 
 const labels = map("라벨 (키: 값)");
 const selector = o("고를 Pod 의 라벨", { matchLabels: { ...map("이 라벨이 모두 있는 것"), lab: "pod" }, matchExpressions: a("조건 목록", { key: { ...s("라벨 키"), hint: "podKey" }, operator: s("비교", ["In", "NotIn", "Exists", "DoesNotExist"]), values: l("값 목록") }) });
+const nsSelector = o("고를 네임스페이스의 라벨", { matchLabels: { ...map("이 라벨이 모두 있는 네임스페이스"), lab: "ns" }, matchExpressions: a("조건 목록", { key: { ...s("라벨 키"), hint: "nsKey" }, operator: s("비교", ["In", "NotIn", "Exists", "DoesNotExist"]), values: l("값 목록") }) });
 const metadata = o("이름, 네임스페이스, 라벨", { name: s("이름"), namespace: s("네임스페이스"), labels, annotations: map("주석 (키: 값)") });
 const quantity = (what: string) => o(what, { cpu: s("CPU (예: 100m)"), memory: s("메모리 (예: 128Mi)"), "ephemeral-storage": s("임시 저장 공간") });
 const probe = (d: string) =>
@@ -173,7 +174,7 @@ const jobSpec = o("Job 의 내용", {
   activeDeadlineSeconds: n("이 시간(초)이 지나면 멈춤"),
   ttlSecondsAfterFinished: n("끝난 뒤 지울 때까지 초"),
 });
-const peer = a("상대", { podSelector: selector, namespaceSelector: selector, ipBlock: o("IP 범위", { cidr: s("CIDR"), except: l("뺄 범위") }) });
+const peer = a("상대", { podSelector: selector, namespaceSelector: nsSelector, ipBlock: o("IP 범위", { cidr: s("CIDR"), except: l("뺄 범위") }) });
 const npPorts = a("포트", { port: s("포트 번호나 이름"), endPort: n("범위 끝"), protocol: s("프로토콜", ["TCP", "UDP", "SCTP"]) });
 
 const SPEC: Record<string, Field> = {
@@ -391,6 +392,80 @@ export function suggestManifest(text: string, pos: number, hints: ManifestHints)
   );
 }
 
+/** 라벨을 고를 곳: 어떤 라벨 묶음에서, 어떤 설명으로 */
+interface LabelSource {
+  at: string;
+  pick: (f: ManifestFacts) => Record<string, readonly string[]>;
+  key: string;
+  value: string;
+}
+
+/**
+ * NetworkPolicy 상대(from/to 의 한 항목) 안의 podSelector 라면, 같은 항목의 namespaceSelector 가 고른 네임스페이스.
+ * 이름으로 고르면 그 이름들(쉼표), 다른 라벨이나 {} 이면 "*", namespaceSelector 가 없거나 상대 안이 아니면 "" (정책의 네임스페이스).
+ */
+export function peerSpaces(lines: readonly string[], row: number, indent: number): string {
+  // 커서를 품은 podSelector
+  let need = indent;
+  let at = -1;
+  let c = 0;
+  for (let i = row - 1; i >= 0; i--) {
+    const line = lines[i] ?? "";
+    if (blank(line)) continue;
+    const dash = DASH.exec(line);
+    const ci = dash ? (dash[0] ?? "").length : indentOf(line);
+    if (ci >= need) continue;
+    need = ci;
+    const key = KEY.exec(line)?.[2];
+    if (key === "podSelector") {
+      at = i;
+      c = ci;
+      break;
+    }
+    if (key === "from" || key === "to" || key === "spec") return "";
+  }
+  if (at < 0) return "";
+  // 그 항목의 처음 (- 로 시작하는 줄)
+  let start = at;
+  for (; start >= 0; start--) {
+    const line = lines[start] ?? "";
+    if (blank(line)) continue;
+    const dash = DASH.exec(line);
+    if (dash && (dash[0] ?? "").length === c) break;
+    if (indentOf(line) < c) return "";
+  }
+  if (start < 0) return "";
+  const item = [lines[start] ?? ""];
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    if (blank(line)) continue;
+    const dash = DASH.exec(line);
+    if ((dash && (dash[0] ?? "").length === c) || indentOf(line) < c) break;
+    item.push(line);
+  }
+  const text = item.join("\n");
+  if (!/namespaceSelector:/.test(text)) return "";
+  const names = new Set<string>();
+  for (const m of text.matchAll(/kubernetes\.io\/metadata\.name:\s*["']?([\w.-]+)/g)) if (m[1]) names.add(m[1]);
+  const ex = /key:\s*["']?kubernetes\.io\/metadata\.name["']?\s*\n\s*operator:\s*In\s*\n\s*values:\s*(\[[^\]]*\]|(?:\n\s*-\s*[^\n]+)+)/.exec(text);
+  for (const v of (ex?.[1] ?? "").replace(/[[\]]/g, "").split(/[,\n]/)) {
+    const t = v.replace(/^\s*-\s*/, "").replace(/["']/g, "").trim();
+    if (t) names.add(t);
+  }
+  return names.size ? [...names].join(",") : "*";
+}
+
+/** 값 목록 항목(- 값) 위에 있는 같은 조건의 key */
+function exprKey(lines: readonly string[], row: number): string {
+  for (let i = row - 1; i >= Math.max(0, row - 30); i--) {
+    const line = lines[i] ?? "";
+    const m = /^\s*(?:-\s+)?key:\s*["']?([\w./-]+)/.exec(line);
+    if (m) return m[1] ?? "";
+    if (/^\s*(?:-\s+)?matchExpressions:/.test(line)) return "";
+  }
+  return "";
+}
+
 function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field): CompleteResult | Promise<CompleteResult | null> | null {
   const all = text.split("\n");
   const lines = text.slice(0, pos).split("\n");
@@ -398,6 +473,23 @@ function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field)
   const before = lines[row] ?? "";
   const lineStart = pos - before.length;
   const nsOf = () => hints.namespace || (/^\s+namespace:\s*["']?([\w.-]+)/m.exec(text)?.[1] ?? "");
+  const facts = hints.facts;
+  /** 라벨을 고를 곳. Pod 라벨은 상대의 namespaceSelector 가 고른 곳, 없으면 정책의 네임스페이스에서 */
+  const source = (lab: "node" | "pod" | "ns", indent: number): LabelSource | null => {
+    if (lab === "node") return { at: "", pick: (f) => f.nodeLabels, key: "노드 라벨", value: "노드에 있는 값" };
+    if (lab === "ns")
+      return {
+        at: "",
+        pick: (f) => ({ [NS_LABEL]: hints.namespaces.length ? hints.namespaces : (f.namespaceLabels?.[NS_LABEL] ?? []), ...Object.fromEntries(Object.entries(f.namespaceLabels ?? {}).filter(([k]) => k !== NS_LABEL)) }),
+        key: "네임스페이스 라벨",
+        value: "네임스페이스",
+      };
+    const at = peerSpaces(all, row, indent) || nsOf();
+    if (!at) return null;
+    const where = at === "*" ? "모든 네임스페이스" : at.split(",").join(", ");
+    return { at, pick: (f) => f.podLabels, key: `${where} Pod 의 라벨`, value: `${where} Pod 에 있는 값` };
+  };
+  const labOf = (path: readonly string[], f: Field | null): "node" | "pod" | "ns" | null => (nsMatch(path) ? "ns" : f?.lab && !f.f ? f.lab : null);
 
   // 키: 값
   const kv = /^(\s*)(-\s+)?([\w./-]+):\s+(["']?)([^"'#]*)$/.exec(before);
@@ -412,13 +504,13 @@ function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field)
       const opts = values.filter((v) => v.toLowerCase().startsWith(prefix.toLowerCase()) && v !== prefix);
       return opts.length ? { from, options: opts.map((v) => ({ label: v, apply: quoted ? v : quote(v), ...(detail ? { detail } : {}) })) } : null;
     };
-    if (nsMatch(base) && key === NS_LABEL) return wrap(hints.namespaces, "네임스페이스");
+    if (nsMatch(base) && key === NS_LABEL && (hints.namespaces.length || !facts)) return wrap(hints.namespaces, "네임스페이스");
     const parent = lookup(root, base);
-    if (parent?.lab && !parent.f && hints.facts && !nsMatch(base)) {
-      const lab = parent.lab;
-      const ns = nsOf();
-      if (lab === "pod" && !ns) return null;
-      return hints.facts(ns).then((f) => wrap((lab === "node" ? f.nodeLabels : f.podLabels)[key] ?? [], lab === "node" ? "노드에 있는 값" : "이 네임스페이스 Pod 에 있는 값"), () => null);
+    const lab = labOf(base, parent);
+    if (lab && facts) {
+      const src = source(lab, contentIndent);
+      if (!src) return null;
+      return facts(src.at).then((f) => wrap(src.pick(f)[key] ?? [], src.value), () => null);
     }
     const field = lookup(root, [...base, key]);
     if (!field) return null;
@@ -429,11 +521,14 @@ function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field)
       if (!ns) return null;
       return hints.names(ns, field.names, prefix).then((names) => wrap(names, "이 네임스페이스에 있는 것"), () => null);
     }
-    if (field.hint && hints.facts) {
+    if ((field.hint === "podKey" || field.hint === "nsKey") && facts) {
+      const src = source(field.hint === "nsKey" ? "ns" : "pod", contentIndent);
+      if (!src) return null;
+      return facts(src.at).then((f) => wrap(Object.keys(src.pick(f)), src.key), () => null);
+    }
+    if (field.hint && facts) {
       const hint = field.hint;
-      const ns = nsOf();
-      if (hint === "podKey" && !ns) return null;
-      return hints.facts(ns).then((f) => {
+      return facts(nsOf()).then((f) => {
         switch (hint) {
           case "taintKey":
             return wrap([...new Set(f.taints.map((t) => t.key))], "노드의 taint");
@@ -441,8 +536,8 @@ function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field)
             return wrap([...new Set(f.taints.flatMap((t) => (t.value ? [t.value] : [])))], "노드의 taint 값");
           case "image":
             return wrap(f.images, "돌고 있는 이미지");
-          case "podKey":
-            return wrap(Object.keys(f.podLabels), "이 네임스페이스 Pod 의 라벨");
+          default:
+            return null;
         }
       }, () => null);
     }
@@ -452,15 +547,25 @@ function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field)
   // - 값 (값 목록의 항목)
   const item = /^(\s*)-\s+(["']?)([\w./*-]*)$/.exec(before);
   if (item) {
-    const path = pathAt(all, row, (item[1] ?? "").length, true);
+    const indent = (item[1] ?? "").length;
+    const path = pathAt(all, row, indent, true);
     const field = lookup(root, path);
     const prefix = item[3] ?? "";
+    const quoted = (item[2] ?? "") !== "";
     const from = pos - prefix.length;
-    if (field?.t === "l" && field.v) return { from, options: field.v.filter((v) => v.startsWith(prefix)).map((v) => ({ label: v })) };
-    if (field?.t === "a" && field.f) {
-      const indent = (item[1] ?? "").length + 2;
-      return { from, options: keyOptions(field.f, new Set(), indent, prefix, field.r) };
+    // 조건(matchExpressions)의 값: 같은 조건의 key 에 맞는 라벨 값
+    if (path.length >= 3 && path[path.length - 1] === "values" && path[path.length - 3] === "matchExpressions" && facts) {
+      const key = exprKey(all, row);
+      const sel = path.slice(0, -3);
+      const src = key ? source(sel[sel.length - 1] === "namespaceSelector" ? "ns" : "pod", indent) : null;
+      if (!src) return null;
+      return facts(src.at).then((f) => {
+        const opts = (src.pick(f)[key] ?? []).filter((v) => v.toLowerCase().startsWith(prefix.toLowerCase()) && v !== prefix);
+        return opts.length ? { from, options: opts.map((v) => ({ label: v, apply: quoted ? v : quote(v), detail: src.value })) } : null;
+      }, () => null);
     }
+    if (field?.t === "l" && field.v) return { from, options: field.v.filter((v) => v.startsWith(prefix)).map((v) => ({ label: v })) };
+    if (field?.t === "a" && field.f) return { from, options: keyOptions(field.f, new Set(), indent + 2, prefix, field.r) };
     return null;
   }
 
@@ -473,19 +578,21 @@ function suggestIn(text: string, pos: number, hints: ManifestHints, root: Field)
     if (indent > 0 && path.length === 0) return null;
     if (hints.edit && path.length === 0) return null;
     const from = lineStart + indent;
-    if (nsMatch(path)) {
-      return NS_LABEL.startsWith(prefix) && !siblings(all, row, indent).has(NS_LABEL) ? { from, options: [{ label: NS_LABEL, detail: "네임스페이스 이름으로 고르기", apply: `${NS_LABEL}: ` }] } : null;
-    }
     const field = lookup(root, path);
-    if (field?.lab && !field.f && hints.facts) {
-      const lab = field.lab;
-      const ns = nsOf();
-      if (lab === "pod" && !ns) return null;
+    const lab = labOf(path, field);
+    if (lab) {
       const used = siblings(all, row, indent);
-      return hints.facts(ns).then((f) => {
-        const keys = Object.keys(lab === "node" ? f.nodeLabels : f.podLabels).filter((k) => !used.has(k) && k.toLowerCase().startsWith(prefix.toLowerCase()));
-        return keys.length ? { from, options: keys.map((k) => ({ label: k, detail: lab === "node" ? "노드 라벨" : "이 네임스페이스 Pod 의 라벨", apply: `${k}: ` })) } : null;
-      }, () => null);
+      const only: CompleteResult | null = lab === "ns" && NS_LABEL.startsWith(prefix) && !used.has(NS_LABEL) ? { from, options: [{ label: NS_LABEL, detail: "네임스페이스 이름으로 고르기", apply: `${NS_LABEL}: ` }] } : null;
+      if (!facts) return only;
+      const src = source(lab, indent);
+      if (!src) return null;
+      return facts(src.at).then(
+        (f) => {
+          const keys = Object.keys(src.pick(f)).filter((k) => !used.has(k) && k.toLowerCase().startsWith(prefix.toLowerCase()));
+          return keys.length ? { from, options: keys.map((k) => ({ label: k, detail: k === NS_LABEL ? "네임스페이스 이름으로 고르기" : src.key, apply: `${k}: ` })) } : null;
+        },
+        () => only,
+      );
     }
     if (!field?.f) return null;
     const fields = hints.edit && path.length === 1 && path[0] === "metadata" ? Object.fromEntries(Object.entries(field.f).filter(([k]) => EDIT_METADATA.has(k))) : field.f;
