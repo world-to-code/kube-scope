@@ -58,10 +58,14 @@ type Lens struct {
 	Resource string   `json:"resource"`
 	Kind     string   `json:"kind"`
 	// As 는 저장할 종류 이름이다. 다른 종류와 Kind 가 같을 때만 쓴다 (예: Gateway.networking.istio.io).
-	As      string   `json:"as,omitempty"`
-	Cluster bool     `json:"cluster,omitempty"`
-	Project string   `json:"project"`
-	Role    string   `json:"role"`
+	As      string `json:"as,omitempty"`
+	Cluster bool   `json:"cluster,omitempty"`
+	Project string `json:"project"`
+	Role    string `json:"role"`
+	// Shape 는 관계 그래프에서 빌릴 윤곽이다 (기본 종류 이름이나 split, exit). 웹만 쓴다.
+	Shape string `json:"shape"`
+	// Short 는 관계 그래프 배지의 약칭이다. 웹만 쓴다.
+	Short   string   `json:"short"`
 	Label   string   `json:"label"`
 	Keep    []string `json:"keep"`
 	Status  Status   `json:"status"`
@@ -107,7 +111,7 @@ func validate(ls []Lens) error {
 	}
 	seen, kinds := map[string]bool{}, map[string]string{}
 	for _, l := range ls {
-		if l.Group == "" || l.Resource == "" || l.Kind == "" || len(l.Versions) == 0 || l.Label == "" {
+		if l.Group == "" || l.Resource == "" || l.Kind == "" || len(l.Versions) == 0 || l.Label == "" || l.Shape == "" || l.Short == "" {
 			return fmt.Errorf("%s: group, versions, resource, kind, label 이 필요합니다", l.Key())
 		}
 		if !roles[l.Role] {

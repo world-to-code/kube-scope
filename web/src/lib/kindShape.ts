@@ -1,5 +1,5 @@
 import type { Kind } from "../api/types";
-import { lensOf, type LensRole } from "./lens";
+import { LENSES, lensKind, lensOf } from "./lens";
 
 /** 종류별 외곽선. 글자를 읽지 않아도 구분되게 종류마다 윤곽이 다르다 (색은 상태에만 쓴다). */
 export interface KindShape {
@@ -19,23 +19,19 @@ function roundRect(x: number, y: number, w: number, h: number, r: number): strin
   return `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 }
 
-/** 생태계 종류(렌즈)는 하는 일이 같은 기본 종류의 윤곽을 빌린다: 경로 규칙은 HTTPRoute, 통신 보안은 방패, 백업은 원통. */
-const ROLE_SHAPE: Record<LensRole, Kind> = {
-  route: "HTTPRoute", mesh: "PodDisruptionBudget", deploy: "Application", source: "ConfigMap", scale: "HorizontalPodAutoscaler",
-  cert: "Certificate", secret: "ServiceAccount", observe: "ResourceQuota", backup: "PersistentVolume", data: "Cluster",
-  serverless: "InferenceService", node: "Node",
-};
+/** 같은 윤곽을 빌린 렌즈 중 몇 번째인지 (표의 순서). 표시 줄의 개수가 된다. */
+const LENS_RANK = new Map<string, number>();
+{
+  const seen = new Map<string, number>();
+  for (const l of LENSES) {
+    const n = (seen.get(l.shape) ?? 0) + 1;
+    seen.set(l.shape, n);
+    LENS_RANK.set(lensKind(l), n);
+  }
+}
 
 /** w×h 안에 들어가는 윤곽. 작은 배지와 그래프의 큰 노드가 같은 함수를 쓴다. */
 export function kindShape(kind: Kind, w: number, h: number): KindShape {
-  const lens = lensOf(kind);
-  if (lens) {
-    // 빌린 윤곽에 왼쪽 위 모서리를 가로지르는 짧은 줄 하나: 기본 종류와 구별되는 표시
-    const base = kindShape(ROLE_SHAPE[lens.role], w, h);
-    const p = h > 30 ? 2 : 1;
-    const c = Math.min(h * 0.28, 18) * 0.8;
-    return { ...base, lines: [...base.lines, `M${p} ${p + c}L${p + c} ${p}`] };
-  }
   const p = h > 30 ? 2 : 1; // 테두리가 잘리지 않게 두는 여백
   const l = p;
   const t = p;
@@ -47,6 +43,24 @@ export function kindShape(kind: Kind, w: number, h: number): KindShape {
   const step = Math.max(2, h * 0.08); // 겹친 장의 간격
   const round = Math.min(8, h * 0.18);
   const shape = (body: string, padX: number, back: string[] = [], lines: string[] = []): KindShape => ({ body, back, lines, padX });
+
+  const lensOutline = (name: "split" | "exit"): KindShape => {
+    const q = (b - t) / 4;
+    return name === "split"
+      ? shape(poly([l, t], [r - cut, t], [r, t + q], [r - cut, mid], [r, b - q], [r - cut, b], [l, b]), 14) // 오른쪽이 두 갈래로 나뉘는 판 (판별 나눔)
+      : shape(poly([l + cut, t], [r - cut, t], [r, mid], [r - cut, b], [l, b]), cut + 4); // 기울어 들어와 밖으로 뾰족한 판 (바깥 주소)
+  };
+  const lens = lensOf(kind);
+  if (lens) {
+    // 생태계 종류(렌즈)는 표의 shape 윤곽을 빌리고, 왼쪽 위 모서리에 짧은 사선을 몇 번째인지만큼 긋는다.
+    const base = lens.shape === "split" || lens.shape === "exit" ? lensOutline(lens.shape) : kindShape(lens.shape as Kind, w, h);
+    const gap = Math.max(2, h * 0.07);
+    const ticks = Array.from({ length: LENS_RANK.get(kind) ?? 1 }, (_, i) => {
+      const c = Math.max(1, cut * 0.9 - i * gap);
+      return `M${l} ${t + c}L${l + c} ${t}`;
+    });
+    return { ...base, lines: [...base.lines, ...ticks] };
+  }
 
   switch (kind) {
     case "Pod": // 알약

@@ -42,7 +42,8 @@ flowchart LR
 ```
 
 - **목록**: 역할의 메뉴(네트워크, 구성, 저장소, 클러스터, 애드온, 워크로드)에 종류마다 탭이 생깁니다. 하나도 없는 종류는 탭을 숨깁니다. 칸은 종류마다 다릅니다. VirtualService 는 호스트, 입구, 나눔, ScaledObject 는 대상, 신호, 최소, 최대입니다.
-- **관계 그래프**: 가리키는 것이 선이 됩니다. 요청 경로(VirtualService, DestinationRule)는 맨 앞 열에 따로 줄을 이루고, 통신 보안 정책은 고른 Pod 에, 자동 확장은 대상 워크로드에 이어집니다.
+- **관계 그래프**: 가리키는 것이 선이 됩니다. 입구에서 경로 규칙으로 가는 사슬(Istio Gateway → VirtualService)은 한 줄로 이어 놓고, 마지막 경로 규칙에서 Service 로 선이 갑니다. Service 만 가리키는 것(DestinationRule, ServiceMonitor)은 EndpointSlice 처럼 그 Service 밑에 들여 놓습니다. 통신 보안 정책은 고른 Pod 에, 자동 확장은 대상 워크로드에 이어집니다.
+- **도형과 약칭**: 하는 일이 비슷한 기본 종류의 윤곽을 빌리고(Istio Gateway 는 아치, VirtualService 는 길, DestinationRule 은 갈라지는 판), 왼쪽 위 사선으로 기본 종류와 구별합니다. 배지 약칭(IGW, VS, DR)은 모든 종류에서 서로 다릅니다.
 - **상세**: 프로젝트와 하는 일(예: `Istio · 요청 경로 규칙`)을 제목으로, 담은 칸을 사람이 읽는 이름으로 보입니다. 원문은 YAML 에서 실시간으로 읽습니다.
 - **상태**: Ready 조건이나 단계(phase)를 읽어 정상, 대기, 나빠짐, 오류로 나눕니다. Flux 의 `DependencyNotReady` 처럼 기다리는 이유면 대기, `BuildFailed` 처럼 실패면 오류입니다.
 
@@ -56,4 +57,4 @@ flowchart LR
 
 ## 종류 더하기
 
-종류는 표 한 줄(`internal/lens/lenses.json`)로 더합니다. 볼 종류(그룹, 판, 복수형), 남길 칸의 경로, 상태 규칙, 가리키는 것(이름·호스트·셀렉터)과 선의 종류, 목록의 칸을 적습니다. 에이전트의 읽기 권한(`deploy/kubescope-agent/rbac.yaml`)에도 같은 줄을 더하고 `go run ./hack/genchart` 로 차트를 만듭니다. 시험이 표와 권한, 웹의 사본이 맞는지 확인합니다.
+종류는 표 한 줄(`internal/lens/lenses.json`)로 더합니다. 볼 종류(그룹, 판, 복수형), 그래프의 윤곽(`shape`)과 약칭(`short`), 남길 칸의 경로, 상태 규칙, 가리키는 것(이름·호스트·셀렉터)과 선의 종류, 목록의 칸을 적습니다. 에이전트의 읽기 권한(`deploy/kubescope-agent/rbac.yaml`)에도 같은 줄을 더하고 `go run ./hack/genchart` 로 차트를 만듭니다. 시험이 표와 권한, 웹의 사본이 맞는지 확인합니다.

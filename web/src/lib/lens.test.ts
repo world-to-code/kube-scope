@@ -20,6 +20,10 @@ describe("렌즈 표", () => {
     expect(kindLabel("Gateway.networking.istio.io")).toBe("Gateway (Istio)");
     expect(kindLabel("VirtualService")).toBe("VirtualService");
     expect(KIND_SHORT.VirtualService).toBe("VS");
+    expect(KIND_SHORT["Gateway.networking.istio.io"]).toBe("IGW");
+    // 그래프 배지의 약칭은 모든 종류에서 서로 다르다
+    const shorts = Object.values(KIND_SHORT);
+    expect(new Set(shorts).size).toBe(shorts.length);
     expect(isClusterScoped("NodePool")).toBe(true);
     expect(LENS_KINDS).toHaveLength(LENSES.length);
   });
