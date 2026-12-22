@@ -11,12 +11,13 @@ import { TimeText } from "../../components/TimeText";
 import { useNow } from "../../lib/clock";
 import { reasonLine } from "../../lib/feedText";
 import { causesOf, findIncident, momentsOf, type Cause } from "../../lib/incidentDetail";
-import { LEVEL_LABEL, causeWarning, durationText, headline, incidentFixes, incidentReplay, spanOf, warningTitle } from "../../lib/incidents";
+import { LEVEL_LABEL, causeChange, causeWarning, durationText, headline, incidentFixes, incidentReplay, spanOf, warningTitle } from "../../lib/incidents";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, withView } from "../../lib/params";
 import { fixesLink } from "../../lib/recordLinks";
 import { formatElapsed } from "../../lib/replay";
 import { parseTime } from "../../lib/time";
+import { CauseChange } from "./CauseChange";
 import { useFixesVisible } from "../../lib/useFixesVisible";
 import { AskAbout } from "../channels/AskAbout";
 import { StateBadge } from "../fixes/StateBadge";
@@ -63,7 +64,7 @@ export function Members({ it }: { it: Incident }) {
                 </td>
                 <td className="px-3 py-2">
                   <span className="flex flex-wrap items-baseline gap-x-2">
-                    <TimeText iso={m.start} relative={false} />
+                    <TimeText iso={m.start} relative={false} dated />
                     <span className="text-xs text-ink-3">{end === null ? "부터 지금까지" : end === start ? "순간" : `부터 ${formatElapsed(end - start)}`}</span>
                   </span>
                 </td>
@@ -129,7 +130,7 @@ function Warnings({ it }: { it: Incident }) {
           </span>
           <span className="text-sm break-words text-ink-2">{w.message}</span>
           <span className="text-xs text-ink-3">
-            {w.resource.name} · 마지막 <TimeText iso={w.last} relative={false} className="[&>span]:text-xs [&>span]:font-normal [&>span]:text-ink-3" />
+            {w.resource.name} · 마지막 <TimeText iso={w.last} relative={false} dated className="[&>span]:text-xs [&>span]:font-normal [&>span]:text-ink-3" />
           </span>
         </li>
       ))}
@@ -143,6 +144,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
   const [url] = useUrlState();
   const [sp, setSp] = useSearchParams();
   const evidence = useQuery(incidentEvidenceQuery({ root: it.root.uid, start: it.start, end: it.end }));
+  const cause = causeChange(evidence.data?.findings ?? []);
   const fixesVisible = useFixesVisible();
   const allFixes = useQuery({ ...fixesQuery(false, it.root.namespace), enabled: fixesVisible }).data?.items ?? NO_FIXES;
   const fixes = incidentFixes(it, allFixes, now);
@@ -200,10 +202,10 @@ function Detail({ it, now }: { it: Incident; now: number }) {
           <b className={ongoing ? tone : "text-st-healthy"}>{ongoing ? "진행 중" : "끝남"}</b>
           <span className="font-semibold text-ink">{durationText(it, now)}</span>
           <span className="inline-flex items-baseline gap-1 before:mr-1 before:content-['·']">
-            <TimeText iso={it.start} relative={false} />
+            <TimeText iso={it.start} relative={false} dated />
             {it.end !== null ? (
               <>
-                ~ <TimeText iso={it.end} relative={false} />
+                ~ <TimeText iso={it.end} relative={false} dated />
               </>
             ) : (
               "부터"
@@ -215,6 +217,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
             </span>
           ))}
         </p>
+        {cause ? <CauseChange f={cause} start={it.start} /> : null}
         <div className="mt-2 flex flex-wrap gap-2">
           {replay ? (
             <Link to={replay} className={ACTION} title="장애 10분 전부터 관련 리소스가 어떻게 움직였는지 순서대로 봅니다">

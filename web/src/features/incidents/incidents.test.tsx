@@ -106,7 +106,10 @@ describe("장애", () => {
     // 변경은 원인이 따로 있으면 경과에만 적는다
     expect(within(cause).queryByText(/kubectl-edit/)).toBeNull();
     const course = screen.getByRole("list", { name: "경과" });
-    expect(within(course).getAllByRole("listitem").map((li) => li.textContent).join("|")).toMatch(/kubectl-edit 로 직접 수정.*장애 시작.*컨테이너 재시작.*이어지는 중/);
+    expect(within(course).getAllByRole("listitem").map((li) => li.textContent).join("|")).toMatch(/kubectl edit 로 직접 수정.*장애 시작.*컨테이너 재시작.*이어지는 중/);
+    // 머리: 오늘이어도 날짜가 붙고, 원인이 된 변경이 명령 이름으로 나온다
+    expect(screen.getByRole("article").querySelector("header")?.textContent).toMatch(/\d\d-\d\d \d\d:\d\d:\d\d/);
+    expect(screen.getByRole("region", { name: "원인이 된 변경" }).textContent).toMatch(/직접 수정.*kubectl edit 로 직접 바꿈/);
     expect(screen.getByRole("link", { name: "재연으로 보기" }).getAttribute("href")).toMatch(/^\/replay\/d\?/);
     expect(screen.getByRole("link", { name: "로그 보기" }).getAttribute("href")).toMatch(/^\/inspect\/p\?.*view=logs/);
     expect(screen.queryByText("Back-off restarting failed container")).toBeNull();

@@ -40,11 +40,11 @@ export function Restarts({ restarts }: { restarts: Restart[] }) {
               </td>
               <td className="tnum px-3 py-1.5 text-right font-semibold text-ink">{g.count}</td>
               <td className="px-3 py-1.5 text-ink-2">
-                <TimeText iso={g.first} relative={false} />
+                <TimeText iso={g.first} relative={false} dated />
                 {g.last !== g.first ? (
                   <>
                     {" ~ "}
-                    <TimeText iso={g.last} relative={false} />
+                    <TimeText iso={g.last} relative={false} dated />
                   </>
                 ) : null}
               </td>
@@ -61,7 +61,7 @@ export function Restarts({ restarts }: { restarts: Restart[] }) {
           <ul aria-label="재시작 시각" className="mt-1 columns-1 gap-6 text-xs text-ink-2 sm:columns-2 lg:columns-3">
             {restarts.map((r, i) => (
               <li key={`${r.at}-${r.pod.uid}-${r.container}-${i}`} className="tnum py-0.5">
-                <TimeText iso={r.at} relative={false} />
+                <TimeText iso={r.at} relative={false} dated />
                 {` ${groups.size > 1 ? `${r.pod.name} / ${r.container} · ` : ""}${r.reason || "이유 모름"}${r.exitCode !== null ? ` (${r.exitCode})` : ""}`}
               </li>
             ))}

@@ -126,6 +126,13 @@ export function formatClock(ms: number, ref: number = Date.now()): string {
   return sameDay(d, new Date(ref)) ? clock : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock}`;
 }
 
+/** 날짜를 늘 붙인 시각 (로컬): 월-일 시:분:초, 기준 시각과 해가 다르면 연도까지. 장애처럼 나중에 다시 보는 기록에 쓴다. */
+export function formatDated(ms: number, ref: number = Date.now()): string {
+  const d = new Date(ms);
+  const clock = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  return d.getFullYear() === new Date(ref).getFullYear() ? clock : `${d.getFullYear()}-${clock}`;
+}
+
 /** 연-월-일 시:분:초 (로컬). 툴팁과 배너용. */
 export function formatFull(ms: number): string {
   const d = new Date(ms);

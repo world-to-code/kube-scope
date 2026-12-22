@@ -85,23 +85,24 @@ type rolloutAt struct {
 }
 
 type evidence struct {
-	From       time.Time          `json:"from"`
-	To         time.Time          `json:"to"`
-	Findings   []finding          `json:"findings"`
-	Restarts   []restartItem      `json:"restarts"`
-	Exits      []exitItem         `json:"exits"`
-	Containers []containerLimits  `json:"containers"`
-	Diffs      []specDiff         `json:"diffs"`
-	Edits      []editItem         `json:"edits"`
-	Rollouts   []rolloutAt        `json:"rollouts"`
-	Deploys    []deploy           `json:"deploys"`
-	Configs    []configChangeItem `json:"configs"`
-	Usage      *usageResponse     `json:"usage"`
-	Throttle   []throttleItem     `json:"throttle"` // Prometheus 가 있을 때: 장애 앞뒤로 CPU 한도에 막힌 비율
-	Warnings   []incidentWarning  `json:"warnings"`
-	Nodes      []incidentMember   `json:"nodes"`
-	Truncated  bool               `json:"truncated"`
-	Stretches  []incidentMember   `json:"members"`
+	From       time.Time           `json:"from"`
+	To         time.Time           `json:"to"`
+	Findings   []finding           `json:"findings"`
+	Restarts   []restartItem       `json:"restarts"`
+	Exits      []exitItem          `json:"exits"`
+	Containers []containerLimits   `json:"containers"`
+	Diffs      []specDiff          `json:"diffs"`
+	Edits      []editItem          `json:"edits"`
+	Rollouts   []rolloutAt         `json:"rollouts"`
+	Deploys    []deploy            `json:"deploys"`
+	Configs    []configChangeItem  `json:"configs"`
+	Actors     []store.ChangeActor `json:"actors"` // KubeScope 에서 이 리소스들을 바꾼 사람
+	Usage      *usageResponse      `json:"usage"`
+	Throttle   []throttleItem      `json:"throttle"` // Prometheus 가 있을 때: 장애 앞뒤로 CPU 한도에 막힌 비율
+	Warnings   []incidentWarning   `json:"warnings"`
+	Nodes      []incidentMember    `json:"nodes"`
+	Truncated  bool                `json:"truncated"`
+	Stretches  []incidentMember    `json:"members"`
 }
 
 type throttleItem struct {
@@ -296,7 +297,7 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 		return nil, err
 	}
 	ev := evidence{From: from, To: to, Truncated: truncated, Findings: []finding{}, Restarts: []restartItem{}, Exits: []exitItem{}, Containers: []containerLimits{},
-		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Throttle: []throttleItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
+		Diffs: []specDiff{}, Edits: []editItem{}, Rollouts: []rolloutAt{}, Deploys: []deploy{}, Configs: []configChangeItem{}, Actors: []store.ChangeActor{}, Throttle: []throttleItem{}, Warnings: []incidentWarning{}, Nodes: []incidentMember{}}
 	rootRef := refOf(rootRow)
 
 	// 리소스마다 관측을 나눈다 (이미 uid, 시각 순이다).
@@ -420,6 +421,20 @@ func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 			ev.Configs = append(ev.Configs, configChangeItem{At: c.At.UTC(), ConfigMap: ref, Keys: c.Keys, More: c.More, Hidden: c.Hidden})
 		}
 	}
+	// 배포의 커밋(제목, 작성자, PR)과, KubeScope 에서 바꾼 사람.
+	s.describeDeploys(ctx, ev.Deploys)
+	var cmNames []string
+	for uid := range cmSet {
+		if row, ok := st.Get(uid); ok {
+			cmNames = append(cmNames, row.Namespace+"/"+row.Name)
+		}
+	}
+	slices.Sort(cmNames)
+	actors, err := s.store.ChangeActors(ctx, uids, cmNames, from, to)
+	if err != nil {
+		return nil, err
+	}
+	ev.Actors = append(ev.Actors, actors...)
 	if len(nodeSet) > 0 {
 		ss, _, err := s.stretches(ctx, store.ProblemFilter{UIDs: slices.Sorted(mapsKeys(nodeSet)), From: start.Add(-usageBefore), To: to})
 		if err != nil {
@@ -731,7 +746,19 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 	}
 	for _, d := range ev.Deploys {
 		if lv := level(d.DeployedAt); lv != "" {
-			out = append(out, finding{Code: "deploy", Level: lv, At: at(d.DeployedAt), Resource: &d.Application, Data: map[string]any{"revision": d.Revision, "username": d.Username}})
+			data := map[string]any{"revision": d.Revision, "username": d.Username}
+			if d.Commit != nil {
+				data["commit"] = d.Commit
+			}
+			if d.Change != nil {
+				data["change"] = d.Change
+			}
+			out = append(out, finding{Code: "deploy", Level: lv, At: at(d.DeployedAt), Resource: &d.Application, Data: data})
+		}
+	}
+	for _, a := range ev.Actors {
+		if lv := level(a.At); lv != "" {
+			out = append(out, finding{Code: "kubescope", Level: lv, At: at(a.At), Data: map[string]any{"actor": a.Actor, "login": a.Login, "action": a.Action, "target": a.Target, "key": a.Key}})
 		}
 	}
 	for _, c := range ev.Configs {

@@ -616,7 +616,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 
 ```ts
 { from: string; to: string; truncated: boolean;
-  findings: Array<{ code: string;                       // oom, crash, capacity, scheduling, volume, image, config, evicted, liveness, security, node, cpu, spec, manual, rollout, deploy, configmap …
+  findings: Array<{ code: string;                       // oom, crash, capacity, scheduling, volume, image, config, evicted, liveness, security, node, cpu, spec, manual, kubescope, rollout, deploy, configmap …
                     level: "cause" | "likely" | "context";   // 기록으로 확인됨 | 시간이 맞는 후보 | 참고
                     at?: string; resource?: ResourceRef; container?: string; data: object }>;
   restarts: Array<{ at: string; pod: ResourceRef; container: string; reason: string; exitCode: number | null; count: number }>;
@@ -624,6 +624,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
   usage: object | null }                                // /resources/{uid}/usage 와 같은 모양. 없으면 null
 ```
 - 워크로드 아래의 관측에서 재시작, 종료 코드, 컨테이너 한도, 템플릿 변경(이미지·한도·복제본)과 바꾼 도구를 모은다. `kubectl annotate` 같은 잡음은 원인 후보에서 뺀다.
+- `deploy` 의 `data.commit` 은 배포 커밋의 제목·작성자·PR, `data.change` 는 앱 경로를 마지막으로 바꾼 커밋이다 (저장소 연결이 있을 때만, `/rollouts` 와 같은 방법). `kubescope` 는 KubeScope 에서 끝까지 해낸 변경이다: `data` 는 `actor`, `login`, `action`(resource.patch, resource.delete, workload.restart, workload.scale, configmap.value.edit), `target`, `key`. 대상은 워크로드 아래 리소스의 UID 와 쓰는 ConfigMap 이름으로 잇고, 미리 보기와 거부된 것은 뺀다.
 - 격리로 ReplicaSet 이 놓아 준 Pod 처럼 구간 안에서 한때 하위였던 리소스도 넣는다. 보안 격리가 있으면 `security` 가 온다.
 
 ## GET /api/v1/quarantine?namespace=&at= · GET /api/v1/quarantine/{uid}

@@ -39,12 +39,12 @@ function Row({ it, now, fixes, search }: { it: Incident; now: number; fixes: Fix
             <span className={open ? `font-semibold ${it.severe ? "text-st-error" : "text-st-degraded"}` : "text-ink-2"}>{headline(it)}</span>
             {fix ? <StateBadge fix={fix} /> : null}
           </span>
-          <span className="tnum text-xs text-ink-3 sm:hidden">{`${durationText(it, now)} · `}<TimeText iso={it.start} relative={false} /></span>
+          <span className="tnum text-xs text-ink-3 sm:hidden">{`${durationText(it, now)} · `}<TimeText iso={it.start} relative={false} dated /></span>
         </span>
         <span className="tnum hidden flex-col items-end sm:flex">
           <span className={`text-sm leading-6 font-semibold ${open ? "text-ink" : "text-ink-2"}`}>{durationText(it, now)}</span>
           <span className="inline-flex items-baseline gap-1 text-xs text-ink-3">
-            <TimeText iso={it.start} relative={false} className="[&>span]:text-xs [&>span]:font-normal [&>span]:text-ink-3" />
+            <TimeText iso={it.start} relative={false} dated className="[&>span]:text-xs [&>span]:font-normal [&>span]:text-ink-3" />
             시작
           </span>
         </span>

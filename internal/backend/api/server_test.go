@@ -32,6 +32,7 @@ type fakeReader struct {
 	events         []store.EventRow
 	changes        []store.ChangeRow
 	buckets        []store.Bucket
+	actors         []store.ChangeActor
 	obs            []store.ObservationRow
 	owners         map[string]store.OwnerRow
 	quarantine     []store.QuarantineRow
@@ -144,6 +145,16 @@ func (f *fakeReader) Subtree(_ context.Context, _ string, root string, _, _ time
 func (f *fakeReader) Warnings(context.Context, string, []string, time.Time, time.Time) ([]store.WarningSum, error) {
 	return f.warnings, f.err
 }
+func (f *fakeReader) ChangeActors(_ context.Context, uids, cms []string, from, to time.Time) ([]store.ChangeActor, error) {
+	var out []store.ChangeActor
+	for _, a := range f.actors {
+		if !a.At.Before(from) && !a.At.After(to) && (slices.Contains(uids, a.UID) || slices.Contains(cms, a.Target)) {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeReader) TerminalCommands(context.Context, string, time.Time, time.Time, int) ([]store.TerminalCommand, error) {
 	return f.commands, nil
 }
