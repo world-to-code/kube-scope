@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -382,4 +383,25 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// ClusterRoleBinding 을 다룰 권한이 아직 없으면(관리기의 권한 파일을 적용하기 전) 노드 역할만 막혔다고 적고
+// 네임스페이스의 바인딩은 그대로 맞춘다. 실패로 알리면 새 버전이 준비되지 못해 배포가 멈춘다.
+func TestSyncWithoutClusterRBAC(t *testing.T) {
+	node := access.Grant{ID: "n", User: user1, Permission: access.NodeCordon, Scope: access.Scope{Resource: "nodes", Name: "n1"}, Expires: time.Now().Add(time.Hour)}
+	view := access.Grant{ID: "v", User: user1, Permission: access.ResourceView, Scope: access.Scope{Namespace: "shop", Resource: "pods", Name: "*"}}
+	st := &fakeStore{grants: []access.Grant{node, view}}
+	b, kube := build(st)
+	kube.PrependReactor("*", "clusterrolebindings", func(ktest.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(rbacv1.Resource("clusterrolebindings"), "", errors.New("RBAC"))
+	})
+	if err := b.Sync(context.Background()); err != nil {
+		t.Fatalf("실패로 알렸다: %v", err)
+	}
+	if got := writes(kube); len(got) != 1 || !strings.HasPrefix(got[0], "create shop "+access.RoleView) {
+		t.Errorf("%v", got)
+	}
+	if st.saved[access.Binding{User: user1, Role: access.RoleNodeCordon}] != store.BindingDenied {
+		t.Errorf("상태: %v", st.saved)
+	}
 }

@@ -39,11 +39,12 @@ type Store interface {
 
 // Binder 는 관리기다.
 type Binder struct {
-	store      Store
-	kube       kubernetes.Interface
-	identities string
-	log        *slog.Logger
-	last       map[access.Binding]string // 바뀐 것만 로그에 남기려고 기억한다
+	store         Store
+	kube          kubernetes.Interface
+	identities    string
+	log           *slog.Logger
+	last          map[access.Binding]string // 바뀐 것만 로그에 남기려고 기억한다
+	warnedCluster bool                      // ClusterRoleBinding 권한이 없다고 한 번 알렸다
 }
 
 func New(st Store, kube kubernetes.Interface, identities string, log *slog.Logger) *Binder {
@@ -75,21 +76,25 @@ func (b *Binder) read(rb rbacv1.RoleBinding) (access.Binding, bool) {
 }
 
 // list 는 관리기가 만든 표시가 있는 RoleBinding 과 ClusterRoleBinding 이다. ClusterRoleBinding 은 네임스페이스가 빈 RoleBinding 으로 바꿔 담는다.
-func (b *Binder) list(ctx context.Context) ([]rbacv1.RoleBinding, error) {
+// ClusterRoleBinding 을 읽을 권한이 없으면(관리기의 권한 파일을 아직 적용하지 않았다) cluster 는 false 이고 RoleBinding 만 준다.
+func (b *Binder) list(ctx context.Context) (out []rbacv1.RoleBinding, cluster bool, err error) {
 	opts := metav1.ListOptions{LabelSelector: managedLabel + "=" + manager}
 	list, err := b.kube.RbacV1().RoleBindings(metav1.NamespaceAll).List(ctx, opts)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	cluster, err := b.kube.RbacV1().ClusterRoleBindings().List(ctx, opts)
+	out = list.Items
+	crbs, err := b.kube.RbacV1().ClusterRoleBindings().List(ctx, opts)
+	if apierrors.IsForbidden(err) {
+		return out, false, nil
+	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	out := list.Items
-	for _, c := range cluster.Items {
+	for _, c := range crbs.Items {
 		out = append(out, rbacv1.RoleBinding{ObjectMeta: c.ObjectMeta, RoleRef: c.RoleRef, Subjects: c.Subjects})
 	}
-	return out, nil
+	return out, true, nil
 }
 
 func (b *Binder) remove(ctx context.Context, rb rbacv1.RoleBinding) error {
@@ -116,7 +121,7 @@ func (b *Binder) Sync(ctx context.Context) error {
 func (b *Binder) sync(ctx context.Context) (problem string, unrevoked int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
-	list, err := b.list(ctx)
+	list, cluster, err := b.list(ctx)
 	if err != nil {
 		return store.SyncRead, 0, fmt.Errorf("바인딩 목록: %s", reason(err))
 	}
@@ -138,6 +143,15 @@ func (b *Binder) sync(ctx context.Context) (problem string, unrevoked int, err e
 	states := map[access.Binding]string{}
 	for _, v := range st.Bindings(active) {
 		states[v] = ""
+		// 클러스터 전체 바인딩을 다룰 권한이 없으면 노드 역할만 막혔다고 적고 나머지는 그대로 맞춘다.
+		// 여기서 멈추면 새 버전이 준비되지 못해 배포가 멈추고, 네임스페이스의 권한도 맞추지 못한다.
+		if !cluster && v.Namespace == "" {
+			states[v] = store.BindingDenied
+		}
+	}
+	if !cluster && !b.warnedCluster {
+		b.warnedCluster = true
+		b.log.Warn("ClusterRoleBinding 을 읽을 권한이 없어 노드 역할은 연결하지 않는다. deploy/kubescope-access/manager.yaml 과 policy.yaml 을 적용한다")
 	}
 
 	// 거두는 것을 먼저 한다.
