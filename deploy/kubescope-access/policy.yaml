@@ -27,17 +27,20 @@ spec:
     - expression: >-
         request.resource.resource != 'clusterrolebindings' || variables.role in ['kubescope-user-node-cordon', 'kubescope-user-node-drain', 'kubescope-user-node-logs']
       message: "kubescope-access: 클러스터 전체로는 노드 역할만 연결한다"
+    # 긴급 노드 셸의 네임스페이스에는 누구의 역할도 연결하지 않는다 (최고 관리자 포함). 셸은 live 를 거쳐서만 연다.
+    - expression: request.operation == 'DELETE' || request.namespace != 'kubescope-breakglass'
+      message: "kubescope-access: kubescope-breakglass 에는 역할을 연결하지 않는다"
     # 최고 관리자는 보호하는 네임스페이스에서도 모든 역할을 받는다. 아래에서 표시를 먼저 가졌는지 확인한다.
     # 표시 역할은 보호하는 네임스페이스에만 있다: 다른 곳에서는 뜻이 없다.
     - expression: >-
         request.operation == 'DELETE' ||
-        variables.role != 'kubescope-user-root' || request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']
+        variables.role != 'kubescope-user-root' || request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']
       message: "kubescope-access: 표시 역할은 보호하는 네임스페이스에만 연결한다"
     # 보호하는 네임스페이스의 다른 역할은 그 사용자가 이미 그곳에 최고 관리자 표시를 가졌을 때만 연결한다.
     # Secret 읽기 같은 조회는 admission 을 거치지 않으므로, 관리기의 코드가 잘못돼도 일반 사용자에게 열리지 않게 여기서 막는다.
     - expression: >-
         request.operation == 'DELETE' || variables.role == 'kubescope-user-root' ||
-        !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users']) ||
+        !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']) ||
         variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) &&
           authorizer.serviceAccount(s.namespace, s.name).group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-root').allowed())
       message: "kubescope-access: 보호하는 네임스페이스에는 최고 관리자 표시가 먼저 있어야 한다"

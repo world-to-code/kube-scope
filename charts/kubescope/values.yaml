@@ -66,6 +66,12 @@ prometheus:
   # backend 에서 Prometheus(네임스페이스 monitoring, 레이블 app.kubernetes.io/name=prometheus)의 9090 으로 나가는 정책도 만든다.
   url: ""
 
+# 긴급 노드 셸 (기본 끔). 노드의 root 셸을 승인(권한 요청)을 받아 30분까지 연다. 켜면 네임스페이스 kubescope-breakglass 와
+# 그곳의 Pod 만 받는 정책을 만든다. image 는 nsenter 가 든 이미지를 digest 로 적는다 (예: docker.io/library/busybox@sha256:…).
+nodeShell:
+  enabled: false
+  image: ""
+
 loki:
   # Tetragon 이벤트나 런타임 판단기 로그가 쌓이는 Loki. 예: http://loki.monitoring.svc:3100
   # backend 에서 Loki(네임스페이스 monitoring, 레이블 app.kubernetes.io/name=loki)의 3100 으로 나가는 정책도 만든다.

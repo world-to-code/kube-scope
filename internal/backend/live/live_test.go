@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,6 +48,10 @@ type fakeStore struct {
 	owners     map[string][]string
 	commands   []string // 터미널에서 기록한 줄
 	commandErr error
+	shellMu    sync.Mutex
+	shells     map[string]*store.NodeShell // 노드 셸: id 로
+	usedGrants map[string]bool
+	closed     []string
 }
 
 func (f *fakeStore) GetSession(context.Context, []byte, time.Time) (store.Session, error) {
@@ -100,6 +106,56 @@ func (f *fakeStore) AuditChange(_ context.Context, _ store.Actor, c store.Worklo
 	}
 	return f.auditErr
 }
+func (f *fakeStore) OpenNodeShell(_ context.Context, user, node, grant string, expires time.Time) (string, error) {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	if f.shells == nil {
+		f.usedGrants, f.shells = map[string]bool{}, map[string]*store.NodeShell{}
+	}
+	if grant != "" && f.usedGrants[grant] {
+		return "", store.ErrUsed
+	}
+	f.usedGrants[grant] = grant != ""
+	id := fmt.Sprintf("shell-%d", len(f.shells)+1)
+	f.shells[id] = &store.NodeShell{ID: id, User: user, Node: node, Expires: expires}
+	return id, nil
+}
+func (f *fakeStore) SetNodeShellPod(_ context.Context, id, pod, uid string) error {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	f.shells[id].Pod, f.shells[id].PodUID = pod, uid
+	return nil
+}
+func (f *fakeStore) CloseNodeShell(_ context.Context, id string) error {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	f.closed = append(f.closed, id)
+	delete(f.shells, id)
+	return nil
+}
+func (f *fakeStore) OpenNodeShellByPod(_ context.Context, pod string) (store.NodeShell, error) {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	for _, s := range f.shells {
+		if s.Pod == pod && pod != "" && time.Now().Before(s.Expires) {
+			return *s, nil
+		}
+	}
+	return store.NodeShell{}, store.ErrNotFound
+}
+func (f *fakeStore) AuditNodeShell(_ context.Context, _ store.Actor, node, _, _, phase, reason string) error {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	f.audits = append(f.audits, "node.shell|"+node+"|"+phase+"|"+reason)
+	return f.auditErr
+}
+func (f *fakeStore) AuditNodeCommand(_ context.Context, _ store.Actor, node, _, line string, _, _ bool) error {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	f.commands = append(f.commands, node+"|"+line)
+	return f.commandErr
+}
+
 func (f *fakeStore) AuditNodeLogs(_ context.Context, _ store.Actor, node, service, reason string) error {
 	f.audits = append(f.audits, "node.logs|"+node+"|"+service+"|"+reason)
 	return f.auditErr

@@ -3,6 +3,7 @@ import { ApiError, api } from "../../api/client";
 import type { NodeChange, ResourceRef } from "../../api/types";
 import { DrainPanel } from "./DrainPanel";
 import { NodeLogsPanel } from "./NodeLogsPanel";
+import { NodeShellPanel } from "./NodeShellPanel";
 
 type Action = NodeChange["action"];
 type State = { at: "closed" } | { at: "checking" } | { at: "ready" } | { at: "running" } | { at: "done" } | { at: "failed"; message: string };
@@ -64,6 +65,7 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
 
   const [draining, setDraining] = useState(open === "drain");
   const [logs, setLogs] = useState(false);
+  const [shell, setShell] = useState(false);
   const busy = state.at === "checking" || state.at === "running";
   return (
     <div className="flex flex-col gap-2">
@@ -88,7 +90,15 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
         <button type="button" aria-expanded={logs} onClick={() => setLogs((v) => !v)} className={BUTTON}>
           노드 로그
         </button>
+        <button type="button" aria-expanded={shell} onClick={() => setShell(true)} className={BUTTON}>
+          긴급 셸
+        </button>
       </div>
+      {shell ? (
+        <section aria-label="긴급 셸" className="flex flex-col gap-3 rounded-lg border border-st-error bg-raised p-3 text-sm text-ink">
+          <NodeShellPanel name={name} onClose={() => setShell(false)} />
+        </section>
+      ) : null}
       {logs ? (
         <section aria-label="노드 로그" className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
           <NodeLogsPanel name={name} onClose={() => setLogs(false)} />

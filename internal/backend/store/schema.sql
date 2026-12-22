@@ -692,3 +692,18 @@ create table if not exists k8s_audit (
 create unique index if not exists k8s_audit_id on k8s_audit (cluster_id, audit_id);
 create index if not exists k8s_audit_target on k8s_audit (cluster_id, namespace, name, ts);
 create index if not exists k8s_audit_ts on k8s_audit (ts);
+
+-- 긴급 노드 셸 (12-23). 승인으로 생긴 권한(grant) 하나로 한 번만 연다: grant_id 가 유일하다. 최고 관리자는 grant 가 없다.
+-- 친 명령은 감사 기록(node.shell.command)에 남고, 출력은 저장하지 않는다.
+create table if not exists node_shell (
+  id         uuid        primary key default gen_random_uuid(),
+  user_id    uuid        not null references access_user (id) on delete cascade,
+  node       text        not null,
+  grant_id   uuid        unique,
+  pod        text        not null default '',
+  pod_uid    text        not null default '',
+  opened_at  timestamptz not null default now(),
+  expires_at timestamptz not null,
+  closed_at  timestamptz
+);
+create index if not exists node_shell_open on node_shell (pod) where closed_at is null;

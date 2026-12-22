@@ -301,3 +301,28 @@ describe("kubectl 입력이 연 작업", () => {
     expect(sent).toEqual([{ action: "cordon", name: "n1", uid: "n-1", preview: true }]);
   });
 });
+
+describe("NodeShellPanel", () => {
+  it("승인이 없으면 권한 요청으로 보내고, 꺼져 있으면 그렇다고 알린다", async () => {
+    let reply = new Response(JSON.stringify({ error: { code: "forbidden", message: "승인된 노드 셸 요청이 없습니다" } }), { status: 403, headers: { "Content-Type": "application/json" } });
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      return reply.clone();
+    });
+    renderApp(<NodeActions target={{ uid: "n-1", kind: "Node", namespace: "", name: "n1" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "긴급 셸" }));
+    expect(screen.getByText(/root 셸을 엽니다/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "열기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("승인된 노드 셸 요청이 없습니다");
+    expect(screen.getByRole("link", { name: "권한 요청" })).toHaveAttribute("href", "/access?view=requests");
+    expect(sent).toEqual([{ name: "n1" }]);
+
+    reply = new Response("404 page not found", { status: 404 });
+    await userEvent.click(screen.getByRole("button", { name: "닫기" }));
+    await userEvent.click(screen.getByRole("button", { name: "긴급 셸" }));
+    await userEvent.click(screen.getByRole("button", { name: "열기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("긴급 노드 셸을 켜지 않았습니다");
+    expect(screen.queryByRole("link", { name: "권한 요청" })).toBeNull();
+  });
+});

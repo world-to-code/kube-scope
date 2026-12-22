@@ -1,0 +1,87 @@
+# 긴급 노드 셸 (기본 끔). 노드의 root 셸을 여는 Pod 를 이 네임스페이스에만 띄운다.
+# 켜기: 이 파일을 적용하고, live 에 NODE_SHELL_IMAGE(nsenter 가 든 이미지, digest 고정)를 준다. Helm 이면 nodeShell.enabled 와 nodeShell.image.
+# - 관리기는 이 네임스페이스에 누구의 역할도 연결하지 않는다 (최고 관리자 포함, deploy/kubescope-access/policy.yaml).
+# - Pod 는 opener 만 만들고, 아래 정책이 노드 고정, digest 이미지, 시간 제한이 있는 것만 받는다.
+# - opener 는 live 만 대신한다. live 는 승인(node.shell)을 확인하고 친 명령을 기록하며 셸을 연다.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubescope-breakglass
+  labels:
+    app.kubernetes.io/part-of: kubescope
+    # 노드 셸은 hostPID, privileged 가 있어야 한다. 그 밖의 Pod 는 아래 정책이 막는다.
+    pod-security.kubernetes.io/enforce: privileged
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: opener, namespace: kubescope-breakglass }
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: kubescope-node-shell-opener, namespace: kubescope-breakglass }
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: kubescope-node-shell-opener, namespace: kubescope-breakglass }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubescope-node-shell-opener }
+subjects:
+  - { kind: ServiceAccount, name: opener, namespace: kubescope-breakglass }
+---
+# live 가 opener 를 대신한다. 이 계정 하나만.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: kubescope-live-node-shell, namespace: kubescope-breakglass }
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    resourceNames: [opener]
+    verbs: [impersonate]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: kubescope-live-node-shell, namespace: kubescope-breakglass }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: kubescope-live-node-shell }
+subjects:
+  - { kind: ServiceAccount, name: kubescope-live, namespace: kubescope }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: { name: kubescope-node-shell }
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: kubescope-breakglass }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  validations:
+    - expression: request.userInfo.username == 'system:serviceaccount:kubescope-breakglass:opener'
+      message: "kubescope-node-shell: 이 네임스페이스의 Pod 는 KubeScope live(opener)만 만든다"
+    - expression: >-
+        request.subResource == '' &&
+        object.spec.nodeName != '' &&
+        size(object.spec.containers) == 1 && !has(object.spec.initContainers) && !has(object.spec.ephemeralContainers) &&
+        object.spec.containers.all(c, c.image.contains('@sha256:')) &&
+        has(object.spec.activeDeadlineSeconds) && object.spec.activeDeadlineSeconds <= 1900 &&
+        object.spec.?automountServiceAccountToken.orValue(true) == false &&
+        !object.spec.?hostNetwork.orValue(false) && !object.spec.?hostIPC.orValue(false) &&
+        !has(object.spec.volumes)
+      message: "kubescope-node-shell: 노드 하나에 고정하고, digest 이미지, 31분 안의 시간 제한, 볼륨과 토큰 없이 띄운다"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: { name: kubescope-node-shell }
+spec:
+  policyName: kubescope-node-shell
+  validationActions: [Deny]
