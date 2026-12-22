@@ -12,7 +12,7 @@ import { headline } from "../../lib/incidents";
 import { namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, withView } from "../../lib/params";
 import { commitUrl, replaySearch, rolloutWindow, shortRevision } from "../../lib/replay";
-import { changeParts, entriesOf, resultOf, rolloutMoments, sinceStart, timeOfId, type Result } from "../../lib/rollouts";
+import { changeParts, deployer, entriesOf, resultOf, rolloutMoments, sinceStart, timeOfId, type Result } from "../../lib/rollouts";
 import { parseTime } from "../../lib/time";
 
 const HOUR = 3_600_000;
@@ -51,7 +51,7 @@ function CommitLine({ commit, note }: { commit: GitCommit; note?: string }) {
   );
 }
 
-/** 이 배포의 커밋. 앱 저장소의 원본 커밋을 앞세우고, 어느 Argo CD 앱이 어떻게 동기화했는지 덧붙인다. */
+/** 이 배포의 커밋. 앱 저장소의 원본 커밋을 앞세우고, 어느 Argo CD 앱이나 Flux 리소스가 어떻게 적용했는지 덧붙인다. */
 function Commits({ deploy }: { deploy: StoryDeploy }) {
   const { commit, change } = deploy;
   const url = commitUrl(deploy.repoURL, deploy.revision);
@@ -76,7 +76,7 @@ function Commits({ deploy }: { deploy: StoryDeploy }) {
         ) : null}
       </ul>
       <p className="text-xs text-ink-3">
-        Argo CD 앱{" "}
+        {deployer(deploy.application).label}{" "}
         <Link to={`/inspect/${encodeURIComponent(deploy.application.uid)}`} className={LINK}>
           {deploy.application.name}
         </Link>
@@ -198,7 +198,7 @@ function Detail({ rollout: r, all, now }: { rollout: Rollout; all: readonly Roll
 
 const CHANGE_TEXT = { Created: "생성", Updated: "변경" } as const;
 
-/** 새 ReplicaSet 없이 끝난 Argo CD 동기화 하나 */
+/** 새 ReplicaSet 없이 끝난 Argo CD 동기화나 Flux 적용 하나 */
 function SyncDetail({ sync }: { sync: RolloutSync }) {
   const [url] = useUrlState();
   return (
@@ -206,9 +206,9 @@ function SyncDetail({ sync }: { sync: RolloutSync }) {
       <header className="flex flex-col gap-2">
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 truncate text-base font-bold text-ink">{sync.application.name}</span>
-          <KindBadge kind="Application" className="h-5! w-auto! px-1.5!" />
+          <KindBadge kind={sync.application.kind || "Application"} className="h-5! w-auto! px-1.5!" />
         </p>
-        <h2 className="text-xl leading-snug font-bold text-ink">{`리소스 ${sync.changed.length}개를 바꾼 동기화`}</h2>
+        <h2 className="text-xl leading-snug font-bold text-ink">{`리소스 ${sync.changed.length}개를 바꾼 ${deployer(sync.application).sync}`}</h2>
         <p className="tnum text-sm text-ink-2">
           <TimeText iso={sync.deployedAt} /> 완료 · 새 ReplicaSet 을 만들지 않은 배포
         </p>

@@ -81,7 +81,7 @@ sidebar:
 
 ![배포 목록: 줄마다 워크로드, 커밋 제목과 이미지 변화, 걸린 시간이 나옵니다](../../../assets/screens/rollouts.png)
 
-Deployment 가 새 ReplicaSet 을 만든 때와, 새 ReplicaSet 없이 리소스를 바꾼 Argo CD 동기화를 배포로 셉니다. **배포 뒤 장애** 를 누르면 장애로 이어진 배포만 남습니다.
+Deployment 나 Argo Rollouts 의 Rollout 이 새 ReplicaSet 을 만든 때와, 새 ReplicaSet 없이 리소스를 바꾼 Argo CD 동기화·Flux 적용을 배포로 셉니다. 커밋은 Argo CD 앱의 이력에서, Flux 가 관리하면 Kustomization·HelmRelease 가 그 무렵 적용한 리비전에서 찾습니다. **배포 뒤 장애** 를 누르면 장애로 이어진 배포만 남습니다.
 
 | 결과 | 뜻 |
 |---|---|

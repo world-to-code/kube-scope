@@ -126,6 +126,14 @@ describe("RolloutsPage", () => {
     expect(screen.getByRole("link", { name: "배포 목록 보기" })).toHaveAttribute("href", "/rollouts");
   });
 
+  it("Flux 의 적용은 Flux 리소스 이름으로 보인다", async () => {
+    const flux: RolloutSync = { ...SYNC, application: { uid: "ks-1", kind: "Kustomization", namespace: "flux-system", name: "apps" } };
+    stub([], [flux]);
+    renderApp(page, `/rollouts/${encodeURIComponent(`ks-1@${SYNC.deployedAt}`)}`);
+    expect(await screen.findByRole("heading", { name: /리소스 3개를 바꾼 Flux 적용/ })).toBeInTheDocument();
+    expect(screen.getByText(/Flux Kustomization/)).toBeInTheDocument();
+  });
+
   it("구간을 바꾸면 URL 과 요청이 바뀐다", async () => {
     const { calls } = stub([DONE]);
     const user = userEvent.setup();
@@ -143,7 +151,7 @@ describe("RolloutsPage", () => {
     stub([]);
     renderApp(page, "/rollouts");
     expect(await screen.findByText("최근 6시간 동안 시작된 배포가 없습니다")).toBeInTheDocument();
-    expect(screen.getByText("Deployment 가 새 ReplicaSet 을 만든 때")).toBeInTheDocument();
+    expect(screen.getByText("Deployment 나 Argo Rollouts 의 Rollout 이 새 ReplicaSet 을 만든 때")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "24시간으로 넓혀 보기" })).toBeInTheDocument();
   });
 });

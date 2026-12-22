@@ -26,7 +26,7 @@ type origin struct {
 }
 
 // templateKind 는 워크로드가 파드 틀을 바꿀 때마다 새로 만드는 종류다.
-var templateKind = map[string]string{"Deployment": "ReplicaSet", "StatefulSet": "ControllerRevision", "DaemonSet": "ControllerRevision"}
+var templateKind = map[string]string{"Deployment": "ReplicaSet", "Rollout": "ReplicaSet", "StatefulSet": "ControllerRevision", "DaemonSet": "ControllerRevision"}
 
 type appStatus struct {
 	Spec struct {
@@ -48,6 +48,15 @@ type appStatus struct {
 
 // originOf 는 row 가 만들어질 때 적용돼 있던 배포다. 관리하는 Application 이 없거나 이력이 거기까지 닿지 않으면 nil.
 func originOf(st *State, row store.ResourceRow) *origin {
+	chain, anchor := anchorOf(st, row)
+	if anchor.FirstSeenAt.IsZero() {
+		return nil
+	}
+	return argoOrigin(st, chain, anchor)
+}
+
+// anchorOf 는 row 의 소유자 사슬(자신 포함)과 배포를 고를 기준 리소스다.
+func anchorOf(st *State, row store.ResourceRow) ([]store.ResourceRow, store.ResourceRow) {
 	// 소유자를 따라 올라간다: 파드 → ReplicaSet → Deployment. 고리가 있어도 다섯 단계에서 멈춘다.
 	chain := []store.ResourceRow{row}
 	for cur, hops := row, 0; hops < 5; hops++ {
@@ -82,9 +91,11 @@ func originOf(st *State, row store.ResourceRow) *origin {
 			}
 		}
 	}
-	if anchor.FirstSeenAt.IsZero() {
-		return nil
-	}
+	return chain, anchor
+}
+
+// argoOrigin 은 사슬(chain[0] 이 그 리소스 자신) 가운데 하나를 관리하는 Argo CD Application 의 이력에서 anchor 무렵의 배포를 고른다.
+func argoOrigin(st *State, chain []store.ResourceRow, anchor store.ResourceRow) *origin {
 	var best *origin
 	for _, r := range st.Rows {
 		if r.Kind != "Application" || len(r.StatusJSON) == 0 {
@@ -119,7 +130,7 @@ func originOf(st *State, row store.ResourceRow) *origin {
 			}
 			o := &origin{deploy: deploy{Application: refOf(r), Revision: hist[i].Revision, DeployedAt: hist[i].DeployedAt.UTC(), RepoURL: d.Spec.Source.RepoURL, Path: d.Spec.Source.Path},
 				AnchoredAt: anchor.FirstSeenAt.UTC(), Anchor: refOf(anchor)}
-			if via.UID != row.UID {
+			if via.UID != chain[0].UID {
 				ref := refOf(*via)
 				o.Via = &ref
 			}

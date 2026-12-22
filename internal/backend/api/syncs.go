@@ -70,7 +70,7 @@ func syncsOf(st *State, obs []store.ObservationRow, catalog []store.CatalogChang
 				// 새로 생긴 것은 그대로, 바뀐 것은 Argo CD 가 그 무렵 적용한 것만 (상태만 바뀐 관측은 빼려고).
 				switch {
 				case o.Change == "Created":
-				case o.Change == "Updated" && appliedByArgo(o.ResourceRow, lo, hi):
+				case o.Change == "Updated" && appliedBy(o.ResourceRow, "argocd", lo, hi):
 				default:
 					continue
 				}
@@ -114,8 +114,9 @@ func syncsOf(st *State, obs []store.ObservationRow, catalog []store.CatalogChang
 	return out
 }
 
-// appliedByArgo 는 관측에 실린 managedFields 요약에 Argo CD 가 [lo, hi] 사이에 쓴 기록이 있나다.
-func appliedByArgo(r store.ResourceRow, lo, hi time.Time) bool {
+// appliedBy 는 관측에 실린 managedFields 요약에 이름이 manager 로 시작하는 도구(argocd, kustomize-controller 등)가
+// [lo, hi] 사이에 쓴 기록이 있나다.
+func appliedBy(r store.ResourceRow, manager string, lo, hi time.Time) bool {
 	var d struct {
 		Managers []edit `json:"managers"`
 	}
@@ -124,7 +125,7 @@ func appliedByArgo(r store.ResourceRow, lo, hi time.Time) bool {
 	}
 	for _, m := range d.Managers {
 		// managedFields 의 시각은 초 단위다
-		if strings.HasPrefix(m.Manager, "argocd") && !m.Time.Before(lo.Add(-time.Second)) && !m.Time.After(hi) {
+		if strings.HasPrefix(m.Manager, manager) && !m.Time.Before(lo.Add(-time.Second)) && !m.Time.After(hi) {
 			return true
 		}
 	}

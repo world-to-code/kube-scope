@@ -2,6 +2,7 @@ import type { GitCommit, ResourceOrigin, ResourceRef } from "../../api/types";
 import { TimeText } from "../../components/TimeText";
 import { kindLabel } from "../../lib/kinds";
 import { commitUrl, shortRevision } from "../../lib/replay";
+import { deployer } from "../../lib/rollouts";
 
 /** 커밋에 딸린 PR 과 이슈를 한 줄씩. PR 이 없으면 직접 들어간 커밋이라고 적는다. */
 function RefList({ commit, label }: { commit: GitCommit; label: string }) {
@@ -59,7 +60,7 @@ function SourceCommit({ commit }: { commit: GitCommit }) {
 }
 
 /**
- * 배포 출처: 이 리소스가 만들어질 때 적용돼 있던 Argo CD 배포와 그 커밋·PR.
+ * 배포 출처: 이 리소스가 만들어질 때 적용돼 있던 Argo CD 나 Flux 배포와 그 커밋·PR.
  * 커밋 제목과 PR 은 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있을 때만 온다. 없으면 커밋 번호만 보인다.
  */
 export function OriginSection({ origin, current, onSelect }: { origin: ResourceOrigin; current: ResourceRef; onSelect: (r: ResourceRef) => void }) {
@@ -96,13 +97,13 @@ export function OriginSection({ origin, current, onSelect }: { origin: ResourceO
             <span className="font-semibold text-ink">{origin.change.title}</span>
             <span className="text-ink-3">{` — ${origin.change.author}`}</span>
           </p>
-          <p className="text-xs text-ink-3">{`위 배포 커밋은 이 앱의 경로(${origin.path ?? ""})를 바꾸지 않았습니다. Argo CD 는 저장소의 최신 커밋에 동기화하므로, 이 앱의 내용은 이 커밋에서 마지막으로 바뀌었습니다.`}</p>
+          <p className="text-xs text-ink-3">{`위 배포 커밋은 이 앱의 경로(${origin.path ?? ""})를 바꾸지 않았습니다. 저장소의 최신 커밋에 맞추므로, 이 앱의 내용은 이 커밋에서 마지막으로 바뀌었습니다.`}</p>
           <RefList commit={origin.change} label="이 커밋을 넣은 PR" />
           {origin.change.source ? <SourceCommit commit={origin.change.source} /> : null}
         </div>
       ) : null}
       <p className="text-ink-3">
-        Argo CD 앱{" "}
+        {deployer(origin.application).label}{" "}
         <button type="button" onClick={() => onSelect(origin.application)} className="font-bold text-accent hover:underline">
           {origin.application.name}
         </button>

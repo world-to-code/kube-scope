@@ -412,3 +412,91 @@ type commitsFunc func(repo, sha string) *github.Commit
 
 func (f commitsFunc) Commit(_ context.Context, repo, sha string) *github.Commit { return f(repo, sha) }
 func (f commitsFunc) Changed(context.Context, string, string, string) string    { return "" }
+
+// Argo Rollouts 의 Rollout 도 새 ReplicaSet 으로 배포하고, Flux 가 관리하면 Kustomization 의 리비전을 배포로 잇는다.
+func TestRolloutsArgoRolloutAndFlux(t *testing.T) {
+	flux := map[string]any{"meta": map[string]any{"labels": map[string]string{
+		"kustomize.toolkit.fluxcd.io/name": "apps", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}}}
+	ro := withJSON(row("ro1", "Rollout", "demo", "web", "healthy"), flux)
+	progressing := ro
+	progressing.Status = "pending"
+	rs := ownedBy(row("rs1", "ReplicaSet", "demo", "web-1", "pending", "ro1"), "Rollout", "web")
+	rs.FirstSeenAt = t0.Add(time.Minute)
+	ks := withJSON(row("ks", "Kustomization", "flux-system", "apps", "healthy"), map[string]any{"lens": map[string]any{"fields": map[string]any{
+		"spec.path": "./apps/web", "spec.sourceRef.kind": "GitRepository", "spec.sourceRef.name": "infra", "status.lastAppliedRevision": "main@sha1:abc1234def"}}})
+	git := withJSON(row("git", "GitRepository", "flux-system", "infra", "healthy"), map[string]any{"lens": map[string]any{"fields": map[string]any{"spec.url": "https://github.com/acme/infra"}}})
+	f := &fakeReader{rows: []store.ResourceRow{ro, rs, ks, git}, obs: []store.ObservationRow{
+		obsRow(progressing, 1, "Updated"), obsRow(rs, 1, "Created"), obsRow(ro, 6, "Updated"),
+	}}
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	var out struct{ Items []rolloutItem }
+	get(t, h, "/api/v1/rollouts", &out)
+	if len(out.Items) != 1 {
+		t.Fatalf("%+v", out.Items)
+	}
+	it := out.Items[0]
+	if it.Workload.Kind != "Rollout" || it.Workload.UID != "ro1" || it.FinishedAt == nil || !it.FinishedAt.Equal(t0.Add(6*time.Minute)) {
+		t.Fatalf("Rollout 배포: %+v", it)
+	}
+	o := it.Origin
+	if o == nil || o.Application.Kind != "Kustomization" || o.Revision != "abc1234def" || o.RepoURL != "https://github.com/acme/infra" || o.Path != "apps/web" ||
+		o.Via == nil || o.Via.UID != "ro1" {
+		t.Fatalf("Flux 배포: %+v", o)
+	}
+}
+
+func TestFluxRevision(t *testing.T) {
+	for in, want := range map[string]string{"main@sha1:abc": "abc", "sha256:def": "def", "1.4.2": "1.4.2", "v1.0@sha256:fff": "fff", "": ""} {
+		if got := fluxRevision(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Flux 의 리비전이 바뀌고 그 무렵 Flux 가 적용한 리소스가 있으면 동기화로 센다. 구간의 첫 기록은 앞을 몰라 세지 않는다.
+func TestFluxSyncs(t *testing.T) {
+	ks := func(rev string) store.ResourceRow {
+		return withJSON(row("ks", "Kustomization", "flux-system", "apps", "healthy"), map[string]any{"lens": map[string]any{"fields": map[string]any{
+			"spec.path": "./apps", "spec.sourceRef.kind": "GitRepository", "spec.sourceRef.name": "infra", "status.lastAppliedRevision": rev}}})
+	}
+	git := withJSON(row("git", "GitRepository", "flux-system", "infra", "healthy"), map[string]any{"lens": map[string]any{"fields": map[string]any{"spec.url": "https://github.com/acme/infra"}}})
+	labels := map[string]string{"kustomize.toolkit.fluxcd.io/name": "apps", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}
+	cm := withJSON(row("cm", "ConfigMap", "demo", "web-config", "unknown"), map[string]any{"meta": map[string]any{"labels": labels},
+		"managers": []map[string]any{{"manager": "kustomize-controller", "operation": "Apply", "time": t0.Add(10 * time.Minute)}}})
+	other := withJSON(row("o", "ConfigMap", "demo", "by-hand", "unknown"), map[string]any{"managers": []map[string]any{{"manager": "kubectl", "time": t0.Add(10 * time.Minute)}}})
+	st := NewState(t0, []store.ResourceRow{ks("main@sha1:bbb"), git, cm})
+	obs := []store.ObservationRow{obsRow(ks("main@sha1:aaa"), 1, "Updated"), obsRow(ks("main@sha1:aaa"), 5, "Updated"),
+		obsRow(cm, 10, "Updated"), obsRow(other, 10, "Updated"), obsRow(ks("main@sha1:bbb"), 11, "Updated")}
+	got := fluxSyncs(st, obs, t0, t0.Add(time.Hour), nil)
+	if len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	sy := got[0]
+	if sy.Application.Kind != "Kustomization" || sy.Revision != "bbb" || !sy.DeployedAt.Equal(t0.Add(11*time.Minute)) || sy.RepoURL != "https://github.com/acme/infra" || sy.Path != "apps" ||
+		len(sy.Changed) != 1 || sy.Changed[0].UID != "cm" {
+		t.Fatalf("%+v", sy)
+	}
+}
+
+// 리소스 상세의 "어디서 왔나": Argo CD 가 없으면 Flux 의 리비전을 잇는다. 파드면 그 ReplicaSet 이 기준이다.
+func TestResourceFluxOrigin(t *testing.T) {
+	flux := map[string]any{"meta": map[string]any{"labels": map[string]string{
+		"helm.toolkit.fluxcd.io/name": "web", "helm.toolkit.fluxcd.io/namespace": "demo"}}}
+	dep := withJSON(row("d1", "Deployment", "demo", "web", "healthy"), flux)
+	rs := ownedBy(row("rs1", "ReplicaSet", "demo", "web-1", "healthy", "d1"), "Deployment", "web")
+	pod := ownedBy(row("p1", "Pod", "demo", "web-1-a", "healthy", "rs1"), "ReplicaSet", "web-1")
+	hr := withJSON(row("hr", "HelmRelease", "demo", "web", "healthy"), map[string]any{"lens": map[string]any{"fields": map[string]any{"status.lastAttemptedRevision": "1.4.2"}}})
+	_, h := newTestServer(&fakeReader{rows: []store.ResourceRow{dep, rs, pod, hr}})
+	var out struct{ Origin *origin }
+	get(t, h, "/api/v1/resources/p1", &out)
+	o := out.Origin
+	if o == nil || o.Application.Kind != "HelmRelease" || o.Revision != "1.4.2" || o.Anchor.UID != "rs1" || o.Via == nil || o.Via.UID != "d1" {
+		t.Fatalf("%+v", o)
+	}
+	out.Origin = nil
+	get(t, h, "/api/v1/resources/hr", &out)
+	if out.Origin != nil {
+		t.Fatalf("Flux 리소스 자신: %+v", out.Origin)
+	}
+}
