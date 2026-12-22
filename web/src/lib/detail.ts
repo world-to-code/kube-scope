@@ -1,5 +1,6 @@
 import type { ResourceRef } from "../api/types";
 import { isKind } from "./kinds";
+import { lensOf } from "./lens";
 import { actorLabel, shortRevision } from "./replay";
 import { formatMemory } from "./resourceTable";
 import { formatFull, parseTime } from "./time";
@@ -256,6 +257,33 @@ const where = (r: Obj): string => [str(r.namespace), str(r.name)].filter(Boolean
 /** 오퍼레이터가 관리하는 종류. 상태만 수집한다. */
 const OPERATOR_KINDS: ReadonlySet<string> = new Set(["Cluster", "InferenceService", "Certificate", "Workflow"]);
 
+/** 렌즈 칸의 값: 목록은 쉼표로, map 은 키=값으로 */
+function lensValue(v: unknown): string {
+  if (Array.isArray(v)) return v.map(lensValue).filter(Boolean).join(", ");
+  if (isObj(v))
+    return Object.entries(v)
+      .map(([k, x]) => `${k}=${lensValue(x)}`)
+      .join(", ");
+  return str(v);
+}
+
+/** 표에 이름이 없는 칸의 이름: 경로에서 spec·status 와 [] 를 뗀다 (spec.http[].route[].weight → http.route.weight) */
+const lensPath = (path: string) => path.replace(/^(spec|status|metadata)\./, "").replaceAll("[]", "").replace(/\["([^"]+)"\]/g, ".$1");
+
+/** 생태계 프로젝트 리소스: 렌즈 표의 칸. 목록에 보이는 칸을 먼저, 나머지는 경로 이름으로. */
+function lensBlock(kind: string, fields: Obj): DetailBlock | null {
+  const l = lensOf(kind);
+  if (!l) return null;
+  const named = new Map((l.columns ?? []).map((c) => [c.key, c.label]));
+  const keys = [...(l.columns ?? []).map((c) => c.key), ...l.keep.filter((k) => !named.has(k))];
+  const rows = keys.flatMap((k) => {
+    const value = lensValue(fields[k]);
+    return value ? [{ key: named.get(k) ?? lensPath(k), value }] : [];
+  });
+  const b = block("lens", `${l.project} · ${l.label}`, [{ rows }], true, "아직 담긴 값이 없습니다.");
+  return b && { ...b, note: "비밀 값과 긴 설정은 담지 않습니다. 원문은 YAML 에서 봅니다." };
+}
+
 /** 기본 워크로드가 아닌 종류의 설정. */
 function platformBlocks(kind: string, spec: Obj, status: Obj): Array<DetailBlock | null> {
   if (kind === "HorizontalPodAutoscaler") {
@@ -469,6 +497,7 @@ export function detailBlocks(kind: string, detail: unknown): DetailBlock[] {
   }
 
   out.push(...platformBlocks(kind, spec, status));
+  out.push(lensBlock(kind, obj(obj(d.lens).fields)));
   if (d.detailOmitted === true) out.push(block("omitted", "설정", [], true, "설정이 너무 커서 수집하지 않았습니다."));
   out.push(...coreBlocks(kind, d, spec, status));
   // 워크로드는 만들 Pod 의 모습(template)을, Pod 는 자기 것을 보여 준다.

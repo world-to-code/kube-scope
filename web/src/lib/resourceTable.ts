@@ -1,4 +1,5 @@
 import type { Kind, Resource, Summary } from "../api/types";
+import { LENS_KINDS, LENSES, lensKind, lensOf, lensRecord, ROLE } from "./lens";
 import { STATUS_LABEL, isCompleted, statusRank } from "./status";
 import { formatFull, formatRelative, parseTime } from "./time";
 import { formatUsage, latest, METRIC_LABEL, pointsOf, type UsageIndex, type UsageMetric, type UsagePoint } from "./usage";
@@ -13,22 +14,26 @@ export interface ResourceGroup {
   kinds: readonly Kind[];
 }
 
+/** 역할이 이 묶음인 렌즈 종류 (생태계 프로젝트의 리소스) */
+const lensIn = (group: GroupKey) => LENS_KINDS.filter((k) => ROLE[lensOf(k)?.role ?? "observe"].group === group);
+
 /** 왼쪽 메뉴의 "리소스" 묶음과 그 안의 종류. 순서가 곧 탭 순서다. */
 export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
-  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob"] },
-  { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress", "Gateway", "HTTPRoute", "GRPCRoute", "IngressClass", "GatewayClass"] },
+  { key: "workloads", label: "워크로드", kinds: ["Pod", "Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "Job", "CronJob", ...lensIn("workloads")] },
+  { key: "network", label: "네트워크", kinds: ["Service", "EndpointSlice", "Ingress", "Gateway", "HTTPRoute", "GRPCRoute", "IngressClass", "GatewayClass", ...lensIn("network")] },
     // 구성: 앱이 읽는 설정(ConfigMap, Secret 은 화면의 따로 된 탭)과, 워크로드에 거는 규칙(자동 확장, 중단 한도, 할당량, 기본 한도, 우선순위).
-  { key: "config", label: "구성", kinds: ["ConfigMap", "HorizontalPodAutoscaler", "PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass"] },
-  { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume", "StorageClass", "VolumeAttachment"] },
+  { key: "config", label: "구성", kinds: ["ConfigMap", "HorizontalPodAutoscaler", "PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass", ...lensIn("config")] },
+  { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume", "StorageClass", "VolumeAttachment", ...lensIn("storage")] },
   // 설치한 프로그램과 그것이 더한 종류. kinds 는 상태까지 수집해 표가 따로 있는 종류다.
-  { key: "operators", label: "애드온", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate"] },
-  { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application"] },
+  { key: "operators", label: "애드온", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate", ...lensIn("operators")] },
+  { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application", ...lensIn("cluster")] },
 ];
 
 /** 하나도 없으면 탭을 숨기는 종류. */
 export const HIDE_WHEN_EMPTY: ReadonlySet<Kind> = new Set<Kind>([
   "Application", "HorizontalPodAutoscaler", "Gateway", "HTTPRoute", "Namespace", "ServiceAccount", "PodDisruptionBudget", "ResourceQuota", "LimitRange",
   "PriorityClass", "StorageClass", "VolumeAttachment", "IngressClass", "GatewayClass", "GRPCRoute", "Cluster", "InferenceService", "Certificate", "Workflow",
+  ...LENS_KINDS,
 ]);
 
 /** 그룹 종류 탭의 개수 조회 범위. 탭과 메뉴의 미리 불러오기가 같은 키를 쓰도록 한곳에서 만든다. */
@@ -49,7 +54,7 @@ export function groupOfKind(kind: string): ResourceGroup | null {
   return RESOURCE_GROUPS.find((g) => g.kinds.some((k) => k === kind)) ?? null;
 }
 
-const CLUSTER_SCOPED: ReadonlySet<Kind> = new Set<Kind>(["Node", "PersistentVolume", "Namespace", "StorageClass", "VolumeAttachment", "PriorityClass", "IngressClass", "GatewayClass"]);
+const CLUSTER_SCOPED: ReadonlySet<Kind> = new Set<Kind>(["Node", "PersistentVolume", "Namespace", "StorageClass", "VolumeAttachment", "PriorityClass", "IngressClass", "GatewayClass", ...LENSES.filter((l) => l.cluster).map(lensKind)]);
 /** 네임스페이스가 없는 종류. 네임스페이스 필터를 적용하지 않는다. */
 export function isClusterScoped(kind: Kind): boolean {
   return CLUSTER_SCOPED.has(kind);
@@ -402,6 +407,8 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
   InferenceService: [COL.status, COL.name, COL.namespace, COL.age],
   Certificate: [COL.status, COL.name, COL.namespace, { id: "notAfter", label: "만료", track: "96px", cell: (r, ctx) => expiryCell(r.summary?.extra?.notAfter, ctx.refTime) }, COL.age],
   Workflow: [COL.status, COL.name, COL.namespace, COL.phase, extra("progress", "진행", "80px"), COL.age],
+  // 렌즈: 표에 적은 칸 (백엔드가 summary.extra 에 같은 키로 싣는다)
+  ...lensRecord((l) => [COL.status, COL.name, ...(l.cluster ? [] : [COL.namespace]), ...(l.columns ?? []).map((c) => extra(c.key, c.label, "minmax(110px, 1fr)")), COL.age]),
   Namespace: [COL.status, COL.name, COL.phase, COL.age],
   ServiceAccount: [COL.name, COL.namespace, COL.age],
   Node: [

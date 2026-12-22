@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode, Kind } from "../../api/types";
+import { lensRecord, ROLE } from "../../lib/lens";
 import { kindRank } from "../../lib/kinds";
 import { isProblem } from "../../lib/status";
 
@@ -81,6 +82,7 @@ const TIER: Record<Kind, number> = {
   InferenceService: 0,
   Certificate: 0,
   Workflow: 0,
+  ...lensRecord((l) => ROLE[l.role].tier),
 };
 
 /** ELK 없이 종류별 열에 쌓는 단순 배치. */

@@ -1,4 +1,5 @@
 import type { Kind } from "../api/types";
+import { LENS_KINDS, lensLabel, lensRecord, lensShort } from "./lens";
 
 /** 화면에서 종류를 늘어놓는 순서 (워크로드 → 네트워크 → 설정/저장소 → 노드). */
 export const KIND_ORDER: readonly Kind[] = [
@@ -36,6 +37,8 @@ export const KIND_ORDER: readonly Kind[] = [
   "VolumeAttachment",
   "IngressClass",
   "GatewayClass",
+  // 생태계 프로젝트의 종류 (역할 순)
+  ...LENS_KINDS,
 ];
 
 const KIND_RANK = new Map<string, number>(KIND_ORDER.map((k, i) => [k, i]));
@@ -75,11 +78,12 @@ export const KIND_SHORT: Record<Kind, string> = {
   InferenceService: "ISVC",
   Certificate: "Cert",
   Workflow: "WF",
+  ...lensRecord(lensShort),
 };
 
 /** 화면에 쓰는 종류 이름. CNPG 의 Cluster 는 쿠버네티스 클러스터로 읽히기 쉬워 풀어 쓴다. */
 export function kindLabel(kind: string): string {
-  return kind === "Cluster" ? "PostgreSQL Cluster" : kind;
+  return kind === "Cluster" ? "PostgreSQL Cluster" : (lensLabel(kind) ?? kind);
 }
 
 export function kindRank(kind: string): number {

@@ -1,3 +1,4 @@
+import { isLensKind, LENS_KINDS } from "../../lib/lens";
 import { describe, expect, it } from "vitest";
 import type { EdgeType, GraphEdge, GraphNode, Kind, Status } from "../../api/types";
 import { KIND_ORDER } from "../../lib/kinds";
@@ -133,9 +134,13 @@ describe("선과 도형", () => {
 
   it("종류마다 윤곽이 모두 다르다 (큰 노드와 작은 배지 모두)", () => {
     for (const [w, h] of [[264, 68], [22, 14]] as const) {
-      const outlines = KIND_ORDER.map((k) => JSON.stringify({ ...kindShape(k, w, h), padX: 0 }));
-      expect(new Set(outlines).size).toBe(KIND_ORDER.length);
-      for (const o of outlines) expect(o).not.toMatch(/NaN|undefined/);
+      // 기본 종류는 모두 다르고, 생태계 종류(렌즈)는 역할의 윤곽을 빌리되 기본 종류와는 겹치지 않는다
+      const core = KIND_ORDER.filter((k) => !isLensKind(k));
+      const outlines = core.map((k) => JSON.stringify({ ...kindShape(k, w, h), padX: 0 }));
+      expect(new Set(outlines).size).toBe(core.length);
+      const lenses = LENS_KINDS.map((k) => JSON.stringify({ ...kindShape(k, w, h), padX: 0 }));
+      for (const o of lenses) expect(outlines).not.toContain(o);
+      for (const o of [...outlines, ...lenses]) expect(o).not.toMatch(/NaN|undefined/);
     }
   });
 });

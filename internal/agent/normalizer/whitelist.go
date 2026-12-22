@@ -6,6 +6,8 @@ import (
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/world-to-code/kube-scope/internal/lens"
 )
 
 // extractorFn is a function that extracts the whitelisted fields from an
@@ -89,7 +91,36 @@ var gvrExtractors = map[schema.GroupVersionResource]extractorFn{
 // ExtractorFor returns the whitelist extractor for gvr, or nil if unknown.
 // Exposed for testing; production code uses gvrExtractors directly.
 func ExtractorFor(gvr schema.GroupVersionResource) extractorFn {
-	return gvrExtractors[gvr]
+	f, _ := extractorFor(gvr)
+	return f
+}
+
+// extractorFor 는 gvr 의 추출기다. 표에 없으면 렌즈를 찾는다 (판은 보지 않는다).
+func extractorFor(gvr schema.GroupVersionResource) (extractorFn, bool) {
+	if f, ok := gvrExtractors[gvr]; ok {
+		return f, true
+	}
+	l, ok := lens.For(gvr.Group, gvr.Resource)
+	if !ok {
+		return nil, false
+	}
+	return func(obj *unstructured.Unstructured) map[string]interface{} {
+		out := l.Extract(obj.Object)
+		if st, ok := obj.Object["status"].(map[string]interface{}); ok {
+			if s := withConditions(map[string]interface{}{}, st); len(s) > 0 {
+				out["status"] = s
+			}
+		}
+		return out
+	}, true
+}
+
+// kindFor 는 저장할 종류 이름이다. 렌즈가 그룹을 붙인 이름(Gateway.networking.istio.io)을 정했으면 그것을 쓴다.
+func kindFor(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) string {
+	if l, ok := lens.For(gvr.Group, gvr.Resource); ok {
+		return l.Stored()
+	}
+	return obj.GetKind()
 }
 
 // ────────────────────────────── helpers ──────────────────────────────────────

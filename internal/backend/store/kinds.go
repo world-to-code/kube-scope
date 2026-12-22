@@ -1,5 +1,7 @@
 package store
 
+import "github.com/world-to-code/kube-scope/internal/lens"
+
 // KindResource 는 자세히 수집하는 종류의 API 이름이다.
 type KindResource struct {
 	Group, Name string
@@ -49,4 +51,11 @@ var KindResources = map[string]KindResource{
 	"ClusterRole":        {rbacGroup, "clusterroles", true},
 	"RoleBinding":        {rbacGroup, "rolebindings", false},
 	"ClusterRoleBinding": {rbacGroup, "clusterrolebindings", true},
+}
+
+// 생태계 프로젝트(렌즈 표)의 종류도 같은 권한 확인을 거친다.
+func init() {
+	for _, l := range lens.All() {
+		KindResources[l.Stored()] = KindResource{l.Group, l.Resource, l.Cluster}
+	}
 }

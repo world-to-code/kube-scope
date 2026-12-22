@@ -70,7 +70,7 @@ describe("목 API", () => {
     expect(pod).toBeDefined();
     const d = get<ResourceDetailResponse>(`/resources/${pod?.uid}`);
     expect(d.owners.map((o) => o.kind)).toEqual(["ReplicaSet", "Deployment"]);
-    expect(d.related.map((r) => `${r.type}:${r.direction}`).sort()).toEqual(["runsOn:out", "selects:in"]);
+    expect(d.related.map((r) => `${r.type}:${r.direction}`).sort()).toEqual(["protects:in", "protects:in", "runsOn:out", "selects:in"]); // 결제의 PeerAuthentication(STRICT)과 checkout-api 의 AuthorizationPolicy
     expect(d.history[0]).toMatchObject({ status: "error", reason: "CrashLoopBackOff" });
 
     const deleted = get<ChangesResponse>("/changes", "namespace=shop&limit=500").items.find((c) => c.change === "Deleted");

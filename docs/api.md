@@ -25,7 +25,10 @@ type Kind = "Pod" | "Deployment" | "ReplicaSet" | "StatefulSet" | "DaemonSet" | 
   | "PodDisruptionBudget" | "ResourceQuota" | "LimitRange" | "PriorityClass" | "StorageClass" | "VolumeAttachment"
   | "IngressClass" | "GatewayClass" | "GRPCRoute"
   // 오퍼레이터: CloudNativePG 의 Cluster, KServe, cert-manager, Argo Workflows
-  | "Cluster" | "InferenceService" | "Certificate" | "Workflow";
+  | "Cluster" | "InferenceService" | "Certificate" | "Workflow"
+  // 생태계 프로젝트의 종류 (렌즈 표 internal/lens/lenses.json). 다른 종류와 Kind 가 같으면 그룹을 붙인다
+  // (예: "Gateway.networking.istio.io", "Service.serving.knative.dev", "AuthorizationPolicy.security.istio.io")
+  | LensKind;
 
 interface ResourceRef { uid: string; kind: Kind; namespace: string; name: string; }
 
@@ -62,6 +65,7 @@ interface Summary {
   // 한 종류에만 쓰는 값. PodDisruptionBudget: allowed, minAvailable, maxUnavailable. ResourceQuota: tightest, percent(한도에 가장
   // 가까운 항목과 사용률). PriorityClass: value, preemption, default. StorageClass: reclaim, binding, default. IngressClass: default.
   // Cluster: primary. Certificate: notAfter. Workflow: progress.
+  // 렌즈 종류: 렌즈 표의 columns 의 key(경로, 예: "spec.hosts[]")가 키이고, 값은 글이다 (목록은 ", " 로, map 은 "키=값").
   extra?: Record<string, string>;
 }
 

@@ -37,7 +37,51 @@ export type Kind =
   | "Cluster"
   | "InferenceService"
   | "Certificate"
-  | "Workflow";
+  | "Workflow"
+  | LensKind;
+
+/** 생태계 프로젝트의 종류 (렌즈 표 web/src/lib/lenses.json 의 저장 이름). 표를 바꾸면 같이 고친다 (lens.test.ts 가 확인). */
+export type LensKind =
+  | "VirtualService"
+  | "DestinationRule"
+  | "Gateway.networking.istio.io"
+  | "ServiceEntry"
+  | "AuthorizationPolicy.security.istio.io"
+  | "PeerAuthentication"
+  | "Server"
+  | "AuthorizationPolicy.policy.linkerd.io"
+  | "HTTPRoute.policy.linkerd.io"
+  | "ServiceProfile"
+  | "Kustomization"
+  | "HelmRelease"
+  | "GitRepository"
+  | "HelmRepository"
+  | "OCIRepository"
+  | "Rollout"
+  | "AnalysisRun"
+  | "Canary"
+  | "ScaledObject"
+  | "ScaledJob"
+  | "TriggerAuthentication"
+  | "NodePool"
+  | "NodeClaim"
+  | "Issuer"
+  | "ClusterIssuer"
+  | "ExternalSecret"
+  | "SecretStore"
+  | "ClusterSecretStore"
+  | "ServiceMonitor"
+  | "PodMonitor"
+  | "PrometheusRule"
+  | "Backup"
+  | "Schedule"
+  | "Kafka"
+  | "KafkaTopic"
+  | "Service.serving.knative.dev"
+  | "Revision"
+  | "Route"
+  | "IngressRoute"
+  | "HTTPProxy";
 
 export type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes" | "protects" | "refers";
 export type Severity = "INFO" | "WARN";

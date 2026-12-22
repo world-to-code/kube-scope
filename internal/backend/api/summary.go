@@ -123,6 +123,7 @@ func summarize(r store.ResourceRow) *Summary {
 		return nil // 잘린 JSON 등. 요약이 없을 뿐 리소스는 그대로 보인다.
 	}
 	s := &Summary{CreatedAt: utcPtr(d.CreatedAt)}
+	summarizeLens(r, s)
 	switch r.Kind {
 	case "Pod":
 		n, ready, restarts := int64(len(d.Status.ContainerStatuses)), int64(0), int64(0)

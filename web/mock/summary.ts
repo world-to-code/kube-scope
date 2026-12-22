@@ -1,5 +1,6 @@
 // 목 리소스의 종류별 요약(summary). 실제 에이전트가 status/spec 에서 뽑는 값을,
 // 목에서는 detail 과 그 시점의 자식·관계 상태에서 계산한다.
+import { lensOf } from "../src/lib/lens.ts";
 import type { Summary } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
 
@@ -54,6 +55,15 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
   // 수집 시작 때 이미 있던 것은 그보다 며칠~몇 주 전에 만들어졌다.
   const createdAt = iso(first?.snapshot ? w.oldest - (1 + (h % 60)) * (DAY / 2) - (h % 86_400) * 1000 : (first?.t ?? o.t));
   const base: Summary = { createdAt };
+  const lens = lensOf(res.ref.kind);
+  if (lens) {
+    // 렌즈: 백엔드처럼 표의 칸을 글로 (목록은 쉼표, map 은 키=값)
+    const fields = rec(rec(d.lens).fields);
+    const text = (v: unknown): string =>
+      Array.isArray(v) ? v.map(text).filter(Boolean).join(", ") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${k}=${text(x)}`).sort().join(", ") : v === undefined || v === null ? "" : String(v);
+    const extra = Object.fromEntries((lens.columns ?? []).flatMap((c) => (text(fields[c.key]) ? [[c.key, text(fields[c.key])]] : [])));
+    return Object.keys(extra).length ? { ...base, extra } : base;
+  }
 
   switch (res.ref.kind) {
     case "Pod": {

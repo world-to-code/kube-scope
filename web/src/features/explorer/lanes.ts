@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode, Kind } from "../../api/types";
+import { lensKindsOf } from "../../lib/lens";
 import { kindRank } from "../../lib/kinds";
 import { isProblem } from "../../lib/status";
 import { NODE_H, NODE_W, type Positions } from "./layout";
@@ -55,7 +56,7 @@ const LANE_GAP = 24;
 /** Service 아래에 달린 Endpoints/EndpointSlice 를 들여 쓰는 폭 */
 export const TREE_INDENT = 28;
 
-const FIRST_COLUMN = new Set<Kind>(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Ingress", "Gateway", "HTTPRoute", "GRPCRoute", "Cluster", "InferenceService", "Workflow", "Certificate", "HorizontalPodAutoscaler", "Application", "ConfigMap", "PersistentVolumeClaim"]);
+const FIRST_COLUMN = new Set<Kind>(["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Ingress", "Gateway", "HTTPRoute", "GRPCRoute", "Cluster", "InferenceService", "Workflow", "Certificate", "HorizontalPodAutoscaler", "Application", "ConfigMap", "PersistentVolumeClaim", ...lensKindsOf(["route", "deploy", "scale", "serverless", "data"])]);
 export const FRAME_HEADER = 76;
 const FRAME_PAD = 24;
 const FRAME_GAP = 56;

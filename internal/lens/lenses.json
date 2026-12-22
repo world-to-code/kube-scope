@@ -1,0 +1,1539 @@
+[
+ {
+  "group": "networking.istio.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "virtualservices",
+  "kind": "VirtualService",
+  "project": "Istio",
+  "role": "route",
+  "label": "요청 경로 규칙",
+  "keep": [
+   "spec.hosts[]",
+   "spec.gateways[]",
+   "spec.http[].match[].uri",
+   "spec.http[].route[].destination.host",
+   "spec.http[].route[].destination.subset",
+   "spec.http[].route[].weight",
+   "spec.http[].timeout",
+   "spec.http[].retries.attempts",
+   "spec.http[].fault.abort.httpStatus",
+   "spec.tcp[].route[].destination.host"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.http[].route[].destination.host",
+    "by": "host",
+    "type": "routes",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.tcp[].route[].destination.host",
+    "by": "host",
+    "type": "routes",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.tls[].route[].destination.host",
+    "by": "host",
+    "type": "routes",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.gateways[]",
+    "by": "name",
+    "type": "routes",
+    "kind": "Gateway.networking.istio.io",
+    "in": true
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.hosts[]",
+    "label": "호스트"
+   },
+   {
+    "key": "spec.gateways[]",
+    "label": "입구"
+   },
+   {
+    "key": "spec.http[].route[].weight",
+    "label": "나눔"
+   }
+  ]
+ },
+ {
+  "group": "networking.istio.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "destinationrules",
+  "kind": "DestinationRule",
+  "project": "Istio",
+  "role": "route",
+  "label": "대상 연결 규칙",
+  "keep": [
+   "spec.host",
+   "spec.subsets[].name",
+   "spec.subsets[].labels",
+   "spec.trafficPolicy.tls.mode",
+   "spec.trafficPolicy.loadBalancer.simple",
+   "spec.trafficPolicy.connectionPool.tcp.maxConnections",
+   "spec.trafficPolicy.outlierDetection.consecutive5xxErrors"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.host",
+    "by": "host",
+    "type": "refers",
+    "kind": "Service"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.host",
+    "label": "호스트"
+   },
+   {
+    "key": "spec.subsets[].name",
+    "label": "판"
+   },
+   {
+    "key": "spec.trafficPolicy.tls.mode",
+    "label": "TLS"
+   }
+  ]
+ },
+ {
+  "group": "networking.istio.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "gateways",
+  "kind": "Gateway",
+  "as": "Gateway.networking.istio.io",
+  "project": "Istio",
+  "role": "route",
+  "label": "메시 입구",
+  "keep": [
+   "spec.servers[].hosts[]",
+   "spec.servers[].port.number",
+   "spec.servers[].port.protocol",
+   "spec.servers[].tls.mode",
+   "spec.selector"
+  ],
+  "status": {},
+  "columns": [
+   {
+    "key": "spec.servers[].hosts[]",
+    "label": "호스트"
+   },
+   {
+    "key": "spec.servers[].port.number",
+    "label": "포트"
+   }
+  ]
+ },
+ {
+  "group": "networking.istio.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "serviceentries",
+  "kind": "ServiceEntry",
+  "project": "Istio",
+  "role": "route",
+  "label": "바깥 서비스 등록",
+  "keep": [
+   "spec.hosts[]",
+   "spec.ports[].number",
+   "spec.ports[].protocol",
+   "spec.location",
+   "spec.resolution"
+  ],
+  "status": {},
+  "columns": [
+   {
+    "key": "spec.hosts[]",
+    "label": "호스트"
+   },
+   {
+    "key": "spec.location",
+    "label": "위치"
+   }
+  ]
+ },
+ {
+  "group": "security.istio.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "authorizationpolicies",
+  "kind": "AuthorizationPolicy",
+  "as": "AuthorizationPolicy.security.istio.io",
+  "project": "Istio",
+  "role": "mesh",
+  "label": "요청 허용 정책",
+  "keep": [
+   "spec.action",
+   "spec.selector.matchLabels",
+   "spec.rules[].from[].source.principals[]",
+   "spec.rules[].from[].source.namespaces[]",
+   "spec.rules[].to[].operation.methods[]",
+   "spec.rules[].to[].operation.paths[]",
+   "spec.rules[].to[].operation.ports[]"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.selector.matchLabels",
+    "by": "selector",
+    "type": "protects",
+    "kind": "Pod",
+    "empty": true
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.action",
+    "label": "동작"
+   },
+   {
+    "key": "spec.rules[].to[].operation.paths[]",
+    "label": "경로"
+   }
+  ]
+ },
+ {
+  "group": "security.istio.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "peerauthentications",
+  "kind": "PeerAuthentication",
+  "project": "Istio",
+  "role": "mesh",
+  "label": "상호 TLS 설정",
+  "keep": [
+   "spec.mtls.mode",
+   "spec.selector.matchLabels"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.selector.matchLabels",
+    "by": "selector",
+    "type": "protects",
+    "kind": "Pod",
+    "empty": true
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.mtls.mode",
+    "label": "mTLS"
+   }
+  ]
+ },
+ {
+  "group": "policy.linkerd.io",
+  "versions": [
+   "v1beta3",
+   "v1beta2",
+   "v1beta1"
+  ],
+  "resource": "servers",
+  "kind": "Server",
+  "project": "Linkerd",
+  "role": "mesh",
+  "label": "받는 포트 정의",
+  "keep": [
+   "spec.port",
+   "spec.proxyProtocol",
+   "spec.podSelector.matchLabels"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.podSelector.matchLabels",
+    "by": "selector",
+    "type": "protects",
+    "kind": "Pod"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.port",
+    "label": "포트"
+   },
+   {
+    "key": "spec.proxyProtocol",
+    "label": "프로토콜"
+   }
+  ]
+ },
+ {
+  "group": "policy.linkerd.io",
+  "versions": [
+   "v1alpha1"
+  ],
+  "resource": "authorizationpolicies",
+  "kind": "AuthorizationPolicy",
+  "as": "AuthorizationPolicy.policy.linkerd.io",
+  "project": "Linkerd",
+  "role": "mesh",
+  "label": "요청 허용 정책",
+  "keep": [
+   "spec.targetRef.kind",
+   "spec.targetRef.name",
+   "spec.requiredAuthenticationRefs[].kind",
+   "spec.requiredAuthenticationRefs[].name"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.targetRef.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "Server",
+    "kindPath": "spec.targetRef.kind"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.targetRef.name",
+    "label": "대상"
+   },
+   {
+    "key": "spec.requiredAuthenticationRefs[].kind",
+    "label": "인증"
+   }
+  ]
+ },
+ {
+  "group": "policy.linkerd.io",
+  "versions": [
+   "v1beta3",
+   "v1beta2"
+  ],
+  "resource": "httproutes",
+  "kind": "HTTPRoute",
+  "as": "HTTPRoute.policy.linkerd.io",
+  "project": "Linkerd",
+  "role": "route",
+  "label": "요청 경로 규칙",
+  "keep": [
+   "spec.parentRefs[].name",
+   "spec.rules[].matches[].path.value",
+   "spec.rules[].backendRefs[].name",
+   "spec.rules[].backendRefs[].weight"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.rules[].backendRefs[].name",
+    "by": "name",
+    "type": "routes",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.parentRefs[].name",
+    "by": "name",
+    "type": "routes",
+    "kind": "Service",
+    "in": true
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.parentRefs[].name",
+    "label": "대상"
+   },
+   {
+    "key": "spec.rules[].backendRefs[].name",
+    "label": "보낼 곳"
+   }
+  ]
+ },
+ {
+  "group": "linkerd.io",
+  "versions": [
+   "v1alpha2"
+  ],
+  "resource": "serviceprofiles",
+  "kind": "ServiceProfile",
+  "project": "Linkerd",
+  "role": "route",
+  "label": "서비스 경로 설정",
+  "keep": [
+   "spec.routes[].name",
+   "spec.routes[].isRetryable",
+   "spec.routes[].timeout",
+   "spec.retryBudget.retryRatio"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "metadata.name",
+    "by": "host",
+    "type": "refers",
+    "kind": "Service"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.routes[].name",
+    "label": "경로"
+   }
+  ]
+ },
+ {
+  "group": "kustomize.toolkit.fluxcd.io",
+  "versions": [
+   "v1"
+  ],
+  "resource": "kustomizations",
+  "kind": "Kustomization",
+  "project": "Flux",
+  "role": "deploy",
+  "label": "Kustomize 배포",
+  "keep": [
+   "spec.path",
+   "spec.interval",
+   "spec.sourceRef.kind",
+   "spec.sourceRef.name",
+   "spec.suspend",
+   "spec.targetNamespace",
+   "status.lastAppliedRevision"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "spec.sourceRef.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "GitRepository",
+    "kindPath": "spec.sourceRef.kind",
+    "namespacePath": "spec.sourceRef.namespace"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.sourceRef.name",
+    "label": "소스"
+   },
+   {
+    "key": "spec.path",
+    "label": "경로"
+   },
+   {
+    "key": "status.lastAppliedRevision",
+    "label": "적용한 판"
+   }
+  ]
+ },
+ {
+  "group": "helm.toolkit.fluxcd.io",
+  "versions": [
+   "v2",
+   "v2beta2"
+  ],
+  "resource": "helmreleases",
+  "kind": "HelmRelease",
+  "project": "Flux",
+  "role": "deploy",
+  "label": "Helm 배포",
+  "keep": [
+   "spec.chart.spec.chart",
+   "spec.chart.spec.version",
+   "spec.chart.spec.sourceRef.kind",
+   "spec.chart.spec.sourceRef.name",
+   "spec.chartRef.name",
+   "spec.interval",
+   "spec.suspend",
+   "spec.targetNamespace",
+   "status.lastAttemptedRevision"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "spec.chart.spec.sourceRef.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "HelmRepository",
+    "kindPath": "spec.chart.spec.sourceRef.kind",
+    "namespacePath": "spec.chart.spec.sourceRef.namespace"
+   },
+   {
+    "path": "spec.chartRef.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "OCIRepository",
+    "kindPath": "spec.chartRef.kind",
+    "namespacePath": "spec.chartRef.namespace"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.chart.spec.chart",
+    "label": "차트"
+   },
+   {
+    "key": "status.lastAttemptedRevision",
+    "label": "판"
+   }
+  ]
+ },
+ {
+  "group": "source.toolkit.fluxcd.io",
+  "versions": [
+   "v1"
+  ],
+  "resource": "gitrepositories",
+  "kind": "GitRepository",
+  "project": "Flux",
+  "role": "source",
+  "label": "Git 소스",
+  "keep": [
+   "spec.url",
+   "spec.ref.branch",
+   "spec.ref.tag",
+   "spec.interval",
+   "spec.suspend",
+   "status.artifact.revision"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.url",
+    "label": "주소"
+   },
+   {
+    "key": "spec.ref.branch",
+    "label": "브랜치"
+   },
+   {
+    "key": "status.artifact.revision",
+    "label": "판"
+   }
+  ]
+ },
+ {
+  "group": "source.toolkit.fluxcd.io",
+  "versions": [
+   "v1",
+   "v1beta2"
+  ],
+  "resource": "helmrepositories",
+  "kind": "HelmRepository",
+  "project": "Flux",
+  "role": "source",
+  "label": "Helm 저장소",
+  "keep": [
+   "spec.url",
+   "spec.type",
+   "spec.interval"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.url",
+    "label": "주소"
+   },
+   {
+    "key": "spec.type",
+    "label": "종류"
+   }
+  ]
+ },
+ {
+  "group": "source.toolkit.fluxcd.io",
+  "versions": [
+   "v1",
+   "v1beta2"
+  ],
+  "resource": "ocirepositories",
+  "kind": "OCIRepository",
+  "project": "Flux",
+  "role": "source",
+  "label": "OCI 저장소",
+  "keep": [
+   "spec.url",
+   "spec.ref.tag",
+   "spec.ref.semver",
+   "spec.interval",
+   "status.artifact.revision"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.url",
+    "label": "주소"
+   },
+   {
+    "key": "spec.ref.tag",
+    "label": "태그"
+   }
+  ]
+ },
+ {
+  "group": "argoproj.io",
+  "versions": [
+   "v1alpha1"
+  ],
+  "resource": "rollouts",
+  "kind": "Rollout",
+  "project": "Argo Rollouts",
+  "role": "deploy",
+  "label": "점진 배포",
+  "keep": [
+   "spec.replicas",
+   "spec.workloadRef.name",
+   "spec.strategy.canary.canaryService",
+   "spec.strategy.canary.stableService",
+   "spec.strategy.blueGreen.activeService",
+   "spec.strategy.blueGreen.previewService",
+   "status.phase",
+   "status.message",
+   "status.currentStepIndex",
+   "status.readyReplicas",
+   "status.stableRS"
+  ],
+  "status": {
+   "phase": "status.phase",
+   "map": {
+    "Healthy": "healthy",
+    "Progressing": "pending",
+    "Paused": "pending",
+    "Degraded": "error"
+   }
+  },
+  "refs": [
+   {
+    "path": "spec.strategy.canary.canaryService",
+    "by": "name",
+    "type": "refers",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.strategy.canary.stableService",
+    "by": "name",
+    "type": "refers",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.strategy.blueGreen.activeService",
+    "by": "name",
+    "type": "refers",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.strategy.blueGreen.previewService",
+    "by": "name",
+    "type": "refers",
+    "kind": "Service"
+   },
+   {
+    "path": "spec.workloadRef.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "Deployment"
+   }
+  ],
+  "columns": [
+   {
+    "key": "status.phase",
+    "label": "단계"
+   },
+   {
+    "key": "status.currentStepIndex",
+    "label": "걸음"
+   },
+   {
+    "key": "status.readyReplicas",
+    "label": "준비"
+   }
+  ]
+ },
+ {
+  "group": "argoproj.io",
+  "versions": [
+   "v1alpha1"
+  ],
+  "resource": "analysisruns",
+  "kind": "AnalysisRun",
+  "project": "Argo Rollouts",
+  "role": "deploy",
+  "label": "배포 검사",
+  "keep": [
+   "spec.metrics[].name",
+   "status.phase",
+   "status.message"
+  ],
+  "status": {
+   "phase": "status.phase",
+   "map": {
+    "Successful": "healthy",
+    "Running": "pending",
+    "Pending": "pending",
+    "Failed": "error",
+    "Error": "error",
+    "Inconclusive": "degraded"
+   }
+  },
+  "columns": [
+   {
+    "key": "spec.metrics[].name",
+    "label": "지표"
+   },
+   {
+    "key": "status.phase",
+    "label": "결과"
+   }
+  ]
+ },
+ {
+  "group": "flagger.app",
+  "versions": [
+   "v1beta1"
+  ],
+  "resource": "canaries",
+  "kind": "Canary",
+  "project": "Flagger",
+  "role": "deploy",
+  "label": "카나리 배포",
+  "keep": [
+   "spec.targetRef.kind",
+   "spec.targetRef.name",
+   "spec.analysis.interval",
+   "spec.analysis.maxWeight",
+   "status.phase",
+   "status.canaryWeight"
+  ],
+  "status": {
+   "phase": "status.phase",
+   "map": {
+    "Initialized": "healthy",
+    "Succeeded": "healthy",
+    "Initializing": "pending",
+    "Waiting": "pending",
+    "Progressing": "pending",
+    "WaitingPromotion": "pending",
+    "Promoting": "pending",
+    "Finalising": "pending",
+    "Failed": "error"
+   }
+  },
+  "refs": [
+   {
+    "path": "spec.targetRef.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "Deployment",
+    "kindPath": "spec.targetRef.kind"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.targetRef.name",
+    "label": "대상"
+   },
+   {
+    "key": "status.phase",
+    "label": "단계"
+   },
+   {
+    "key": "status.canaryWeight",
+    "label": "비중"
+   }
+  ]
+ },
+ {
+  "group": "keda.sh",
+  "versions": [
+   "v1alpha1"
+  ],
+  "resource": "scaledobjects",
+  "kind": "ScaledObject",
+  "project": "KEDA",
+  "role": "scale",
+  "label": "이벤트 자동 확장",
+  "keep": [
+   "spec.scaleTargetRef.kind",
+   "spec.scaleTargetRef.name",
+   "spec.minReplicaCount",
+   "spec.maxReplicaCount",
+   "spec.triggers[].type",
+   "status.hpaName"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "spec.scaleTargetRef.name",
+    "by": "name",
+    "type": "scales",
+    "kind": "Deployment",
+    "kindPath": "spec.scaleTargetRef.kind"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.scaleTargetRef.name",
+    "label": "대상"
+   },
+   {
+    "key": "spec.triggers[].type",
+    "label": "신호"
+   },
+   {
+    "key": "spec.minReplicaCount",
+    "label": "최소"
+   },
+   {
+    "key": "spec.maxReplicaCount",
+    "label": "최대"
+   }
+  ]
+ },
+ {
+  "group": "keda.sh",
+  "versions": [
+   "v1alpha1"
+  ],
+  "resource": "scaledjobs",
+  "kind": "ScaledJob",
+  "project": "KEDA",
+  "role": "scale",
+  "label": "이벤트로 Job 실행",
+  "keep": [
+   "spec.maxReplicaCount",
+   "spec.triggers[].type",
+   "spec.pollingInterval"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.triggers[].type",
+    "label": "신호"
+   },
+   {
+    "key": "spec.maxReplicaCount",
+    "label": "최대"
+   }
+  ]
+ },
+ {
+  "group": "keda.sh",
+  "versions": [
+   "v1alpha1"
+  ],
+  "resource": "triggerauthentications",
+  "kind": "TriggerAuthentication",
+  "project": "KEDA",
+  "role": "scale",
+  "label": "확장 신호 인증",
+  "keep": [
+   "spec.secretTargetRef[].name",
+   "spec.secretTargetRef[].parameter"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.secretTargetRef[].name",
+    "by": "name",
+    "type": "refers",
+    "kind": "Secret"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.secretTargetRef[].name",
+    "label": "Secret"
+   }
+  ]
+ },
+ {
+  "group": "karpenter.sh",
+  "versions": [
+   "v1"
+  ],
+  "resource": "nodepools",
+  "kind": "NodePool",
+  "cluster": true,
+  "project": "Karpenter",
+  "role": "node",
+  "label": "노드 자동 준비",
+  "keep": [
+   "spec.limits.cpu",
+   "spec.limits.memory",
+   "spec.disruption.consolidationPolicy",
+   "spec.template.spec.nodeClassRef.name",
+   "status.resources.cpu",
+   "status.resources.nodes"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.limits.cpu",
+    "label": "CPU 한도"
+   },
+   {
+    "key": "spec.disruption.consolidationPolicy",
+    "label": "정리"
+   }
+  ]
+ },
+ {
+  "group": "karpenter.sh",
+  "versions": [
+   "v1"
+  ],
+  "resource": "nodeclaims",
+  "kind": "NodeClaim",
+  "cluster": true,
+  "project": "Karpenter",
+  "role": "node",
+  "label": "준비 중인 노드",
+  "keep": [
+   "spec.nodeClassRef.name",
+   "status.nodeName",
+   "status.capacity.cpu",
+   "status.capacity.memory",
+   "metadata.labels[\"karpenter.sh/nodepool\"]"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "status.nodeName",
+    "by": "name",
+    "type": "refers",
+    "kind": "Node"
+   },
+   {
+    "path": "metadata.labels[\"karpenter.sh/nodepool\"]",
+    "by": "name",
+    "type": "refers",
+    "kind": "NodePool",
+    "in": true
+   }
+  ],
+  "columns": [
+   {
+    "key": "status.nodeName",
+    "label": "노드"
+   },
+   {
+    "key": "status.capacity.cpu",
+    "label": "CPU"
+   }
+  ]
+ },
+ {
+  "group": "cert-manager.io",
+  "versions": [
+   "v1"
+  ],
+  "resource": "issuers",
+  "kind": "Issuer",
+  "project": "cert-manager",
+  "role": "cert",
+  "label": "인증서 발급처",
+  "keep": [
+   "spec.acme.server",
+   "spec.ca.secretName",
+   "spec.vault.server"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "spec.ca.secretName",
+    "by": "name",
+    "type": "refers",
+    "kind": "Secret"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.acme.server",
+    "label": "ACME"
+   }
+  ]
+ },
+ {
+  "group": "cert-manager.io",
+  "versions": [
+   "v1"
+  ],
+  "resource": "clusterissuers",
+  "kind": "ClusterIssuer",
+  "cluster": true,
+  "project": "cert-manager",
+  "role": "cert",
+  "label": "클러스터 인증서 발급처",
+  "keep": [
+   "spec.acme.server",
+   "spec.ca.secretName",
+   "spec.vault.server"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.acme.server",
+    "label": "ACME"
+   }
+  ]
+ },
+ {
+  "group": "external-secrets.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "externalsecrets",
+  "kind": "ExternalSecret",
+  "project": "External Secrets",
+  "role": "secret",
+  "label": "바깥 비밀 동기화",
+  "keep": [
+   "spec.secretStoreRef.kind",
+   "spec.secretStoreRef.name",
+   "spec.target.name",
+   "spec.refreshInterval",
+   "status.refreshTime",
+   "status.syncedResourceVersion"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "spec.target.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "Secret",
+    "fallback": "metadata.name"
+   },
+   {
+    "path": "spec.secretStoreRef.name",
+    "by": "name",
+    "type": "refers",
+    "kind": "SecretStore",
+    "kindPath": "spec.secretStoreRef.kind"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.secretStoreRef.name",
+    "label": "저장소"
+   },
+   {
+    "key": "spec.target.name",
+    "label": "Secret"
+   },
+   {
+    "key": "status.refreshTime",
+    "label": "마지막 동기화"
+   }
+  ]
+ },
+ {
+  "group": "external-secrets.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "secretstores",
+  "kind": "SecretStore",
+  "project": "External Secrets",
+  "role": "secret",
+  "label": "비밀 저장소 연결",
+  "keep": [
+   "spec.provider.vault.server",
+   "spec.provider.aws.region",
+   "spec.provider.gcpsm.projectID",
+   "spec.provider.azurekv.vaultUrl"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.provider.vault.server",
+    "label": "Vault"
+   }
+  ]
+ },
+ {
+  "group": "external-secrets.io",
+  "versions": [
+   "v1",
+   "v1beta1"
+  ],
+  "resource": "clustersecretstores",
+  "kind": "ClusterSecretStore",
+  "cluster": true,
+  "project": "External Secrets",
+  "role": "secret",
+  "label": "클러스터 비밀 저장소 연결",
+  "keep": [
+   "spec.provider.vault.server",
+   "spec.provider.aws.region",
+   "spec.provider.gcpsm.projectID",
+   "spec.provider.azurekv.vaultUrl"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.provider.vault.server",
+    "label": "Vault"
+   }
+  ]
+ },
+ {
+  "group": "monitoring.coreos.com",
+  "versions": [
+   "v1"
+  ],
+  "resource": "servicemonitors",
+  "kind": "ServiceMonitor",
+  "project": "Prometheus Operator",
+  "role": "observe",
+  "label": "Service 지표 수집",
+  "keep": [
+   "spec.selector.matchLabels",
+   "spec.endpoints[].port",
+   "spec.endpoints[].path",
+   "spec.endpoints[].interval"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.selector.matchLabels",
+    "by": "selector",
+    "type": "selects",
+    "kind": "Service"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.endpoints[].port",
+    "label": "포트"
+   },
+   {
+    "key": "spec.endpoints[].interval",
+    "label": "간격"
+   }
+  ]
+ },
+ {
+  "group": "monitoring.coreos.com",
+  "versions": [
+   "v1"
+  ],
+  "resource": "podmonitors",
+  "kind": "PodMonitor",
+  "project": "Prometheus Operator",
+  "role": "observe",
+  "label": "Pod 지표 수집",
+  "keep": [
+   "spec.selector.matchLabels",
+   "spec.podMetricsEndpoints[].port",
+   "spec.podMetricsEndpoints[].interval"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.selector.matchLabels",
+    "by": "selector",
+    "type": "selects",
+    "kind": "Pod"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.podMetricsEndpoints[].port",
+    "label": "포트"
+   }
+  ]
+ },
+ {
+  "group": "monitoring.coreos.com",
+  "versions": [
+   "v1"
+  ],
+  "resource": "prometheusrules",
+  "kind": "PrometheusRule",
+  "project": "Prometheus Operator",
+  "role": "observe",
+  "label": "경보 규칙",
+  "keep": [
+   "spec.groups[].name",
+   "spec.groups[].rules[].alert"
+  ],
+  "status": {},
+  "columns": [
+   {
+    "key": "spec.groups[].rules[].alert",
+    "label": "경보"
+   }
+  ]
+ },
+ {
+  "group": "velero.io",
+  "versions": [
+   "v1"
+  ],
+  "resource": "backups",
+  "kind": "Backup",
+  "project": "Velero",
+  "role": "backup",
+  "label": "백업",
+  "keep": [
+   "spec.includedNamespaces[]",
+   "spec.ttl",
+   "spec.storageLocation",
+   "status.phase",
+   "status.completionTimestamp",
+   "status.errors",
+   "status.warnings"
+  ],
+  "status": {
+   "phase": "status.phase",
+   "map": {
+    "Completed": "healthy",
+    "New": "pending",
+    "InProgress": "pending",
+    "WaitingForPluginOperations": "pending",
+    "Finalizing": "pending",
+    "PartiallyFailed": "degraded",
+    "Failed": "error",
+    "FailedValidation": "error"
+   }
+  },
+  "columns": [
+   {
+    "key": "spec.includedNamespaces[]",
+    "label": "네임스페이스"
+   },
+   {
+    "key": "status.phase",
+    "label": "결과"
+   },
+   {
+    "key": "status.completionTimestamp",
+    "label": "끝난 때"
+   }
+  ]
+ },
+ {
+  "group": "velero.io",
+  "versions": [
+   "v1"
+  ],
+  "resource": "schedules",
+  "kind": "Schedule",
+  "project": "Velero",
+  "role": "backup",
+  "label": "백업 일정",
+  "keep": [
+   "spec.schedule",
+   "spec.template.includedNamespaces[]",
+   "status.lastBackup",
+   "status.phase"
+  ],
+  "status": {
+   "phase": "status.phase",
+   "map": {
+    "Enabled": "healthy",
+    "New": "pending",
+    "FailedValidation": "error"
+   }
+  },
+  "columns": [
+   {
+    "key": "spec.schedule",
+    "label": "일정"
+   },
+   {
+    "key": "status.lastBackup",
+    "label": "마지막 백업"
+   }
+  ]
+ },
+ {
+  "group": "kafka.strimzi.io",
+  "versions": [
+   "v1beta2"
+  ],
+  "resource": "kafkas",
+  "kind": "Kafka",
+  "project": "Strimzi",
+  "role": "data",
+  "label": "Kafka 클러스터",
+  "keep": [
+   "spec.kafka.replicas",
+   "spec.kafka.version",
+   "status.kafkaVersion"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "spec.kafka.replicas",
+    "label": "브로커"
+   },
+   {
+    "key": "status.kafkaVersion",
+    "label": "판"
+   }
+  ]
+ },
+ {
+  "group": "kafka.strimzi.io",
+  "versions": [
+   "v1beta2"
+  ],
+  "resource": "kafkatopics",
+  "kind": "KafkaTopic",
+  "project": "Strimzi",
+  "role": "data",
+  "label": "Kafka 토픽",
+  "keep": [
+   "spec.partitions",
+   "spec.replicas",
+   "metadata.labels[\"strimzi.io/cluster\"]"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "metadata.labels[\"strimzi.io/cluster\"]",
+    "by": "name",
+    "type": "refers",
+    "kind": "Kafka",
+    "in": true
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.partitions",
+    "label": "파티션"
+   },
+   {
+    "key": "spec.replicas",
+    "label": "복제"
+   }
+  ]
+ },
+ {
+  "group": "serving.knative.dev",
+  "versions": [
+   "v1"
+  ],
+  "resource": "services",
+  "kind": "Service",
+  "as": "Service.serving.knative.dev",
+  "project": "Knative",
+  "role": "serverless",
+  "label": "서버리스 서비스",
+  "keep": [
+   "status.url",
+   "status.latestReadyRevisionName",
+   "spec.traffic[].revisionName",
+   "spec.traffic[].percent"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "status.latestReadyRevisionName",
+    "by": "name",
+    "type": "refers",
+    "kind": "Revision"
+   }
+  ],
+  "columns": [
+   {
+    "key": "status.url",
+    "label": "주소"
+   },
+   {
+    "key": "status.latestReadyRevisionName",
+    "label": "판"
+   }
+  ]
+ },
+ {
+  "group": "serving.knative.dev",
+  "versions": [
+   "v1"
+  ],
+  "resource": "revisions",
+  "kind": "Revision",
+  "project": "Knative",
+  "role": "serverless",
+  "label": "서버리스 판",
+  "keep": [
+   "spec.containerConcurrency",
+   "status.actualReplicas",
+   "status.desiredReplicas"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "columns": [
+   {
+    "key": "status.actualReplicas",
+    "label": "Pod"
+   }
+  ]
+ },
+ {
+  "group": "serving.knative.dev",
+  "versions": [
+   "v1"
+  ],
+  "resource": "routes",
+  "kind": "Route",
+  "project": "Knative",
+  "role": "serverless",
+  "label": "서버리스 경로",
+  "keep": [
+   "status.url",
+   "spec.traffic[].revisionName",
+   "spec.traffic[].percent"
+  ],
+  "status": {
+   "ready": "Ready"
+  },
+  "refs": [
+   {
+    "path": "spec.traffic[].revisionName",
+    "by": "name",
+    "type": "routes",
+    "kind": "Revision"
+   }
+  ],
+  "columns": [
+   {
+    "key": "status.url",
+    "label": "주소"
+   },
+   {
+    "key": "spec.traffic[].percent",
+    "label": "나눔"
+   }
+  ]
+ },
+ {
+  "group": "traefik.io",
+  "versions": [
+   "v1alpha1"
+  ],
+  "resource": "ingressroutes",
+  "kind": "IngressRoute",
+  "project": "Traefik",
+  "role": "route",
+  "label": "Traefik 경로",
+  "keep": [
+   "spec.entryPoints[]",
+   "spec.routes[].match",
+   "spec.routes[].services[].name"
+  ],
+  "status": {},
+  "refs": [
+   {
+    "path": "spec.routes[].services[].name",
+    "by": "name",
+    "type": "routes",
+    "kind": "Service"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.entryPoints[]",
+    "label": "입구"
+   },
+   {
+    "key": "spec.routes[].match",
+    "label": "조건"
+   }
+  ]
+ },
+ {
+  "group": "projectcontour.io",
+  "versions": [
+   "v1"
+  ],
+  "resource": "httpproxies",
+  "kind": "HTTPProxy",
+  "project": "Contour",
+  "role": "route",
+  "label": "Contour 경로",
+  "keep": [
+   "spec.virtualhost.fqdn",
+   "spec.routes[].conditions[].prefix",
+   "spec.routes[].services[].name",
+   "status.currentStatus"
+  ],
+  "status": {
+   "phase": "status.currentStatus",
+   "map": {
+    "valid": "healthy",
+    "invalid": "error",
+    "orphaned": "degraded",
+    "NotReconciled": "pending"
+   }
+  },
+  "refs": [
+   {
+    "path": "spec.routes[].services[].name",
+    "by": "name",
+    "type": "routes",
+    "kind": "Service"
+   }
+  ],
+  "columns": [
+   {
+    "key": "spec.virtualhost.fqdn",
+    "label": "호스트"
+   }
+  ]
+ }
+]
