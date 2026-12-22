@@ -9,6 +9,7 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { isOpenSide, policyGroups, type FlowSide, type PolicyGroup } from "../../lib/policyMap";
 import { groupViolations, namespaceStandards, standardVerdict } from "../../lib/security";
 import { stageOf } from "./proposalStage";
+import { viewPath } from "../../lib/networkPath";
 
 const STANDARD_TONE = { bad: "font-bold text-st-error", note: "font-semibold text-st-degraded", ok: "text-ink-3", muted: "text-ink-3" } as const;
 const HOT = "bg-st-error-soft text-st-error";
@@ -20,7 +21,7 @@ function useLink() {
   return (view: string, namespace?: string) => {
     const sp = new URLSearchParams(carrySearch(url, namespace === undefined ? {} : { namespace: namespaceParam(namespace) }));
     sp.set("view", view);
-    return { pathname: "/security", search: `?${sp.toString()}` };
+    return { pathname: viewPath(view), search: `?${sp.toString()}` };
   };
 }
 

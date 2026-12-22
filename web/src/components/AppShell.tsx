@@ -24,6 +24,7 @@ import {
   ChevronLeftIcon,
   ClusterIcon,
   NetworkIcon,
+  ReachIcon,
   StorageIcon,
   ChevronRightIcon,
   EventsIcon,
@@ -302,6 +303,9 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={exploreTo("graph")} active={(onExplore && url.tab === "graph") || (onReplay && via === "graph")} compact={compact} icon={<GraphIcon {...iconSize} />}>
           관계 그래프
         </RailLink>
+        <RailLink to={{ pathname: "/network", search: carry }} active={location.pathname === "/network"} compact={compact} icon={<ReachIcon {...iconSize} />}>
+          통신
+        </RailLink>
         <RailLink to={{ pathname: "/inspect", search: carry }} active={/^\/inspect(\/|$)/.test(location.pathname)} compact={compact} icon={<FileIcon {...iconSize} />}>
           자세히 보기
         </RailLink>
@@ -374,6 +378,8 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
             ? "재연"
             : location.pathname === "/security"
               ? "보안"
+            : location.pathname === "/network"
+              ? "통신"
             : location.pathname === "/browse"
               ? "전체 종류"
             : location.pathname === "/access"

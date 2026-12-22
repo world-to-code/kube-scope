@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { Navigate, useLocation, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { accessMeQuery, meQuery, quarantineQuery, securityQuery } from "../../api/queries";
 import type { AnyRef, SecurityResponse } from "../../api/types";
@@ -9,29 +9,17 @@ import { namespaceLabel } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { PodStandardsView } from "./PodStandardsView";
 import { TargetLink } from "./parts";
-import { ReachView } from "./ReachView";
 import { QuarantineView } from "./QuarantineView";
-import { PoliciesView } from "./PoliciesView";
 import { ProposalsView } from "./ProposalsView";
 import { RuntimeView } from "./RuntimeView";
 import { SecurityOverview } from "./SecurityOverview";
 import { groupViolations } from "../../lib/security";
 import { RbacView } from "./RbacView";
+import { NETWORK_VIEWS } from "../../lib/networkPath";
 
 /** 큰 묶음과 그 아래 탭. part 는 한 화면 안의 갈래다. */
 const GROUPS = [
   { key: "overview", label: "현황", tabs: [{ view: "overview", part: "", label: "현황" }] },
-  {
-    key: "network",
-    label: "통신",
-    tabs: [
-      { view: "reach", part: "", label: "통신 관계" },
-      { view: "reach", part: "test", label: "요청 시험" },
-      { view: "policies", part: "", label: "네트워크 정책" },
-      { view: "policies", part: "changes", label: "정책 변경 기록" },
-      { view: "policies", part: "preview", label: "적용 전 미리 보기" },
-    ],
-  },
   {
     key: "checks",
     label: "설정 검사",
@@ -52,7 +40,7 @@ const GROUPS = [
   },
 ] as const;
 type Tab = (typeof GROUPS)[number]["tabs"][number];
-/** view 를 적지 않던 때의 주소는 통신 확인이었다 */
+/** view 를 적지 않던 때의 주소는 통신 확인이었다. 통신 탭은 이제 /network 에 있다. */
 const REACH_PARAMS = ["w", "part", "from", "to", "peer", "s", "t"];
 
 const HEAD = "sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2";
@@ -145,7 +133,7 @@ export default function SecurityPage() {
   const auth = useQuery(meQuery()).data;
   const root = useQuery({ ...accessMeQuery(), enabled: auth?.enabled === true }).data?.root === true;
   const groups = GROUPS.map((g) => ({ ...g, tabs: (g.tabs as readonly Tab[]).filter((t) => t.view !== "rbac" || root || auth?.enabled === false) }));
-  const asked = sp.get("view") ?? (REACH_PARAMS.some((k) => sp.has(k)) ? "reach" : "overview");
+  const asked = sp.get("view") ?? "overview";
   const part = sp.get("part") ?? "";
   const tabs = groups.flatMap((g) => g.tabs);
   const tab = tabs.find((t) => t.view === asked && t.part === part) ?? tabs.find((t) => t.view === asked) ?? GROUPS[0].tabs[0];
@@ -166,6 +154,8 @@ export default function SecurityPage() {
       if (t.part) next.set("part", t.part);
       return next;
     });
+  const location = useLocation();
+  if (NETWORK_VIEWS.has(sp.get("view") ?? "") || (!sp.has("view") && REACH_PARAMS.some((k) => sp.has(k)))) return <Navigate to={{ pathname: "/network", search: location.search }} replace />;
   const badge = held > 0 ? <span className="ml-1.5 rounded-full bg-st-error px-1.5 text-xs text-white">{held}</span> : null;
 
   return (
@@ -196,14 +186,6 @@ export default function SecurityPage() {
       {view === "overview" ? (
         <div className="min-h-0 flex-1 overflow-auto bg-bg">
           <SecurityOverview />
-        </div>
-      ) : view === "reach" ? (
-        <div className="min-h-0 flex-1">
-          <ReachView />
-        </div>
-      ) : view === "policies" ? (
-        <div className="min-h-0 flex-1">
-          <PoliciesView />
         </div>
       ) : view === "rbac" ? (
         <div className="min-h-0 flex-1 overflow-auto">

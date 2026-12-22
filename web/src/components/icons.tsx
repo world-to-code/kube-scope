@@ -319,3 +319,11 @@ export const AuditIcon = (p: P) => (
     <path d="M9.5 1.8v3h3M6 9.3l1.5 1.5L10.5 7.8" />
   </svg>
 );
+/** 통신: 두 곳 사이를 오가는 화살표 */
+export const ReachIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="3" cy="8" r="1.75" />
+    <circle cx="13" cy="8" r="1.75" />
+    <path d="M5.5 6h5l-1.5-1.5M10.5 10h-5l1.5 1.5" />
+  </svg>
+);
