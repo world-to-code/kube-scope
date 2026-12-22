@@ -1301,6 +1301,10 @@ export interface AccessPermission {
   /** 쓸 수 있는 "그룹/리소스". 비어 있으면 모두 */
   resources: string[];
   implies: string[];
+  /** 요청과 다른 사람의 승인으로만 받는다 (긴급 노드 셸) */
+  requestOnly?: boolean;
+  /** 요청할 수 있는 가장 긴 시간(분) */
+  maxMinutes?: number;
 }
 
 /** 쿠버네티스 권한을 실제로 연결한 상태. none 은 받을 사람이 없는 것이다. */

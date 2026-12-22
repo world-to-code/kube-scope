@@ -587,12 +587,14 @@ func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 		Ready      bool                `json:"ready"`
 		Resources  []string            `json:"resources"`
 		Implies    []access.Permission `json:"implies"`
-		Explicit   bool                `json:"explicit"` // 최고 관리자도 받아야 한다 (Secret)
+		Explicit   bool                `json:"explicit"`    // 최고 관리자도 받아야 한다 (Secret)
+		Request    bool                `json:"requestOnly"` // 요청과 승인으로만 받는다
+		MaxMinutes int                 `json:"maxMinutes,omitempty"`
 	}
 	catalog := []item{}
 	for id, v := range access.Catalog {
 		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Role != "", v.Change, v.Ready,
-			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...), v.Explicit})
+			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...), v.Explicit, v.RequestOnly, v.MaxMinutes})
 	}
 	slices.SortFunc(catalog, func(a, b item) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	mine, err := s.withStates(r.Context(), st, st.Effective(who.ID), who.ID)

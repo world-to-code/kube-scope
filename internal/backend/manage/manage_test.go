@@ -786,3 +786,31 @@ func TestClusters(t *testing.T) {
 		t.Errorf("감사 기록 %d %v", n, err)
 	}
 }
+
+// 긴급 노드 셸은 바로 줄 수 없고, 30분 안의 요청을 다른 사람이 승인해야 생긴다.
+func TestNodeShellRequest(t *testing.T) {
+	c := setup(t)
+	ctx := context.Background()
+	id := func(out map[string]any) string { return out["id"].(string) }
+	top := c.want(200, "root", "GET", "/directory", "")["units"].([]any)[0].(map[string]any)["id"].(string)
+	dev := id(c.want(200, "root", "POST", "/users", `{"unit":"`+top+`","name":"dev"}`))
+	if _, err := c.conn.Exec(ctx, `insert into access_identity values ($1, $2, $3)`, issuer, "dev", dev); err != nil {
+		t.Fatal(err)
+	}
+	c.login("dev")
+	soon := time.Now().Add(20 * time.Minute).UTC().Format(time.RFC3339)
+	node := `{"namespace":"","group":"","resource":"nodes","name":"n1"}`
+	c.want(400, "root", "POST", "/grants", `{"user":"`+dev+`","permission":"node.shell","scope":`+node+`,"expires":"`+soon+`"}`)
+	c.want(400, "dev", "POST", "/requests", `{"permission":"node.shell","scope":`+node+`,"minutes":60,"reason":"디스크가 찼다"}`)
+	c.want(400, "dev", "POST", "/requests", `{"permission":"node.shell","scope":{"namespace":"","group":"","resource":"pods","name":"x"},"minutes":30,"reason":"x"}`)
+	req := id(c.want(200, "dev", "POST", "/requests", `{"permission":"node.shell","scope":`+node+`,"minutes":30,"reason":"디스크가 찼다"}`))
+	c.want(403, "dev", "POST", "/requests/"+req+"/approve", "")
+	c.want(204, "root", "POST", "/requests/"+req+"/approve", "")
+	var expires time.Time
+	if err := c.conn.QueryRow(ctx, `select expires_at from access_grant where user_id = $1 and permission = 'node.shell' and name = 'n1' and namespace = ''`, dev).Scan(&expires); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Until(expires); d < 25*time.Minute || d > 31*time.Minute {
+		t.Errorf("만료: %v", d)
+	}
+}
