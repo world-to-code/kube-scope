@@ -338,6 +338,14 @@ export const policyChangeImpactQuery = (uid: string, at: string) =>
     staleTime: Infinity,
   });
 
+export const pathsQuery = (uid: string, at: string | null) =>
+  queryOptions({
+    queryKey: ["paths", uid, at] as const,
+    queryFn: ({ signal }) => api.paths(uid, { at: opt(at) }, signal),
+    refetchInterval: slow(at),
+    staleTime: stale(at),
+  });
+
 export const schedulingQuery = (uid: string, at: string | null) =>
   queryOptions({
     queryKey: ["scheduling", uid, at] as const,

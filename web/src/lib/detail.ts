@@ -275,7 +275,8 @@ function lensBlock(kind: string, fields: Obj): DetailBlock | null {
   const l = lensOf(kind);
   if (!l) return null;
   const named = new Map((l.columns ?? []).map((c) => [c.key, c.label]));
-  const keys = [...(l.columns ?? []).map((c) => c.key), ...l.keep.filter((k) => !named.has(k))];
+  // {…} 로 끝나는 칸은 항목마다 남긴 줄이라 계산에 쓰고(요청이 가는 길) 여기서는 펴서 보이지 않는다.
+  const keys = [...(l.columns ?? []).map((c) => c.key), ...l.keep.filter((k) => !named.has(k) && !k.endsWith("}"))];
   const rows = keys.flatMap((k) => {
     const value = lensValue(fields[k]);
     return value ? [{ key: named.get(k) ?? lensPath(k), value }] : [];

@@ -223,6 +223,52 @@ func Values(obj map[string]any, path string) []any {
 
 func many(path string) bool { return strings.Contains(path, "[]") }
 
+// rowPath 는 "spec.http[].route[]{destination.host,weight}" 처럼 끝에 {…} 가 붙은 경로를 나눈다.
+// 이런 경로는 항목마다 한 줄을 남기므로, 여러 칸이 같은 항목에서 왔다는 것이 유지된다.
+func rowPath(path string) (string, []string, bool) {
+	i := strings.IndexByte(path, '{')
+	if i < 0 || !strings.HasSuffix(path, "}") {
+		return "", nil, false
+	}
+	var subs []string
+	for _, s := range strings.Split(path[i+1:len(path)-1], ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			subs = append(subs, s)
+		}
+	}
+	return path[:i], subs, len(subs) > 0
+}
+
+// Rows 는 base 경로의 항목마다 subs 경로의 첫 값을 담은 줄이다. 같은 값을 합치지 않고 순서를 지킨다.
+func Rows(obj map[string]any, base string, subs []string) []any {
+	var out []any
+	for _, item := range Values(obj, base) {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		row := map[string]any{}
+		for _, sub := range subs {
+			if vals := Values(m, sub); len(vals) > 0 {
+				if v := str(vals[0]); v != "" {
+					row[sub] = trim(v)
+				}
+			}
+		}
+		if len(row) > 0 && len(out) < maxItems {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+func trim(s string) string {
+	if len(s) > maxText {
+		return s[:maxText]
+	}
+	return s
+}
+
 func str(v any) string {
 	switch t := v.(type) {
 	case string:
@@ -298,6 +344,12 @@ type Target struct {
 func (l Lens) Extract(obj map[string]any) map[string]any {
 	fields := map[string]any{}
 	for _, p := range l.Keep {
+		if base, subs, ok := rowPath(p); ok {
+			if rows := Rows(obj, base, subs); len(rows) > 0 {
+				fields[p] = rows
+			}
+			continue
+		}
 		vals := Values(obj, p)
 		if len(vals) == 0 {
 			continue

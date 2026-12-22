@@ -1427,6 +1427,39 @@ export interface AuditEntry {
 export type SchedulingResult = "excluded" | "unknown" | "passed";
 
 /** 고른 시각의 상태로 다시 계산한 배정 조건. passed 는 "확인한 조건에서는 제외할 이유가 없다" 는 뜻이다. */
+/** GET /resources/{uid}/paths: Service 로 들어오는 경로와 나눔, 대상 규칙, 지표를 모으는 것 */
+export interface PathsResponse {
+  at: string;
+  service: ResourceRef;
+  /** Service 가 고른 돌고 있는 Pod */
+  pods: number;
+  entries: PathEntry[];
+  rules: PathRule[];
+  watchers: ResourceRef[];
+}
+export interface PathEntry {
+  /** 입구 (Gateway 등). 비면 메시 안이나 클러스터 안의 요청 */
+  via: ResourceRef[];
+  route: ResourceRef;
+  hosts: string[];
+  match: string[];
+  timeout?: string;
+  retries?: string;
+  splits: PathSplit[];
+}
+export interface PathSplit {
+  subset?: string;
+  weight?: number;
+  /** 판의 라벨을 아는 경우만 */
+  pods?: number;
+}
+export interface PathRule {
+  ref: ResourceRef;
+  tls?: string;
+  outlier?: string;
+  subsets: Array<{ name: string; labels: Record<string, string>; pods: number }>;
+}
+
 export interface SchedulingResponse {
   at: string;
   nodes: { node: ResourceRef; current: boolean; result: SchedulingResult; checks: { code: string; result: SchedulingResult; detail: string }[] }[];

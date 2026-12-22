@@ -19,6 +19,7 @@
    "spec.http[].route[].destination.host",
    "spec.http[].route[].destination.subset",
    "spec.http[].route[].weight",
+   "spec.http[].route[]{destination.host,destination.subset,weight}",
    "spec.http[].timeout",
    "spec.http[].retries.attempts",
    "spec.http[].fault.abort.httpStatus",

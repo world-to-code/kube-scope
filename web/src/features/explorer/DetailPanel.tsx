@@ -35,6 +35,7 @@ import { DeleteAction } from "../inspect/DeleteAction";
 import { WorkloadActions } from "../inspect/WorkloadActions";
 import { PodLogsView } from "./PodLogs";
 import { OriginSection } from "./OriginSection";
+import { PathsSection } from "./PathsSection";
 import { SchedulingSection } from "./SchedulingSection";
 import { UsageSection } from "./UsageSection";
 import { PodSecuritySection } from "../security/PodSecuritySection";
@@ -76,7 +77,7 @@ const WORKLOAD_KINDS: ReadonlySet<string> = new Set(["Deployment", "StatefulSet"
  * 목록에 없는 구역(종류별 핵심 블록)은 맨 앞에 제 순서대로 둔다.
  */
 const SECTION_ORDER = [
-  "images", "origin", "children", "usage", "containers", "logs", "events", "history", "owners", "related", "security", "placement",
+  "paths", "images", "origin", "children", "usage", "containers", "logs", "events", "history", "owners", "related", "security", "placement",
   "init-containers", "volumes", "conditions", "selector", "labels", "annotations", "scheduling", "managers", "finalizers", "raw",
 ];
 // Pod 는 컨테이너가 곧 핵심이다 (상태, 재시작, 마지막 종료 이유).
@@ -683,6 +684,9 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                 ) : null}
                 <Collapsible items={children.items} initial={8} noun="리소스" render={(c) => <ResourceButton key={c.uid} resource={c} onSelect={onSelect} />} />
               </Section>
+            ) : null],
+            ["paths", r.kind === "Service" && !r.deleted ? (
+              <PathsSection key="paths" uid={r.uid} onSelect={onSelect} frame={(body) => <Section id="paths" title="요청이 가는 길">{body}</Section>} />
             ) : null],
             ["related", data.related.length > 0 ? (
               <Section key="related" id="related" title="관련 리소스" count={data.related.length}>
