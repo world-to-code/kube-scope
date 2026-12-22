@@ -455,6 +455,7 @@ type reachPod struct {
 	settings bool
 	host     bool     // hostNetwork
 	networks []string // Multus 보조 네트워크
+	mesh     string   // Istio 메시: sidecar, ambient
 }
 
 // reachPeer 는 상대다: Pod, 클러스터 밖의 주소, 이름 가운데 하나.
@@ -479,6 +480,9 @@ type reachModel struct {
 	calicoTiers     []calicoTier        // Calico 정책이 있을 때만. 계산 순서대로
 	antreaTop       []antreaPolicy      // Baseline 앞의 Antrea 정책. 계산 순서대로
 	antreaBase      []antreaPolicy      // Baseline 계층
+	authz           []meshAuthz         // Istio AuthorizationPolicy
+	peerAuth        []meshPeerAuth      // Istio PeerAuthentication
+	meshUnread      []store.ResourceRow // 내용을 읽지 못한 Istio 정책
 }
 
 func (m *reachModel) nsLabel(ns, key string) (string, bool, bool) {
@@ -780,7 +784,11 @@ func (m *reachModel) side(p *reachPod, ingress bool, peer reachPeer, port *portS
 		npLayer := inner
 		inner = func() sideResult { return m.antreaSide(p, ingress, peer, port, dst, npLayer) }
 	}
-	return m.withAdmin(p, ingress, peer, port, dst, inner)
+	res := m.withAdmin(p, ingress, peer, port, dst, inner)
+	if ingress {
+		res = m.meshSide(p, peer, port, res)
+	}
+	return res
 }
 
 // policySide 는 NetworkPolicy·Cilium 정책 층의 판정이다.
@@ -1021,6 +1029,7 @@ func newReachModel(s *State) *reachModel {
 	}
 	sortAntrea(m.antreaTop)
 	sortAntrea(m.antreaBase)
+	m.authz, m.peerAuth, m.meshUnread = meshPolicies(s.Rows)
 	for _, r := range s.Rows {
 		switch r.Kind {
 		case "Namespace":
@@ -1053,6 +1062,7 @@ func newReachModel(s *State) *reachModel {
 				} `json:"spec"`
 			}
 			if !r.Truncated && len(r.StatusJSON) > 0 && json.Unmarshal(r.StatusJSON, &p.facts) == nil && json.Unmarshal(r.StatusJSON, &more) == nil {
+				p.mesh = p.facts.Spec.Mesh
 				if set := p.facts.Spec.Security; set != nil {
 					p.settings, p.host = true, set.HostNetwork
 				}

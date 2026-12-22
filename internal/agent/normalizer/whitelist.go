@@ -116,6 +116,12 @@ func extractorFor(gvr schema.GroupVersionResource) (extractorFn, bool) {
 	}
 	return func(obj *unstructured.Unstructured) map[string]interface{} {
 		out := l.Extract(obj.Object)
+		// 통신 확인이 규칙의 짜임까지 봐야 하는 종류는 spec 의 그 칸을 그대로 남긴다 (렌즈의 칸은 규칙을 가로질러 합친다).
+		if keys := lensSpec[gvr.GroupResource()]; len(keys) > 0 {
+			if spec, ok := obj.Object["spec"].(map[string]interface{}); ok {
+				out["spec"] = pick(spec, keys...)
+			}
+		}
 		if st, ok := obj.Object["status"].(map[string]interface{}); ok {
 			if s := withConditions(map[string]interface{}{}, st); len(s) > 0 {
 				out["status"] = s
@@ -506,6 +512,9 @@ func extractPod(obj *unstructured.Unstructured) map[string]interface{} {
 	}
 	if nets := secondaryNetworks(obj.GetAnnotations()); len(nets) > 0 {
 		spec["networks"] = nets
+	}
+	if mode := meshMode(raw, obj.GetAnnotations()); mode != "" {
+		spec["mesh"] = mode
 	}
 	spec["security"] = extractPodSecurity(raw)
 	spec["scheduling"] = extractScheduling(raw)
@@ -1379,4 +1388,29 @@ func secondaryNetworks(ann map[string]string) []interface{} {
 		add(name, iface, nil)
 	}
 	return out
+}
+
+// lensSpec 은 렌즈 종류 가운데 spec 의 칸을 그대로 남기는 것이다. Istio 의 인가·mTLS 정책은 규칙마다 출발지와 대상이 짝을 이룬다.
+var lensSpec = map[schema.GroupResource][]string{
+	{Group: "security.istio.io", Resource: "authorizationpolicies"}: {"selector", "targetRef", "targetRefs", "action", "provider", "rules"},
+	{Group: "security.istio.io", Resource: "peerauthentications"}:   {"selector", "mtls", "portLevelMtls"},
+}
+
+// meshMode 는 Pod 가 Istio 메시에 든 방식이다: sidecar(istio-proxy 컨테이너), ambient(ztunnel 이 넘겨받음), 아니면 "".
+func meshMode(raw map[string]interface{}, ann map[string]string) string {
+	if ann["ambient.istio.io/redirection"] == "enabled" {
+		return "ambient"
+	}
+	if ann["sidecar.istio.io/status"] != "" {
+		return "sidecar"
+	}
+	for _, f := range []string{"containers", "initContainers"} {
+		list, _, _ := unstructured.NestedSlice(raw, "spec", f)
+		for _, c := range list {
+			if m, ok := c.(map[string]interface{}); ok && m["name"] == "istio-proxy" {
+				return "sidecar"
+			}
+		}
+	}
+	return ""
 }

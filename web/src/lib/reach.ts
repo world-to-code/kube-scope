@@ -46,8 +46,8 @@ export function explainStep(s: ReachStep, from: string, to: string): string {
   if (s.tier === "calico" && s.reason === "not_listed") return `Calico ${s.rule ?? ""}에서 이 파드를 고른 정책(${names})에 맞는 규칙이 없어 막힙니다.`;
   if (s.tier) {
     // 앞 층이 정하면 NetworkPolicy 는 보지 않는다
-    const layer = { admin: "관리자 정책", baseline: "기준선 정책", calico: "Calico 정책", antrea: "Antrea 정책" }[s.tier];
-    const tiered = s.tier === "calico" || s.tier === "antrea";
+    const layer = { admin: "관리자 정책", baseline: "기준선 정책", calico: "Calico 정책", antrea: "Antrea 정책", istio: "Istio 정책" }[s.tier];
+    const tiered = s.tier !== "admin" && s.tier !== "baseline";
     const by = `${layer} ${names}${s.rule ? ` (${tiered ? s.rule : `규칙 ${s.rule}`})` : ""}`;
     if (s.verdict === "deny") return `${by} 에서 막습니다.`;
     if (s.verdict === "unknown") return `${by} 이 걸리는지 알 수 없습니다.`;
