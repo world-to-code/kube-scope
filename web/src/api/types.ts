@@ -706,6 +706,8 @@ export interface ReachWorkload {
   egress: Coverage;
   /** 모든 Pod 가 같이 가진 라벨 */
   labels: Record<string, string>;
+  /** Multus 로 더 붙은 보조 네트워크. 통신 확인은 주 네트워크만 계산한다 */
+  networks?: string[];
 }
 export interface ReachPeer {
   target: ResourceRef;

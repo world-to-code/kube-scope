@@ -233,6 +233,11 @@ export function ReachView() {
         <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={`flex flex-col gap-6 p-5 ${test ? "" : "max-w-[1200px] min-[2200px]:max-w-none"}`}>
           {data.enforcement ? <EnforcementLine e={data.enforcement} unenforced={data.unenforced} /> : null}
+          {subject?.networks?.length ? (
+            <p className="text-sm text-ink-2" data-testid="secondary-networks">
+              보조 네트워크 <span className="font-semibold text-ink">{subject.networks.join(", ")}</span> 은 이 계산 밖입니다. 아래 결과는 주 네트워크(파드 주소)의 것입니다.
+            </p>
+          ) : null}
           {!data.collected ? <p className="text-sm font-semibold text-st-degraded">네트워크 정책이 없거나 아직 수집되지 않아 판단할 수 없습니다.</p> : null}
           {!test && scope !== "" && picked.data && !subject && !picked.isPlaceholderData ? <EmptyState title="실행 중인 파드가 없습니다" hint="왼쪽에서 다른 네임스페이스나 워크로드를 고르세요." /> : null}
           {test ? (

@@ -793,7 +793,8 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
                  enforcers: Array<{ name: string; knows: string[]; source: ResourceRef | null; note?: string }>;
                  networkOnly: string[]; looked: string[] };
   unenforced: ResourceRef[];                           // 지키는 것이 모르는 정책이라 계산에서 뺀 것
-  workloads: Array<{ target: ResourceRef; pods: number; ingress: Coverage; egress: Coverage; labels: Record<string, string> }>;   // namespace 안의 것
+  workloads: Array<{ target: ResourceRef; pods: number; ingress: Coverage; egress: Coverage; labels: Record<string, string>;
+                     networks?: string[] }>;   // namespace 안의 것. networks: Multus 보조 네트워크 ("shop/macvlan (net1)")
   subject: { target; pods; ingress; egress; labels } | null;   // uid: 워크로드나 Pod, 또는 ns:이름
   in: Peer[]; out: Peer[];                             // 상대는 모든 네임스페이스
   outsideIn: Outside | null; outsideOut: Outside | null }
@@ -809,7 +810,7 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
 - `uid` 가 `ns:이름` 이면 네임스페이스의 모든 Pod 를 한 덩어리로 본다. 안쪽의 상대와는 자기 자신을 뺀 나머지로 계산한다.
 - `mixed` 는 같은 워크로드의 Pod 마다 답이 다른 것이다 (일부만 격리됐거나 배포 중).
 - 확실하지 않으면 `unknown` 이다: 너무 커서 잘린 정책, 해석하지 않는 조건(`toServices`, `toGroups`, 노드 조건 등), 수집하지 않는 라벨, Cilium 이 아닌 CNI 에서 Pod 주소에 걸린 `ipBlock`.
-- 보지 않는 것: 상대가 그 포트를 듣고 있는지, 방화벽, 서비스 메시의 규칙, 노드를 고르는 Cilium 정책.
+- 보지 않는 것: 상대가 그 포트를 듣고 있는지, 방화벽, 서비스 메시의 규칙, 노드를 고르는 Cilium 정책, Multus 보조 네트워크(MultiNetworkPolicy 포함). 보조 네트워크는 에이전트가 Pod 어노테이션 `k8s.v1.cni.cncf.io/network-status`(없으면 `k8s.v1.cni.cncf.io/networks`)에서 이름·인터페이스·주소만 읽어 `networks` 에 적는다. 주 네트워크와 MAC 은 버리고 여덟 개까지 싣는다.
 - 권한은 `GET /security` 와 같다.
 
 ## GET /api/v1/security/reach/check?at=&from=&to=&port=&protocol=
