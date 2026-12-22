@@ -86,6 +86,8 @@ spec:
   selector: { app.kubernetes.io/name: live }
   ports:
     - { name: http, port: 8080, targetPort: http }
+    # kubectl 터미널의 프록시. 켰을 때만 듣는다 (deploy/components/terminal).
+    - { name: terminal, port: 8443, targetPort: terminal }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -111,6 +113,7 @@ spec:
           image: ghcr.io/world-to-code/kube-scope/live:9b76c0845b27b8b26723cd548d381bae6ebd5706
           ports:
             - { name: http, containerPort: 8080 }
+            - { name: terminal, containerPort: 8443 }
           env:
             - { name: LIVE_ENABLED, value: "true" }
             - { name: KUBE_IDENTITY_NAMESPACE, value: kubescope-users }

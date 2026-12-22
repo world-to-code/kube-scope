@@ -26,6 +26,10 @@
 {{- if and (eq $name "live") $root.Values.nodeShell.enabled -}}
 {{- $env = append $env (dict "name" "NODE_SHELL_IMAGE" "value" $root.Values.nodeShell.image) -}}
 {{- end -}}
+{{- if and (eq $name "live") $root.Values.terminal.enabled -}}
+{{- $env = append $env (dict "name" "TERMINAL_IMAGE" "value" $root.Values.terminal.image) -}}
+{{- $env = append $env (dict "name" "TERMINAL_PROXY_URL" "value" (printf "https://live.%s.svc:8443" $root.Release.Namespace)) -}}
+{{- end -}}
 {{- if and (eq $name "backend") $root.Values.prometheus.url -}}
 {{- $env = append $env (dict "name" "PROMETHEUS_URL" "value" $root.Values.prometheus.url) -}}
 {{- end -}}

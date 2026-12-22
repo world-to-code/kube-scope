@@ -1280,6 +1280,25 @@ export interface DrainResponse {
   at: string;
 }
 
+/** kubectl 터미널의 작업 Pod. 셸은 이 Pod 의 터미널(WebSocket)로 연다. */
+export interface TerminalOpenResult {
+  namespace: string;
+  pod: string;
+  uid: string;
+  container: string;
+  expires: string;
+}
+
+/** 내 kubectl 터미널 하나의 요약. */
+export interface TerminalSession {
+  session: string;
+  started: string;
+  ended?: string;
+  reason?: string;
+  commands: number;
+  changes: number;
+}
+
 export interface NodeShellResult {
   namespace: string;
   pod: string;

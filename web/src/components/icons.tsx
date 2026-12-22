@@ -234,6 +234,12 @@ export const ShieldIcon = (p: P) => (
     <path d="m5.8 7.9 1.6 1.6 2.9-3.1" />
   </svg>
 );
+export const TerminalIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.5" />
+    <path d="m4.5 6.3 2 1.7-2 1.7M8 10h3.5" />
+  </svg>
+);
 export const GearsIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M2 2.5h5v5H2zM9 8.5h5v5H9zM7 5h4.5v3.5M4.5 7.5V11H9" />

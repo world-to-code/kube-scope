@@ -39,6 +39,7 @@ import {
   RolloutIcon,
   SearchIcon,
   ShieldIcon,
+  TerminalIcon,
   WorkloadIcon,
 } from "./icons";
 import { Drawer } from "./Drawer";
@@ -313,6 +314,11 @@ function Rail({ compact, onToggle, canToggle }: { compact: boolean; onToggle: ()
         <RailLink to={{ pathname: "/security", search: carry }} active={location.pathname === "/security" || (onReplay && via === "security")} compact={compact} icon={<ShieldIcon {...iconSize} />}>
           보안
         </RailLink>
+        {me.data?.user || DEMO ? (
+          <RailLink to={{ pathname: "/terminal", search: carry }} active={location.pathname === "/terminal"} compact={compact} icon={<TerminalIcon {...iconSize} />}>
+            터미널
+          </RailLink>
+        ) : null}
 
         {/* 채널은 날마다 드나드는 곳이라 긴 리소스 목록 아래에 두지 않는다 */}
         {me.data?.user || DEMO ? <RailChannels compact={compact} iconSize={iconSize} /> : null}

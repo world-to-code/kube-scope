@@ -126,7 +126,7 @@ function readResource(v: unknown, at: string): AccessScope {
 }
 
 /** 쿠버네티스 권한을 줄 수 없는 네임스페이스. 서버와 정책의 목록과 같다 (서버의 시험이 확인한다). */
-export const PROTECTED = ["kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users", "kubescope-breakglass"];
+export const PROTECTED = ["kube-system", "kube-public", "kube-node-lease", "kubescope", "kubescope-users", "kubescope-breakglass", "kubescope-terminal"];
 
 /** 바꾸는 권한을 한 번에 줄 수 있는 가장 긴 시간. 서버(access.MaxChange)와 같다. */
 export const MAX_CHANGE_MS = 30 * 24 * 3600_000;

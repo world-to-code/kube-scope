@@ -296,6 +296,16 @@ func (s *State) Explain(user string, p Permission, sc Scope) []Grant {
 	return out
 }
 
+// CanAll 은 이 네임스페이스의 이 종류 전부(모든 이름, 키가 있으면 모든 키)에 p 를 할 수 있는지다. 목록과 watch 에 쓴다.
+// namespace 가 Any 면 모든 네임스페이스, 빈 값이면 클러스터 범위 리소스다. 범위의 * 는 받은 권한의 * 로만 덮인다 (MatchName).
+func (s *State) CanAll(user string, p Permission, namespace, group, resource string) bool {
+	key := ""
+	if Catalog[p].Keyed {
+		key = Any
+	}
+	return s.Can(user, p, Scope{Namespace: namespace, Group: group, Resource: resource, Name: Any, Key: key})
+}
+
 // MaySee 는 이 네임스페이스의 이 종류에서 p 로 볼 수 있는 것이 하나라도 있을 수 있는지다 (이름과 키는 따지지 않는다).
 // 목록을 API 서버에서 읽기 전에, 아무것도 볼 수 없는 사람의 요청을 거르는 데 쓴다. 읽은 뒤에는 하나씩 Can 으로 거른다.
 func (s *State) MaySee(user string, p Permission, namespace, group, resource string) bool {

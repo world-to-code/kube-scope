@@ -63,6 +63,7 @@ type openerKube struct {
 	cfg       *rest.Config
 	cs        *kubernetes.Clientset
 	namespace string
+	selector  string // 목록에서 볼 Pod 의 레이블
 }
 
 // OpenerNodeShell 은 namespace 의 서비스 계정 opener 를 대신해 Pod 를 다룬다.
@@ -76,7 +77,7 @@ func OpenerNodeShell(base *rest.Config, namespace string) (NodeShellKube, error)
 	if err != nil {
 		return nil, err
 	}
-	return openerKube{cfg: cfg, cs: cs, namespace: namespace}, nil
+	return openerKube{cfg: cfg, cs: cs, namespace: namespace, selector: nodeShellLabel}, nil
 }
 
 func (k openerKube) Create(ctx context.Context, pod *corev1.Pod) (*corev1.Pod, error) {
@@ -88,7 +89,7 @@ func (k openerKube) Get(ctx context.Context, name string) (*corev1.Pod, error) {
 }
 
 func (k openerKube) List(ctx context.Context) ([]corev1.Pod, error) {
-	out, err := k.cs.CoreV1().Pods(k.namespace).List(ctx, metav1.ListOptions{LabelSelector: nodeShellLabel})
+	out, err := k.cs.CoreV1().Pods(k.namespace).List(ctx, metav1.ListOptions{LabelSelector: k.selector})
 	if err != nil {
 		return nil, err
 	}

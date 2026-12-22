@@ -5,6 +5,8 @@ export interface TerminalTarget {
   name: string;
   uid: string;
   container: string;
+  /** kubectl 터미널의 기본 네임스페이스. */
+  context?: string;
 }
 
 export interface TerminalSize {

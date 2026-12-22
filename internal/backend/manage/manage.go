@@ -21,6 +21,7 @@ import (
 
 // Store 는 관리 API 가 쓰는 저장소다.
 type Store interface {
+	TerminalSessions(ctx context.Context, user string, limit int) ([]store.TerminalSession, error)
 	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
 	Clusters(ctx context.Context) ([]store.Cluster, error)
 	CreateCluster(ctx context.Context, who store.Actor, id, local string) (string, error)
@@ -107,6 +108,8 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"GET /api/v1/access/audit":           s.audit,
 		"GET /api/v1/access/audit/questions": s.questionAudit,
 		"GET /api/v1/access/binder":          s.binder,
+		// 내 kubectl 터미널 기록 (live 는 감사 기록을 읽지 못한다)
+		"GET /api/v1/access/terminal/sessions": s.terminalSessions,
 
 		"GET /api/v1/access/clusters":         s.clusters,
 		"POST /api/v1/access/clusters":        s.createCluster,
@@ -572,6 +575,18 @@ func (s *Server) policy(r *http.Request, who store.Actor) (any, error) {
 }
 
 // me 는 내 권한과, 줄 수 있는 권한의 설명이다. 누가 줬는지는 들어 있지 않다.
+// terminalSessions 는 내 최근 kubectl 터미널이다 (대상, 시작과 끝, 친 명령 수, 바꾼 요청 수).
+func (s *Server) terminalSessions(r *http.Request, who store.Actor) (any, error) {
+	out, err := s.store.TerminalSessions(r.Context(), who.ID, 20)
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []store.TerminalSession{}
+	}
+	return map[string]any{"sessions": out}, nil
+}
+
 func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 	st, err := s.store.LoadAccess(r.Context())
 	if err != nil {

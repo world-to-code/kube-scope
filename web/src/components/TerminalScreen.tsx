@@ -17,7 +17,7 @@ export default function TerminalScreen({ target, onReady, onEnd }: TerminalScree
   useEffect(() => {
     handlers.current = { onReady, onEnd };
   });
-  const { namespace, name, uid, container } = target;
+  const { namespace, name, uid, container, context } = target;
 
   useEffect(() => {
     const el = box.current;
@@ -35,7 +35,7 @@ export default function TerminalScreen({ target, onReady, onEnd }: TerminalScree
     term.loadAddon(fit);
     term.open(el);
     fit.fit();
-    const link = connectTerminal({ namespace, name, uid, container }, { cols: term.cols, rows: term.rows }, {
+    const link = connectTerminal({ namespace, name, uid, container, ...(context ? { context } : {}) }, { cols: term.cols, rows: term.rows }, {
       ready: () => {
         term.options.disableStdin = false;
         term.focus();
@@ -59,7 +59,7 @@ export default function TerminalScreen({ target, onReady, onEnd }: TerminalScree
       link.close();
       term.dispose();
     };
-  }, [namespace, name, uid, container]);
+  }, [namespace, name, uid, container, context]);
 
   return <div ref={box} className="h-full w-full" />;
 }

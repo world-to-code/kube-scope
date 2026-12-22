@@ -289,7 +289,7 @@ describe("NodeLogsPanel", () => {
   });
 });
 
-describe("kubectl 입력이 연 작업", () => {
+describe("주소로 연 작업 (?action=)", () => {
   it("미리 보기까지만 하고 실행은 누를 때 한다", async () => {
     const sent: Record<string, unknown>[] = [];
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
