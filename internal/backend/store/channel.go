@@ -758,11 +758,12 @@ func threadHistory(rows []historyRow) string {
 			who = "사람"
 		}
 		// 알림·챗봇 글은 제목과 본문, 질문은 본문(제목은 본문을 줄인 것)
+		src := []string{r.title, r.body}
+		if r.kind == "question" && strings.TrimSpace(r.body) != "" {
+			src = []string{r.body}
+		}
 		var parts []string
-		for _, t := range []string{r.title, r.body} {
-			if r.kind == "question" && t == r.title && r.body != "" {
-				continue
-			}
+		for _, t := range src {
 			if t = strings.Join(strings.Fields(t), " "); t != "" {
 				parts = append(parts, t)
 			}
@@ -813,7 +814,8 @@ select kind, title, body from (
 	}
 	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (historyRow, error) {
 		var h historyRow
-		return h, r.Scan(&h.kind, &h.title, &h.body)
+		err := r.Scan(&h.kind, &h.title, &h.body)
+		return h, err
 	})
 	if err != nil {
 		return "", err

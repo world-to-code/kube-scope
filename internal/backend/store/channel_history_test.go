@@ -11,9 +11,10 @@ func TestThreadHistoryNamesOnlyBotOrPerson(t *testing.T) {
 		{kind: "alert", title: "경고 · demo-app 재시작", body: "재시작 5회\n  demo/demo-app"},
 		{kind: "question", title: "OOM 같은데…", body: "OOM 같은데 한도 올리면 돼?"},
 		{kind: "answer", title: "답", body: ""},
+		{kind: "question", title: "메모리는?", body: "메모리는?"},
 		{kind: "bot", title: "", body: ""},
 	})
-	want := "봇: 경고 · demo-app 재시작 / 재시작 5회 demo/demo-app\n사람: OOM 같은데 한도 올리면 돼?\n봇: 답"
+	want := "봇: 경고 · demo-app 재시작 / 재시작 5회 demo/demo-app\n사람: OOM 같은데 한도 올리면 돼?\n봇: 답\n사람: 메모리는?"
 	if got != want {
 		t.Errorf("앞 글:\n%s\n바람:\n%s", got, want)
 	}
