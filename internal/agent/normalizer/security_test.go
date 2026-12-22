@@ -118,3 +118,13 @@ func TestExtractPodSecurity(t *testing.T) {
 		t.Errorf("빈 Pod 도 수집했다는 표시가 있어야 한다: %s", got)
 	}
 }
+
+// 관리자 정책은 우선순위, 대상, 규칙만 남긴다.
+func TestExtractAdminPolicy(t *testing.T) {
+	got := asJSON(t, extractAdminPolicy(parseObj(t, `{"metadata":{"name":"a","annotations":{"x":"y"}},
+	 "spec":{"priority":10,"subject":{"namespaces":{}},"ingress":[{"name":"r","action":"Deny","from":[{"namespaces":{}}]}],"egress":[]},
+	 "status":{"conditions":[]}}`)))
+	if got != `{"spec":{"egress":[],"ingress":[{"action":"Deny","from":[{"namespaces":{}}],"name":"r"}],"priority":10,"subject":{"namespaces":{}}}}` {
+		t.Fatal(got)
+	}
+}

@@ -792,13 +792,17 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
   enforcement: { state: "found" | "none" | "unknown";  // 정책을 실제로 지키는 것
                  enforcers: Array<{ name: string; knows: string[]; source: ResourceRef | null; note?: string }>;
                  networkOnly: string[]; looked: string[] };
+  unenforced: ResourceRef[];                           // 지키는 것이 모르는 정책이라 계산에서 뺀 것
   workloads: Array<{ target: ResourceRef; pods: number; ingress: Coverage; egress: Coverage; labels: Record<string, string> }>;   // namespace 안의 것
   subject: { target; pods; ingress; egress; labels } | null;   // uid: 워크로드나 Pod, 또는 ns:이름
   in: Peer[]; out: Peer[];                             // 상대는 모든 네임스페이스
   outsideIn: Outside | null; outsideOut: Outside | null }
 ```
 - `enforcement` 는 정책을 실제로 지키는 것이다. 돌고 있는 Pod 의 컨테이너 이름과 이미지(Cilium, Calico, Antrea, kube-router, AWS VPC CNI 정책 에이전트, Azure NPM, Weave Net, kindnet)와 노드의 kubelet 판(`+k3s`)으로 찾는다. 컨테이너 인자와 env 는 읽지 않는다. `source` 는 그 Pod 를 가진 DaemonSet(없으면 Pod, k3s 는 Node)이다. `none` 이면 정책이 적용되지 않을 수 있고, `networkOnly` 에 망만 맡는 CNI(Flannel)가 있으면 그 이유다. `unknown` 은 판단할 Pod 가 없을 때다.
-- 수집한 NetworkPolicy, CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy 로 계산한다. **요청을 실제로 보내지 않는다.** 보내는 쪽의 나가는 정책과 받는 쪽의 들어오는 정책이 모두 허용해야 `allow` 다.
+- 수집한 NetworkPolicy, CiliumNetworkPolicy, CiliumClusterwideNetworkPolicy, AdminNetworkPolicy, BaselineAdminNetworkPolicy 로 계산한다. **요청을 실제로 보내지 않는다.** 보내는 쪽의 나가는 정책과 받는 쪽의 들어오는 정책이 모두 허용해야 `allow` 다.
+- 한쪽의 계산 순서: AdminNetworkPolicy(priority 가 작은 것부터, 정책 안에서는 규칙 순서) → NetworkPolicy·Cilium 정책 → BaselineAdminNetworkPolicy → 허용. 관리자 정책에서 맞는 규칙의 `Allow`·`Deny` 가 곧 결과이고, `Pass` 면 NetworkPolicy 로 넘긴다. 기준선은 NetworkPolicy 가 고르지 않은 Pod 에만 쓴다. 같은 priority 끼리는 이름 순으로 본다.
+- 포트를 정한 관리자 규칙은 그 포트만 정한다: `Deny` 는 `except` 로, `Allow` 는 아래 층이 막아도 그 포트를 `limited` 로 연다. 관리자 정책의 `nodes` 상대는 계산하지 않아 노드나 밖의 주소에는 `unknown` 이 될 수 있다.
+- 지키는 것을 찾았는데 그 가운데 아무도 관리자 정책을 모르면(예: Cilium) 관리자 정책은 계산에서 빼고 `unenforced` 에 담는다. 지키는 것을 못 찾았으면 모두 넣는다.
 - `limited` 는 정해진 포트만 통하는 것이다. `ports` 는 `8080/TCP`, `9000-9010/TCP`, `53`(모든 프로토콜) 모양이고, `except` 는 차단 규칙이 뺀 포트다. 이름으로 적은 포트는 받는 Pod 의 컨테이너 포트 번호로 바꾼다.
 - `uid` 가 `ns:이름` 이면 네임스페이스의 모든 Pod 를 한 덩어리로 본다. 안쪽의 상대와는 자기 자신을 뺀 나머지로 계산한다.
 - `mixed` 는 같은 워크로드의 Pod 마다 답이 다른 것이다 (일부만 격리됐거나 배포 중).
@@ -813,7 +817,8 @@ type Outside = { verdict: Verdict; items: Array<{ address: string; ports: string
   to: { kind: "workload" | "service" | "ip" | "name"; target: ResourceRef | null; host: string; pods: number };
   port: number; targetPort: string; protocol: string; verdict: Verdict;
   steps: Array<{ kind: "dns" | "service" | "egress" | "ingress"; verdict: Verdict; reason: string;
-                 policies: ResourceRef[]; ports: string[]; except: string[]; l7: string[] }> }
+                 policies: ResourceRef[]; ports: string[]; except: string[]; l7: string[];
+                 tier?: "admin" | "baseline"; rule?: string }> }   // 관리자 층이 정했으면 그 층과 규칙 이름
 ```
 - `from` 은 워크로드나 Pod 의 uid 또는 `ns:이름`, `to` 는 uid, `ns:이름`, Service 이름(`web`, `web.shop`, `web.shop.svc.cluster.local`), ClusterIP, Pod 주소, 바깥 도메인이나 IP. `protocol` 은 TCP(기본), UDP, SCTP.
 - 이름으로 부르면 CoreDNS(`kube-system` 의 `k8s-app=kube-dns`)까지 UDP 53 이 통하는지를 `dns` 관문으로 먼저 본다.

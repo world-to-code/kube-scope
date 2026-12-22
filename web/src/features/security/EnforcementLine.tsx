@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import type { ReachEnforcement } from "../../api/types";
+import type { AnyRef, ReachEnforcement } from "../../api/types";
 
 /** 통신 확인 맨 위의 한 줄: 네트워크 정책을 실제로 지키는 것. 못 찾으면 결과를 믿지 말라고 크게 알린다. */
-export function EnforcementLine({ e }: { e: ReachEnforcement }) {
+export function EnforcementLine({ e, unenforced = [] }: { e: ReachEnforcement; unenforced?: readonly AnyRef[] }) {
   const [open, setOpen] = useState(false);
   if (e.state === "unknown") return null;
   if (e.state === "none") {
@@ -40,6 +40,17 @@ export function EnforcementLine({ e }: { e: ReachEnforcement }) {
           {x.note ? <span className="block text-xs text-ink-3">{x.note}</span> : null}
         </p>
       ))}
+      {unenforced.length > 0 ? (
+        <p className="text-xs text-ink-3" data-testid="unenforced">
+          {"지키는 것이 모르는 정책이라 계산에서 뺐습니다: "}
+          {unenforced.map((r, i) => (
+            <span key={r.uid}>
+              {i > 0 ? ", " : ""}
+              <Link to={`/inspect/${encodeURIComponent(r.uid)}`} className="text-accent hover:underline">{`${r.kind} ${r.name}`}</Link>
+            </span>
+          ))}
+        </p>
+      ) : null}
     </div>
   );
 }
