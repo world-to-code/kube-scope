@@ -34,7 +34,7 @@ export function NodeShellPanel({ name, onClose }: { name: string; onClose: () =>
     return (
       <div className="flex min-h-0 flex-col gap-2">
         <p role="status" className="text-ink-2">
-          {state.ready ? `${name} 의 root 셸 · 친 명령을 기록하는 중 · ${formatClock(until, Date.now())}에 닫힘` : "노드에 연결하는 중"}
+          {state.ready ? `${name} 의 root 셸 · 친 명령을 기록하는 중 · ${formatClock(until)}에 닫힘` : "노드에 연결하는 중"}
         </p>
         <div className="h-96 overflow-hidden rounded-md bg-[#12151c] p-2">
           <Suspense fallback={null}>

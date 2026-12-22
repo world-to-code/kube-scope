@@ -25,6 +25,14 @@ sidebar:
 | ValidatingAdmissionPolicy (+Binding) | `kubescope-users-changes` | 사용자 신원이 바꿀 수 있는 것을 좁힘 |
 | ValidatingAdmissionPolicy (+Binding) | `kubescope-access-manager` | `binder` 가 만들 수 있는 RoleBinding 을 좁힘 |
 
+긴급 노드 셸을 켜면(`deploy/components/node-shell`, Helm `nodeShell.enabled`) 다음이 더 생깁니다.
+
+| 종류 | 이름 | 하는 일 |
+|---|---|---|
+| Namespace | `kubescope-breakglass` | 노드 셸 Pod 만 뜨는 곳. Pod Security `privileged`. 사용자의 역할은 연결하지 않습니다 (정책이 막습니다) |
+| ServiceAccount, Role, RoleBinding | `kubescope-breakglass/opener` | Pod 를 만들고 지우고 셸을 여는 유일한 신원. `live` 는 이 신원만 대신할 수 있습니다 |
+| ValidatingAdmissionPolicy (+Binding) | `kubescope-node-shell` | 이 네임스페이스의 Pod 는 `opener` 만, 정해진 모양으로만 만들게 (컨테이너 하나, digest 이미지, 노드 고정, 토큰·볼륨 없음, 31분 뒤 종료) |
+
 ## 네임스페이스 `kubescope`: `deploy/install`
 
 | 종류 | 이름 |

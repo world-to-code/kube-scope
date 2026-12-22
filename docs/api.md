@@ -501,6 +501,21 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 감사 기록은 `node.logs.view` 이고 로그 내용은 남기지 않는다. 기록하지 못하면 로그도 주지 않는다.
 - 답: `{ "text": "…", "truncated": false, "readAt": "…" }`
 
+## POST /api/v1/live/nodes/shell
+
+노드의 root 셸을 연다. 장애로 노드에 직접 들어가야 할 때만 쓰는 긴급 통로다. 설치할 때 켜야 하고(`nodeShell.enabled`), 꺼져 있으면 이 경로가 없다(404).
+
+```json
+{ "name": "worker-1" }
+```
+
+- 권한 `node.shell` 은 **요청과 승인으로만** 받는다. 관리자가 바로 줄 수 없고, 최대 30분이며, 승인 한 번에 한 번만 열린다(두 번째는 409 `used`). 최고 관리자는 승인 없이 30분 연다.
+- live 는 `kubescope-breakglass` 네임스페이스에 그 노드로 고정한 Pod 를 띄운다 (hostPID, privileged, digest 로 고정한 이미지, ServiceAccount 토큰 없음). 만드는 신원은 그 네임스페이스의 `opener` 뿐이고, 정책(`kubescope-node-shell`)이 Pod 의 모양을 확인한다. 사용자의 쿠버네티스 신원에는 아무 역할도 주지 않는다.
+- 20초 안에 Pod 가 뜨지 않으면 지우고 409 `not_started` 다.
+- 답: `{ "namespace", "pod", "uid", "container": "shell", "expires" }`. 화면은 이 값으로 `GET /api/v1/live/pods/exec` 를 연다. 셸은 `nsenter` 로 노드의 모든 네임스페이스에 들어간 `sh` 다.
+- 터미널은 Pod 셸과 같이 친 명령을 줄 단위로 기록하고(`node.shell.command`), 출력은 남기지 않는다. 만료 시각에 끊긴다. 끊기거나 닫으면 Pod 를 지우고, 남은 Pod 는 30초마다 치운다. Pod 의 `activeDeadlineSeconds` 도 만료 뒤 1분이다.
+- 감사 기록은 `node.shell` (`started`, `opened`, `failed`, `closed`) 이다.
+
 ## POST /api/v1/live/resources/edit
 
 읽은 YAML 을 고친다. 요청은 `{ "kind", "namespace", "name", "uid", "base": {…}, "object": {…}, "preview": false }` 이고 모두 1MiB 까지다. `base` 는 `resources/yaml` 이 준 객체 그대로, `object` 는 고친 것이다.
