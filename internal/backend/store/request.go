@@ -78,7 +78,8 @@ func (s *Store) CreateRequest(ctx context.Context, who Actor, in RequestInput) (
 		info, known := access.Catalog[in.Permission]
 		sc := in.Scope
 		if !ok || reason == "" || !known || info.Management || info.Role != "" || !info.Ready || st.Root(who.ID) ||
-			in.Minutes < requestMinMins || in.Minutes > requestMaxMins || sc.Unit != "" || sc.Namespace == "" || st.Validate(in.Permission, sc) != nil {
+			in.Minutes < requestMinMins || in.Minutes > requestMaxMins || (info.MaxMinutes > 0 && in.Minutes > info.MaxMinutes) ||
+			sc.Unit != "" || (sc.Namespace == "" && !nodeScope(sc)) || st.Validate(in.Permission, sc) != nil {
 			return "", access.ErrInvalid
 		}
 		var pending int
@@ -112,6 +113,9 @@ func scanRequest(row pgx.CollectableRow) (Request, error) {
 	return r, err
 }
 
+// nodeScope 는 네임스페이스가 없는 노드 범위다. 노드 권한은 네임스페이스를 비워 둔다.
+func nodeScope(sc access.Scope) bool { return sc.Group == "" && sc.Resource == "nodes" }
+
 // decidable 은 actor 가 이 요청을 승인할 수 있는지다: 다른 사람의 요청이고, 그 사람이 보이고, 그 권한을 줄 수 있다.
 func decidable(st *access.State, actor string, r Request, now time.Time) bool {
 	if r.User == actor {
@@ -120,7 +124,7 @@ func decidable(st *access.State, actor string, r Request, now time.Time) bool {
 	if _, err := st.User(actor, r.User, access.UserView); err != nil {
 		return false
 	}
-	_, err := st.Issue(actor, r.grant(now))
+	_, err := st.IssueRequested(actor, r.grant(now))
 	return err == nil
 }
 
@@ -177,7 +181,7 @@ func (s *Store) DecideRequest(ctx context.Context, who Actor, id string, approve
 		if _, err := st.User(who.ID, r.User, access.UserView); err != nil {
 			return "", access.ErrNotFound
 		}
-		g, err := st.Issue(who.ID, r.grant(now))
+		g, err := st.IssueRequested(who.ID, r.grant(now))
 		if err != nil {
 			return "", access.ErrDenied
 		}

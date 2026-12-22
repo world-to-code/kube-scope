@@ -20,6 +20,7 @@ const CATALOG = [
   perm("cluster.pods.logs", "쿠버네티스: Pod 로그 읽기", { cluster: true }),
   perm("cluster.yaml.get", "쿠버네티스: YAML 읽기", { cluster: true }),
   perm("user.create", "사용자 만들기", { management: true }),
+  perm("node.shell", "긴급 노드 셸 (root)", { resources: ["/nodes"], implies: ["resource.view"], change: true, requestOnly: true, maxMinutes: 30 }),
 ];
 const pods = { namespace: "shop", group: "", resource: "pods", name: "*" };
 const ME: AccessMe = { id: "me", name: "lead", root: false, catalog: CATALOG, grants: [{ permission: "resource.history", scope: pods, delegable: true }, { permission: "user.create", scope: { ...pods, unit: "team" }, delegable: false }] };
@@ -350,6 +351,19 @@ describe("AccessPage", () => {
     await user.click(form.getByRole("button", { name: "요청하기" }));
     expect(await form.findByRole("status")).toHaveTextContent("요청했습니다");
     expect(sent).toEqual([{ method: "POST", path: "/access/requests", body: { permission: "resource.history", scope: { namespace: "shop", group: "", resource: "pods", name: "*" }, minutes: 120, reason: "장애 확인" } }]);
+  });
+
+  it("권한 요청: 긴급 노드 셸은 네임스페이스 없이 30분까지만 요청한다", async () => {
+    const user = setup(ME, "/access?view=requests");
+    const form = within(await screen.findByRole("form", { name: "권한 요청하기" }));
+    await choose(user, form, "요청할 대상 리소스 종류", "no", /^Node/);
+    await user.click(form.getByRole("radio", { name: "전부" }));
+    await user.selectOptions(form.getByLabelText("할 일"), "긴급 노드 셸 (root)");
+    expect(within(form.getByLabelText("쓸 시간")).getAllByRole("option").map((o) => o.textContent)).toEqual(["15분", "30분"]);
+    await user.type(form.getByLabelText("이유 (승인하는 사람이 봅니다)"), "디스크가 찼다");
+    await user.click(form.getByRole("button", { name: "요청하기" }));
+    expect(await form.findByRole("status")).toHaveTextContent("요청했습니다");
+    expect(sent).toEqual([{ method: "POST", path: "/access/requests", body: { permission: "node.shell", scope: { namespace: "", group: "", resource: "nodes", name: "*" }, minutes: 30, reason: "디스크가 찼다" } }]);
   });
 
   it("최고 관리자는 요청할 것이 없고, 결정할 요청만 본다", async () => {

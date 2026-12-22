@@ -445,7 +445,23 @@ func (s *State) source(actor string, g Grant) (string, bool) {
 const MaxChange = 30 * 24 * time.Hour
 
 // Issue 는 actor 가 이 권한을 줄 수 있는지 확인하고, 근거를 채워 돌려준다. g.Parent 로 받은 값은 쓰지 않는다.
+// 요청으로만 받는 권한(RequestOnly)은 거절한다.
 func (s *State) Issue(actor string, g Grant) (Grant, error) {
+	if Catalog[g.Permission].RequestOnly {
+		return Grant{}, ErrInvalid
+	}
+	return s.issue(actor, g)
+}
+
+// IssueRequested 는 다른 사람의 요청을 승인할 때 쓴다. 요청으로만 받는 권한도 되고, 그 한도(MaxMinutes)를 지킨다.
+func (s *State) IssueRequested(actor string, g Grant) (Grant, error) {
+	if m := Catalog[g.Permission].MaxMinutes; m > 0 && (g.Expires.IsZero() || g.Expires.After(s.now.Add(time.Duration(m)*time.Minute))) {
+		return Grant{}, ErrInvalid
+	}
+	return s.issue(actor, g)
+}
+
+func (s *State) issue(actor string, g Grant) (Grant, error) {
 	if err := s.subject(actor, g, GrantCreate); err != nil {
 		return Grant{}, err
 	}

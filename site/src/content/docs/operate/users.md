@@ -77,6 +77,7 @@ stateDiagram-v2
 | `workload.restart`, `workload.scale` | 재시작, 크기 조정 |
 | `node.cordon` | 노드 배치 멈춤·재개. 범위는 종류 `nodes` 와 노드 이름이고, 네임스페이스는 비웁니다 |
 | `node.logs` | 노드의 kubelet, 컨테이너 런타임 로그 보기. 쿠버네티스 역할의 `nodes/proxy` 는 kubelet API 전체(Pod exec 포함)로 가는 문이라, 읽기지만 만료를 꼭 정합니다 |
+| `node.shell` | 긴급 노드 셸 (노드의 root). 바로 줄 수 없고, 역할에도 넣지 못합니다. 권한 요청(30분까지)을 다른 사람이 승인해야 생깁니다. 최고 관리자는 요청 없이 씁니다 |
 | `node.drain` | 노드 비우기 (배치 멈춤 포함). 노드의 Pod 를 eviction 으로 옮깁니다. 쿠버네티스 역할은 모든 Pod 의 eviction 에 열리고, 어느 Pod 인지는 KubeScope 가 노드로 좁힙니다 |
 | `configmap.values.edit`, `resource.patch`, `resource.create`, `resource.delete` | ConfigMap 값 수정, YAML 수정, 만들기, 삭제 |
 | `pod.exec` | 터미널 접속 |

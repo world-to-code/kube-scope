@@ -17,7 +17,7 @@ export function impliesPermission(catalog: readonly AccessPermission[], have: st
 
 /** 나눠 줄 수 있는 권한만. 범위까지 맞는지는 서버가 판정한다. */
 export function givable(me: AccessMe): AccessPermission[] {
-  return me.catalog.filter((p) => p.ready && (me.root || me.grants.some((g) => g.delegable && impliesPermission(me.catalog, g.permission, p.id))));
+  return me.catalog.filter((p) => p.ready && !p.requestOnly && (me.root || me.grants.some((g) => g.delegable && impliesPermission(me.catalog, g.permission, p.id))));
 }
 
 /** 이 권한을 이 종류("그룹/리소스", 또는 모든 종류 "*")에 쓸 수 있는가. */

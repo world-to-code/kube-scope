@@ -12,6 +12,7 @@ import { BUTTON, DANGER, Failure, FIELD, PRIMARY } from "./parts";
 import { TargetFields } from "./TargetFields";
 
 const DURATIONS = [
+  [15, "15분"],
   [30, "30분"],
   [60, "1시간"],
   [120, "2시간"],
@@ -44,7 +45,10 @@ function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
   const resource = scope.resource ? `${scope.group}/${scope.resource}` : "";
   const options = requestable(me).filter((p) => !resource || fitsResource(p, resource));
   const chosen = options.find((p) => p.id === permission);
-  const ready = chosen !== undefined && resource !== "" && scope.namespace !== UNSET && scope.namespace !== "" && reason.trim() !== "";
+  // 노드는 네임스페이스가 없다
+  const ready = chosen !== undefined && resource !== "" && scope.namespace !== UNSET && (scope.namespace !== "" || resource === "/nodes") && reason.trim() !== "";
+  const durations = DURATIONS.filter(([v]) => v >= 30 || chosen?.maxMinutes).filter(([v]) => !chosen?.maxMinutes || v <= chosen.maxMinutes);
+  const span = durations.some(([v]) => v === minutes) ? minutes : (durations.at(-1)?.[0] ?? 60);
 
   return (
     <form
@@ -57,7 +61,7 @@ function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
         change.mutate(
           async () => {
             const { namespace, group, resource: res, name, owner, key } = scope;
-            await api.accessRequestCreate({ permission, scope: { namespace, group, resource: res, name, ...(owner ? { owner } : {}), ...(key ? { key } : {}) }, minutes, reason: reason.trim() });
+            await api.accessRequestCreate({ permission, scope: { namespace, group, resource: res, name, ...(owner ? { owner } : {}), ...(key ? { key } : {}) }, minutes: span, reason: reason.trim() });
           },
           {
             onSuccess: () => {
@@ -86,8 +90,8 @@ function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
         </label>
         <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
           쓸 시간
-          <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className={`${FIELD} font-normal`}>
-            {DURATIONS.map(([v, label]) => (
+          <select value={span} onChange={(e) => setMinutes(Number(e.target.value))} className={`${FIELD} font-normal`}>
+            {durations.map(([v, label]) => (
               <option key={v} value={v}>
                 {label}
               </option>

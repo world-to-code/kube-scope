@@ -76,7 +76,9 @@ const RoleNodeLogs = "kubescope-user-node-logs"
 
 // ClusterWide 는 ClusterRoleBinding 으로 연결하는 역할이다: 네임스페이스가 없는 리소스(노드)만 다룬다.
 // 그 밖의 역할은 클러스터 전체로 연결하지 않는다. 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.
-func ClusterWide(role string) bool { return role == RoleNodeCordon || role == RoleNodeDrain || role == RoleNodeLogs }
+func ClusterWide(role string) bool {
+	return role == RoleNodeCordon || role == RoleNodeDrain || role == RoleNodeLogs
+}
 
 // RoleResources 는 역할이 다루는 "그룹/리소스" 다 (하위 리소스 제외). deploy/kubescope-live/rbac.yaml 과 같아야 한다 (시험이 확인한다).
 // 권한의 종류가 이 중 하나와 맞을 때만 그 역할을 연결한다. 이름과 소유자는 RBAC 으로 좁힐 수 없어 네임스페이스 단위다.

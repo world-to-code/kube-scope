@@ -30,6 +30,7 @@ const (
 	NodeCordon      Permission = "node.cordon"        // 노드의 spec.unschedulable 만 바꾼다
 	NodeDrain       Permission = "node.drain"         // 배치를 멈추고 노드의 Pod 를 쫓아낸다 (eviction)
 	NodeLogs        Permission = "node.logs"          // kubelet, 컨테이너 런타임 로그 (노드 로그 조회)
+	NodeShell       Permission = "node.shell"         // 노드의 root 셸 (긴급). 요청과 다른 사람의 승인으로만 받는다
 )
 
 // 관리 권한. 범위는 관리 영역이다.
@@ -81,6 +82,10 @@ type Info struct {
 	Ready bool
 	// Explicit 면 최고 관리자도 따로 받아야 한다 (Secret). 최고 관리자는 자기에게 줄 수 있다.
 	Explicit bool
+	// RequestOnly 면 바로 줄 수 없고, 요청을 다른 사람이 승인해야 생긴다 (역할에도 넣지 못한다).
+	RequestOnly bool
+	// MaxMinutes 는 요청할 수 있는 가장 긴 시간(분)이다. 0 이면 요청의 기본 한도를 따른다.
+	MaxMinutes int
 }
 
 // RootHas 는 최고 관리자가 받지 않아도 가진 권한인지다.
@@ -118,8 +123,10 @@ var Catalog = map[Permission]Info{
 	// 노드는 네임스페이스가 없어 ClusterRoleBinding 으로 연결한다 (ClusterWide). RBAC 은 모든 노드에 열리고 이름은 KubeScope 가 좁힌다.
 	NodeCordon: {Label: "노드 배치 멈춤·재개 (cordon)", Implies: view, Resources: nodes, Roles: []string{RoleNodeCordon}, Change: true, Ready: true},
 	// nodes/proxy 는 kubelet API 전체로 가는 문이라(Pod exec 포함) 바꾸는 권한처럼 만료를 꼭 정한다. live 는 /logs/ 만 부른다.
-	NodeLogs:   {Label: "노드 로그 보기 (kubelet, 런타임)", Implies: view, Resources: nodes, Roles: []string{RoleNodeLogs}, Change: true, Ready: true},
-	NodeDrain:  {Label: "노드 비우기 (drain)", Implies: []Permission{NodeCordon}, Resources: nodes, Roles: []string{RoleNodeDrain}, Change: true, Ready: true},
+	NodeLogs: {Label: "노드 로그 보기 (kubelet, 런타임)", Implies: view, Resources: nodes, Roles: []string{RoleNodeLogs}, Change: true, Ready: true},
+	// 노드 root 셸은 사용자 신원에 RBAC 을 주지 않는다. live 의 별도 서비스 계정이 전용 네임스페이스에 Pod 를 띄운다.
+	NodeShell: {Label: "긴급 노드 셸 (root)", Implies: view, Resources: nodes, Change: true, Ready: true, RequestOnly: true, MaxMinutes: 30},
+	NodeDrain: {Label: "노드 비우기 (drain)", Implies: []Permission{NodeCordon}, Resources: nodes, Roles: []string{RoleNodeDrain}, Change: true, Ready: true},
 
 	// 예전의 쿠버네티스 권한. 이제 위의 권한(Roles)에서 저절로 연결하므로 줄 수 없고(Ready 아님), 남은 것은 연결하지 않는다.
 	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.

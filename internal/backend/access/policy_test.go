@@ -380,3 +380,24 @@ func TestMoveMember(t *testing.T) {
 	want(t, "줄 수 없는 권한이 있는 그룹으로", s.MoveMember("lead", "devs", "strong", "dev"), ErrDenied)
 	want(t, "보이지 않는 그룹으로", s.MoveMember("sub", "devs", "leads", "dev"), ErrNotFound)
 }
+
+// 요청으로만 받는 권한은 바로 줄 수 없고, 승인할 때도 한도를 넘지 못한다.
+func TestRequestOnly(t *testing.T) {
+	now := time.Now()
+	st := NewState(now, units, users, nil, nil, nil)
+	node := Scope{Resource: "nodes", Name: "n1"}
+	g := Grant{User: "dev", Permission: NodeShell, Scope: node, Expires: now.Add(30 * time.Minute)}
+	if _, err := st.Issue("root", g); !errors.Is(err, ErrInvalid) {
+		t.Errorf("바로 줬다: %v", err)
+	}
+	if _, err := st.IssueRequested("root", g); err != nil {
+		t.Errorf("승인하지 못했다: %v", err)
+	}
+	g.Expires = now.Add(31 * time.Minute)
+	if _, err := st.IssueRequested("root", g); !errors.Is(err, ErrInvalid) {
+		t.Errorf("30분을 넘겼다: %v", err)
+	}
+	if !st.Can("root", NodeShell, node) {
+		t.Error("최고 관리자는 요청 없이 연다")
+	}
+}
