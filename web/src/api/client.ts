@@ -52,6 +52,8 @@ import type {
   DrainResponse,
   NodeLogResult,
   NodeShellResult,
+  TerminalOpenResult,
+  TerminalSession,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -520,6 +522,13 @@ export const api = {
     const res = await send("POST", "/live/nodes/drain", req, { ...(signal ? { signal } : {}), cache: "no-store" });
     return (await res.json()) as DrainResponse;
   },
+
+  openTerminal: async () => {
+    const res = await send("POST", "/live/terminal", {}, { cache: "no-store" });
+    return (await res.json()) as TerminalOpenResult;
+  },
+
+  terminalSessions: (signal?: AbortSignal) => getJson<{ sessions: TerminalSession[] }>("/access/terminal/sessions", {}, signal),
 
   openNodeShell: async (name: string) => {
     const res = await send("POST", "/live/nodes/shell", { name }, { cache: "no-store" });

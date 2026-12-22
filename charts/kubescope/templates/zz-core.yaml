@@ -130,6 +130,9 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+    - name: terminal
+      port: 8443
+      targetPort: terminal
   selector:
     app.kubernetes.io/name: live
 ---
@@ -457,6 +460,8 @@ spec:
           ports:
             - containerPort: 8080
               name: http
+            - containerPort: 8443
+              name: terminal
           readinessProbe:
             httpGet:
               path: /readyz

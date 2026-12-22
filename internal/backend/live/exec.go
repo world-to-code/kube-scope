@@ -128,11 +128,13 @@ type execInput struct {
 	Name      string `json:"name"`
 	UID       string `json:"uid"`
 	Container string `json:"container"`
+	// Context 는 kubectl 터미널의 기본 네임스페이스다. 다른 터미널은 쓰지 않는다.
+	Context string `json:"context,omitempty"`
 	termSize
 }
 
 func (in execInput) valid() bool {
-	return len(validation.IsDNS1123Label(in.Namespace)) == 0 && len(validation.IsDNS1123Subdomain(in.Name)) == 0 &&
+	return (in.Context == "" || len(validation.IsDNS1123Label(in.Context)) == 0) && len(validation.IsDNS1123Label(in.Namespace)) == 0 && len(validation.IsDNS1123Subdomain(in.Name)) == 0 &&
 		len(validation.IsDNS1123Label(in.Container)) == 0 && len(validation.IsDNS1123Label(strings.ToLower(in.UID))) == 0 && in.termSize.valid()
 }
 
@@ -265,6 +267,9 @@ func (s *Server) execPod(w http.ResponseWriter, r *http.Request) {
 	open := s.podTarget
 	if s.nodeShell != nil && in.Namespace == s.nodeShell.cfg.Namespace {
 		open = s.nodeShellTarget // 긴급 노드 셸의 Pod 는 그 셸을 연 사람만, 노드 셸로만 연다
+	}
+	if s.kubectl != nil && in.Namespace == s.kubectl.cfg.Namespace {
+		open = s.kubectlTarget // 작업 Pod 는 띄운 사람만, 그 세션의 키로 연다
 	}
 	t, ok := open(setup, r, who, in, termID, end)
 	if !ok {

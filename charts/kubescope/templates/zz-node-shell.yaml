@@ -1,5 +1,5 @@
 # 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
-{{- if .Values.nodeShell.enabled }}
+{{- if and .Values.nodeShell.enabled .Values.clusterResources }}
 ---
 apiVersion: v1
 kind: Namespace

@@ -54,6 +54,9 @@ type Store interface {
 	OpenNodeShellByPod(ctx context.Context, pod string) (store.NodeShell, error)
 	AuditNodeShell(ctx context.Context, who store.Actor, node, session, pod, phase, reason string) error
 	AuditNodeCommand(ctx context.Context, who store.Actor, node, session, line string, approx, cancelled bool) error
+	AuditTerminalSession(ctx context.Context, who store.Actor, session, pod, phase, reason string) error
+	AuditTerminalCommand(ctx context.Context, who store.Actor, session, line string, approx, cancelled bool) error
+	AuditTerminalAPI(ctx context.Context, who store.Actor, a store.TerminalAPI) error
 	// PodsOnNode 는 수집한 기록에서 그 노드에 배정된 Pod 다.
 	PodsOnNode(ctx context.Context, cluster, node string) ([]store.ResourceRow, error)
 }
@@ -89,11 +92,12 @@ type Server struct {
 	now        func() time.Time
 	follow     followLimits
 	slots      slots
-	terminals  Terminals    // 없으면 터미널을 쓰지 않는다
-	evict      EvictPod     // 없으면 노드 비우기를 쓰지 않는다
-	nodeLogs   NodeLogs     // 없으면 노드 로그를 쓰지 않는다
-	nodeShell  *nodeShell   // 없으면 긴급 노드 셸을 쓰지 않는다
-	schemas    *schemaCache // 없으면 스키마 API 를 두지 않는다
+	terminals  Terminals        // 없으면 터미널을 쓰지 않는다
+	evict      EvictPod         // 없으면 노드 비우기를 쓰지 않는다
+	nodeLogs   NodeLogs         // 없으면 노드 로그를 쓰지 않는다
+	nodeShell  *nodeShell       // 없으면 긴급 노드 셸을 쓰지 않는다
+	kubectl    *kubectlTerminal // 없으면 kubectl 터미널을 쓰지 않는다
+	schemas    *schemaCache     // 없으면 스키마 API 를 두지 않는다
 	origin     string
 	exec       execLimits
 	// 터미널과 이어보기는 따로 센다.
@@ -150,6 +154,9 @@ func (s *Server) Routes(outer *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"resources/create", s.createResource)
 	if s.schemas != nil {
 		mux.HandleFunc("GET "+Path+"schema", s.schema)
+	}
+	if s.kubectl != nil && s.terminals != nil {
+		mux.HandleFunc("POST "+Path+"terminal", s.openTerminal)
 	}
 	if s.terminals != nil {
 		mux.HandleFunc("GET "+Path+"pods/exec", s.execPod) // WebSocket. 대상은 주소가 아니라 첫 메시지로 받는다

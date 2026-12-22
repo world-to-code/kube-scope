@@ -517,6 +517,40 @@ ConfigMap 의 이미 있는 글자 키 하나의 값을 바꾼다.
 - 터미널은 Pod 셸과 같이 친 명령을 줄 단위로 기록하고(`node.shell.command`), 출력은 남기지 않는다. 만료 시각에 끊긴다. 끊기거나 닫으면 Pod 를 지우고, 남은 Pod 는 30초마다 치운다. Pod 의 `activeDeadlineSeconds` 도 만료 뒤 1분이다.
 - 감사 기록은 `node.shell` (`started`, `opened`, `failed`, `closed`) 이다.
 
+## POST /api/v1/live/terminal
+
+kubectl 터미널의 작업 Pod 를 찾거나 띄운다. 설치할 때 켜야 하고(`terminal.enabled`, `terminal.image`), 꺼져 있으면 이 경로가 없다(404). 본문은 `{}` 다.
+
+- 권한 `terminal.kubectl` 을 한 네임스페이스에서라도 받아야 한다 (범위는 리소스 `namespaces` 의 이름). 없으면 403 `forbidden`.
+- 작업 Pod 는 사람마다 하나다 (`kubescope-terminal` 네임스페이스, `kubectl-<사용자 해시>-<임의>`). 쓸 수 있는 것이 있으면 그대로 주고, 수명이 30분보다 적게 남았거나 끝난 것은 지우고 새로 띄운다. 25초 안에 뜨지 않으면 409 `not_started`.
+- Pod: ServiceAccount 토큰 없음, Pod Security `restricted`, 루트 파일시스템 읽기 전용, 홈과 `/tmp` 는 메모리 위 임시 볼륨, 8시간 수명. 세션 없이 30분이 지나면 live 가 지운다.
+- 답: `{ "namespace", "pod", "uid", "container": "shell", "expires" }`. 화면은 이 값에 기본 네임스페이스 `context` 를 더해 `GET /api/v1/live/pods/exec` 를 연다.
+- 터미널을 열 때마다 live 는 세션 키를 만들어 그 세션의 kubeconfig(`$HOME/.kube/<세션>`)로 쓴다. kubeconfig 에는 세션 키와 프록시 주소(`https://live.<네임스페이스>.svc:8443`), 프록시의 자체 서명 인증서만 있다. 터미널을 닫거나 권한이 바뀌면 키를 버리고, 그 키로 열린 watch·exec 도 끊는다.
+- 감사 기록: `terminal.session`(열고 닫음), `terminal.command`(Enter 로 보낸 줄, 남기지 못하면 보내지 않음), `terminal.api`(아래). 이상한 명령은 `pod.exec.flagged` 로 남는다 (`name: kubectl`).
+
+### kubectl 터미널 프록시 (:8443)
+
+작업 Pod 의 kubectl 만 부른다 (네트워크 정책). 세션 키로 사람을 찾아, 받은 `Authorization`·`Impersonate-*` 머리글을 지우고 그 사람의 쿠버네티스 신원으로 API 서버에 보낸다. KubeScope 권한과 RBAC 이 **모두** 허용해야 한다.
+
+| 요청 | 필요한 KubeScope 권한 |
+|---|---|
+| get, list, watch | `resource.yaml.view` (ConfigMap 은 `configmap.values.view`, 모든 키) |
+| create | `resource.create` (이름은 본문의 `metadata.name`) |
+| patch, update | `resource.patch`. `rollout restart` 의 패치는 `workload.restart`, `scale` 은 `workload.scale`, `cordon`·`uncordon` 은 `node.cordon`, ConfigMap 은 `configmap.values.edit` |
+| delete, deletecollection, Pod eviction | `resource.delete` |
+| `pods/log` | `pod.logs` |
+| `pods/exec`, `attach`, `portforward`, `ephemeralcontainers` | `pod.exec` |
+| `/api`, `/apis`, `/version`, `/openapi/*` | 없음 (탐색) |
+
+- `terminal.kubectl` 은 요청의 네임스페이스에 있어야 한다. 모든 네임스페이스(`-A`)와 클러스터 범위 리소스는 이름 `*` 로 받아야 한다.
+- 목록과 watch 는 그 종류의 모든 이름(`*`)을 받았을 때만 된다. 이름 하나에 대한 요청은 이름이나 워크로드(소유자)로 준 권한으로 된다.
+- 막는 것: Secret 전부, `proxy` 하위 리소스, `serviceaccounts/<이름>/token`, 그 밖의 비리소스 주소. 막은 요청은 kubectl 이 읽는 `Status`(403, `message` 가 `KubeScope: ` 로 시작)로 답한다.
+- `terminal.api` 에는 바꾸는 요청, exec·attach·port-forward·logs, 막은 요청을 남긴다 (메서드, 경로, 네임스페이스·종류·이름, 쓴 권한). 읽기 요청은 남기지 않는다. 남기지 못하면 보내지 않고 503 이다.
+
+## GET /api/v1/access/terminal/sessions
+
+내 최근 kubectl 터미널 20개 (30일 안). `{ "sessions": [{ "session", "started", "ended"?, "reason"?, "commands", "changes" }] }`. `commands` 는 Enter 로 보낸 줄(취소한 줄 제외), `changes` 는 프록시가 보낸 GET 이 아닌 요청 수다.
+
 ## POST /api/v1/live/resources/edit
 
 읽은 YAML 을 고친다. 요청은 `{ "kind", "namespace", "name", "uid", "base": {…}, "object": {…}, "preview": false }` 이고 모두 1MiB 까지다. `base` 는 `resources/yaml` 이 준 객체 그대로, `object` 는 고친 것이다.
@@ -571,7 +605,7 @@ YAML 추천에 쓰는 종류의 필드 표. 질의 `apiVersion`(`v1`, `apps/v1`,
 
 로그인한 사용자의 쿠버네티스 신원으로 컨테이너의 셸을 연다. 명령은 정해져 있다 (`bash` 가 있으면 `bash`, 없으면 `sh`). `Origin` 이 `PUBLIC_URL` 과 다르면 403 이다.
 
-- 화면은 먼저 글자 메시지 `{ "namespace", "name", "uid", "container", "cols", "rows" }` 를 보낸다. 그 뒤의 글자 메시지 `{ "cols", "rows" }` 는 크기(1~1000)이고, 이진 메시지는 입력이다. 메시지 하나는 64KiB 까지다.
+- 화면은 먼저 글자 메시지 `{ "namespace", "name", "uid", "container", "cols", "rows" }` 를 보낸다 (kubectl 터미널은 기본 네임스페이스 `context` 를 더한다). 그 뒤의 글자 메시지 `{ "cols", "rows" }` 는 크기(1~1000)이고, 이진 메시지는 입력이다. 메시지 하나는 64KiB 까지다.
 - 서버의 이진 메시지는 출력이다. 글자 메시지는 `{ "ready": true }` 나 `{ "end": "이유" }` 다. **셸이 열린 뒤 로그인, 권한, RBAC, UID 를 다시 확인하고 `ready` 를 보낸다. 그 전에 받은 입력은 셸에 보내지 않는다.**
 - KubeScope 의 `pod.exec` 과 쿠버네티스 RBAC(역할 `kubescope-user-pod-exec`)이 **모두** 허용해야 한다. 줄 때 만료가 필수이고, 최고 관리자는 받지 않아도 된다. 열린 뒤에도 10초마다 다시 확인한다. 확인은 길어도 5초이며, 권한이 없어졌거나 확인하지 못하면 끊는다. 그 사이에는 입력과 출력이 이어진다.
 - 한 사람이 2개, 전체 10개까지 연다. 15분 동안 입력이 없거나, 1시간이 지나거나, 출력이 64MiB 를 넘으면 끊는다.

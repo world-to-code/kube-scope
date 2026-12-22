@@ -207,6 +207,10 @@ export const catalogMatchQuery = (p: CatalogObjectsParams, enabled: boolean) =>
     staleTime: 30_000,
   });
 
+/** 내 최근 kubectl 터미널. */
+export const terminalSessionsQuery = () =>
+  queryOptions({ queryKey: ["terminalSessions"] as const, queryFn: ({ signal }) => api.terminalSessions(signal), staleTime: 10_000 });
+
 export const clusterInfoQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["clusterInfo", at] as const,

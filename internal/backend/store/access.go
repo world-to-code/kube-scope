@@ -604,7 +604,7 @@ var AuditTypes = map[string][]string{
 	"config": {"configmap.%"},
 	"logs":   {"pod.logs.%"},
 	"yaml":   {"resource.yaml.%"},
-	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec", "pod.exec.%"},
+	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec", "pod.exec.%", "terminal.%"},
 	// 채널: 질문, 챗봇의 답, 버튼, 채널 관리. 토큰과 MCP 도구 호출.
 	"chatbot": {"channel.ask", "chatbot.answer", "chat.delegate"},
 	"button":  {"channel.act", "fix.act", "fix.invite", "fix.uninvite"},
@@ -651,7 +651,7 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 		q.and("actor_id in (", f.Actor, ", 'login:' || ", f.Actor, ")")
 	}
 	if f.Session != "" {
-		q.and("action like 'pod.exec%' and detail->>'session' = ", f.Session)
+		q.and("(action like 'pod.exec%' or action like 'terminal.%') and detail->>'session' = ", f.Session)
 	}
 	if !f.From.IsZero() {
 		q.and("ts >= ", f.From)

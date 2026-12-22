@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -30,6 +31,8 @@ type config struct {
 	ipHeader    string
 	auth        auth.Config
 	nodeShell   live.NodeShellConfig // 이미지가 없으면 긴급 노드 셸을 켜지 않는다
+	terminal    live.TerminalConfig  // 이미지가 없으면 kubectl 터미널을 켜지 않는다
+	proxyAddr   string               // kubectl 터미널의 프록시가 듣는 주소
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -47,6 +50,18 @@ func loadConfig(getenv func(string) string) (config, error) {
 		c.nodeShell = live.NodeShellConfig{Image: img, Namespace: "kubescope-breakglass"}
 		if !c.nodeShell.Valid() {
 			return c, errors.New("NODE_SHELL_IMAGE 는 digest 로 고정한 이미지여야 한다 (예: busybox@sha256:…)")
+		}
+	}
+	if img := getenv("TERMINAL_IMAGE"); img != "" {
+		c.terminal = live.TerminalConfig{Image: img, Namespace: "kubescope-terminal", ProxyURL: getenv("TERMINAL_PROXY_URL")}
+		if c.terminal.ProxyURL == "" {
+			c.terminal.ProxyURL = "https://live.kubescope.svc:8443"
+		}
+		if c.proxyAddr = getenv("TERMINAL_PROXY_ADDR"); c.proxyAddr == "" {
+			c.proxyAddr = ":8443"
+		}
+		if !c.terminal.Valid() {
+			return c, errors.New("TERMINAL_IMAGE 는 digest 로 고정한 이미지, TERMINAL_PROXY_URL 은 경로 없는 https 주소여야 한다")
 		}
 	}
 	if c.cluster = getenv("CLUSTER_ID"); c.cluster == "" {
@@ -115,12 +130,32 @@ func run(log *slog.Logger) error {
 		go srv.CleanNodeShells(ctx, 30*time.Second)
 		log.Info("긴급 노드 셸 켬", "namespace", cfg.nodeShell.Namespace)
 	}
+	var proxy *http.Server
+	if cfg.terminal.Image != "" {
+		u, _ := url.Parse(cfg.terminal.ProxyURL)
+		tp, err := live.NewTerminalProxy(kube, st, cfg.cluster, u.Hostname(), log)
+		if err != nil {
+			return err
+		}
+		opener, err := live.OpenerTerminal(kube, cfg.terminal.Namespace)
+		if err != nil {
+			return err
+		}
+		srv.WithTerminal(cfg.terminal, opener, tp)
+		go srv.CleanTerminals(ctx, time.Minute)
+		// watch 와 exec 는 오래 열려 있으므로 쓰기 제한을 두지 않는다. 세션을 닫으면 프록시가 끊는다.
+		proxy = &http.Server{Addr: cfg.proxyAddr, Handler: tp, TLSConfig: tp.TLSConfig(), ReadHeaderTimeout: 10 * time.Second}
+		log.Info("kubectl 터미널 켬", "namespace", cfg.terminal.Namespace, "proxy", cfg.proxyAddr)
+	}
 	srv.Routes(mux)
 	h := manage.RecordClient(cfg.ipHeader, auth.New(cfg.auth, st, log).Protect(mux))
 	hs := &http.Server{Addr: cfg.httpAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second}
 	hs.RegisterOnShutdown(srv.Stop)
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ListenAndServe() }()
+	if proxy != nil {
+		go func() { errc <- proxy.ListenAndServeTLS("", "") }()
+	}
 	log.Info("시작", "http", cfg.httpAddr, "login", cfg.auth.Method())
 	select {
 	case err := <-errc:
@@ -129,5 +164,8 @@ func run(log *slog.Logger) error {
 	}
 	sctx, scancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer scancel()
+	if proxy != nil {
+		_ = proxy.Shutdown(sctx)
+	}
 	return hs.Shutdown(sctx)
 }

@@ -1238,12 +1238,12 @@ spec:
       message: 'kubescope-access: RoleBinding 과 ClusterRoleBinding 을 만들고 지우기만 한다'
     - expression: request.resource.resource != 'clusterrolebindings' || variables.role in ['kubescope-user-node-cordon', 'kubescope-user-node-drain', 'kubescope-user-node-logs']
       message: 'kubescope-access: 클러스터 전체로는 노드 역할만 연결한다'
-    - expression: request.operation == 'DELETE' || variables.ns != 'kubescope-breakglass'
-      message: 'kubescope-access: kubescope-breakglass 에는 역할을 연결하지 않는다'
-    - expression: request.operation == 'DELETE' || variables.role != 'kubescope-user-root' || variables.ns in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']
+    - expression: request.operation == 'DELETE' || !(variables.ns in ['kubescope-breakglass', 'kubescope-terminal'])
+      message: 'kubescope-access: kubescope-breakglass, kubescope-terminal 에는 역할을 연결하지 않는다'
+    - expression: request.operation == 'DELETE' || variables.role != 'kubescope-user-root' || variables.ns in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass', 'kubescope-terminal']
       message: 'kubescope-access: 표시 역할은 보호하는 네임스페이스에만 연결한다'
     - expression: |-
-        request.operation == 'DELETE' || variables.role == 'kubescope-user-root' || !(variables.ns in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']) || variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) &&
+        request.operation == 'DELETE' || variables.role == 'kubescope-user-root' || !(variables.ns in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass', 'kubescope-terminal']) || variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) &&
 
           authorizer.serviceAccount(s.namespace, s.name).group('kubescope.io').resource('namespaces').namespace(variables.ns).check('kubescope-root').allowed())
       message: 'kubescope-access: 보호하는 네임스페이스에는 최고 관리자 표시가 먼저 있어야 한다'
@@ -1295,7 +1295,7 @@ spec:
         resources:
           - '*/*'
   validations:
-    - expression: '!(request.?namespace.orValue('''') in [''kube-system'', ''kube-public'', ''kube-node-lease'', ''kubescope'', ''kubescope-users'', ''kubescope-breakglass'']) || ( authorizer.group(''kubescope.io'').resource(''namespaces'').namespace(request.namespace).check(''kubescope-root'').allowed() && !authorizer.group(''kubescope.io'').resource(''namespaces'').namespace(request.namespace).check(''kubescope-never'').allowed())'
+    - expression: '!(request.?namespace.orValue('''') in [''kube-system'', ''kube-public'', ''kube-node-lease'', ''kubescope'', ''kubescope-users'', ''kubescope-breakglass'', ''kubescope-terminal'']) || ( authorizer.group(''kubescope.io'').resource(''namespaces'').namespace(request.namespace).check(''kubescope-root'').allowed() && !authorizer.group(''kubescope.io'').resource(''namespaces'').namespace(request.namespace).check(''kubescope-never'').allowed())'
       message: 'kubescope-users: 바꿀 수 없는 네임스페이스다'
     - expression: variables.restart || variables.scale || variables.config || variables.remove || variables.edit || variables.create || variables.exec || variables.cordon || variables.evict
       message: 'kubescope-users: 정해 둔 변경만 할 수 있다'

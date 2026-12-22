@@ -31,6 +31,9 @@ const (
 	NodeDrain       Permission = "node.drain"         // 배치를 멈추고 노드의 Pod 를 쫓아낸다 (eviction)
 	NodeLogs        Permission = "node.logs"          // kubelet, 컨테이너 런타임 로그 (노드 로그 조회)
 	NodeShell       Permission = "node.shell"         // 노드의 root 셸 (긴급). 요청과 다른 사람의 승인으로만 받는다
+	// TerminalKubectl 은 KubeScope 터미널에서 kubectl 을 쓰는 것이다. 범위는 네임스페이스(리소스 namespaces 의 이름)이고,
+	// 요청마다 그 요청에 맞는 권한(YAML 보기, 삭제 …)도 따로 있어야 한다.
+	TerminalKubectl Permission = "terminal.kubectl"
 )
 
 // 관리 권한. 범위는 관리 영역이다.
@@ -97,6 +100,7 @@ var (
 	podOnly = []string{"/pods"}
 	secrets = []string{"/secrets"}
 	nodes   = []string{"/nodes"}
+	spaces  = []string{"/namespaces"}
 )
 
 // Catalog 는 줄 수 있는 모든 권한이다. 여기 없는 권한은 없다.
@@ -126,7 +130,9 @@ var Catalog = map[Permission]Info{
 	NodeLogs: {Label: "노드 로그 보기 (kubelet, 런타임)", Implies: view, Resources: nodes, Roles: []string{RoleNodeLogs}, Change: true, Ready: true},
 	// 노드 root 셸은 사용자 신원에 RBAC 을 주지 않는다. live 의 별도 서비스 계정이 전용 네임스페이스에 Pod 를 띄운다.
 	NodeShell: {Label: "긴급 노드 셸 (root)", Implies: view, Resources: nodes, Change: true, Ready: true, RequestOnly: true, MaxMinutes: 30},
-	NodeDrain: {Label: "노드 비우기 (drain)", Implies: []Permission{NodeCordon}, Resources: nodes, Roles: []string{RoleNodeDrain}, Change: true, Ready: true},
+	// kubectl 이 사용자의 신원으로 그대로 API 를 부르므로, 바꾸는 권한처럼 만료를 꼭 정한다. 받는 네임스페이스 밖의 요청은 live 의 프록시가 막는다.
+	TerminalKubectl: {Label: "kubectl 터미널", Resources: spaces, Change: true, Ready: true},
+	NodeDrain:       {Label: "노드 비우기 (drain)", Implies: []Permission{NodeCordon}, Resources: nodes, Roles: []string{RoleNodeDrain}, Change: true, Ready: true},
 
 	// 예전의 쿠버네티스 권한. 이제 위의 권한(Roles)에서 저절로 연결하므로 줄 수 없고(Ready 아님), 남은 것은 연결하지 않는다.
 	// 역할은 deploy/kubescope-live/rbac.yaml 에 있고, 관리기의 정책(deploy/kubescope-access)도 이것만 허용한다.

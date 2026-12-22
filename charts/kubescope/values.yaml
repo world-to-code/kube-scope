@@ -68,7 +68,16 @@ prometheus:
 
 # 긴급 노드 셸 (기본 끔). 노드의 root 셸을 승인(권한 요청)을 받아 30분까지 연다. 켜면 네임스페이스 kubescope-breakglass 와
 # 그곳의 Pod 만 받는 정책을 만든다. image 는 nsenter 가 든 이미지를 digest 로 적는다 (예: docker.io/library/busybox@sha256:…).
+# clusterResources 가 false 면 네임스페이스와 정책을 만들지 않으니 deploy/components/node-shell/node-shell.yaml 을 따로 적용한다.
 nodeShell:
+  enabled: false
+  image: ""
+
+# kubectl 터미널 (기본 끔). 왼쪽 메뉴의 터미널에서 사람마다 하나인 작업 Pod 에 셸을 열고, kubectl 은 live 의 프록시를 거쳐
+# 그 사람의 신원과 KubeScope 권한(terminal.kubectl + 요청마다 맞는 권한)으로 실행한다. 켜면 네임스페이스 kubescope-terminal 과
+# 그곳의 Pod 만 받는 정책, 네트워크 정책을 만든다. image 는 kubectl 과 셸이 든 이미지를 digest 로 적는다 (예: docker.io/alpine/k8s:1.35.0@sha256:…).
+# clusterResources 가 false 면 네임스페이스와 정책을 만들지 않으니 deploy/components/terminal/terminal.yaml 을 따로 적용한다.
+terminal:
   enabled: false
   image: ""
 

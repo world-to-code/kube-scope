@@ -156,6 +156,29 @@ func (f *fakeStore) AuditNodeCommand(_ context.Context, _ store.Actor, node, _, 
 	return f.commandErr
 }
 
+func (f *fakeStore) AuditTerminalSession(_ context.Context, _ store.Actor, _, pod, phase, reason string) error {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	f.audits = append(f.audits, "terminal.session|"+pod+"|"+phase+"|"+reason)
+	return f.auditErr
+}
+func (f *fakeStore) AuditTerminalCommand(_ context.Context, _ store.Actor, _, line string, _, _ bool) error {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	f.commands = append(f.commands, "kubectl|"+line)
+	return f.commandErr
+}
+func (f *fakeStore) AuditTerminalAPI(_ context.Context, _ store.Actor, a store.TerminalAPI) error {
+	f.shellMu.Lock()
+	defer f.shellMu.Unlock()
+	outcome := "allowed"
+	if a.Denied {
+		outcome = "denied"
+	}
+	f.audits = append(f.audits, "terminal.api|"+a.Method+"|"+a.Path+"|"+outcome)
+	return f.auditErr
+}
+
 func (f *fakeStore) AuditNodeLogs(_ context.Context, _ store.Actor, node, service, reason string) error {
 	f.audits = append(f.audits, "node.logs|"+node+"|"+service+"|"+reason)
 	return f.auditErr
