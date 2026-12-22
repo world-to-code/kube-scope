@@ -431,3 +431,16 @@ describe("SecurityPage", () => {
   });
 });
 
+
+describe("통신 탭의 옛 주소", () => {
+  it("보안 화면의 통신 주소는 /network 로 넘긴다", () => {
+    stubFetch({});
+    renderApp(<SecurityPage />, "/security?view=policies&part=changes&namespace=shop");
+    expect(screen.getByTestId("location").textContent).toBe("/network?view=policies&part=changes&namespace=shop");
+  });
+  it("view 없이 워크로드만 고른 예전 주소도 넘긴다", () => {
+    stubFetch({});
+    renderApp(<SecurityPage />, "/security?w=uid-web");
+    expect(screen.getByTestId("location").textContent).toBe("/network?w=uid-web");
+  });
+});

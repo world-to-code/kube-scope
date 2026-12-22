@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReachCell, ReachCheck, ReachMap, ReachMatrix, ReachPeer, ReachStep, ReachTest, ReachWorkload } from "../../api/types";
 import { allowOnlyPolicy, cellKey, groupPeers, parseTarget, portText, selectorOf, stepText, targetText } from "../../lib/reach";
 import { renderApp, stubFetch } from "../../test/utils";
-import SecurityPage from "./SecurityPage";
+import NetworkPage from "./NetworkPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -86,7 +86,7 @@ const SECURITY = {
 const deny = { verdict: "deny" as const, stop: step("egress", "deny", "not_listed") };
 const allow = { verdict: "allow" as const, stop: null };
 
-const setup = (path = "/security?view=reach&namespace=shop") => {
+const setup = (path = "/network?view=reach&namespace=shop") => {
   const sent: { from: string[]; targets: { host: string }[]; yaml: string }[] = [];
   const stub = stubFetch({
     "/api/v1/security/reach": (u) => map(u.searchParams.get("uid")),
@@ -101,12 +101,12 @@ const setup = (path = "/security?view=reach&namespace=shop") => {
       return { at: "", omitted: 0, targets: body.targets.map((t) => ({ kind: "name", target: null, host: t.host, pods: 0 })), rows: [row(web.target)], policies: null, impact: only ? { workloads: 1, changes: [], omitted: 0 } : null } satisfies ReachTest;
     },
   });
-  renderApp(<SecurityPage />, path);
+  renderApp(<NetworkPage />, path);
   return { ...stub, sent };
 };
 
 it("클러스터 전체에서는 제한하는 네임스페이스와 묶음을 먼저 보이고, 표는 펼쳐서 본다", async () => {
-  setup("/security?view=reach");
+  setup("/network?view=reach");
   const shop = await screen.findByRole("article", { name: "shop" });
   expect(shop).toHaveTextContent("web");
   expect(within(shop).getByRole("list", { name: "나갈 수 있는 곳" })).toHaveTextContent("pay443");
@@ -127,7 +127,7 @@ it("네임스페이스는 걸린 정책이 같은 파드끼리 나누어 그린�
 });
 
 it("워크로드를 고르면 통하는 곳만 늘어놓고, 막힌 곳도 볼 수 있다", async () => {
-  setup("/security?view=reach&namespace=shop&w=uid-web");
+  setup("/network?view=reach&namespace=shop&w=uid-web");
   const out = await screen.findByRole("list", { name: "보낼 수 있는 곳" });
   expect(within(out).queryByText("pay")).toBeNull();
   await userEvent.click(within(out).getByRole("button", { name: /클러스터 밖/ }));
@@ -148,7 +148,7 @@ it("걸린 정책의 이름에서 그 정책으로 간다", async () => {
 });
 
 it("그림에서 상대를 누르면 까닭과 그 정책을 보여 주고, 요청 시험으로 이어진다", async () => {
-  const { calls, sent } = setup("/security?namespace=shop&w=uid-web");
+  const { calls, sent } = setup("/network?namespace=shop&w=uid-web");
   const list = await screen.findByRole("list", { name: "보내올 수 있는 곳" });
   await userEvent.click(within(list).getByRole("button", { name: /shop/ }));
   await userEvent.click(within(list).getByRole("button", { name: /api/ }));
@@ -161,7 +161,7 @@ it("그림에서 상대를 누르면 까닭과 그 정책을 보여 주고, 요�
 });
 
 it("출발지와 도착지를 여러 개 골라 시험하고, 고른 주소만 허용했을 때를 본다", async () => {
-  const { sent } = setup("/security?namespace=shop&part=test");
+  const { sent } = setup("/network?namespace=shop&part=test");
   // 보던 네임스페이스가 출발지로 들어가 있고, 더 고를 수 있다
   await userEvent.click(await screen.findByRole("combobox", { name: "출발지" }));
   const list = screen.getByRole("listbox", { name: "출발지 목록" });
@@ -188,7 +188,7 @@ it("출발지와 도착지를 여러 개 골라 시험하고, 고른 주소만 �
 });
 
 it("도착지로 워크로드와 네임스페이스를 고르고, 뺀다", async () => {
-  const { sent } = setup("/security?part=test&s=shop%2Fweb");
+  const { sent } = setup("/network?part=test&s=shop%2Fweb");
   await userEvent.click(await screen.findByRole("combobox", { name: "도착지" }));
   const list = screen.getByRole("listbox", { name: "도착지 목록" });
   await userEvent.click(within(list).getByRole("option", { name: /pay.*네임스페이스 전체/ }));

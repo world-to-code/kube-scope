@@ -137,7 +137,7 @@ function Row({ row }: { row: ImpactRow }) {
     <li className="flex items-center gap-2 border-t border-line px-3 py-2 pl-8 first:border-t-0">
       {body}
       {params ? (
-        <Link to={{ pathname: "/security", search: `?${params.toString()}` }} className="shrink-0 text-xs text-accent hover:underline">
+        <Link to={{ pathname: "/network", search: `?${params.toString()}` }} className="shrink-0 text-xs text-accent hover:underline">
           지금 상태
         </Link>
       ) : null}

@@ -24,7 +24,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("네트워크 정책", () => {
   it("변경을 펼치면 달라진 통신과 앞뒤 규칙이 보인다", async () => {
-    wrap("/security?view=policies&part=changes", <PoliciesView />);
+    wrap("/network?view=policies&part=changes", <PoliciesView />);
     const row = await screen.findByText("바꿈");
     const item = row.closest("details") as HTMLDetailsElement;
     item.open = true;
