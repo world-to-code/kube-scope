@@ -52,7 +52,7 @@ sidebar:
 - **원인이 된 변경**: 머리 아래에 장애 30분 안의 변경 중 시작에 가장 가까운 것을 누가 무엇으로 했는지와 함께 보입니다.
   - Argo CD 배포면 커밋 제목, 작성자, PR 이 나옵니다. 저장소 연결(GitHub App)이 그 저장소를 읽을 수 있어야 합니다.
   - KubeScope 에서 바꿨으면 사람과 한 일(YAML 수정, 재시작, 복제본 수 조정, ConfigMap 값 수정)이 나옵니다.
-  - `kubectl` 로 직접 바꿨으면 명령 이름(`kubectl patch`, `kubectl edit` …)이 나옵니다.
+  - `kubectl` 로 직접 바꿨으면 명령 이름(`kubectl patch`, `kubectl edit` …)이 나옵니다. [API 서버 감사 로그](/kube-scope/guide/k8s-audit/)를 연결하면 사람, 그룹, 바꾼 칸, 접속 주소까지 나옵니다.
 
 ![원인이 된 변경: 커밋 배포](../../../assets/screens/incident-cause-commit.png)
 

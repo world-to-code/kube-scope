@@ -1,0 +1,34 @@
+# 쿠버네티스 API 서버 감사 정책: KubeScope 가 장애 원인에 "누가 어떤 명령으로" 를 붙이는 데 필요한 것만 남긴다.
+# 사람의 변경(create, update, patch, delete)만, Secret·ConfigMap 은 본문 없이(Metadata) 보낸다.
+# 이미 다른 감사 정책을 쓰고 있다면 아래 규칙을 그 정책의 앞쪽에 합친다 (규칙은 위에서부터 처음 맞는 것이 적용된다).
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived, ResponseStarted]
+rules:
+  # 컨트롤러, 노드, API 서버 자신의 요청은 남기지 않는다.
+  - level: None
+    users: ["system:apiserver", "system:kube-controller-manager", "system:kube-scheduler", "system:kube-proxy"]
+  - level: None
+    userGroups: ["system:nodes"]
+  - level: None
+    users: ["system:serviceaccount:kube-system:*"]
+  # 읽기와 잡음
+  - level: None
+    verbs: [get, list, watch]
+  - level: None
+    resources:
+      - group: ""
+        resources: [events]
+      - group: coordination.k8s.io
+        resources: [leases]
+      - group: authentication.k8s.io
+      - group: authorization.k8s.io
+  # 값이 비밀일 수 있는 것은 누가, 언제, 무엇을 만 남긴다.
+  - level: Metadata
+    resources:
+      - group: ""
+        resources: [secrets, configmaps, serviceaccounts/token]
+  # 그 밖의 변경은 요청 본문(patch 내용)까지. 응답 본문은 남기지 않는다.
+  - level: Request
+    verbs: [create, update, patch, delete]
+  - level: None

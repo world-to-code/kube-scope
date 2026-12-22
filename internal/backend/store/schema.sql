@@ -666,3 +666,29 @@ create table if not exists chat_link_code (
 alter table api_token add column if not exists chat_actor text;
 -- 챗봇이 질문을 가져간 마지막 시각 (채널에 묶이지 않은 토큰만). 화면이 챗봇 연결 여부를 보인다.
 alter table channel_hook add column if not exists polled_at timestamptz;
+
+-- 쿠버네티스 API 서버 감사 웹훅으로 받은 사람의 변경 (12-22). 컨트롤러·노드는 받지 않는다.
+-- changes 는 바꾼 칸의 경로와 안전한 값(이미지, 복제본, 자원)만. Secret·ConfigMap 의 값은 남기지 않는다.
+create table if not exists k8s_audit (
+  seq           bigint      generated always as identity primary key,
+  cluster_id    text        not null,
+  audit_id      text        not null,
+  ts            timestamptz not null,
+  username      text        not null,
+  groups        text[]      not null default '{}',
+  impersonated  text        not null default '',
+  verb          text        not null,
+  api_group     text        not null default '',
+  resource      text        not null,
+  subresource   text        not null default '',
+  namespace     text        not null default '',
+  name          text        not null default '',
+  field_manager text        not null default '',
+  user_agent    text        not null default '',
+  source_ip     text        not null default '',
+  code          int         not null default 0,
+  changes       jsonb       not null default '[]'
+);
+create unique index if not exists k8s_audit_id on k8s_audit (cluster_id, audit_id);
+create index if not exists k8s_audit_target on k8s_audit (cluster_id, namespace, name, ts);
+create index if not exists k8s_audit_ts on k8s_audit (ts);

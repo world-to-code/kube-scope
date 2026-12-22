@@ -713,6 +713,17 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       // 데모: 운영자가 KubeScope 에서 값을 고쳤다 (긴급 수정)
       findings.push({ code: "kubescope", level, at: c.at, data: { actor: "김운영", login: "kim.ops", action: "configmap.value.edit", target: `${c.resource.namespace}/${c.resource.name}`, key: c.keys[0] ?? "" } });
     }
+    // 데모: 시작 직후 종료가 반복되는 장애는 2분 전 운영자가 kubectl 로 이미지를 바꿨다 (API 서버 감사 로그)
+    if (it.reasons.some((r) => r.reason === "CrashLoopBackOff")) {
+      findings.push({
+        code: "k8saudit", level: "likely", at: iso(start - 2 * 60_000),
+        data: {
+          user: "lee.sre@acme.io", groups: ["sre-oncall", "system:authenticated"], command: "kubectl set", verb: "patch", resource: "deployments",
+          namespace: it.root.namespace, name: it.root.name, sourceIP: "10.20.4.17",
+          changes: [`spec.template.spec.containers[${it.root.name}].image=registry.example.com/${it.root.name}:hotfix-2`],
+        },
+      });
+    }
     // 데모: 메모리로 죽은 장애는 25분 전 한도를 낮춘 커밋의 배포가 원인 후보다
     if (it.oomKills > 0) {
       const at = iso(start - 25 * 60_000);

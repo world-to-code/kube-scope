@@ -227,6 +227,8 @@ var open = map[string]bool{
 	"/healthz": true, "/readyz": true, "/metrics": true,
 	"/api/v1/auth/me": true, "/api/v1/auth/login": true, callbackPath: true, "/api/v1/auth/logout": true,
 	localPath + "login": true, localPath + "setup": true, // 자체 로그인을 쓰지 않으면 없는 경로다
+	// API 서버의 감사 웹훅. 사람의 세션이 아니라 클러스터 키로 처리기가 확인한다 (ingest.K8sAuditPath).
+	"/api/v1/ingest/k8s-audit": true,
 }
 
 type userKey struct{}

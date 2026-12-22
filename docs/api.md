@@ -616,7 +616,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 
 ```ts
 { from: string; to: string; truncated: boolean;
-  findings: Array<{ code: string;                       // oom, crash, capacity, scheduling, volume, image, config, evicted, liveness, security, node, cpu, spec, manual, kubescope, rollout, deploy, configmap …
+  findings: Array<{ code: string;                       // oom, crash, capacity, scheduling, volume, image, config, evicted, liveness, security, node, cpu, spec, manual, kubescope, k8saudit, rollout, deploy, configmap …
                     level: "cause" | "likely" | "context";   // 기록으로 확인됨 | 시간이 맞는 후보 | 참고
                     at?: string; resource?: ResourceRef; container?: string; data: object }>;
   restarts: Array<{ at: string; pod: ResourceRef; container: string; reason: string; exitCode: number | null; count: number }>;
@@ -625,6 +625,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 ```
 - 워크로드 아래의 관측에서 재시작, 종료 코드, 컨테이너 한도, 템플릿 변경(이미지·한도·복제본)과 바꾼 도구를 모은다. `kubectl annotate` 같은 잡음은 원인 후보에서 뺀다.
 - `deploy` 의 `data.commit` 은 배포 커밋의 제목·작성자·PR, `data.change` 는 앱 경로를 마지막으로 바꾼 커밋이다 (저장소 연결이 있을 때만, `/rollouts` 와 같은 방법). `kubescope` 는 KubeScope 에서 끝까지 해낸 변경이다: `data` 는 `actor`, `login`, `action`(resource.patch, resource.delete, workload.restart, workload.scale, configmap.value.edit), `target`, `key`. 대상은 워크로드 아래 리소스의 UID 와 쓰는 ConfigMap 이름으로 잇고, 미리 보기와 거부된 것은 뺀다.
+- `k8saudit` 는 API 서버 감사 로그의 사람의 변경이다 (감사 웹훅을 연결했을 때): `data` 는 `user`, `groups`, `impersonated`, `command`(`kubectl patch` 등), `verb`, `resource`, `subresource`, `namespace`, `name`, `sourceIP`, `changes`(경로와 안전한 값). 같은 때 같은 도구의 `manual` 은 빠진다.
 - 격리로 ReplicaSet 이 놓아 준 Pod 처럼 구간 안에서 한때 하위였던 리소스도 넣는다. 보안 격리가 있으면 `security` 가 온다.
 
 ## GET /api/v1/quarantine?namespace=&at= · GET /api/v1/quarantine/{uid}
@@ -1024,3 +1025,12 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 `commit.issues` 는 커밋 메시지의 `#번호` 와 PR 본문이 닫는다고 적은 번호 중 읽을 수 있는 이슈다 (`{number, title, url, state, author}`, 다섯 개까지). `GET /api/v1/access/github` 의 `installations[].permissions` 는 설치가 실제로 받은 권한, `missing` 은 아직 받지 못한 권한 이름, `app.permissionsUrl` 은 권한을 바꾸는 GitHub 화면이다.
 배포 기록(`GET /api/v1/rollouts`)의 각 줄에도 `origin` 이 붙는다 (최근 50건까지, 리소스 상세와 같은 모양).
 앱은 여럿 둘 수 있다. `GET /api/v1/access/github` 는 `{available, reason, permissions, apps: [{id, slug, name, owner, url, installUrl, permissionsUrl, createdAt, createdBy, problem?, installations, missing}]}` 를 준다 (예전의 최상위 `app`, `installations`, `missing`, `problem` 은 앱마다로 옮겼다). 끊기는 `DELETE /api/v1/access/github/{앱 ID}`. 연결된 앱이 있어도 `POST …/manifest` 로 더 만들 수 있다.
+
+## API 서버 감사 웹훅 POST /api/v1/ingest/k8s-audit
+
+쿠버네티스 API 서버가 감사 이벤트(audit.k8s.io/v1 EventList)를 보내는 곳이다. 사람의 로그인이 아니라 에이전트와 같은 수신 키(`Authorization: Bearer <키>`)로 확인하고, 키로 클러스터를 정한다. 설정은 `deploy/k8s-audit/` 와 안내의 "API 서버 감사 로그".
+
+- `ResponseComplete` 단계의 create, update, patch, delete 중 2xx 만 남긴다. 컨트롤러·노드·kube-system 서비스 계정, KubeScope 와 Argo CD 의 요청은 버린다.
+- 바꾼 내용은 patch 본문의 경로와, 이미지·복제본·자원 같은 안전한 칸의 값만. Secret 은 키 이름도, ConfigMap 은 값을 남기지 않는다.
+- 같은 `auditID` 는 한 번만 저장한다. 저장하지 못하면 503 을 주어 API 서버가 다시 보내게 한다.
+
