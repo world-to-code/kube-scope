@@ -51,6 +51,19 @@ type PodSecurity struct {
 	Findings []Finding     `json:"findings"`
 	Settings bool          `json:"settings"` // 권한 설정이 수집됐나
 	Partial  bool          `json:"partial"`  // 컨테이너가 많아 일부만 봤다
+	// Role 은 노드 권한이 원래 필요한 구성 요소인지다. node: DaemonSet 노드 에이전트, storage: CSI 저장소 드라이버,
+	// system: kube-system, component: 그런 구성 요소가 있는 네임스페이스에서 오퍼레이터가 만든 Pod. 앱이면 "".
+	Role string `json:"role,omitempty"`
+	// custom: 소유자가 기본 워크로드가 아닌 오퍼레이터의 리소스다
+	custom bool
+}
+
+// NamespacePSA 는 네임스페이스에 지금 걸린 Pod 보안 기준 라벨이다 (pod-security.kubernetes.io/*). 없으면 "".
+type NamespacePSA struct {
+	Name    string `json:"name"`
+	Enforce string `json:"enforce"`
+	Warn    string `json:"warn"`
+	Audit   string `json:"audit"`
 }
 
 // NetworkPolicyInfo 는 네트워크 정책 하나와 그것이 고르는 Pod 다.
@@ -96,6 +109,8 @@ type Security struct {
 	// ResultsOmitted 는 보고서가 길어 싣지 못한 결과 수다. 0 이 아니면 Results 의 수는 실제보다 적다.
 	ResultsOmitted int         `json:"resultsOmitted"`
 	Violations     []Violation `json:"violations"`
+	// Namespaces 는 보는 네임스페이스에 지금 걸린 Pod 보안 기준이다
+	Namespaces []NamespacePSA `json:"namespaces"`
 }
 
 // ── 라벨 선택자 ───────────────────────────────────────────────────────────────
@@ -168,7 +183,11 @@ type podFacts struct {
 		Phase string `json:"phase"`
 	} `json:"status"`
 	Spec struct {
-		Security *podSettings `json:"security"`
+		Security   *podSettings `json:"security"`
+		Containers []struct {
+			Name  string `json:"name"`
+			Image string `json:"image"`
+		} `json:"containers"`
 	} `json:"spec"`
 }
 
@@ -387,6 +406,46 @@ func (s *podSettings) findings() []Finding {
 
 // ── 응답 ──────────────────────────────────────────────────────────────────────
 
+const psaLabel = "pod-security.kubernetes.io/"
+
+// 기본 워크로드 종류. 이 밖의 소유자는 오퍼레이터의 리소스다.
+var builtinOwner = map[string]bool{"Deployment": true, "ReplicaSet": true, "StatefulSet": true, "DaemonSet": true, "Job": true, "CronJob": true}
+
+// componentRole 은 노드 권한이 원래 필요한 구성 요소인지를 Pod 자신의 기록으로 가린다.
+func (s *State) componentRole(r store.ResourceRow, f podFacts) string {
+	for _, o := range r.OwnerRefs {
+		if o.Kind == "DaemonSet" {
+			return "node"
+		}
+	}
+	for _, c := range f.Spec.Containers {
+		if strings.Contains(c.Name, "csi") || c.Name == "node-driver-registrar" || strings.Contains(c.Image, "/sig-storage/") {
+			return "storage"
+		}
+	}
+	if r.Namespace == "kube-system" {
+		return "system"
+	}
+	return ""
+}
+
+// markComponents 는 노드 에이전트나 저장소 드라이버가 있는 네임스페이스에서, 오퍼레이터의 리소스가 만든 Pod 도
+// 그 구성 요소의 일부로 본다 (Longhorn 의 instance-manager 처럼 드라이버가 띄우는 Pod).
+func markComponents(pods []PodSecurity) {
+	has := map[string]bool{}
+	for _, p := range pods {
+		if p.Role == "node" || p.Role == "storage" {
+			has[p.Pod.Namespace] = true
+		}
+	}
+	for i := range pods {
+		p := &pods[i]
+		if p.Role == "" && has[p.Pod.Namespace] && (p.custom || p.Owner != nil && !builtinOwner[p.Owner.Kind]) {
+			p.Role = "component"
+		}
+	}
+}
+
 // topOwner 는 최상위 소유자다. 소유자가 없으면 nil.
 // static Pod 의 소유자인 Node 는 워크로드가 아니므로 뺀다 (kube-apiserver 가 노드 이름으로 보이게 된다).
 func (s *State) topOwner(uid string) *ResourceRef {
@@ -411,7 +470,7 @@ func refLess(a, b ResourceRef) bool {
 
 // Security 는 namespace(nil 이면 전체)의 보안 상태를 만든다.
 func (s *State) Security(namespace *string) Security {
-	out := Security{At: s.At, Pods: []PodSecurity{}, Policies: []NetworkPolicyInfo{}, Admission: []AdmissionPolicy{}, Results: []PolicyResult{}, Violations: []Violation{}}
+	out := Security{At: s.At, Namespaces: []NamespacePSA{}, Pods: []PodSecurity{}, Policies: []NetworkPolicyInfo{}, Admission: []AdmissionPolicy{}, Results: []PolicyResult{}, Violations: []Violation{}}
 	in := func(ns string) bool { return namespace == nil || *namespace == ns }
 
 	var policies []*parsedPolicy
@@ -462,6 +521,12 @@ func (s *State) Security(namespace *string) Security {
 			continue // 끝난 Pod 는 통신도 실행도 하지 않는다
 		}
 		p := PodSecurity{Pod: refOf(r), Owner: s.topOwner(r.UID), Ingress: coverUnknown, Egress: coverUnknown, Policies: []ResourceRef{}, Findings: []Finding{}}
+		p.Role = s.componentRole(r, facts)
+		for _, o := range r.OwnerRefs {
+			if o.Kind != "" && o.Kind != "Node" && !builtinOwner[o.Kind] {
+				p.custom = true
+			}
+		}
 		if readable && set != nil {
 			p.Settings, p.Partial, p.Findings = true, set.Omitted > 0, set.findings()
 		}
@@ -475,6 +540,21 @@ func (s *State) Security(namespace *string) Security {
 		}
 		out.Pods = append(out.Pods, p)
 	}
+	markComponents(out.Pods)
+	for _, r := range s.Rows {
+		if r.Kind != "Namespace" || !in(r.Name) {
+			continue
+		}
+		var m struct {
+			Meta struct {
+				Labels map[string]string `json:"labels"`
+			} `json:"meta"`
+		}
+		json.Unmarshal(r.StatusJSON, &m) //nolint:errcheck // 라벨을 모르면 걸린 기준이 없다고 본다
+		l := m.Meta.Labels
+		out.Namespaces = append(out.Namespaces, NamespacePSA{Name: r.Name, Enforce: l[psaLabel+"enforce"], Warn: l[psaLabel+"warn"], Audit: l[psaLabel+"audit"]})
+	}
+	sort.Slice(out.Namespaces, func(i, j int) bool { return out.Namespaces[i].Name < out.Namespaces[j].Name })
 	sort.Slice(out.Pods, func(i, j int) bool { return refLess(out.Pods[i].Pod, out.Pods[j].Pod) })
 	for _, p := range policies {
 		if in(p.info.Namespace) || len(p.info.Pods) > 0 { // 클러스터 전체 정책은 이 네임스페이스의 Pod 를 고를 때만

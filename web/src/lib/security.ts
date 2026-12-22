@@ -1,4 +1,4 @@
-import type { Coverage, NetworkPolicyInfo, PodSecurity, ResourceRef, Violation } from "../api/types";
+import type { Coverage, NamespacePSA, NetworkPolicyInfo, PodSecurity, ResourceRef, Violation } from "../api/types";
 
 export const COVERAGE_LABEL: Record<Coverage, string> = {
   covered: "정책 적용",
@@ -72,9 +72,23 @@ export const FINDING_FIX: Record<string, string> = {
   mayRunAsRoot: "runAsNonRoot: true", nonRootNotDeclared: "runAsNonRoot: true", privilegeEscalation: "allowPrivilegeEscalation: false", capabilitiesNotDropped: "capabilities.drop: [ALL]",
 };
 
+/** 노드 권한이 원래 필요한 구성 요소의 이름과 까닭 */
+export const ROLE_TEXT: Record<NonNullable<PodSecurity["role"]>, readonly [string, string]> = {
+  node: ["노드 에이전트", "노드마다 하나씩 도는 DaemonSet 입니다. 노드의 디스크, 네트워크, 프로세스를 다루려고 이 권한을 씁니다"],
+  storage: ["저장소 드라이버", "CSI 드라이버입니다. 노드에 볼륨을 붙이려고 노드 경로와 특권이 필요합니다"],
+  system: ["쿠버네티스 시스템", "kube-system 의 구성 요소입니다. 클러스터가 돌아가는 데 이 권한이 필요합니다"],
+  component: ["구성 요소가 만든 Pod", "같은 네임스페이스의 노드 에이전트나 저장소 드라이버가 띄운 Pod 입니다"],
+};
+
 export interface NamespaceStandard {
   namespace: string;
   workloads: number;
+  /** 기준에 걸리는 앱 워크로드 수 (고칠 대상) */
+  apps: number;
+  /** 기준에 걸리지만 권한이 원래 필요한 구성 요소 수 (예외로 둘 대상) */
+  components: number;
+  /** 지금 걸린 기준 라벨. 모르면 null */
+  psa: NamespacePSA | null;
   blocked: PodGroup[];
   /** 설정을 다 보지 못해 통과한다고 할 수 없는 것 */
   unknown: PodGroup[];
@@ -83,7 +97,7 @@ export interface NamespaceStandard {
 }
 
 /** 네임스페이스마다, 기준을 걸면 새 파드가 거절될 워크로드를 모은다. 거절될 것이 많은 곳부터. */
-export function namespaceStandards(pods: readonly PodSecurity[], level: PodStandard): NamespaceStandard[] {
+export function namespaceStandards(pods: readonly PodSecurity[], level: PodStandard, labels: readonly NamespacePSA[] = []): NamespaceStandard[] {
   const spaces = new Map<string, PodGroup[]>();
   for (const g of groupPods(pods, (p) => [p.settings, p.partial, blockedBy(p, level)])) spaces.set(g.target.namespace, [...(spaces.get(g.target.namespace) ?? []), g]);
   const names = (list: readonly PodGroup[]) => new Set(list.map((g) => g.target.uid)).size;
@@ -95,12 +109,30 @@ export function namespaceStandards(pods: readonly PodSecurity[], level: PodStand
       return {
         namespace,
         workloads: names(groups),
+        apps: names(blocked.filter((g) => !g.sample.role)),
+        components: names(blocked.filter((g) => g.sample.role)),
+        psa: labels.find((l) => l.name === namespace) ?? null,
         blocked,
         unknown: groups.filter((g) => !blocked.includes(g) && (!g.sample.settings || g.sample.partial)),
         reasons: [...counts].map(([code, set]) => ({ code, count: set.size })).sort((a, b) => b.count - a.count),
       };
     })
-    .sort((a, b) => names(b.blocked) - names(a.blocked) || a.namespace.localeCompare(b.namespace));
+    .sort((a, b) => b.apps - a.apps || b.components - a.components || a.namespace.localeCompare(b.namespace));
+}
+
+/** 네임스페이스에 거는 라벨의 뜻 */
+export function psaText(psa: NamespacePSA | null): string {
+  if (!psa) return "";
+  if (!psa.enforce) return psa.warn || psa.audit ? `걸린 기준 없음 (경고만: ${psa.warn || psa.audit})` : "걸린 기준 없음";
+  return `${psa.enforce} 기준이 걸려 있음`;
+}
+
+/** 네임스페이스 한 줄의 판정: 고칠 앱이 있나, 예외로 둘 구성 요소만 있나, 예외가 이미 지정됐나. */
+export function standardVerdict(s: Pick<NamespaceStandard, "apps" | "components" | "psa" | "unknown">): { text: string; tone: "bad" | "note" | "ok" | "muted" } {
+  if (s.apps > 0) return { text: `앱 ${s.apps}개 거절될 것${s.components > 0 ? ` · 구성 요소 ${s.components}` : ""}`, tone: "bad" };
+  if (s.components > 0) return s.psa?.enforce === "privileged" ? { text: `예외 지정됨 · 구성 요소 ${s.components}`, tone: "muted" } : { text: `예외 필요 · 구성 요소 ${s.components}`, tone: "note" };
+  if (s.unknown.length > 0) return { text: "일부 확인 못 함", tone: "muted" };
+  return { text: "통과", tone: "ok" };
 }
 
 /** 같은 문제가 CronJob, Job, Pod 에 거듭 기록되므로 최상위 소유자로 묶는다. */

@@ -50,25 +50,52 @@ flowchart LR
      ```
    - 다른 클러스터는 그 클러스터를 등록할 때 받은 키를 넣습니다. 키로 클러스터를 가립니다.
 
-두 파일을 컨트롤 플레인 노드에 두고 API 서버 인자를 더합니다. 키가 든 파일은 root 만 읽게 둡니다(`chmod 600`).
-
-### k3s
-
-`/etc/rancher/k3s/config.yaml`:
-
-```yaml
-kube-apiserver-arg:
-  - audit-policy-file=/etc/rancher/k3s/kubescope-audit-policy.yaml
-  - audit-webhook-config-file=/etc/rancher/k3s/kubescope-audit-webhook.kubeconfig
-  - audit-webhook-batch-max-wait=5s
-  - audit-webhook-batch-max-size=100
-```
-
-그 뒤 `systemctl restart k3s` 를 실행합니다. 서버 노드가 여럿이면 노드마다 합니다.
+두 파일을 컨트롤 플레인 노드에 두고 API 서버 인자를 더합니다. 키가 든 파일은 root 만 읽게 둡니다(`chmod 600`). 컨트롤 플레인 노드가 여럿이면 노드마다 합니다.
 
 ### kubeadm
 
-`/etc/kubernetes/manifests/kube-apiserver.yaml` 의 `command` 에 같은 인자를 더하고, 두 파일을 `hostPath` 볼륨으로 붙입니다. kubelet 이 API 서버를 다시 띄웁니다.
+kube-apiserver 는 정적 Pod 입니다. kubelet 이 `/etc/kubernetes/manifests/kube-apiserver.yaml` 을 지켜보다가, 파일이 바뀌면 API 서버를 다시 띄웁니다. 그동안 그 노드의 API 서버가 잠깐(보통 1분 안) 응답하지 않습니다.
+
+1. 두 파일을 노드에 둡니다.
+   ```sh
+   sudo mkdir -p /etc/kubernetes/audit
+   sudo cp policy.yaml /etc/kubernetes/audit/kubescope-policy.yaml
+   sudo cp webhook.kubeconfig /etc/kubernetes/audit/kubescope-webhook.kubeconfig
+   sudo chmod 600 /etc/kubernetes/audit/kubescope-webhook.kubeconfig
+   ```
+2. 매니페스트를 고치기 전에 백업을 매니페스트 폴더 밖에 둡니다. 폴더 안에 두면 kubelet 이 그것도 Pod 로 띄웁니다.
+   ```sh
+   sudo cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/kube-apiserver.yaml.bak
+   ```
+3. `kube-apiserver.yaml` 에 세 곳을 더합니다.
+   ```yaml
+   spec:
+     containers:
+       - command:
+           - kube-apiserver
+           # … 원래 인자 …
+           - --audit-policy-file=/etc/kubernetes/audit/kubescope-policy.yaml
+           - --audit-webhook-config-file=/etc/kubernetes/audit/kubescope-webhook.kubeconfig
+           - --audit-webhook-batch-max-wait=5s
+           - --audit-webhook-batch-max-size=100
+         volumeMounts:
+           # … 원래 마운트 …
+           - { name: kubescope-audit, mountPath: /etc/kubernetes/audit, readOnly: true }
+     volumes:
+       # … 원래 볼륨 …
+       - name: kubescope-audit
+         hostPath: { path: /etc/kubernetes/audit, type: DirectoryOrCreate }
+   ```
+4. API 서버가 다시 뜨는지 봅니다. 뜨지 않으면 백업으로 되돌립니다.
+   ```sh
+   kubectl -n kube-system get pod -l component=kube-apiserver -w
+   ```
+
+`kubeadm upgrade` 는 이 매니페스트를 다시 만듭니다. 업그레이드 뒤에도 남기려면 `kubeadm-config` 의 `apiServer.extraArgs` 와 `extraVolumes` 에 같은 내용을 넣어 둡니다.
+
+### k3s
+
+`/etc/rancher/k3s/config.yaml` 의 `kube-apiserver-arg` 에 같은 네 인자를 넣고 `systemctl restart k3s` 를 실행합니다. 파일 경로는 노드의 실제 경로를 그대로 씁니다(정적 Pod 가 아니라 마운트가 없습니다).
 
 ### 관리형 클러스터
 

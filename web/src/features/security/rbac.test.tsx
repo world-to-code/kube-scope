@@ -64,7 +64,7 @@ describe("RBAC 화면", () => {
     const calls = page(false);
     expect(await screen.findByRole("button", { name: "현황", pressed: true })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "설정 검사" }));
-    expect(screen.getByRole("button", { name: "Pod 권한", pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pod 보안 기준", pressed: true })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "RBAC" })).toBeNull();
     expect(calls.some((c) => c.startsWith("/api/v1/security/rbac"))).toBe(false);
   });

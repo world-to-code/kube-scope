@@ -124,7 +124,7 @@ Deployment 가 새 ReplicaSet 을 만든 때와, 새 ReplicaSet 없이 리소스
 | 묶음 | 탭 |
 | --- | --- |
 | 통신 | 통신 관계, 요청 시험, 네트워크 정책, 정책 변경 기록, 적용 전 미리 보기 |
-| 설정 검사 | Pod 권한, Kyverno 검사, RBAC(최고 관리자만) |
+| 설정 검사 | Pod 보안 기준, Kyverno 검사, RBAC(최고 관리자만) |
 | 위협 대응 | [격리된 파드](/kube-scope/guide/channels/#격리된-파드), 런타임 판단, 정책 제안 |
 
 ### 통신
@@ -166,7 +166,14 @@ Deployment 가 새 ReplicaSet 을 만든 때와, 새 ReplicaSet 없이 리소스
 
 ![baseline 기준을 걸면 거절될 워크로드와 고칠 설정](../../../assets/screens/pod-standards.png)
 
-쿠버네티스의 파드 보안 기준(baseline, restricted)을 네임스페이스에 걸면 새 파드가 거절될 워크로드를 보여 줍니다. 펼치면 걸린 설정과 매니페스트에 적을 값이 나옵니다.
+쿠버네티스의 Pod 보안 기준(Pod Security Standards)은 네임스페이스 라벨(`pod-security.kubernetes.io/enforce`)로 겁니다. 걸면 API 서버가 기준 밖의 새 Pod 를 거절합니다. 이 화면은 baseline, restricted 를 걸었을 때 거절될 워크로드를 미리 보여 줍니다. KubeScope 가 기준을 걸지는 않습니다.
+
+- **앱**: 펼치면 걸린 설정과 매니페스트에 적을 값이 나옵니다. 고칠 대상입니다.
+- **권한이 필요한 구성 요소**: 노드 에이전트(DaemonSet), 저장소 드라이버(CSI), kube-system, 그것들이 띄운 Pod 입니다. 노드의 디스크, 네트워크, 프로세스를 다뤄야 해서 고치면 동작하지 않습니다.
+  - "예외 필요" 로 따로 셉니다.
+  - 네임스페이스를 `privileged` 로 예외 지정하는 라벨을 권합니다.
+  - 이미 지정했으면 "예외 지정됨" 으로 나옵니다.
+- 줄마다 그 네임스페이스에 지금 걸린 기준을 함께 적습니다.
 
 AppArmor, SELinux, sysctl, procMount, 볼륨 종류는 보지 않습니다.
 

@@ -203,3 +203,39 @@ func TestSecurityGateKeepsOldViewers(t *testing.T) {
 		t.Fatalf("어드미션 정책: %v", names)
 	}
 }
+
+// 노드 권한이 원래 필요한 구성 요소를 가린다: DaemonSet, CSI 드라이버, kube-system, 드라이버가 있는 곳의 오퍼레이터 Pod.
+// 같은 오퍼레이터 Pod 라도 구성 요소가 없는 네임스페이스면 앱으로 본다. 네임스페이스의 기준 라벨도 함께 준다.
+func TestSecurityComponentRoles(t *testing.T) {
+	pod := func(uid, ns, name, ownerKind, ctr, image string) store.ResourceRow {
+		r := rawRow(uid, "Pod", ns, name, `{"status":{"phase":"Running"},"spec":{"containers":[{"name":"`+ctr+`","image":"`+image+`"}],"security":{"hostPath":true,"containers":[{"name":"`+ctr+`","privileged":true}]}}}`)
+		if ownerKind != "" {
+			r.OwnerRefs = []store.OwnerRef{{Kind: ownerKind, Name: "o-" + uid, UID: "o-" + uid, Controller: true}}
+		}
+		return r
+	}
+	st := NewState(t0, []store.ResourceRow{
+		pod("a", "longhorn-system", "longhorn-manager-x", "DaemonSet", "longhorn-manager", "longhornio/longhorn-manager:v1"),
+		pod("b", "longhorn-system", "csi-attacher-x", "ReplicaSet", "csi-attacher", "registry.k8s.io/sig-storage/csi-attacher:v4"),
+		pod("c", "longhorn-system", "instance-manager-x", "InstanceManager", "instance-manager", "longhornio/longhorn-instance-manager:v1"),
+		pod("d", "kube-system", "etcd-n1", "", "etcd", "registry.k8s.io/etcd:3"),
+		pod("e", "shop", "web-x", "ReplicaSet", "web", "web:1"),
+		pod("f", "shop", "db-0", "Cluster", "postgres", "postgres:16"),
+		rawRow("ns1", "Namespace", "", "longhorn-system", `{"meta":{"labels":{"pod-security.kubernetes.io/enforce":"privileged","pod-security.kubernetes.io/warn":"baseline"}}}`),
+		rawRow("ns2", "Namespace", "", "shop", `{"meta":{"labels":{}}}`),
+	})
+	got := map[string]string{}
+	for _, p := range st.Security(nil).Pods {
+		got[p.Pod.UID] = p.Role
+	}
+	want := map[string]string{"a": "node", "b": "storage", "c": "component", "d": "system", "e": "", "f": ""}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s: %q, 기대 %q", k, got[k], v)
+		}
+	}
+	ns := st.Security(nil).Namespaces
+	if len(ns) != 2 || ns[0].Name != "longhorn-system" || ns[0].Enforce != "privileged" || ns[0].Warn != "baseline" || ns[1].Enforce != "" {
+		t.Errorf("기준 라벨: %+v", ns)
+	}
+}
