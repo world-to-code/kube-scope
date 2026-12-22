@@ -133,7 +133,7 @@ describe("수정안", () => {
     const user = setup("/fixes");
     const list = await screen.findByRole("list", { name: "수정안 목록" });
     expect(within(list).getByText(FIX.title)).toBeInTheDocument();
-    expect(within(list).getByText("dev · KubeScope")).toBeInTheDocument();
+    expect(within(list).getByText("dev (KubeScope 에서)")).toBeInTheDocument();
     expect(within(list).getByText("내 차례")).toBeInTheDocument();
     expect(within(list).getByRole("img", { name: "6단계 중 3단계 결정" })).toBeInTheDocument();
     expect(within(list).queryByText(DONE.title)).not.toBeInTheDocument();
@@ -201,7 +201,7 @@ describe("수정안", () => {
   it("요약과 탭: 바뀐 파일(PR 전 초안), 조사와 검사(반영 전 조사 · 검사 · 반영 뒤 확인), 기록 · 댓글", async () => {
     const user = setup(`/fixes/${FIX.id}`);
     expect(await screen.findByRole("heading", { name: FIX.title })).toBeInTheDocument();
-    expect(screen.getByText(/dev · KubeScope/)).toBeInTheDocument();
+    expect(screen.getByText(/dev \(KubeScope 에서\)/)).toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["바뀐 파일 +1 −1", "조사와 검사", "기록 · 댓글"]);
     const summary = screen.getByRole("region", { name: "요약" });
     expect(within(summary).getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
