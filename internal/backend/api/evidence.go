@@ -252,6 +252,29 @@ func itoa(n int64) string {
 
 var insufficient = regexp.MustCompile(`Insufficient ([a-zA-Z0-9./-]+)`)
 
+// 할당량을 넘어 Pod 를 만들지 못한 FailedCreate 의 메시지:
+// pods "web-1" is forbidden: exceeded quota: compute, requested: requests.memory=512Mi, used: requests.memory=1Gi, limited: requests.memory=1Gi
+var (
+	exceededQuota = regexp.MustCompile(`exceeded quota: ([a-z0-9.-]+)(?:, requested: (.*?), used: (.*?), limited: (.*))?$`)
+	// LimitRange 의 최소·최대·비율에 걸림: "maximum memory usage per Container is 1Gi, but limit is 2Gi"
+	limitRangeHit = regexp.MustCompile(`(?:maximum|minimum) [a-z.-]+ usage per (?:Container|Pod)|limit to request ratio per (?:Container|Pod)`)
+)
+
+// quotaFinding 은 FailedCreate 경고에서 할당량이나 LimitRange 때문에 만들지 못한 것을 근거로 바꾼다. 아니면 빈 코드다.
+func quotaFinding(message string, d map[string]any) string {
+	if m := exceededQuota.FindStringSubmatch(message); m != nil {
+		d["quota"] = m[1]
+		if m[2] != "" {
+			d["requested"], d["used"], d["limited"] = m[2], m[3], m[4]
+		}
+		return "quota"
+	}
+	if limitRangeHit.MatchString(message) {
+		return "limitrange"
+	}
+	return ""
+}
+
 // incidentEvidence 는 ?root&start&end(진행 중이면 비움) 의 근거를 준다.
 func (s *Server) incidentEvidence(r *http.Request) (any, error) {
 	ctx := r.Context()
@@ -658,6 +681,10 @@ func judge(ev *evidence, start time.Time, podLimits map[string]map[string]contai
 				code, d["resources"] = "capacity", res
 			}
 			out = append(out, finding{Code: code, Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+		case "FailedCreate":
+			if code := quotaFinding(w.Message, d); code != "" {
+				out = append(out, finding{Code: code, Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
+			}
 		case "FailedAttachVolume", "FailedMount", "ProvisioningFailed":
 			out = append(out, finding{Code: "volume", Level: "cause", At: at(w.Last), Resource: &w.Resource, Data: d})
 		case "Evicted":

@@ -66,6 +66,14 @@ func TestGraphLeavesOutConfigRefs(t *testing.T) {
 			t.Errorf("그래프에 refers 가 있다: %+v", e)
 		}
 	}
+	for _, n := range s.Graph(Filter{Namespace: &shop}).Nodes {
+		switch {
+		case n.Kind == "ResourceQuota" && (n.Quota == nil || *n.Quota != GraphQuota{Item: "requests.memory", Percent: 75}):
+			t.Errorf("할당량: %+v", n.Quota)
+		case n.Kind != "ResourceQuota" && n.Quota != nil:
+			t.Errorf("%s 에 할당량: %+v", n.Kind, n.Quota)
+		}
+	}
 	if got := s.RelatedOf("sc", 10); len(got) != 2 {
 		t.Errorf("StorageClass 를 쓰는 것: %+v", got)
 	}

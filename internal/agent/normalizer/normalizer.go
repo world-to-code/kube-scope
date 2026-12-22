@@ -338,6 +338,8 @@ func computeDerivedStatus(gvr schema.GroupVersionResource, obj *unstructured.Uns
 		return namespaceDerivedStatus(obj)
 	case pdbGVR:
 		return pdbDerivedStatus(obj)
+	case resourceQuotaGVR:
+		return resourceQuotaDerivedStatus(obj)
 	case volumeAttachmentGVR:
 		return volumeAttachmentDerivedStatus(obj)
 	case gatewayClassGVR:

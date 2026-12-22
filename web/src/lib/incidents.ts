@@ -258,6 +258,12 @@ export function findingText(f: IncidentFinding, start: string): { title: string;
       return { title: `노드 자원이 모자라 Pod 를 배치하지 못함 (${list(d.resources).join(", ")})`, detail: str(d.message) };
     case "scheduling":
       return { title: "배치할 수 있는 노드가 없음 (FailedScheduling)", detail: str(d.message) };
+    case "quota": {
+      const parts = [["요청", d.requested], ["이미 씀", d.used], ["한도", d.limited]].filter(([, v]) => str(v)).map(([k, v]) => `${String(k)} ${str(v)}`);
+      return { title: `${who}: 할당량 ${str(d.quota)} 을 넘어 Pod 를 만들지 못함${num(d.count) > 1 ? ` (×${num(d.count)})` : ""}`, detail: parts.length ? `${parts.join(", ")}.` : str(d.message) };
+    }
+    case "limitrange":
+      return { title: `${who}: LimitRange 의 최소·최대에 걸려 Pod 를 만들지 못함${num(d.count) > 1 ? ` (×${num(d.count)})` : ""}`, detail: str(d.message) };
     case "volume":
     case "image":
     case "config":

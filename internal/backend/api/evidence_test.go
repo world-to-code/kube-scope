@@ -115,6 +115,27 @@ func TestJudgeWarnings(t *testing.T) {
 	}
 }
 
+// Pod 를 만들지 못한 FailedCreate: 할당량과 LimitRange 만 원인으로, 그 밖(권한 등)은 근거로 만들지 않는다.
+func TestJudgeFailedCreate(t *testing.T) {
+	rs := ResourceRef{UID: "r", Kind: "ReplicaSet", Namespace: "shop", Name: "web-5d9"}
+	ev := &evidence{Warnings: []incidentWarning{
+		{Resource: rs, Reason: "FailedCreate", Message: `Error creating: pods "web-5d9-x" is forbidden: exceeded quota: compute, requested: requests.memory=512Mi, used: requests.memory=1Gi, limited: requests.memory=1Gi`, Count: 7},
+		{Resource: rs, Reason: "FailedCreate", Message: `Error creating: pods "web-5d9-y" is forbidden: maximum memory usage per Container is 1Gi, but limit is 2Gi`, Count: 2},
+		{Resource: rs, Reason: "FailedCreate", Message: `Error creating: pods "web-5d9-z" is forbidden: error looking up service account shop/web: serviceaccount "web" not found`, Count: 1},
+	}}
+	got := judge(ev, t0, nil)
+	var codes []string
+	for _, f := range got {
+		codes = append(codes, f.Code+":"+f.Level)
+	}
+	if strings.Join(codes, ",") != "quota:cause,limitrange:cause" {
+		t.Fatalf("%v", codes)
+	}
+	if d := got[0].Data; d["quota"] != "compute" || d["requested"] != "requests.memory=512Mi" || d["used"] != "requests.memory=1Gi" || d["limited"] != "requests.memory=1Gi" {
+		t.Errorf("할당량: %v", d)
+	}
+}
+
 // 스로틀링: 잰 비율이 4분의 1 이상이면 후보, 잰 Pod 는 '한도 근처' 추정을 하지 않는다.
 func TestJudgeThrottle(t *testing.T) {
 	a := ResourceRef{UID: "a", Kind: "Pod", Name: "a"}

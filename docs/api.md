@@ -13,8 +13,9 @@
 
 ```ts
 type Status = "healthy" | "degraded" | "error" | "pending" | "terminating" | "unknown";
-// unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob, Ingress, ServiceAccount, ResourceQuota, LimitRange, PriorityClass, StorageClass, IngressClass).
+// unknown: 건강 신호가 없는 종류(ConfigMap, Service, Endpoints, EndpointSlice, CronJob, Ingress, ServiceAccount, LimitRange, PriorityClass, StorageClass, IngressClass).
 // Node 는 Ready 가 False 거나 Unknown(노드가 꺼짐, kubelet 이 멈춤)이면 error, 메모리·디스크·PID 가 부족하면 degraded 다.
+// ResourceQuota 는 가장 많이 찬 항목이 90% 이상이면 degraded(QuotaNearlyFull), 한도에 닿으면 degraded(QuotaExhausted) 다. 한도 0 인 항목은 뺀다.
 // 대상 Pod 가 없는 PodDisruptionBudget, 멈춰 둔 InferenceService, 실패로 끝난 Workflow(지난 결과)도 unknown 이다. 문제로 세지 않는다.
 
 type Kind = "Pod" | "Deployment" | "ReplicaSet" | "StatefulSet" | "DaemonSet" | "Job" | "CronJob"
@@ -622,7 +623,7 @@ YAML 추천에 쓰는 종류의 필드 표. 질의 `apiVersion`(`v1`, `apps/v1`,
 ```ts
 type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes" | "protects" | "refers";
 { at: string;
-  nodes: Array<ResourceRef & { status: Status; reason: string }>;
+  nodes: Array<ResourceRef & { status: Status; reason: string; quota?: { item: string; percent: number } }>; // quota 는 ResourceQuota 만: 가장 많이 찬 항목
   edges: Array<{ source: string; target: string; type: EdgeType }>;  // uid
   truncated: boolean;   // 노드가 2000개를 넘어 잘렸으면 true
 }
@@ -687,7 +688,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 
 ```ts
 { from: string; to: string; truncated: boolean;
-  findings: Array<{ code: string;                       // oom, crash, capacity, scheduling, volume, image, config, evicted, liveness, security, node, cpu, spec, manual, kubescope, k8saudit, rollout, deploy, configmap …
+  findings: Array<{ code: string;                       // oom, crash, capacity, scheduling, quota, limitrange, volume, image, config, evicted, liveness, security, node, cpu, spec, manual, kubescope, k8saudit, rollout, deploy, configmap …
                     level: "cause" | "likely" | "context";   // 기록으로 확인됨 | 시간이 맞는 후보 | 참고
                     at?: string; resource?: ResourceRef; container?: string; data: object }>;
   restarts: Array<{ at: string; pod: ResourceRef; container: string; reason: string; exitCode: number | null; count: number }>;
@@ -697,6 +698,7 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 - 워크로드 아래의 관측에서 재시작, 종료 코드, 컨테이너 한도, 템플릿 변경(이미지·한도·복제본)과 바꾼 도구를 모은다. `kubectl annotate` 같은 잡음은 원인 후보에서 뺀다.
 - `deploy` 의 `data.commit` 은 배포 커밋의 제목·작성자·PR, `data.change` 는 앱 경로를 마지막으로 바꾼 커밋이다 (저장소 연결이 있을 때만, `/rollouts` 와 같은 방법). `kubescope` 는 KubeScope 에서 끝까지 해낸 변경이다: `data` 는 `actor`, `login`, `action`(resource.patch, resource.delete, workload.restart, workload.scale, configmap.value.edit), `target`, `key`. 대상은 워크로드 아래 리소스의 UID 와 쓰는 ConfigMap 이름으로 잇고, 미리 보기와 거부된 것은 뺀다.
 - `k8saudit` 는 API 서버 감사 로그의 사람의 변경이다 (감사 웹훅을 연결했을 때): `data` 는 `user`, `groups`, `impersonated`, `command`(`kubectl patch` 등), `verb`, `resource`, `subresource`, `namespace`, `name`, `sourceIP`, `changes`(경로와 안전한 값). 같은 때 같은 도구의 `manual` 은 빠진다.
+- `quota` 와 `limitrange` 는 컨트롤러가 Pod 를 만들지 못한 `FailedCreate` 경고에서 온다. `quota` 의 `data` 는 `quota`(ResourceQuota 이름), `requested`, `used`, `limited`, `message`, `count` 이고, `limitrange` 는 LimitRange 의 최소·최대·비율에 걸린 것이다. 그 밖의 `FailedCreate`(ServiceAccount 없음 등)는 근거로 만들지 않는다.
 - 격리로 ReplicaSet 이 놓아 준 Pod 처럼 구간 안에서 한때 하위였던 리소스도 넣는다. 보안 격리가 있으면 `security` 가 온다.
 
 ## GET /api/v1/quarantine?namespace=&at= · GET /api/v1/quarantine/{uid}

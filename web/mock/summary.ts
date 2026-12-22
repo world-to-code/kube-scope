@@ -66,6 +66,10 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
   }
 
   switch (res.ref.kind) {
+    case "ResourceQuota": {
+      const q = tightestQuota(res.detail);
+      return q ? { ...base, extra: { tightest: q.item, percent: String(q.percent) } } : base;
+    }
     case "Pod": {
       const containers = Array.isArray(d.containers) ? d.containers.map(rec) : [];
       const images = containers.map((c) => str(c.image)).filter((v): v is string => v !== undefined);
@@ -153,4 +157,28 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
       // Endpoints, Ingress: 표에 쓸 것이 나이뿐이다.
       return base;
   }
+}
+
+const UNIT: Record<string, number> = { m: 1e-3, k: 1e3, M: 1e6, G: 1e9, Ki: 1024, Mi: 1024 ** 2, Gi: 1024 ** 3, Ti: 1024 ** 4 };
+
+/** 쿠버네티스 수량(500m, 16Gi, 40)을 수로. 목 데이터에 쓰는 단위만. */
+function quantity(v: unknown): number {
+  const m = /^([0-9.]+)([a-zA-Z]*)$/.exec(String(v ?? ""));
+  return m ? Number(m[1]) * (UNIT[m[2] ?? ""] ?? 1) : NaN;
+}
+
+/** 백엔드의 tightestQuota 와 같이: 한도에 가장 가까운 항목과 사용률(%). 한도 0 은 뺀다. */
+export function tightestQuota(detail: unknown): { item: string; percent: number } | null {
+  const status = rec(rec(detail).status);
+  const hard = rec(status.hard);
+  const used = rec(status.used);
+  let best: { item: string; percent: number } | null = null;
+  for (const item of Object.keys(hard).sort()) {
+    const limit = quantity(hard[item]);
+    const now = quantity(used[item] ?? "0");
+    if (!(limit > 0) || Number.isNaN(now)) continue;
+    const percent = Math.floor((now / limit) * 100);
+    if (!best || percent > best.percent) best = { item, percent };
+  }
+  return best;
 }

@@ -266,3 +266,24 @@ export function problemOrder(nodes: readonly GraphNode[]): GraphNode[] {
         a.name.localeCompare(b.name),
     );
 }
+
+/** 네임스페이스 상자의 할당량을 이 사용률(%)부터 경고 색으로 (에이전트가 나빠짐으로 보는 값과 같다) */
+export const QUOTA_WARN = 90;
+
+export interface NamespaceQuota {
+  uid: string;
+  name: string;
+  item: string;
+  percent: number;
+}
+
+/** 네임스페이스마다 가장 많이 찬 할당량. 그래프에서 숨긴 ResourceQuota 도 센다. */
+export function namespaceQuotas(nodes: readonly GraphNode[]): ReadonlyMap<string, NamespaceQuota> {
+  const out = new Map<string, NamespaceQuota>();
+  for (const n of nodes) {
+    if (n.kind !== "ResourceQuota" || !n.quota) continue;
+    const cur = out.get(n.namespace);
+    if (!cur || n.quota.percent > cur.percent) out.set(n.namespace, { uid: n.uid, name: n.name, item: n.quota.item, percent: n.quota.percent });
+  }
+  return out;
+}

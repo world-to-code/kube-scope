@@ -1,6 +1,7 @@
 package normalizer
 
 import (
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -95,6 +96,40 @@ func statusOnly(fields ...string) extractorFn {
 }
 
 // ────────────────────────────── 상태 판정 ──────────────────────────────
+
+// 할당량이 이만큼 차면 나빠짐으로 본다 (%).
+const quotaNearlyFull = 90
+
+// resourceQuotaDerivedStatus 는 가장 많이 찬 항목으로 판정한다. 한도가 0 인 항목은 일부러 막아 둔 것이라 뺀다.
+func resourceQuotaDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
+	status := asMap(obj.Object["status"])
+	hard, used := asMap(status["hard"]), asMap(status["used"])
+	worst := -1.0
+	for name, h := range hard {
+		hs, _ := h.(string)
+		limit, err := resource.ParseQuantity(hs)
+		if err != nil || limit.Sign() <= 0 {
+			continue
+		}
+		us, _ := used[name].(string)
+		now, err := resource.ParseQuantity(us)
+		if err != nil {
+			now = resource.Quantity{} // 아직 쓴 것이 없다
+		}
+		if p := now.AsApproximateFloat64() / limit.AsApproximateFloat64() * 100; p > worst {
+			worst = p
+		}
+	}
+	switch {
+	case worst < 0:
+		return DerivedStatusUnknown, ""
+	case worst >= 100:
+		return DerivedStatusDegraded, "QuotaExhausted"
+	case worst >= quotaNearlyFull:
+		return DerivedStatusDegraded, "QuotaNearlyFull"
+	}
+	return DerivedStatusHealthy, ""
+}
 
 func pdbDerivedStatus(obj *unstructured.Unstructured) (DerivedStatus, string) {
 	status := asMap(obj.Object["status"])

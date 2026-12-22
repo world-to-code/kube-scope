@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -426,8 +427,26 @@ func (s *State) Namespaces(warnings map[string]int) []NamespaceSummary {
 // GraphNode 는 그래프의 노드다.
 type GraphNode struct {
 	ResourceRef
-	Status string `json:"status"`
-	Reason string `json:"reason"`
+	Status string      `json:"status"`
+	Reason string      `json:"reason"`
+	Quota  *GraphQuota `json:"quota,omitempty"` // ResourceQuota 만: 네임스페이스 상자에 보인다
+}
+
+// GraphQuota 는 할당량에서 가장 많이 찬 항목과 그 사용률(%)이다.
+type GraphQuota struct {
+	Item    string `json:"item"`
+	Percent int    `json:"percent"`
+}
+
+func graphQuota(r Resource) *GraphQuota {
+	if r.Kind != "ResourceQuota" || r.Summary == nil || r.Summary.Extra["tightest"] == "" {
+		return nil
+	}
+	p, err := strconv.Atoi(r.Summary.Extra["percent"])
+	if err != nil {
+		return nil
+	}
+	return &GraphQuota{Item: r.Summary.Extra["tightest"], Percent: p}
 }
 
 // Graph 는 그래프 응답이다.
@@ -497,7 +516,7 @@ func (s *State) Graph(f Filter) Graph {
 		rs, g.Truncated = rs[:MaxGraphNodes], true
 	}
 	for _, r := range rs {
-		g.Nodes = append(g.Nodes, GraphNode{ResourceRef: r.ResourceRef, Status: r.Status, Reason: r.Reason})
+		g.Nodes = append(g.Nodes, GraphNode{ResourceRef: r.ResourceRef, Status: r.Status, Reason: r.Reason, Quota: graphQuota(r)})
 	}
 	for _, e := range s.Edges {
 		if e.Type != "refers" && keep[e.Source] && keep[e.Target] { // 공용 설정으로 선이 몰린다. 상세에서만 보여 준다

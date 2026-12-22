@@ -13,6 +13,16 @@ export interface Cause {
   detail: string;
   /** 이 원인이 나온 곳 (Pod / 컨테이너) */
   where: string[];
+  /** 원인이 가리키는 리소스로 가는 주소 */
+  href?: string;
+  hrefLabel?: string;
+}
+
+/** 원인이 가리키는 다른 리소스 (할당량). 근거의 리소스는 Pod 를 만들지 못한 쪽이다. */
+function linkOf(f: IncidentFinding): { href?: string; hrefLabel?: string } {
+  const quota = typeof f.data.quota === "string" ? f.data.quota : "";
+  if (f.code !== "quota" || !quota || !f.resource?.namespace) return {};
+  return { href: `/find?${new URLSearchParams({ kind: "ResourceQuota", namespace: f.resource.namespace, name: quota }).toString()}`, hrefLabel: `할당량 ${quota} 보기` };
 }
 
 const RANK: Record<IncidentFinding["level"], number> = { cause: 0, likely: 1, context: 2 };
@@ -29,7 +39,7 @@ export function causesOf(findings: readonly IncidentFinding[], start: string, ja
     const title = named ? t.title.slice(who.length + 2) : t.title;
     const key = [f.code, title, t.detail].join("\n");
     const cur = out.get(key);
-    if (!cur) out.set(key, { key, level: f.level, title, detail: t.detail, where: named ? [who] : [] });
+    if (!cur) out.set(key, { key, level: f.level, title, detail: t.detail, where: named ? [who] : [], ...linkOf(f) });
     else {
       if (named && !cur.where.includes(who)) cur.where.push(who);
       if (RANK[f.level] < RANK[cur.level]) cur.level = f.level;

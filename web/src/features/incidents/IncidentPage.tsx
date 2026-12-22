@@ -101,6 +101,11 @@ function CauseList({ causes }: { causes: readonly Cause[] }) {
               <span className={`rounded border px-1.5 text-xs font-bold ${LEVEL_CLASS[c.level]}`}>{LEVEL_LABEL[c.level]}</span>
             </span>
             {c.detail ? <span className="text-sm break-words text-ink-2">{c.detail}</span> : null}
+            {c.href ? (
+              <Link to={c.href} className="self-start text-sm font-semibold text-accent hover:underline">
+                {c.hrefLabel}
+              </Link>
+            ) : null}
             {c.where[0] ? (
               <span className="text-xs break-all text-ink-3" title={c.where.join("\n")}>
                 {c.where[0]}
