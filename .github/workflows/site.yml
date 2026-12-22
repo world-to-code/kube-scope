@@ -59,6 +59,9 @@ jobs:
           cp -r web/dist-demo site/dist/demo
           # 데모의 자산과 진입점이 하위 경로를 가리키는지
           grep -q 'src="/kube-scope/demo/assets/' site/dist/demo/index.html
+      - name: 앞 배포의 자산 남기기 (캐시된 예전 페이지가 스타일 없이 열리지 않게)
+        if: github.event_name != 'pull_request'
+        run: hack/keep-site-assets.sh https://world-to-code.github.io/kube-scope/ site/dist
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with: { path: site/dist }
