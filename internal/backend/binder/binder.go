@@ -1,4 +1,5 @@
 // Package binder 는 KubeScope 에서 준 쿠버네티스 권한과 실제 RoleBinding 을 맞춘다.
+// 네임스페이스가 없는 리소스(노드)의 역할은 ClusterRoleBinding 으로 맞춘다 (access.ClusterWide).
 //
 // 이벤트를 따라가지 않고 매번 전부 비교한다. 그래서 실패하거나 꺼져 있던 동안의 변경도 다음 번에 맞춰진다.
 // 만들고 지우기만 하며, 무엇을 할 수 있는지는 deploy/kubescope-access 의 정책이 한 번 더 좁힌다.
@@ -64,12 +65,39 @@ func (b *Binder) want(v access.Binding) (*rbacv1.RoleBinding, error) {
 }
 
 // read 는 관리기가 만든 바인딩이면 그것이 나타내는 값을 준다. 하나라도 다르면 아니다.
+// ClusterRoleBinding 은 Namespace 를 비워 넘긴다. 노드 역할이 아니면 관리기가 만든 것이 아니다.
 func (b *Binder) read(rb rbacv1.RoleBinding) (access.Binding, bool) {
 	role, name, _ := strings.Cut(rb.Name, ".")
 	v := access.Binding{User: strings.TrimPrefix(name, "u-"), Namespace: rb.Namespace, Role: role}
 	want, err := b.want(v)
-	return v, err == nil && want.Name == rb.Name && rb.Labels[managedLabel] == manager && rb.RoleRef == want.RoleRef &&
+	return v, err == nil && (rb.Namespace == "") == access.ClusterWide(role) && want.Name == rb.Name && rb.Labels[managedLabel] == manager && rb.RoleRef == want.RoleRef &&
 		len(rb.Subjects) == 1 && rb.Subjects[0] == want.Subjects[0]
+}
+
+// list 는 관리기가 만든 표시가 있는 RoleBinding 과 ClusterRoleBinding 이다. ClusterRoleBinding 은 네임스페이스가 빈 RoleBinding 으로 바꿔 담는다.
+func (b *Binder) list(ctx context.Context) ([]rbacv1.RoleBinding, error) {
+	opts := metav1.ListOptions{LabelSelector: managedLabel + "=" + manager}
+	list, err := b.kube.RbacV1().RoleBindings(metav1.NamespaceAll).List(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	cluster, err := b.kube.RbacV1().ClusterRoleBindings().List(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	out := list.Items
+	for _, c := range cluster.Items {
+		out = append(out, rbacv1.RoleBinding{ObjectMeta: c.ObjectMeta, RoleRef: c.RoleRef, Subjects: c.Subjects})
+	}
+	return out, nil
+}
+
+func (b *Binder) remove(ctx context.Context, rb rbacv1.RoleBinding) error {
+	opts := metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &rb.UID}}
+	if rb.Namespace == "" {
+		return b.kube.RbacV1().ClusterRoleBindings().Delete(ctx, rb.Name, opts)
+	}
+	return b.kube.RbacV1().RoleBindings(rb.Namespace).Delete(ctx, rb.Name, opts)
 }
 
 // Sync 는 한 번 맞춘다. 있어야 하는 것이나 실제로 있는 것을 읽지 못하면 아무것도 바꾸지 않는다.
@@ -88,7 +116,7 @@ func (b *Binder) Sync(ctx context.Context) error {
 func (b *Binder) sync(ctx context.Context) (problem string, unrevoked int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, syncTimeout)
 	defer cancel()
-	list, err := b.kube.RbacV1().RoleBindings(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: managedLabel + "=" + manager})
+	list, err := b.list(ctx)
 	if err != nil {
 		return store.SyncRead, 0, fmt.Errorf("바인딩 목록: %s", reason(err))
 	}
@@ -113,7 +141,7 @@ func (b *Binder) sync(ctx context.Context) (problem string, unrevoked int, err e
 	}
 
 	// 거두는 것을 먼저 한다.
-	for _, rb := range list.Items {
+	for _, rb := range list {
 		v, ours := b.read(rb)
 		if !ours {
 			b.log.Warn("표시만 같은 바인딩은 건드리지 않는다", "namespace", rb.Namespace, "name", rb.Name)
@@ -124,7 +152,7 @@ func (b *Binder) sync(ctx context.Context) (problem string, unrevoked int, err e
 			continue
 		}
 		// UID 를 정해서, 그 사이에 지우고 다시 만든 것은 지우지 않는다.
-		err := b.kube.RbacV1().RoleBindings(rb.Namespace).Delete(ctx, rb.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &rb.UID}})
+		err := b.remove(ctx, rb)
 		if err != nil && !apierrors.IsNotFound(err) {
 			unrevoked++
 			b.log.Error("바인딩을 거두지 못했다", "namespace", rb.Namespace, "name", rb.Name, "reason", reason(err))
@@ -163,7 +191,11 @@ func (b *Binder) create(ctx context.Context, v access.Binding) string {
 	if err != nil {
 		return store.BindingError
 	}
-	_, err = b.kube.RbacV1().RoleBindings(v.Namespace).Create(ctx, rb, metav1.CreateOptions{})
+	if v.Namespace == "" {
+		_, err = b.kube.RbacV1().ClusterRoleBindings().Create(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: rb.ObjectMeta, RoleRef: rb.RoleRef, Subjects: rb.Subjects}, metav1.CreateOptions{})
+	} else {
+		_, err = b.kube.RbacV1().RoleBindings(v.Namespace).Create(ctx, rb, metav1.CreateOptions{})
+	}
 	switch {
 	case err == nil:
 		return store.BindingApplied

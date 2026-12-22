@@ -137,10 +137,14 @@ func TestBindings(t *testing.T) {
 	got := root(false)
 	for role := range RoleResources {
 		for _, ns := range existing {
-			expect := (role != RoleRoot || slices.Contains(Protected, ns)) && role != RoleSecretList && role != RoleSecretRead
+			expect := (role != RoleRoot || slices.Contains(Protected, ns)) && role != RoleSecretList && role != RoleSecretRead && !ClusterWide(role)
 			if slices.Contains(got, Binding{"r", ns, role}) != expect {
 				t.Errorf("최고 관리자의 %s %s: 있어야 하나 %v", ns, role, expect)
 			}
+		}
+		// 노드 역할은 네임스페이스마다가 아니라 클러스터 전체에 하나다.
+		if slices.Contains(got, Binding{"r", "", role}) != ClusterWide(role) {
+			t.Errorf("최고 관리자의 클러스터 전체 %s", role)
 		}
 	}
 	if ProtectedRole(RoleView) || !ProtectedRole(RoleSecretRead) || ChangeRole(RoleSecretRead) || ChangeRole("kubescope-user-pod-logs") || !ChangeRole("kubescope-user-pod-exec") {
@@ -148,6 +152,27 @@ func TestBindings(t *testing.T) {
 	}
 	if got := root(true); len(got) != 0 {
 		t.Errorf("사용 중지한 최고 관리자: %v", got)
+	}
+}
+
+// 노드 권한은 클러스터 전체에 노드 역할 하나만 연결한다. 네임스페이스 없이 준 다른 권한은 연결하지 않고,
+// 네임스페이스로 준 권한에 노드 역할이 끼지 않는다.
+func TestClusterWideBindings(t *testing.T) {
+	node := Scope{Group: "", Resource: "nodes", Name: "n1"}
+	s := state(nil,
+		Grant{ID: "n", User: "dev", Permission: NodeCordon, Scope: node, Expires: now.Add(time.Hour)},
+		Grant{ID: "v", User: "dev", Permission: ResourceView, Scope: node},
+		Grant{ID: "p", User: "dev", Permission: ResourcePatch, Scope: Scope{Group: Any, Resource: Any, Name: Any}, Expires: now.Add(time.Hour)})
+	if got := s.GrantBindings(s.grants["n"], existing); !slices.Equal(got, []Binding{{User: "dev", Role: RoleNodeCordon}}) {
+		t.Errorf("노드 권한: %v", got)
+	}
+	for _, id := range []string{"v", "p"} {
+		if got := s.GrantBindings(s.grants[id], existing); len(got) != 0 {
+			t.Errorf("%s: 클러스터 전체로 연결했다 %v", id, got)
+		}
+	}
+	if !ChangeRole(RoleNodeCordon) || ClusterWide(RoleView) {
+		t.Error("노드 역할의 구분이 틀렸다")
 	}
 }
 

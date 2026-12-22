@@ -46,6 +46,8 @@ import type {
   ResourceYaml,
   WorkloadChange,
   WorkloadChangeResult,
+  NodeChange,
+  NodeChangeResult,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -503,6 +505,11 @@ export const api = {
   changeWorkload: async (change: WorkloadChange, signal?: AbortSignal) => {
     const res = await send("POST", "/live/workloads/change", change, { ...(signal ? { signal } : {}), cache: "no-store" });
     return (await res.json()) as WorkloadChangeResult;
+  },
+
+  changeNode: async (change: NodeChange, signal?: AbortSignal) => {
+    const res = await send("POST", "/live/nodes/change", change, { ...(signal ? { signal } : {}), cache: "no-store" });
+    return (await res.json()) as NodeChangeResult;
   },
 
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),

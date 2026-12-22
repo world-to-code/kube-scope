@@ -123,6 +123,7 @@ func (s *Server) Routes(outer *http.ServeMux) {
 	mux.HandleFunc("POST "+Path+"pods/logs/follow", s.followLogs)
 	mux.HandleFunc("POST "+Path+"resources/yaml", s.objectYAML)
 	mux.HandleFunc("POST "+Path+"workloads/change", s.changeWorkload)
+	mux.HandleFunc("POST "+Path+"nodes/change", s.changeNode)
 	mux.HandleFunc("POST "+Path+"resources/delete", s.deleteResource)
 	mux.HandleFunc("POST "+Path+"resources/edit", s.editResource)
 	mux.HandleFunc("POST "+Path+"resources/create", s.createResource)

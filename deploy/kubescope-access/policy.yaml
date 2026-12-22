@@ -21,8 +21,12 @@ spec:
     - name: subjects
       expression: "has(variables.target.subjects) ? variables.target.subjects : []"
   validations:
-    - expression: "request.resource.resource == 'rolebindings' && request.operation in ['CREATE', 'DELETE']"
-      message: "kubescope-access: RoleBinding 을 만들고 지우기만 한다"
+    - expression: "request.resource.resource in ['rolebindings', 'clusterrolebindings'] && request.operation in ['CREATE', 'DELETE']"
+      message: "kubescope-access: RoleBinding 과 ClusterRoleBinding 을 만들고 지우기만 한다"
+    # 클러스터 전체로는 네임스페이스가 없는 리소스(노드)의 역할만 연결한다. 다른 역할을 클러스터 전체로 주면 보호하는 네임스페이스까지 열린다.
+    - expression: >-
+        request.resource.resource != 'clusterrolebindings' || variables.role in ['kubescope-user-node-cordon']
+      message: "kubescope-access: 클러스터 전체로는 노드 역할만 연결한다"
     # 최고 관리자는 보호하는 네임스페이스에서도 모든 역할을 받는다. 아래에서 표시를 먼저 가졌는지 확인한다.
     # 표시 역할은 보호하는 네임스페이스에만 있다: 다른 곳에서는 뜻이 없다.
     - expression: >-
@@ -47,7 +51,7 @@ spec:
         'kubescope-user-workload-restart', 'kubescope-user-workload-scale', 'kubescope-user-configmap-edit',
         'kubescope-user-pod-delete', 'kubescope-user-resource-delete',
         'kubescope-user-workload-edit', 'kubescope-user-resource-edit',
-        'kubescope-user-workload-create', 'kubescope-user-resource-create', 'kubescope-user-pod-exec']
+        'kubescope-user-workload-create', 'kubescope-user-resource-create', 'kubescope-user-pod-exec', 'kubescope-user-node-cordon']
       message: "kubescope-access: 정해 둔 역할이 아니다"
     - expression: >-
         variables.subjects.size() == 1 && variables.subjects.all(s, s.kind == 'ServiceAccount' &&

@@ -22,6 +22,7 @@ import { DescribeView } from "./DescribeView";
 import { DELETE_KINDS } from "../../lib/changeKinds";
 import { DeleteAction } from "./DeleteAction";
 import { TerminalView } from "./TerminalView";
+import { NodeActions } from "./NodeActions";
 import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
 
@@ -107,6 +108,11 @@ export default function InspectPage() {
           <div className="flex flex-wrap items-start gap-2 mt-2">
             <WorkloadActions key={r.uid} target={r} />
             <DeleteAction key={`delete-${r.uid}`} target={r} />
+          </div>
+        ) : null}
+        {live && !r.deleted && url.at === null && r.kind === "Node" ? (
+          <div className="mt-2">
+            <NodeActions key={r.uid} target={r} />
           </div>
         ) : null}
         {fixesVisible ? <TargetFixes {...workload} /> : null}

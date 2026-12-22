@@ -78,6 +78,8 @@ export function grantsOf(d: AccessDirectory, kind: "user" | "group", id: string)
 const ACTIONS: Record<string, string> = {
   "configmap.value.view": "ConfigMap 값 보기",
   "configmap.value.edit": "ConfigMap 값 수정",
+  "node.cordon": "노드 배치 멈춤",
+  "node.uncordon": "노드 다시 배치",
   "pod.logs.view": "로그 보기",
   "pod.exec.command": "터미널 명령",
   "pod.exec.flagged": "터미널 이상 판단",
