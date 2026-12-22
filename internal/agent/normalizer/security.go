@@ -44,6 +44,13 @@ func extractNetworkPolicy(obj *unstructured.Unstructured) map[string]interface{}
 	return map[string]interface{}{"spec": pick(spec, "podSelector", "policyTypes", "ingress", "egress")}
 }
 
+// extractAdminPolicy 는 AdminNetworkPolicy 와 BaselineAdminNetworkPolicy 에 같이 쓴다. 우선순위, 대상, 규칙을 그대로 남긴다
+// (규칙에는 이름, 동작, 상대, 포트만 있다).
+func extractAdminPolicy(obj *unstructured.Unstructured) map[string]interface{} {
+	spec, _, _ := unstructured.NestedMap(obj.Object, "spec")
+	return map[string]interface{}{"spec": pick(spec, "priority", "subject", "ingress", "egress")}
+}
+
 // ciliumPeerFields 는 그대로 남기는 상대 조건이다 (라벨, 주소, 이름).
 var ciliumPeerFields = []string{"fromEndpoints", "toEndpoints", "fromEntities", "toEntities", "fromCIDR", "toCIDR",
 	"fromCIDRSet", "toCIDRSet", "toFQDNs", "toServices", "fromNodes", "toNodes", "icmps"}

@@ -69,12 +69,14 @@ type ReachMap struct {
 	Cilium    bool      `json:"cilium"`    // 도메인으로 허용하는 정책을 쓸 수 있다
 	// 정책을 실제로 지키는 것. 없으면 아래 결과는 정책 설정으로 계산한 것일 뿐이다.
 	Enforcement ReachEnforcement `json:"enforcement"`
-	Workloads   []ReachWorkload  `json:"workloads"`
-	Subject     *ReachWorkload   `json:"subject"`
-	In          []ReachPeer      `json:"in"`
-	Out         []ReachPeer      `json:"out"`
-	OutsideIn   *ReachOutside    `json:"outsideIn"`
-	OutsideOut  *ReachOutside    `json:"outsideOut"`
+	// Unenforced 는 지키는 것이 모르는 정책이라 계산에서 뺀 것이다 (예: Cilium 만 있는 클러스터의 AdminNetworkPolicy).
+	Unenforced []ResourceRef   `json:"unenforced"`
+	Workloads  []ReachWorkload `json:"workloads"`
+	Subject    *ReachWorkload  `json:"subject"`
+	In         []ReachPeer     `json:"in"`
+	Out        []ReachPeer     `json:"out"`
+	OutsideIn  *ReachOutside   `json:"outsideIn"`
+	OutsideOut *ReachOutside   `json:"outsideOut"`
 }
 
 // ReachStep 은 요청이 지나는 관문 하나다.
@@ -86,6 +88,9 @@ type ReachStep struct {
 	Ports    []string      `json:"ports"`
 	Except   []string      `json:"except"`
 	L7       []string      `json:"l7"` // 허용하지만 HTTP 등의 내용으로 더 제한하는 규칙의 종류
+	// Tier 는 결과를 정한 층이다: admin(AdminNetworkPolicy), baseline(BaselineAdminNetworkPolicy). NetworkPolicy·Cilium 정책이면 비어 있다.
+	Tier string `json:"tier,omitempty"`
+	Rule string `json:"rule,omitempty"` // 관리자 층에서 결과를 정한 규칙의 이름
 }
 
 // ReachTo 는 받는 곳이다.
@@ -465,6 +470,9 @@ type reachModel struct {
 	pods      []*reachPod
 	collected bool
 	cilium    bool
+
+	admin, baseline []adminPolicy       // 계산 순서대로
+	unenforced      []store.ResourceRow // 지키는 것이 모르는 정책
 }
 
 func (m *reachModel) nsLabel(ns, key string) (string, bool, bool) {
@@ -674,6 +682,8 @@ type sideResult struct {
 	ports    []portSpec
 	except   []portSpec
 	l7       []string
+	tier     string // 결과를 정한 관리자 층. NetworkPolicy 층이면 비어 있다
+	rule     string
 }
 
 func addRef(list []ResourceRef, r ResourceRef) []ResourceRef {
@@ -754,6 +764,11 @@ func (m *reachModel) side(p *reachPod, ingress bool, peer reachPeer, port *portS
 	if !p.settings || !m.collected {
 		return sideResult{verdict: reachUnknown, reason: "unclear"}
 	}
+	return m.withAdmin(p, ingress, peer, port, dst, func() sideResult { return m.policySide(p, ingress, peer, port, dst) })
+}
+
+// policySide 는 NetworkPolicy·Cilium 정책 층의 판정이다.
+func (m *reachModel) policySide(p *reachPod, ingress bool, peer reachPeer, port *portSpec, dst *reachPod) sideResult {
 	rules, sure, restricted := m.selecting(p, ingress)
 	var allowed, maybe, denied, maybeDenied bool
 	var res sideResult
@@ -918,8 +933,24 @@ func (m *reachModel) variantKey(p *reachPod) string {
 
 func newReachModel(s *State) *reachModel {
 	m := &reachModel{state: s, nsLabels: map[string]map[string]string{}}
+	enf := enforcement(s)
 	for _, r := range s.security {
 		switch r.Kind {
+		case "AdminNetworkPolicy", "BaselineAdminNetworkPolicy":
+			if !enf.knows(r.Kind) {
+				m.unenforced = append(m.unenforced, r)
+				continue
+			}
+			m.collected = true
+			p, ok := adminPolicyOf(r)
+			switch {
+			case !ok:
+				m.unread = append(m.unread, r)
+			case p.tier == tierAdmin:
+				m.admin = append(m.admin, p)
+			default:
+				m.baseline = append(m.baseline, p)
+			}
 		case "NetworkPolicy", "CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy":
 			m.collected = true
 			if rules, ok := reachRules(r); ok {
@@ -930,6 +961,8 @@ func newReachModel(s *State) *reachModel {
 			m.cilium = m.cilium || r.Kind != "NetworkPolicy"
 		}
 	}
+	sortAdmin(m.admin)
+	sortAdmin(m.baseline)
 	for _, r := range s.Rows {
 		switch r.Kind {
 		case "Namespace":
@@ -1192,7 +1225,10 @@ func sameEntry(a, b ReachOutsideEntry) bool {
 func (s *State) Reach(namespace *string, uid string) ReachMap {
 	m := newReachModel(s)
 	groups := m.groups()
-	out := ReachMap{At: s.At, Collected: m.collected, Cilium: m.cilium, Enforcement: enforcement(s), Workloads: []ReachWorkload{}, In: []ReachPeer{}, Out: []ReachPeer{}}
+	out := ReachMap{At: s.At, Collected: m.collected, Cilium: m.cilium, Enforcement: enforcement(s), Unenforced: []ResourceRef{}, Workloads: []ReachWorkload{}, In: []ReachPeer{}, Out: []ReachPeer{}}
+	for _, r := range m.unenforced {
+		out.Unenforced = append(out.Unenforced, refOf(r))
+	}
 	for _, g := range groups {
 		if namespace == nil || g.target.Namespace == *namespace {
 			out.Workloads = append(out.Workloads, m.workload(g))
@@ -1241,7 +1277,7 @@ type serviceFacts struct {
 
 func step(kind string, r sideResult) ReachStep {
 	return ReachStep{Kind: kind, Verdict: r.verdict, Reason: r.reason, Policies: append([]ResourceRef{}, r.policies...),
-		Ports: portStrings(r.ports), Except: portStrings(r.except), L7: append([]string{}, r.l7...)}
+		Ports: portStrings(r.ports), Except: portStrings(r.except), L7: append([]string{}, r.l7...), Tier: r.tier, Rule: r.rule}
 }
 
 func bareStep(kind, verdict, reason string) ReachStep {

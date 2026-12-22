@@ -730,6 +730,8 @@ export interface ReachMap {
   cilium: boolean;
   /** 정책을 실제로 지키는 것. 없으면 결과는 정책 설정으로 계산한 것일 뿐이다 */
   enforcement: ReachEnforcement;
+  /** 지키는 것이 모르는 정책이라 계산에서 뺀 것 (예: Cilium 만 있는 클러스터의 AdminNetworkPolicy) */
+  unenforced?: AnyRef[];
   workloads: ReachWorkload[];
   subject: ReachWorkload | null;
   in: ReachPeer[];
@@ -753,6 +755,10 @@ export interface ReachStep {
   ports: string[];
   except: string[];
   l7: string[];
+  /** 결과를 정한 관리자 층: admin(AdminNetworkPolicy), baseline(BaselineAdminNetworkPolicy). NetworkPolicy 층이면 없다 */
+  tier?: "admin" | "baseline";
+  /** 관리자 층에서 결과를 정한 규칙의 이름 */
+  rule?: string;
 }
 /** 요청 하나의 판정 (GET /security/reach/check) */
 export interface ReachCheck {

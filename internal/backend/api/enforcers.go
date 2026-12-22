@@ -41,8 +41,10 @@ var (
 
 	enforcerRules = []enforcerRule{
 		{name: "Cilium", containers: []string{"cilium-agent"}, images: []string{"cilium/cilium"}, knows: knowsCilium},
-		{name: "Calico", containers: []string{"calico-node"}, images: []string{"calico/node"}, knows: []string{"NetworkPolicy", "Calico 정책"}},
-		{name: "Antrea", containers: []string{"antrea-agent"}, images: []string{"antrea/antrea-agent-ubuntu", "antrea/antrea-agent", "antrea/antrea-ubuntu"}, knows: []string{"NetworkPolicy", "Antrea 정책"}},
+		{name: "Calico", containers: []string{"calico-node"}, images: []string{"calico/node"}, knows: []string{"NetworkPolicy", "Calico 정책", "AdminNetworkPolicy", "BaselineAdminNetworkPolicy"},
+			note: "AdminNetworkPolicy 는 Calico 3.30 부터 지킵니다."},
+		{name: "Antrea", containers: []string{"antrea-agent"}, images: []string{"antrea/antrea-agent-ubuntu", "antrea/antrea-agent", "antrea/antrea-ubuntu"}, knows: []string{"NetworkPolicy", "Antrea 정책", "AdminNetworkPolicy", "BaselineAdminNetworkPolicy"},
+			note: "AdminNetworkPolicy 는 Antrea 1.13 부터, 기능 게이트 AdminNetworkPolicy 를 켜야 지킵니다."},
 		{name: "kube-router", images: []string{"cloudnativelabs/kube-router"}, knows: knowsNP, note: "방화벽 기능(--run-firewall, 기본 켬)을 끄면 지키지 않습니다. 인자는 읽지 않습니다."},
 		{name: "AWS VPC CNI 정책 에이전트", containers: []string{"aws-network-policy-agent"}, knows: knowsNP, note: "aws-node 의 enable-network-policy 를 켜야 지킵니다. 설정 값은 읽지 않습니다."},
 		{name: "Azure NPM", containers: []string{"azure-npm"}, knows: knowsNP},
@@ -152,4 +154,13 @@ func enforcement(s *State) ReachEnforcement {
 		out.State = "none"
 	}
 	return out
+}
+
+// knows 는 정책 종류 kind 를 계산에 넣을지다. 지키는 것을 찾았으면 그 가운데 하나라도 아는 종류만, 못 찾았으면 모두 넣는다
+// (그때 결과는 "정책상" 의 계산이다).
+func (e ReachEnforcement) knows(kind string) bool {
+	if e.State != "found" {
+		return true
+	}
+	return slices.ContainsFunc(e.Enforcers, func(x ReachEnforcer) bool { return slices.Contains(x.Knows, kind) })
 }

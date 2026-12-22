@@ -34,6 +34,8 @@ const BY_RESOURCE: Record<string, CategoryKey> = {
   "networking.k8s.io/networkpolicies": "security",
   "cilium.io/ciliumnetworkpolicies": "security",
   "cilium.io/ciliumclusterwidenetworkpolicies": "security",
+  "policy.networking.k8s.io/adminnetworkpolicies": "security",
+  "policy.networking.k8s.io/baselineadminnetworkpolicies": "security",
   "cilium.io/ciliumidentities": "security",
   "cilium.io/tracingpolicies": "security",
   "cilium.io/tracingpoliciesnamespaced": "security",

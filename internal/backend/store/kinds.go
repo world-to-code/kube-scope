@@ -38,6 +38,8 @@ var KindResources = map[string]KindResource{
 
 	"CiliumNetworkPolicy":             {"cilium.io", "ciliumnetworkpolicies", false},
 	"CiliumClusterwideNetworkPolicy":  {"cilium.io", "ciliumclusterwidenetworkpolicies", true},
+	"AdminNetworkPolicy":              {"policy.networking.k8s.io", "adminnetworkpolicies", true},
+	"BaselineAdminNetworkPolicy":      {"policy.networking.k8s.io", "baselineadminnetworkpolicies", true},
 	"ValidatingPolicy":                {"policies.kyverno.io", "validatingpolicies", true},
 	"ImageValidatingPolicy":           {"policies.kyverno.io", "imagevalidatingpolicies", true},
 	"NamespacedValidatingPolicy":      {"policies.kyverno.io", "namespacedvalidatingpolicies", false},

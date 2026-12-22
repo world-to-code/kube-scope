@@ -90,6 +90,15 @@ rules:
       - list
       - watch
   - apiGroups:
+      - policy.networking.k8s.io
+    resources:
+      - adminnetworkpolicies
+      - baselineadminnetworkpolicies
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
       - policies.kyverno.io
     resources:
       - validatingpolicies
