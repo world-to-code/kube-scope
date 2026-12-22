@@ -45,6 +45,7 @@ type Binder struct {
 	log           *slog.Logger
 	last          map[access.Binding]string // 바뀐 것만 로그에 남기려고 기억한다
 	warnedCluster bool                      // ClusterRoleBinding 권한이 없다고 한 번 알렸다
+	warnedDenied  map[string]bool           // 거부된 이유를 한 번 알린 바인딩
 }
 
 func New(st Store, kube kubernetes.Interface, identities string, log *slog.Logger) *Binder {
@@ -218,6 +219,13 @@ func (b *Binder) create(ctx context.Context, v access.Binding) string {
 	case apierrors.IsNotFound(err):
 		return store.BindingMissing
 	case apierrors.IsForbidden(err), apierrors.IsInvalid(err): // 정책은 Invalid 로 거부한다
+		if key := v.Namespace + "/" + rb.Name; !b.warnedDenied[key] { // 다시 시도할 때마다 남기지 않는다
+			if b.warnedDenied == nil {
+				b.warnedDenied = map[string]bool{}
+			}
+			b.warnedDenied[key] = true
+			b.log.Warn("바인딩이 거부됐다", "namespace", v.Namespace, "name", rb.Name, "message", err.Error())
+		}
 		return store.BindingDenied
 	}
 	b.log.Error("바인딩을 만들지 못했다", "namespace", v.Namespace, "name", rb.Name, "reason", reason(err))

@@ -1238,14 +1238,14 @@ spec:
       message: 'kubescope-access: RoleBinding 과 ClusterRoleBinding 을 만들고 지우기만 한다'
     - expression: request.resource.resource != 'clusterrolebindings' || variables.role in ['kubescope-user-node-cordon', 'kubescope-user-node-drain', 'kubescope-user-node-logs']
       message: 'kubescope-access: 클러스터 전체로는 노드 역할만 연결한다'
-    - expression: request.operation == 'DELETE' || request.namespace != 'kubescope-breakglass'
+    - expression: request.operation == 'DELETE' || variables.ns != 'kubescope-breakglass'
       message: 'kubescope-access: kubescope-breakglass 에는 역할을 연결하지 않는다'
-    - expression: request.operation == 'DELETE' || variables.role != 'kubescope-user-root' || request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']
+    - expression: request.operation == 'DELETE' || variables.role != 'kubescope-user-root' || variables.ns in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']
       message: 'kubescope-access: 표시 역할은 보호하는 네임스페이스에만 연결한다'
     - expression: |-
-        request.operation == 'DELETE' || variables.role == 'kubescope-user-root' || !(request.namespace in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']) || variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) &&
+        request.operation == 'DELETE' || variables.role == 'kubescope-user-root' || !(variables.ns in ['kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass']) || variables.subjects.all(s, s.kind == 'ServiceAccount' && has(s.namespace) &&
 
-          authorizer.serviceAccount(s.namespace, s.name).group('kubescope.io').resource('namespaces').namespace(request.namespace).check('kubescope-root').allowed())
+          authorizer.serviceAccount(s.namespace, s.name).group('kubescope.io').resource('namespaces').namespace(variables.ns).check('kubescope-root').allowed())
       message: 'kubescope-access: 보호하는 네임스페이스에는 최고 관리자 표시가 먼저 있어야 한다'
     - expression: has(variables.target.metadata.labels) && variables.target.metadata.labels[?'app.kubernetes.io/managed-by'].orValue('') == 'kubescope-access'
       message: 'kubescope-access: KubeScope 가 만들었다는 표시가 없다'
@@ -1262,6 +1262,8 @@ spec:
       name: role
     - expression: 'has(variables.target.subjects) ? variables.target.subjects : []'
       name: subjects
+    - expression: request.?namespace.orValue('')
+      name: ns
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy

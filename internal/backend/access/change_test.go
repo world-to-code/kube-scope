@@ -117,7 +117,7 @@ func TestRoleLists(t *testing.T) {
 	}
 	// 관리기의 정책은 표시 역할을 보호하는 네임스페이스에만 허용한다.
 	policy, err := os.ReadFile("../../../deploy/kubescope-access/policy.yaml")
-	if err != nil || !strings.Contains(string(policy), "variables.role != '"+RoleRoot+"' || request.namespace in ['"+strings.Join(Protected, "', '")+"']") {
+	if err != nil || !strings.Contains(string(policy), "variables.role != '"+RoleRoot+"' || variables.ns in ['"+strings.Join(Protected, "', '")+"']") {
 		t.Errorf("관리기 정책의 표시 역할 규칙이 다르다: %v", err)
 	}
 	raw, err = os.ReadFile("../../../deploy/kubescope-live/changes-policy.yaml")
