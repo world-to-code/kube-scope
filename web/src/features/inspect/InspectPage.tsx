@@ -58,6 +58,7 @@ export default function InspectPage() {
   // 터미널은 지금의 컨테이너에만 열 수 있다.
   if (live && !r.deleted && url.at === null && containers.length > 0) views.push("terminal");
   const view = views.find((v) => v === sp.get("view")) ?? "describe";
+  const opened = sp.get("do"); // kubectl 입력이 연 작업. 미리 보기까지만 하고 실행은 사람이 누른다
   const show = (next: View) => {
     if (next === view) return;
     setSp((prev) => {
@@ -106,13 +107,13 @@ export default function InspectPage() {
         </div>
         {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
           <div className="flex flex-wrap items-start gap-2 mt-2">
-            <WorkloadActions key={r.uid} target={r} />
-            <DeleteAction key={`delete-${r.uid}`} target={r} />
+            <WorkloadActions key={r.uid} target={r} open={opened === "restart" || opened === "scale" ? { action: opened, replicas: sp.get("replicas") ?? "" } : undefined} />
+            <DeleteAction key={`delete-${r.uid}`} target={r} open={opened === "delete"} />
           </div>
         ) : null}
         {live && !r.deleted && url.at === null && r.kind === "Node" ? (
           <div className="mt-2">
-            <NodeActions key={r.uid} target={r} />
+            <NodeActions key={r.uid} target={r} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
           </div>
         ) : null}
         {fixesVisible ? <TargetFixes {...workload} /> : null}

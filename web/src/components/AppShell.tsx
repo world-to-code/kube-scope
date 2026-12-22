@@ -1,4 +1,5 @@
 import { readVia } from "../lib/replay";
+import { KubectlBar } from "./KubectlBar";
 import { ClusterPicker } from "./ClusterPicker";
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
@@ -447,6 +448,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
           <span className="font-semibold text-st-error">백엔드 연결 안 됨</span>
         ) : null}
         {past ? <PastChip at={past} /> : <RefreshControl />}
+        <KubectlBar />
         <TopActions />
       </div>
     </header>

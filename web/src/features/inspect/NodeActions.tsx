@@ -17,19 +17,23 @@ const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.m
  * 노드에 새 Pod 가 배치되지 않게 하거나 다시 열어 준다. spec.unschedulable 만 바꾼다.
  * 서버가 로그인한 사용자의 권한으로 먼저 확인하고(dry-run), 한 번 더 눌러야 바꾼다.
  */
-export function NodeActions({ target }: { target: ResourceRef }) {
-  const [action, setAction] = useState<Action>("cordon");
-  const [state, setState] = useState<State>({ at: "closed" });
+/** open 은 kubectl 입력이 연 작업이다. 미리 보기까지만 하고 실행은 사람이 누른다. */
+export function NodeActions({ target, open }: { target: ResourceRef; open?: Action | "drain" | undefined }) {
+  const [action, setAction] = useState<Action>(open === "uncordon" ? "uncordon" : "cordon");
+  const [state, setState] = useState<State>(open === "cordon" || open === "uncordon" ? { at: "checking" } : { at: "closed" });
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
   const { name, uid } = target;
+  const first = useRef(open === "cordon" || open === "uncordon" ? open : null);
 
   const start = async (next: Action) => {
+    setAction(next);
+    setState({ at: "checking" });
+    await preview(next);
+  };
+  const preview = async (next: Action) => {
     request.current?.abort();
     const mine = new AbortController();
     request.current = mine;
-    setAction(next);
-    setState({ at: "checking" });
     let after: State;
     try {
       await api.changeNode({ action: next, name, uid, preview: true }, mine.signal);
@@ -39,6 +43,11 @@ export function NodeActions({ target }: { target: ResourceRef }) {
     }
     if (!mine.signal.aborted) setState(after);
   };
+  useEffect(() => {
+    if (first.current) void preview(first.current);
+    return () => request.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 처음 열 때만
+  }, []);
   const run = async () => {
     setState({ at: "running" });
     try {
@@ -53,7 +62,7 @@ export function NodeActions({ target }: { target: ResourceRef }) {
     setState({ at: "closed" });
   };
 
-  const [draining, setDraining] = useState(false);
+  const [draining, setDraining] = useState(open === "drain");
   const [logs, setLogs] = useState(false);
   const busy = state.at === "checking" || state.at === "running";
   return (

@@ -16,6 +16,13 @@ export default function FindPage() {
   const name = sp.get("name") ?? "";
   const known = isKind(kind);
   const scope = namespace ? `?namespace=${encodeURIComponent(namespace)}` : "";
+  // kubectl 입력이 보낸 보기와 작업(미리 보기까지만 연다)
+  const carry = new URLSearchParams(scope);
+  for (const k of ["view", "do", "replicas"]) {
+    const v = sp.get(k);
+    if (v) carry.set(k, v);
+  }
+  const onward = carry.size > 0 ? `?${carry}` : "";
   const query = useQuery({
     queryKey: ["find", kind, namespace, name],
     enabled: known && name !== "",
@@ -29,7 +36,7 @@ export default function FindPage() {
   if (name === "") return <Navigate replace to={{ pathname: "/inspect", search: scope }} />;
   if (known && query.isPending) return <SkeletonRows rows={8} />;
   if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
-  if (query.data) return <Navigate replace to={{ pathname: `/inspect/${encodeURIComponent(query.data.uid)}`, search: scope }} />;
+  if (query.data) return <Navigate replace to={{ pathname: `/inspect/${encodeURIComponent(query.data.uid)}`, search: onward }} />;
   const group = known ? groupOfKind(kind) : null;
   return (
     <EmptyState
