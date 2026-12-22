@@ -455,7 +455,8 @@ func (s *State) Issue(actor string, g Grant) (Grant, error) {
 
 // IssueRequested 는 다른 사람의 요청을 승인할 때 쓴다. 요청으로만 받는 권한도 되고, 그 한도(MaxMinutes)를 지킨다.
 func (s *State) IssueRequested(actor string, g Grant) (Grant, error) {
-	if m := Catalog[g.Permission].MaxMinutes; m > 0 && (g.Expires.IsZero() || g.Expires.After(s.now.Add(time.Duration(m)*time.Minute))) {
+	// 승인하는 쪽은 상태를 읽은 뒤의 시각으로 만료를 정하므로 1분을 더 봐준다.
+	if m := Catalog[g.Permission].MaxMinutes; m > 0 && (g.Expires.IsZero() || g.Expires.After(s.now.Add(time.Duration(m+1)*time.Minute))) {
 		return Grant{}, ErrInvalid
 	}
 	return s.issue(actor, g)

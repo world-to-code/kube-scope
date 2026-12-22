@@ -393,9 +393,9 @@ func TestRequestOnly(t *testing.T) {
 	if _, err := st.IssueRequested("root", g); err != nil {
 		t.Errorf("승인하지 못했다: %v", err)
 	}
-	g.Expires = now.Add(31 * time.Minute)
+	g.Expires = now.Add(32 * time.Minute)
 	if _, err := st.IssueRequested("root", g); !errors.Is(err, ErrInvalid) {
-		t.Errorf("30분을 넘겼다: %v", err)
+		t.Errorf("30분(여유 1분)을 넘겼다: %v", err)
 	}
 	if !st.Can("root", NodeShell, node) {
 		t.Error("최고 관리자는 요청 없이 연다")
