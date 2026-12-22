@@ -26,15 +26,16 @@ import { LinkCard, CardGrid, Tabs, TabItem } from "@astrojs/starlight/components
 import Shot from "../../components/Shot.astro";
 import Step from "../../components/Step.astro";
 import Tile from "../../components/Tile.astro";
-import overview from "../../assets/screens/overview.png";
+import Arch from "../../components/Arch.astro";
+import overview from "../../assets/screens/landing-overview.png";
 import incident from "../../assets/screens/landing-incident.png";
 import replay from "../../assets/screens/landing-replay.png";
-import graph from "../../assets/screens/graph.png";
-import reach from "../../assets/screens/reach.png";
-import ecosystem from "../../assets/screens/ecosystem.png";
-import channel from "../../assets/screens/channel.png";
-import changes from "../../assets/screens/changes.png";
-import quarantine from "../../assets/screens/security-quarantine.png";
+import graph from "../../assets/screens/landing-graph.png";
+import reach from "../../assets/screens/landing-reach.png";
+import ecosystem from "../../assets/screens/landing-ecosystem.png";
+import channel from "../../assets/screens/landing-channel.png";
+import changes from "../../assets/screens/landing-changes.png";
+import quarantine from "../../assets/screens/landing-quarantine.png";
 
 <Shot src="/kube-scope/replay.gif" path="/replay/checkout-api" width={960} height={600} eager alt="재연 화면이 재생되는 모습: 설정 변경, 생존 검사 실패, 재시작 반복, Deployment 저하가 단계 기록에 차례로 쌓이고 관계 그림의 Pod 가 빨갛게 바뀝니다">
   데모의 checkout-api 장애를 재생한 모습입니다. ConfigMap 을 바꾼 뒤 생존 검사가 실패하기 시작해, Pod 가 재시작을 되풀이하다 Deployment 가 저하로 바뀝니다.
@@ -96,15 +97,7 @@ KubeScope 는 이 도구들을 대신하지 않습니다. Prometheus 를 이으�
 
 ## 동작 방식
 
-```mermaid
-flowchart LR
-  API[("쿠버네티스<br/>API 서버")] -->|watch, 읽기만| AG[agent]
-  AG -->|바뀐 것만| BE[backend]
-  BE --> DB[("PostgreSQL<br/>기록 7일")]
-  U([브라우저]) -->|기록| BE
-  U -->|지금 값, 바꾸기| LV[live]
-  LV -->|로그인한 사람의 신원으로| API
-```
+<Arch />
 
 - **agent** 가 클러스터를 지켜보다가 바뀐 것만 보냅니다. 읽기 권한만 갖고, Secret 은 읽지 않습니다.
 - **backend** 가 기록을 쌓고 화면이 쓰는 API 를 맡습니다. 쿠버네티스 권한이 없습니다.

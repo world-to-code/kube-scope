@@ -1,0 +1,24 @@
+---
+// 첫 페이지의 동작 방식: 기록하는 길(위)과 지금 값을 보는 길(아래). 글자가 작아지지 않도록 그림 대신 HTML 로 그린다.
+---
+
+<div class="ks-arch" role="img" aria-label="agent 가 쿠버네티스 API 서버를 읽기만 하며 바뀐 것을 backend 로 보내고, backend 는 PostgreSQL 에 7일 기록을 쌓는다. 브라우저는 기록을 backend 에서 보고, 지금 값과 바꾸기는 live 를 거쳐 로그인한 사람의 신원으로 API 서버에 보낸다.">
+  <div class="ks-arch-row">
+    <span class="ks-arch-node ks-arch-k8s">쿠버네티스<br />API 서버</span>
+    <span class="ks-arch-edge">watch · 읽기만</span>
+    <span class="ks-arch-node">agent</span>
+    <span class="ks-arch-edge">바뀐 것만</span>
+    <span class="ks-arch-node">backend</span>
+    <span class="ks-arch-edge">저장</span>
+    <span class="ks-arch-node ks-arch-db">PostgreSQL<br /><small>기록 7일</small></span>
+  </div>
+  <p class="ks-arch-label">기록하는 길: 클러스터가 바뀔 때마다 쌓는다</p>
+  <div class="ks-arch-row">
+    <span class="ks-arch-node ks-arch-user">브라우저</span>
+    <span class="ks-arch-edge">지금 값 · 바꾸기</span>
+    <span class="ks-arch-node">live</span>
+    <span class="ks-arch-edge">로그인한 사람의 신원으로</span>
+    <span class="ks-arch-node ks-arch-k8s">쿠버네티스<br />API 서버</span>
+  </div>
+  <p class="ks-arch-label">지금을 보는 길: 로그, Secret 값, 재시작, YAML 수정, 터미널</p>
+</div>
