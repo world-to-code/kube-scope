@@ -200,19 +200,18 @@ it("복사할 글은 여러 줄인 값을 들여 쓴다", () => {
   expect(text).toContain("Started:\n    Started container\n    app\n");
 });
 
-it("상세에서 숨긴 항목은 다시 열어도 숨겨져 있고, 몇 개인지 보이고, 한 번에 되돌린다", async () => {
+it("옆 상자는 요약 · 관계 · 기록 탭으로 나뉘고, 라벨 같은 긴 것은 자세히 보기로 보낸다", async () => {
   stub(false);
   const user = userEvent.setup();
-  const first = renderApp(<DetailPanel />, "/explore?uid=p1");
-  await user.click(await screen.findByRole("button", { name: "보일 항목 고르기" }));
-  await user.click(screen.getByRole("checkbox", { name: "라벨" }));
-  expect(screen.queryByRole("heading", { name: /^라벨/ })).toBeNull();
-  expect(screen.getByText("1개 숨김")).toBeInTheDocument();
-  first.unmount();
-
   renderApp(<DetailPanel />, "/explore?uid=p1");
-  expect(await screen.findByText("1개 숨김")).toBeInTheDocument();
+  const tabs = await screen.findByRole("tablist", { name: "상세" });
+  expect(within(tabs).getAllByRole("tab").map((t) => t.textContent?.replace(/\d+$/, ""))).toEqual(["요약", "관계", "기록"]);
+  expect(within(tabs).getByRole("tab", { name: "요약" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("heading", { name: /^라벨/ })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "모두 보기" }));
-  expect(screen.getByRole("heading", { name: /^라벨/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "자세히 보기" })).toBeInTheDocument();
+
+  await user.click(within(tabs).getByRole("tab", { name: /^기록/ }));
+  const line = screen.getByRole("list", { name: "상태와 이벤트" });
+  expect(within(line).getByText(/Started container/)).toBeInTheDocument();
+  expect(screen.getByTestId("location")).toHaveTextContent("panel=history");
 });
