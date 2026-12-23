@@ -38,19 +38,19 @@ export function Integrations() {
       <section aria-label="선택 연동" className="flex flex-col gap-2">
         <h2 className="text-sm font-bold text-ink">선택 연동</h2>
         <p className="text-sm text-ink-2">클러스터에 있는 도구를 설치 값(Helm 의 integrations)으로 골라 켭니다. ‘설치됨 · 꺼짐’ 은 클러스터에서 그 도구의 CRD 를 봤지만 KubeScope 에서 켜지 않은 것입니다.</p>
-        <ul aria-label="연동 목록" className="flex flex-col gap-2">
+        <ul aria-label="연동 목록" className={GRID}>
           {items.map((i) => {
             const st = STATE[i.state] ?? STATE.off;
             return (
-              <li key={i.id} className="rounded-lg border border-line bg-surface px-4 py-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-bold text-ink">{i.name}</span>
-                  <span className={`rounded px-1.5 py-px text-xs font-bold ${st.tone}`}>{st.label}</span>
-                  {i.detail ? <span className="font-mono text-xs text-ink-3">{i.detail}</span> : null}
+              <li key={i.id} className={CARD}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-base font-bold text-ink">{i.name}</span>
+                  <Pill tone={st.tone}>{st.label}</Pill>
                 </div>
-                <p className="mt-1 text-sm text-ink-2">{i.adds}</p>
+                <p className="text-sm text-ink">{i.adds}</p>
+                {i.detail ? <p className="font-mono text-xs break-all text-ink-3">{i.detail}</p> : null}
                 {i.state !== "on" && i.setup ? (
-                  <p className="mt-1 text-xs text-ink-3">
+                  <p className="mt-auto text-xs text-ink-3">
                     켜는 값: <code className="rounded bg-raised px-1 font-mono break-all text-ink-2">{i.setup}</code>
                   </p>
                 ) : null}
@@ -71,16 +71,29 @@ const TONE = {
   off: "bg-raised text-ink-3",
 } as const;
 
+/** 카드 셋씩: 이름과 상태 알약, 켜면 좋아지는 화면, 연결된 곳, 할 일 */
+const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3";
+const CARD = "flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface p-4";
+
+function Pill({ tone, children }: { tone: string; children: ReactNode }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${tone}`}>
+      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
+      {children}
+    </span>
+  );
+}
+
 function Row({ name, label, tone, detail, adds, todo }: { name: string; label: string; tone: keyof typeof TONE; detail?: string; adds: string; todo?: ReactNode }) {
   return (
-    <li className="rounded-lg border border-line bg-surface px-4 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-bold text-ink">{name}</span>
-        <span className={`rounded px-1.5 py-px text-xs font-bold ${TONE[tone]}`}>{label}</span>
-        {detail ? <span className="text-xs text-ink-3">{detail}</span> : null}
+    <li className={CARD}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-base font-bold text-ink">{name}</span>
+        <Pill tone={TONE[tone]}>{label}</Pill>
       </div>
-      <p className="mt-1 text-sm text-ink-2">{adds}</p>
-      {todo ? <p className="mt-1 text-xs text-ink-3">{todo}</p> : null}
+      <p className="text-sm text-ink">{adds}</p>
+      {detail ? <p className="text-xs text-ink-3">{detail}</p> : null}
+      {todo ? <p className="mt-auto text-xs text-ink-3">{todo}</p> : null}
     </li>
   );
 }
@@ -98,7 +111,7 @@ function OutsideLinks() {
     <section aria-label="바깥 연결" className="flex flex-col gap-2">
       <h2 className="text-sm font-bold text-ink">바깥 연결</h2>
       <p className="text-sm text-ink-2">설치 값이 아니라 이 화면들에서 잇습니다.</p>
-      <ul aria-label="바깥 연결 목록" className="flex flex-col gap-2">
+      <ul aria-label="바깥 연결 목록" className={GRID}>
         <Row
           name="챗봇 (chatops)"
           {...(bot == null
