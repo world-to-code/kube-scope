@@ -54,7 +54,7 @@ describe("자세히 보기", () => {
     // 컨테이너는 표로 (init 은 꼬리표), 이름·종류처럼 머리에 있는 것은 기본 정보에서 뺀다
     const table = await screen.findByRole("region", { name: "컨테이너" });
     expect(within(table).getAllByRole("row").map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("web:1"), expect.stringContaining("migrateinit")]));
-    expect(screen.queryByRole("region", { name: "기본 정보" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "기본 정보" })).queryByText("web-1")).toBeNull();
     expect(within(screen.getByRole("region", { name: "라벨" })).getByText("app=web")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "이벤트" })).getByText(/Started container/)).toBeInTheDocument();
 

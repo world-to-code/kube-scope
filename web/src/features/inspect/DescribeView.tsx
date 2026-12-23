@@ -11,13 +11,15 @@ import { useRefTime } from "../../lib/useRefTime";
 import { HpaLine } from "./HpaLine";
 
 /** 오른쪽 칸에 두는 짧은 칸: 기본 정보와 라벨처럼 이름=값 꼴 */
-const SIDE = new Set(["basic", "labels", "selector", "annotations", "finalizers"]);
+const SIDE = new Set(["basic", "hpa", "labels", "selector", "annotations", "finalizers"]);
 /** 이름=값 알약으로 보이는 칸 */
 const CHIPS = new Set(["labels", "selector"]);
 /** 머리와 숫자 카드에 이미 있는 기본 정보 (화면에서는 빼고, 글로 복사할 때만 넣는다) */
 const IN_HEADER = new Set(["이름", "네임스페이스", "종류", "상태", "소유자", "노드", "IP", "준비", "재시작"]);
 /** 왼쪽 위에 따로 그리는 칸 */
-const OWN = new Set(["containers", "init-containers", "conditions", "events"]);
+const OWN = new Set(["containers", "init-containers", "conditions", "events", "workload"]);
+/** 기본 정보 격자에 합치는 짧은 설정 칸 (워크로드의 배포 설정) */
+const INTO_BASIC = ["workload"];
 
 const CARD = "flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-5 py-4";
 const TH = "px-3 py-2 text-left text-xs font-semibold whitespace-nowrap text-ink-3";
@@ -321,6 +323,30 @@ function Children({ items, onSelect }: { items: readonly Resource[]; onSelect: (
   );
 }
 
+/** 기본 정보: 이름 위·값 아래 칸을 세 줄로. 글로 복사는 머리 오른쪽에 */
+function Basic({ rows, copy, onSelect }: { rows: readonly DetailRow[]; copy: string; onSelect: (r: ResourceRef) => void }) {
+  return (
+    <section aria-label="기본 정보" className={CARD}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-bold text-ink">기본 정보</h2>
+        <CopyTextButton text={copy} label="글로 복사" />
+      </div>
+      {rows.length > 0 ? (
+        <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+          {rows.map((r, i) => (
+            <div key={`${r.key}-${i}`} className="flex min-w-0 flex-col gap-0.5">
+              <dt className="text-xs text-ink-3">{r.key}</dt>
+              <dd className={`min-w-0 break-words ${r.tone === "warn" ? "font-bold text-st-degraded" : "text-ink"}`}>
+                <Value row={r} onSelect={onSelect} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </section>
+  );
+}
+
 /** 소유 사슬: ReplicaSet web-7d9f ← Deployment web */
 function Ownership({ owners, onSelect }: { owners: readonly ResourceRef[]; onSelect: (r: ResourceRef) => void }) {
   return (
@@ -356,7 +382,9 @@ export function DescribeView({ data, onSelect, shown = [] }: { data: ResourceDet
   const conditions = byId("conditions");
   const rest = sections.filter((s) => !SIDE.has(s.id) && !OWN.has(s.id));
   const basic = byId("basic");
-  const shortBasic = basic && { ...basic, groups: basic.groups.map((g) => ({ ...g, rows: g.rows.filter((r) => !IN_HEADER.has(r.key) && !shown.includes(r.key) && r.value !== "—") })) };
+  // 제목 있는 묶음(관리하는 Pod 의 라벨 같은)은 한 칸으로: "app=web, tier=front"
+  const merged = INTO_BASIC.flatMap((id) => byId(id)?.groups ?? []).flatMap((g): readonly DetailRow[] => (g.title ? [{ key: g.title, value: g.rows.map((r) => (r.key ? `${r.key}=${r.value}` : r.value)).join(", ") }] : g.rows));
+  const basicRows = [...(basic?.groups ?? []).flatMap((g) => g.rows), ...merged].filter((r) => !IN_HEADER.has(r.key) && !shown.includes(r.key) && r.value !== "—");
   const side = sections.filter((s) => SIDE.has(s.id) && s.id !== "basic");
   const card = (s: DescribeSection, isSide: boolean) =>
     s.open === false ? (
@@ -373,6 +401,7 @@ export function DescribeView({ data, onSelect, shown = [] }: { data: ResourceDet
       <HpaLine data={data} onSelect={onSelect} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
+          <Basic rows={basicRows} copy={describeText(sections)} onSelect={onSelect} />
           {lines.length > 0 ? <Containers lines={lines} title={byId("containers")?.title ?? "컨테이너"} /> : null}
           {conditions ? <Conditions s={conditions} /> : null}
           {rest.filter((s) => s.open !== false).map((s) => card(s, false))}
@@ -382,15 +411,7 @@ export function DescribeView({ data, onSelect, shown = [] }: { data: ResourceDet
         <div className="flex min-w-0 flex-col gap-4">
           {data.owners.length > 0 ? <Ownership owners={data.owners} onSelect={onSelect} /> : null}
           {data.children.length > 0 ? <Children items={data.children} onSelect={onSelect} /> : null}
-          {shortBasic && shortBasic.groups.some((g) => g.rows.length > 0) ? (
-            <Card title="기본 정보" label={shortBasic.title}>
-              <Rows s={shortBasic} side onSelect={onSelect} />
-            </Card>
-          ) : null}
           {side.map((s) => card(s, true))}
-          <div className="flex justify-end">
-            <CopyTextButton text={describeText(sections)} label="글로 복사" />
-          </div>
         </div>
       </div>
     </div>
