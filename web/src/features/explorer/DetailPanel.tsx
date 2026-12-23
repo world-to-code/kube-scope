@@ -8,7 +8,7 @@ import { TargetFixes } from "../fixes/TargetFixes";
 import { incidentsLink, workloadOf } from "../../lib/recordLinks";
 import { useFixesVisible } from "../../lib/useFixesVisible";
 import type { EdgeType, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, ReplayIcon, ShieldIcon, WarnIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, MoreIcon, ReplayIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
@@ -85,15 +85,6 @@ const POD_FIRST = ["containers", "origin", "usage", "logs", "events"];
 const BUTTON = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
 const MENU_ITEM = "inline-flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm font-semibold text-ink hover:bg-raised";
 
-function MoreIcon() {
-  return (
-    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden fill="currentColor">
-      <circle cx="3.5" cy="8" r="1.4" />
-      <circle cx="8" cy="8" r="1.4" />
-      <circle cx="12.5" cy="8" r="1.4" />
-    </svg>
-  );
-}
 
 function orderSections(kind: string, problem: boolean, keep: (id: string) => boolean, parts: ReadonlyArray<readonly [string, ReactElement | null]>): ReactElement[] {
   const shown = parts.filter((p): p is readonly [string, ReactElement] => p[1] !== null && keep(p[0]));
@@ -284,7 +275,7 @@ const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { re
     >
       <KindGlyph kind={resource.kind} size={15} className="shrink-0 text-ink-2" />
       <span className="min-w-0 truncate text-sm font-bold text-ink">{resource.name}</span>
-      <span className="shrink-0 text-xs text-ink-3">{resource.kind.split(".")[0]}</span>
+      <span aria-hidden className="shrink-0 text-xs text-ink-3">{resource.kind.split(".")[0]}</span>
       {bad ? (
         <span className={`ml-auto inline-flex max-w-[40%] shrink-0 items-center gap-1 truncate text-xs font-semibold ${STATUS_TEXT[resource.status]}`}>
           <StatusIcon status={resource.status} reason={resource.reason} size={13} />
@@ -319,7 +310,7 @@ function MiniNode({ r, here, onSelect }: { r: Resource; here?: boolean; onSelect
       {body}
     </span>
   ) : (
-    <button type="button" onClick={() => onSelect(r)} title={`${r.kind} ${r.name}, ${STATUS_LABEL[r.status]}`} className={`${look} hover:bg-raised`}>
+    <button type="button" onClick={() => onSelect(r)} aria-label={`${r.kind} ${r.name}`} title={`${r.kind} ${r.name}, ${STATUS_LABEL[r.status]}`} className={`${look} hover:bg-raised`}>
       {body}
     </button>
   );
