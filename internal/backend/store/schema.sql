@@ -772,3 +772,16 @@ create table if not exists siem_alert (
 );
 create unique index if not exists siem_alert_open on siem_alert (rule, key) where status <> 'closed';
 create index if not exists siem_alert_last on siem_alert (last_at desc);
+
+-- 비용 화면의 단가. 클러스터마다 하나, 없으면 기본 단가(AWS 일반)를 쓴다. 최고 관리자가 바꾸고 감사 기록에 남는다.
+create table if not exists cost_price (
+  cluster_id        text        primary key,
+  mode              text        not null check (mode in ('rate', 'node')),
+  currency          text        not null check (currency in ('USD', 'KRW')),
+  cpu_hour          double precision not null default 0,
+  memory_gb_hour    double precision not null default 0,
+  storage_gb_month  double precision not null default 0,
+  node_month        double precision not null default 0,
+  updated_by        text        not null default '',
+  updated_at        timestamptz not null default now()
+);

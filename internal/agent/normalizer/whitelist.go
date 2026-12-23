@@ -941,6 +941,13 @@ func extractPVC(obj *unstructured.Unstructured) map[string]interface{} {
 	if v, ok, _ := unstructured.NestedString(raw, "spec", "volumeName"); ok {
 		spec["volumeName"] = v
 	}
+	// 크기 (비용 화면): 요청한 크기와 실제로 받은 크기
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "resources", "requests", "storage"); ok && v != "" {
+		spec["request"] = v
+	}
+	if v, ok, _ := unstructured.NestedString(raw, "status", "capacity", "storage"); ok && v != "" {
+		status["capacity"] = v
+	}
 
 	if len(status) > 0 {
 		result["status"] = status
@@ -962,6 +969,11 @@ func extractPV(obj *unstructured.Unstructured) map[string]interface{} {
 	}
 	if v, ok, _ := unstructured.NestedString(raw, "spec", "storageClassName"); ok {
 		spec["storageClassName"] = v
+	}
+
+	// 크기 (비용 화면)
+	if v, ok, _ := unstructured.NestedString(raw, "spec", "capacity", "storage"); ok && v != "" {
+		spec["capacity"] = v
 	}
 
 	// spec.claimRef: namespace + name of the bound PVC

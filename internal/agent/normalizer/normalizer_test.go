@@ -1832,3 +1832,22 @@ func TestExtractPodLimitRanger(t *testing.T) {
 		t.Errorf("길이 %d", got)
 	}
 }
+
+// 비용 화면이 쓰는 저장소 크기: PVC 는 요청 크기와 실제 크기, PV 는 크기만 싣는다.
+func TestExtractStorageSize(t *testing.T) {
+	type m = map[string]interface{}
+	pvc := makeObj("v1", "PersistentVolumeClaim", "shop", "data")
+	pvc.Object["spec"] = m{"volumeName": "pv-1", "resources": m{"requests": m{"storage": "10Gi"}, "limits": m{"storage": "20Gi"}}}
+	pvc.Object["status"] = m{"phase": "Bound", "capacity": m{"storage": "16Gi"}, "accessModes": []interface{}{"ReadWriteOnce"}}
+	b, _ := json.Marshal(extractPVC(pvc))
+	if want := `{"spec":{"request":"10Gi","volumeName":"pv-1"},"status":{"capacity":"16Gi","phase":"Bound"}}`; string(b) != want {
+		t.Errorf("PVC: %s", b)
+	}
+	pv := makeObj("v1", "PersistentVolume", "", "pv-1")
+	pv.Object["spec"] = m{"capacity": m{"storage": "16Gi"}, "hostPath": m{"path": "/hidden"}}
+	pv.Object["status"] = m{"phase": "Released"}
+	b, _ = json.Marshal(extractPV(pv))
+	if want := `{"spec":{"capacity":"16Gi"},"status":{"phase":"Released"}}`; string(b) != want {
+		t.Errorf("PV: %s", b)
+	}
+}

@@ -86,6 +86,8 @@ type Server struct {
 	Cluster string
 	// SIEM 은 보안 관제의 저장소다. 없으면 /api/v1/siem 을 달지 않는다.
 	SIEM SIEM
+	// Cost 는 비용 단가의 저장소다. 없으면 /api/v1/cost/price 를 달지 않는다.
+	Cost Cost
 	// PublicURL 은 브라우저가 여는 이 KubeScope 의 주소다 (PUBLIC_URL). 대화 도구 계정 연결 링크에 쓴다.
 	PublicURL string
 	// Scopes 는 사용자가 볼 수 있는 범위다. 챗봇이 묻는 사람 대신 읽을 범위와 질문방의 대상 확인에 쓴다.
@@ -106,6 +108,9 @@ type handler func(r *http.Request, who store.Actor) (any, error)
 func (s *Server) Routes(mux *http.ServeMux) {
 	if s.SIEM != nil {
 		s.siemRoutes(mux, s.SIEM)
+	}
+	if s.Cost != nil {
+		s.costRoutes(mux, s.Cost)
 	}
 	for pattern, h := range map[string]handler{
 		"GET /api/v1/access/me":              s.me,
