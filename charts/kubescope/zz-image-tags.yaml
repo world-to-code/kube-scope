@@ -1,7 +1,7 @@
 # 생성된 파일이다. 고치지 말고 deploy/ 를 고친 뒤 go run ./hack/genchart 를 돌린다.
 # deploy/base 의 이미지 태그. values 의 image.tags 로 덮어쓸 수 있다.
 agent: fde8c506bcf453b3c670ebefd24fc9dcb8d6da44
-backend: de1ef92677721444078d85ff86063c8d19f7fa1e
-binder: de1ef92677721444078d85ff86063c8d19f7fa1e
-live: de1ef92677721444078d85ff86063c8d19f7fa1e
-web: de1ef92677721444078d85ff86063c8d19f7fa1e
+backend: 187f13a4ac34521c35190397d3cb60f8c578df34
+binder: 187f13a4ac34521c35190397d3cb60f8c578df34
+live: 187f13a4ac34521c35190397d3cb60f8c578df34
+web: 187f13a4ac34521c35190397d3cb60f8c578df34
