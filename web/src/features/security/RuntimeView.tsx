@@ -16,9 +16,9 @@ function withParams(search: string, params: Record<string, string>): string {
   return `?${sp.toString()}`;
 }
 
-const LEVEL: Record<string, { label: string; tone: string; edge: string }> = {
-  critical: { label: "심각", tone: "bg-st-error-soft text-st-error", edge: "border-l-st-error" },
-  anomalous: { label: "이상", tone: "bg-st-degraded-soft text-st-degraded", edge: "border-l-st-degraded" },
+const LEVEL: Record<string, { label: string; tone: string }> = {
+  critical: { label: "심각", tone: "bg-st-error-soft text-st-error" },
+  anomalous: { label: "이상", tone: "bg-st-degraded-soft text-st-degraded" },
 };
 const ENTRY: Record<string, { label: string; hint: string }> = {
   exec: { label: "밖에서 들어온 셸", hint: "kubectl exec 나 KubeScope 터미널처럼 컨테이너 밖에서 들어온 셸입니다. 누가 들어왔는지는 감사 기록에서 봅니다." },
@@ -78,11 +78,11 @@ function RuntimeCard({ j, url }: { j: RuntimeJudgement; url: UrlState }) {
   const at = parseTime(j.at);
   const first = parseTime(j.firstAt);
   const flagged = parseTime(j.flaggedAt);
-  const lv = LEVEL[j.level] ?? { label: j.level, tone: "bg-raised text-ink-2", edge: "border-l-line-strong" };
+  const lv = LEVEL[j.level] ?? { label: j.level, tone: "bg-raised text-ink-2" };
   const entry = ENTRY[j.entry] ?? { label: j.entry, hint: "" };
   const podLink = j.ref ? { pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(j.namespace), uid: j.ref.uid }) } : null;
   return (
-    <li className={`rounded-lg border border-l-4 border-line bg-surface ${lv.edge}`}>
+    <li className={`rounded-lg border bg-surface ${j.level === "critical" ? "border-st-error/50" : "border-line"}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
         <span className={`rounded px-1.5 py-px text-xs font-bold ${lv.tone}`}>{`${lv.label} ${j.score.toFixed(2)}`}</span>
         <KindBadge kind="Pod" />
