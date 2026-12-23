@@ -16,6 +16,7 @@ import { endText } from "../../lib/terminal";
 import { formatFull, parseTime } from "../../lib/time";
 import { useUnsaved } from "../../lib/unsaved";
 import { NodeShellPanel } from "../inspect/NodeShellPanel";
+import { NodeRow } from "./NodeRow";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 
 const TerminalScreen = lazy<React.ComponentType<TerminalScreenProps>>(
@@ -111,21 +112,13 @@ export default function TerminalPage() {
             {nodes.length === 0 ? (
               <p className="text-sm text-ink-3">수집한 노드가 없습니다.</p>
             ) : (
-              <ul className="flex flex-col gap-1">
+              <ul className="flex flex-col">
                 {nodes.map((n) => (
-                  <li
+                  <NodeRow
                     key={n}
-                    className="flex items-center justify-between gap-2"
-                  >
-                    <span className="truncate font-mono text-sm">{n}</span>
-                    <button
-                      type="button"
-                      onClick={() => add({ kind: "node", node: n })}
-                      className={BUTTON}
-                    >
-                      셸
-                    </button>
-                  </li>
+                    node={n}
+                    onOpen={() => add({ kind: "node", node: n })}
+                  />
                 ))}
               </ul>
             )}
