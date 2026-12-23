@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { DeleteResult, ResourceRef } from "../../api/types";
 import { DELETE_KINDS } from "../../lib/changeKinds";
+import { CenterDialog } from "../../components/CenterDialog";
 
 type State = { at: "closed" } | { at: "checking" } | { at: "ready"; result: DeleteResult } | { at: "running" } | { at: "done" } | { at: "failed"; message: string };
 
@@ -72,7 +73,7 @@ export function DeleteAction({ target, open = false }: { target: ResourceRef; op
           삭제
         </button>
       ) : (
-        <section aria-label="삭제" className="flex max-w-xl flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
+        <CenterDialog label="삭제" title={`${kind} ${name} 지우기`} onClose={close}>
           {state.at === "checking" ? (
             <div className="flex flex-wrap items-center gap-2">
               <p>권한과 정책을 확인하는 중입니다. 아직 지우지 않았습니다.</p>
@@ -146,7 +147,7 @@ export function DeleteAction({ target, open = false }: { target: ResourceRef; op
               </button>
             </div>
           )}
-        </section>
+        </CenterDialog>
       )}
     </div>
   );

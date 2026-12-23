@@ -4,6 +4,7 @@ import type { NodeChange, ResourceRef } from "../../api/types";
 import { DrainPanel } from "./DrainPanel";
 import { NodeLogsPanel } from "./NodeLogsPanel";
 import { NodeShellPanel } from "./NodeShellPanel";
+import { CenterDialog } from "../../components/CenterDialog";
 
 type Action = NodeChange["action"];
 type State = { at: "closed" } | { at: "checking" } | { at: "ready" } | { at: "running" } | { at: "done" } | { at: "failed"; message: string };
@@ -110,7 +111,7 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
         </section>
       ) : null}
       {state.at === "closed" ? null : (
-        <section aria-label={LABEL[action]} className="flex max-w-xl flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
+        <CenterDialog label={LABEL[action]} title={`${target.name} ${LABEL[action]}`} onClose={close}>
           {state.at === "checking" ? (
             <div className="flex flex-wrap items-center gap-2">
               <p>권한과 정책을 확인하는 중입니다. 아직 바꾸지 않았습니다.</p>
@@ -157,7 +158,7 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
               </button>
             </div>
           )}
-        </section>
+        </CenterDialog>
       )}
     </div>
   );

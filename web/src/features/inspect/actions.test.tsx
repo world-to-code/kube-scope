@@ -73,7 +73,7 @@ describe("WorkloadActions", () => {
     expect(screen.queryByRole("button", { name: "크기 조정" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "재시작" }));
     await user.click(await screen.findByRole("button", { name: "취소" }));
-    expect(screen.queryByRole("region", { name: "재시작" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "재시작" })).toBeNull();
     expect(sent).toHaveLength(1);
     unmount();
     renderApp(<WorkloadActions target={ref("Pod")} />);
