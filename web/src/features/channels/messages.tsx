@@ -418,11 +418,23 @@ export function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: Cha
   );
 }
 
-/** 글의 첫 줄: 갈래, 시각, 격리와 판단 근거로 가는 길 */
+/** 글을 쓴 쪽: 알림은 보낸 곳, 질문은 사람, 나머지는 챗봇 */
+function speakerOf(m: ChannelMessage): string {
+  if (m.kind === "question") return m.authorName || "질문";
+  if (m.source === "alertmanager") return "Alertmanager";
+  if (m.source === "siem") return "보안 관제";
+  return "챗봇";
+}
+
+/** 글의 첫 줄: 쓴 쪽 · 단계(조사, 수정안 등), 시각, 격리와 판단 근거로 가는 길 */
 function MessageHead({ label, at, m, jailed }: { label: string; at: number; m: ChannelMessage; jailed: Jailed }) {
+  const speaker = speakerOf(m);
   return (
     <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-ink-3">
-      <span className="text-sm font-bold text-ink">{label || "챗봇"}</span>
+      <span className="text-sm text-ink">
+        <b className="font-bold">{speaker}</b>
+        {label && label !== speaker ? <span className="font-semibold text-ink-2">{` · ${label}`}</span> : null}
+      </span>
       <time dateTime={m.createdAt} className="tnum" title={formatFull(at)}>
         {hhmm(at)}
       </time>
