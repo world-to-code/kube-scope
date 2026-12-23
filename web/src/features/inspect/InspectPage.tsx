@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { resourceDetailQuery, resourceUsageQuery } from "../../api/queries";
@@ -34,6 +35,8 @@ import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
 import { Timeline } from "../explorer/Timeline";
 import { INSPECT_FROM, readInspectFrom } from "../../lib/inspectFrom";
+import { useCluster } from "../../lib/cluster";
+import { rememberInspected } from "../../lib/recentInspect";
 
 const TAB = "inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-bold";
 const HEAD_BUTTON = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
@@ -128,6 +131,13 @@ export default function InspectPage() {
   const fixesVisible = useFixesVisible();
   const query = useQuery({ ...resourceDetailQuery(uid, url.at), enabled: uid !== "" });
   const data = query.data;
+  // 최근 본 것 (고르기 화면에 보인다)
+  const cluster = useCluster();
+  const seen = data?.resource;
+  const [sUid, sKind, sNs, sName] = [seen?.uid ?? "", seen?.kind ?? "", seen?.namespace ?? "", seen?.name ?? ""];
+  useEffect(() => {
+    if (sUid) rememberInspected(cluster, { uid: sUid, kind: sKind as ResourceRef["kind"], namespace: sNs, name: sName }, Date.now());
+  }, [cluster, sUid, sKind, sNs, sName]);
 
   if (!data) return query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : <SkeletonRows rows={10} />;
   const r = data.resource;
