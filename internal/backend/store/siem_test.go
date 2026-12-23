@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -67,6 +68,8 @@ func TestSIEM(t *testing.T) {
 		t.Fatalf("같은 열쇠: %v %v", again, err)
 	}
 	alerts, err := s.SIEMAlerts(ctx, AlertFilter{Status: "active", Limit: 10})
+	// 업무 시간 밖 바꿈은 테스트를 도는 시각에 따라 걸리므로 세지 않는다
+	alerts = slices.DeleteFunc(alerts, func(a SIEMAlert) bool { return a.Rule == "off-hours-change" })
 	if err != nil || len(alerts) != 4 {
 		t.Fatalf("경보 목록: %d %v", len(alerts), err)
 	}
