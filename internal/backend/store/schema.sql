@@ -61,6 +61,7 @@ end $$;
 create index if not exists resource_observation_uid on resource_observation (cluster_id, uid, observed_at desc, seq desc);
 create index if not exists resource_observation_ns on resource_observation (cluster_id, namespace, observed_at);
 create index if not exists resource_observation_time on resource_observation (observed_at);
+create index if not exists resource_observation_recent on resource_observation (cluster_id, observed_at desc, seq desc);
 -- 격리된 파드의 부분 색인은 설정한 격리 라벨로 Migrate 가 만든다 (resource_observation_quarantine_<라벨 해시>).
 -- 예전 판은 security.kube-chatops/quarantine 의 색인을 해시 없는 이름으로 만들었다. 그 라벨의 해시 이름으로 바꿔 다시 만들지 않게 한다.
 do $$ begin
@@ -109,6 +110,38 @@ select l.cluster_id, l.uid, o.owner_uid, o.owner_group, o.owner_kind, o.owner_na
   from (select distinct on (cluster_id, uid) cluster_id, uid, owner_refs, observed_at from resource_observation
          order by cluster_id, uid, deleted, observed_at desc, seq desc) l, resource_owner_of(l.owner_refs) o
  where not exists (select 1 from resource_owner)
+on conflict do nothing;
+
+-- 리소스마다 마지막 관측 하나와 처음 본 때. 지금 상태를 읽을 때 7일치 관측을 훑지 않게 트리거로 맞춘다.
+create table if not exists resource_latest (
+  cluster_id  text        not null,
+  uid         text        not null,
+  seq         bigint      not null,
+  observed_at timestamptz not null,
+  deleted     boolean     not null,
+  first_seen  timestamptz not null,
+  primary key (cluster_id, uid)
+);
+create or replace function resource_latest_track() returns trigger language plpgsql as $$
+begin
+  insert into resource_latest as t (cluster_id, uid, seq, observed_at, deleted, first_seen)
+  values (new.cluster_id, new.uid, new.seq, new.observed_at, new.event_type = 'Deleted', new.observed_at)
+  on conflict (cluster_id, uid) do update set
+    seq = case when (excluded.observed_at, excluded.seq) >= (t.observed_at, t.seq) then excluded.seq else t.seq end,
+    deleted = case when (excluded.observed_at, excluded.seq) >= (t.observed_at, t.seq) then excluded.deleted else t.deleted end,
+    observed_at = greatest(t.observed_at, excluded.observed_at),
+    first_seen = least(t.first_seen, excluded.first_seen);
+  return null;
+end $$;
+create or replace trigger resource_latest_track after insert on resource_observation
+  for each row execute function resource_latest_track();
+-- 처음 한 번, 이미 있는 관측으로 채운다.
+insert into resource_latest (cluster_id, uid, seq, observed_at, deleted, first_seen)
+select l.cluster_id, l.uid, l.seq, l.observed_at, l.deleted, f.first_seen
+  from (select distinct on (cluster_id, uid) cluster_id, uid, seq, observed_at, deleted from resource_observation
+         order by cluster_id, uid, observed_at desc, seq desc) l
+  join (select cluster_id, uid, min(observed_at) as first_seen from resource_observation group by cluster_id, uid) f using (cluster_id, uid)
+ where not exists (select 1 from resource_latest)
 on conflict do nothing;
 
 -- 전체 목록: API 서버가 제공하는 모든 종류와 그 리소스의 이름. 지금 것만 두고 이력은 남기지 않는다.
