@@ -10,7 +10,8 @@ import { containerNames } from "../../lib/containers";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { UNLINKED_KINDS } from "../../lib/graph";
-import { groupOfKind } from "../../lib/resourceTable";
+import { groupOfKind, summaryFacts } from "../../lib/resourceTable";
+import { useRefTime } from "../../lib/useRefTime";
 import { canReplay } from "../../lib/replay";
 import { incidentsLink, workloadOf } from "../../lib/recordLinks";
 import { useFixesVisible } from "../../lib/useFixesVisible";
@@ -47,6 +48,7 @@ export default function InspectPage() {
     else void navigate(-1);
   };
   const live = useLiveValues();
+  const refTime = useRefTime();
   // 수정안은 챗봇이 보는 (이 KubeScope 의) 클러스터의 것만 있다
   const fixesVisible = useFixesVisible();
   const query = useQuery({ ...resourceDetailQuery(uid, url.at), enabled: uid !== "" });
@@ -74,6 +76,10 @@ export default function InspectPage() {
   };
   const onSelect = (next: ResourceRef) => void navigate({ pathname: `/inspect/${encodeURIComponent(next.uid)}`, search: carrySearch(url) });
   const group = groupOfKind(r.kind);
+  // 숫자 카드: 종류의 표 열에서 앞의 넷 (단계·IP 처럼 글인 것은 빼고)
+  const cards = summaryFacts(r, { refTime })
+    .filter((f) => !["단계", "IP", "노드", "이미지"].includes(f.label))
+    .slice(0, 4);
   const from = readInspectFrom(sp.get("from"));
   const origin = from ? INSPECT_FROM[from] : null;
   // 위치 줄의 앞 칸들. 첫 칸을 누르면 들어온 곳으로 돌아간다 (기록이 있으면 뒤로, 없으면 그 화면을 새로 연다).
@@ -124,17 +130,17 @@ export default function InspectPage() {
           </span>
           <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
           {canReplay(workload.kind) ? (
-            <Link to={incidentsLink(workload)} className="text-sm font-bold text-accent hover:underline">
+            <Link to={incidentsLink(workload)} className="text-sm font-bold text-link hover:underline">
               장애 기록
             </Link>
           ) : null}
           {!UNLINKED_KINDS.has(r.kind) ? (
-            <Link to={{ pathname: "/explore", search: carrySearch(url, { uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }} className="text-sm font-bold text-accent hover:underline">
+            <Link to={{ pathname: "/explore", search: carrySearch(url, { uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }} className="text-sm font-bold text-link hover:underline">
               관계 그래프
             </Link>
           ) : null}
           {group ? (
-            <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className="text-sm font-bold text-accent hover:underline">
+            <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className="text-sm font-bold text-link hover:underline">
               목록에서 보기
             </Link>
           ) : null}
@@ -151,13 +157,23 @@ export default function InspectPage() {
             <NodeActions key={r.uid} target={r} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
           </div>
         ) : null}
+        {cards.length > 0 ? (
+          <dl aria-label="한눈에" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {cards.map((f) => (
+              <div key={f.label} className="rounded-lg border border-line bg-surface px-3 py-2" title={f.title}>
+                <dt className="text-xs text-ink-3">{f.label}</dt>
+                <dd className={`tnum mt-0.5 truncate text-lg font-bold ${f.tone === "warn" ? "text-st-degraded" : "text-ink"}`}>{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         {fixesVisible ? <TargetFixes {...workload} /> : null}
         <nav aria-label="보기" className="mt-1 -mb-px flex gap-1">
           {views.map((v) => {
             const on = v === view;
             const Icon = VIEW_ICON[v];
             return (
-              <button key={v} type="button" aria-current={on ? "page" : undefined} onClick={() => show(v)} className={`${TAB} ${on ? "border-accent text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
+              <button key={v} type="button" aria-current={on ? "page" : undefined} onClick={() => show(v)} className={`${TAB} ${on ? "border-ink text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
                 <Icon width={16} height={16} />
                 {VIEW_LABEL[v]}
               </button>

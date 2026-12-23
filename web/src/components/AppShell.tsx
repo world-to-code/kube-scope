@@ -1,3 +1,4 @@
+import { readInspectFrom } from "../lib/inspectFrom";
 import { readVia } from "../lib/replay";
 import { KubectlBar } from "./KubectlBar";
 import { ClusterPicker } from "./ClusterPicker";
@@ -426,6 +427,9 @@ function Rail({
   const onExplore = location.pathname.startsWith("/explore");
   const onReplay = location.pathname.startsWith("/replay/");
   const via = readVia(new URLSearchParams(location.search).get("via"));
+  // 자세히 보기는 들어온 곳(?from=)의 메뉴를 그대로 강조한다
+  const onInspect = /^\/inspect(\/|$)/.test(location.pathname);
+  const inspectFrom = onInspect ? readInspectFrom(new URLSearchParams(location.search).get("from")) : null;
   const carry = scopedCarry(location.pathname, carrySearch(url));
 
   // 탐색기 안에서 보기만 바꿀 때는 고른 리소스와 필터를 그대로 둔다.
@@ -495,7 +499,9 @@ function Rail({
           to={exploreTo(onExplore && url.tab === "events" ? "events" : "changes")}
           active={
             (onExplore && (url.tab === "changes" || url.tab === "events")) ||
-            (onReplay && (via === "changes" || via === "events"))
+            (onReplay && (via === "changes" || via === "events")) ||
+            inspectFrom === "changes" ||
+            inspectFrom === "events"
           }
           compact={compact}
           icon={<ChangesIcon {...iconSize} />}
@@ -508,7 +514,7 @@ function Rail({
         <RailLink
           to={exploreTo("graph")}
           active={
-            (onExplore && url.tab === "graph") || (onReplay && via === "graph")
+            (onExplore && url.tab === "graph") || (onReplay && via === "graph") || inspectFrom === "graph"
           }
           compact={compact}
           icon={<GraphIcon {...iconSize} />}
@@ -525,7 +531,7 @@ function Rail({
         </RailLink>
         <RailLink
           to={{ pathname: "/inspect", search: carry }}
-          active={/^\/inspect(\/|$)/.test(location.pathname)}
+          active={onInspect && inspectFrom === null}
           compact={compact}
           icon={<FileIcon {...iconSize} />}
         >
