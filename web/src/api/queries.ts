@@ -1048,6 +1048,9 @@ export const MAX_LIVE_SPAN_MS = 24 * 3_600_000 - 2 * 60_000;
  * 배포 기록. `live` 는 구간의 끝이 "지금" 인가 — 그럴 때만 전역 갱신 설정을 따르고(느린 묶음), 고정된 과거 구간은 다시 받지 않는다.
  * live 일 때는 to 를 보내지 않아 서버가 지금까지를 돌려주게 하고, 키도 움직이지 않게 한다.
  */
+/** 배포 목록이 커밋 설명을 다 받지 못했을 때 다시 묻는 간격 */
+const DESCRIBE_RETRY_MS = 2_000;
+
 export const rolloutsQuery = (p: {
   namespace: string | null;
   spanMs: number;
@@ -1069,7 +1072,8 @@ export const rolloutsQuery = (p: {
         signal,
       );
     },
-    refetchInterval: slow(p.at),
+    // 커밋 설명을 기다리는 중이면 곧 다시 묻는다 (서버가 뒤에서 마친 답을 기억한다)
+    refetchInterval: (q) => (q.state.data?.describing ? DESCRIBE_RETRY_MS : slow(p.at)()),
     staleTime: stale(p.at),
     placeholderData: keepPreviousData,
   });

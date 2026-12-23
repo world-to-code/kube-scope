@@ -518,6 +518,8 @@ export interface RolloutsResponse {
   items: Rollout[];
   /** 옛 백엔드는 보내지 않는다 */
   syncs?: RolloutSync[];
+  /** 커밋 설명을 아직 다 받지 못했다. 곧 다시 물으면 붙는다 */
+  describing?: boolean;
 }
 
 export interface RolloutsParams {
