@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailBlocks, secondaryNetworks, type DetailBlock } from "./detail";
+import { containerLines, detailBlocks, secondaryNetworks, type DetailBlock } from "./detail";
 
 const find = (bs: DetailBlock[], id: string) => bs.find((b) => b.id === id);
 const rows = (b: DetailBlock | undefined) => (b?.groups ?? []).flatMap((g) => g.rows.map((r) => [r.key, r.value]));
@@ -160,5 +160,28 @@ describe("보조 네트워크", () => {
   it("이름, 인터페이스, 주소", () => {
     expect(secondaryNetworks({ networks: [{ name: "shop/macvlan", interface: "net1", ips: ["192.168.1.5"] }, { name: "b" }] })).toBe("shop/macvlan (net1, 192.168.1.5), b");
     expect(secondaryNetworks({})).toBe("");
+  });
+});
+
+describe("컨테이너 표", () => {
+  it("상태·직전 종료·요청·한도를 한 줄로, init 은 뒤에, LimitRange 가 채운 값은 따로", () => {
+    const lines = containerLines({
+      spec: {
+        limitRanger: "LimitRanger plugin set: cpu request for container app",
+        containers: [{ name: "app", image: "r.io/shop/web:1", resources: { requests: { cpu: "100m", memory: "128Mi" }, limits: { memory: "256Mi" } } }],
+        initContainers: [{ name: "migrate", image: "m:1" }],
+      },
+      status: {
+        containerStatuses: [{ name: "app", ready: false, restartCount: 4, state: { waiting: { reason: "CrashLoopBackOff" } }, lastState: { terminated: { reason: "OOMKilled", exitCode: 137 } } }],
+      },
+    });
+    expect(lines.map((l) => [l.name, l.init])).toEqual([["app", false], ["migrate", true]]);
+    const [app] = lines;
+    expect(app).toMatchObject({ ready: false, state: "대기 (CrashLoopBackOff)", warn: true, last: "OOMKilled · 코드 137", restarts: 4, memory: { request: "128Mi", limit: "256Mi" }, cpu: { request: "100m", limit: "" }, defaulted: ["cpu request"] });
+    expect(lines[1]).toMatchObject({ ready: null, state: "", restarts: null });
+  });
+
+  it("워크로드는 만들 Pod(template) 의 컨테이너", () => {
+    expect(containerLines({ spec: { template: { containers: [{ name: "web", image: "w:2" }] } } }).map((l) => l.image)).toEqual(["w:2"]);
   });
 });

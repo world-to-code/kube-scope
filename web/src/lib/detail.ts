@@ -282,6 +282,63 @@ function containerGroups(spec: Obj, status: Obj): DetailGroup[] {
   });
 }
 
+/** 컨테이너 표의 한 줄 */
+export interface ContainerLine {
+  name: string;
+  image: string;
+  init: boolean;
+  /** 준비 여부. 상태를 모르면 null */
+  ready: boolean | null;
+  /** "실행 중", "대기 (CrashLoopBackOff)" */
+  state: string;
+  warn: boolean;
+  /** 직전 종료: "Error · 코드 1", 메시지가 있으면 message */
+  last: string;
+  lastMessage: string;
+  restarts: number | null;
+  cpu: { request: string; limit: string };
+  memory: { request: string; limit: string };
+  /** LimitRange 가 채운 값: "cpu request" 같은 이름 */
+  defaulted: string[];
+  /** 포트, 상태 검사, 이미지 받기 */
+  setup: DetailRow[];
+}
+
+/** Pod(또는 워크로드의 template)의 컨테이너를 표로 볼 수 있게 한 줄씩 */
+export function containerLines(detail: unknown): ContainerLine[] {
+  const d = obj(detail);
+  const spec = obj(d.spec);
+  const status = obj(d.status);
+  const pod = isObj(spec.template) ? obj(spec.template) : spec;
+  const filled = limitRangerFilled(str(pod.limitRanger));
+  const byName = new Map([...list(status.containerStatuses), ...list(status.initContainerStatuses)].map((x) => [str(x.name), x]));
+  const line = (c: Obj, init: boolean): ContainerLine => {
+    const st = byName.get(str(c.name));
+    const res = obj(c.resources);
+    const requests = obj(res.requests);
+    const limits = obj(res.limits);
+    const state = containerState(st);
+    const term = obj(obj(st?.lastState).terminated);
+    const code = str(term.exitCode);
+    return {
+      name: str(c.name),
+      image: str(c.image),
+      init,
+      ready: typeof st?.ready === "boolean" ? st.ready : null,
+      state: state.text,
+      warn: state.warn,
+      last: str(term.reason) ? `${str(term.reason)}${code ? ` · 코드 ${code}` : ""}` : "",
+      lastMessage: str(term.message),
+      restarts: typeof st?.restartCount === "number" ? st.restartCount : null,
+      cpu: { request: str(requests.cpu), limit: str(limits.cpu) },
+      memory: { request: str(requests.memory), limit: str(limits.memory) },
+      defaulted: [...(filled.get(str(c.name)) ?? [])],
+      setup: containerSetup(c),
+    };
+  };
+  return [...list(pod.containers).map((c) => line(c, false)), ...list(pod.initContainers).map((c) => line(c, true))];
+}
+
 function capacityRows(status: Obj): DetailRow[] {
   const cap = obj(status.capacity);
   const alloc = obj(status.allocatable);

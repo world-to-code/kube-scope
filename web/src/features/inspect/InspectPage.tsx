@@ -1,7 +1,7 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { resourceDetailQuery } from "../../api/queries";
-import type { ResourceRef } from "../../api/types";
+import { podUsageQuery, resourceDetailQuery } from "../../api/queries";
+import type { PodUsage, ResourceDetail, ResourceRef } from "../../api/types";
 import { ChevronRightIcon, LogsIcon, MoreIcon, ReplayIcon, ShellIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -14,7 +14,8 @@ import { containerNames } from "../../lib/containers";
 import { namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { UNLINKED_KINDS } from "../../lib/graph";
-import { groupOfKind, summaryFacts } from "../../lib/resourceTable";
+import { bytesText, coresText, groupOfKind, parseQuantity, summaryFacts } from "../../lib/resourceTable";
+import { containerLines, type ContainerLine } from "../../lib/detail";
 import { useRefTime } from "../../lib/useRefTime";
 import { canReplay, replaySearch } from "../../lib/replay";
 import { incidentsLink, workloadOf } from "../../lib/recordLinks";
@@ -40,6 +41,63 @@ const MENU_ITEM = "flex h-9 items-center rounded-md px-2.5 text-sm font-semibold
 
 type View = "describe" | "logs" | "yaml" | "terminal" | "history";
 const VIEW_LABEL: Record<View, string> = { describe: "정보", logs: "로그", yaml: "YAML", terminal: "터미널", history: "기록" };
+
+interface GlanceCard {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: "warn" | "error";
+}
+
+/** 지금 Pod 의 메모리·CPU 를 한도와 함께 (사용량을 모으는 설치에서만). 한도가 없으면 요청 대비 */
+function usageCards(r: ResourceDetail, usage: readonly PodUsage[] | undefined): GlanceCard[] {
+  const last = usage?.find((u) => u.uid === r.uid)?.points.at(-1);
+  if (!last) return [];
+  const lines = containerLines(r.detail).filter((l) => !l.init);
+  const total = (pick: (l: ContainerLine) => string, scale: number) => {
+    const xs = lines.map((l) => parseQuantity(pick(l)));
+    return xs.length > 0 && xs.every((x) => x !== null) ? xs.reduce<number>((a, x) => a + (x ?? 0), 0) * scale : null;
+  };
+  const card = (label: string, used: number, limit: number | null, request: number | null, fmt: (n: number) => string): GlanceCard => {
+    const base = limit ?? request;
+    const ratio = base ? used / base : null;
+    const sub = base ? `${limit ? "한도" : "요청"} ${fmt(base)} · ${Math.round((ratio ?? 0) * 100)}%` : "한도 없음";
+    const tone = limit && ratio !== null && ratio >= 0.9 ? "error" : limit && ratio !== null && ratio >= 0.75 ? "warn" : undefined;
+    return { label, value: fmt(used), sub, ...(tone ? { tone } : {}) };
+  };
+  const cores = (n: number) => (n >= 1 ? `${coresText(n)}코어` : `${Math.round(n * 1000)}m`);
+  return [
+    card("메모리", last[2], total((l) => l.memory.limit, 1), total((l) => l.memory.request, 1), (n) => bytesText(n).replace(/\.0(?=[KMGT]i$)/, "")),
+    card("CPU", last[1] / 1e6, total((l) => l.cpu.limit, 1), total((l) => l.cpu.request, 1), cores),
+  ];
+}
+
+/** 머리의 숫자 카드: 상태, 종류별 숫자 (Pod 는 재시작·메모리·CPU) */
+function Glance({ r, cards, since, at }: { r: ResourceDetail; cards: readonly GlanceCard[]; since: string; at: string | null }) {
+  const pod = r.kind === "Pod" && !r.deleted;
+  const usage = useQuery(podUsageQuery(r.namespace || null, at, pod)).data?.items;
+  const shown = pod ? [...cards, ...usageCards(r, usage)].filter((c) => c.label !== "준비" || !cards.some((x) => x.label === "재시작")).slice(0, 3) : cards.slice(0, 3);
+  const ready = pod ? cards.find((c) => c.label === "준비") : undefined;
+  return (
+    <dl aria-label="한눈에" className={`mt-4 grid grid-cols-2 gap-3 ${CARD_COLS[shown.length + 1] ?? ""}`}>
+      <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
+        <dt className="text-xs font-semibold text-ink-2">상태</dt>
+        <dd className={`mt-1 truncate font-bold ${(r.reason || "").length > 18 ? "text-lg leading-8" : "text-2xl"} ${STATUS_TEXT[r.status]}`} title={r.reason || STATUS_LABEL[r.status]}>{r.reason || STATUS_LABEL[r.status]}</dd>
+        <dd className="mt-0.5 text-xs text-ink-3">
+          <TimeText iso={since} relative={false} className="[&>span]:font-normal [&>span]:text-ink-3" /> 부터
+          {ready ? ` · 준비 ${ready.value}` : ""}
+        </dd>
+      </div>
+      {shown.map((f) => (
+        <div key={f.label} className="rounded-xl border border-line bg-surface px-4 py-3.5" title={f.sub}>
+          <dt className="text-xs font-semibold text-ink-2">{f.label}</dt>
+          <dd className={`tnum mt-1 truncate text-2xl font-bold ${f.tone === "error" ? "text-st-error" : f.tone === "warn" ? "text-st-degraded" : "text-ink"}`}>{f.value}</dd>
+          {f.sub ? <dd className="mt-0.5 truncate text-xs text-ink-3">{f.sub}</dd> : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 /** 리소스 하나를 전체 너비로 본다: 정보(describe), 로그, YAML, 터미널. */
 export default function InspectPage() {
@@ -85,7 +143,8 @@ export default function InspectPage() {
   // 숫자 카드: 종류의 표 열에서 앞의 넷 (단계·IP 처럼 글인 것은 빼고)
   const cards = summaryFacts(r, { refTime })
     .filter((f) => !["단계", "IP", "노드", "이미지"].includes(f.label))
-    .slice(0, 4);
+    .slice(0, 4)
+    .map((f): GlanceCard => ({ label: f.label, value: f.value, ...(f.title ? { sub: f.title } : {}), ...(f.tone === "warn" || f.tone === "error" ? { tone: f.tone } : {}) }));
   const from = readInspectFrom(sp.get("from"));
   const origin = from ? INSPECT_FROM[from] : null;
   // 위치 줄의 앞 칸들. 첫 칸을 누르면 들어온 곳으로 돌아간다 (기록이 있으면 뒤로, 없으면 그 화면을 새로 연다).
@@ -212,22 +271,7 @@ export default function InspectPage() {
             <NodeActions key={r.uid} target={r} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
           </div>
         ) : null}
-        <dl aria-label="한눈에" className={`mt-4 grid grid-cols-2 gap-3 ${CARD_COLS[Math.min(4, cards.slice(0, 3).length + 1)] ?? ""}`}>
-          <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
-            <dt className="text-xs font-semibold text-ink-2">상태</dt>
-            <dd className={`mt-1 truncate text-2xl font-bold ${STATUS_TEXT[r.status]}`}>{r.reason || STATUS_LABEL[r.status]}</dd>
-            <dd className="mt-0.5 text-xs text-ink-3">
-              <TimeText iso={since} relative={false} className="[&>span]:font-normal [&>span]:text-ink-3" /> 부터
-            </dd>
-          </div>
-          {cards.slice(0, 3).map((f) => (
-            <div key={f.label} className="rounded-xl border border-line bg-surface px-4 py-3.5" title={f.title}>
-              <dt className="text-xs font-semibold text-ink-2">{f.label}</dt>
-              <dd className={`tnum mt-1 truncate text-2xl font-bold ${f.tone === "error" ? "text-st-error" : f.tone === "warn" ? "text-st-degraded" : "text-ink"}`}>{f.value}</dd>
-              {f.title ? <dd className="mt-0.5 truncate text-xs text-ink-3">{f.title}</dd> : null}
-            </div>
-          ))}
-        </dl>
+        <Glance r={r} cards={cards} since={since} at={url.at} />
         {fixesVisible ? <TargetFixes {...workload} /> : null}
         <div role="tablist" aria-label="보기" className="mt-3 -mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]">
           {views.map((v) => {
@@ -255,7 +299,7 @@ export default function InspectPage() {
       ) : r.detail === null || r.detail === undefined ? (
         <EmptyState title="수집한 정보가 없습니다" hint="다음에 바뀔 때 수집됩니다." />
       ) : (
-        <DescribeView data={data} onSelect={onSelect} />
+        <DescribeView data={data} onSelect={onSelect} shown={cards.map((c) => c.label)} />
       )}
     </div>
   );
