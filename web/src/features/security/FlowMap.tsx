@@ -1,3 +1,4 @@
+import { policyPath, policySearch } from "../../lib/policyPath";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { NetworkPolicyInfo } from "../../api/types";
@@ -171,12 +172,9 @@ export function PolicyNames({ policies }: { policies: readonly NetworkPolicyInfo
   return (
     <ul aria-label="걸린 정책" className="flex min-w-0 flex-wrap gap-1.5">
       {policies.map((p) => {
-        const sp = new URLSearchParams(carrySearch(url));
-        sp.set("view", "policies");
-        sp.set("policy", p.uid);
         return (
           <li key={p.uid}>
-            <Link to={{ pathname: "/network", search: `?${sp.toString()}` }} title={`${p.kind} ${p.name}`} className="inline-flex h-7 items-center gap-1 rounded-full border border-line-strong px-2.5 text-xs font-semibold text-ink hover:border-accent hover:text-accent">
+            <Link to={{ pathname: policyPath(p), search: policySearch(p, carrySearch(url)) }} title={`${p.kind} ${p.name}`} className="inline-flex h-7 items-center gap-1 rounded-full border border-line-strong px-2.5 text-xs font-semibold text-ink hover:border-accent hover:text-accent">
               {p.name}
               <ArrowRightIcon width={11} height={11} className="text-ink-3" />
             </Link>

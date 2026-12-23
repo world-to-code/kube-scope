@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHandlers } from "../../../mock/handlers";
 import { buildWorld } from "../../../mock/world";
 import { answer } from "../../demo/install";
 import { impactKey, impactRows, isNetworkPolicyText, stateText } from "../../lib/reach";
-import { PoliciesView } from "./PoliciesView";
+import PolicyDetail from "./PolicyDetail";
 import { PolicyPreview } from "./ReachImpact";
 
 const wrap = (path: string, node: React.ReactNode) =>
@@ -24,7 +24,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("네트워크 정책", () => {
   it("변경을 펼치면 달라진 통신과 앞뒤 규칙이 보인다", async () => {
-    wrap("/network?view=policies&part=changes", <PoliciesView />);
+    wrap(
+      `/network/policies/payments/pg-gateway-egress?kind=CiliumNetworkPolicy&tab=history`,
+      <Routes>
+        <Route path="/network/policies/:ns/:name" element={<PolicyDetail />} />
+      </Routes>,
+    );
     const row = await screen.findByText("바꿈");
     const item = row.closest("details") as HTMLDetailsElement;
     item.open = true;
@@ -32,6 +37,24 @@ describe("네트워크 정책", () => {
     expect(await within(item).findByRole("region", { name: "범위가 바뀜" })).toBeTruthy();
     expect(within(item).getAllByText(/toss\.im/).length).toBeGreaterThan(0);
     expect(within(item).getByText("바뀌기 전")).toBeTruthy();
+  });
+
+  it("정책 상세는 규칙과 적용된 파드, 지금 정책에서 시작하는 미리 보기를 보인다", async () => {
+    const detail = (tab = "") =>
+      wrap(
+        `/network/policies/shop/shop-ingress${tab}`,
+        <Routes>
+          <Route path="/network/policies/:ns/:name" element={<PolicyDetail />} />
+        </Routes>,
+      );
+    const view = detail();
+    expect(await screen.findByRole("heading", { level: 1, name: "shop-ingress" })).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "위치" }).textContent).toContain("정책");
+    expect(within(screen.getByRole("region", { name: "적용된 파드" })).getAllByRole("listitem").length).toBeGreaterThan(0);
+    view.unmount();
+    detail("?tab=preview");
+    expect(await screen.findByText("지금 정책에서 시작합니다. 고친 뒤 통신 영향을 봅니다.")).toBeTruthy();
+    expect(screen.queryByText("예시")).toBeNull();
   });
 
   it("적용 전 정책이 막을 통신을 보여 준다", async () => {

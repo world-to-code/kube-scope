@@ -57,6 +57,7 @@ const IncidentPage = lazy(() => import("./features/incidents/IncidentPage"));
 const IncidentsPage = lazy(() => import("./features/incidents/IncidentsPage"));
 const SecurityPage = lazy(() => import("./features/security/SecurityPage"));
 const NetworkPage = lazy(() => import("./features/security/NetworkPage"));
+const PolicyDetailPage = lazy(() => import("./features/security/PolicyDetail"));
 const AccessPage = lazy(() => import("./features/access/AccessPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
 const AuditPage = lazy(() => import("./features/audit/AuditPage"));
@@ -112,6 +113,7 @@ export const router = createBrowserRouter(
         { path: "logs", element: <LogsRedirect /> },
         { path: "security", element: <SecurityPage /> },
         { path: "network", element: <NetworkPage /> },
+        { path: "network/policies/:ns/:name", element: <PolicyDetailPage /> },
         { path: "channels/:id?", element: <ChannelsPage /> },
         { path: "fixes/:id?", element: <FixesPage /> },
         { path: "access", element: <AccessPage /> },
