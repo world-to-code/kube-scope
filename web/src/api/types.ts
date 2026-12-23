@@ -1797,6 +1797,16 @@ export interface ChannelMatcher {
   value: string;
 }
 
+/** 연결 조건을 지난 days 일의 알림·챗봇 글에 대어 본 수 (같은 알림은 한 번) */
+export interface RoutePreview {
+  days: number;
+  total: number;
+  match: number;
+  /** match 가운데 지금 "기타 알림"에 있는 수 */
+  unsorted: number;
+  partial?: boolean;
+}
+
 export interface ChannelRoute {
   /** any: Alertmanager 알림과 챗봇 글 모두 */
   source: "any" | "alertmanager" | "chatops" | "siem";

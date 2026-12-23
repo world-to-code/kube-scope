@@ -16,6 +16,7 @@ import type {
   FixPull,
   ManifestFacts,
   ChannelRoute,
+  RoutePreview,
   ClusterEntry,
   GitHubMe,
   FixReviewAction,
@@ -589,6 +590,12 @@ export const api = {
     body: { name: string; description: string; routes: ChannelRoute[] },
   ) => {
     await send("PUT", `/channels/${encodeURIComponent(id)}`, body);
+  },
+
+  /** 저장 전에: 이 연결 조건을 지난 7일의 글에 대어 본 수 */
+  previewRoutes: async (id: string, routes: ChannelRoute[]) => {
+    const res = await send("POST", `/channels/${encodeURIComponent(id)}/routes/preview`, { routes });
+    return (await res.json()) as RoutePreview;
   },
 
   roomAccess: (signal?: AbortSignal) =>

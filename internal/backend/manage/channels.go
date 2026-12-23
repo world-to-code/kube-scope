@@ -36,6 +36,7 @@ type Channels interface {
 	Ask(ctx context.Context, who store.Actor, channel, thread, text string, about *store.About) (int64, error)
 	AskHeld(ctx context.Context, who store.Actor, channel, thread, text string, about *store.About, outside []string) (int64, error)
 	ChannelRoutesOf(ctx context.Context, channel string) ([]store.ChannelRoute, error)
+	PreviewRoutes(ctx context.Context, who store.Actor, channel string, routes []store.ChannelRoute, days int) (store.RoutePreview, error)
 	WidenQuestion(ctx context.Context, who store.Actor, channel string, id int64, wide bool) error
 	TakeQuestions(ctx context.Context, h store.Hook, limit int) ([]store.Question, error)
 	Act(ctx context.Context, who store.Actor, channel string, message int64, action string) error
@@ -55,6 +56,7 @@ func (s *Server) ChannelRoutes(mux *http.ServeMux, c Channels) {
 		"GET /api/v1/channels":                              s.channels(c),
 		"POST /api/v1/channels":                             s.createChannel(c),
 		"PUT /api/v1/channels/{id}":                         s.updateChannel(c),
+		"POST /api/v1/channels/{id}/routes/preview":         s.previewRoutes(c),
 		"DELETE /api/v1/channels/{id}":                      s.remove(c.DeleteChannel),
 		"GET /api/v1/channels/{id}/messages":                s.messages(c),
 		"POST /api/v1/channels/{id}/read":                   s.markRead(c),
@@ -112,6 +114,17 @@ func (s *Server) updateChannel(c Channels) handler {
 			return nil, err
 		}
 		return nil, c.UpdateChannel(r.Context(), who, r.PathValue("id"), in.Name, in.Description, in.Routes)
+	}
+}
+
+// previewRoutes 는 저장 전에 연결 조건을 지난 7일의 글에 대어 본 수를 준다.
+func (s *Server) previewRoutes(c Channels) handler {
+	return func(r *http.Request, who store.Actor) (any, error) {
+		var in struct{ Routes []store.ChannelRoute }
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return c.PreviewRoutes(r.Context(), who, r.PathValue("id"), in.Routes, 7)
 	}
 }
 
