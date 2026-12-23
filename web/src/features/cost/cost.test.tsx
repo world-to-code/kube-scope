@@ -27,6 +27,10 @@ function setup(path: string, root = true, report: CostReport = REPORT) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const u = new URL(String(input), "http://x");
+      if (init?.method === "POST" && u.pathname === "/api/v1/fixes/request") {
+        put.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify({ id: 7, hypothesis: "x" }), { status: 200 });
+      }
       if (init?.method === "PUT") {
         put.push(JSON.parse(String(init.body)));
         return new Response(JSON.stringify({ ...report.price, default: false }), { status: 200 });
@@ -102,6 +106,15 @@ describe("비용 화면", () => {
     expect(within(panel).getByRole("list", { name: "영향" })).toHaveTextContent(`월 ${money(80, "USD")} 줄어듦`);
     expect(panel).toHaveTextContent("kubectl -n shop set resources deploy/web --requests=cpu=120m,memory=240Mi");
     expect(await within(panel).findByRole("link", { name: "YAML 편집에서 고치기" })).toHaveAttribute("href", "/inspect/uid-web?tab=yaml");
+  });
+
+  it("고치기: 챗봇에 수정안(PR) 을 요청한다", async () => {
+    const { put, user } = setup("/cost?fix=shop/Deployment/web");
+    const panel = await screen.findByRole("dialog", { name: "고치기" });
+    await user.click(within(panel).getByRole("button", { name: "수정안 만들기" }));
+    expect(await within(panel).findByRole("status")).toHaveTextContent("요청했습니다");
+    expect(within(panel).getByRole("link", { name: "수정안" })).toHaveAttribute("href", "/fixes");
+    expect(put).toEqual([{ kind: "cost", target: { kind: "Deployment", namespace: "shop", name: "web" }, pods: 3, cpu: 1, cpuWant: 0.12, memory: GI, memoryWant: 240 * 2 ** 20, cpuUsed: 0.1, memoryUsed: 200 * 2 ** 20 }]);
   });
 
   it("단가 바꾸기: 저장 전에 월 비용이 어떻게 바뀌는지, 남는 노드는 비우기 미리 보기로", async () => {

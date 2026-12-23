@@ -20,6 +20,9 @@ import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { FlowMap } from "./FlowMap";
 import { PolicyRules, SpecYaml } from "./PolicyCard";
 import { PolicyPreview, ReachImpact } from "./ReachImpact";
+import { changedLines } from "../../lib/lineDiff";
+import { policyFixBody, ruleCounts } from "../../lib/policyFix";
+import { RequestFix } from "../fixes/RequestFix";
 
 const SUMMARY = "flex min-h-[48px] cursor-pointer list-none items-center gap-3 px-5 py-2 hover:bg-raised focus-visible:outline-offset-[-2px] [&::-webkit-details-marker]:hidden";
 
@@ -188,7 +191,40 @@ export function PolicyHistory({ policy }: { policy: Pick<NetworkPolicyInfo, "nam
 }
 
 /** 적용 전 미리 보기. initial 이 있으면 그 정책에서 시작하고 예시는 보이지 않는다 */
-export function PreviewPane({ initial }: { initial?: string } = {}) {
+/** 미리 본 변경을 챗봇의 수정안(PR)으로 넘긴다. 바뀌는 줄과 규칙 수만 보내고, 챗봇이 저장소의 이 정책 파일을 같은 뜻으로 고친다. */
+function PolicyFixRequest({ policy, initial, text }: { policy: { namespace: string; name: string }; initial: string; text: string }) {
+  const [why, setWhy] = useState("");
+  const lines = useMemo(() => changedLines(initial, text), [initial, text]);
+  const after = ruleCounts(text);
+  const body = policyFixBody(policy, initial, text, why);
+  return (
+    <section aria-label="수정안으로 만들기" className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-4">
+      <h3 className="text-sm font-bold text-ink">수정안으로 만들기</h3>
+      <p className="text-xs text-ink-3">
+        {lines === null
+          ? "정책이 너무 길어 바뀐 줄을 셀 수 없습니다."
+          : lines.length === 0
+            ? "고친 줄이 없습니다. 위 편집기에서 고치면 바뀌는 줄로 수정안을 요청할 수 있습니다."
+            : after === undefined
+              ? "YAML 을 읽을 수 없습니다."
+              : `바뀌는 줄 ${lines.length}개. 챗봇이 저장소의 이 정책 파일을 같은 뜻으로 고친 PR 을 만들고, 병합은 사람이 합니다.`}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          aria-label="바꾸는 까닭"
+          value={why}
+          maxLength={200}
+          onChange={(e) => setWhy(e.target.value)}
+          placeholder="바꾸는 까닭 (예: monitoring 에서 9090 들어옴 허용)"
+          className="h-9 min-w-60 flex-1 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3"
+        />
+        <RequestFix body={body} label="수정안으로 만들기" />
+      </div>
+    </section>
+  );
+}
+
+export function PreviewPane({ initial, policy }: { initial?: string; policy?: { namespace: string; name: string } } = {}) {
   const [url] = useUrlState();
   const ns = url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM ? url.namespace : "default";
   const [text, setText] = useState(() => initial ?? TEMPLATES[0]?.text(ns) ?? "");
@@ -216,6 +252,7 @@ export function PreviewPane({ initial }: { initial?: string } = {}) {
         <p className="text-sm text-ink-2">지금 정책에서 시작합니다. 고친 뒤 통신 영향을 봅니다.</p>
       )}
         <YamlEditor label="네트워크 정책 YAML" value={text} onChange={setText} complete={(doc, pos) => suggestManifest(doc, pos, hints)} className="h-[360px]" />
+        {initial !== undefined && policy ? <PolicyFixRequest policy={policy} initial={initial} text={text} /> : null}
       </div>
       <div className="flex max-w-[1100px] min-w-0 flex-col gap-4">
         <PolicyPreview text={text} />

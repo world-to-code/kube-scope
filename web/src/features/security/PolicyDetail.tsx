@@ -114,7 +114,7 @@ export default function PolicyDetail() {
             <SkeletonRows rows={4} />
           ) : (
             <div className="-mx-5">
-              <PreviewPane key={policy.uid} {...(yaml ? { initial: yaml } : {})} />
+              <PreviewPane key={policy.uid} {...(yaml ? { initial: yaml, policy: { namespace: policy.namespace, name: policy.name } } : {})} />
             </div>
           )
         ) : (

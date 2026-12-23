@@ -2595,3 +2595,23 @@ export interface CostReport {
       }[]
     | null;
 }
+
+/** 화면에서 시작하는 수정안 요청 (비용의 요청 바꾸기, 네트워크 정책 바꾸기). 인계서는 서버가 만든다 */
+export interface FixRequestBody {
+  kind: "cost" | "policy";
+  target: { kind: string; namespace: string; name: string };
+  pods?: number;
+  cpu?: number;
+  cpuWant?: number;
+  memory?: number;
+  memoryWant?: number;
+  cpuUsed?: number;
+  memoryUsed?: number;
+  summary?: string;
+  lines?: string[];
+  ingress?: [number, number];
+  egress?: [number, number];
+  hasIngress?: boolean;
+  hasEgress?: boolean;
+}
+

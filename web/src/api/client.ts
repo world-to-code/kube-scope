@@ -18,6 +18,7 @@ import type {
   ChannelRoute,
   RoutePreview,
   RbacUsage,
+  FixRequestBody,
   ClusterEntry,
   GitHubMe,
   FixReviewAction,
@@ -1157,6 +1158,12 @@ export const api = {
       { namespace: p.namespace, at: p.at },
       signal,
     ),
+
+  /** 화면에서 수정안을 요청한다. 챗봇이 가져가 저장소의 파일을 고친 수정안을 만든다 */
+  requestFix: async (body: FixRequestBody) => {
+    const res = await send("POST", "/fixes/request", body);
+    return (await res.json()) as { id: number; hypothesis: string };
+  },
 
   rbacUsage: (signal?: AbortSignal) =>
     getJson<RbacUsage>("/security/rbac/usage", {}, signal),
