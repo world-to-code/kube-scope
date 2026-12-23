@@ -1,5 +1,5 @@
 import { Attention } from "./Attention";
-import { ClusterStrip, Components, NodeTable, ResourceUse, SecurityGlance, Workloads } from "./ClusterGlance";
+import { ClusterStrip, Components, NodeTable, ResourceUse, SecurityGlance, StorageCerts, Workloads } from "./ClusterGlance";
 import { Namespaces } from "./Namespaces";
 import { PassedWarnings } from "./PassedWarnings";
 import { Problems } from "./Problems";
@@ -27,6 +27,7 @@ export default function OverviewPage() {
             <WarningChart />
             <RecentDeploys />
             <SecurityGlance />
+            <StorageCerts />
             <Components />
             <PassedWarnings />
           </div>

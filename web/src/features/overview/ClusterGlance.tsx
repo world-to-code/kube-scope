@@ -7,6 +7,7 @@ import { KindGlyph } from "../../components/KindGlyph";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { useCluster } from "../../lib/cluster";
+import { useNow } from "../../lib/clock";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { bytesText, coresText, parseQuantity } from "../../lib/resourceTable";
 import { STATUS_LABEL } from "../../lib/status";
@@ -360,6 +361,61 @@ export function SecurityGlance() {
         <Fig label="24시간 거부" value={sum.denied} detail={`보안 이벤트 ${sum.events}건 중`} tone="text-st-degraded" to={`/siem${search}`} />
         <Fig label="확인만 한 경보" value={sum.acked} detail="닫지 않음" tone="text-st-degraded" to={`/siem${search}`} />
       </div>
+    </section>
+  );
+}
+
+const CERT_SOON_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** 저장소와 인증서: PVC(묶임·쓰지 않음)와 인증서(30일 안에 만료, 문제). 둘 다 없으면 그리지 않는다 */
+export function StorageCerts() {
+  const [url] = useUrlState();
+  const pvcs = useQuery(kindResourcesQuery("PersistentVolumeClaim", url.namespace, url.at)).data?.items ?? [];
+  const certs = useQuery(kindResourcesQuery("Certificate", url.namespace, url.at)).data?.items ?? [];
+  const now = useNow();
+  if (pvcs.length === 0 && certs.length === 0) return null;
+  const at = url.at === null ? now : Date.parse(url.at);
+  const bound = pvcs.filter((p) => p.summary?.phase === "Bound").length;
+  const unused = pvcs.filter((p) => p.summary?.pods === 0).length;
+  const soon = certs
+    .map((c) => ({ c, end: Date.parse(c.summary?.extra?.notAfter ?? "") }))
+    .filter((x) => Number.isFinite(x.end) && x.end - at < CERT_SOON_MS)
+    .sort((a, b) => a.end - b.end);
+  const broken = certs.filter((c) => c.status === "error" || c.status === "degraded");
+  const days = (end: number) => Math.max(0, Math.floor((end - at) / 86_400_000));
+  return (
+    <section aria-label="저장소와 인증서" className={CARD}>
+      <div className={HEAD}>
+        <h2 className={TITLE}>저장소와 인증서</h2>
+      </div>
+      <ul className="flex flex-col gap-2.5 px-5 pb-4 text-sm">
+        {pvcs.length > 0 ? (
+          <li className="flex flex-wrap items-center gap-2">
+            <KindGlyph kind="PersistentVolumeClaim" size={14} className="text-ink-3" />
+            <Link to={{ pathname: "/resources/storage", search: carrySearch(url, { kinds: ["PersistentVolumeClaim"] }) }} className="font-bold text-ink hover:underline">
+              {`PVC ${pvcs.length}`}
+            </Link>
+            <span className="text-ink-3">{`묶임 ${bound}${unused > 0 ? ` · 쓰지 않음 ${unused}` : ""}`}</span>
+          </li>
+        ) : null}
+        {certs.length > 0 ? (
+          <li className="flex flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <KindGlyph kind="Certificate" size={14} className="text-ink-3" />
+              <Link to={{ pathname: "/resources/operators", search: carrySearch(url, { kinds: ["Certificate"] }) }} className="font-bold text-ink hover:underline">
+                {`인증서 ${certs.length}`}
+              </Link>
+              {soon.length > 0 ? <span className="font-semibold text-st-degraded">{`30일 안에 만료 ${soon.length}`}</span> : <span className="text-ink-3">30일 안에 만료 없음</span>}
+              {broken.length > 0 ? <span className="font-semibold text-st-error">{`문제 ${broken.length}`}</span> : null}
+            </span>
+            {soon.slice(0, 3).map(({ c, end }) => (
+              <Link key={c.uid} to={{ pathname: `/inspect/${encodeURIComponent(c.uid)}`, search: carrySearch(url) }} className="truncate pl-6 text-xs text-ink-2 hover:underline">
+                {`${c.namespace}/${c.name} · ${days(end)}일 남음${c.reason ? ` · ${c.reason}` : ""}`}
+              </Link>
+            ))}
+          </li>
+        ) : null}
+      </ul>
     </section>
   );
 }
