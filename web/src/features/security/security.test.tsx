@@ -167,7 +167,7 @@ describe("SecurityPage", () => {
     expect(storage).not.toHaveTextContent("hostPath 볼륨 빼기");
     const kube = rows.find((r) => r.textContent?.startsWith("kube-system")) as HTMLElement;
     expect(kube).toHaveTextContent("고칠 것 없음");
-    expect(kube).toHaveTextContent("privileged 켜짐");
+    expect(within(kube as HTMLElement).getByTitle("지금 enforce")).toHaveTextContent("privileged");
   });
 
   it("restricted 는 낮은 항목까지 보고, 설정을 모르면 통과라고 하지 않는다", async () => {
