@@ -40,12 +40,23 @@ function EventTitle({ event }: { event: KubeEvent }) {
   );
 }
 
-const SeverityMark = ({ warn, size }: { warn: boolean; size: number }) => (
+export const SeverityMark = ({ warn, size }: { warn: boolean; size: number }) => (
   <>
     {warn ? <WarnIcon width={size} height={size} className="shrink-0 text-st-degraded" /> : <InfoIcon width={size} height={size} className="shrink-0 text-ink-3" />}
     <span className="sr-only">{warn ? "경고" : "정보"}</span>
   </>
 );
+
+/** 점 없이 이름·이유 코드·정상 표시·반복 수 (시간 줄처럼 표시를 따로 그리는 곳) */
+export function EventHeading({ event }: { event: KubeEvent }) {
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm">
+      <EventTitle event={event} />
+      <Expected event={event} />
+      {event.count > 1 ? <span className="tnum shrink-0 rounded bg-raised px-1.5 text-xs font-medium text-ink-2" title={`${event.count}번 반복`}>{`${event.count}회`}</span> : null}
+    </span>
+  );
+}
 
 export function SeverityReason({ event }: { event: KubeEvent }) {
   return (
