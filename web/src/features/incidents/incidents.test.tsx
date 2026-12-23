@@ -94,24 +94,26 @@ describe("장애", () => {
     expect(within(ended).getByText("볼륨을 노드에 붙이지 못함 (FailedAttachVolume)")).toBeTruthy();
     expect(within(ended).getAllByText(/^26분 동안/).length).toBeGreaterThan(0);
     // 자세한 것은 상세에만
-    expect(screen.queryByText(/Multi-Attach|Back-off|재시작/)).toBeNull();
+    expect(screen.queryByText(/Multi-Attach|Back-off/)).toBeNull();
   });
 
-  it("줄을 누르면 상세로: 원인이 먼저, 나머지는 탭으로 하나씩, 돌아가면 찾던 이름과 구간 그대로", async () => {
+  it("줄을 누르면 상세로: 경과가 먼저, 나머지는 탭으로 하나씩, 돌아가면 찾던 이름과 구간 그대로", async () => {
     const user = setup({ from: "", to: "", items: [OOM], more: false }, "/incidents?q=api&span=7d");
     await user.click(await screen.findByRole("link", { name: /메모리 한도를 넘어/ }));
-    const cause = await screen.findByRole("region", { name: "원인" });
-    expect(await within(cause).findByText("메모리 한도 768Mi 를 다 써서 강제 종료 3회 (OOMKilled)")).toBeTruthy();
-    expect(within(cause).getByText("api-7d9-x / agent")).toBeTruthy();
-    // 변경은 원인이 따로 있으면 경과에만 적는다
-    expect(within(cause).queryByText(/kubectl-edit/)).toBeNull();
-    const course = screen.getByRole("list", { name: "경과" });
+    expect((await screen.findAllByRole("tab")).map((t) => t.textContent?.replace(/\d+$/, ""))).toEqual(["경과", "원인", "리소스", "사용량", "경고", "보안 사건"]);
+    const course = await screen.findByRole("list", { name: "경과" });
     expect(within(course).getAllByRole("listitem").map((li) => li.textContent).join("|")).toMatch(/kubectl edit 로 직접 수정.*장애 시작.*컨테이너 재시작.*이어지는 중/);
     // 머리: 오늘이어도 날짜가 붙고, 원인이 된 변경이 명령 이름으로 나온다
     expect(screen.getByRole("article").querySelector("header")?.textContent).toMatch(/\d\d-\d\d \d\d:\d\d:\d\d/);
     expect(screen.getByRole("region", { name: "원인이 된 변경" }).textContent).toMatch(/직접 수정.*kubectl edit 로 직접 바꿈/);
     expect(screen.getByRole("link", { name: "재연으로 보기" }).getAttribute("href")).toMatch(/^\/replay\/d\?/);
     expect(screen.getByRole("link", { name: "로그 보기" }).getAttribute("href")).toMatch(/^\/inspect\/p\?.*view=logs/);
+    await user.click(screen.getByRole("tab", { name: /원인/ }));
+    const cause = await screen.findByRole("region", { name: "원인" });
+    expect(await within(cause).findByText("메모리 한도 768Mi 를 다 써서 강제 종료 3회 (OOMKilled)")).toBeTruthy();
+    expect(within(cause).getByText("api-7d9-x / agent")).toBeTruthy();
+    // 변경은 원인이 따로 있으면 경과에만 적는다
+    expect(within(cause).queryByText(/kubectl-edit/)).toBeNull();
     expect(screen.queryByText("Back-off restarting failed container")).toBeNull();
     await user.click(screen.getByRole("tab", { name: /경고/ }));
     expect(screen.getByText("Back-off restarting failed container")).toBeTruthy();
@@ -128,19 +130,21 @@ describe("장애", () => {
   });
 
   it("기록에서 원인을 찾지 못하면 가장 가까운 경고를 보인다", async () => {
-    setup({ from: "", to: "", items: [VOLUME], more: false }, "/incidents/s%401", { ...EVIDENCE, findings: [], restarts: [] });
+    const user = setup({ from: "", to: "", items: [VOLUME], more: false }, "/incidents/s%401", { ...EVIDENCE, findings: [], restarts: [] });
+    await user.click(await screen.findByRole("tab", { name: /원인/ }));
     const cause = await screen.findByRole("region", { name: "원인" });
     expect(await within(cause).findByText("기록에서 원인을 찾지 못함")).toBeTruthy();
     expect(within(cause).getByText("Multi-Attach error for volume")).toBeTruthy();
   });
 
-  it("격리 장애는 보안 사건 경과를 맨 앞 탭에. 근거에 보안 경고가 없어도 장애 이유로 안다", async () => {
+  it("격리 장애는 머리에 격리 알약, 보안 사건 탭에 수를 둔다. 근거에 보안 경고가 없어도 장애 이유로 안다", async () => {
     const jailed: ResourceRef = { uid: "pj", kind: "Pod", namespace: "demo", name: "demo-app-958dm" };
     const JAIL: Incident = { ...OOM, id: "d@2", reasons: [{ reason: "Quarantined", resources: 1 }], restarts: 0, oomKills: 0,
       members: [{ resource: jailed, start: OOM.start, end: null, reasons: ["Quarantined"], restarts: 0, oomKills: 0 }], warnings: [] };
     setup({ from: "", to: "", items: [JAIL], more: false }, "/incidents/d%402");
-    expect((await screen.findAllByRole("tab"))[0]).toHaveTextContent("보안 사건 경과");
-    expect(await screen.findByRole("region", { name: "원인" })).toHaveTextContent("그 밖의 단서");
+    expect((await screen.findAllByRole("tab"))[0]).toHaveTextContent("경과");
+    expect(screen.getByRole("tab", { name: /보안 사건/ })).toHaveTextContent("보안 사건1");
+    expect(screen.getByRole("article").querySelector("header")?.textContent).toContain("격리 1");
   });
 
   it("같은 컨테이너의 재시작은 한 줄로 묶고, 시각별 목록은 펼쳐 본다", async () => {

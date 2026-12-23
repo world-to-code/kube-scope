@@ -338,3 +338,53 @@ export function incidentFixes(it: Pick<Incident, "root" | "members" | "start" | 
     return at >= from && at <= to && f.targets.some((t) => keys.has(`${t.namespace}/${t.name}`));
   });
 }
+
+// ---- 목록 머리의 숫자 ----
+
+const refKey = (it: Pick<Incident, "root">) => `${it.root.kind}/${it.root.namespace}/${it.root.name}`;
+
+/** 같은 워크로드에 앞선 장애가 24시간 안에 있었으면 "다시 난 것". 앞선 장애가 끝난 때(진행 중이면 시작)부터 센다. */
+export function repeatedIds(items: readonly Pick<Incident, "id" | "root" | "start" | "end">[]): Set<string> {
+  const byRef = new Map<string, { id: string; start: number; end: number }[]>();
+  for (const it of items) {
+    const start = parseTime(it.start);
+    if (start === null) continue;
+    const end = it.end === null ? start : (parseTime(it.end) ?? start);
+    const list = byRef.get(refKey(it)) ?? [];
+    list.push({ id: it.id, start, end });
+    byRef.set(refKey(it), list);
+  }
+  const out = new Set<string>();
+  for (const list of byRef.values()) {
+    list.sort((a, b) => a.start - b.start);
+    list.forEach((cur, i) => {
+      if (list.slice(0, i).some((p) => cur.start - p.end <= 24 * HOUR)) out.add(cur.id);
+    });
+  }
+  return out;
+}
+
+/** 끝난 장애의 평균 지속. 끝난 것이 없으면 null */
+export function averageDuration(items: readonly Pick<Incident, "start" | "end">[]): number | null {
+  const spans = items.flatMap((it) => {
+    if (it.end === null) return [];
+    const s = parseTime(it.start);
+    const e = parseTime(it.end);
+    return s === null || e === null ? [] : [Math.max(0, e - s)];
+  });
+  return spans.length === 0 ? null : spans.reduce((a, b) => a + b, 0) / spans.length;
+}
+
+/** 평균 지속을 "18분" 처럼. 10분이 넘으면 분 단위로 */
+export function averageText(ms: number | null): string {
+  if (ms === null) return "—";
+  return formatElapsed(ms >= 10 * MIN ? Math.round(ms / MIN) * MIN : Math.round(ms / 1000) * 1000);
+}
+
+export const INCIDENT_STATES = [
+  { key: "all", label: "전체" },
+  { key: "open", label: "진행 중" },
+  { key: "ended", label: "끝남" },
+] as const;
+export type IncidentStateKey = (typeof INCIDENT_STATES)[number]["key"];
+export const incidentStateOf = (sp: URLSearchParams): IncidentStateKey => (sp.get("state") === "open" ? "open" : sp.get("state") === "ended" ? "ended" : "all");
