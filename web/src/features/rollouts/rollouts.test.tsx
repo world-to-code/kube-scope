@@ -84,9 +84,15 @@ describe("RolloutsPage", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("배포 뒤 장애: 이미지를 받지 못함");
     await user.click(within(rows[0] as HTMLElement).getByRole("link"));
-    expect(await screen.findByRole("heading", { name: /배포 뒤 장애: 이미지를 받지 못함/ })).toBeInTheDocument();
-    expect(screen.getByRole("list", { name: "바뀐 이미지와 한도" })).toHaveTextContent("메모리 한도 app1Gi → 2Gi");
-    expect(screen.getByRole("link", { name: "장애 상세 보기" }).getAttribute("href")).toMatch(/^\/incidents\/uid-search-api%40x/);
+    expect(await screen.findByRole("heading", { name: /search-api 배포/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "배포 뒤 장애" })).toHaveTextContent("이미지를 받지 못함");
+    const table = screen.getByRole("table", { name: "바뀐 이미지와 한도" });
+    expect(table).toHaveTextContent("메모리 한도");
+    expect(table).toHaveTextContent(/app\s*1Gi\s*2Gi/);
+    expect(screen.getByRole("link", { name: "장애 보기" }).getAttribute("href")).toMatch(/^\/incidents\/uid-search-api%40x/);
+    await user.click(screen.getByRole("tab", { name: /이어진 장애/ }));
+    expect(screen.getByRole("link", { name: "장애 열기" }).getAttribute("href")).toMatch(/^\/incidents\/uid-search-api%40x/);
+    await user.click(screen.getByRole("tab", { name: "경과" }));
     const course = await screen.findByRole("list", { name: "경과" });
     await within(course).findByText("새 Pod 2개 중 1개 준비됨");
     expect(within(course).getAllByRole("listitem").map((li) => li.textContent).join("|")).toMatch(/20초 전.*search-config 의 값 바뀜.*배포 시작.*9초 뒤.*준비됨.*12초 뒤.*장애 시작.*41초 뒤.*예전 Pod 1개 종료됨/);
@@ -104,16 +110,19 @@ describe("RolloutsPage", () => {
     stub([{ ...FRESH, changes: [], origin: { ...origin, commit: { repo: "me/deploy", sha: origin.revision, title: "이미지 갱신 a2b1ea0", author: "ci", at: iso(5), url: "u", pulls: [], source } } }, { ...DONE, changes: null, origin }]);
     renderApp(page, "/rollouts");
     await user.click(await screen.findByRole("link", { name: /결제 재시도 고침/ }));
+    expect(await screen.findByText(/이미지와 요청·한도는 그대로입니다/)).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /커밋/ }));
     const commit = await screen.findByTestId("rollout-commit");
     expect(within(commit).getAllByRole("listitem")[0]).toHaveTextContent("결제 재시도 고침");
     expect(within(commit).getByRole("link", { name: "커밋 a2b1ea0" })).toHaveAttribute("href", "https://github.com/me/app/commit/a2b1ea0");
     expect(within(commit).getByRole("link", { name: "PR #31" })).toHaveAttribute("href", "https://github.com/me/app/pull/31");
     expect(within(commit).getByRole("link", { name: "이슈 #7" })).toBeInTheDocument();
-    expect(screen.getByText(/이미지와 요청·한도는 그대로입니다/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "흐름" })).toHaveTextContent(/커밋 a2b1ea0.*배포 커밋 dddd111.*Argo CD 동기화/);
     await user.click(screen.getByRole("link", { name: "배포 목록" }));
     await user.click(await screen.findByRole("link", { name: /load-gen/ }));
+    expect(await screen.findByText(/앞 버전의 기록이 없어/)).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /커밋/ }));
     expect((await screen.findByRole("link", { name: "커밋 dddd111" })).getAttribute("href")).toContain("github.com/me/deploy/commit/dddd111");
-    expect(screen.getByText(/앞 버전의 기록이 없어/)).toBeInTheDocument();
   });
 
   it("동기화의 상세는 바뀐 리소스를 모두 보이고, 없는 번호는 목록으로 보낸다", async () => {
