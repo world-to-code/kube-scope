@@ -84,6 +84,8 @@ type Server struct {
 	ReviewWrite ReviewWriter
 	// Cluster 는 자기 클러스터의 이름이다 (CLUSTER_ID).
 	Cluster string
+	// SIEM 은 보안 관제의 저장소다. 없으면 /api/v1/siem 을 달지 않는다.
+	SIEM SIEM
 	// PublicURL 은 브라우저가 여는 이 KubeScope 의 주소다 (PUBLIC_URL). 대화 도구 계정 연결 링크에 쓴다.
 	PublicURL string
 	// Scopes 는 사용자가 볼 수 있는 범위다. 챗봇이 묻는 사람 대신 읽을 범위와 질문방의 대상 확인에 쓴다.
@@ -102,6 +104,9 @@ type handler func(r *http.Request, who store.Actor) (any, error)
 
 // Routes 는 엔드포인트를 단다. 로그인을 켰을 때만 부른다.
 func (s *Server) Routes(mux *http.ServeMux) {
+	if s.SIEM != nil {
+		s.siemRoutes(mux, s.SIEM)
+	}
 	for pattern, h := range map[string]handler{
 		"GET /api/v1/access/me":              s.me,
 		"GET /api/v1/access/directory":       s.directory,

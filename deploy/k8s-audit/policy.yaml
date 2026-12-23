@@ -1,5 +1,6 @@
 # 쿠버네티스 API 서버 감사 정책: KubeScope 가 장애 원인에 "누가 어떤 명령으로" 를 붙이는 데 필요한 것만 남긴다.
-# 사람의 변경(create, update, patch, delete)만, Secret·ConfigMap 은 본문 없이(Metadata) 보낸다.
+# 사람의 변경(create, update, patch, delete)과 Secret 을 읽은 것을 보낸다. Secret·ConfigMap 은 본문 없이(Metadata) 보낸다.
+# 보안 관제는 막힌 변경(403)과 exec 도 본다.
 # 이미 다른 감사 정책을 쓰고 있다면 아래 규칙을 그 정책의 앞쪽에 합친다 (규칙은 위에서부터 처음 맞는 것이 적용된다).
 apiVersion: audit.k8s.io/v1
 kind: Policy
@@ -12,6 +13,12 @@ rules:
     userGroups: ["system:nodes"]
   - level: None
     users: ["system:serviceaccount:kube-system:*"]
+  # Secret 은 누가 읽었는지도 남긴다 (본문과 값 없이). 보안 관제의 "Secret 대량 읽기" 규칙이 쓴다.
+  - level: Metadata
+    verbs: [get, list]
+    resources:
+      - group: ""
+        resources: [secrets]
   # 읽기와 잡음
   - level: None
     verbs: [get, list, watch]

@@ -37,7 +37,7 @@ const (
 var ErrTooMany = errors.New("too many")
 
 // Sources 는 채널에 글을 넣는 출처다.
-var Sources = []string{"alertmanager", "chatops"}
+var Sources = []string{"alertmanager", "chatops", "siem"}
 
 // AnySource 는 연결 조건이 출처를 가리지 않는다는 뜻이다 (Alertmanager 알림과 챗봇 글 모두).
 const AnySource = "any"

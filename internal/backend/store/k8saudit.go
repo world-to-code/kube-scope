@@ -71,6 +71,8 @@ func (s *Store) K8sAuditFor(ctx context.Context, cluster string, targets []K8sTa
 select ts, username, groups, impersonated, verb, api_group, resource, subresource, namespace, name, field_manager, user_agent, source_ip, code, changes
 from k8s_audit
 where cluster_id = $1 and ts >= $4 and ts <= $5
+  and code between 200 and 299 and verb in ('create', 'update', 'patch', 'delete', 'deletecollection')
+  and subresource not in ('exec', 'attach', 'portforward')
   and (namespace, name) in (select * from unnest($2::text[], $3::text[]))
 order by ts limit 100`, clusterOf(cluster), ns, names, from, to)
 	if err != nil {

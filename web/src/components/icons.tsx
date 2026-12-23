@@ -234,6 +234,13 @@ export const ShieldIcon = (p: P) => (
     <path d="m5.8 7.9 1.6 1.6 2.9-3.1" />
   </svg>
 );
+/** 보안 관제: 느낌표가 있는 방패 */
+export const ShieldAlertIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M8 1.8 13 3.6v4c0 3.1-2 5.4-5 6.6-3-1.2-5-3.5-5-6.6v-4z" />
+    <path d="M8 4.9v3.4M8 10.4v.1" />
+  </svg>
+);
 export const TerminalIcon = (p: P) => (
   <svg {...base(p)}>
     <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.5" />

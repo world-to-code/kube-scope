@@ -99,7 +99,10 @@ func (c client) login(who string) {
 // do 는 who 로 요청하고 상태 코드와 본문을 준다.
 func (c client) do(who, method, path, body string) (int, map[string]any) {
 	c.t.Helper()
-	r := httptest.NewRequest(method, "/api/v1/access"+path, strings.NewReader(body))
+	if !strings.HasPrefix(path, "/api/") { // 권한 API 는 앞부분을 줄여 쓴다
+		path = "/api/v1/access" + path
+	}
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set("Origin", site)
 	r.Header.Set("User-Agent", "browser\xff")
 	r.Header.Set("X-Real-Client", "203.0.113.7")

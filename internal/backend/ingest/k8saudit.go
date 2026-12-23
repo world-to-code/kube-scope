@@ -131,14 +131,20 @@ const maxChanges = 12
 func keepAudit(events []auditEvent) []store.K8sAudit {
 	var out []store.K8sAudit
 	for _, e := range events {
-		if e.Stage != "ResponseComplete" || !mutating[e.Verb] || e.ObjectRef == nil || e.ObjectRef.Resource == "" || machine(e.User.Username) {
+		if e.Stage != "ResponseComplete" || e.ObjectRef == nil || e.ObjectRef.Resource == "" || machine(e.User.Username) {
+			continue
+		}
+		// 변경과, 보안 관제가 보는 Secret 읽기. exec·attach·port-forward 는 create 로 온다.
+		secretRead := e.ObjectRef.Resource == "secrets" && (e.Verb == "get" || e.Verb == "list")
+		if !mutating[e.Verb] && !secretRead {
 			continue
 		}
 		code := 0
 		if e.ResponseStatus != nil {
 			code = e.ResponseStatus.Code
 		}
-		if code < 200 || code >= 300 {
+		// 성공(2xx, exec 의 101)과 막힌 것(401, 403)을 남긴다.
+		if !(code >= 200 && code < 300 || code == 101 || code == 401 || code == 403) {
 			continue
 		}
 		o := e.ObjectRef

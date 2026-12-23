@@ -1,6 +1,7 @@
 // docs/api.md (KubeScope HTTP API v1) 를 손으로 옮긴 타입. 계약이 바뀌면 이 파일부터 고친다.
 
-export type Status = "healthy" | "degraded" | "error" | "pending" | "terminating" | "unknown";
+export type Status =
+  "healthy" | "degraded" | "error" | "pending" | "terminating" | "unknown";
 
 export type Kind =
   | "Pod"
@@ -83,7 +84,16 @@ export type LensKind =
   | "IngressRoute"
   | "HTTPProxy";
 
-export type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "routes" | "protects" | "refers";
+export type EdgeType =
+  | "owns"
+  | "runsOn"
+  | "binds"
+  | "selects"
+  | "uses"
+  | "scales"
+  | "routes"
+  | "protects"
+  | "refers";
 export type Severity = "INFO" | "WARN";
 export type ChangeType = "Created" | "Updated" | "Deleted";
 
@@ -197,7 +207,15 @@ export interface GitHubApp {
   createdBy: string;
   /** 앱은 있는데 GitHub 에 물을 수 없다 (열쇠가 바뀜, 앱이 지워짐 등) */
   problem?: string;
-  installations: Array<{ id: number; account: string; selection: "all" | "selected"; url: string; suspended: boolean; repos: string[]; permissions?: Record<string, string> }>;
+  installations: Array<{
+    id: number;
+    account: string;
+    selection: "all" | "selected";
+    url: string;
+    suspended: boolean;
+    repos: string[];
+    permissions?: Record<string, string>;
+  }>;
   /** 설치가 아직 받지 못한 권한 이름 (예전에 만든 앱에는 나중에 더해진 issues 가 없다) */
   missing: string[];
   /** 사람마다 GitHub 계정을 이을 수 있는가 (client secret 이 있다) */
@@ -513,7 +531,14 @@ export interface StoryPoint {
   available?: number;
 }
 
-export type PhaseName = "scheduled" | "pulling" | "pulled" | "created" | "started" | "ready" | "killing";
+export type PhaseName =
+  | "scheduled"
+  | "pulling"
+  | "pulled"
+  | "created"
+  | "started"
+  | "ready"
+  | "killing";
 
 export interface StoryMember extends ResourceRef {
   /** 직속 소유자 uid. 워크로드 자신은 "" */
@@ -638,7 +663,13 @@ export interface QuarantineStory {
   quarantine: Quarantine;
   life: {
     at: string;
-    kind: "created" | "quarantined" | "replaced" | "restarted" | "deleted" | "released";
+    kind:
+      | "created"
+      | "quarantined"
+      | "replaced"
+      | "restarted"
+      | "deleted"
+      | "released";
     ref?: ResourceRef;
     /** quarantined: 격리 라벨을 붙인 도구 (managedFields 의 manager, 예: n8n) */
     by?: string;
@@ -699,7 +730,11 @@ export interface QuarantineResponse {
   /** 이 설치가 격리로 보는 라벨 (backend 의 QUARANTINE_LABEL). 예전 backend 는 주지 않는다 */
   label?: string;
   /** 격리 도구가 남기는 어노테이션 이름 */
-  annotations?: { reason: string; quarantinedAt: string; originalLabels: string };
+  annotations?: {
+    reason: string;
+    quarantinedAt: string;
+    originalLabels: string;
+  };
   from: string;
   to: string;
 }
@@ -750,7 +785,12 @@ export interface ReachMap {
 export interface ReachEnforcement {
   /** found: 찾음, none: 돌고 있는 Pod 를 봤지만 못 찾음, unknown: 판단할 Pod 가 없음 */
   state: "found" | "none" | "unknown";
-  enforcers: Array<{ name: string; knows: string[]; source: ResourceRef | null; note?: string }>;
+  enforcers: Array<{
+    name: string;
+    knows: string[];
+    source: ResourceRef | null;
+    note?: string;
+  }>;
   /** 망만 맡고 정책은 지키지 않는 CNI (Flannel 등) */
   networkOnly: string[];
   looked: string[];
@@ -772,7 +812,12 @@ export interface ReachStep {
 export interface ReachCheck {
   at: string;
   from: ResourceRef;
-  to: { kind: "workload" | "service" | "ip" | "name"; target: ResourceRef | null; host: string; pods: number };
+  to: {
+    kind: "workload" | "service" | "ip" | "name";
+    target: ResourceRef | null;
+    host: string;
+    pods: number;
+  };
   /** 0: 정하지 않음 */
   port: number;
   /** Service 가 Pod 로 넘기는 포트 */
@@ -814,7 +859,12 @@ export interface ReachTestCell {
 export interface ReachTest {
   at: string;
   targets: ReachCheck["to"][];
-  rows: { from: ResourceRef; pods: number; before: ReachTestCell[]; after: ReachTestCell[] | null }[];
+  rows: {
+    from: ResourceRef;
+    pods: number;
+    before: ReachTestCell[];
+    after: ReachTestCell[] | null;
+  }[];
   omitted: number;
   policies: ReachPreview["policies"] | null;
   impact: ReachImpact | null;
@@ -841,7 +891,12 @@ export interface ReachImpact {
 }
 export interface ReachPreview {
   at: string;
-  policies: { kind: string; namespace: string; name: string; replaces: boolean }[];
+  policies: {
+    kind: string;
+    namespace: string;
+    name: string;
+    replaces: boolean;
+  }[];
   impact: ReachImpact;
 }
 export interface PolicyChange {
@@ -861,7 +916,11 @@ export interface PolicyChangesResponse {
 export interface SecurityResponse {
   at: string;
   /** false 는 "없다" 가 아니라 "모른다" */
-  collected: { networkPolicies: boolean; podSettings: boolean; reports: boolean };
+  collected: {
+    networkPolicies: boolean;
+    podSettings: boolean;
+    reports: boolean;
+  };
   pods: PodSecurity[];
   policies: NetworkPolicyInfo[];
   admission: AdmissionPolicy[];
@@ -963,7 +1022,10 @@ export interface StoryResponse {
   linksApprox?: boolean;
   relatedTruncated?: boolean;
   /** 격리된 파드의 Tetragon 기록을 읽었는지. 격리된 파드가 없으면 state 가 없다 */
-  security?: { state?: "ok" | "not_configured" | "forbidden" | "unavailable"; truncated?: boolean };
+  security?: {
+    state?: "ok" | "not_configured" | "forbidden" | "unavailable";
+    truncated?: boolean;
+  };
 }
 
 export interface StoryDeploy {
@@ -991,9 +1053,21 @@ export interface GitCommit {
   author: string;
   at: string;
   url: string;
-  pulls: Array<{ number: number; title: string; url: string; author: string; mergedAt?: string }>;
+  pulls: Array<{
+    number: number;
+    title: string;
+    url: string;
+    author: string;
+    mergedAt?: string;
+  }>;
   /** 커밋 메시지에 적힌 이슈(#12)와 PR 이 닫는 이슈. 앱에 이슈 읽기 권한이 있을 때만 */
-  issues?: Array<{ number: number; title: string; url: string; state: string; author: string }>;
+  issues?: Array<{
+    number: number;
+    title: string;
+    url: string;
+    state: string;
+    author: string;
+  }>;
   /** 제목이 가리키는 다른 커밋: 배포 저장소의 "이미지 갱신 a2b1ea0" 이 가리키는 앱 저장소의 커밋. 앱이 읽을 수 있는 저장소에서 찾았을 때만 */
   source?: GitCommit;
 }
@@ -1043,7 +1117,15 @@ export interface ClusterChart {
   release: string;
   workloads: number;
   oldest: string | null;
-  app: (ResourceRef & { chart: string; version: string; sync: string; health: string; syncedAt: string | null }) | null;
+  app:
+    | (ResourceRef & {
+        chart: string;
+        version: string;
+        sync: string;
+        health: string;
+        syncedAt: string | null;
+      })
+    | null;
   /** 이 차트를 설치한 것 (ClusterInstall.id) */
   install: string;
 }
@@ -1058,7 +1140,14 @@ export interface ClusterInstall {
 
 export interface ClusterInfo {
   at: string;
-  nodes: Array<{ node: ResourceRef; kubelet: string; runtime: string; os: string; kernel: string; arch: string }>;
+  nodes: Array<{
+    node: ResourceRef;
+    kubelet: string;
+    runtime: string;
+    os: string;
+    kernel: string;
+    arch: string;
+  }>;
   components: ClusterComponent[];
   charts: ClusterChart[];
   installs: ClusterInstall[];
@@ -1262,7 +1351,15 @@ export interface DrainRequest {
   localData?: boolean;
 }
 
-export type DrainResult = "ok" | "blocked" | "forbidden" | "policy" | "gone" | "error" | "left" | "skipped";
+export type DrainResult =
+  | "ok"
+  | "blocked"
+  | "forbidden"
+  | "policy"
+  | "gone"
+  | "error"
+  | "left"
+  | "skipped";
 
 export interface DrainPod {
   uid: string;
@@ -1351,7 +1448,8 @@ export interface AccessPermission {
 }
 
 /** 쿠버네티스 권한을 실제로 연결한 상태. none 은 받을 사람이 없는 것이다. */
-export type ClusterState = "applied" | "pending" | "none" | "denied" | "missing" | "conflict" | "error";
+export type ClusterState =
+  "applied" | "pending" | "none" | "denied" | "missing" | "conflict" | "error";
 
 export interface AccessGrant {
   id?: string;
@@ -1407,7 +1505,15 @@ export interface RbacRule {
   nameCount?: number;
 }
 export interface RbacRisk {
-  code: "all" | "rbac" | "impersonate" | "tokens" | "secrets" | "exec" | "nodes" | "workloads";
+  code:
+    | "all"
+    | "rbac"
+    | "impersonate"
+    | "tokens"
+    | "secrets"
+    | "exec"
+    | "nodes"
+    | "workloads";
   named: boolean;
 }
 export interface RbacRole {
@@ -1472,7 +1578,16 @@ export interface PodLogs {
 }
 
 /** 로그 이어보기가 끝난 이유. lost 는 서버가 이유를 알리지 못하고 끊긴 것이다. */
-export type FollowEnd = "ended" | "gone" | "denied" | "logs_unavailable" | "unavailable" | "timeout" | "limit" | "shutdown" | "lost";
+export type FollowEnd =
+  | "ended"
+  | "gone"
+  | "denied"
+  | "logs_unavailable"
+  | "unavailable"
+  | "timeout"
+  | "limit"
+  | "shutdown"
+  | "lost";
 
 /** 비밀이 있을 수 있는 값은 서버가 가렸다. */
 export interface ResourceYaml {
@@ -1496,12 +1611,31 @@ export interface ConfigValue {
 }
 
 /** Secret 은 수집하지 않는다. 화면이 열 때 사용자의 권한으로 읽은 것이다. */
-export interface SecretRow { name: string; type: string; keys: number; created: string }
-export interface SecretList { items: SecretRow[]; more: boolean; readAt: string }
+export interface SecretRow {
+  name: string;
+  type: string;
+  keys: number;
+  created: string;
+}
+export interface SecretList {
+  items: SecretRow[];
+  more: boolean;
+  readAt: string;
+}
 /** 값 보기 권한이 있는 키만 온다. hidden 은 권한이 없어 뺀 키의 수다. */
-export interface SecretKeys { type: string; keys: Array<{ name: string; bytes: number }>; hidden: number; readAt: string }
+export interface SecretKeys {
+  type: string;
+  keys: Array<{ name: string; bytes: number }>;
+  hidden: number;
+  readAt: string;
+}
 
-export interface AccessUnit { id: string; parent: string; name: string; can: string[] }
+export interface AccessUnit {
+  id: string;
+  parent: string;
+  name: string;
+  can: string[];
+}
 export interface AccessUser {
   id: string;
   unit: string;
@@ -1514,7 +1648,11 @@ export interface AccessUser {
   /** 마지막으로 요청한 때 (세션이 있을 때만) */
   seenAt?: string;
 }
-export interface AccessGroup { id: string; unit: string; name: string }
+export interface AccessGroup {
+  id: string;
+  unit: string;
+  name: string;
+}
 
 export interface AccessDirectory {
   units: AccessUnit[];
@@ -1544,7 +1682,13 @@ export interface AuditEntry {
   detail: Record<string, unknown>;
   /** 그때의 이름. 예전 기록에는 없다 */
   names?: Record<string, { kind: "user" | "group" | "unit"; name: string }>;
-  client?: { id?: string; ip?: string; agent?: string; method?: string; path?: string };
+  client?: {
+    id?: string;
+    ip?: string;
+    agent?: string;
+    method?: string;
+    path?: string;
+  };
   reason?: string;
 }
 
@@ -1581,12 +1725,21 @@ export interface PathRule {
   ref: ResourceRef;
   tls?: string;
   outlier?: string;
-  subsets: Array<{ name: string; labels: Record<string, string>; pods: number }>;
+  subsets: Array<{
+    name: string;
+    labels: Record<string, string>;
+    pods: number;
+  }>;
 }
 
 export interface SchedulingResponse {
   at: string;
-  nodes: { node: ResourceRef; current: boolean; result: SchedulingResult; checks: { code: string; result: SchedulingResult; detail: string }[] }[];
+  nodes: {
+    node: ResourceRef;
+    current: boolean;
+    result: SchedulingResult;
+    checks: { code: string; result: SchedulingResult; detail: string }[];
+  }[];
   partial: boolean;
   notChecked: string[];
 }
@@ -1629,7 +1782,7 @@ export interface ChannelMatcher {
 
 export interface ChannelRoute {
   /** any: Alertmanager 알림과 챗봇 글 모두 */
-  source: "any" | "alertmanager" | "chatops";
+  source: "any" | "alertmanager" | "chatops" | "siem";
   matchers: ChannelMatcher[];
 }
 
@@ -1688,7 +1841,7 @@ export interface ChannelAction {
 
 export interface ChannelMessage {
   id: number;
-  source: "alertmanager" | "chatops" | string;
+  source: "alertmanager" | "chatops" | "siem" | string;
   kind: "alert" | "bot" | "question" | "answer" | string;
   thread?: string;
   fingerprint?: string;
@@ -1859,7 +2012,11 @@ export interface FixReport {
   /** 코드 수정안이면 스택 추적에서 본 파일:줄 함수 */
   frames: string[];
   /** 챗봇이 PR 전에 돌린 검사: pass · running · wait · fail */
-  checks: { name: string; detail: string; result: "pass" | "running" | "wait" | "fail" | string }[];
+  checks: {
+    name: string;
+    detail: string;
+    result: "pass" | "running" | "wait" | "fail" | string;
+  }[];
   verify?: {
     query: string;
     op: string;
@@ -1911,7 +2068,12 @@ export interface ChatbotRun {
   toolCalls: number;
   model?: string;
   stoppedBy?: string;
-  tools: { tool: string; args: Record<string, unknown>; status: string; ms: number }[];
+  tools: {
+    tool: string;
+    args: Record<string, unknown>;
+    status: string;
+    ms: number;
+  }[];
   /** 묻는 사람의 권한 밖이라 부르지 않은 도구 */
   denied: string[];
 }
@@ -1988,7 +2150,31 @@ export interface IncidentsResponse {
 
 /** 장애의 근거. level: cause = 기록으로 확인됨, likely = 시간이 맞는 후보, context = 참고 */
 export interface IncidentFinding {
-  code: "oom" | "crash" | "capacity" | "scheduling" | "quota" | "limitrange" | "volume" | "image" | "config" | "evicted" | "liveness" | "readiness" | "startup" | "throttle" | "exit" | "security" | "node" | "cpu" | "spec" | "manual" | "rollout" | "deploy" | "configmap" | string;
+  code:
+    | "oom"
+    | "crash"
+    | "capacity"
+    | "scheduling"
+    | "quota"
+    | "limitrange"
+    | "volume"
+    | "image"
+    | "config"
+    | "evicted"
+    | "liveness"
+    | "readiness"
+    | "startup"
+    | "throttle"
+    | "exit"
+    | "security"
+    | "node"
+    | "cpu"
+    | "spec"
+    | "manual"
+    | "rollout"
+    | "deploy"
+    | "configmap"
+    | string;
   level: "cause" | "likely" | "context";
   at?: string;
   resource?: ResourceRef;
@@ -2151,7 +2337,18 @@ export interface PullThread {
 
 /** PR 에서 일어난 일 하나. */
 export interface PullEvent {
-  kind: "opened" | "committed" | "reviewed" | "commented" | "merged" | "closed" | "reopened" | "ready" | "draft" | "force_pushed" | "review_requested";
+  kind:
+    | "opened"
+    | "committed"
+    | "reviewed"
+    | "commented"
+    | "merged"
+    | "closed"
+    | "reopened"
+    | "ready"
+    | "draft"
+    | "force_pushed"
+    | "review_requested";
   actor?: string;
   at: string;
   state?: string;
@@ -2187,7 +2384,8 @@ export interface NewLineComment {
   body: string;
 }
 
-export type FixReviewAction = "comment" | "reply" | "resolve" | "unresolve" | "submit" | "note";
+export type FixReviewAction =
+  "comment" | "reply" | "resolve" | "unresolve" | "submit" | "note";
 
 /** 수정안 PR 에 쓰는 것. action 마다 쓰는 칸이 다르다 */
 export interface FixReviewWrite {
@@ -2198,4 +2396,77 @@ export interface FixReviewWrite {
   thread?: string;
   event?: "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
   comments?: NewLineComment[];
+}
+
+/** 보안 관제: 심각도 (낮은 것부터) */
+export type SIEMSeverity = "info" | "low" | "medium" | "high" | "critical";
+
+/** 보안 관제 경보. 같은 규칙과 열쇠로 열린 경보는 하나다. */
+export interface SIEMAlert {
+  id: number;
+  rule: string;
+  key: string;
+  severity: SIEMSeverity;
+  title: string;
+  status: "open" | "ack" | "closed";
+  firstAt: string;
+  lastAt: string;
+  count: number;
+  actor?: string;
+  namespace?: string;
+  note?: string;
+  handledBy?: string;
+  handledAt?: string;
+}
+
+/** 보안 이벤트: 감사 기록, API 서버 감사, Warning 이벤트를 한 형식으로 옮긴 것 */
+export interface SIEMEvent {
+  seq: number;
+  at: string;
+  cluster?: string;
+  source: "kubescope" | "k8s-audit" | "k8s-event" | string;
+  ref: string;
+  category: "auth" | "access" | "read" | "change" | "exec" | "runtime" | string;
+  action: string;
+  actor: string;
+  actorId?: string;
+  actorKind: "user" | "serviceaccount" | "system" | "chatbot" | string;
+  sourceIp?: string;
+  namespace?: string;
+  kind?: string;
+  name?: string;
+  node?: string;
+  outcome: "allowed" | "denied" | "failed" | string;
+  severity: SIEMSeverity;
+  summary: string;
+  detail: Record<string, unknown>;
+}
+
+/** 탐지 규칙과 켜짐, 최근 7일 경보 수. severity 가 비면 근거 이벤트의 심각도를 따른다. */
+export interface SIEMRule {
+  id: string;
+  title: string;
+  description: string;
+  severity: SIEMSeverity | "";
+  threshold: number;
+  windowSeconds: number;
+  enabled: boolean;
+  recent: number;
+}
+
+export interface SIEMAlertFilter {
+  status: string;
+  severity: string;
+}
+
+export interface SIEMEventFilter {
+  q: string;
+  actor: string;
+  namespace: string;
+  source: string;
+  category: string;
+  outcome: string;
+  severity: string;
+  /** 이 시각부터 (RFC 3339). 빈 문자열이면 전체 */
+  from: string;
 }
