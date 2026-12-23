@@ -27,12 +27,19 @@ const fast = (at: string | null) => () =>
 const slow = (at: string | null) => () =>
   pollInterval(getRefresh(), at, "slow");
 // 과거 시점의 답은 바뀌지 않으므로 다시 받을 필요가 없다.
-const stale = (at: string | null) => (at === null ? 5_000 : Infinity);
+// 탭을 오가거나 화면을 옮길 때 한꺼번에 다시 받지 않게, 갱신 주기와 비슷하게 둔다.
+const stale = (at: string | null) => (at === null ? 15_000 : Infinity);
+// 쪽을 여러 개 불러온 피드는 갱신 때 그 쪽들을 차례로 모두 다시 받는다. 첫 쪽만 볼 때만 저절로 갱신한다.
+const feedPoll =
+  (at: string | null) =>
+  (q: { state: { data?: { pages: unknown[] } } }): number | false =>
+    (q.state.data?.pages.length ?? 0) > 1 ? false : fast(at)();
 const opt = (v: string | null) => v ?? undefined;
 
-export const RESOURCE_PAGE_SIZE = 500;
-/** 목록 한 번에 받는 최대 쪽수 (500 × 12 = 6000개). 넘으면 잘렸다고 알린다. */
+export const RESOURCE_PAGE_SIZE = 2000;
+/** 목록 한 번에 받는 최대 쪽수 (2000 × 3 = 6000개). 넘으면 잘렸다고 알린다. 예전 서버는 쪽을 500 으로 자르므로 그때는 쪽을 더 넘긴다. */
 export const RESOURCE_MAX_PAGES = 12;
+const RESOURCE_MAX_ITEMS = 6000;
 export const FEED_PAGE_SIZE = 100;
 
 export interface AllResources {
@@ -688,11 +695,13 @@ export const resourcesQuery = (
         items.push(...res.items);
         if (res.nextCursor === null)
           return { at: usedAt, items, total, truncated: false };
+        if (items.length >= RESOURCE_MAX_ITEMS) break;
         cursor = res.nextCursor;
       }
       return { at: usedAt, items, total, truncated: true };
     },
-    refetchInterval: fast(at),
+    // 목록 전체를 다시 받으므로 느린 주기로 갱신한다.
+    refetchInterval: slow(at),
     staleTime: stale(at),
     placeholderData: keepPreviousData,
   });
@@ -734,11 +743,13 @@ export const kindResourcesQuery = (
         items.push(...res.items);
         if (res.nextCursor === null)
           return { at: usedAt, items, total, truncated: false };
+        if (items.length >= RESOURCE_MAX_ITEMS) break;
         cursor = res.nextCursor;
       }
       return { at: usedAt, items, total, truncated: true };
     },
-    refetchInterval: fast(at),
+    // 목록 전체를 다시 받으므로 느린 주기로 갱신한다.
+    refetchInterval: slow(at),
     staleTime: stale(at),
     placeholderData: keepPreviousData,
   });
@@ -766,21 +777,22 @@ export const kindCountsQuery = (
     ] as const,
     queryFn: async ({ signal }): Promise<Array<[Kind, KindCount]>> => {
       const out = new Map<Kind, KindCount>();
-      let pinned = opt(at);
-      for (const scope of scopes) {
-        if (scope.kinds.length === 0) continue;
-        const bad = await api.resources(
-          {
-            namespace: opt(scope.namespace),
-            kind: scope.kinds,
-            status: PROBLEM_STATUSES,
-            at: pinned,
-            limit: RESOURCE_PAGE_SIZE,
-          },
-          signal,
-        );
-        pinned = bad.at;
-        const totals = await Promise.all(
+      // 범위마다 따로 기다리지 않고 한꺼번에 묻는다. LIVE 면 각 요청이 거의 같은 순간을 본다.
+      const pinned = opt(at);
+      const parts = await Promise.all(
+        scopes.filter((scope) => scope.kinds.length > 0).map(async (scope) => {
+        const [bad, totals] = await Promise.all([
+          api.resources(
+            {
+              namespace: opt(scope.namespace),
+              kind: scope.kinds,
+              status: PROBLEM_STATUSES,
+              at: pinned,
+              limit: RESOURCE_PAGE_SIZE,
+            },
+            signal,
+          ),
+          Promise.all(
           scope.kinds.map((kind) =>
             api.resources(
               {
@@ -792,7 +804,12 @@ export const kindCountsQuery = (
               signal,
             ),
           ),
-        );
+          ),
+        ]);
+        return { scope, bad, totals };
+        }),
+      );
+      for (const { scope, bad, totals } of parts) {
         scope.kinds.forEach((kind, i) =>
           out.set(kind, { total: totals[i]?.total ?? 0, problems: 0 }),
         );
@@ -840,9 +857,9 @@ export const problemsQuery = (namespace: string | null, at: string | null) =>
       const pinned = first.at;
       const owners = unresolvedOwners(first.items).slice(0, OWNER_LOOKUP_LIMIT);
       const ancestors: Array<[string, ResourceRef[]]> = [];
-      // 한 번에 4개씩만 묻는다.
-      for (let i = 0; i < owners.length; i += 4) {
-        const batch = owners.slice(i, i + 4);
+      // 한꺼번에 묻는다 (상한 OWNER_LOOKUP_LIMIT). 차례로 기다리면 개요의 첫 카드가 그만큼 늦게 뜬다.
+      {
+        const batch = owners;
         const results = await Promise.all(
           batch.map((uid) =>
             api.resource(uid, { at: pinned }, signal).then(
@@ -945,7 +962,7 @@ export const eventsQuery = (p: {
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: fast(p.at),
+    refetchInterval: feedPoll(p.at),
     staleTime: stale(p.at),
     placeholderData: keepPreviousData,
   });
@@ -977,7 +994,7 @@ export const changesQuery = (p: {
       ),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    refetchInterval: fast(p.at),
+    refetchInterval: feedPoll(p.at),
     staleTime: stale(p.at),
     placeholderData: keepPreviousData,
   });

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Resource } from "../api/types";
+import { useDebouncedCallback } from "../lib/hooks";
 import { carrySearch, useUrlState } from "../lib/params";
 import { SearchIcon } from "./icons";
 import { STATUS_TEXT } from "./statusClasses";
@@ -76,10 +77,14 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [active, setActive] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   const q = text.trim();
+  // 글자마다 묻지 않고, 치기를 잠깐 멈췄을 때 묻는다. 화면 이름은 바로 거른다.
+  const [asked, setAsked] = useState("");
+  const ask = useDebouncedCallback(setAsked, 150);
+  useEffect(() => ask(q), [q, ask]);
   const resources = useQuery({
-    queryKey: ["palette", q, url.at] as const,
-    queryFn: ({ signal }) => api.resources({ q, limit: 8, ...(url.at ? { at: url.at } : {}) }, signal),
-    enabled: q.length >= 2,
+    queryKey: ["palette", asked, url.at] as const,
+    queryFn: ({ signal }) => api.resources({ q: asked, limit: 8, ...(url.at ? { at: url.at } : {}) }, signal),
+    enabled: asked.length >= 2 && q.length >= 2,
     placeholderData: keepPreviousData,
     staleTime: 10_000,
   });
