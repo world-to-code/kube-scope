@@ -96,27 +96,15 @@ describe("AuditPage", () => {
         .getAllByRole("columnheader")
         .map((h) => h.textContent)
         .slice(1),
-    ).toEqual([
-      "시각",
-      "질문한 사람",
-      "질문",
-      "보던 리소스",
-      "채널",
-      "도구 호출",
-      "비용",
-      "걸린 시간",
-      "결과",
-    ]);
+    ).toEqual(["시각", "사람", "질문", "도구 · 비용", "결과"]);
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
     expect(row.textContent).toContain("왜 재시작해?");
-    expect(row.textContent).toContain("Pod demo/web-x");
-    expect(row.textContent).toContain("질문방 · Deployment web");
-    expect(row.textContent).toContain("2회막음 1");
-    expect(row.textContent).toContain("$0.0123");
-    expect(row.textContent).toContain("14초");
+    expect(row.textContent).toContain("Deployment web 질문방 · Pod demo/web-x 보던 중");
+    expect(row.textContent).toContain("2회 · $0.0123막음 1");
     expect(row.textContent).toContain("답함");
     await user.click(within(row).getByRole("button", { name: "자세히 보기" }));
     expect(screen.getByText("LLM 호출").nextSibling?.textContent).toBe("3회");
+    expect(screen.getByText("걸린 시간", { selector: "dt" }).nextSibling?.textContent).toBe("14초");
     expect(screen.getByText("권한 밖이라 막음")).toBeTruthy();
     expect(
       screen
@@ -222,6 +210,10 @@ describe("AuditPage", () => {
     );
     expect(table.textContent).toContain("노드 kube-worker");
     expect(table.textContent).toContain("crictl ps");
+    // 세션마다 머리 줄: 친 명령과 바꾼 요청(DELETE) 수, 세션 기록으로 가는 링크
+    expect(table.textContent).toContain("친 명령 1");
+    expect(table.textContent).toContain("바꾼 요청 1");
+    expect(within(table).getAllByRole("link", { name: "세션 기록 전체" })[0]).toHaveAttribute("href", "/audit?kind=all&session=s1");
     expect(
       asked.some(
         (u) =>

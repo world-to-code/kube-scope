@@ -105,11 +105,14 @@ describe("SIEMPage", () => {
         .getAllByRole("columnheader")
         .map((h) => h.textContent)
         .slice(1),
-    ).toEqual(["심각도", "경보", "처음", "마지막", "횟수", "상태"]);
+    ).toEqual(["심각도", "경보", "마지막", "횟수", "상태"]);
     expect(table.textContent).toContain("노드 셸 · kube-master");
     expect(table.textContent).toContain("높음");
+    // 경보 아래에 누가 · 어디서, 펼침 머리에 처음 시각
+    expect(table.textContent).toContain("kim");
     const evidence = await screen.findByRole("region", { name: "근거 이벤트" });
     expect(evidence.textContent).toContain("crictl ps");
+    expect(evidence.textContent).toContain("처음");
     await user.type(screen.getByLabelText("처리 메모"), "점검 작업");
     await user.click(screen.getByRole("button", { name: "닫기" }));
     await vi.waitFor(() =>
