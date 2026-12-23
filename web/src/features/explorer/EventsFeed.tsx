@@ -2,7 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { eventsQuery, quarantineQuery } from "../../api/queries";
 import type { KubeEvent, Quarantine } from "../../api/types";
-import { InfoIcon, WarnIcon } from "../../components/icons";
+import { InfoIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { VirtualFeed } from "../../components/VirtualFeed";
@@ -16,7 +16,7 @@ import { useFeedGroups } from "../../lib/useFeedGroups";
 import { useRefTime } from "../../lib/useRefTime";
 import { NothingLoaded } from "./ChangesFeed";
 import { useSearchText } from "../../lib/useSearchText";
-import { FEED_ROW, FeedBar, FeedItem, FilterChips, NameButton } from "./FeedGroup";
+import { FEED_ROW, FeedBar, FeedItem, FilterChips, HourBars, NameButton, hourBuckets } from "./FeedGroup";
 
 /** 새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안의 정상적인 실패 */
 function Expected({ event }: { event: KubeEvent }) {
@@ -61,7 +61,7 @@ export function SeverityReason({ event }: { event: KubeEvent }) {
 const isThreat = (e: Pick<KubeEvent, "reason">) => e.reason === "Quarantined";
 
 function ThreatChip() {
-  return <span className="inline-flex shrink-0 items-center gap-1 rounded border border-st-error bg-st-error-soft px-1.5 text-xs font-bold text-st-error">🔒 보안 위협</span>;
+  return <span className="inline-flex shrink-0 items-center gap-1 rounded bg-st-error-soft px-1.5 text-xs leading-5 font-bold text-st-error"><ShieldIcon width={12} height={12} />보안 위협</span>;
 }
 
 type JailState = Quarantine["state"];
@@ -165,6 +165,7 @@ export function EventsFeed() {
           { label: "워크로드별로 묶기", title: "같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다", on: grouped, onChange: setGrouped },
         ]}
         chips={loaded.length > 0 ? <FilterChips label="이유로 거르기" chips={chips} total={items.length} value={only} onChange={(id) => update({ only: id })} /> : null}
+        bars={loaded.length > 0 ? <HourBars label="시간마다 이벤트 수" refTime={ref} buckets={hourBuckets(items, (e) => ({ ts: parseTime(e.ts) ?? 0, tone: isThreat(e) ? "error" : e.severity === "WARN" ? "degraded" : "quiet" }), ref)} /> : null}
       />
       {query.isPending ? (
         <SkeletonRows rows={10} height={FEED_ROW} />
