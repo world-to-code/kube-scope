@@ -102,3 +102,30 @@ func TestRBACIsForRoot(t *testing.T) {
 		t.Errorf("최고 관리자: %d %+v", code, out.Bindings)
 	}
 }
+
+func TestRBACUsage(t *testing.T) {
+	rows := append(rbacRows(), rawRow("b5", "RoleBinding", "shop", "b5", `{"spec":{"roleRef":{"kind":"ClusterRole","name":"edit"},"subjects":[{"kind":"ServiceAccount","name":"ci"},{"kind":"User","name":"lee"}]}}`))
+	f := &fakeReader{rows: rows, k8sAudit: []store.K8sAudit{
+		{At: t0.Add(-40 * 24 * time.Hour), User: "kim"}, // 30일 밖
+		{At: t0.Add(-2 * time.Hour), User: "system:serviceaccount:shop:ci"},
+		{At: t0.Add(-time.Hour), User: "nobody"}, // 강한 권한이 없는 사람은 묻지 않는다
+	}}
+	_, h := newTestServer(f)
+	var out RBACUsage
+	if code := get(t, h, "/api/v1/security/rbac/usage", &out); code != 200 {
+		t.Fatalf("code %d", code)
+	}
+	if !out.Collected || out.Days != 30 || len(out.Last) != 1 || !out.Last["ServiceAccount:shop/ci"].Equal(t0.Add(-2*time.Hour)) {
+		t.Errorf("마지막 사용: %+v", out)
+	}
+	// 감사 기록이 3일 치만 있으면 3일로 줄여 말한다
+	f.k8sAudit = []store.K8sAudit{{At: t0.Add(-3 * 24 * time.Hour), User: "lee"}}
+	if code := get(t, h, "/api/v1/security/rbac/usage", &out); code != 200 || out.Days != 3 || !out.Last["User:lee"].Equal(t0.Add(-3*24*time.Hour)) {
+		t.Errorf("짧은 기록: %d %+v", code, out)
+	}
+	// 감사 기록이 없으면 Collected 가 false
+	f.k8sAudit = nil
+	if code := get(t, h, "/api/v1/security/rbac/usage", &out); code != 200 || out.Collected {
+		t.Errorf("기록 없음: %+v", out)
+	}
+}

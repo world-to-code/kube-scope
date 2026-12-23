@@ -17,6 +17,7 @@ import type {
   ManifestFacts,
   ChannelRoute,
   RoutePreview,
+  RbacUsage,
   ClusterEntry,
   GitHubMe,
   FixReviewAction,
@@ -1156,6 +1157,9 @@ export const api = {
       { namespace: p.namespace, at: p.at },
       signal,
     ),
+
+  rbacUsage: (signal?: AbortSignal) =>
+    getJson<RbacUsage>("/security/rbac/usage", {}, signal),
 
   namespaces: (p: { at?: string }, signal?: AbortSignal) =>
     getJson<NamespacesResponse>("/namespaces", { at: p.at }, signal),

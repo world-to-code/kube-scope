@@ -41,7 +41,8 @@ func TestEveryReadIsScoped(t *testing.T) {
 	// Range: 저장된 기간만 준다. TerminalCommands: 부르는 쪽이 먼저 그 파드의 Allowed(Logs) 를 확인한다.
 	// ChangeActors: 장애 근거가 범위로 거른 Subtree 의 UID 와 그때 상태의 ConfigMap 이름으로만 묻는다.
 	// K8sAuditFor: 같은 방법으로, 범위로 거른 Subtree 와 ConfigMap 의 네임스페이스·이름으로만 묻는다.
-	unscoped := []string{"Range", "TerminalCommands", "ChangeActors", "K8sAuditFor"}
+	// K8sAuditLastUse: 부르는 쪽이 먼저 RBAC 을 모두 보는지(최고 관리자) 확인하고, 마지막 때만 준다.
+	unscoped := []string{"Range", "TerminalCommands", "ChangeActors", "K8sAuditFor", "K8sAuditLastUse"}
 	want := slices.Sorted(slices.Values(append(scoped, unscoped...)))
 	var got []string
 	for i, r := 0, reflect.TypeFor[Reader](); i < r.NumMethod(); i++ {

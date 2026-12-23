@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { accessDirectoryQuery, rbacQuery } from "../../api/queries";
+import { accessDirectoryQuery, rbacQuery, rbacUsageQuery } from "../../api/queries";
+import type { RbacSubject, RbacUsage } from "../../api/types";
+import { useNow } from "../../lib/clock";
+import { formatRelative, parseTime } from "../../lib/time";
 import { WarnIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { namespaceLabel } from "../../lib/kinds";
@@ -10,7 +13,29 @@ import { matches, rbacRows, RISK_TEXT, ruleText, sortRows, SUBJECT_TEXT, subject
 const MAX = 300;
 const GRID = "grid grid-cols-[minmax(220px,1.4fr)_minmax(160px,1fr)_minmax(120px,0.6fr)_minmax(200px,1.2fr)] items-start gap-x-4 px-5";
 
-function Row({ row, dir }: { row: RbacRow; dir: Parameters<typeof subjectText>[1] }) {
+/** 감사 기록의 열쇠. ServiceAccount 는 네임스페이스가 비면 바인딩의 네임스페이스 */
+function usageKey(s: RbacSubject, bindingNs: string): string | null {
+  if (s.kind === "User") return `User:${s.name}`;
+  if (s.kind === "ServiceAccount") return `ServiceAccount:${s.namespace || bindingNs}/${s.name}`;
+  return null;
+}
+
+/** 강한 권한을 받은 대상이 마지막으로 바꾼 때. 그 기간에 없으면 "N일 동안 기록 없음" */
+function LastUse({ usage, k }: { usage: RbacUsage; k: string }) {
+  const now = useNow();
+  const at = usage.last[k];
+  if (at) {
+    const t = parseTime(at);
+    return <span className="ml-2 whitespace-nowrap text-xs text-ink-3">{`마지막 변경 ${t === null ? at : formatRelative(t, now)}`}</span>;
+  }
+  return (
+    <span title="이 기간에 바꾸거나 Secret 을 읽은 기록이 없습니다. 거둘 수 있는지 살펴보세요." className="ml-2 inline-flex h-5 items-center whitespace-nowrap rounded-full border border-line-strong px-1.5 text-xs font-semibold text-ink-2">
+      {`${usage.days}일 동안 기록 없음`}
+    </span>
+  );
+}
+
+function Row({ row, dir, usage }: { row: RbacRow; dir: Parameters<typeof subjectText>[1]; usage?: RbacUsage }) {
   const [open, setOpen] = useState(false);
   const { binding: b, role } = row;
   return (
@@ -22,6 +47,7 @@ function Row({ row, dir }: { row: RbacRow; dir: Parameters<typeof subjectText>[1
             <span key={i} className="min-w-0 text-sm break-all text-ink">
               <span className="mr-1.5 text-xs text-ink-3">{SUBJECT_TEXT[s.kind] ?? s.kind}</span>
               {subjectText(s, dir)}
+              {usage?.collected && row.risks.length > 0 && usageKey(s, b.namespace) ? <LastUse usage={usage} k={usageKey(s, b.namespace) ?? ""} /> : null}
             </span>
           ))}
         </span>
@@ -67,6 +93,7 @@ export function RbacView() {
   const [all, setAll] = useState(false);
   const query = useQuery(rbacQuery(url.namespace, url.at));
   const dir = useQuery({ ...accessDirectoryQuery(), throwOnError: false }).data;
+  const usage = useQuery({ ...rbacUsageQuery(), enabled: !url.at, throwOnError: false }).data;
   const data = query.data;
   const rows = useMemo(() => (data ? sortRows(rbacRows(data)) : []), [data]);
   if (query.isPending) return <SkeletonRows rows={8} height={48} />;
@@ -96,6 +123,7 @@ export function RbacView() {
           <li>정해 둔 강한 권한만 찾고, 어드미션 정책이 막는 것은 반영하지 않습니다.</li>
           <li>Secret처럼 민감한 리소스는 이름을 수집하지 않아 개수만 나옵니다.</li>
           <li>사용자와 그룹은 쿠버네티스에 목록이 없어 이름만 보입니다.</li>
+          <li>마지막 변경은 API 서버 감사 기록으로 셉니다. 바꾸는 요청과 Secret 읽기만 남아 다른 읽기는 세지 않고, 그룹은 따지지 않습니다.</li>
           <li>에이전트가 수집하지 않는 네임스페이스(kube-public, kube-node-lease 등)의 바인딩은 나오지 않습니다.</li>
         </ul>
       </details>
@@ -108,7 +136,7 @@ export function RbacView() {
       {shown.length === 0 ? <EmptyState title="맞는 바인딩이 없습니다" hint={all ? "찾는 말을 바꿔 보세요." : "전체 보기를 켜면 나머지도 봅니다."} /> : null}
       <ul aria-label="RBAC 바인딩">
         {shown.slice(0, MAX).map((r) => (
-          <Row key={r.binding.uid} row={r} dir={dir} />
+          <Row key={r.binding.uid} row={r} dir={dir} usage={usage} />
         ))}
       </ul>
       {shown.length > MAX ? <p className="px-5 py-3 text-sm text-ink-3">{`${shown.length - MAX}개가 더 있습니다. 찾는 말로 좁혀 보세요.`}</p> : null}

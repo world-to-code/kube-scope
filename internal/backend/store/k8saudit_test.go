@@ -26,6 +26,17 @@ func TestK8sAudit(t *testing.T) {
 	if got, _ := s.K8sAuditFor(ctx, "other", []K8sTarget{{"shop", "web"}}, now.Add(-time.Minute), now.Add(time.Minute)); len(got) != 0 {
 		t.Fatalf("다른 클러스터: %+v", got)
 	}
+	// 마지막 사용: 묻는 이름만, since 뒤만, 다른 클러스터는 없다
+	use, err := s.K8sAuditLastUse(ctx, "default", []string{"kim", "park"}, now.Add(-time.Hour))
+	if err != nil || use.Oldest == nil || !use.Oldest.Equal(now) || len(use.Last) != 1 || !use.Last["kim"].Equal(now) {
+		t.Fatalf("마지막 사용: %+v %v", use, err)
+	}
+	if use, _ := s.K8sAuditLastUse(ctx, "default", []string{"kim"}, now.Add(time.Minute)); len(use.Last) != 0 {
+		t.Fatalf("since 뒤: %+v", use)
+	}
+	if use, _ := s.K8sAuditLastUse(ctx, "other", []string{"kim"}, now.Add(-time.Hour)); use.Oldest != nil {
+		t.Fatalf("다른 클러스터: %+v", use)
+	}
 	if n, err := s.PurgeK8sAudit(ctx, now.Add(time.Minute)); err != nil || n != 2 {
 		t.Fatal(n, err)
 	}

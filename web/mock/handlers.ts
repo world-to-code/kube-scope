@@ -935,6 +935,9 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
     if (path === "/auth/me") return { enabled: false, method: "", user: null };
     if (path === "/meta") return meta();
+    if (path === "/security/rbac/usage") {
+      return { collected: true, since: new Date(Date.now() - 30 * 86400_000).toISOString(), days: 30, last: { "ServiceAccount:cicd/argocd-application-controller": new Date(Date.now() - 12 * 60_000).toISOString(), "ServiceAccount:cicd/runner": new Date(Date.now() - 3 * 86400_000).toISOString() } };
+    }
     if (path === "/security/rbac") {
       const role = (uid: string, kind: string, namespace: string, name: string, rules: object[], risks: object[]) => ({ uid, kind, namespace, name, aggregated: false, rules, risks });
       const bind = (uid: string, kind: string, namespace: string, roleKind: string, roleName: string, role: string, subjects: object[]) => ({ uid, kind, namespace, name: uid, roleKind, roleName, role, subjects });

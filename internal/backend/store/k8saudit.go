@@ -92,6 +92,41 @@ order by ts limit 100`, clusterOf(cluster), ns, names, from, to)
 	return out, nil
 }
 
+// K8sAuditUse 는 이름마다 since 뒤 마지막 감사 기록 때다. Oldest 는 이 클러스터에 남은 가장 오래된 기록 (없으면 nil: 감사 수집이 꺼져 있다).
+type K8sAuditUse struct {
+	Oldest *time.Time
+	Last   map[string]time.Time
+}
+
+// K8sAuditLastUse 는 users(감사 기록의 username) 마다 since 뒤 마지막 기록을 찾는다. 이름마다 인덱스를 거꾸로 한 번 읽는다.
+func (s *Store) K8sAuditLastUse(ctx context.Context, cluster string, users []string, since time.Time) (K8sAuditUse, error) {
+	out := K8sAuditUse{Last: map[string]time.Time{}}
+	c := clusterOf(cluster)
+	if err := s.pool.QueryRow(ctx, `select min(ts) from k8s_audit where cluster_id = $1`, c).Scan(&out.Oldest); err != nil {
+		return out, fmt.Errorf("API 서버 감사 기록 범위: %w", err)
+	}
+	if out.Oldest == nil || len(users) == 0 {
+		return out, nil
+	}
+	rows, err := s.pool.Query(ctx, `
+select u, t from unnest($2::text[]) u
+cross join lateral (select max(ts) t from k8s_audit where cluster_id = $1 and username = u and ts > $3) m
+where t is not null`, c, users, since)
+	if err != nil {
+		return out, fmt.Errorf("API 서버 감사 기록 마지막 사용: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u string
+		var t time.Time
+		if err := rows.Scan(&u, &t); err != nil {
+			return out, err
+		}
+		out.Last[u] = t
+	}
+	return out, rows.Err()
+}
+
 // PurgeK8sAudit 은 보존 기간이 지난 감사 기록을 지운다.
 func (s *Store) PurgeK8sAudit(ctx context.Context, olderThan time.Time) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `delete from k8s_audit where ts < $1`, olderThan)

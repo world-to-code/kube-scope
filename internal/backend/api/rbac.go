@@ -191,3 +191,72 @@ func (s *Server) rbac(r *http.Request) (any, error) {
 	}
 	return st.RBAC(parseNamespace(r)), nil
 }
+
+// rbacUsageDays 는 "쓰지 않은 강한 권한" 을 볼 최대 기간이다. 감사 기록이 그보다 짧게 남으면 남은 만큼만 본다.
+const rbacUsageDays = 30
+
+// RBACUsage 는 강한 권한을 받은 사용자·ServiceAccount 가 마지막으로 바꾼(또는 Secret 을 읽은) 때다.
+// API 서버 감사 기록은 바꾸는 요청과 Secret 읽기만 남으므로 다른 읽기는 세지 않는다.
+type RBACUsage struct {
+	// Collected 가 false 면 API 서버 감사 기록이 없다 (감사 웹훅이 꺼져 있다).
+	Collected bool      `json:"collected"`
+	Since     time.Time `json:"since"`
+	Days      int       `json:"days"`
+	// Last 는 "User:kim", "ServiceAccount:ns/name" 마다 마지막 기록. 없는 대상은 그 기간에 쓴 기록이 없다.
+	Last map[string]time.Time `json:"last"`
+}
+
+func (s *Server) rbacUsage(r *http.Request) (any, error) {
+	ctx := r.Context()
+	now := s.now().UTC()
+	if !store.ScopeFrom(ctx).SeesAll(store.View, store.RBACKinds...) {
+		return nil, &apiError{http.StatusForbidden, "forbidden", "RBAC은 최고 관리자만 볼 수 있습니다"}
+	}
+	st, err := s.state(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	view := st.RBAC(nil)
+	risky := map[string]bool{}
+	for _, role := range view.Roles {
+		if len(role.Risks) > 0 {
+			risky[role.UID] = true
+		}
+	}
+	keys := map[string]string{} // 감사 기록의 username → 화면 열쇠
+	for _, b := range view.Bindings {
+		if !risky[b.Role] {
+			continue
+		}
+		for _, sub := range b.Subjects {
+			switch sub.Kind {
+			case "User":
+				keys[sub.Name] = "User:" + sub.Name
+			case "ServiceAccount":
+				ns := sub.Namespace
+				if ns == "" {
+					ns = b.Namespace
+				}
+				keys["system:serviceaccount:"+ns+":"+sub.Name] = "ServiceAccount:" + ns + "/" + sub.Name
+			}
+		}
+	}
+	users := make([]string, 0, len(keys))
+	for u := range keys {
+		users = append(users, u)
+	}
+	since := now.Add(-rbacUsageDays * 24 * time.Hour)
+	use, err := s.store.K8sAuditLastUse(ctx, s.cl(ctx), users, since)
+	if err != nil {
+		return nil, err
+	}
+	out := RBACUsage{Collected: use.Oldest != nil, Last: map[string]time.Time{}}
+	if use.Oldest != nil && use.Oldest.After(since) {
+		since = *use.Oldest
+	}
+	out.Since, out.Days = since, int(now.Sub(since).Hours()/24)
+	for u, t := range use.Last {
+		out.Last[keys[u]] = t
+	}
+	return out, nil
+}

@@ -727,6 +727,8 @@ create table if not exists k8s_audit (
 create unique index if not exists k8s_audit_id on k8s_audit (cluster_id, audit_id);
 create index if not exists k8s_audit_target on k8s_audit (cluster_id, namespace, name, ts);
 create index if not exists k8s_audit_ts on k8s_audit (ts);
+-- 강한 권한을 받은 사람·ServiceAccount 가 마지막으로 쓴 때 (RBAC 보기)
+create index if not exists k8s_audit_user on k8s_audit (cluster_id, username, ts);
 
 -- 긴급 노드 셸 (12-23). 승인으로 생긴 권한(grant) 하나로 한 번만 연다: grant_id 가 유일하다. 최고 관리자는 grant 가 없다.
 -- 친 명령은 감사 기록(node.shell.command)에 남고, 출력은 저장하지 않는다.
