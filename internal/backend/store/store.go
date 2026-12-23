@@ -203,6 +203,20 @@ where o.observed_at < $1
 		return n, fmt.Errorf("지워진 리소스 정리: %w", err)
 	}
 	n.Observations += tag.RowsAffected()
+	// 처음 본 때는 남은 관측의 가장 이른 것으로 맞춘다. 마지막 관측까지 지운 리소스는 뺀다.
+	if _, err := s.pool.Exec(ctx, `
+delete from resource_latest c where observed_at < $1
+  and not exists (select 1 from resource_observation o where o.cluster_id = c.cluster_id and o.uid = c.uid)`, olderThan); err != nil {
+		return n, fmt.Errorf("마지막 관측 정리: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, `
+update resource_latest c set first_seen = m.first_seen
+  from (select o.cluster_id, o.uid, min(o.observed_at) as first_seen from resource_observation o
+          join resource_latest x on x.cluster_id = o.cluster_id and x.uid = o.uid and x.first_seen < $1
+         group by o.cluster_id, o.uid) m
+ where c.cluster_id = m.cluster_id and c.uid = m.uid and c.first_seen <> m.first_seen`, olderThan); err != nil {
+		return n, fmt.Errorf("처음 본 때 맞춤: %w", err)
+	}
 	if _, err := s.pool.Exec(ctx, `
 delete from resource_owner w where observed_at < $1
   and not exists (select 1 from resource_observation o where o.cluster_id = w.cluster_id and o.uid = w.uid)`, olderThan); err != nil {

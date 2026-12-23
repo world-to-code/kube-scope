@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/sync/singleflight"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -74,6 +75,8 @@ type Server struct {
 
 	mu    sync.Mutex
 	cache map[stateKey]*cached
+	// stateFlight 는 같은 상태를 동시에 읽는 요청을 하나로 묶는다
+	stateFlight singleflight.Group
 
 	usageMu sync.Mutex
 	usage   map[nodeKey]NodeUsage // 클러스터와 노드 이름 → 가장 최근 사용량
@@ -443,11 +446,20 @@ func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
 	}
 	s.mu.Unlock()
 
-	rows, err := s.store.StateAt(ctx, s.cl(ctx), at)
+	// 화면 하나가 같은 시각을 여러 갈래로 동시에 묻는다. 한 번만 읽고 나눠 쓴다.
+	// 먼저 온 요청이 끊겨도 함께 기다리는 요청은 끝까지 받게, 취소만 떼어 낸다 (권한 범위 같은 값은 그대로).
+	shared := context.WithoutCancel(ctx)
+	v, err, _ := s.stateFlight.Do(fmt.Sprintf("%d|%s|%s", key.at, key.scope, key.cluster), func() (any, error) {
+		rows, err := s.store.StateAt(shared, s.cl(shared), at)
+		if err != nil {
+			return nil, err
+		}
+		return NewState(at, rows), nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	st := NewState(at, rows)
+	st := v.(*State)
 	ttl := 3 * time.Second
 	if now.Sub(at) > time.Minute {
 		ttl = 2 * time.Minute

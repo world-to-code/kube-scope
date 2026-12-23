@@ -59,14 +59,23 @@ func scanResource(row pgx.Row) (ResourceRow, error) {
 func (s *Store) StateAt(ctx context.Context, cluster string, at time.Time) ([]ResourceRow, error) {
 	args := []any{cluster, at}
 	scope := scopeKinds(ctx, StateAction(at), &args)
+	// 리소스마다 at 이전의 마지막 관측을 색인으로 하나씩 찾는다. at 전에 이미 지워진 것과 at 뒤에 생긴 것은 건너뛴다.
+	// 마지막 관측이 at 이전이면 그것이 답이라 resource_latest 의 seq 로 바로 잇는다.
 	rows, err := s.pool.Query(ctx, `
-with l as (
-  select distinct on (uid) * from resource_observation
-   where cluster_id = $1 and observed_at <= $2
-   order by uid, observed_at desc, seq desc),
-f as (
-  select uid, min(observed_at) as first_seen from resource_observation where cluster_id = $1 group by uid)
-select `+stateColumns+` from l join f using (uid) where not l.deleted`+scope, args...)
+with c as (
+  select uid, seq, observed_at, first_seen from resource_latest
+   where cluster_id = $1 and first_seen <= $2 and not (deleted and observed_at <= $2)),
+l as (
+  select o.*, c.first_seen from c join resource_observation o
+      on o.cluster_id = $1 and o.uid = c.uid and o.observed_at = c.observed_at and o.seq = c.seq
+   where c.observed_at <= $2
+  union all
+  select o.*, c.first_seen from c cross join lateral (
+    select * from resource_observation o
+     where o.cluster_id = $1 and o.uid = c.uid and o.observed_at <= $2
+     order by observed_at desc, seq desc limit 1) o
+   where c.observed_at > $2)
+select `+stateColumns+` from l cross join lateral (select l.first_seen) f where not l.deleted`+scope, args...)
 	if err != nil {
 		return nil, fmt.Errorf("상태 조회: %w", err)
 	}
@@ -269,14 +278,17 @@ type ChangeFilter struct {
 // 에이전트가 뜰 때 보내는 현재 상태(스냅샷)는 변화가 아니므로 뺀다. 다만 에이전트가 꺼져 있는 동안 상태가 바뀐 것은
 // 변경(Updated)으로 남긴다.
 func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]ChangeRow, error) {
-	q := newQuery(`select seq, observed_at, case when snapshot and prev is not null then 'Updated' else event_type end, uid, kind, namespace, name, derived_status, status_reason, prev from (
-  select cluster_id, seq, observed_at, event_type, uid, kind, namespace, name, derived_status, status_reason, snapshot,
-         lag(derived_status) over (partition by uid order by observed_at, seq) as prev
-    from resource_observation where cluster_id = `, cluster)
+	// 직전 상태는 줄마다 색인으로 하나만 찾는다. 최신순으로 훑다가 limit 에서 멈추므로 7일치를 모두 정렬하지 않는다.
+	q := newQuery(`select seq, observed_at, case when snapshot and prev is not null then 'Updated' else event_type end, uid, kind, namespace, name, derived_status, status_reason, prev
+  from resource_observation o left join lateral (
+    select p.derived_status as prev from resource_observation p
+     where p.cluster_id = o.cluster_id and p.uid = o.uid and (p.observed_at, p.seq) < (o.observed_at, o.seq)
+     order by p.observed_at desc, p.seq desc limit 1) pv on true
+ where o.cluster_id = `, cluster)
 	if f.UID != "" {
 		q.and("uid = ", f.UID)
 	}
-	q.sql.WriteString(`) x where (not snapshot or (prev is not null and prev <> derived_status))`)
+	q.sql.WriteString(` and (not snapshot or (prev is not null and prev <> derived_status))`)
 	q.and("kind <> all(", SecurityKinds, ")")
 	if f.Namespace != nil {
 		q.and("namespace = ", *f.Namespace)
