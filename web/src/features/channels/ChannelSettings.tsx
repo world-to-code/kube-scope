@@ -47,6 +47,9 @@ const LABELS = [
 ];
 
 /** 채널 설정 (channel.manage). "기타 알림" 에서는 연결 조건으로 나누는 받는 토큰만 다룬다. */
+/** 받는 토큰이 곧 만료된다고 볼 때 (14일) */
+const SOON_MS = 14 * 86_400_000;
+
 export function ChannelSettings({ channel }: { channel: Channel }) {
   if (channel.id === UNSORTED) {
     return (
@@ -428,14 +431,15 @@ function Hooks({ channel }: { channel: string }) {
                       {h.name}
                     </span>
                     <span className="block text-ink-3">
-                      <span title={formatFull(exp)}>
+                      {/* 곧 만료(14일 안)와 아직 쓰지 않음은 호박색으로 */}
+                      <span title={formatFull(exp)} className={exp < now ? "font-semibold text-st-error" : exp - now < SOON_MS ? "font-semibold text-st-degraded" : undefined}>
                         {exp < now
                           ? "만료됨"
                           : `만료 ${formatRelative(exp, now)}`}
                       </span>
                       {" · "}
                       {used === null ? (
-                        "아직 쓰지 않음"
+                        <span className="font-semibold text-st-degraded">아직 쓰지 않음</span>
                       ) : (
                         <span
                           title={formatFull(used)}

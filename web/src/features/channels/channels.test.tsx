@@ -108,7 +108,8 @@ describe("채널", () => {
     expect(within(row).getByText("발생 중 1")).toBeTruthy();
     expect(within(row).getByText("새 글 2")).toBeTruthy();
     expect(within(box(screen.getByText("보안"), "a")).getByText("새 글 없음")).toBeTruthy();
-    await user.type(await screen.findByLabelText("이름"), "운영");
+    await user.click(await screen.findByRole("button", { name: "채널 만들기" }));
+    await user.type(within(screen.getByRole("dialog", { name: "채널 만들기" })).getByLabelText("이름"), "운영");
     await user.click(screen.getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels", body: { unit: "team", name: "운영", description: "" } }));
   });
@@ -140,7 +141,7 @@ describe("채널", () => {
     const firingCard = await card("DemoWebshell");
     expect(within(firingCard).getByText("심각")).toBeTruthy();
     // 가리키는 파드가 격리됐으면 카드에 표시하고 격리 보기로 잇는다
-    expect((await within(firingCard).findByRole("link", { name: "🔒 격리 중" })).getAttribute("href")).toBe("/security?view=quarantine&namespace=demo");
+    expect((await within(firingCard).findByRole("link", { name: "격리 중" })).getAttribute("href")).toBe("/security?view=quarantine&namespace=demo");
     expect(within(await card("DemoHighErrorRate")).getByText("해소됨")).toBeTruthy();
     // 오래된 것이 위: 해소된 알림(1)이 발생 중인 알림(2)보다 앞
     expect(screen.getByText("DemoHighErrorRate").compareDocumentPosition(screen.getAllByText("DemoWebshell").at(-1) as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
