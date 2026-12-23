@@ -100,11 +100,11 @@ type Node struct {
 type Input struct {
 	Namespace string
 	Price     Price
-	Pods    []Pod
-	Claims  []Claim
-	Volumes []Volume
-	Nodes   []Node
-	Full    bool
+	Pods      []Pod
+	Claims    []Claim
+	Volumes   []Volume
+	Nodes     []Node
+	Full      bool
 }
 
 // Rates 는 실제로 쓴 시간당·월 단가다 (node 방식이면 노드 비용에서 나눈 값).
