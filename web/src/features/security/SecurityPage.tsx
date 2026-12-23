@@ -61,8 +61,15 @@ function KyvernoView({ data }: { data: SecurityResponse }) {
     const counts = new Map(data.results.map((r) => [r.policy, r.counts] as const));
     const defined = new Set(data.admission.map((a) => a.name));
     const other = data.results.filter((r) => !defined.has(r.policy)).map((r) => ({ policy: null, name: r.policy }));
-    return [...data.admission.map((a: AnyRef & { actions: string[]; resources: string[] }) => ({ policy: a, name: a.name })), ...other].map((r) => ({ ...r, counts: counts.get(r.name) ?? {} }));
+    return [...data.admission.map((a: AnyRef & { actions: string[]; resources: string[] }) => ({ policy: a, name: a.name })), ...other].map((r) => ({ ...r, counts: counts.get(r.name) ?? {} }))
+      .sort((a, b) => (b.counts.fail ?? 0) - (a.counts.fail ?? 0) || (b.counts.error ?? 0) + (b.counts.warn ?? 0) - (a.counts.error ?? 0) - (a.counts.warn ?? 0));
   }, [data.admission, data.results]);
+  /** 정책마다 어긴 워크로드 이름 (이름 밑 한 줄) */
+  const brokeBy = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const v of violations) if (v.result === "fail" && !(m.get(v.policy) ?? []).includes(v.target.name)) m.set(v.policy, [...(m.get(v.policy) ?? []), v.target.name]);
+    return m;
+  }, [violations]);
   if (rows.length === 0) return <EmptyState title="Kyverno 정책과 검사 결과가 없습니다" hint={data.collected.reports ? "Kyverno 가 설치돼 있지 않거나, 정책을 볼 권한이 없을 수 있습니다." : "이 시점에는 정책이 없거나 아직 수집되지 않았습니다. Kyverno 정책은 agent 의 추가 종류(KUBESCOPE_EXTRA_RESOURCES)로 모읍니다."} />;
   const grid = "grid grid-cols-[minmax(0,1.4fr)_170px_minmax(0,1fr)_80px_80px_100px] items-center gap-4 px-5";
   const vgrid = "grid grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_100px_120px] items-center gap-4 px-5";
@@ -79,8 +86,11 @@ function KyvernoView({ data }: { data: SecurityResponse }) {
       <ul aria-label="Kyverno 정책">
         {rows.map((r) => (
           <li key={r.policy?.uid ?? r.name} className={`${grid} ${ROW}`}>
-            <span className="min-w-0 truncate text-sm font-bold text-ink" title={r.name}>
-              {r.name}
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate text-sm font-bold text-ink" title={r.name}>
+                {r.name}
+              </span>
+              {brokeBy.has(r.name) ? <span className="truncate text-xs text-ink-3">{brokeBy.get(r.name)?.join(", ")}</span> : null}
             </span>
             <span className="text-sm text-ink-2">{r.policy ? r.policy.actions.map((a) => ACTION[a] ?? a).join(", ") || "알 수 없음" : "정책 정의는 수집하지 않음"}</span>
             <span className="truncate text-sm text-ink-2">{r.policy?.resources.join(", ")}</span>
