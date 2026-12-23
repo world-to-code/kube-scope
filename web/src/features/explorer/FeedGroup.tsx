@@ -202,7 +202,8 @@ export function hourBuckets<T>(items: readonly T[], read: (x: T) => { ts: number
 }
 
 /** 시간마다 막대: 언제 무엇이 몰렸는지. 수는 불러온 기록에서 센 것이다. */
-export function HourBars({ buckets, refTime, label }: { buckets: readonly Record<BarTone, number>[]; refTime: number; label: string }) {
+/** onPick 이 있으면 막대를 눌러 그 시간의 끝 시각으로 넘어간다 (지금 시간 막대는 빼고). */
+export function HourBars({ buckets, refTime, label, onPick }: { buckets: readonly Record<BarTone, number>[]; refTime: number; label: string; onPick?: (endMs: number) => void }) {
   const max = Math.max(1, ...buckets.map((b) => BAR_ORDER.reduce((n, k) => n + b[k], 0)));
   const end = Math.floor(refTime / HOUR) * HOUR + HOUR;
   const hourOf = (i: number) => new Date(end - (buckets.length - i) * HOUR).getHours();
@@ -212,9 +213,23 @@ export function HourBars({ buckets, refTime, label }: { buckets: readonly Record
         {buckets.map((b, i) => {
           const total = BAR_ORDER.reduce((n, k) => n + b[k], 0);
           const h = hourOf(i);
-          return (
-            <span key={i} title={`${h}시: ${total}건`} className="flex h-full min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-[3px] bg-sunken">
-              {BAR_ORDER.map((k) => (b[k] > 0 ? <span key={k} className={`${BAR_COLOR[k]} shrink-0`} style={{ height: `${(b[k] / max) * 100}%` }} /> : null))}
+          const fill = BAR_ORDER.map((k) => (b[k] > 0 ? <span key={k} className={`${BAR_COLOR[k]} shrink-0`} style={{ height: `${(b[k] / max) * 100}%` }} /> : null));
+          const box = "flex h-full min-w-0 flex-1 flex-col-reverse overflow-hidden rounded-[3px] bg-sunken";
+          const last = i === buckets.length - 1;
+          return onPick && total > 0 && !last ? (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onPick(end - (buckets.length - 1 - i) * HOUR)}
+              title={`${h}시: ${total}건. 누르면 ${h + 1 === 24 ? 0 : h + 1}시의 클러스터로`}
+              aria-label={`${h}시 ${total}건, 이 시간 끝으로 가기`}
+              className={`${box} cursor-pointer hover:ring-2 hover:ring-line-strong focus-visible:outline-offset-1`}
+            >
+              {fill}
+            </button>
+          ) : (
+            <span key={i} title={`${h}시: ${total}건`} className={box}>
+              {fill}
             </span>
           );
         })}

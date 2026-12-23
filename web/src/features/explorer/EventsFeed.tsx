@@ -11,7 +11,7 @@ import { eventLines, eventName, reasonName, type EventLine } from "../../lib/fee
 import { named, whenHeads } from "../../lib/feedList";
 import { useUrlState } from "../../lib/params";
 import { groupReplay } from "../../lib/replay";
-import { formatClock, formatFull, parseTime } from "../../lib/time";
+import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
 import { useFeedGroups } from "../../lib/useFeedGroups";
 import { useRefTime } from "../../lib/useRefTime";
 import { NothingLoaded } from "./ChangesFeed";
@@ -165,7 +165,7 @@ export function EventsFeed() {
           { label: "워크로드별로 묶기", title: "같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다", on: grouped, onChange: setGrouped },
         ]}
         chips={loaded.length > 0 ? <FilterChips label="이유로 거르기" chips={chips} total={items.length} value={only} onChange={(id) => update({ only: id })} /> : null}
-        bars={loaded.length > 0 ? <HourBars label="시간마다 이벤트 수" refTime={ref} buckets={hourBuckets(items, (e) => ({ ts: parseTime(e.ts) ?? 0, tone: isThreat(e) ? "error" : e.severity === "WARN" ? "degraded" : "quiet" }), ref)} /> : null}
+        bars={loaded.length > 0 ? <HourBars onPick={(ms) => onJump(toIso(ms))} label="시간마다 이벤트 수" refTime={ref} buckets={hourBuckets(items, (e) => ({ ts: parseTime(e.ts) ?? 0, tone: isThreat(e) ? "error" : e.severity === "WARN" ? "degraded" : "quiet" }), ref)} /> : null}
       />
       {query.isPending ? (
         <SkeletonRows rows={10} height={FEED_ROW} />
@@ -204,7 +204,8 @@ export function EventsFeed() {
                 head={head}
                 root={root}
                 latest={group.latest.ts}
-                mark={<SeverityMark warn={lines.some((l) => l.latest.severity === "WARN")} size={18} />}
+                // 시작·종료하는 동안의 정상 경고는 점을 회색으로 낮춘다
+                mark={<SeverityMark warn={lines.some((l) => l.latest.severity === "WARN" && !l.latest.expected)} size={18} />}
                 what={
                   <span className="flex min-w-0 flex-wrap items-baseline gap-x-2" title={e.message}>
                     <EventTitle event={e} />
