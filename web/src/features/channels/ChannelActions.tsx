@@ -12,7 +12,7 @@ import { useBot } from "./useBot";
 const PICKUP_MS = 2 * 60_000;
 
 const STYLE: Record<string, string> = {
-  primary: "inline-flex h-8 items-center rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90 disabled:opacity-40",
+  primary: "inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-40",
   danger: "inline-flex h-8 items-center rounded-md bg-st-error px-3 text-sm font-bold text-white hover:opacity-90 disabled:opacity-40",
 };
 

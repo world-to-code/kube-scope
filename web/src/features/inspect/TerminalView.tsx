@@ -37,7 +37,7 @@ export function TerminalView({ pod, containers }: { pod: { namespace: string; na
             터미널 닫기
           </button>
         ) : (
-          <button type="button" onClick={() => setSession({ run: run + 1, ready: false, end: null })} className={`${BUTTON} bg-accent text-accent-ink`}>
+          <button type="button" onClick={() => setSession({ run: run + 1, ready: false, end: null })} className={`${BUTTON} bg-primary text-primary-ink`}>
             {session ? "다시 열기" : "터미널 열기"}
           </button>
         )}

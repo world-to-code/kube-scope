@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 const BASE = "inline-flex h-11 w-full items-center justify-center rounded-md px-4 text-base font-bold disabled:opacity-50";
-export const MAIN = `${BASE} bg-accent text-accent-ink hover:opacity-90`;
+export const MAIN = `${BASE} bg-primary text-primary-ink hover:opacity-90`;
 export const PLAIN = `${BASE} border border-line-strong text-ink hover:bg-raised`;
 
 /** 로그인 전 화면들의 틀. */

@@ -16,7 +16,7 @@ type State =
 const LABEL: Record<Action, string> = { restart: "재시작", scale: "크기 조정" };
 const MAX = 100;
 const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:opacity-50";
-const PRIMARY = "inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-sm font-bold text-accent-ink hover:opacity-90 disabled:opacity-50";
+const PRIMARY = "inline-flex h-9 items-center rounded-md bg-primary px-3.5 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-50";
 
 const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 

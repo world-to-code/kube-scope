@@ -193,12 +193,6 @@ function RailLink({
             : "h-10 items-center gap-3 px-3 text-base lg:pointer-fine:h-[34px]"
       } ${active ? "bg-rail-raised text-rail-ink" : "text-rail-ink-2 hover:bg-rail-raised hover:text-rail-ink"}`}
     >
-      {active ? (
-        <span
-          className="mark-in absolute top-2 bottom-2 -left-2 w-1 rounded-r-full bg-rail-accent"
-          aria-hidden
-        />
-      ) : null}
       <span className={`shrink-0 ${active ? "text-rail-accent" : ""}`}>
         {icon}
       </span>
@@ -449,7 +443,7 @@ function Rail({
   return (
     <nav
       aria-label="주 메뉴"
-      className={`flex h-full shrink-0 flex-col bg-rail ${compact ? "w-[84px]" : "w-[216px]"}`}
+      className={`flex h-full shrink-0 flex-col border-r border-rail-line bg-rail ${compact ? "w-[84px]" : "w-[216px]"}`}
     >
       <Logo compact={compact} />
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pb-2">

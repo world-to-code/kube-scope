@@ -6,7 +6,7 @@ type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "read
 
 const MAX_BYTES = 256 * 1024; // 서버와 같다
 const BUTTON = "inline-flex h-8 items-center rounded-md border border-line-strong bg-surface px-2.5 text-xs font-bold text-ink hover:bg-raised";
-const PRIMARY = "inline-flex h-8 items-center rounded-md bg-accent px-3 text-xs font-bold text-accent-ink hover:opacity-90";
+const PRIMARY = "inline-flex h-8 items-center rounded-md bg-primary px-3 text-xs font-bold text-primary-ink hover:opacity-90";
 const BOX = "max-h-[240px] overflow-auto rounded-md border border-line bg-sunken p-2 font-mono text-xs break-all whitespace-pre-wrap text-ink";
 
 /**

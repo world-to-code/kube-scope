@@ -26,7 +26,7 @@ type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "read
 
 const MAX_BYTES = 512 * 1024; // 서버와 같다
 const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
-const PRIMARY = "inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-sm font-bold text-accent-ink hover:opacity-90";
+const PRIMARY = "inline-flex h-9 items-center rounded-md bg-primary px-3.5 text-sm font-bold text-primary-ink hover:opacity-90";
 const PODS: ReadonlySet<string> = new Set(["Pod", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"]);
 const EFFECT: Record<string, string> = {
   Service: "type이 NodePort나 LoadBalancer면 클러스터 밖에서 접속할 수 있게 될 수 있습니다.",

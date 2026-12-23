@@ -420,7 +420,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               onClick={togglePlay}
               aria-pressed={playing}
               title="재생 / 일시정지 (스페이스)"
-              className="inline-flex h-9 w-[104px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90"
+              className="inline-flex h-9 w-[104px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90"
             >
               {playing ? <PauseIcon width={15} height={15} /> : <PlayIcon width={15} height={15} />}
               {playing ? "일시정지" : atEnd ? "다시 재생" : "재생"}

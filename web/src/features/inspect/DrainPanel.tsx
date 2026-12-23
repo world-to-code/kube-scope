@@ -10,7 +10,7 @@ type State =
   | { at: "failed"; message: string };
 
 const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:opacity-50";
-const PRIMARY = "inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-sm font-bold text-accent-ink hover:opacity-90 disabled:opacity-50";
+const PRIMARY = "inline-flex h-9 items-center rounded-md bg-primary px-3.5 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-50";
 
 const RESULT: Record<DrainResult, readonly [string, string]> = {
   ok: ["옮길 수 있음", "text-st-healthy"],

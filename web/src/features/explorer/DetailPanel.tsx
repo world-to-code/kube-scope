@@ -565,7 +565,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
               <Link
                 to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: carrySearch(url) }}
                 title="전체 너비의 화면에서 정보(describe), 로그, YAML 을 봅니다"
-                className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
               >
                 <FileIcon width={16} height={16} />
                 자세히 보기
@@ -575,7 +575,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                   type="button"
                   onClick={() => update({ tab: "graph", focus: r.uid }, { replace: false })}
                   title="그래프에서 더블클릭한 것과 같습니다"
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
                 >
                   <GraphIcon width={16} height={16} />
                   연결된 것만 보기
@@ -585,7 +585,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                 <Link
                   to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }}
                   title="이 리소스와 연결된 것만 그래프로 봅니다"
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
                 >
                   <GraphIcon width={16} height={16} />
                   관계 그래프에서 보기
@@ -596,7 +596,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                   // LIVE 면 최근 1시간(지금까지), 과거 시점을 보는 중이면 그 시점까지의 1시간.
                   to={{ pathname: `/replay/${encodeURIComponent(r.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at, via: readVia(url.tab) }) }}
                   title={url.at ? "이 시점까지 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다" : "최근 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다"}
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
                 >
                   <ReplayIcon width={16} height={16} />
                   재연 보기
@@ -606,7 +606,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                 <Link
                   to={incidentsLink(workload)}
                   title={`최근 7일 동안 ${workload.name} 에 생긴 장애를 봅니다`}
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink"
+                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
                 >
                   <IncidentIcon width={16} height={16} />
                   장애 기록

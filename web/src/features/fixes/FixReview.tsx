@@ -966,7 +966,7 @@ export function Files({
               type="button"
               aria-expanded={finishing}
               onClick={() => setFinishing(!finishing)}
-              className="h-8 rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90"
+              className="h-8 rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90"
             >
               {`리뷰 마치기${pending.items.length ? ` (${pending.items.length})` : ""}`}
             </button>

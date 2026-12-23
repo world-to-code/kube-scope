@@ -28,7 +28,7 @@ export function AskAbout({ resource, at }: { resource: ResourceRef; at: string |
   const dock = useChatDock();
   if (!access.data?.canAsk || !resource.namespace) return null;
   const when = parseTime(at);
-  const button = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-accent hover:bg-accent hover:text-accent-ink";
+  const button = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised";
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} title="이 리소스를 맥락으로 붙여 챗봇에게 묻습니다" className={button}>
