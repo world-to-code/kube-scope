@@ -8,9 +8,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
-import { findLink } from "../../lib/recordLinks";
+import { channelLink, findLink } from "../../lib/recordLinks";
 import { api } from "../../api/client";
 import {
+  quarantineQuery,
   accessMeQuery,
   siemAlertQuery,
   siemAlertsQuery,
@@ -19,6 +20,7 @@ import {
 } from "../../api/queries";
 import type {
   SIEMAlert,
+  SIEMAlertPost,
   SIEMEventFilter,
   SIEMEvent,
 } from "../../api/types";
@@ -138,6 +140,35 @@ function command(e: SIEMEvent): string {
 
 // ── 경보 ─────────────────────────────────────────────────────────────────────
 
+/** 경보가 이어진 곳: 알린 채널 글, 근거 Pod 가 격리됐으면 그 격리 기록 */
+function AlertLinks({ posts, events }: { posts: SIEMAlertPost[]; events: SIEMEvent[] }) {
+  const pods = events.filter((e) => e.kind === "Pod" && e.namespace && e.name);
+  const quarantine = useQuery({ ...quarantineQuery(null, null), enabled: pods.length > 0 });
+  const held = (quarantine.data?.items ?? []).filter((q) =>
+    pods.some((e) => e.namespace === q.pod.namespace && e.name === q.pod.name),
+  );
+  if (posts.length === 0 && held.length === 0) return null;
+  return (
+    <section aria-label="이어진 곳" className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <h4 className="font-bold text-ink">이어진 곳</h4>
+      {posts.map((p) => (
+        <Link key={p.message} to={channelLink(p.channel, p.message)} className="text-accent hover:underline">
+          {`${p.channelName} 채널의 알림${p.status === "resolved" ? " · 해결됨" : ""}`}
+        </Link>
+      ))}
+      {held.map((q) => (
+        <Link
+          key={q.pod.uid}
+          to={{ pathname: "/security", search: `?view=quarantine&namespace=${encodeURIComponent(q.pod.namespace ?? "")}` }}
+          className="text-accent hover:underline"
+        >
+          {`격리 기록 · ${q.pod.namespace}/${q.pod.name}${q.state === "held" ? " (격리 중)" : ""}`}
+        </Link>
+      ))}
+    </section>
+  );
+}
+
 function AlertDetail({ id }: { id: number }) {
   const qc = useQueryClient();
   const detail = useQuery(siemAlertQuery(id));
@@ -155,9 +186,10 @@ function AlertDetail({ id }: { id: number }) {
     return (
       <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
     );
-  const { alert, events } = detail.data;
+  const { alert, events, posts = [] } = detail.data;
   return (
     <div className="flex flex-col gap-3 p-4">
+      <AlertLinks posts={posts} events={events} />
       <section aria-label="근거 이벤트">
         <h4 className="mb-1.5 text-sm font-bold text-ink">근거 이벤트</h4>
         <p className="mb-1.5 text-xs text-ink-2">
