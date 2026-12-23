@@ -220,7 +220,8 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errShellPodStuck) {
 			status, code, msg = http.StatusConflict, "not_started", "작업 Pod 가 제때 뜨지 않았습니다. 이미지를 받는 중이면 잠시 뒤 다시 여세요"
 		} else if _, c, _ := changeError(err); c == "policy_denied" || c == "kubernetes_forbidden" {
-			reason, status, code, msg = c, http.StatusForbidden, c, "정책이나 RBAC 이 작업 Pod 를 막았습니다. 관리자가 터미널 배포 파일을 적용했는지 확인하세요"
+			reason, status, code, msg = c, http.StatusForbidden, c, "작업 Pod 를 "+blockedBy(err)+" 이 막았습니다. 관리자가 터미널 배포 파일을 적용했는지 확인하세요"
+			s.log.Warn("작업 Pod 를 막음", "error", err)
 		} else {
 			s.log.Error("작업 Pod 실패", "error", err)
 		}

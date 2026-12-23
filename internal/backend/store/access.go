@@ -602,9 +602,11 @@ var AuditTypes = map[string][]string{
 	"group":  {"group.create", "group.update", "group.delete"},
 	"unit":   {"unit.%"},
 	"config": {"configmap.%"},
-	"logs":   {"pod.logs.%"},
+	"logs":   {"pod.logs.%", "node.logs.%"},
 	"yaml":   {"resource.yaml.%"},
-	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create", "pod.exec", "pod.exec.%", "terminal.%"},
+	"change": {"workload.%", "resource.delete", "resource.patch", "resource.create"},
+	// 터미널: Pod 터미널, kubectl 터미널, 노드 셸을 열고 닫은 것과 친 명령, kubectl 이 보낸 요청.
+	"terminal": {"pod.exec", "pod.exec.%", "terminal.%", "node.shell", "node.shell.%"},
 	// 채널: 질문, 챗봇의 답, 버튼, 채널 관리. 토큰과 MCP 도구 호출.
 	"chatbot": {"channel.ask", "chatbot.answer", "chat.delegate"},
 	"button":  {"channel.act", "fix.act", "fix.invite", "fix.uninvite"},
@@ -625,7 +627,7 @@ func init() {
 	}
 	AuditTypes["access"] = join("grant", "member", "user", "group", "unit", "cluster")
 	AuditTypes["session"] = join("login", "token")
-	AuditTypes["resource"] = join("config", "logs", "yaml", "change")
+	AuditTypes["resource"] = join("config", "logs", "yaml", "change", "terminal")
 }
 
 // Audit 은 조건에 맞는 기록을 최근 것부터 준다. 볼 수 있는지는 부르는 쪽이 확인한다.
