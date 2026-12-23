@@ -57,7 +57,7 @@ export default function TerminalPage() {
   const nodes = (cluster.data?.nodes ?? []).map((n) => n.node.name).sort();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:p-6">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 md:p-6">
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-bold">터미널</h1>
         <p className="text-ink-2">
@@ -134,7 +134,7 @@ export default function TerminalPage() {
 
         <section
           aria-label="세션"
-          className="flex min-h-[28rem] min-w-0 flex-col rounded-lg border border-line bg-surface"
+          className="flex min-h-[32rem] min-w-0 flex-col rounded-lg border border-line bg-surface"
         >
           {tabs.length === 0 ? (
             <div className="p-6">
@@ -187,7 +187,7 @@ export default function TerminalPage() {
                   {t.kind === "kubectl" ? (
                     <KubectlSession namespace={t.namespace} />
                   ) : (
-                    <NodeShellPanel name={t.node} onClose={() => close(t.id)} />
+                    <NodeShellPanel name={t.node} onClose={() => close(t.id)} fill />
                   )}
                 </div>
               ))}
@@ -250,7 +250,7 @@ function KubectlSession({ namespace }: { namespace: string }) {
             ? `작업 Pod ${state.pod.pod} · 기본 네임스페이스 ${namespace} · 친 줄을 기록하는 중`
             : "작업 Pod 에 연결하는 중"}
         </p>
-        <div className="h-[28rem] min-h-0 flex-1 overflow-hidden rounded-md bg-[#12151c] p-2">
+        <div className="min-h-[24rem] flex-1 overflow-hidden rounded-md bg-[#12151c] p-2">
           <Suspense fallback={null}>
             <TerminalScreen
               key={attempt}

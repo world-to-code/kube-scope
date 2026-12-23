@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy, useEffect } from "react";
 import {
   createBrowserRouter,
   Link,
@@ -9,13 +9,18 @@ import {
 import { AppShell } from "./components/AppShell";
 import { LeaveGuard } from "./components/LeaveGuard";
 import { ErrorState } from "./components/States";
+import { isStaleChunk, reloadOnce } from "./lib/staleBuild";
 
 function RouteError() {
   const error = useRouteError();
+  const stale = isStaleChunk(error);
+  useEffect(() => {
+    if (stale) reloadOnce();
+  }, [stale]);
   return (
     <div className="flex h-full items-center justify-center">
       <ErrorState
-        title="화면을 그리다가 문제가 생겼습니다"
+        title={stale ? "새 버전이 배포되어 화면 파일이 바뀌었습니다. 다시 시도를 누르세요" : "화면을 그리다가 문제가 생겼습니다"}
         error={error}
         onRetry={() => window.location.reload()}
       />

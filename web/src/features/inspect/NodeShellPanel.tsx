@@ -15,7 +15,8 @@ const DANGER = "inline-flex h-9 items-center rounded-md bg-st-error px-3.5 text-
 type State = { at: "idle" } | { at: "opening" } | { at: "open"; shell: NodeShellResult; ready: boolean } | { at: "ended"; reason: string } | { at: "failed"; message: string; ask: boolean };
 
 /** 노드의 root 셸. 승인 한 번에 한 번 열고, 닫으면 Pod 를 지운다. */
-export function NodeShellPanel({ name, onClose }: { name: string; onClose: () => void }) {
+/** fill 이면 부모 높이를 채운다 (터미널 화면). 아니면 고정 높이 (노드 상세). */
+export function NodeShellPanel({ name, onClose, fill = false }: { name: string; onClose: () => void; fill?: boolean }) {
   const [state, setState] = useState<State>({ at: "idle" });
   useUnsaved(state.at === "open", "열려 있는 노드 셸이 닫힙니다. 닫으면 다시 요청해야 합니다. 이동할까요?");
 
@@ -32,11 +33,11 @@ export function NodeShellPanel({ name, onClose }: { name: string; onClose: () =>
   if (state.at === "open") {
     const until = Date.parse(state.shell.expires);
     return (
-      <div className="flex min-h-0 flex-col gap-2">
+      <div className={`flex min-h-0 flex-col gap-2 ${fill ? "h-full" : ""}`}>
         <p role="status" className="text-ink-2">
           {state.ready ? `${name} 의 root 셸 · 친 명령을 기록하는 중 · ${formatClock(until)}에 닫힘` : "노드에 연결하는 중"}
         </p>
-        <div className="h-96 overflow-hidden rounded-md bg-[#12151c] p-2">
+        <div className={`overflow-hidden rounded-md bg-[#12151c] p-2 ${fill ? "min-h-[24rem] flex-1" : "h-96"}`}>
           <Suspense fallback={null}>
             <TerminalScreen
               target={{ namespace: state.shell.namespace, name: state.shell.pod, uid: state.shell.uid, container: state.shell.container }}
