@@ -2,18 +2,22 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { channelsQuery, meQuery } from "../api/queries";
+import { accessMeQuery, channelsQuery, meQuery } from "../api/queries";
 import { useTheme, type ThemePref } from "../lib/theme";
+import { RefreshSelect } from "./RefreshControl";
 import { ChatDockButton } from "../features/channels/ChatDock";
-import { AccessIcon, BellIcon, BotIcon, GearIcon, HashIcon, InboxIcon, MonitorIcon, MoonIcon, SunIcon, UserIcon } from "./icons";
+import { AccessIcon, BellIcon, BotIcon, GearIcon, HashIcon, InboxIcon, MonitorIcon, MoonIcon, SunIcon } from "./icons";
 
-const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
-const THEME_LABEL: Record<ThemePref, string> = { system: "시스템 설정", light: "밝은 테마", dark: "어두운 테마" };
+const THEMES: readonly { key: ThemePref; label: string; Icon: typeof SunIcon }[] = [
+  { key: "light", label: "밝게", Icon: SunIcon },
+  { key: "dark", label: "어둡게", Icon: MoonIcon },
+  { key: "system", label: "시스템", Icon: MonitorIcon },
+];
 const ICON_BUTTON =
   "relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-ink-2 hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink";
 
 /** 단추를 누르면 아래로 펼쳐지는 작은 창. 바깥을 누르거나 Esc, 링크를 누르면 닫힌다. */
-function Popover({ label, button, badge, children }: { label: string; button: ReactNode; badge?: ReactNode; children: (close: () => void) => ReactNode }) {
+function Popover({ label, button, badge, round = false, children }: { label: string; button: ReactNode; badge?: ReactNode; round?: boolean; children: (close: () => void) => ReactNode }) {
   // 연 곳의 주소를 기억한다: 다른 화면으로 가면 저절로 닫힌다.
   const location = useLocation();
   const [openAt, setOpenAt] = useState<string | null>(null);
@@ -38,7 +42,7 @@ function Popover({ label, button, badge, children }: { label: string; button: Re
   }, [open]);
   return (
     <div ref={box} className="relative">
-      <button type="button" aria-label={label} title={label} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={ICON_BUTTON}>
+      <button type="button" aria-label={label} title={label} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={round ? "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-raised aria-expanded:bg-raised" : ICON_BUTTON}>
         {button}
         {badge}
       </button>
@@ -104,26 +108,65 @@ function Inbox() {
   );
 }
 
+function ThemeChoice() {
+  const { pref, setPref } = useTheme();
+  return (
+    <div role="radiogroup" aria-label="테마" className="grid grid-cols-3 overflow-hidden rounded-md border border-line-strong">
+      {THEMES.map((t) => (
+        <button key={t.key} type="button" role="radio" aria-checked={pref === t.key} onClick={() => setPref(t.key)} className="inline-flex h-8 items-center justify-center gap-1 border-r border-line-strong text-xs font-semibold text-ink-2 last:border-r-0 hover:bg-raised aria-checked:bg-primary aria-checked:text-primary-ink">
+          <t.Icon width={13} height={13} aria-hidden />
+          {t.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 계정 메뉴: 내 권한, 설정, 테마, 자동 갱신, 로그아웃 */
 function Account({ name }: { name: string }) {
   const [failed, setFailed] = useState(false);
+  const access = useQuery({ ...accessMeQuery(), retry: false });
+  const role = access.data?.root ? "최고 관리자" : access.data ? "사용자" : "";
   const item = "flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-ink hover:bg-raised";
+  const initial = [...name.trim()][0] ?? "?";
   return (
-    <Popover label={`계정: ${name}`} button={<UserIcon width={17} height={17} />}>
+    <Popover
+      label={`계정: ${name}`}
+      button={
+        <span aria-hidden className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-accent text-sm font-bold text-surface">
+          {initial}
+        </span>
+      }
+      round
+    >
       {() => (
         <>
-          <p className="border-b border-line px-4 py-2.5">
-            <span className="block text-xs text-ink-3">로그인한 사용자</span>
-            <span className="block truncate text-sm font-bold text-ink">{name}</span>
-          </p>
+          <div className="flex items-center gap-3 border-b border-line px-4 py-3">
+            <span aria-hidden className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-base font-bold text-surface">
+              {initial}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-bold text-ink">{name}</span>
+              {role ? <span className="block text-xs text-ink-3">{role}</span> : null}
+            </span>
+          </div>
           <div className="py-1">
-            <Link to="/access" className={item}>
+            <Link to="/access?view=mine" className={item}>
               <AccessIcon width={15} height={15} className="shrink-0 text-ink-3" />
-              권한
+              내 권한
             </Link>
             <Link to="/settings" className={item}>
               <GearIcon width={15} height={15} className="shrink-0 text-ink-3" />
               설정
             </Link>
+          </div>
+          <div className="flex flex-col gap-2 border-t border-line px-4 py-3">
+            <span className="text-xs font-semibold text-ink-3">테마</span>
+            <ThemeChoice />
+            <label className="mt-1 flex items-center justify-between gap-3 text-sm text-ink-2">
+              자동 갱신
+              <RefreshSelect />
+            </label>
           </div>
           <button
             type="button"
@@ -134,7 +177,7 @@ function Account({ name }: { name: string }) {
                 () => setFailed(true),
               );
             }}
-            className={`${item} border-t border-line py-2.5`}
+            className={`${item} border-t border-line py-2.5 font-semibold text-st-error`}
           >
             로그아웃
           </button>
@@ -149,30 +192,22 @@ function Account({ name }: { name: string }) {
   );
 }
 
-/** 상단 오른쪽 끝의 빠른 단추: 새 글, 테마, 설정, 계정. */
+/** 나에게 온 것: 대화, 새 글, 계정. 로그인 전에는 설정으로 가는 단추만 (테마·자동 갱신은 설정 화면에) */
 export function TopActions() {
-  const { pref, setPref } = useTheme();
   const me = useQuery(meQuery());
   const location = useLocation();
-  const ThemeIcon = pref === "system" ? MonitorIcon : pref === "light" ? SunIcon : MoonIcon;
   const user = me.data?.user;
   return (
     <div className="flex shrink-0 items-center gap-1.5 border-l border-line pl-3">
       {user ? <ChatDockButton className={ICON_BUTTON} /> : null}
       {user ? <Inbox /> : null}
-      <button
-        type="button"
-        onClick={() => setPref(THEME_NEXT[pref])}
-        aria-label={`테마: ${THEME_LABEL[pref]}. 눌러서 ${THEME_LABEL[THEME_NEXT[pref]]}(으)로 바꾸기`}
-        title={`테마: ${THEME_LABEL[pref]}`}
-        className={ICON_BUTTON}
-      >
-        <ThemeIcon width={17} height={17} />
-      </button>
-      <Link to="/settings" aria-label="설정" title="설정" aria-current={location.pathname === "/settings" ? "page" : undefined} className={`${ICON_BUTTON} aria-[current=page]:border-accent aria-[current=page]:text-accent`}>
-        <GearIcon width={17} height={17} />
-      </Link>
-      {user ? <Account name={user.name} /> : null}
+      {user ? (
+        <Account name={user.name} />
+      ) : (
+        <Link to="/settings" aria-label="설정" title="설정" aria-current={location.pathname === "/settings" ? "page" : undefined} className={`${ICON_BUTTON} aria-[current=page]:border-accent aria-[current=page]:text-accent`}>
+          <GearIcon width={17} height={17} />
+        </Link>
+      )}
     </div>
   );
 }
