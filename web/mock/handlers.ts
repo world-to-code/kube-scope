@@ -1203,7 +1203,7 @@ function auditSummary(now: number, fromText: string) {
   const e = (seq: number, m: number, actorId: string, actor: string, action: string, target: string, outcome: string, detail: Record<string, unknown> = {}, reason = "") =>
     ({ seq, at: at(m), actorId, actor, actorLogin: actorId.replace("u-", ""), actorNow: actor, action, target, outcome, detail, reason });
   const notable = [
-    e(9005, 12, "u-park", "박지후", "grant.create", "payments-admin", "denied", { recipient: "u-park" }, "not_allowed"),
+    e(9005, 12, "u-park", "박지후", "grant.create", "payments-admin", "denied", { recipient: "u-park" }, "forbidden"),
     e(9004, 95, "u-kim", "김서연", "node.shell", "worker-1", "allowed", { kind: "Node", name: "worker-1", phase: "started", session: "a1b2" }),
     e(9003, 300, "root", "관리자", "siem.rule.create", "custom-7a1f", "allowed", { title: "결제 네임스페이스 터미널" }),
     e(9002, 1300, "u-lee", "이도윤", "resource.delete", "shop/old-cron", "allowed", { kind: "CronJob", namespace: "shop", name: "old-cron", phase: "done" }),

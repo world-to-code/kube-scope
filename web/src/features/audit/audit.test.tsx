@@ -75,7 +75,7 @@ const SUMMARY = {
   ],
   buckets: [{ at: "2026-12-23T00:00:00.000Z", total: 30, denied: 3 }],
   actors: [{ id: "u1", name: "김서연", login: "kim", total: 30, denied: 2, last: "2026-12-23T05:00:00Z" }],
-  notable: [{ ...MCP, seq: 11, action: "grant.create", target: "g1", outcome: "denied", reason: "not_allowed", actorLogin: "kim" }],
+  notable: [{ ...MCP, seq: 11, action: "grant.create", target: "g1", outcome: "denied", reason: "forbidden", actorLogin: "kim" }],
 };
 
 function setup(path: string) {
