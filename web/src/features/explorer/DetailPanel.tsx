@@ -556,8 +556,8 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             {facts.map((f) => (
               <Fragment key={f.label}>
                 <dt className="text-ink-3">{f.label}</dt>
-                <dd className={`flex min-w-0 items-center gap-1.5 ${f.tone === "warn" ? "font-bold text-st-degraded" : "font-medium text-ink"}`} title={f.title}>
-                  {f.tone === "warn" ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
+                <dd className={`flex min-w-0 items-center gap-1.5 ${f.tone === "error" ? "font-bold text-st-error" : f.tone === "warn" ? "font-bold text-st-degraded" : "font-medium text-ink"}`} title={f.title}>
+                  {f.tone ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
                   <span className="truncate">{f.value}</span>
                 </dd>
               </Fragment>

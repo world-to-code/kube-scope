@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -29,15 +30,18 @@ type Summary struct {
 	CompletedAt  *time.Time `json:"completedAt,omitempty"`
 	LastSchedule *time.Time `json:"lastSchedule,omitempty"`
 
-	// Service
-	Type      string `json:"type,omitempty"`
-	ClusterIP string `json:"clusterIP,omitempty"`
+	// Service (Ready / Desired = 준비된 엔드포인트 / 전체, 선택자가 있는 Service 만)
+	Type      string   `json:"type,omitempty"`
+	ClusterIP string   `json:"clusterIP,omitempty"`
+	Ports     []string `json:"ports,omitempty"` // "80→8080", "53/UDP", "80:30080"
+	selects   bool     // 선택자로 Pod 를 고르는 Service. 엔드포인트를 셀지 정한다
 
 	// 저장소
 	Phase        string `json:"phase,omitempty"`
 	StorageClass string `json:"storageClass,omitempty"`
 	Volume       string `json:"volume,omitempty"` // PVC → PV 이름
 	Claim        string `json:"claim,omitempty"`  // PV → "네임스페이스/PVC 이름"
+	Pods         *int64 `json:"pods,omitempty"`   // PVC 를 쓰는 Pod 수 (0 이면 아무도 쓰지 않음)
 
 	// Node
 	CPU    string `json:"cpu,omitempty"`
@@ -50,6 +54,7 @@ type Summary struct {
 	Min    *int64 `json:"min,omitempty"`
 	Max    *int64 `json:"max,omitempty"`
 	Target string `json:"target,omitempty"` // "종류/이름"
+	Metric string `json:"metric,omitempty"` // 첫 목표: "cpu 80%", "queue 10" (지금 측정값은 자주 바뀌어 저장하지 않는다)
 
 	// Gateway (Type = GatewayClass, IP = 주소), HTTPRoute
 	Routes   *int64   `json:"routes,omitempty"`
@@ -105,6 +110,35 @@ type detail struct {
 	} `json:"status"`
 }
 
+type servicePort struct {
+	Port       int64  `json:"port"`
+	TargetPort any    `json:"targetPort"` // 숫자나 이름
+	Protocol   string `json:"protocol"`
+	NodePort   int64  `json:"nodePort"`
+}
+
+// text 는 "80→8080", "80:30080", "53/UDP" 처럼 짧게 쓴다.
+func (p servicePort) text() string {
+	out := strconv.FormatInt(p.Port, 10)
+	if p.NodePort > 0 {
+		out += ":" + strconv.FormatInt(p.NodePort, 10)
+	}
+	switch t := p.TargetPort.(type) {
+	case float64:
+		if int64(t) != p.Port && t > 0 {
+			out += "→" + strconv.FormatInt(int64(t), 10)
+		}
+	case string:
+		if t != "" && t != strconv.FormatInt(p.Port, 10) {
+			out += "→" + t
+		}
+	}
+	if p.Protocol != "" && p.Protocol != "TCP" {
+		out += "/" + p.Protocol
+	}
+	return out
+}
+
 func orZero(v *int64) *int64 {
 	if v == nil {
 		var z int64
@@ -155,6 +189,19 @@ func summarize(r store.ResourceRow) *Summary {
 		s.LastSchedule = utcPtr(d.Status.LastScheduleTime)
 	case "Service":
 		s.Type, s.ClusterIP = d.Spec.Type, d.Spec.ClusterIP
+		// 선택자·포트는 다른 종류와 모양이 달라 따로 읽는다 (공용 detail 에 두면 PDB 등의 요약을 읽지 못한다)
+		var sv struct {
+			Spec struct {
+				Selector map[string]string `json:"selector"`
+				Ports    []servicePort     `json:"ports"`
+			} `json:"spec"`
+		}
+		if json.Unmarshal(r.StatusJSON, &sv) == nil {
+			s.selects = len(sv.Spec.Selector) > 0 && d.Spec.Type != "ExternalName"
+			for _, p := range sv.Spec.Ports {
+				s.Ports = append(s.Ports, p.text())
+			}
+		}
 	case "EndpointSlice":
 		s.Ready = orZero(d.ReadyEndpoints)
 		total := *s.Ready + *orZero(d.NotReadyEndpoints)

@@ -128,10 +128,14 @@ export interface Summary {
   lastSchedule?: string;
   type?: string;
   clusterIP?: string;
+  /** Service 포트 ("80→8080", "80:30080", "53/UDP"). 선택자가 있는 Service 는 ready / desired = 준비된 엔드포인트 / 전체 */
+  ports?: string[];
   storageClass?: string;
   volume?: string;
   /** PersistentVolume: "네임스페이스/PVC 이름" */
   claim?: string;
+  /** PersistentVolumeClaim 을 쓰는 Pod 수 */
+  pods?: number;
   /** Node allocatable. 쿠버네티스 수량 표기 그대로 ("8", "29336340Ki") */
   cpu?: string;
   memory?: string;
@@ -141,6 +145,8 @@ export interface Summary {
   max?: number;
   /** "종류/이름" */
   target?: string;
+  /** HorizontalPodAutoscaler 첫 목표 ("cpu 70%") */
+  metric?: string;
   /** Gateway 에 붙은 경로 수 (type = GatewayClass, ip = 주소) */
   routes?: number;
   hosts?: string[];
@@ -957,6 +963,13 @@ export interface NodeHistory {
   stepSeconds: number;
   /** points 는 [유닉스 초, CPU(마이크로코어), 메모리(바이트)] */
   items: { node: string; points: [number, number, number][] }[];
+}
+
+export interface VolumeUsage {
+  namespace: string;
+  name: string;
+  usedBytes: number;
+  capacityBytes: number;
 }
 
 export interface NodeUsage {

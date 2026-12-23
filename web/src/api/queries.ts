@@ -374,6 +374,16 @@ export const nodeUsageQuery = (at: string | null, enabled: boolean) =>
     staleTime: 10_000,
   });
 
+/** PVC 사용량 (kubelet 지표, Prometheus 가 있을 때만). 지금만 있다 */
+export const volumeUsageQuery = (namespace: string | null, at: string | null, enabled: boolean) =>
+  queryOptions({
+    queryKey: ["volumeUsage", namespace] as const,
+    queryFn: ({ signal }) => api.volumeUsage(namespace, signal),
+    enabled: enabled && at === null,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+
 /** 전체 종류. 에이전트가 10분마다 다시 읽으므로 자주 묻지 않는다. */
 export const catalogKindsQuery = () =>
   queryOptions({

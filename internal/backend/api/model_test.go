@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -231,5 +232,28 @@ func TestCompletedPod(t *testing.T) {
 		if got := st.Resource(r).Reason; got != want {
 			t.Errorf("%s: %q", uid, got)
 		}
+	}
+}
+
+func TestServiceEndpointsAndPorts(t *testing.T) {
+	svc := withJSON(row("s", "Service", "demo", "web", "healthy"), map[string]any{"spec": map[string]any{
+		"type": "NodePort", "selector": map[string]any{"app": "web"},
+		"ports": []map[string]any{{"port": 80, "targetPort": 8080, "protocol": "TCP", "nodePort": 30080}, {"port": 53, "targetPort": "dns", "protocol": "UDP"}}}})
+	a := withJSON(row("e1", "EndpointSlice", "demo", "web-a", "healthy", "s"), map[string]any{"readyEndpointCount": 2, "notReadyEndpointCount": 1})
+	b := withJSON(row("e2", "EndpointSlice", "demo", "web-b", "healthy", "s"), map[string]any{"readyEndpointCount": 0, "notReadyEndpointCount": 0})
+	none := withJSON(row("n", "Service", "demo", "ext", "healthy"), map[string]any{"spec": map[string]any{"type": "ClusterIP"}})
+	hpa := withJSON(row("h", "HorizontalPodAutoscaler", "demo", "web", "healthy"), map[string]any{"spec": map[string]any{
+		"minReplicas": 1, "maxReplicas": 5, "metrics": []map[string]any{{"type": "Resource", "name": "cpu", "target": map[string]any{"averageUtilization": 70}}}}})
+	st := NewState(t0, []store.ResourceRow{svc, a, b, none, hpa})
+	get := func(uid string) *Summary { r, _ := st.Get(uid); return st.Resource(r).Summary }
+	s := get("s")
+	if *s.Ready != 2 || *s.Desired != 3 || !slices.Equal(s.Ports, []string{"80:30080→8080", "53→dns/UDP"}) {
+		t.Fatalf("Service: ready=%v desired=%v ports=%v", *s.Ready, *s.Desired, s.Ports)
+	}
+	if n := get("n"); n.Ready != nil || n.Desired != nil {
+		t.Fatalf("선택자 없는 Service 는 엔드포인트를 세지 않는다: %+v", n)
+	}
+	if h := get("h"); h.Metric != "cpu 70%" {
+		t.Fatalf("HPA 목표: %q", h.Metric)
 	}
 }

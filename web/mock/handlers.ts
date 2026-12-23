@@ -1004,6 +1004,12 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       const at = new Date(clock()).toISOString();
       return { items: [{ node: "worker-1", cpuMilli: 4300, memoryBytes: 56 * 2 ** 30, at }, { node: "worker-2", cpuMilli: 1800, memoryBytes: 21 * 2 ** 30, at }] };
     }
+    // PVC 사용량: 첫 PVC 는 거의 찬 것으로 (85% 넘으면 호박색)
+    if (path === "/usage/volumes") {
+      const ns = q.get("namespace");
+      const pvcs = w.list.filter((r) => r.ref.kind === "PersistentVolumeClaim" && (!ns || r.ref.namespace === ns));
+      return { source: "prometheus", items: pvcs.map((r, i) => ({ namespace: r.ref.namespace, name: r.ref.name, usedBytes: Math.round((i === 0 ? 0.91 : 0.2 + ((i * 0.17) % 0.6)) * 10 * 2 ** 30), capacityBytes: 10 * 2 ** 30 })) };
+    }
     if (path === "/usage/nodes/history") {
       const minutes = Number(q.get("minutes") ?? 360);
       const step = Math.max(60, Math.round((minutes * 60) / 180 / 60) * 60);

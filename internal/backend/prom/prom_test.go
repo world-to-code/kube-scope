@@ -125,3 +125,27 @@ func TestLive(t *testing.T) {
 		t.Logf("Pod %s: 점 %d, 마지막 %+v", name, len(pods[uid]), pods[uid][len(pods[uid])-1])
 	}
 }
+
+func TestVolumeUsage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		q := r.Form.Get("query")
+		if r.Form.Get("start") != "1000" || r.Form.Get("end") != "1000" {
+			t.Errorf("시각: %v", r.Form)
+		}
+		v := "850"
+		if strings.Contains(q, "capacity") {
+			v = "1000"
+		}
+		_ = json.NewEncoder(w).Encode(matrix(
+			map[string]any{"metric": map[string]string{"namespace": "db", "persistentvolumeclaim": "data"}, "values": [][2]any{{1000.0, v}}},
+			map[string]any{"metric": map[string]string{"namespace": "", "persistentvolumeclaim": "x"}, "values": [][2]any{{1000.0, v}}},
+		))
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL)
+	got, err := c.VolumeUsage(context.Background(), time.Unix(1000, 0))
+	if err != nil || len(got) != 1 || got[0] != (Volume{Namespace: "db", Name: "data", UsedBytes: 850, CapacityBytes: 1000}) {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}

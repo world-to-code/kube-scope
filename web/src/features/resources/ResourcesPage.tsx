@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery, quarantineQuery } from "../../api/queries";
+import { kindCountsQuery, kindResourcesQuery, nodeUsageQuery, podUsageQuery, quarantineQuery, volumeUsageQuery } from "../../api/queries";
 import type { Kind, ResourceRef, Status } from "../../api/types";
 import { CloseIcon, SearchIcon, WarnIcon } from "../../components/icons";
 import { ResizeHandle } from "../../components/ResizeHandle";
@@ -208,7 +208,12 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
   const podUsage = useMemo(() => (kind === "Pod" && url.at === null ? indexUsage(trends.data) : undefined), [kind, url.at, trends.data]);
   const quarantine = useQuery({ ...quarantineQuery(url.namespace, url.at), enabled: kind === "Pod" });
   const jailed = useMemo(() => new Set((quarantine.data?.items ?? []).filter((q) => q.state === "held").map((q) => q.pod.uid)), [quarantine.data]);
-  const ctx = useMemo(() => ({ refTime, nodeUsage, podUsage, jailed }), [refTime, nodeUsage, podUsage, jailed]);
+  const volumes = useQuery(volumeUsageQuery(namespace, url.at, kind === "PersistentVolumeClaim"));
+  const volumeUsage = useMemo(
+    () => (kind === "PersistentVolumeClaim" && volumes.data ? new Map(volumes.data.items.map((v) => [`${v.namespace}/${v.name}`, v] as const)) : undefined),
+    [kind, volumes.data],
+  );
+  const ctx = useMemo(() => ({ refTime, nodeUsage, podUsage, jailed, volumeUsage }), [refTime, nodeUsage, podUsage, jailed, volumeUsage]);
   const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);
   const loaded = query.data?.items;
   const { items: all, hidden: oldHidden } = useMemo(() => withoutOld(loaded ?? [], showOld, url.uid), [loaded, showOld, url.uid]);

@@ -661,6 +661,16 @@ func extractService(obj *unstructured.Unstructured) map[string]interface{} {
 	if sel, ok, _ := unstructured.NestedStringMap(raw, "spec", "selector"); ok {
 		spec["selector"] = sel
 	}
+	// 포트는 표의 포트 칸에 쓴다 (이름 · 포트 · 대상 포트 · 프로토콜 · nodePort 만)
+	if ports, ok, _ := unstructured.NestedSlice(raw, "spec", "ports"); ok {
+		kept := make([]interface{}, 0, len(ports))
+		for _, p := range ports {
+			if m, ok := p.(map[string]interface{}); ok {
+				kept = append(kept, pick(m, "name", "port", "targetPort", "protocol", "nodePort"))
+			}
+		}
+		spec["ports"] = kept
+	}
 
 	if len(spec) > 0 {
 		result["spec"] = spec

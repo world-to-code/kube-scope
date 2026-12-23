@@ -318,3 +318,49 @@ func (c *Client) Check(ctx context.Context) error {
 	_, err := c.Range(ctx, "vector(1)", now.Add(-time.Minute), now, time.Minute)
 	return err
 }
+
+// Volume 은 PVC 하나의 쓴 양과 크기(바이트)다. kubelet 이 붙여 둔 볼륨만 있다.
+type Volume struct {
+	Namespace, Name string
+	UsedBytes       int64
+	CapacityBytes   int64
+}
+
+// VolumeUsage 는 kubelet 의 볼륨 지표(kubelet_volume_stats_*)로 PVC 마다 쓴 양과 크기를 준다.
+// 질의에 사용자가 쓴 글은 넣지 않는다. 거르기는 부르는 쪽이 한다.
+func (c *Client) VolumeUsage(ctx context.Context, at time.Time) ([]Volume, error) {
+	read := func(metric string) (map[[2]string]int64, error) {
+		series, err := c.Range(ctx, fmt.Sprintf("max by (namespace, persistentvolumeclaim) (last_over_time(%s[10m]))", metric), at, at, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		out := map[[2]string]int64{}
+		for _, s := range series {
+			ns, name := s.Labels["namespace"], s.Labels["persistentvolumeclaim"]
+			if ns == "" || name == "" || len(s.Points) == 0 {
+				continue
+			}
+			out[[2]string{ns, name}] = int64(s.Points[len(s.Points)-1].Value)
+		}
+		return out, nil
+	}
+	used, err := read("kubelet_volume_stats_used_bytes")
+	if err != nil {
+		return nil, err
+	}
+	capacity, err := read("kubelet_volume_stats_capacity_bytes")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Volume, 0, len(used))
+	for k, u := range used {
+		out = append(out, Volume{Namespace: k[0], Name: k[1], UsedBytes: u, CapacityBytes: capacity[k]})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Namespace != out[j].Namespace {
+			return out[i].Namespace < out[j].Namespace
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}

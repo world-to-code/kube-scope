@@ -176,6 +176,35 @@ func (s *Server) nodeHistory(r *http.Request) (any, error) {
 	return map[string]any{"from": to.Add(-span), "to": to, "stepSeconds": int(step.Seconds()), "items": items}, nil
 }
 
+// VolumeUsage 는 PVC 하나의 쓴 양과 크기(바이트)다.
+type VolumeUsage struct {
+	Namespace     string `json:"namespace"`
+	Name          string `json:"name"`
+	UsedBytes     int64  `json:"usedBytes"`
+	CapacityBytes int64  `json:"capacityBytes"`
+}
+
+// volumeUsage 는 PVC 사용량(kubelet 볼륨 지표)이다. Prometheus 가 있을 때만, 볼 수 있는 PVC 만 준다.
+func (s *Server) volumeUsage(r *http.Request) (any, error) {
+	out := []VolumeUsage{}
+	p := s.promFor(r.Context())
+	if p == nil {
+		return map[string]any{"items": out, "source": ""}, nil
+	}
+	got, err := p.VolumeUsage(r.Context(), s.now().UTC())
+	if err != nil {
+		return nil, s.promFailed(r, err)
+	}
+	scope, ns := store.ScopeFrom(r.Context()), parseNamespace(r)
+	for _, v := range got {
+		if (ns != nil && *ns != v.Namespace) || !scope.Sees(store.View, "PersistentVolumeClaim", v.Namespace, v.Name) {
+			continue
+		}
+		out = append(out, VolumeUsage(v))
+	}
+	return map[string]any{"items": out, "source": "prometheus"}, nil
+}
+
 // promFor 는 고른 클러스터의 Prometheus 다. 연결한 Prometheus 는 자기 클러스터의 것이라 다른 클러스터에는 없다.
 func (s *Server) promFor(ctx context.Context) *prom.Client {
 	if s.cl(ctx) != s.cluster {

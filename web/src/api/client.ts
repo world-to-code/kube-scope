@@ -75,6 +75,7 @@ import type {
   NamespacesResponse,
   NodeHistory,
   NodeUsage,
+  VolumeUsage,
   UsageResponse,
   ResourceDetailResponse,
   ResourcesParams,
@@ -990,6 +991,8 @@ export const api = {
 
   nodeUsage: (signal?: AbortSignal) =>
     getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),
+  volumeUsage: (namespace: string | null, signal?: AbortSignal) =>
+    getJson<{ items: VolumeUsage[]; source: string }>("/usage/volumes", namespace ? { namespace } : {}, signal),
   nodeHistory: (minutes: number, signal?: AbortSignal) =>
     getJson<NodeHistory>("/usage/nodes/history", { minutes }, signal),
 

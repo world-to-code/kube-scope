@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -19,11 +20,39 @@ type hpaDetail struct {
 			Kind       string `json:"kind"`
 			Name       string `json:"name"`
 		} `json:"scaleTargetRef"`
+		Metrics []hpaMetric `json:"metrics"`
 	} `json:"spec"`
 	Status struct {
 		Current *int64 `json:"currentReplicas"`
 		Desired *int64 `json:"desiredReplicas"`
 	} `json:"status"`
+}
+
+type hpaMetric struct {
+	Type   string `json:"type"`
+	Name   string `json:"name"`
+	Target struct {
+		Utilization *int64 `json:"averageUtilization"`
+		Average     string `json:"averageValue"`
+		Value       string `json:"value"`
+	} `json:"target"`
+}
+
+// text 는 목표 하나를 "cpu 80%", "queue 10" 처럼 쓴다.
+func (m hpaMetric) text() string {
+	name := m.Name
+	if name == "" {
+		name = m.Type
+	}
+	switch t := m.Target; {
+	case t.Utilization != nil:
+		return fmt.Sprintf("%s %d%%", name, *t.Utilization)
+	case t.Average != "":
+		return name + " " + t.Average
+	case t.Value != "":
+		return name + " " + t.Value
+	}
+	return name
 }
 
 type gatewayDetail struct {
@@ -148,6 +177,9 @@ func summarizePlatform(s *Summary, r store.ResourceRow) {
 			return
 		}
 		s.Min, s.Max, s.Ready, s.Desired = d.Spec.Min, d.Spec.Max, d.Status.Current, d.Status.Desired
+		if len(d.Spec.Metrics) > 0 {
+			s.Metric = d.Spec.Metrics[0].text()
+		}
 		if t := d.Spec.Target; t.Name != "" {
 			s.Target = t.Kind + "/" + t.Name
 		}
