@@ -527,97 +527,43 @@ function Events() {
   const now = useNow();
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [k]: e.target.value });
+  const apply = (next: typeof form) => {
+    setForm(next);
+    const { days, ...rest } = next;
+    setF({
+      ...rest,
+      q: rest.q.trim(),
+      actor: rest.actor.trim(),
+      namespace: rest.namespace.trim(),
+      from: days ? new Date(Date.now() - Number(days) * 86_400_000).toISOString() : "",
+    });
+  };
+  const more = [f.actor, f.namespace, f.source, f.outcome, f.severity].filter(Boolean).length;
   return (
     <>
+      {/* 자주 쓰는 거르개(분류·기간)만 밖에, 나머지는 "거르개 더" 안에 */}
       <form
         role="search"
-        className="grid gap-2 border-b border-line p-4 sm:grid-cols-2 lg:grid-cols-4"
+        className="flex flex-col gap-3 border-b border-line p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          const { days, ...rest } = form;
-          setF({
-            ...rest,
-            q: rest.q.trim(),
-            actor: rest.actor.trim(),
-            namespace: rest.namespace.trim(),
-            from: days
-              ? new Date(Date.now() - Number(days) * 86_400_000).toISOString()
-              : "",
-          });
+          apply(form);
         }}
       >
-        <input
-          type="search"
-          aria-label="검색어"
-          placeholder="검색어 (명령, 이름, IP)"
-          className={FIELD}
-          value={form.q}
-          onChange={set("q")}
-        />
-        <input
-          aria-label="사람"
-          placeholder="사람 (아이디나 계정)"
-          className={FIELD}
-          value={form.actor}
-          onChange={set("actor")}
-        />
-        <input
-          aria-label="네임스페이스"
-          placeholder="네임스페이스"
-          className={FIELD}
-          value={form.namespace}
-          onChange={set("namespace")}
-        />
-        <select
-          aria-label="원천"
-          className={FIELD}
-          value={form.source}
-          onChange={set("source")}
-        >
-          <option value="">모든 원천</option>
-          {Object.entries(SOURCE_TEXT).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="분류"
-          className={FIELD}
-          value={form.category}
-          onChange={set("category")}
-        >
-          <option value="">모든 분류</option>
-          {Object.entries(CATEGORY_TEXT).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="결과"
-          className={FIELD}
-          value={form.outcome}
-          onChange={set("outcome")}
-        >
-          <option value="">모든 결과</option>
-          {Object.entries(OUTCOME_TEXT).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <SeveritySelect
-          label="심각도"
-          value={form.severity}
-          onChange={(v) => setForm({ ...form, severity: v })}
-        />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            aria-label="검색어"
+            placeholder="검색어 (명령, 이름, IP)"
+            className={`${FIELD} min-w-[220px] flex-1`}
+            value={form.q}
+            onChange={set("q")}
+          />
           <select
             aria-label="기간"
-            className={FIELD}
+            className={`${FIELD} w-auto`}
             value={form.days}
-            onChange={set("days")}
+            onChange={(e) => apply({ ...form, days: e.target.value })}
           >
             {PERIODS.map(([k, v]) => (
               <option key={k} value={k}>
@@ -629,6 +575,64 @@ function Events() {
             찾기
           </button>
         </div>
+        <Chips
+          label="분류"
+          value={form.category}
+          onChange={(v) => apply({ ...form, category: v })}
+          options={[["", "모든 분류"], ...Object.entries(CATEGORY_TEXT)]}
+        />
+        <details open={more > 0 || undefined} className="group">
+          <summary className="w-fit cursor-pointer text-sm font-semibold text-ink-2 hover:text-ink">
+            거르개 더{more ? ` · ${more}개 고름` : ""}
+          </summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <input
+              aria-label="사람"
+              placeholder="사람 (아이디나 계정)"
+              className={FIELD}
+              value={form.actor}
+              onChange={set("actor")}
+            />
+            <input
+              aria-label="네임스페이스"
+              placeholder="네임스페이스"
+              className={FIELD}
+              value={form.namespace}
+              onChange={set("namespace")}
+            />
+            <select
+              aria-label="원천"
+              className={FIELD}
+              value={form.source}
+              onChange={set("source")}
+            >
+              <option value="">모든 원천</option>
+              {Object.entries(SOURCE_TEXT).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="결과"
+              className={FIELD}
+              value={form.outcome}
+              onChange={set("outcome")}
+            >
+              <option value="">모든 결과</option>
+              {Object.entries(OUTCOME_TEXT).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <SeveritySelect
+              label="심각도"
+              value={form.severity}
+              onChange={(v) => setForm({ ...form, severity: v })}
+            />
+          </div>
+        </details>
       </form>
       {events.isPending ? (
         <SkeletonRows />
