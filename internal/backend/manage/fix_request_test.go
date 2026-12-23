@@ -1,0 +1,107 @@
+package manage
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+)
+
+func TestBuildPageHandoffCost(t *testing.T) {
+	const gi = 1 << 30
+	in := fixRequestIn{Kind: "cost", Pods: 2, CPU: 2, CPUWant: 0.8, Memory: 8 * gi, MemoryWant: 4.5 * gi, CPUUsed: 0.6, MemoryUsed: 3.9 * gi}
+	in.Target.Kind, in.Target.Namespace, in.Target.Name = "StatefulSet", "monitoring", "prometheus"
+	h, scope, err := buildPageHandoff(in, time.Date(2026, 12, 24, 5, 30, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope != (access.Scope{Namespace: "monitoring", Group: "apps", Resource: "statefulsets", Name: "prometheus"}) {
+		t.Errorf("권한 대상 %+v", scope)
+	}
+	if !strings.Contains(h.Hypothesis, "CPU 2 → 800m, 메모리 8Gi → 4.5Gi") || h.Category != "config" || len(h.Frames) != 0 {
+		t.Errorf("인계서 %+v", h)
+	}
+	if h.Evidence[0].At != "14:30" || !strings.Contains(h.Evidence[0].Summary, "p95 CPU 600m · 메모리 3.9Gi") {
+		t.Errorf("근거 %+v", h.Evidence)
+	}
+	// CPU 가 더 크게 줄어(60%) CPU 요청 합을 본다. StatefulSet 의 Pod 이름은 이름-번호
+	want := handoffDone{"promql", `sum(kube_pod_container_resource_requests{namespace="monitoring",pod=~"prometheus-[0-9]+",resource="cpu"})`, "<=", 1.68, "30m"}
+	if h.DoneWhen != want {
+		t.Errorf("반영 확인 %+v", h.DoneWhen)
+	}
+	// agent 가 읽는 칸 이름 그대로
+	b, _ := json.Marshal(h)
+	for _, k := range []string{`"category"`, `"targets"`, `"hypothesis"`, `"evidence"`, `"frames"`, `"done_when"`, `"threshold"`, `"window"`} {
+		if !strings.Contains(string(b), k) {
+			t.Errorf("%s 없음: %s", k, b)
+		}
+	}
+	// 요청을 올리는 경우: 기준은 아래에서
+	up := in
+	up.Memory, up.MemoryWant, up.CPUWant = 128<<20, 512<<20, 2
+	if h, _, _ := buildPageHandoff(up, time.Now()); h.DoneWhen.Op != ">=" || !strings.Contains(h.DoneWhen.Query, `resource="memory"`) {
+		t.Errorf("올리기 %+v", h.DoneWhen)
+	}
+	for name, bad := range map[string]func(*fixRequestIn){
+		"종류":    func(r *fixRequestIn) { r.Target.Kind = "Pod" },
+		"이름":    func(r *fixRequestIn) { r.Target.Name = "../x" },
+		"Pod 수": func(r *fixRequestIn) { r.Pods = 0 },
+		"0 요청":  func(r *fixRequestIn) { r.CPUWant = 0 },
+		"같은 값":  func(r *fixRequestIn) { r.CPUWant, r.MemoryWant = r.CPU, r.Memory },
+		"모르는 쪽": func(r *fixRequestIn) { r.Kind = "x" },
+	} {
+		r := in
+		bad(&r)
+		if _, _, err := buildPageHandoff(r, time.Now()); !errors.Is(err, access.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestBuildPageHandoffPolicy(t *testing.T) {
+	in := fixRequestIn{Kind: "policy", Summary: "monitoring 에서 9090 들어옴 허용", HasIngress: true, Ingress: [2]int{1, 2},
+		Lines: []string{"+  - from: [{ namespaceSelector: { name: monitoring } }]", "+    ports: [{ port: 9090 }]"}}
+	in.Target.Kind, in.Target.Namespace, in.Target.Name = "NetworkPolicy", "shop", "web-allow"
+	h, scope, err := buildPageHandoff(in, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope.Resource != "networkpolicies" || scope.Group != "networking.k8s.io" {
+		t.Errorf("권한 대상 %+v", scope)
+	}
+	if len(h.Evidence) != 1 || !strings.Contains(h.Evidence[0].Summary, "⏎") || !strings.Contains(h.Hypothesis, "9090") {
+		t.Errorf("인계서 %+v", h)
+	}
+	if h.DoneWhen.Query != `max(kube_networkpolicy_spec_ingress_rules{namespace="shop",networkpolicy="web-allow"})` || h.DoneWhen.Op != ">=" || h.DoneWhen.Threshold != 2 {
+		t.Errorf("반영 확인 %+v", h.DoneWhen)
+	}
+	// 줄이 많으면 근거 5개까지 (한 개 300자)
+	long := in
+	long.Lines = nil
+	for range 40 {
+		long.Lines = append(long.Lines, "+ "+strings.Repeat("a", 60))
+	}
+	h, _, _ = buildPageHandoff(long, time.Now())
+	if len(h.Evidence) != 5 {
+		t.Errorf("근거 수 %d", len(h.Evidence))
+	}
+	for _, e := range h.Evidence {
+		if len([]rune(e.Summary)) > summaryMax {
+			t.Errorf("근거 길이 %d", len([]rune(e.Summary)))
+		}
+	}
+	// 규칙 수가 같으면 정책이 있는지만
+	same := in
+	same.Ingress = [2]int{1, 1}
+	if h, _, _ := buildPageHandoff(same, time.Now()); !strings.HasPrefix(h.DoneWhen.Query, "count(kube_networkpolicy_created") {
+		t.Errorf("같은 규칙 수 %+v", h.DoneWhen)
+	}
+	empty := in
+	empty.Lines = nil
+	if _, _, err := buildPageHandoff(empty, time.Now()); !errors.Is(err, access.ErrInvalid) {
+		t.Errorf("바뀌는 줄 없음: %v", err)
+	}
+}

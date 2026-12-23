@@ -26,6 +26,12 @@ type Fixes interface {
 	ActFix(ctx context.Context, who store.Actor, id, action string) error
 	FixTalker
 	AuditFixReview(ctx context.Context, who store.Actor, fix string, detail map[string]any, reason string) error
+	FixRequester
+}
+
+// FixRequester 는 화면에서 시작한 수정안 요청을 버튼 대기열에 넣는다.
+type FixRequester interface {
+	RequestFix(ctx context.Context, who store.Actor, target access.Scope, kind string, handoff []byte) (int64, error)
 }
 
 // PullSource 는 저장소의 PR 하나를 읽는다. 읽을 수 없으면 nil.
@@ -53,6 +59,7 @@ type fixPull struct {
 
 // FixRoutes 는 수정안 엔드포인트를 단다. 화면용은 로그인 세션, /hooks/fixes 는 채널에 묶이지 않은 받는 토큰(챗봇)으로 들어온다.
 func (s *Server) FixRoutes(mux *http.ServeMux, c Fixes) {
+	mux.Handle("POST /api/v1/fixes/request", s.wrap(s.fixRequest(c)))
 	mux.Handle("GET /api/v1/fixes", s.wrap(func(r *http.Request, who store.Actor) (any, error) {
 		q := r.URL.Query()
 		limit, _ := strconv.Atoi(q.Get("limit"))

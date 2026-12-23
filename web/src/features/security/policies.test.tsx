@@ -55,6 +55,10 @@ describe("네트워크 정책", () => {
     detail("?tab=preview");
     expect(await screen.findByText("지금 정책에서 시작합니다. 고친 뒤 통신 영향을 봅니다.")).toBeTruthy();
     expect(screen.queryByText("예시")).toBeNull();
+    // 미리 본 변경을 수정안으로: 고치기 전에는 누를 수 없다
+    const fix = screen.getByRole("region", { name: "수정안으로 만들기" });
+    expect(within(fix).getByText(/고친 줄이 없습니다/)).toBeTruthy();
+    expect((within(fix).getByRole("button", { name: "수정안으로 만들기" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("적용 전 정책이 막을 통신을 보여 준다", async () => {

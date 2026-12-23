@@ -977,6 +977,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/security/reach/matrix") return reachMatrix(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q.get("namespace"));
     if (path === "/security/reach/test") return reachTest(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), JSON.parse(q.get("body") ?? "{}") as Parameters<typeof reachTest>[2]);
     if (path === "/cost") return COST_MOCK;
+    if (path === "/fixes/request") return { id: 1, hypothesis: "요청" };
     if (path === "/security/reach/check") {
       const r = reachCheck(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q);
       if (!r) throw new MockHttpError(404, "not_found", "보내는 워크로드를 찾을 수 없습니다");
