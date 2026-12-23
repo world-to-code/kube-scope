@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { resourceDetailQuery, resourceUsageQuery } from "../../api/queries";
-import type { PodUsage, ResourceDetail, ResourceRef } from "../../api/types";
+import type { PodUsage, ResourceDetail, ResourceDetailResponse, ResourceRef } from "../../api/types";
 import { ChevronRightIcon, LogsIcon, MoreIcon, ReplayIcon, ShellIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -34,6 +34,7 @@ import { NodeActions } from "./NodeActions";
 import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
 import { Timeline } from "../explorer/Timeline";
+import { useRecordExtras } from "./recordExtras";
 import { INSPECT_FROM, readInspectFrom } from "../../lib/inspectFrom";
 import { useCluster } from "../../lib/cluster";
 import { rememberInspected } from "../../lib/recentInspect";
@@ -80,6 +81,12 @@ function usageCards(r: ResourceDetail, usage: readonly PodUsage[] | undefined): 
     card("CPU", sum(1) / 1e6, total((l) => l.cpu.limit), total((l) => l.cpu.request), cores),
     card("메모리", sum(2), total((l) => l.memory.limit), total((l) => l.memory.request), bytes),
   ];
+}
+
+/** 기록 탭: 상태 변화, 이벤트, 배포, 장애, 수정안을 한 시간 줄로 */
+function Records({ workload, self, history, events, onJump }: { workload: ReturnType<typeof workloadOf>; self: ResourceRef; history: ResourceDetailResponse["history"]; events: ResourceDetailResponse["events"]; onJump: (iso: string) => void }) {
+  const extra = useRecordExtras(workload, self, true);
+  return <Timeline history={history} events={events} extra={extra} initial={40} className="py-1" onJump={onJump} />;
 }
 
 /** 머리의 숫자 카드: 상태, 종류별 숫자 (Pod 는 재시작·메모리·CPU) */
@@ -316,7 +323,7 @@ export default function InspectPage() {
       {view === "history" ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 sm:px-6">
           <div className="max-w-4xl">
-            <Timeline history={data.history} events={data.events} initial={40} className="py-1" onJump={(iso) => void navigate({ pathname: "/explore", search: carrySearch(url, { at: iso, uid: r.uid, tab: "changes" }) })} />
+            <Records workload={workload} self={r} history={data.history} events={data.events} onJump={(iso) => void navigate({ pathname: "/explore", search: carrySearch(url, { at: iso, uid: r.uid, tab: "changes" }) })} />
           </div>
         </div>
       ) : view !== "describe" ? (

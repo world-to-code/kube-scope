@@ -151,6 +151,25 @@ describe("자세히 보기", () => {
     expect(within(screen.getByRole("list", { name: "상태와 이벤트" })).getByText(/Started container/)).toBeInTheDocument();
   });
 
+  it("기록 탭에 그 워크로드의 장애와 수정안도 같은 줄에 끼운다", async () => {
+    const owner = { uid: "rs1", kind: "Pod" as const, namespace: "shop", name: "web-1" };
+    stubFetch({
+      "/api/v1/resources/p1": () => detail,
+      "/api/v1/resources": () => ({ at: detail.at, items: [pod], total: 1, nextCursor: null }),
+      "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
+      "/api/v1/access/me": () => ({ id: "u", name: "u", root: true, grants: [], catalog: [], live: false }),
+      "/api/v1/incidents": () => ({ from: detail.at, to: detail.at, more: false, items: [{ id: "i1", root: owner, start: "2026-12-01T00:00:00Z", end: null, severe: true, reasons: [{ reason: "CrashLoopBackOff", resources: 1 }], restarts: 3, oomKills: 0, members: [{ resource: owner, start: "2026-12-01T00:00:00Z", end: null, reasons: ["CrashLoopBackOff"], restarts: 3, oomKills: 0 }], memberCount: 1, warnings: null }] }),
+      "/api/v1/fixes": () => ({ items: [{ id: "f1", state: "ready", label: "준비됨", terminal: false, kind: "config", title: "메모리 한도 올리기", attempts: 0, targets: [], changes: [], impact: [], history: [], createdBy: "bot", createdVia: "", createdAt: "2026-12-01T00:05:00Z", updatedAt: "2026-12-01T00:05:00Z", count: 1, last: "" }] }),
+    });
+    const user = userEvent.setup();
+    page("/inspect/p1");
+    await user.click(await screen.findByRole("tab", { name: /^기록/ }));
+    const line = screen.getByRole("list", { name: "상태와 이벤트" });
+    expect(await within(line).findByRole("link", { name: "장애 시작" })).toHaveAttribute("href", expect.stringContaining("/incidents/i1"));
+    expect(await within(line).findByRole("link", { name: "수정안 만듦" })).toHaveAttribute("href", expect.stringContaining("/fixes/f1"));
+    expect(within(line).getByText(/메모리 한도 올리기/)).toBeInTheDocument();
+  });
+
   it("고르기 화면은 찾기가 먼저이고, 종류를 바꾸면 그 종류를 읽는다. 리소스를 열면 목록 없이 전체 너비다", async () => {
     const { calls } = stub(true);
     page("/inspect");
