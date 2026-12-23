@@ -276,10 +276,10 @@ insert into resource_observation (cluster_id, idempotency_key, event_type, uid, 
   kind, namespace, name, snapshot, derived_status, status_reason, owner_refs, status_json, truncated)
 select l.cluster_id, l.uid || '/gone', 'Deleted', l.uid, l.resource_version, $2,
   l.kind, l.namespace, l.name, true, l.derived_status, 'GoneWhileUnwatched', l.owner_refs, l.status_json - 'changedKeys' - 'changedKeysMore', l.truncated
-from (select distinct on (uid) * from resource_observation
-       where cluster_id = $1 and kind = any($3)
-       order by uid, observed_at desc, seq desc) l
-where not l.deleted and l.observed_at < $2 and not (l.uid = any($4))
+from (select o.* from resource_latest c join resource_observation o
+         on o.cluster_id = c.cluster_id and o.uid = c.uid and o.observed_at = c.observed_at and o.seq = c.seq
+       where c.cluster_id = $1 and not c.deleted and o.kind = any($3)) l
+where l.observed_at < $2 and not (l.uid = any($4))
 on conflict do nothing`, clusterOf(cluster), takenAt, kinds, uids)
 	if err != nil {
 		return 0, fmt.Errorf("목록 대조: %w", err)

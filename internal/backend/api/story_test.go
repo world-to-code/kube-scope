@@ -401,6 +401,18 @@ func TestDescribeDeploysFinishesInBackground(t *testing.T) {
 	}
 }
 
+// 다 받지 못하고 돌아오면 false: 배포 목록은 이것으로 describing 을 켠다.
+func TestDescribeDeploysWithinReportsPending(t *testing.T) {
+	s := &Server{Commits: &slowSource{seen: map[string]bool{}}}
+	d := []deploy{{RepoURL: "https://github.com/me/deploy", Revision: "def5678"}}
+	if s.describeDeploysWithin(context.Background(), d, 10*time.Millisecond) {
+		t.Fatal("느린 조회를 기다리지 않았는데 다 받았다고 했다")
+	}
+	if !s.describeDeploysWithin(context.Background(), nil, time.Millisecond) {
+		t.Fatal("물을 것이 없으면 다 받은 것이다")
+	}
+}
+
 type changedSource struct{}
 
 func (changedSource) Commit(_ context.Context, _, sha string) *github.Commit {

@@ -558,6 +558,7 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 	// 어느 커밋의 배포였나: 최근 50건까지. 상태를 못 읽어도 목록은 그대로 준다.
 	// 새 ReplicaSet 없이 바뀐 동기화(syncs)도 같은 상태에서 찾는다.
 	syncs := []*syncItem{}
+	describing := false
 	if st, err := s.state(r.Context(), to); err == nil {
 		var found []*rolloutItem
 		var deploys []deploy
@@ -601,7 +602,7 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 		for _, sy := range syncs {
 			deploys = append(deploys, sy.deploy)
 		}
-		s.describeDeploys(r.Context(), deploys)
+		describing = !s.describeDeploysWithin(r.Context(), deploys, listDescribeWait)
 		for i, it := range found {
 			it.Origin.deploy = deploys[i]
 		}
@@ -609,7 +610,7 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 			sy.deploy = deploys[len(found)+i]
 		}
 	}
-	return map[string]any{"from": from, "to": to, "items": items, "syncs": syncs, "truncated": len(obs) == maxStoryObservations}, nil
+	return map[string]any{"from": from, "to": to, "items": items, "syncs": syncs, "truncated": len(obs) == maxStoryObservations, "describing": describing}, nil
 }
 
 type edit struct {
@@ -663,6 +664,10 @@ type deploy struct {
 // describeWait 는 커밋 설명을 기다리는 시간이다 (시험에서 줄인다).
 var describeWait = 3 * time.Second
 
+// listDescribeWait 는 배포 목록이 커밋 설명을 기다리는 시간이다. 목록은 다 못 받았으면 describing 을 켜고 먼저 돌려준다.
+// 화면이 곧 다시 물으면 그 사이 뒤에서 끝난 조회가 Linker 에 남아 바로 붙는다.
+var listDescribeWait = 700 * time.Millisecond
+
 // CommitSource 는 배포 기록의 커밋을 설명해 준다 (저장소 연결). 읽을 수 없으면 nil 을 준다.
 type CommitSource interface {
 	Commit(ctx context.Context, repoURL, sha string) *github.Commit
@@ -672,8 +677,13 @@ type CommitSource interface {
 
 // describeDeploys 는 배포마다 커밋 설명을 붙인다. GitHub 가 느려도 화면을 붙잡지 않게 전체에 3초만 쓴다.
 func (s *Server) describeDeploys(ctx context.Context, deploys []deploy) {
+	s.describeDeploysWithin(ctx, deploys, describeWait)
+}
+
+// describeDeploysWithin 은 wait 만큼만 기다리고, 모든 배포의 답을 받았으면 true 다.
+func (s *Server) describeDeploysWithin(ctx context.Context, deploys []deploy, wait time.Duration) bool {
 	if s.Commits == nil || len(deploys) == 0 {
-		return
+		return true
 	}
 	// 배포마다 따로 묻는다 (차례로 물으면 앞의 느린 조회가 뒤의 것을 밀어낸다). 한꺼번에 많이 묻지 않게 여섯씩.
 	// 응답은 3초만 기다린다. 그 뒤에 끝나는 조회도 끊지 않고 마쳐 Linker 가 기억하게 둔다: 다음에 열면 바로 붙는다.
@@ -704,18 +714,19 @@ func (s *Server) describeDeploys(ctx context.Context, deploys []deploy) {
 		wg.Wait()
 		cancel()
 	}()
-	deadline := time.NewTimer(describeWait)
+	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	for range deploys {
 		select {
 		case r := <-done:
 			deploys[r.i].Commit, deploys[r.i].Change = r.commit, r.change
 		case <-deadline.C:
-			return
+			return false
 		case <-ctx.Done():
-			return
+			return false
 		}
 	}
+	return true
 }
 
 // deploysOf 는 워크로드를 관리하는 Argo CD Application 의 배포 이력 중 구간에 드는 것을 돌려준다.
