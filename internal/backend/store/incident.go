@@ -39,19 +39,24 @@ func (s *Store) ProblemObservations(ctx context.Context, cluster string, f Probl
 		q.and("uid = any(", f.UIDs, ")")
 	}
 	q.sql.WriteString(scopeKinds(ctx, History, &q.args))
+	// p: 리소스마다 From 직전의 마지막 관측 하나. 색인으로 한 줄씩 찾는다 (이력 전체를 정렬하지 않는다).
+	// a: 컨테이너 상태 배열은 한 번만 풀어 준비·재시작·직전 종료 이유를 함께 센다.
 	q.sql.WriteString(`),
 p as (
-  select distinct on (uid) uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json,
-         event_type = 'Created' and not snapshot as created
-    from resource_observation where cluster_id = $1 and uid in (select uid from w)`)
+  select b.* from (select distinct uid from w) d cross join lateral (
+    select uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json,
+           event_type = 'Created' and not snapshot as created
+      from resource_observation where cluster_id = $1 and uid = d.uid`)
 	q.and("observed_at <= ", f.From)
-	q.sql.WriteString(` order by uid, observed_at desc, seq desc),
+	q.sql.WriteString(` order by observed_at desc, seq desc limit 1) b),
 a as (
-  select *,
-    (select bool_and(coalesce((c->>'ready')::boolean, false)) from jsonb_array_elements(` + containerStatuses + `) c) as ready,
-    (select coalesce(sum((c->>'restartCount')::bigint), 0) from jsonb_array_elements(` + containerStatuses + `) c) as restarts,
-    (select coalesce(string_agg(distinct c->'lastState'->'terminated'->>'reason', ','), '') from jsonb_array_elements(` + containerStatuses + `) c) as last_reasons
-    from (select * from p union all select * from w) u),
+  select u.*, j.ready, j.restarts, j.last_reasons
+    from (select * from p union all select * from w) u
+    cross join lateral (
+      select bool_and(coalesce((c->>'ready')::boolean, false)) as ready,
+             coalesce(sum((c->>'restartCount')::bigint), 0) as restarts,
+             coalesce(string_agg(distinct c->'lastState'->'terminated'->>'reason', ','), '') as last_reasons
+        from jsonb_array_elements(` + containerStatuses + `) c) j),
 x as (
   select *, row_number() over u as rn, lag(derived_status) over u as ps, lag(status_reason) over u as pr,
          lag(ready) over u as pready, lag(restarts) over u as prest
