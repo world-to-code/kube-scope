@@ -613,7 +613,7 @@ var AuditTypes = map[string][]string{
 	"channel": {"channel.create", "channel.update", "channel.delete", "channel.hook.%"},
 	"token":   {"token.%", "chat.link", "chat.unlink"},
 	"mcp":     {"mcp.tool"},
-	"cluster": {"cluster.%"},
+	"cluster": {"cluster.%", "cost.%"},
 	"siem":    {"siem.%"},
 }
 

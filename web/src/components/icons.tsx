@@ -241,6 +241,12 @@ export const ShieldAlertIcon = (p: P) => (
     <path d="M8 4.9v3.4M8 10.4v.1" />
   </svg>
 );
+export const CoinIcon = (p: P) => (
+  <svg {...base(p)}>
+    <ellipse cx="8" cy="4.5" rx="5" ry="2.2" />
+    <path d="M3 4.5v3.5c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V4.5M3 8v3.5c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V8" />
+  </svg>
+);
 export const TerminalIcon = (p: P) => (
   <svg {...base(p)}>
     <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.5" />

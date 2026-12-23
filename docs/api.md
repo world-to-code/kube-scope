@@ -1171,6 +1171,21 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 - 바꾼 내용은 patch 본문의 경로와, 이미지·복제본·자원 같은 안전한 칸의 값만. Secret 은 키 이름도, ConfigMap 은 값을 남기지 않는다.
 - 같은 `auditID` 는 한 번만 저장한다. 저장하지 못하면 503 을 주어 API 서버가 다시 보내게 한다.
 
+## 비용 /api/v1/cost
+
+요청량, 최근 24시간 사용량 p95, PVC 크기, 노드 할당 가능량으로 한 달(730시간) 비용을 추정한다. 계산은 `internal/backend/cost` 에 있다.
+
+| 요청 | 응답 |
+|---|---|
+| `GET /cost?namespace=` | `{price, rates, summary, workloads, namespaces, orphans, nodes}`. 보는 사람이 볼 수 있는 Pod·PVC 만 세고, 사용량은 사용량 권한이 있는 Pod 만 쓴다. `nodes` 와 PV 는 범위가 없는 사람(최고 관리자)에게만, 그 밖에는 `null` |
+| `GET /cost/price?cluster=` | 단가. 정하지 않았으면 기본 단가(AWS 일반)와 `default: true`. 최고 관리자만 |
+| `PUT /cost/price?cluster=` `{mode, currency, cpuHour, memoryGbHour, storageGbMonth, nodeMonth}` | 단가를 바꾼다. `mode` 는 `rate`(자원 단가)나 `node`(노드 한 대 월 비용), `currency` 는 `USD`·`KRW`. 맞지 않으면 400. 감사 기록 `cost.price.update`. 최고 관리자만 |
+
+- `summary.efficiency` 는 사용 ÷ 요청이다 (Pod 마다 사용을 요청으로 자른다). 사용량을 아는 Pod 가 없으면 `null`.
+- 줄일 곳은 요청이 추천(p95 + 20%)의 1.5배를 넘는 워크로드다. `under: true` 면 요청이 사용보다 작다.
+- 남는 노드는 요청 합이 할당 가능량의 20% 아래인 노드다 (CPU·메모리 둘 다).
+- PVC 크기는 agent 가 `spec.request`, `status.capacity` 로 보낸다. 그 전에 들어온 PVC 는 크기를 몰라 금액에서 뺀다 (`summary.unknownSize`).
+
 ## 보안 관제 /api/v1/siem/* (최고 관리자만)
 
 KubeScope 감사 기록, API 서버 감사, 보안과 관련된 Warning 이벤트(정책 거절, 이미지 서명 실패, 쫓아냄)를 30초마다 보안 이벤트 한 형식으로 옮기고, 규칙으로 경보를 만든다. 로그인을 켰을 때만 돈다. 백엔드가 여럿이어도 한 곳만 돈다 (advisory lock).

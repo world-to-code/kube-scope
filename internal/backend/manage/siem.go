@@ -39,20 +39,23 @@ func plain(v string, max int) bool {
 	return len(v) <= max && utf8.ValidString(v) && !strings.ContainsRune(v, 0)
 }
 
+// rootOnly 는 최고 관리자만 부를 수 있는 핸들러로 감싼다.
+func (s *Server) rootOnly(h handler) http.Handler {
+	return s.wrap(func(r *http.Request, who store.Actor) (any, error) {
+		st, err := s.store.LoadAccess(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		if !st.Root(who.ID) {
+			return nil, access.ErrDenied
+		}
+		return h(r, who)
+	})
+}
+
 // siemRoutes 는 보안 관제 엔드포인트를 단다 (Routes 가 SIEM 이 있을 때 부른다). 모두 최고 관리자만 쓴다.
 func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
-	root := func(h handler) http.Handler {
-		return s.wrap(func(r *http.Request, who store.Actor) (any, error) {
-			st, err := s.store.LoadAccess(r.Context())
-			if err != nil {
-				return nil, err
-			}
-			if !st.Root(who.ID) {
-				return nil, access.ErrDenied
-			}
-			return h(r, who)
-		})
-	}
+	root := s.rootOnly
 	notFound := func(err error) error {
 		if errors.Is(err, store.ErrNotFound) {
 			return access.ErrNotFound

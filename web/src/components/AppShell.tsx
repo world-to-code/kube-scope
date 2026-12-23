@@ -70,6 +70,7 @@ import {
   RolloutIcon,
   SearchIcon,
   ShieldAlertIcon,
+  CoinIcon,
   ShieldIcon,
   TerminalIcon,
   WorkloadIcon,
@@ -566,6 +567,16 @@ function Rail({
         >
           보안
         </RailLink>
+        {me.data?.user ? (
+          <RailLink
+            to={{ pathname: "/cost", search: carry }}
+            active={location.pathname === "/cost"}
+            compact={compact}
+            icon={<CoinIcon {...iconSize} />}
+          >
+            비용
+          </RailLink>
+        ) : null}
         {me.data?.user || DEMO ? (
           <RailLink
             to={{ pathname: "/terminal", search: carry }}
@@ -670,35 +681,37 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
                 ? "보안"
                 : location.pathname === "/siem"
                   ? "보안 관제"
-                  : location.pathname === "/clusters"
-                    ? "클러스터"
-                    : location.pathname === "/network"
-                      ? "통신"
-                      : location.pathname === "/browse"
-                        ? "전체 종류"
-                        : location.pathname === "/access"
-                          ? LINK_VIEWS.has(
-                              new URLSearchParams(location.search).get(
-                                "view",
-                              ) ?? "",
-                            )
-                            ? "연결"
-                            : "권한"
-                          : location.pathname.startsWith("/channels")
-                            ? "채널"
-                            : /^\/fixes(\/|$)/.test(location.pathname)
-                              ? "수정안"
-                              : location.pathname === "/create"
-                                ? "리소스 만들기"
-                                : /^\/(inspect(\/|$)|find$)/.test(
-                                      location.pathname,
-                                    )
-                                  ? "자세히 보기"
-                                  : location.pathname === "/settings"
-                                    ? "설정"
-                                    : location.pathname === "/audit"
-                                      ? "감사 기록"
-                                      : (group?.label ?? "KubeScope");
+                  : location.pathname === "/cost"
+                    ? "비용"
+                    : location.pathname === "/clusters"
+                      ? "클러스터"
+                      : location.pathname === "/network"
+                        ? "통신"
+                        : location.pathname === "/browse"
+                          ? "전체 종류"
+                          : location.pathname === "/access"
+                            ? LINK_VIEWS.has(
+                                new URLSearchParams(location.search).get(
+                                  "view",
+                                ) ?? "",
+                              )
+                              ? "연결"
+                              : "권한"
+                            : location.pathname.startsWith("/channels")
+                              ? "채널"
+                              : /^\/fixes(\/|$)/.test(location.pathname)
+                                ? "수정안"
+                                : location.pathname === "/create"
+                                  ? "리소스 만들기"
+                                  : /^\/(inspect(\/|$)|find$)/.test(
+                                        location.pathname,
+                                      )
+                                    ? "자세히 보기"
+                                    : location.pathname === "/settings"
+                                      ? "설정"
+                                      : location.pathname === "/audit"
+                                        ? "감사 기록"
+                                        : (group?.label ?? "KubeScope");
 
   return (
     <header

@@ -201,6 +201,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/network/flows", h(s.networkFlows))
 	mux.Handle("GET /api/v1/integrations", h(s.integrations))
 	mux.Handle("GET /api/v1/cluster/info", h(s.clusterInfo))
+	mux.Handle("GET /api/v1/cost", h(s.costReport))
 	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
 	mux.Handle("GET /api/v1/usage/nodes/history", h(s.nodeHistory))
 	mux.Handle("GET /api/v1/catalog/kinds", h(s.catalogKinds))
