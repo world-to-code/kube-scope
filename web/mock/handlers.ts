@@ -883,6 +883,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/proposals") return { items: buildProposals(clock()) };
     if (path === "/network/flows") return { state: "not_configured", ...window, items: [], truncated: false };
     if (path === "/rooms/access") return { canAsk: false };
+    if (path === "/access/audit/summary") return auditSummary(clock(), q.get("from") ?? "");
     if (path === "/access/audit/questions") return { items: buildQuestions(clock()), next: 0 };
     if (path === "/access/audit") return { items: buildTerminalAudit(clock(), q.get("type") ?? ""), next: 0 };
     if (["/channel-messages", "/channel-hooks", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
@@ -1183,6 +1184,50 @@ function siemAlerts(now: number) {
   ];
 }
 
+
+function auditSummary(now: number, fromText: string) {
+  const from = Date.parse(fromText) || now - 7 * 86_400_000;
+  const day = now - from > 25 * 3_600_000;
+  const step = day ? 86_400_000 : 3_600_000;
+  const n = Math.ceil((now - from) / step);
+  const buckets = Array.from({ length: n }, (_, i) => {
+    const total = Math.round(20 + 30 * Math.abs(Math.sin(i * 1.7)) + (i % 7 === 3 ? 40 : 0));
+    return { at: new Date(from + i * step).toISOString(), total, denied: i % 5 === 2 ? 3 : i % 3 === 0 ? 1 : 0 };
+  });
+  const total = buckets.reduce((a, b) => a + b.total, 0);
+  const denied = buckets.reduce((a, b) => a + b.denied, 0);
+  const share = (p: number) => Math.round(total * p);
+  const at = (m: number) => new Date(now - m * 60_000).toISOString();
+  const e = (seq: number, m: number, actorId: string, actor: string, action: string, target: string, outcome: string, detail: Record<string, unknown> = {}, reason = "") =>
+    ({ seq, at: at(m), actorId, actor, actorLogin: actorId.replace("u-", ""), actorNow: actor, action, target, outcome, detail, reason });
+  const notable = [
+    e(9005, 12, "u-park", "박지후", "grant.create", "payments-admin", "denied", { recipient: "u-park" }, "not_allowed"),
+    e(9004, 95, "u-kim", "김서연", "node.shell", "worker-1", "allowed", { kind: "Node", name: "worker-1", phase: "started", session: "a1b2" }),
+    e(9003, 300, "root", "관리자", "siem.rule.create", "custom-7a1f", "allowed", { title: "결제 네임스페이스 터미널" }),
+    e(9002, 1300, "u-lee", "이도윤", "resource.delete", "shop/old-cron", "allowed", { kind: "CronJob", namespace: "shop", name: "old-cron", phase: "done" }),
+  ];
+  return {
+    from: new Date(from).toISOString(), bucketSeconds: step / 1000, total, denied, people: 5,
+    types: [
+      { key: "chatbot", total: share(0.22), denied: 0 },
+      { key: "button", total: share(0.06), denied: 1 },
+      { key: "mcp", total: share(0.18), denied: 2 },
+      { key: "access", total: share(0.05), denied: Math.min(denied, 4) },
+      { key: "session", total: share(0.1), denied: 3 },
+      { key: "resource", total: share(0.3), denied: 2 },
+      { key: "terminal", total: share(0.2), denied: 1 },
+      { key: "channel", total: share(0.02), denied: 0 },
+    ],
+    buckets,
+    actors: [
+      { id: "u-kim", name: "김서연", login: "kim", total: share(0.35), denied: 2, last: new Date(now - 600_000).toISOString() },
+      { id: "u-lee", name: "이도윤", login: "lee", total: share(0.24), denied: 0, last: new Date(now - 3_600_000).toISOString() },
+      { id: "u-park", name: "박지후", login: "park", total: share(0.12), denied: 5, last: new Date(now - 7_200_000).toISOString() },
+      { id: "root", name: "관리자", login: "root", total: share(0.08), denied: 0, last: new Date(now - 86_400_000).toISOString() },
+    ],
+    notable,
+  };
+}
 
 function siemRules() {
   const r = (id: string, title: string, description: string, severity: string, threshold: number, windowSeconds: number, recent: number, extra: Record<string, unknown> = {}) =>

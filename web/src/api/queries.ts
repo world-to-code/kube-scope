@@ -302,6 +302,16 @@ export const siemRulesQuery = () =>
     retry: false,
   });
 
+/** 감사 기록 요약 (from 은 분 단위로 맞춰 넘긴다) */
+export const auditSummaryQuery = (from: string) =>
+  queryOptions({
+    queryKey: ["access", "audit", "summary", from] as const,
+    queryFn: ({ signal }) => api.auditSummary(from, signal),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+    retry: false,
+  });
+
 /** 규칙 조건 칸의 제안 값 */
 export const siemRuleFieldsQuery = () =>
   queryOptions({
