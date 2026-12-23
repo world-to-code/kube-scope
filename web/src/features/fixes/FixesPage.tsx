@@ -9,7 +9,9 @@ import {
   fixTalkQuery,
 } from "../../api/queries";
 import type { ChannelMessage, Fix } from "../../api/types";
-import { ChevronLeftIcon, ChevronRightIcon } from "../../components/icons";
+import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "../../components/icons";
+import { KindGlyph } from "../../components/KindGlyph";
+import { Tag } from "../../components/Tag";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useNow } from "../../lib/clock";
@@ -79,7 +81,7 @@ function prURL(f: Fix): string | null {
 }
 
 // 넓으면 표, 좁으면 한 건을 여러 줄로 쌓는다 (옆으로 밀지 않게).
-const COLS = "lg:grid-cols-[minmax(0,1.6fr)_230px_minmax(0,1fr)_150px_90px_56px] lg:gap-4";
+const COLS = "lg:grid-cols-[minmax(0,1.6fr)_200px_minmax(0,1fr)_160px_84px_56px] lg:gap-4";
 
 /** 단계 막대: 지나온 단계는 채우고, 멈춘 단계는 붉게. 모르는 상태면 그리지 않는다. */
 export function StageBar({
@@ -102,7 +104,7 @@ export function StageBar({
             ? "모든 단계를 마침"
             : `${STAGES.length}단계 중 ${at + 1}단계 ${name}`
       }
-      className={`flex items-center gap-0.5 ${compact ? "w-[120px]" : "w-full"}`}
+      className={`flex items-center ${compact ? "w-[120px] gap-1" : "w-full gap-0.5"}`}
     >
       {STAGES.map((st, i) => {
         const cls =
@@ -114,11 +116,38 @@ export function StageBar({
                 : "bg-accent"
               : "bg-line";
         return (
-          <span key={st.key} className={`h-1 flex-1 rounded-full ${cls}`} />
+          <span key={st.key} className={`${compact ? "h-[3px]" : "h-1"} flex-1 rounded-full ${cls}`} />
         );
       })}
     </span>
   );
+}
+
+/** 만든 사람: 사람은 머리글자, 기록이 없으면 회색 점 */
+function Avatar({ fix }: { fix: Fix }) {
+  const name = fix.createdBy?.trim() ?? "";
+  return (
+    <span aria-hidden className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${name ? "bg-primary text-primary-ink" : "bg-raised text-ink-3"}`}>
+      {name ? Array.from(name)[0]?.toUpperCase() : "·"}
+    </span>
+  );
+}
+
+function Stat({ label, value, tone = "text-ink", sub }: { label: string; value: number; tone?: string; sub: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-line bg-surface px-5 py-4">
+      <span className="text-xs font-semibold text-ink-2">{label}</span>
+      <span className={`tnum text-2xl font-bold ${value > 0 ? tone : "text-ink"}`}>{value}</span>
+      <span className="truncate text-xs text-ink-3">{sub}</span>
+    </div>
+  );
+}
+
+/** "준비됨 1 · PR 올림 1" 처럼 상태별로 센다 */
+function byState(fs: readonly Fix[]): string {
+  const n = new Map<string, number>();
+  for (const f of fs) n.set(f.label || f.state, (n.get(f.label || f.state) ?? 0) + 1);
+  return [...n].map(([k, v]) => `${k} ${v}`).join(" · ") || "없음";
 }
 
 function Row({ fix, now }: { fix: Fix; now: number }) {
@@ -127,73 +156,57 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
   const t = fix.targets[0];
   const turn = HUMAN_TURN.has(fix.state) && !fix.acting;
   return (
-    <li className="border-b border-line">
+    <li className="border-b border-line last:border-b-0">
       <div
-        className={`group relative flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 hover:bg-raised lg:grid lg:min-h-[60px] lg:py-2 ${COLS}`}
+        className={`group relative flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 hover:bg-raised lg:grid lg:min-h-[64px] lg:py-2.5 ${COLS}`}
       >
-        {turn ? (
-          <span
-            aria-hidden
-            className="absolute inset-y-0 left-0 w-[3px] bg-st-degraded"
-          />
-        ) : null}
-        <span className="flex min-w-0 flex-col gap-0.5 max-lg:w-full">
-          <Link
-            to={{ pathname: `/fixes/${encodeURIComponent(fix.id)}`, search }}
-            className="truncate text-base font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
-            title={fix.title}
-          >
-            {fix.title || `수정안 ${fix.id.slice(0, 8)}`}
-          </Link>
+        <span className="flex min-w-0 flex-col gap-1 max-lg:w-full">
+          <span className="flex min-w-0 items-center gap-2">
+            <Link
+              to={{ pathname: `/fixes/${encodeURIComponent(fix.id)}`, search }}
+              className="truncate text-sm font-bold text-ink after:absolute after:inset-0 focus-visible:outline-offset-2"
+              title={fix.title}
+            >
+              {fix.title || `수정안 ${fix.id.slice(0, 8)}`}
+            </Link>
+            {turn ? <Tag tone="warn">내 차례</Tag> : null}
+            {fix.acting ? <Tag tone="accent">처리 중</Tag> : null}
+            {fix.news ? <span className="tnum shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-bold text-accent">{`새 글 ${fix.news}`}</span> : null}
+            {fix.invited ? <span className="shrink-0 text-xs font-semibold text-accent">초대받음</span> : null}
+          </span>
           <span className="truncate text-xs text-ink-3">
             {KIND_TEXT[fix.kind] ?? fix.kind} 수정안
             {fix.incident ? ` · 챗봇 사건 #${fix.incident}` : ""}
             {fix.channelName ? ` · ${fix.channelName}` : ""}
-            {fix.invited ? (
-              <b className="ml-1.5 font-semibold text-accent">초대받음</b>
-            ) : null}
-            {fix.news ? (
-              <b className="tnum ml-1.5 rounded-full bg-accent px-1.5 font-bold text-accent-ink">{`새 글 ${fix.news}`}</b>
-            ) : null}
           </span>
         </span>
         <span className="flex min-w-0 flex-col items-start gap-1.5">
           <StateBadge fix={fix} fit />
-          <span className="flex items-center gap-2">
-            <StageBar progress={progressOf(fix)} compact />
-            {fix.acting ? (
-              <span className="text-xs font-semibold whitespace-nowrap text-accent">
-                처리 중
-              </span>
-            ) : turn ? (
-              <span className="text-xs font-semibold whitespace-nowrap text-st-degraded">
-                내 차례
-              </span>
-            ) : null}
-          </span>
+          <StageBar progress={progressOf(fix)} compact />
         </span>
         <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
           {t ? (
             <>
-              <TargetKind kind={t.kind} />
-              <span className="flex min-w-0 flex-col" title={`${t.namespace}/${t.name}`}>
-                <span className="truncate font-medium text-ink">
-                  {t.name}
-                  {fix.targets.length > 1 ? ` 외 ${fix.targets.length - 1}` : ""}
-                </span>
-                {t.namespace ? <span className="truncate text-xs text-ink-3">{namespaceLabel(t.namespace)}</span> : null}
+              {isKind(t.kind) ? <KindGlyph kind={t.kind} size={15} className="shrink-0 text-ink-3" /> : <TargetKind kind={t.kind} />}
+              <span className="truncate text-ink" title={`${t.kind} ${t.namespace}/${t.name}`}>
+                {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
+                {t.name}
+                {fix.targets.length > 1 ? ` 외 ${fix.targets.length - 1}` : ""}
               </span>
             </>
           ) : (
             <span className="text-ink-3">대상 기록 없음</span>
           )}
         </span>
-        <span className="truncate text-sm text-ink-2">{by(fix)}</span>
+        <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
+          <Avatar fix={fix} />
+          <span className="truncate">{by(fix)}</span>
+        </span>
         <span className="tnum text-sm text-ink-2" title={formatFull(at)}>
           {formatRelative(at, now)}
         </span>
         <span
-          className={`tnum text-right text-sm text-ink ${fix.pr ? "" : "max-lg:hidden"}`}
+          className={`tnum text-right text-sm font-bold ${fix.pr ? "text-link" : "text-ink-3 max-lg:hidden"}`}
         >
           {fix.pr ? `#${fix.pr}` : "—"}
         </span>
@@ -260,6 +273,11 @@ function FixList() {
     [all],
   );
   const pick = (VIEWS.find((v) => v.key === view) ?? VIEWS[1]).pick;
+  const turnList = all.filter(VIEWS[0].pick);
+  const moving = all.filter((f) => !f.terminal && !(HUMAN_TURN.has(f.state) && !f.acting) && f.state !== "failed" && f.state !== "stopped");
+  const stuck = all.filter((f) => f.state === "failed" || f.state === "stopped");
+  const monthStart = new Date(now).setDate(1);
+  const month = (state: string) => all.filter((f) => f.state === state && (parseTime(f.updatedAt) ?? 0) >= new Date(monthStart).setHours(0, 0, 0, 0));
   const items = all.filter((f) => pick(f) && matches(f, text.trim()));
   const setView = (v: View) =>
     setSp(
@@ -274,49 +292,49 @@ function FixList() {
     );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
-      <div className="flex shrink-0 flex-col gap-3 border-b border-line px-5 py-4">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <p className="min-w-0 text-sm text-ink-2">
-            챗봇이 만든 설정·코드 변경
-          </p>
-        </div>
+    <div className="h-full min-h-0 overflow-y-auto bg-canvas">
+      <div className="flex flex-col gap-4 px-5 py-5 lg:px-6">
+        {query.data && all.length > 0 ? (
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <Stat label="내 차례" value={turnList.length} tone="text-st-degraded" sub={byState(turnList)} />
+            <Stat label="진행 중" value={moving.length} tone="text-accent" sub={byState(moving)} />
+            <Stat label="이번 달 나아짐" value={month("verified").length} tone="text-st-healthy" sub={`되돌림 ${month("reverted").length} · 나아지지 않음 ${month("not_improved").length}`} />
+            <Stat
+              label="실패·멈춤"
+              value={stuck.length}
+              tone="text-st-error"
+              sub={stuck[0] ? `${stuck[0].targets[0] ? `${namespaceLabel(stuck[0].targets[0].namespace)}/${stuck[0].targets[0].name}` : stuck[0].title} · ${formatRelative(parseTime(stuck[0].updatedAt) ?? now, now)}` : "없음"}
+            />
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            role="group"
-            aria-label="보기"
-            className="inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong"
-          >
+          <div role="group" aria-label="보기" className="flex flex-wrap gap-1.5">
             {VIEWS.map((o) => (
               <button
                 key={o.key}
                 type="button"
                 aria-pressed={view === o.key}
                 onClick={() => setView(o.key)}
-                className={`inline-flex h-8 items-center gap-1.5 border-l border-line-strong px-3 text-sm font-semibold first:border-l-0 ${view === o.key ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}
+                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold ${view === o.key ? "border-ink bg-ink text-surface" : "border-line text-ink-2 hover:border-line-strong hover:bg-raised"}`}
               >
                 {o.label}{" "}
-                {query.data ? (
-                  <span
-                    className={`tnum rounded px-1 text-xs ${o.key === "turn" && counts.turn > 0 ? "bg-st-degraded text-white" : view === o.key ? "bg-surface/20" : "bg-raised"}`}
-                  >
-                    {counts[o.key]}
-                  </span>
-                ) : null}
+                {query.data ? <span className="tnum text-xs opacity-80">{counts[o.key]}</span> : null}
               </button>
             ))}
           </div>
-          <input
-            type="search"
-            aria-label="수정안 찾기"
-            placeholder="제목, 대상, 저장소로 찾기"
-            maxLength={80}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="ml-auto h-8 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 sm:w-72"
-          />
+          <div className="relative ml-auto w-full sm:w-72">
+            <SearchIcon width={15} height={15} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
+            <input
+              type="search"
+              aria-label="수정안 찾기"
+              placeholder="제목, 대상, 저장소로 찾기"
+              maxLength={80}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              className="h-9 w-full rounded-md border border-line-strong bg-surface pr-2 pl-8 text-sm text-ink placeholder:text-ink-3"
+            />
+          </div>
         </div>
-      </div>
       {query.isPending ? (
         <SkeletonRows rows={6} height={60} />
       ) : query.isError && !query.data ? (
@@ -360,10 +378,11 @@ function FixList() {
           />
         )
       ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className="overflow-hidden rounded-lg border border-line bg-surface">
+          <div className="overflow-x-auto">
           <div className="lg:min-w-[980px]">
             <div
-              className={`hidden items-center px-5 lg:grid ${COLS} sticky top-0 z-10 h-10 border-b border-line-strong bg-raised text-xs font-semibold text-ink-2`}
+              className={`hidden items-center px-5 lg:grid ${COLS} h-10 border-b border-line bg-raised text-xs font-semibold text-ink-2`}
             >
               <span>수정안</span>
               <span>상태</span>
@@ -378,8 +397,20 @@ function FixList() {
               ))}
             </ul>
           </div>
+          </div>
+          {view !== "done" && view !== "all" ? (
+            <p className="flex flex-wrap items-center gap-x-2 border-t border-line px-5 py-3 text-xs text-ink-3">
+              끝난 수정안은 30일 뒤 사라집니다.
+              {counts.done > 0 ? (
+                <button type="button" onClick={() => setView("done")} className="font-bold text-link hover:underline">
+                  끝난 것 보기
+                </button>
+              ) : null}
+            </p>
+          ) : null}
         </div>
       )}
+      </div>
     </div>
   );
 }
