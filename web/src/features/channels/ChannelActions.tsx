@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
+import { meQuery } from "../../api/queries";
 import type { Channel, ChannelAction, ChannelMessage } from "../../api/types";
+import { actionTarget } from "../../lib/chat";
 import { parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, Failure } from "../access/parts";
@@ -65,7 +67,7 @@ export function ActionBar({ channel, m, now }: { channel: Channel; m: ChannelMes
   );
 }
 
-/** 누르기 전 확인 창. 문구는 챗봇이 정한 고정 문구(모델이 쓴 글이 아님)를 그대로 보인다. */
+/** 누르기 전 확인 창: 무엇을 · 어디에 · 누구 이름으로. 설명은 챗봇이 정한 고정 문구(모델이 쓴 글이 아님)를 그대로 보인다. */
 function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: ChannelMessage; action: ChannelAction; onClose: () => void }) {
   const change = useChange();
   const client = useQueryClient();
@@ -83,18 +85,32 @@ function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: Chan
     };
   }, [onClose]);
   const c = action.confirm;
-  const title = c?.title || action.label;
+  const target = actionTarget(m.labels);
+  const title = c?.title || (target ? `${target} ${action.label}` : action.label);
+  const me = useQuery(meQuery()).data?.user?.name;
   return createPortal(
     <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
       <button type="button" tabIndex={-1} aria-label="닫기" className="absolute inset-0 cursor-default" onClick={onClose} />
       <div ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="pop-in relative flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-surface p-5 shadow-pop outline-none">
-        <h3 className="text-base font-bold break-all text-ink">{title}</h3>
-        <p className="text-sm whitespace-pre-wrap text-ink">{(c?.text || "챗봇이 이 조치를 실행합니다.").replace(/`/g, "")}</p>
-        <ul className="list-disc pl-5 text-xs text-ink-2">
-          <li>{`‘${m.title}’ 글의 버튼입니다. 챗봇이 Slack 에서 누른 것과 같은 규칙(제안 확인, 허용 대상, 승인 정책)으로 처리합니다.`}</li>
-          <li>승인한 사람으로 감사 기록과 Slack 스레드에 남습니다.</li>
-          <li>같은 조치는 한 번만 실행됩니다. 다른 사람이 먼저 승인했으면 실행하지 않습니다.</li>
-        </ul>
+        <div>
+          <h3 className="text-base font-bold break-all text-ink">{title}</h3>
+          <p className="mt-0.5 text-sm text-ink-2">챗봇이 {me ? `${me} 님의` : "내"} 승인으로 실행합니다. 감사 기록과 Slack 스레드에 승인한 사람 이름으로 남습니다.</p>
+        </div>
+        <dl className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-line bg-raised/60 px-4 py-3 text-sm">
+          {target ? (
+            <>
+              <dt className="text-ink-3">어디에</dt>
+              <dd className="font-semibold break-all text-ink">
+                {target} · {action.label}
+              </dd>
+            </>
+          ) : null}
+          <dt className="text-ink-3">무엇을</dt>
+          <dd className="whitespace-pre-wrap text-ink">{(c?.text || "챗봇이 이 조치를 실행합니다.").replace(/`/g, "")}</dd>
+          <dt className="text-ink-3">권한</dt>
+          <dd className="text-ink-2">이 채널의 ‘챗봇 조치 승인’ 권한 있음</dd>
+        </dl>
+        <p className="text-xs text-ink-3">{`‘${m.title}’ 글의 버튼입니다. Slack 에서 누른 것과 같은 규칙(제안 확인, 허용 대상, 승인 정책)으로 처리하고, 다른 사람이 먼저 승인했으면 실행하지 않습니다.`}</p>
         <Failure error={change.error} />
         <div className="flex justify-end gap-2">
           <button type="button" className={BUTTON} onClick={onClose}>
@@ -113,7 +129,7 @@ function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: Chan
               })
             }
           >
-            {change.isPending ? "보내는 중…" : c?.ok || "실행"}
+            {change.isPending ? "보내는 중…" : c?.ok || "승인하고 실행"}
           </button>
         </div>
       </div>

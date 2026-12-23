@@ -196,3 +196,13 @@ export function groupIncidents(timeline: readonly ChannelMessage[]): { rest: Cha
   for (const i of all.values()) if (i.replies.length + i.alerts.length + i.repeats.length > 0) incidents.set(i.card.id, i);
   return { rest, incidents };
 }
+
+const TARGET_KEYS = ["deployment", "statefulset", "daemonset", "pod", "service", "job", "workload"];
+
+/** 글의 라벨에서 조치가 닿는 곳: "shop/web". 모르면 빈 글 */
+export function actionTarget(labels: Record<string, string> | null): string {
+  if (!labels) return "";
+  const name = TARGET_KEYS.map((k) => labels[k]).find(Boolean) ?? "";
+  const ns = labels.namespace ?? "";
+  return ns && name ? `${ns}/${name}` : name || ns;
+}

@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import type { Channel, ChannelMessage } from "../../api/types";
+import { actionTarget } from "../../lib/chat";
 import { renderApp } from "../../test/utils";
 import ChannelsPage from "./ChannelsPage";
 
@@ -383,6 +384,8 @@ describe("채널", () => {
     await user.click(await screen.findByRole("button", { name: "재시작 승인" }));
     const dialog = screen.getByRole("dialog", { name: "restart demo/demo-app" });
     expect(within(dialog).getByText("demo/demo-app 파드를 하나씩 다시 시작합니다.")).toBeTruthy();
+    expect(within(dialog).getByText("이 채널의 ‘챗봇 조치 승인’ 권한 있음")).toBeTruthy();
+    expect(within(dialog).getByText(/승인으로 실행합니다/)).toBeTruthy();
     // 취소하면 보내지 않는다
     await user.click(within(dialog).getByRole("button", { name: "취소" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -428,10 +431,10 @@ describe("채널", () => {
     expect(within(thread).queryByText("위 글이 지난 답글")).toBeNull();
     expect(screen.getByText("위 글이 지난 답글")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "수정안 만들기" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 실행" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c5/messages/50/act", body: { action: "fix_make" } }));
     await user.click(within(thread).getByRole("button", { name: "PR 올리기" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "실행" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "승인하고 실행" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels/c5/messages/52/act", body: { action: "act_fix_pr" } }));
     expect(screen.getAllByRole("link", { name: /수정안 화면에서 보기/ }).map((l) => l.getAttribute("href"))).toContain("/fixes/aaaabbbbcccc");
     await user.click(screen.getByRole("button", { name: "스레드 닫기" }));
@@ -478,5 +481,13 @@ describe("채널", () => {
     expect(within(other as HTMLElement).getByText(/묻는 사람이 고르기를 기다리고/)).toBeTruthy();
     await user.click(widen);
     await waitFor(() => expect(sent.at(-1)).toEqual({ method: "POST", path: "/channels/c1/questions/60/scope", body: { wide: true } }));
+  });
+});
+
+describe("조치 대상", () => {
+  it("라벨에서 네임스페이스/이름을 읽는다", () => {
+    expect(actionTarget({ namespace: "shop", deployment: "web", alertname: "X" })).toBe("shop/web");
+    expect(actionTarget({ pod: "web-1" })).toBe("web-1");
+    expect(actionTarget(null)).toBe("");
   });
 });
