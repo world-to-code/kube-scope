@@ -167,7 +167,7 @@ const SOURCE_SHORT: Record<string, string> = { any: "모든 알림", alertmanage
 
 /** 채널이 받는 것: 조건마다 칩. 관리할 수 없으면 조건을 받지 못해 비워 둔다. 조건이 없으면 글이 들어올 길이 없다. */
 function RouteChips({ routes }: { routes: Channel["routes"] }) {
-  if (routes === null) return <span className="text-sm text-ink-3">—</span>;
+  if (routes === null) return <span className="text-xs text-ink-3">조건은 채널 관리자가 봅니다</span>;
   if (routes.length === 0)
     return <span className="inline-flex w-fit rounded-full bg-st-degraded-soft px-2 py-px text-xs font-bold text-st-degraded">글이 들어올 길이 없음</span>;
   return (
