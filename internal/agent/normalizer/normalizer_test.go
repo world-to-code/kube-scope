@@ -381,6 +381,9 @@ func makeService(ns, name string) *unstructured.Unstructured {
 		"type":      "ClusterIP",
 		"clusterIP": "10.96.0.1",
 		"selector":  map[string]interface{}{"app": "myapp"},
+		"ports": []interface{}{
+			map[string]interface{}{"name": "http", "port": int64(80), "targetPort": int64(8080), "protocol": "TCP", "appProtocol": "hidden"},
+		},
 	}
 	return u
 }
@@ -712,6 +715,14 @@ func TestNormalizer_ResourceTypes(t *testing.T) {
 				sp := m["spec"].(map[string]interface{})
 				if t2, _ := sp["type"].(string); t2 != "NodePort" {
 					t.Errorf("spec.type: want NodePort, got %q", t2)
+				}
+				ports, _ := sp["ports"].([]interface{})
+				if len(ports) != 1 {
+					t.Fatalf("spec.ports: want 1, got %v", sp["ports"])
+				}
+				p0 := ports[0].(map[string]interface{})
+				if p0["port"] != float64(80) || p0["targetPort"] != float64(8080) || p0["appProtocol"] != nil {
+					t.Errorf("spec.ports[0]: 포트·대상 포트만 남아야 한다, got %v", p0)
 				}
 			},
 		},

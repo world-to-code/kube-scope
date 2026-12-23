@@ -242,7 +242,42 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 			add(Edge{Source: svc, Target: pod, Type: "selects"})
 		}
 	}
+	s.countEndpoints()
 	return s
+}
+
+// countEndpoints 는 선택자가 있는 Service 마다 자기 EndpointSlice 의 엔드포인트를 더하고 (Ready / Desired),
+// PVC 마다 쓰는 Pod 수를 센다.
+func (s *State) countEndpoints() {
+	for i, r := range s.Rows {
+		sm := s.summaries[i]
+		if r.Kind == "PersistentVolumeClaim" && sm != nil {
+			var n int64
+			for _, e := range s.in[r.UID] {
+				if e.Type == "uses" {
+					n++
+				}
+			}
+			sm.Pods = &n
+		}
+		if r.Kind != "Service" || sm == nil || !sm.selects {
+			continue
+		}
+		var ready, total int64
+		for _, c := range s.children[r.UID] {
+			j := s.byUID[c]
+			if s.Rows[j].Kind != "EndpointSlice" || s.summaries[j] == nil {
+				continue
+			}
+			if v := s.summaries[j].Ready; v != nil {
+				ready += *v
+			}
+			if v := s.summaries[j].Desired; v != nil {
+				total += *v
+			}
+		}
+		sm.Ready, sm.Desired = &ready, &total
+	}
 }
 
 // Get 은 uid 의 행을 돌려준다.

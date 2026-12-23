@@ -121,8 +121,25 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
       }
       return { ...base, ...(last !== null ? { lastSchedule: iso(last) } : {}) };
     }
-    case "Service":
-      return { ...base, type: str(rec(d.spec).type) ?? "ClusterIP", clusterIP: str(rec(d.spec).clusterIP) };
+    case "Service": {
+      const spec = rec(d.spec);
+      const ports = Array.isArray(spec.ports)
+        ? spec.ports.map((p) => {
+            const q = rec(p);
+            const port = num(q.port);
+            const target = q.targetPort !== undefined && String(q.targetPort) !== String(port) ? `→${String(q.targetPort)}` : "";
+            return `${port}${target}${str(q.protocol) && str(q.protocol) !== "TCP" ? `/${str(q.protocol)}` : ""}`;
+          })
+        : [];
+      const out: Summary = { ...base, type: str(spec.type) ?? "ClusterIP", clusterIP: str(spec.clusterIP), ports };
+      if (spec.selector && spec.type !== "ExternalName") {
+        // 고른 Pod 가 엔드포인트다 (정상인 것만 준비됨)
+        const pods = w.edges.filter((e) => e.type === "selects" && e.source === res.ref.uid).map((e) => w.resources.get(e.target)).filter((p) => p && obsAt(p, t));
+        out.desired = pods.length;
+        out.ready = pods.filter((p) => p && obsAt(p, t)?.status === "healthy").length;
+      }
+      return out;
+    }
     case "EndpointSlice": {
       const total = Array.isArray(d.endpoints) ? d.endpoints.length : 0;
       return { ...base, ready: total, desired: total };
@@ -137,7 +154,8 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
         const pv = edge ? w.resources.get(edge.target) : undefined;
         if (pv && obsAt(pv, t)) volume = pv.ref.name;
       }
-      return { ...base, phase: bound ? "Bound" : "Pending", storageClass: str(d.storageClass), ...(bound && volume ? { volume } : {}) };
+      // 목 세계의 PVC 는 모두 StatefulSet Pod 하나가 쓴다
+      return { ...base, phase: bound ? "Bound" : "Pending", storageClass: str(d.storageClass), pods: 1, ...(bound && volume ? { volume } : {}) };
     }
     case "PersistentVolume": {
       const edge = w.edges.find((e) => e.type === "binds" && e.target === res.ref.uid);

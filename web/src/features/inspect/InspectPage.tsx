@@ -162,7 +162,7 @@ export default function InspectPage() {
             {cards.map((f) => (
               <div key={f.label} className="rounded-lg border border-line bg-surface px-3 py-2" title={f.title}>
                 <dt className="text-xs text-ink-3">{f.label}</dt>
-                <dd className={`tnum mt-0.5 truncate text-lg font-bold ${f.tone === "warn" ? "text-st-degraded" : "text-ink"}`}>{f.value}</dd>
+                <dd className={`tnum mt-0.5 truncate text-lg font-bold ${f.tone === "error" ? "text-st-error" : f.tone === "warn" ? "text-st-degraded" : "text-ink"}`}>{f.value}</dd>
               </div>
             ))}
           </dl>

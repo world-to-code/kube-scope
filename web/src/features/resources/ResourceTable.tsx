@@ -85,7 +85,7 @@ const Row = memo(function Row({
           );
         }
         if (cell.meter !== undefined) {
-          const warn = cell.tone === "warn";
+          const warn = cell.tone === "warn" || cell.tone === "error";
           return (
             <span key={c.id} role="gridcell" title={cell.title} className="flex min-w-0 items-center gap-2.5">
               <span className="h-2 w-16 shrink-0 overflow-hidden rounded-full bg-line" aria-hidden>
@@ -98,9 +98,9 @@ const Row = memo(function Row({
             </span>
           );
         }
-        if (cell.tone === "warn") {
+        if (cell.tone === "warn" || cell.tone === "error") {
           return (
-            <span key={c.id} role="gridcell" title={cell.title} className={`tnum flex min-w-0 items-center gap-1.5 font-bold text-st-degraded ${align}`}>
+            <span key={c.id} role="gridcell" title={cell.title} className={`tnum flex min-w-0 items-center gap-1.5 font-bold ${cell.tone === "error" ? "text-st-error" : "text-st-degraded"} ${align}`}>
               <WarnIcon width={14} height={14} className="shrink-0" />
               <span className="truncate">{cell.text}</span>
             </span>

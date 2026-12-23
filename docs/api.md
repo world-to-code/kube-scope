@@ -54,11 +54,14 @@ interface Summary {
   succeeded?: number; failed?: number; completedAt?: string;          // Job
   lastSchedule?: string;                        // CronJob
   type?: string; clusterIP?: string;            // Service
+  ports?: string[];                              // Service: "80→8080", "80:30080", "53/UDP". 선택자가 있으면 ready / desired = 준비된 엔드포인트 / 전체 (자기 EndpointSlice 합)
   storageClass?: string; volume?: string;       // PersistentVolumeClaim (volume = PV 이름)
   claim?: string;                               // PersistentVolume ("네임스페이스/PVC 이름")
+  pods?: number;                                 // PersistentVolumeClaim 을 쓰는 Pod 수
   cpu?: string; memory?: string;                // Node (allocatable, 쿠버네티스 수량 표기 그대로: "8", "29336340Ki")
   keys?: number;                                // ConfigMap 의 키 수
   min?: number; max?: number; target?: string;  // HorizontalPodAutoscaler (target = "종류/이름", ready = 지금 개수, desired = 원하는 개수)
+  metric?: string;                              // HorizontalPodAutoscaler 첫 목표 ("cpu 70%"). 지금 측정값은 자주 바뀌어 저장하지 않는다
   routes?: number;                              // Gateway 에 붙은 경로 수 (type = GatewayClass, ip = 첫 주소)
   hosts?: string[]; gateways?: string[];        // HTTPRoute (gateways = "네임스페이스/이름"). phase 는 Namespace, Workflow 에도 온다
   // type 은 StorageClass(프로비저너), IngressClass·GatewayClass(컨트롤러), Ingress(IngressClass)에도, hosts 는 Ingress·GRPCRoute 에도,
@@ -787,6 +790,15 @@ type EdgeType = "owns" | "runsOn" | "binds" | "selects" | "uses" | "scales" | "r
 노드의 **현재** CPU·메모리 사용량 (metrics-server). 에이전트에서 `KUBESCOPE_NODE_METRICS=true` 일 때만 채워지고, 3분 넘게
 갱신되지 않은 노드는 빠진다. 가장 최근 값만 있다 — 과거 시점(`at`)의 사용량은 없다. 비율은 `Resource.summary.cpu`/`memory`
 (할당 가능량)로 나눠 구한다.
+
+## GET /api/v1/usage/volumes?namespace=
+
+```ts
+{ items: Array<{ namespace: string; name: string; usedBytes: number; capacityBytes: number }>; source: "prometheus" | "" }
+```
+PVC 의 **현재** 쓴 양과 크기. backend 에 `PROMETHEUS_URL` 이 있을 때만 채워진다(없으면 `items: []`, `source: ""`). 값은 kubelet 의
+`kubelet_volume_stats_used_bytes`·`kubelet_volume_stats_capacity_bytes` 의 최근 10분 마지막 값이고, Pod 에 붙어 있는 볼륨만 있다.
+볼 수 있는 PVC 만 준다. 질의에는 사용자가 쓴 글이 들어가지 않는다. Prometheus 오류는 `502 usage_unavailable` 이다.
 
 ## GET /api/v1/usage/pods?namespace=
 ## GET /api/v1/resources/{uid}/usage?minutes=60&at=

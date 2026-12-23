@@ -127,8 +127,8 @@ export interface Cell {
   text: string;
   /** 정렬 값. null 은 방향과 상관없이 맨 아래로 간다. */
   sort: number | string | null;
-  /** warn 이면 굵은 글씨와 경고 아이콘으로 강조한다 (색에만 기대지 않는다). */
-  tone?: "warn";
+  /** warn·error 면 굵은 글씨와 아이콘으로 강조한다 (색에만 기대지 않는다). */
+  tone?: "warn" | "error";
   title?: string;
   /** 0~1. 있으면 글자 옆에 채움 막대를 그린다 (사용률) */
   meter?: number;
@@ -142,6 +142,8 @@ export interface TableContext {
   /** 노드 이름 → 현재 사용량. 없으면(과거 시점, 수집 안 함) 사용률 열은 비어 있다 */
   podUsage?: UsageIndex;
   nodeUsage?: ReadonlyMap<string, { cpuMilli: number; memoryBytes: number }>;
+  /** "네임스페이스/이름" → PVC 쓴 양과 크기. 없으면 사용 칸이 빈다 */
+  volumeUsage?: ReadonlyMap<string, { usedBytes: number; capacityBytes: number }>;
   /** 격리된 채 남아 있는 파드의 uid (보안 탐지로 격리) */
   jailed?: ReadonlySet<string>;
 }
@@ -151,7 +153,7 @@ export const USAGE_WARN = 0.85;
 
 /** "쓴 양 / 전체 (비율)" 칸. 전체를 모르면 쓴 양만, 쓴 양을 모르면 빈칸. */
 export function usageCell(used: number | undefined, capacity: number | null, fmt: (n: number) => string): Cell {
-  if (used === undefined) return { text: DASH, sort: null, title: "현재 사용량이 없습니다 (과거 시점이거나, 사용량을 수집하지 않습니다)" };
+  if (used === undefined) return { text: DASH, sort: null, title: "현재 사용량이 없습니다 (과거 시점이거나, 사용량을 수집하지 않거나, 붙은 Pod 이 없습니다)" };
   if (capacity === null || capacity <= 0) return { text: fmt(used), sort: used };
   const ratio = used / capacity;
   return {
@@ -195,6 +197,31 @@ export function readyCell(s: Summary | null | undefined): Cell {
     text: `${s.ready}/${s.desired}`,
     sort: (s.desired === 0 ? 1 : s.ready / s.desired) * 1e6 + Math.min(s.desired, 99_999),
     ...(short ? { tone: "warn" as const, title: `${s.desired}개 중 ${s.ready}개만 준비됨` } : {}),
+  };
+}
+
+/** Service 엔드포인트: 0 이면 오류와 까닭, 일부면 경고. 선택자가 없으면 빈칸 */
+export function endpointsCell(s: Summary | null | undefined): Cell {
+  if (!s || typeof s.ready !== "number" || typeof s.desired !== "number") return { text: DASH, sort: null, title: "선택자가 없어 엔드포인트를 세지 않습니다" };
+  const sort = s.desired === 0 ? -1 : s.ready / s.desired;
+  if (s.desired === 0) return { text: "0 · 맞는 Pod 없음", sort, tone: "error", title: "선택자에 맞는 Pod 이 없어 요청을 받을 곳이 없습니다" };
+  if (s.ready === 0) return { text: `0/${s.desired} · 준비된 Pod 없음`, sort, tone: "error", title: "맞는 Pod 이 모두 준비되지 않았습니다" };
+  if (s.ready < s.desired) return { text: `${s.ready}/${s.desired}`, sort, tone: "warn", title: `${s.desired}개 중 ${s.ready}개만 준비됨` };
+  return { text: `${s.ready}/${s.desired}`, sort };
+}
+
+/** HPA 개수: 최소~최대 사이 지금 위치를 막대로. 최대에 닿으면 경고 */
+export function scaleCell(s: Summary | null | undefined): Cell {
+  if (!s || typeof s.ready !== "number" || typeof s.max !== "number") return { text: DASH, sort: null };
+  const min = s.min ?? 1;
+  const span = Math.max(1, s.max - min);
+  const atMax = s.ready >= s.max;
+  return {
+    text: `${s.ready} · ${min}~${s.max}${atMax ? " · 최대" : ""}`,
+    sort: s.ready / s.max,
+    meter: Math.min(1, Math.max(0, (s.ready - min) / span)),
+    title: `지금 ${s.ready}개 (최소 ${min}, 최대 ${s.max}${typeof s.desired === "number" ? `, 원하는 수 ${s.desired}` : ""})`,
+    ...(atMax ? { tone: "warn" as const } : {}),
   };
 }
 
@@ -340,15 +367,45 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
   Service: [
     COL.name,
     COL.namespace,
+    { id: "endpoints", label: "엔드포인트", track: "minmax(150px, 1fr)", cell: (r) => endpointsCell(r.summary) },
     { id: "type", label: "종류", track: "minmax(104px, 0.6fr)", cell: (r) => text(r.summary?.type) },
     { id: "clusterIP", label: "ClusterIP", track: "minmax(120px, 0.7fr)", cell: (r) => text(r.summary?.clusterIP) },
+    { id: "ports", label: "포트", track: "minmax(110px, 0.8fr)", cell: (r) => text(r.summary?.ports?.join(", ")) },
     COL.age,
   ],
   Endpoints: [COL.name, COL.namespace, COL.age],
   EndpointSlice: [COL.name, COL.namespace, { ...COL.ready, label: "준비된 엔드포인트", track: "148px" }, COL.age],
   Ingress: [COL.name, COL.namespace, typeColumn("IngressClass"), hosts, { id: "ip", label: "주소", track: "minmax(120px, 0.8fr)", cell: (r) => text(r.summary?.ip) }, COL.age],
   ConfigMap: [COL.name, COL.namespace, { id: "keys", label: "키 수", track: "80px", align: "right", cell: (r) => count(r.summary?.keys) }, COL.age],
-  PersistentVolumeClaim: [COL.status, COL.name, COL.namespace, COL.phase, { id: "volume", label: "볼륨", track: "minmax(160px, 1.6fr)", cell: (r) => text(r.summary?.volume) }, COL.storageClass, COL.age],
+  PersistentVolumeClaim: [
+    COL.status,
+    COL.name,
+    COL.namespace,
+    {
+      id: "used",
+      label: "사용",
+      track: "minmax(260px, 1.5fr)",
+      cell: (r, ctx) => {
+        const u = ctx.volumeUsage?.get(`${r.namespace}/${r.name}`);
+        return usageCell(u?.usedBytes, u ? u.capacityBytes : null, bytesText);
+      },
+    },
+    {
+      id: "pods",
+      label: "쓰는 Pod",
+      track: "96px",
+      align: "right",
+      cell: (r) =>
+        typeof r.summary?.pods !== "number"
+          ? { text: DASH, sort: null }
+          : r.summary.pods === 0
+            ? { text: "없음", sort: 0, tone: "warn", title: "이 PVC 를 쓰는 Pod 이 없습니다. 비용의 버려진 저장소와 같은 근거입니다" }
+            : { text: String(r.summary.pods), sort: r.summary.pods },
+    },
+    { id: "volume", label: "볼륨", track: "minmax(160px, 1.6fr)", cell: (r) => text(r.summary?.volume) },
+    COL.storageClass,
+    COL.age,
+  ],
   PersistentVolume: [COL.status, COL.name, COL.phase, { id: "claim", label: "클레임", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.claim) }, COL.storageClass, COL.age],
   Application: [COL.status, COL.name, COL.namespace, COL.age],
   HorizontalPodAutoscaler: [
@@ -356,11 +413,8 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
     COL.name,
     COL.namespace,
     { id: "target", label: "대상", track: "minmax(160px, 1.4fr)", cell: (r) => text(r.summary?.target) },
-    { id: "current", label: "지금", track: "64px", align: "right", cell: (r) => count(r.summary?.ready) },
-    { id: "wanted", label: "원하는 수", track: "84px", align: "right", cell: (r) => count(r.summary?.desired) },
-    { id: "min", label: "최소", track: "64px", align: "right", cell: (r) => count(r.summary?.min) },
-    { id: "max", label: "최대", track: "64px", align: "right", cell: (r) => count(r.summary?.max) },
-    COL.age,
+    { id: "scale", label: "개수 (최소~최대)", track: "minmax(190px, 1.2fr)", cell: (r) => scaleCell(r.summary) },
+    { id: "metric", label: "목표", track: "minmax(110px, 0.8fr)", cell: (r) => text(r.summary?.metric) },
   ],
   Gateway: [
     COL.status,
@@ -480,7 +534,7 @@ export function filterRows(rows: readonly Resource[], q: string, statuses: reado
 export interface Fact {
   label: string;
   value: string;
-  tone?: "warn";
+  tone?: "warn" | "error";
   title?: string;
 }
 
