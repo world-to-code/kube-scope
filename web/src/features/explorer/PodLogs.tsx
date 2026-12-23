@@ -203,7 +203,29 @@ function LogLines({ lines, read, following, container, wide }: { lines: readonly
  * 지금 로그를 로그인한 사용자의 권한으로 읽는다. 이어보기를 눌렀을 때만 새 줄을 계속 받고, 끊겨도 저절로 다시 시작하지 않는다.
  * 로그는 이 컴포넌트에만 있다. 다른 Pod 에 다시 쓰지 않도록 key 를 준다. wide 면 남은 높이를 다 쓴다.
  */
-export function PodLogsView({ pod, containers, wide = false }: { pod: { namespace: string; name: string; uid: string }; containers: readonly string[]; wide?: boolean }) {
+/** 재시작 경계 줄: 지금 로그가 마지막 재시작 뒤부터임을, 재시작 전 로그면 그것이 앞 컨테이너의 끝임을 알린다. */
+function RestartBoundary({ previous, restarts, onPrevious }: { previous: boolean; restarts: number; onPrevious: () => void }) {
+  return (
+    <div role="note" aria-label="재시작 경계" className="flex items-center gap-3 text-xs text-ink-3">
+      <span aria-hidden className="h-px flex-1 bg-line-strong" />
+      <span className="flex items-center gap-2">
+        {previous ? (
+          "재시작 전 컨테이너의 마지막 로그입니다"
+        ) : (
+          <>
+            <span>{`마지막 재시작 뒤의 로그입니다 · 재시작 ${restarts}번`}</span>
+            <button type="button" onClick={onPrevious} className="font-semibold text-link hover:underline">
+              재시작 전 로그 보기
+            </button>
+          </>
+        )}
+      </span>
+      <span aria-hidden className="h-px flex-1 bg-line-strong" />
+    </div>
+  );
+}
+
+export function PodLogsView({ pod, containers, wide = false, restarts = 0 }: { pod: { namespace: string; name: string; uid: string }; containers: readonly string[]; wide?: boolean; restarts?: number }) {
   const [container, setContainer] = useState(containers[0] ?? "");
   const [previous, setPrevious] = useState(false);
   const [lines, setLines] = useState<number>(500);
@@ -216,7 +238,7 @@ export function PodLogsView({ pod, containers, wide = false }: { pod: { namespac
     request.current?.abort();
     setState({ at: "closed" });
   };
-  const open = async () => {
+  const open = async (prev: boolean = previous) => {
     request.current?.abort();
     const mine = new AbortController();
     request.current = mine;
@@ -224,7 +246,7 @@ export function PodLogsView({ pod, containers, wide = false }: { pod: { namespac
     const read = ++reads.current;
     let next: State;
     try {
-      const { text, truncated, readAt } = await api.podLogs({ namespace: pod.namespace, name: pod.name, uid: pod.uid, container, previous, lines }, mine.signal);
+      const { text, truncated, readAt } = await api.podLogs({ namespace: pod.namespace, name: pod.name, uid: pod.uid, container, previous: prev, lines }, mine.signal);
       next = { at: "open", read, lines: parseLogs(text), truncated, readAt, following: false, note: null };
     } catch (err) {
       next = { at: "failed", message: err instanceof ApiError ? err.message : "로그를 읽지 못했습니다." };
@@ -334,6 +356,16 @@ export function PodLogsView({ pod, containers, wide = false }: { pod: { namespac
         <>
           {state.truncated ? <p className="text-sm text-ink-2">로그가 1MiB를 넘어 최근 줄 일부가 빠졌습니다. 줄 수를 줄여 보세요.</p> : null}
           {state.note === null ? null : <p className="text-sm text-ink-2">{state.note}</p>}
+          {restarts > 0 ? (
+            <RestartBoundary
+              previous={previous}
+              restarts={restarts}
+              onPrevious={() => {
+                setPrevious(true);
+                void open(true);
+              }}
+            />
+          ) : null}
           <LogLines lines={state.lines} read={state.read} following={state.following} container={container} wide={wide} />
         </>
       ) : null}

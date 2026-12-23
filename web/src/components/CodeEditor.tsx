@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { acceptCompletion, autocompletion, completionStatus, selectedCompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { yaml } from "@codemirror/lang-yaml";
-import { codeFolding, foldAll, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from "@codemirror/language";
+import { codeFolding, ensureSyntaxTree, foldAll, foldable, foldEffect, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from "@codemirror/language";
 import { linter, lintGutter, openLintPanel, type Diagnostic } from "@codemirror/lint";
 import { search, searchKeymap } from "@codemirror/search";
 import { Compartment, EditorState, Prec, type Extension } from "@codemirror/state";
@@ -147,12 +147,28 @@ const access = (readOnly: boolean) => [EditorState.readOnly.of(readOnly), Editor
 const BUTTON = "inline-flex h-7 items-center rounded-md border border-line-strong bg-surface px-2 text-xs font-bold text-ink hover:bg-raised";
 
 /** 접기, 들여쓰기 선, 줄 번호, 찾기(Ctrl+F)가 있는 YAML 편집기. YamlEditor 로 불러서 쓴다. */
-export default function CodeEditor({ label, value, onChange, readOnly = false, format = "yaml", complete, lint, jump }: EditorProps) {
+/** 맨 위(들여쓰기 없는) 키 가운데 keys 에 든 것을 접는다. 문법 나무를 끝까지 만든 뒤에 접을 수 있는 범위를 묻는다. */
+function foldTopKeys(view: EditorView, keys: readonly string[]) {
+  if (keys.length === 0) return;
+  const state = view.state;
+  ensureSyntaxTree(state, state.doc.length, 200);
+  const effects = [];
+  for (let n = 1; n <= state.doc.lines; n++) {
+    const line = state.doc.line(n);
+    const key = /^([A-Za-z][\w.-]*):\s*$/.exec(line.text)?.[1];
+    if (!key || !keys.includes(key)) continue;
+    const range = foldable(state, line.from, line.to);
+    if (range) effects.push(foldEffect.of(range));
+  }
+  if (effects.length) view.dispatch({ effects });
+}
+
+export default function CodeEditor({ label, value, onChange, readOnly = false, format = "yaml", complete, lint, jump, fold }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const changed = useRef(onChange);
   const mode = useRef(new Compartment());
-  const first = useRef({ label, value, readOnly, format, completes: complete !== undefined, lints: lint !== undefined });
+  const first = useRef({ label, value, readOnly, format, completes: complete !== undefined, lints: lint !== undefined, fold: fold ?? [] });
   const completeRef = useRef(complete);
   const lintRef = useRef(lint);
   const [found, setFound] = useState<Found | null>(null);
@@ -203,6 +219,7 @@ export default function CodeEditor({ label, value, onChange, readOnly = false, f
       }),
     });
     view.current = made;
+    foldTopKeys(made, start.fold);
     return () => {
       view.current = null;
       made.destroy();

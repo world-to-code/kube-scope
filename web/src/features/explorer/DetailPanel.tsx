@@ -687,7 +687,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                 <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withView(carrySearch(url), "logs") }} className="mb-2 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
                   로그 자세히 보기
                 </Link>
-                <PodLogsView key={r.uid} pod={r} containers={containers} />
+                <PodLogsView key={r.uid} pod={r} containers={containers} restarts={r.summary?.restarts ?? 0} />
               </Section>
             ) : null],
             ["raw", (

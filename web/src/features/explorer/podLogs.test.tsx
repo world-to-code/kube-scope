@@ -151,6 +151,28 @@ describe("PodLogsView", () => {
     expect(lost.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("재시작한 컨테이너는 경계 줄을 두고, 누르면 재시작 전 로그를 바로 읽는다", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => json({ text: "after", truncated: false, readAt: "2026-12-01T00:00:00Z" }));
+    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
+    renderApp(<PodLogsView pod={pod} containers={["app"]} restarts={3} />);
+    await user.click(screen.getByRole("button", { name: "로그 보기" }));
+    const note = await screen.findByRole("note", { name: "재시작 경계" });
+    expect(note).toHaveTextContent("마지막 재시작 뒤의 로그입니다 · 재시작 3번");
+    await user.click(screen.getByRole("button", { name: "재시작 전 로그 보기" }));
+    expect(await screen.findByText("재시작 전 컨테이너의 마지막 로그입니다")).toBeInTheDocument();
+    expect(screen.getByLabelText("재시작 전 로그")).toBeChecked();
+    expect(fetch).toHaveBeenLastCalledWith("/api/v1/live/pods/logs", expect.objectContaining({ body: JSON.stringify({ ...pod, container: "app", previous: true, lines: 500 }) }));
+  });
+
+  it("재시작하지 않았으면 경계 줄이 없다", async () => {
+    vi.stubGlobal("fetch", async () => json({ text: "only", truncated: false, readAt: "2026-12-01T00:00:00Z" }));
+    view();
+    await userEvent.setup().click(screen.getByRole("button", { name: "로그 보기" }));
+    await screen.findByText("only");
+    expect(screen.queryByRole("note", { name: "재시작 경계" })).toBeNull();
+  });
+
   it("재시작 전 로그는 이어볼 수 없다", async () => {
     view();
     await userEvent.setup().click(screen.getByLabelText("재시작 전 로그"));
