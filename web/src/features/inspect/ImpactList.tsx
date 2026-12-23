@@ -29,8 +29,8 @@ export function ImpactList({ impact, creating }: { impact: ChangeImpact; creatin
   for (const u of impact.unknown ?? []) items.push({ text: `${UNKNOWN[u] ?? u} 목록을 읽을 권한이 없어 영향을 확인하지 못했습니다.` });
   if (items.length === 0) items.push({ text: "연결된 Service나 Pod에는 영향이 없습니다." });
   return (
-    <section aria-label="영향" className="rounded-md border border-line bg-surface p-3">
-      <h4 className="mb-1 text-sm font-bold text-ink">어디에 어떤 영향이 가나요</h4>
+    <section aria-label="영향" className="rounded-xl border border-line bg-surface p-4">
+      <h4 className="mb-1.5 text-base font-bold text-ink">영향</h4>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-ink-2">
         {items.map((i) => (
           <li key={i.text} className={i.warn ? WARN : undefined}>

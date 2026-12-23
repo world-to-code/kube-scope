@@ -1,7 +1,8 @@
+import { useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { resourceDetailQuery, resourceUsageQuery } from "../../api/queries";
-import type { PodUsage, ResourceDetail, ResourceRef } from "../../api/types";
+import type { PodUsage, ResourceDetail, ResourceDetailResponse, ResourceRef } from "../../api/types";
 import { ChevronRightIcon, LogsIcon, MoreIcon, ReplayIcon, ShellIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -33,7 +34,10 @@ import { NodeActions } from "./NodeActions";
 import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
 import { Timeline } from "../explorer/Timeline";
+import { useRecordExtras } from "./recordExtras";
 import { INSPECT_FROM, readInspectFrom } from "../../lib/inspectFrom";
+import { useCluster } from "../../lib/cluster";
+import { rememberInspected } from "../../lib/recentInspect";
 
 const TAB = "inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-bold";
 const HEAD_BUTTON = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
@@ -77,6 +81,12 @@ function usageCards(r: ResourceDetail, usage: readonly PodUsage[] | undefined): 
     card("CPU", sum(1) / 1e6, total((l) => l.cpu.limit), total((l) => l.cpu.request), cores),
     card("메모리", sum(2), total((l) => l.memory.limit), total((l) => l.memory.request), bytes),
   ];
+}
+
+/** 기록 탭: 상태 변화, 이벤트, 배포, 장애, 수정안을 한 시간 줄로 */
+function Records({ workload, self, history, events, onJump }: { workload: ReturnType<typeof workloadOf>; self: ResourceRef; history: ResourceDetailResponse["history"]; events: ResourceDetailResponse["events"]; onJump: (iso: string) => void }) {
+  const extra = useRecordExtras(workload, self, true);
+  return <Timeline history={history} events={events} extra={extra} initial={40} className="py-1" onJump={onJump} />;
 }
 
 /** 머리의 숫자 카드: 상태, 종류별 숫자 (Pod 는 재시작·메모리·CPU) */
@@ -128,6 +138,13 @@ export default function InspectPage() {
   const fixesVisible = useFixesVisible();
   const query = useQuery({ ...resourceDetailQuery(uid, url.at), enabled: uid !== "" });
   const data = query.data;
+  // 최근 본 것 (고르기 화면에 보인다)
+  const cluster = useCluster();
+  const seen = data?.resource;
+  const [sUid, sKind, sNs, sName] = [seen?.uid ?? "", seen?.kind ?? "", seen?.namespace ?? "", seen?.name ?? ""];
+  useEffect(() => {
+    if (sUid) rememberInspected(cluster, { uid: sUid, kind: sKind as ResourceRef["kind"], namespace: sNs, name: sName }, Date.now());
+  }, [cluster, sUid, sKind, sNs, sName]);
 
   if (!data) return query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : <SkeletonRows rows={10} />;
   const r = data.resource;
@@ -169,6 +186,8 @@ export default function InspectPage() {
   const workload = workloadOf(r, data.owners); // 장애와 수정안은 Pod 이 아니라 워크로드에 붙는다
 
   const meta = summaryFacts(r, { refTime }).filter((f) => f.label === "노드" || f.label === "IP");
+  // 재시작·크기 조정은 머리 단추, 삭제는 더 보기 메뉴 (모두 가운데 창에서 확인)
+  const acting = live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind);
   const graphTo = UNLINKED_KINDS.has(r.kind) ? null : { pathname: "/explore", search: carrySearch(url, { uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) };
   const since = r.observedAt;
   const count = data.history.length + data.events.length;
@@ -258,32 +277,30 @@ export default function InspectPage() {
                 터미널
               </button>
             ) : null}
+            {acting ? <WorkloadActions key={r.uid} target={r} open={opened === "restart" || opened === "scale" ? { action: opened, replicas: sp.get("replicas") ?? "" } : undefined} /> : null}
             {replayTo ? (
               <Link to={replayTo} className={HEAD_BUTTON} title="이 워크로드에 일어난 일을 순서대로 봅니다">
                 <ReplayIcon width={16} height={16} />
                 재연
               </Link>
             ) : null}
-            {group ? (
-              <details className="relative">
+            {group || acting ? (
+              <details className="relative" open={opened === "delete" || undefined}>
                 <summary aria-label="더 보기" title="더 보기" className={`${HEAD_BUTTON} w-9 cursor-pointer list-none justify-center px-0 [&::-webkit-details-marker]:hidden`}>
                   <MoreIcon />
                 </summary>
                 <div className="absolute right-0 z-20 mt-1 flex w-52 flex-col gap-0.5 rounded-lg border border-line bg-surface p-1.5 shadow-pop">
-                  <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className={MENU_ITEM}>
-                    목록에서 보기
-                  </Link>
+                  {group ? (
+                    <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className={MENU_ITEM}>
+                      목록에서 보기
+                    </Link>
+                  ) : null}
+                  {acting ? <DeleteAction key={`delete-${r.uid}`} target={r} open={opened === "delete"} menu /> : null}
                 </div>
               </details>
             ) : null}
           </div>
         </div>
-        {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
-          <div className="mt-3 flex flex-wrap items-start gap-2">
-            <WorkloadActions key={r.uid} target={r} open={opened === "restart" || opened === "scale" ? { action: opened, replicas: sp.get("replicas") ?? "" } : undefined} />
-            <DeleteAction key={`delete-${r.uid}`} target={r} open={opened === "delete"} />
-          </div>
-        ) : null}
         {live && !r.deleted && url.at === null && r.kind === "Node" ? (
           <div className="mt-3">
             <NodeActions key={r.uid} target={r} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
@@ -306,7 +323,7 @@ export default function InspectPage() {
       {view === "history" ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 sm:px-6">
           <div className="max-w-4xl">
-            <Timeline history={data.history} events={data.events} initial={40} className="py-1" onJump={(iso) => void navigate({ pathname: "/explore", search: carrySearch(url, { at: iso, uid: r.uid, tab: "changes" }) })} />
+            <Records workload={workload} self={r} history={data.history} events={data.events} onJump={(iso) => void navigate({ pathname: "/explore", search: carrySearch(url, { at: iso, uid: r.uid, tab: "changes" }) })} />
           </div>
         </div>
       ) : view !== "describe" ? (

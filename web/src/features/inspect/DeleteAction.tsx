@@ -21,7 +21,7 @@ const EFFECT: Record<string, string> = {
  * Pod 는 이름을 적지 않는다. 다른 리소스에 다시 쓰지 않도록 key 를 준다.
  */
 /** open 은 kubectl 입력이 연 것이다. 미리 보기까지만 하고, 이름을 적고 눌러야 지운다. */
-export function DeleteAction({ target, open = false }: { target: ResourceRef; open?: boolean }) {
+export function DeleteAction({ target, open = false, menu = false }: { target: ResourceRef; open?: boolean; menu?: boolean }) {
   const [state, setState] = useState<State>(open ? { at: "checking" } : { at: "closed" });
   const [typed, setTyped] = useState("");
   const request = useRef<AbortController | null>(null);
@@ -69,7 +69,7 @@ export function DeleteAction({ target, open = false }: { target: ResourceRef; op
   return (
     <div className="flex flex-col items-start gap-2">
       {state.at === "closed" ? (
-        <button type="button" onClick={() => void check()} className={`${BUTTON} text-st-error`}>
+        <button type="button" onClick={() => void check()} className={menu ? "flex h-9 w-full items-center rounded-md px-2.5 text-left text-sm font-semibold text-st-error hover:bg-raised" : `${BUTTON} text-st-error`}>
           삭제
         </button>
       ) : (

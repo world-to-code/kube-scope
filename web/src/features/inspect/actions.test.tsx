@@ -150,6 +150,17 @@ describe("YamlEdit", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("고치다 멈추면 누르지 않아도 확인하고, 같은 내용은 다시 묻지 않는다", async () => {
+    const sent = server({ body: answer() });
+    renderApp(<YamlEdit target={ref("Deployment")} base={base} text={yaml} masked={0} onClose={() => undefined} />);
+    expect(screen.getByText("고치면 여기에 바뀌는 곳이 나옵니다.")).toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: yaml.replace("replicas: 1", "replicas: 2") } });
+    expect(await screen.findByRole("button", { name: "수정하기" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "바뀌는 곳" })).getByText("spec.replicas")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "검사" })).getByText("권한과 정책 통과")).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+
   it("미리보기에서 어디에 어떤 영향이 가는지 보여 준다", async () => {
     const impact = { pods: 3, strategy: "Recreate", services: ["web"], lost: ["canary"], hidden: 1, unknown: ["pods"] };
     server({ body: answer({ impact }) });
