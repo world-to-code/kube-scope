@@ -5,22 +5,22 @@ import { HUMAN_TURN } from "./fixFlow";
 const GOOD = new Set(["merged", "applied", "verified"]);
 const BAD = new Set(["failed", "blocked", "rejected", "checks_failed", "error", "not_improved"]);
 
-function tone(f: Pick<Fix, "state" | "terminal">): string {
-  if (BAD.has(f.state)) return "bg-st-error-soft text-st-error";
-  if (GOOD.has(f.state)) return "bg-st-healthy-soft text-st-healthy";
-  if (HUMAN_TURN.has(f.state) || f.state === "needs_review") return "bg-st-degraded-soft text-st-degraded";
-  if (f.terminal) return "bg-raised text-ink-2";
-  return "bg-accent-soft text-accent";
+function tone(f: Pick<Fix, "state" | "terminal">): [string, string] {
+  if (BAD.has(f.state)) return ["bg-st-error-soft text-st-error", "bg-st-error"];
+  if (GOOD.has(f.state)) return ["bg-st-healthy-soft text-st-healthy", "bg-st-healthy"];
+  if (HUMAN_TURN.has(f.state) || f.state === "needs_review") return ["bg-st-degraded-soft text-st-degraded", "bg-st-degraded"];
+  if (f.terminal) return ["bg-raised text-ink-2", "bg-ink-3"];
+  return ["bg-accent-soft text-accent", "bg-accent"];
 }
 
 /** fit: 좁은 칸에서는 칸 너비에서 자르고 전체는 title 로 */
 export function StateBadge({ fix, fit = false }: { fix: Pick<Fix, "state" | "label" | "terminal">; fit?: boolean }) {
   const text = fix.label || fix.state;
-  return fit ? (
-    <span title={text} className={`inline-block h-6 max-w-full truncate rounded px-2 text-xs leading-6 font-bold ${tone(fix)}`}>
-      {text}
+  const [box, dot] = tone(fix);
+  return (
+    <span title={fit ? text : undefined} className={`inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-xs font-bold ${fit ? "max-w-full min-w-0" : "shrink-0 whitespace-nowrap"} ${box}`}>
+      <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
+      <span className={fit ? "truncate" : ""}>{text}</span>
     </span>
-  ) : (
-    <span className={`inline-flex h-6 shrink-0 items-center rounded px-2 text-xs font-bold whitespace-nowrap ${tone(fix)}`}>{text}</span>
   );
 }
