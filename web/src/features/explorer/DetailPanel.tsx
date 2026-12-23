@@ -1,5 +1,5 @@
-import { Children, Fragment, isValidElement, memo, useCallback, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Link } from "react-router";
+import { Fragment, memo, useCallback, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "../../api/client";
 import { quarantineQuery, resourceDetailQuery } from "../../api/queries";
@@ -7,8 +7,8 @@ import { AskAbout } from "../channels/AskAbout";
 import { TargetFixes } from "../fixes/TargetFixes";
 import { incidentsLink, workloadOf } from "../../lib/recordLinks";
 import { useFixesVisible } from "../../lib/useFixesVisible";
-import type { ChangeType, EdgeType, HistoryEntry, KubeEvent, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, ReplayIcon, RewindIcon, WarnIcon } from "../../components/icons";
+import type { EdgeType, RelatedResource, Resource, ResourceRef } from "../../api/types";
+import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, ReplayIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
@@ -21,7 +21,7 @@ import { kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState, withView } from "../../lib/params";
 import { canReplay, readVia, replaySearch } from "../../lib/replay";
 import { summaryFacts } from "../../lib/resourceTable";
-import { useStoredFlag, useStoredSet } from "../../lib/storage";
+import { useStoredFlag } from "../../lib/storage";
 import { parseTime, toIso } from "../../lib/time";
 import { USAGE_KINDS } from "../../lib/usage";
 import { useLiveValues } from "../../lib/useLiveValues";
@@ -39,9 +39,9 @@ import { PathsSection } from "./PathsSection";
 import { SchedulingSection } from "./SchedulingSection";
 import { UsageSection } from "./UsageSection";
 import { PodSecuritySection } from "../security/PodSecuritySection";
-import { SeverityReason } from "./EventsFeed";
+import { Collapsible, Timeline } from "./Timeline";
+import { inspectFromTab, withFrom } from "../../lib/inspectFrom";
 
-const CHANGE_LABEL: Record<ChangeType, string> = { Created: "생성", Updated: "변경", Deleted: "삭제" };
 
 /** 이 리소스에서 본 관계의 이름. */
 function relationLabel(type: EdgeType, direction: "out" | "in"): string {
@@ -82,9 +82,21 @@ const SECTION_ORDER = [
 ];
 // Pod 는 컨테이너가 곧 핵심이다 (상태, 재시작, 마지막 종료 이유).
 const POD_FIRST = ["containers", "origin", "usage", "logs", "events"];
+const BUTTON = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
+const MENU_ITEM = "inline-flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm font-semibold text-ink hover:bg-raised";
 
-function orderSections(kind: string, problem: boolean, parts: ReadonlyArray<readonly [string, ReactElement | null]>): ReactElement[] {
-  const shown = parts.filter((p): p is readonly [string, ReactElement] => p[1] !== null);
+function MoreIcon() {
+  return (
+    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden fill="currentColor">
+      <circle cx="3.5" cy="8" r="1.4" />
+      <circle cx="8" cy="8" r="1.4" />
+      <circle cx="12.5" cy="8" r="1.4" />
+    </svg>
+  );
+}
+
+function orderSections(kind: string, problem: boolean, keep: (id: string) => boolean, parts: ReadonlyArray<readonly [string, ReactElement | null]>): ReactElement[] {
+  const shown = parts.filter((p): p is readonly [string, ReactElement] => p[1] !== null && keep(p[0]));
   const order = kind === "Pod" ? [...POD_FIRST, ...SECTION_ORDER.filter((id) => !POD_FIRST.includes(id))] : SECTION_ORDER;
   const rank = (id: string) => {
     if (problem && id === "events") return kind === "Pod" ? 0.5 : -0.5; // 문제가 있으면 원인부터: 핵심 설정 바로 다음
@@ -97,61 +109,29 @@ function orderSections(kind: string, problem: boolean, parts: ReadonlyArray<read
     .map((x) => x.p[1]);
 }
 
-function Section({ id, title, count, open: initial = true, children }: { id: string; title: string; count?: number; open?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useStoredFlag(`kubescope.detail.${id}`, initial);
+/** 옆 상자의 묶음 하나. 접지 않는다: 길고 드문 것은 자세히 보기에 있다. */
+function Section({ id, title, count, children }: { id: string; title: string; count?: number; open?: boolean; children: ReactNode }) {
   return (
-    <section className="border-t border-line">
-      <h3>
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-11 w-full items-center gap-2 px-5 py-2 text-left hover:bg-raised focus-visible:outline-offset-[-2px]">
-          <ChevronRightIcon width={14} height={14} className={`shrink-0 text-ink-3 ${open ? "rotate-90" : ""}`} />
-          <span className="text-base font-bold text-ink">{title}</span>
-          {count !== undefined ? <span className="tnum ml-auto text-xs text-ink-3">{count}</span> : null}
-        </button>
+    <section aria-labelledby={`detail-${id}`} className="border-t border-line px-5 pt-3 pb-4">
+      <h3 id={`detail-${id}`} className="mb-2 flex items-center gap-2 text-sm font-bold text-ink">
+        {title}
+        {count !== undefined ? <span className="tnum ml-auto text-xs font-normal text-ink-3">{count}</span> : null}
       </h3>
-      {open ? <div className="px-5 pb-4">{children}</div> : null}
+      {children}
     </section>
   );
 }
 
-/**
- * 바로 아래의 묶음(id 와 title 이 있는 것)을 그리고, 보일 것을 고르게 한다.
- * 고른 것은 모든 리소스에 쓰고 기억한다. 새로 생긴 묶음은 보인다. 숨긴 것이 있으면 몇 개인지 늘 보여 준다.
- */
-function Sections({ children }: { children: ReactNode }) {
-  const [hidden, toggle, setHidden] = useStoredSet("kubescope.detail.hidden");
-  const [choosing, setChoosing] = useState(false);
-  const items = Children.toArray(children).filter((c): c is ReactElement<{ id: string; title: string }> => isValidElement(c));
-  const off = items.filter((c) => hidden.has(c.props.id)).length;
-  return (
-    <>
-      <div className="border-t border-line px-5 py-2">
-        <div className="flex flex-wrap items-center gap-x-3">
-          <button type="button" aria-expanded={choosing} onClick={() => setChoosing(!choosing)} className="inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
-            보일 항목 고르기
-          </button>
-          {off > 0 ? <span className="text-sm text-ink-3">{off}개 숨김</span> : null}
-          {off > 0 ? (
-            <button type="button" onClick={() => setHidden([])} className="ml-auto inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
-              모두 보기
-            </button>
-          ) : null}
-        </div>
-        {choosing ? (
-          <fieldset className="mt-1 flex flex-wrap gap-1.5 pb-1.5">
-            <legend className="sr-only">보일 항목</legend>
-            {items.map(({ props: { id, title } }) => (
-              <label key={id} className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-line-strong px-2.5 text-sm text-ink hover:bg-raised">
-                <input type="checkbox" checked={!hidden.has(id)} onChange={() => toggle(id)} />
-                {title}
-              </label>
-            ))}
-          </fieldset>
-        ) : null}
-      </div>
-      {items.filter((c) => !hidden.has(c.props.id))}
-    </>
-  );
-}
+/** 옆 상자의 탭: 요약 · 관계 · 기록 */
+const PANEL_TABS = [
+  { id: "summary", label: "요약" },
+  { id: "relations", label: "관계" },
+  { id: "history", label: "기록" },
+] as const;
+type PanelTab = (typeof PANEL_TABS)[number]["id"];
+const RELATION_IDS: ReadonlySet<string> = new Set(["owners", "children", "paths", "related"]);
+/** 옆 상자에는 두지 않고 자세히 보기에서 보는 것 */
+const DETAIL_ONLY: ReadonlySet<string> = new Set(["labels", "annotations", "managers", "finalizers", "raw", "logs"]);
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [state, setState] = useState<"idle" | "done" | "failed">("idle");
@@ -312,21 +292,6 @@ const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { re
 });
 
 /** 길어질 수 있는 목록은 처음 몇 개만 그리고 나머지는 펼치게 한다. */
-function Collapsible<T>({ items, initial, render, noun }: { items: readonly T[]; initial: number; render: (item: T, i: number) => ReactNode; noun: string }) {
-  const [open, setOpen] = useState(false);
-  const visible = open ? items : items.slice(0, initial);
-  return (
-    <>
-      {visible.map(render)}
-      {items.length > initial ? (
-        <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 inline-flex h-8 items-center text-sm font-bold text-accent hover:underline">
-          {open ? "접기" : `${noun} ${items.length - initial}개 더 보기`}
-        </button>
-      ) : null}
-    </>
-  );
-}
-
 function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]; current: ResourceRef; onSelect: (r: ResourceRef) => void }) {
   // API 는 직속 소유자부터 주므로, 최상위가 왼쪽에 오게 뒤집는다.
   const chain = useMemo(() => [...owners].reverse(), [owners]);
@@ -351,64 +316,6 @@ function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]
         {current.kind} (지금 보는 리소스)
       </span>
     </nav>
-  );
-}
-
-function HistoryList({ history, onJump }: { history: readonly HistoryEntry[]; onJump: (iso: string) => void }) {
-  return (
-    <ol className="relative">
-      <Collapsible
-        items={history}
-        initial={8}
-        noun="이전 기록"
-        render={(h, i) => (
-          <li key={`${h.observedAt}-${i}`} className="group grid grid-cols-[16px_auto_minmax(0,1fr)_32px] items-center gap-2.5 py-1">
-            <StatusIcon status={h.status} size={15} />
-            <TimeText iso={h.observedAt} relative={false} />
-            <span className="flex min-w-0 items-baseline gap-1.5 text-sm">
-              <span className={`shrink-0 font-bold ${STATUS_TEXT[h.status]}`}>{STATUS_LABEL[h.status]}</span>
-              {h.reason ? (
-                <span className="truncate text-xs text-ink-2" title={h.reason}>
-                  {h.reason}
-                </span>
-              ) : null}
-              {h.change !== "Updated" ? <span className="shrink-0 text-xs text-ink-3">{CHANGE_LABEL[h.change]}</span> : null}
-            </span>
-            <button
-              type="button"
-              onClick={() => onJump(h.observedAt)}
-              aria-label="이 시각의 클러스터 상태 보기"
-              title="이 시각의 클러스터 상태 보기"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-past-soft hover:text-past"
-            >
-              <RewindIcon width={15} height={15} />
-            </button>
-          </li>
-        )}
-      />
-    </ol>
-  );
-}
-
-function EventList({ events }: { events: readonly KubeEvent[] }) {
-  return (
-    <ul className="flex flex-col">
-      <Collapsible
-        items={events}
-        initial={6}
-        noun="이벤트"
-        render={(e) => (
-          <li key={e.id} className="flex flex-col gap-1 border-b border-line py-2.5 last:border-b-0">
-            <span className="flex min-w-0 items-center gap-2">
-              <SeverityReason event={e} />
-              <TimeText iso={e.ts} className="ml-auto shrink-0" />
-            </span>
-            <span className="text-sm break-words text-ink-2">{e.message}</span>
-            {e.component ? <span className="text-xs text-ink-3">보고: {e.component}</span> : null}
-          </li>
-        )}
-      />
-    </ul>
   );
 }
 
@@ -482,6 +389,18 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const onSelect = useCallback((next: ResourceRef) => (onNavigate ? onNavigate(next) : update({ uid: next.uid }, { replace: false })), [update, onNavigate]);
   const onJump = useCallback((iso: string) => update({ at: iso }, { replace: false }), [update]);
   const onClose = useCallback(() => update({ uid: null }, { replace: false }), [update]);
+  const [sp, setSp] = useSearchParams();
+  const tab: PanelTab = PANEL_TABS.find((t) => t.id === sp.get("panel"))?.id ?? "summary";
+  const pickTab = (id: PanelTab) =>
+    setSp(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (id === "summary") next.delete("panel");
+        else next.set("panel", id);
+        return next;
+      },
+      { replace: true },
+    );
 
   if (uid === null) {
     return (
@@ -562,57 +481,61 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
           {r.kind === "Pod" ? <JailNote uid={r.uid} namespace={r.namespace} reason={r.reason} /> : null}
           <div className="flex flex-wrap gap-2 empty:hidden">
-              <Link
-                to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: carrySearch(url) }}
-                title="전체 너비의 화면에서 정보(describe), 로그, YAML 을 봅니다"
-                className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
-              >
-                <FileIcon width={16} height={16} />
-                자세히 보기
+            <Link
+              to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withFrom(carrySearch(url), inspectFromTab(url.tab)) }}
+              title="전체 너비의 화면에서 정보(describe), 로그, YAML 을 봅니다"
+              className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90"
+            >
+              <FileIcon width={16} height={16} />
+              자세히 보기
+            </Link>
+            {live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
+              <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withFrom(withView(carrySearch(url), "logs"), inspectFromTab(url.tab)) }} className={BUTTON}>
+                <LogsIcon width={16} height={16} />
+                로그
               </Link>
-              {!graphLink && !r.deleted && !UNLINKED_KINDS.has(r.kind) && url.focus !== r.uid ? (
-                <button
-                  type="button"
-                  onClick={() => update({ tab: "graph", focus: r.uid }, { replace: false })}
-                  title="그래프에서 더블클릭한 것과 같습니다"
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
-                >
-                  <GraphIcon width={16} height={16} />
-                  연결된 것만 보기
-                </button>
-              ) : null}
-              {graphLink && !UNLINKED_KINDS.has(r.kind) ? (
-                <Link
-                  to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }}
-                  title="이 리소스와 연결된 것만 그래프로 봅니다"
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
-                >
-                  <GraphIcon width={16} height={16} />
-                  관계 그래프에서 보기
-                </Link>
-              ) : null}
-              {canReplay(r.kind) ? (
-                <Link
-                  // LIVE 면 최근 1시간(지금까지), 과거 시점을 보는 중이면 그 시점까지의 1시간.
-                  to={{ pathname: `/replay/${encodeURIComponent(r.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at, via: readVia(url.tab) }) }}
-                  title={url.at ? "이 시점까지 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다" : "최근 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다"}
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
-                >
-                  <ReplayIcon width={16} height={16} />
-                  재연 보기
-                </Link>
-              ) : null}
-              {canReplay(workload.kind) ? (
-                <Link
-                  to={incidentsLink(workload)}
-                  title={`최근 7일 동안 ${workload.name} 에 생긴 장애를 봅니다`}
-                  className="inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:border-ink-3 hover:bg-raised"
-                >
-                  <IncidentIcon width={16} height={16} />
-                  장애 기록
-                </Link>
-              ) : null}
-              <AskAbout resource={{ uid: r.uid, kind: r.kind, namespace: r.namespace, name: r.name }} at={url.at} />
+            ) : null}
+            {canReplay(r.kind) ? (
+              <Link
+                // LIVE 면 최근 1시간(지금까지), 과거 시점을 보는 중이면 그 시점까지의 1시간.
+                to={{ pathname: `/replay/${encodeURIComponent(r.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at, via: readVia(url.tab) }) }}
+                title={url.at ? "이 시점까지 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다" : "최근 1시간 동안 이 워크로드에 일어난 일을 순서대로 봅니다"}
+                className={BUTTON}
+              >
+                <ReplayIcon width={16} height={16} />
+                재연 보기
+              </Link>
+            ) : null}
+            <details className="relative">
+              <summary aria-label="더 보기" title="더 보기" className={`${BUTTON} w-9 cursor-pointer list-none justify-center px-0 [&::-webkit-details-marker]:hidden`}>
+                <MoreIcon />
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 flex w-56 flex-col gap-1 rounded-lg border border-line bg-surface p-1.5 shadow-pop">
+                {!graphLink && !r.deleted && !UNLINKED_KINDS.has(r.kind) && url.focus !== r.uid ? (
+                  <button type="button" onClick={() => update({ tab: "graph", focus: r.uid }, { replace: false })} title="그래프에서 더블클릭한 것과 같습니다" className={MENU_ITEM}>
+                    <GraphIcon width={16} height={16} />
+                    연결된 것만 보기
+                  </button>
+                ) : null}
+                {graphLink && !UNLINKED_KINDS.has(r.kind) ? (
+                  <Link
+                    to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }}
+                    title="이 리소스와 연결된 것만 그래프로 봅니다"
+                    className={MENU_ITEM}
+                  >
+                    <GraphIcon width={16} height={16} />
+                    관계 그래프에서 보기
+                  </Link>
+                ) : null}
+                {canReplay(workload.kind) ? (
+                  <Link to={incidentsLink(workload)} title={`최근 7일 동안 ${workload.name} 에 생긴 장애를 봅니다`} className={MENU_ITEM}>
+                    <IncidentIcon width={16} height={16} />
+                    장애 기록
+                  </Link>
+                ) : null}
+                <AskAbout resource={{ uid: r.uid, kind: r.kind, namespace: r.namespace, name: r.name }} at={url.at} />
+              </div>
+            </details>
           </div>
           {fixesVisible ? <TargetFixes {...workload} /> : null}
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
@@ -647,8 +570,20 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           </div>
         ) : null}
 
-        <Sections>
-          {orderSections(r.kind, isProblem(r.status), [
+        <div role="tablist" aria-label="상세" className="flex gap-1 border-t border-line px-4">
+          {PANEL_TABS.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => pickTab(t.id)} className={`h-10 border-b-2 px-2.5 text-sm font-semibold ${tab === t.id ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
+              {t.label}
+              {t.id === "history" && data.history.length + data.events.length > 0 ? <span className="tnum ml-1 text-xs font-normal text-ink-3">{data.history.length + data.events.length}</span> : null}
+            </button>
+          ))}
+        </div>
+        <div role="tabpanel" aria-label={PANEL_TABS.find((t) => t.id === tab)?.label}>
+          {tab === "history" ? (
+            <Timeline history={data.history} events={data.events} onJump={onJump} />
+          ) : (
+            <>
+          {orderSections(r.kind, isProblem(r.status), (id) => !DETAIL_ONLY.has(id) && RELATION_IDS.has(id) === (tab === "relations"), [
             ["usage", USAGE_KINDS.has(r.kind) ? (
               <Section key="usage" id="usage" title="CPU·메모리 사용량">
                 <UsageSection key={r.uid} resource={r} onSelect={onSelect} />
@@ -715,16 +650,6 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
                 <PodLogsView key={r.uid} pod={r} containers={containers} />
               </Section>
             ) : null],
-            ["history", (
-              <Section key="history" id="history" title="상태 기록" count={data.history.length}>
-                {data.history.length === 0 ? <p className="text-sm text-ink-3">기록이 없습니다.</p> : <HistoryList history={data.history} onJump={onJump} />}
-              </Section>
-            )],
-            ["events", (
-              <Section key="events" id="events" title="이벤트" count={data.events.length}>
-                {data.events.length === 0 ? <p className="text-sm text-ink-3">이 리소스에 대한 이벤트가 없습니다.</p> : <EventList events={data.events} />}
-              </Section>
-            )],
             ["raw", (
               <Section key="raw" id="raw" title="수집한 원본 (JSON)" open={false}>
                 <p className="mb-1.5 text-xs text-ink-3">{`resourceVersion ${r.resourceVersion || "—"}`}</p>
@@ -735,7 +660,12 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
               </Section>
             )],
           ])}
-        </Sections>
+              {tab === "summary" ? (
+                <p className="border-t border-line px-5 py-3 text-xs text-ink-3">라벨·주석·원본·로그 전체는 위의 자세히 보기에 있습니다.</p>
+              ) : null}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

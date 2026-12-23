@@ -119,23 +119,34 @@ describe("자세히 보기", () => {
     expect(screen.queryByRole("link", { name: /web-1/ })).toBeNull();
   });
 
-  it("오른쪽 탭의 자세히 보기로 들어갔다가 뒤로 돌아온다", async () => {
+  it("관계 그래프 옆 상자의 자세히 보기로 들어가면 위치 줄이 들어온 곳을 보이고, 첫 칸으로 돌아온다", async () => {
     stub(true);
     const user = userEvent.setup();
     page("/explore?uid=p1&namespace=shop");
     await user.click(await screen.findByRole("link", { name: "자세히 보기" }));
-    expect(screen.getByTestId("location")).toHaveTextContent("/inspect/p1?namespace=shop");
+    expect(screen.getByTestId("location")).toHaveTextContent("/inspect/p1?namespace=shop&from=graph");
     expect(await screen.findByRole("link", { name: /web-1/, current: "page" })).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: "뒤로" }));
+    const trail = screen.getByRole("navigation", { name: "위치" });
+    expect(trail).toHaveTextContent(/관계 그래프.*shop.*web-1/);
+    await user.click(within(trail).getByRole("link", { name: "관계 그래프" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/explore?uid=p1&namespace=shop");
   });
 
-  it("주소를 바로 열었으면 뒤로는 목록으로 간다", async () => {
+  it("주소를 바로 열었으면 위치 줄의 첫 칸은 종류 묶음의 목록으로 간다", async () => {
     stub(true);
     page("/inspect/p1?namespace=shop");
-    await userEvent.setup().click(await screen.findByRole("button", { name: "뒤로" }));
-    expect(screen.getByTestId("location").textContent).toBe("/inspect?namespace=shop");
-    expect(screen.getByText("리소스를 고르세요")).toBeInTheDocument();
+    const trail = await screen.findByRole("navigation", { name: "위치" });
+    expect(trail).toHaveTextContent(/리소스.*워크로드.*web-1/);
+    expect(within(trail).getByRole("link", { name: "리소스" })).toHaveAttribute("href", expect.stringContaining("/resources/workloads?namespace=shop"));
+  });
+
+  it("기록 탭은 상태 변화와 이벤트를 한 시간 줄로 보여 준다", async () => {
+    stub(true);
+    const user = userEvent.setup();
+    page("/inspect/p1");
+    await user.click(await screen.findByRole("button", { name: "기록" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("view=history");
+    expect(within(screen.getByRole("list", { name: "상태와 이벤트" })).getByText(/Started container/)).toBeInTheDocument();
   });
 
   it("종류를 정하지 않으면 열어 둔 리소스의 종류를 보여 주고, 바꿔도 보던 것은 그대로다", async () => {
@@ -170,7 +181,7 @@ describe("자세히 보기", () => {
     const at = () => screen.getByTestId("location").textContent;
     await user.click(await screen.findByRole("button", { name: "YAML" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    await user.click(screen.getByRole("button", { name: "뒤로" }));
+    await user.click(within(screen.getByRole("navigation", { name: "위치" })).getAllByRole("link")[0] as HTMLElement);
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
     // 왼쪽 메뉴, 브라우저의 뒤로 가기, 과거 시점으로 옮기기도 묻는다.
     for (const [i, go] of [() => router.navigate("/settings"), () => router.navigate(-1), () => router.navigate("/inspect/p1?at=2026-12-01T00:00:00Z")].entries()) {
@@ -200,19 +211,18 @@ it("복사할 글은 여러 줄인 값을 들여 쓴다", () => {
   expect(text).toContain("Started:\n    Started container\n    app\n");
 });
 
-it("상세에서 숨긴 항목은 다시 열어도 숨겨져 있고, 몇 개인지 보이고, 한 번에 되돌린다", async () => {
+it("옆 상자는 요약 · 관계 · 기록 탭으로 나뉘고, 라벨 같은 긴 것은 자세히 보기로 보낸다", async () => {
   stub(false);
   const user = userEvent.setup();
-  const first = renderApp(<DetailPanel />, "/explore?uid=p1");
-  await user.click(await screen.findByRole("button", { name: "보일 항목 고르기" }));
-  await user.click(screen.getByRole("checkbox", { name: "라벨" }));
-  expect(screen.queryByRole("heading", { name: /^라벨/ })).toBeNull();
-  expect(screen.getByText("1개 숨김")).toBeInTheDocument();
-  first.unmount();
-
   renderApp(<DetailPanel />, "/explore?uid=p1");
-  expect(await screen.findByText("1개 숨김")).toBeInTheDocument();
+  const tabs = await screen.findByRole("tablist", { name: "상세" });
+  expect(within(tabs).getAllByRole("tab").map((t) => t.textContent?.replace(/\d+$/, ""))).toEqual(["요약", "관계", "기록"]);
+  expect(within(tabs).getByRole("tab", { name: "요약" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("heading", { name: /^라벨/ })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "모두 보기" }));
-  expect(screen.getByRole("heading", { name: /^라벨/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "자세히 보기" })).toBeInTheDocument();
+
+  await user.click(within(tabs).getByRole("tab", { name: /^기록/ }));
+  const line = screen.getByRole("list", { name: "상태와 이벤트" });
+  expect(within(line).getByText(/Started container/)).toBeInTheDocument();
+  expect(screen.getByTestId("location")).toHaveTextContent("panel=history");
 });

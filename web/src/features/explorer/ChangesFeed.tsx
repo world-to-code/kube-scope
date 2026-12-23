@@ -14,11 +14,13 @@ import { named, whenHeads } from "../../lib/feedList";
 import { useUrlState } from "../../lib/params";
 import { groupReplay } from "../../lib/replay";
 import { isProblem } from "../../lib/status";
-import { formatClock, formatFull, parseTime } from "../../lib/time";
+import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
 import { useFeedGroups } from "../../lib/useFeedGroups";
 import { useRefTime } from "../../lib/useRefTime";
 import { useSearchText } from "../../lib/useSearchText";
-import { FEED_ROW, FeedBar, FeedItem, FilterChips, NameButton } from "./FeedGroup";
+import { FEED_ROW, FeedBar, FeedItem, FilterChips, HourBars, NameButton, hourBuckets, type BarTone } from "./FeedGroup";
+
+const OUTCOME_TONE: Record<ChangeSummary["outcome"], BarTone> = { bad: "error", recovered: "healthy", rollout: "accent", brief: "quiet", other: "quiet" };
 
 const PASSING = {
   rollout: "배포로 새 파드가 뜨고 예전 파드가 빠지는 동안의 상태입니다. 장애로 세지 않습니다.",
@@ -150,6 +152,7 @@ export function ChangesFeed() {
           { label: "워크로드별로 묶기", title: "같은 워크로드에서 10분 안에 잇따라 일어난 변화를 한 줄로 묶습니다", on: grouped, onChange: setGrouped },
         ]}
         chips={query.data ? <FilterChips label="결과로 거르기" chips={chips} total={all.length} value={only} onChange={(id) => update({ only: id })} /> : null}
+        bars={query.data ? <HourBars onPick={(ms) => onJump(toIso(ms))} label="시간마다 변화 수" refTime={ref} buckets={hourBuckets(all, (r) => ({ ts: readChange(r.group.latest).ts, tone: OUTCOME_TONE[r.s.outcome] }), ref)} /> : null}
       />
       {query.isPending ? (
         <SkeletonRows rows={12} height={FEED_ROW} />

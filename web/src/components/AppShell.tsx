@@ -59,7 +59,6 @@ import {
   ReachIcon,
   StorageIcon,
   ChevronRightIcon,
-  EventsIcon,
   FileIcon,
   GearsIcon,
   GraphIcon,
@@ -119,8 +118,8 @@ const scopeless = (pathname: string) =>
 
 const EXPLORER_TITLE: Record<ExplorerTab, string> = {
   graph: "관계 그래프",
-  changes: "변화 기록",
-  events: "이벤트",
+  changes: "기록 · 변화",
+  events: "기록 · 이벤트",
 };
 
 function Logo({ compact }: { compact: boolean }) {
@@ -493,26 +492,15 @@ function Rail({
           </RailLink>
         ) : null}
         <RailLink
-          to={exploreTo("changes")}
+          to={exploreTo(onExplore && url.tab === "events" ? "events" : "changes")}
           active={
-            (onExplore && url.tab === "changes") ||
-            (onReplay && via === "changes")
+            (onExplore && (url.tab === "changes" || url.tab === "events")) ||
+            (onReplay && (via === "changes" || via === "events"))
           }
           compact={compact}
           icon={<ChangesIcon {...iconSize} />}
         >
-          변화 기록
-        </RailLink>
-        <RailLink
-          to={exploreTo("events")}
-          active={
-            (onExplore && url.tab === "events") ||
-            (onReplay && via === "events")
-          }
-          compact={compact}
-          icon={<EventsIcon {...iconSize} />}
-        >
-          이벤트
+          기록
         </RailLink>
 
         {/* 지금 어떻게 생겼나 */}

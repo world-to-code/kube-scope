@@ -31,16 +31,16 @@ describe("이벤트: 격리 이벤트", () => {
     const row = async (name: string) => (await screen.findByText(name)).closest("div.border-b") as HTMLElement;
     const held = await row("web-held");
     expect(await within(held).findByText("지금 격리 중")).toBeTruthy();
-    expect(held.className).toContain("border-l-st-error");
+    expect(held.className).toContain("bg-st-error-soft");
     const gone = await row("web-gone");
     // 지운 쪽이 이름을 남겼으면 붙인다
     expect(within(gone).getByText("격리 후 지워짐 · attack-runner")).toBeTruthy();
-    expect(within(gone).getByText("🔒 보안 위협")).toBeTruthy();
-    expect(gone.className).not.toContain("border-l-st-error");
+    expect(within(gone).getByText("보안 위협")).toBeTruthy();
+    expect(gone.className).not.toContain("bg-st-error-soft");
     // 목록 기간 밖이라 상태를 모르면 예전처럼 강조만
     const old = await row("web-old");
     expect(within(old).queryByText(/격리 중|지워짐/)).toBeNull();
-    expect(old.className).toContain("border-l-st-error");
+    expect(old.className).toContain("bg-st-error-soft");
   });
 });
 

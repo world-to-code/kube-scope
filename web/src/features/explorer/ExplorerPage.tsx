@@ -9,6 +9,7 @@ import { useUrlState } from "../../lib/params";
 import { ChangesFeed } from "./ChangesFeed";
 import { DetailPanel } from "./DetailPanel";
 import { EventsFeed } from "./EventsFeed";
+import { FeedTabs } from "./FeedGroup";
 import { ResourceList } from "./ResourceList";
 
 // React Flow + ELK 는 그래프 탭을 처음 열 때 받는다.
@@ -82,10 +83,11 @@ export default function ExplorerPage() {
           >
             <GraphView lead={listButton} trail={detailButton} />
           </Suspense>
-        ) : url.tab === "changes" ? (
-          <ChangesFeed />
         ) : (
-          <EventsFeed />
+          <div className="@container flex h-full min-h-0 flex-col">
+            <FeedTabs value={url.tab === "changes" ? "changes" : "events"} onChange={(tab) => update({ tab, only: "" })} />
+            <div className="min-h-0 flex-1">{url.tab === "changes" ? <ChangesFeed /> : <EventsFeed />}</div>
+          </div>
         )}
       </section>
 
