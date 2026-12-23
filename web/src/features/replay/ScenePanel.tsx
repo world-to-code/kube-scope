@@ -16,7 +16,7 @@ export function ScenePanel({ mode }: { mode: PanelMode }) {
   ].filter(Boolean);
   return (
     <Frame id="scene" mode={mode} hint={notes.length > 0 ? `${notes.join(". ")}.` : undefined}>
-      <div className={`relative ${mode === "dock" ? "min-h-0 flex-1" : "h-[400px] border-t sm:h-[560px] border-line"}`}>
+      <div className={`relative ${mode === "dock" ? "min-h-0 flex-1" : mode === "card" ? "h-[440px] border-t border-line" : "h-[400px] border-t sm:h-[560px] border-line"}`}>
         <SecurityTheater />
         <Suspense
           fallback={
@@ -28,7 +28,7 @@ export function ScenePanel({ mode }: { mode: PanelMode }) {
             </div>
           }
         >
-          <SceneGraph inPage={mode === "stack"} />
+          <SceneGraph inPage={mode !== "dock"} />
         </Suspense>
       </div>
     </Frame>

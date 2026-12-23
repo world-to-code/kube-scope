@@ -289,6 +289,7 @@ function stubWide() {
 }
 const tabs = () => screen.getAllByRole("tab").map((t) => t.textContent);
 const openWorkspace = async (story: StoryResponse = STORY) => {
+  localStorage.setItem("kubescope.replay.freeLayout", "1");
   stubWide();
   stub(story);
   renderApp(page, OPEN);
@@ -297,6 +298,24 @@ const openWorkspace = async (story: StoryResponse = STORY) => {
 };
 const DEFAULT_TABS = ["관계 재연", "Pod 별 생애", "단계 기록", "이 시각의 상태"];
 const saved = (root: unknown, ids: string[]) => JSON.stringify({ grid: { root, width: 400, height: 600, orientation: "HORIZONTAL" }, panels: Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id, title: id }])) });
+
+describe("ReplayPage 칸 배치", () => {
+  it("넓은 화면의 기본은 정해진 칸: 관계·Pod 별 생애·이 시각의 상태·단계 기록, 끌어 옮기기는 설정에서 켠다", async () => {
+    localStorage.removeItem("kubescope.replay.freeLayout");
+    stubWide();
+    stub(STORY);
+    renderApp(page, OPEN);
+    await screen.findByTestId("headline");
+    expect(screen.getByTestId("replay")).toHaveAttribute("data-layout", "card");
+    for (const name of ["관계 재연", "Pod 별 생애", "이 시각의 상태", "단계 기록"]) expect(await screen.findByRole("region", { name })).toBeInTheDocument();
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    // 좁은 화면용 단추가 같이 그려져 있다 (CSS 로 숨김)
+    fireEvent.click(screen.getAllByRole("button", { name: "재연 설정" }).at(-1) as HTMLElement);
+    fireEvent.click(screen.getByRole("checkbox", { name: /패널을 끌어 배치하기/ }));
+    expect(await screen.findByTestId("workspace")).toBeInTheDocument();
+    expect(screen.getByTestId("replay")).toHaveAttribute("data-layout", "dock");
+  });
+});
 
 describe("ReplayPage 작업 공간", () => {
   it("넓은 화면에서는 패널로 나뉜 작업 공간이 되고, 기본 배치로 네 패널을 연다 (파드 수 흐름은 설정에서)", async () => {

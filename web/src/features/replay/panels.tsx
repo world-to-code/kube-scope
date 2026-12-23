@@ -44,6 +44,18 @@ const btn = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border bor
 
 export function Frame({ id, mode, hint, aside, children }: { id: PanelId; mode: PanelMode; hint?: ReactNode; aside?: ReactNode; children: ReactNode }) {
   const title = PANEL_TITLE[id];
+  if (mode === "card") {
+    return (
+      <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface" aria-label={title}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-4 pb-3">
+          <h2 className="text-base font-bold text-ink">{title}</h2>
+          {hint ? <div className="min-w-0 text-sm text-ink-2">{hint}</div> : null}
+          {aside ? <div className="ml-auto flex flex-wrap items-center gap-3">{aside}</div> : null}
+        </div>
+        {children}
+      </section>
+    );
+  }
   if (mode === "stack") {
     return (
       <section className="border-t border-line bg-surface" aria-label={title}>
@@ -350,8 +362,8 @@ export function StepsPanel({ mode }: { mode: PanelMode }) {
       {dock && note ? <p className="shrink-0 border-b border-line bg-raised px-4 py-2.5 text-xs text-ink-2">{LIMITS_NOTE}</p> : null}
       {steps.length === 0 ? (
         <p className={`px-5 text-sm text-ink-3 ${dock ? "py-4" : "pb-5"}`}>{story.steps.length === 0 ? "이 구간에 기록된 단계가 없습니다." : "고른 조건에 맞는 단계가 없습니다."}</p>
-      ) : dock ? (
-        <div className="min-h-0 flex-1">
+      ) : dock || mode === "card" ? (
+        <div className={mode === "card" ? "flex h-[380px] min-h-0 flex-col border-t border-line" : "min-h-0 flex-1"}>
           <StepList steps={steps} currentIndex={currentIndex} refTime={refTime} smooth={!reduced && !playing} fill onPick={seek} />
         </div>
       ) : (
