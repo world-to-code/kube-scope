@@ -588,6 +588,7 @@ type AuditFilter struct {
 	Query   string // 사람, 대상, 내용, 접속 정보
 	Actor   string // 한 사람이 한 일만 (actor_id 가 같은 것)
 	Session string // 한 터미널의 열고 닫음과 명령만
+	Notable bool   // 거부된 것과 권한·노드 셸·지우기처럼 눈여겨볼 것만
 	From    time.Time
 	To      time.Time
 	Limit   int
@@ -654,7 +655,10 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 		q.and("actor_id in (", f.Actor, ", 'login:' || ", f.Actor, ")")
 	}
 	if f.Session != "" {
-		q.and("(action like 'pod.exec%' or action like 'terminal.%') and detail->>'session' = ", f.Session)
+		q.and("(action like 'pod.exec%' or action like 'terminal.%' or action like 'node.shell%') and detail->>'session' = ", f.Session)
+	}
+	if f.Notable {
+		q.and("(outcome = 'denied' or action like any(", notableActions, "))")
 	}
 	if !f.From.IsZero() {
 		q.and("ts >= ", f.From)

@@ -19,6 +19,7 @@ import (
 type SIEM interface {
 	SIEMAlerts(ctx context.Context, f store.AlertFilter) ([]store.SIEMAlert, error)
 	SIEMAlertDetail(ctx context.Context, id int64) (store.SIEMAlert, []store.SecurityEvent, error)
+	SIEMAlertPosts(ctx context.Context, id int64) ([]store.AlertPost, error)
 	SetSIEMAlert(ctx context.Context, who store.Actor, id int64, status, note string) (store.SIEMAlert, error)
 	SecurityEvents(ctx context.Context, f store.SecurityFilter) ([]store.SecurityEvent, error)
 	SIEMRules(ctx context.Context) ([]store.RuleState, error)
@@ -102,7 +103,11 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		if err != nil {
 			return nil, notFound(err)
 		}
-		return map[string]any{"alert": a, "events": ev}, nil
+		posts, err := c.SIEMAlertPosts(r.Context(), id)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"alert": a, "events": ev, "posts": posts}, nil
 	}))
 	mux.Handle("POST /api/v1/siem/alerts/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)

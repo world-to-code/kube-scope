@@ -340,3 +340,33 @@ func TestSIEMSettings(t *testing.T) {
 		t.Fatalf("감사 기록: %d %v", audited, err)
 	}
 }
+
+func TestSIEMAlertPosts(t *testing.T) {
+	s, ctx := open(t)
+	if posts, err := s.SIEMAlertPosts(ctx, 7); err != nil || len(posts) != 0 {
+		t.Fatalf("없을 때: %+v %v", posts, err)
+	}
+	var unit, ch string
+	if _, err := s.pool.Exec(ctx, `insert into access_unit (name) values ('전체') on conflict do nothing`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.pool.QueryRow(ctx, `select id::text from access_unit where parent_id is null`).Scan(&unit); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.pool.QueryRow(ctx, `insert into channel (unit_id, name, created_by) values ($1, '보안 알림', 'root') returning id::text`, unit).Scan(&ch); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`insert into channel_message (channel_id, source, kind, fingerprint, status, title) values ('` + ch + `', 'siem', 'alert', 'siem/7', 'firing', '노드 셸')`,
+		`insert into channel_message (channel_id, source, kind, fingerprint, status, title) values (null, 'siem', 'alert', 'siem/7', 'firing', '노드 셸')`,
+		`insert into channel_message (channel_id, source, kind, fingerprint, status, title) values ('` + ch + `', 'siem', 'alert', 'siem/70', 'firing', '다른 경보')`,
+	} {
+		if _, err := s.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	posts, err := s.SIEMAlertPosts(ctx, 7)
+	if err != nil || len(posts) != 1 || posts[0].Channel != ch || posts[0].ChannelName != "보안 알림" || posts[0].Status != "firing" || posts[0].Message == 0 {
+		t.Fatalf("채널 글: %+v %v", posts, err)
+	}
+}

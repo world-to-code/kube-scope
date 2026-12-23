@@ -29,6 +29,7 @@ type Store interface {
 	DeleteCluster(ctx context.Context, who store.Actor, id string) error
 	LoadAccess(ctx context.Context) (*access.State, error)
 	Audit(ctx context.Context, f store.AuditFilter) ([]store.AuditEntry, error)
+	AuditSummaryFrom(ctx context.Context, from time.Time) (store.AuditSummary, error)
 	QuestionAudits(ctx context.Context, f store.QuestionFilter) ([]store.QuestionAudit, error)
 	CreateUnit(ctx context.Context, who store.Actor, parent, name string) (string, error)
 	RenameUnit(ctx context.Context, who store.Actor, id, name string) error
@@ -119,6 +120,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"GET /api/v1/access/me":              s.me,
 		"GET /api/v1/access/directory":       s.directory,
 		"GET /api/v1/access/audit":           s.audit,
+		"GET /api/v1/access/audit/summary":   s.auditSummary,
 		"GET /api/v1/access/audit/questions": s.questionAudit,
 		"GET /api/v1/access/binder":          s.binder,
 		// 내 kubectl 터미널 기록 (live 는 감사 기록을 읽지 못한다)
@@ -744,6 +746,24 @@ func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 		items = []store.AuditEntry{}
 	}
 	return map[string]any{"items": items, "next": next}, nil
+}
+
+// auditSummary 는 기간 안의 감사 기록 요약이다: 종류별·시간별 수, 많이 남긴 사람, 눈여겨볼 기록. 최고 관리자만.
+func (s *Server) auditSummary(r *http.Request, who store.Actor) (any, error) {
+	st, err := s.store.LoadAccess(r.Context())
+	if err != nil {
+		return nil, err
+	}
+	if !st.Root(who.ID) {
+		return nil, access.ErrDenied
+	}
+	from := time.Now().Add(-24 * time.Hour)
+	if v := r.URL.Query().Get("from"); v != "" {
+		if from, err = time.Parse(time.RFC3339, v); err != nil || time.Since(from) > 92*24*time.Hour || time.Until(from) > 0 {
+			return nil, access.ErrInvalid
+		}
+	}
+	return s.store.AuditSummaryFrom(r.Context(), from)
 }
 
 // questionAudit 는 챗봇에게 한 질문과 챗봇이 그걸로 한 일(비용, 호출, 시간, 도구)이다. 최고 관리자만.

@@ -2,6 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import {
+  auditSummaryQuery,
   accessAuditQuery,
   accessDirectoryQuery,
   accessMeQuery,
@@ -17,19 +18,20 @@ import type {
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { actionText } from "../../lib/access";
 import {
-  actorLabel,
   auditRecipient,
   browserText,
-  changeText,
   reasonText,
   resolveName,
 } from "../../lib/audit";
 import { useNow } from "../../lib/clock";
 import { formatFull, parseTime } from "../../lib/time";
 import { AuditLog, Details } from "../access/AuditLog";
+import { AuditOverview } from "./AuditOverview";
+import { Badge, Outcome, When, Who } from "./parts";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 
 type Kind =
+  | "summary"
   | "questions"
   | "button"
   | "mcp"
@@ -45,7 +47,24 @@ const QUESTIONS = {
   label: "챗봇 질문",
   hint: "누가 무엇을 물었고, 챗봇이 그걸로 어떤 도구를 불렀고, 얼마가 들고 얼마나 걸렸는지입니다. 한 줄을 누르면 도구 호출이 하나씩 보입니다.",
 };
+const SUMMARY = {
+  key: "summary" as Kind,
+  label: "요약",
+  hint: "기간 안의 기록을 시간·종류·사람으로 나눠 봅니다. 숫자나 이름을 누르면 그 기록으로 갑니다.",
+};
+/** 종류마다 요약에서 세는 묶음 (서버의 AuditTypes 이름) */
+const KIND_TYPE: Partial<Record<Kind, string>> = {
+  questions: "chatbot",
+  button: "button",
+  mcp: "mcp",
+  access: "access",
+  session: "session",
+  resource: "resource",
+  terminal: "terminal",
+  channel: "channel",
+};
 const KINDS: ReadonlyArray<{ key: Kind; label: string; hint: string }> = [
+  SUMMARY,
   QUESTIONS,
   {
     key: "button",
@@ -95,53 +114,6 @@ const PERIODS = [
 const TH = "px-3 py-2 text-left text-xs font-bold whitespace-nowrap text-ink-2";
 const TD = "px-3 py-2 align-top";
 
-function When({ at }: { at: string }) {
-  const t = parseTime(at);
-  return (
-    <span className="tnum whitespace-nowrap text-ink-2">
-      {t === null ? at : formatFull(t)}
-    </span>
-  );
-}
-
-function Badge({
-  bad,
-  plain = false,
-  children,
-}: {
-  bad: boolean;
-  plain?: boolean;
-  children: ReactNode;
-}) {
-  const tone = plain
-    ? "bg-st-unknown-soft text-ink-2"
-    : bad
-      ? "bg-st-error-soft text-st-error"
-      : "bg-st-healthy-soft text-st-healthy";
-  return (
-    <span
-      className={`inline-block rounded-full px-2 py-px text-xs font-bold whitespace-nowrap ${tone}`}
-    >
-      {children}
-    </span>
-  );
-}
-
-function Outcome({ e }: { e: AuditEntry }) {
-  const phase = changeText(e) === null ? "" : String(e.detail.phase);
-  const text =
-    { started: "시작함", done: "마침", failed: "실패", unknown: "결과 모름" }[
-      phase
-    ] ?? (e.outcome === "denied" ? `거부됨 · ${reasonText(e.reason)}` : "성공");
-  return (
-    <Badge
-      bad={e.outcome === "denied" || phase === "failed" || phase === "unknown"}
-    >
-      {text}
-    </Badge>
-  );
-}
-
 /** 도구 인자: 이름=값 을 줄로 (긴 값은 자른다). */
 function Args({ args }: { args: Record<string, unknown> }) {
   const entries = Object.entries(args ?? {});
@@ -158,29 +130,6 @@ function Args({ args }: { args: Record<string, unknown> }) {
       })}
     </span>
   );
-}
-
-/** 질문 토큰으로 부른 도구면 그 질문 번호. */
-function questionOf(login: string | undefined): number | null {
-  const m = /^chatbot:question\/(\d+)$/.exec(login ?? "");
-  return m ? Number(m[1]) : null;
-}
-
-function Who({
-  e,
-}: {
-  e: Pick<AuditEntry, "actor" | "actorId" | "actorLogin" | "actorNow">;
-}) {
-  const q = questionOf(e.actorLogin);
-  if (q !== null) {
-    return (
-      <span>
-        <span className="block font-semibold text-ink">{`챗봇 · 질문 #${q}`}</span>
-        <span className="block text-xs text-ink-3">{`${e.actorNow || e.actor} 의 권한으로`}</span>
-      </span>
-    );
-  }
-  return <span className="font-semibold text-ink">{actorLabel(e)}</span>;
 }
 
 type Col = {
@@ -918,7 +867,7 @@ function KindView({
   directory,
   q,
 }: {
-  kind: Exclude<Kind, "questions" | "all">;
+  kind: Exclude<Kind, "questions" | "all" | "summary">;
   me: AccessMe;
   directory: AccessDirectory;
   q: string;
@@ -937,14 +886,25 @@ function KindView({
   );
 }
 
-/** 감사 기록: 종류마다 알맞은 열로 나눠 본다 (최고 관리자). */
+const SPANS = [
+  ["1", "24시간"],
+  ["7", "7일"],
+  ["30", "30일"],
+] as const;
+
+/** 감사 기록: 요약과, 종류마다 알맞은 열로 나눈 표 (최고 관리자). */
 export default function AuditPage() {
   const me = useQuery(accessMeQuery());
   const directory = useQuery(accessDirectoryQuery());
   const [params, setParams] = useSearchParams();
-  const info = KINDS.find((k) => k.key === params.get("kind")) ?? QUESTIONS;
+  const info = KINDS.find((k) => k.key === params.get("kind")) ?? SUMMARY;
   const kind = info.key;
   const q = params.get("q") ?? "";
+  const span = SPANS.find(([v]) => v === params.get("days"))?.[0] ?? "7";
+  // 분 단위로 맞춰 같은 기간이면 같은 요청이 되게
+  const [minute] = useState(() => Math.floor(Date.now() / 60_000) * 60_000);
+  const from = new Date(minute - Number(span) * 86_400_000).toISOString();
+  const summary = useQuery({ ...auditSummaryQuery(from), enabled: me.data?.root === true });
   if (me.isError)
     return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
   if (!me.data || !directory.data) return <SkeletonRows />;
@@ -955,54 +915,133 @@ export default function AuditPage() {
         hint="필요하면 최고 관리자에게 요청하세요."
       />
     );
+  const go = (next: Kind) =>
+    setParams((prev) => {
+      const p = new URLSearchParams(prev);
+      p.set("kind", next);
+      p.delete("q");
+      p.delete("actor");
+      p.delete("session");
+      return p;
+    });
+  const countOf = (k: Kind) => {
+    const s = summary.data;
+    if (!s) return null;
+    if (k === "all") return { total: s.total, denied: s.denied };
+    const t = KIND_TYPE[k];
+    return t ? (s.types.find((x) => x.key === t) ?? null) : null;
+  };
+  const spanLabel = `지난 ${SPANS.find(([v]) => v === span)?.[1] ?? ""}`;
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
-        <div
-          role="tablist"
-          aria-label="감사 기록 종류"
-          className="flex flex-wrap gap-1 border-b border-line"
-        >
-          {KINDS.map((k) => (
-            <button
-              key={k.key}
-              type="button"
-              role="tab"
-              aria-selected={kind === k.key}
-              onClick={() =>
-                setParams((prev) => {
-                  const next = new URLSearchParams(prev);
-                  next.set("kind", k.key);
-                  next.delete("q");
-                  next.delete("actor");
-                  next.delete("session");
-                  return next;
-                })
-              }
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-bold ${kind === k.key ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+        <header className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg font-bold text-ink">감사 기록</h1>
+            <p className="text-sm text-ink-2">
+              KubeScope 에서 누가 무엇을 했는지 남긴 기록입니다. 왼쪽 숫자는{" "}
+              {spanLabel} 동안의 기록 수입니다.
+            </p>
+          </div>
+          <div role="radiogroup" aria-label="기간" className="flex gap-1">
+            {SPANS.map(([v, text]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={span === v}
+                onClick={() =>
+                  setParams((prev) => {
+                    const p = new URLSearchParams(prev);
+                    p.set("days", v);
+                    return p;
+                  })
+                }
+                className={`h-8 rounded-full border px-3 text-sm font-semibold ${span === v ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink"}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <nav aria-label="감사 기록 분류" className="lg:sticky lg:top-0 lg:self-start">
+            <div
+              role="tablist"
+              aria-label="감사 기록 종류"
+              aria-orientation="vertical"
+              className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1.5 lg:flex-col lg:overflow-visible"
             >
-              {k.label}
-            </button>
-          ))}
+              {KINDS.map((k, i) => {
+                const c = countOf(k.key);
+                const on = kind === k.key;
+                return (
+                  <Fragment key={k.key}>
+                    {i === 1 || k.key === "all" ? <span aria-hidden className="mx-2 hidden border-t border-line lg:my-1 lg:block" /> : null}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      aria-label={k.label}
+                      onClick={() => go(k.key)}
+                      className={`flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm whitespace-nowrap ${on ? "bg-raised font-bold text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
+                    >
+                      <span className="flex-1">{k.label}</span>
+                      {c ? (
+                        <span className="tnum text-xs text-ink-3">
+                          {c.denied > 0 ? <span className="mr-1.5 text-st-error">{c.denied}</span> : null}
+                          {c.total}
+                        </span>
+                      ) : null}
+                    </button>
+                  </Fragment>
+                );
+              })}
+            </div>
+            <p className="mt-2 hidden px-1 text-xs text-ink-3 lg:block">
+              붉은 숫자는 거부된 기록입니다.
+            </p>
+          </nav>
+
+          <div className="flex min-w-0 flex-col gap-3">
+            <p className="text-sm text-ink-2">{info.hint}</p>
+            {kind === "summary" ? (
+              summary.isError && !summary.data ? (
+                <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />
+              ) : !summary.data ? (
+                <SkeletonRows />
+              ) : (
+                <AuditOverview
+                  s={summary.data}
+                  kinds={KINDS.map((k) => ({ key: k.key, label: k.label, type: KIND_TYPE[k.key] }))}
+                  me={me.data}
+                  directory={directory.data}
+                  periodLabel={spanLabel}
+                />
+              )
+            ) : (
+              <section
+                aria-label={info.label}
+                className="overflow-hidden rounded-lg border border-line bg-surface"
+              >
+                {kind === "questions" ? (
+                  <Questions />
+                ) : kind === "all" ? (
+                  <AuditLog me={me.data} directory={directory.data} />
+                ) : (
+                  <KindView
+                    kind={kind}
+                    me={me.data}
+                    directory={directory.data}
+                    q={q}
+                  />
+                )}
+              </section>
+            )}
+          </div>
         </div>
-        <p className="text-sm text-ink-2">{info.hint}</p>
-        <section
-          aria-label={info.label}
-          className="overflow-hidden rounded-lg border border-line bg-surface"
-        >
-          {kind === "questions" ? (
-            <Questions />
-          ) : kind === "all" ? (
-            <AuditLog me={me.data} directory={directory.data} />
-          ) : (
-            <KindView
-              kind={kind}
-              me={me.data}
-              directory={directory.data}
-              q={q}
-            />
-          )}
-        </section>
       </div>
     </div>
   );

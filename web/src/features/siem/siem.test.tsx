@@ -97,7 +97,11 @@ function setup(path: string, me = ME) {
       const body: Record<string, unknown> = {
         "/api/v1/access/me": me,
         "/api/v1/siem/alerts": { items: [ALERT], next: 0 },
-        "/api/v1/siem/alerts/7": { alert: ALERT, events: [EVENT, CMD] },
+        "/api/v1/siem/alerts/7": {
+          alert: ALERT,
+          events: [EVENT, CMD],
+          posts: [{ channel: "c1", channelName: "보안 알림", message: 42, status: "firing", at: "2026-12-23T01:00:05Z" }],
+        },
         "/api/v1/siem/events": { items: [CMD], next: 0 },
         "/api/v1/siem/rules": { items: RULES },
         "/api/v1/siem/settings": { notifyMin: "", default: "medium" },
@@ -127,6 +131,8 @@ describe("SIEMPage", () => {
     ).toEqual(["심각도", "경보", "마지막", "횟수", "상태"]);
     expect(table.textContent).toContain("노드 셸 · kube-master");
     expect(table.textContent).toContain("높음");
+    const linked = await screen.findByRole("region", { name: "이어진 곳" });
+    expect(within(linked).getByRole("link", { name: "보안 알림 채널의 알림" })).toHaveAttribute("href", "/channels/c1?message=42");
     // 경보 아래에 누가 · 어디서, 펼침 머리에 처음 시각
     expect(table.textContent).toContain("kim");
     const evidence = await screen.findByRole("region", { name: "근거 이벤트" });

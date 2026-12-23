@@ -2498,7 +2498,6 @@ export interface SIEMEvent {
   detail: Record<string, unknown>;
 }
 
-/** 탐지 규칙과 켜짐, 최근 7일 경보 수. severity 가 비면 근거 이벤트의 심각도를 따른다. */
 /** 보안 관제 설정. notifyMin 이 비면 default(SIEM_NOTIFY_SEVERITY)를 쓴다 */
 export interface SIEMSettings {
   notifyMin: SIEMSeverity | "";
@@ -2507,6 +2506,16 @@ export interface SIEMSettings {
   updatedAt?: string;
 }
 
+/** 경보를 알린 채널 글 */
+export interface SIEMAlertPost {
+  channel: string;
+  channelName: string;
+  message: number;
+  status: string;
+  at: string;
+}
+
+/** 탐지 규칙과 켜짐, 최근 7일 경보 수. severity 가 비면 근거 이벤트의 심각도를 따른다. */
 export interface SIEMRule {
   id: string;
   title: string;
@@ -2697,3 +2706,23 @@ export interface FixRequestBody {
   hasEgress?: boolean;
 }
 
+
+/** 감사 기록 요약: 기간 안의 수를 종류·시간·사람으로 나눈 것 */
+export interface AuditSummary {
+  from: string;
+  bucketSeconds: number;
+  total: number;
+  denied: number;
+  people: number;
+  types: { key: string; total: number; denied: number }[];
+  buckets: { at: string; total: number; denied: number }[];
+  actors: {
+    id: string;
+    name: string;
+    login?: string;
+    total: number;
+    denied: number;
+    last: string;
+  }[];
+  notable: AuditEntry[];
+}

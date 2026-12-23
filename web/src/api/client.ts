@@ -31,11 +31,13 @@ import type {
   AccessMe,
   AccessPreview,
   AuditEntry,
+  AuditSummary,
   QuestionAudit,
   AuditFilter,
   SIEMAlert,
   SIEMSettings,
   SIEMSeverity,
+  SIEMAlertPost,
   SIEMAlertFilter,
   SIEMEventFilter,
   SIEMEvent,
@@ -334,6 +336,9 @@ export const api = {
   },
 
   /** next 가 0 이면 끝이다. */
+  auditSummary: (from: string, signal?: AbortSignal) =>
+    getJson<AuditSummary>("/access/audit/summary", { from }, signal),
+
   accessAudit: (f: AuditFilter, before: number, signal?: AbortSignal) =>
     getJson<{ items: AuditEntry[]; next: number }>(
       "/access/audit",
@@ -361,7 +366,7 @@ export const api = {
       signal,
     ),
   siemAlert: (id: number, signal?: AbortSignal) =>
-    getJson<{ alert: SIEMAlert; events: SIEMEvent[] }>(
+    getJson<{ alert: SIEMAlert; events: SIEMEvent[]; posts?: SIEMAlertPost[] }>(
       `/siem/alerts/${id}`,
       {},
       signal,
