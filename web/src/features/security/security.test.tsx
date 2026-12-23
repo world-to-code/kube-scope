@@ -230,7 +230,9 @@ describe("SecurityPage", () => {
     // 재연(파드 교체만 보임)이 아니라 이 파드의 이벤트로 잇는다
     expect(within(held).queryByRole("link", { name: /재연/ })).toBeNull();
     expect(within(held).getByRole("link", { name: "이 파드의 이벤트" }).getAttribute("href")).toMatch(/^\/explore\?.*tab=events/);
-    // 격리 중인 것은 경과를 펼쳐 둔다: 막은 명령(같은 것은 한 줄로), 알림, 격리, 새 파드, 챗봇 조사가 시각 순
+    // 카드는 짧게: 경과는 "자세히" 로 펼친다. 막은 명령(같은 것은 한 줄로), 알림, 격리, 새 파드, 챗봇 조사가 시각 순
+    expect(within(held).queryByRole("region", { name: "사건 경과" })).toBeNull();
+    await userEvent.click(within(held).getByRole("button", { name: "자세히" }));
     const story = await within(held).findByRole("region", { name: "사건 경과" });
     expect(await within(story).findByText(/알림 · DemoCompromiseBlocked/)).toBeInTheDocument();
     // 공격·대응 단계로 나눠 시각 순: 셸 접속, 같은 차단은 한 줄로 · 알림, 격리, 새 파드, 챗봇
@@ -253,9 +255,12 @@ describe("SecurityPage", () => {
     expect(glance).toHaveTextContent("첫 실행부터 알림 10분 뒤, 격리 11분 뒤");
     expect(glance).toHaveTextContent("격리된 채 남아 있음");
     expect(calls.find((c) => c.startsWith("/api/v1/channel-messages?"))).toContain("pod=demo-app-7c9-x2");
+    const next = within(held).getByRole("region", { name: "다음 할 일" });
+    expect(within(next).getByRole("link", { name: "터미널 감사 기록" }).getAttribute("href")).toBe("/audit?kind=terminal&q=demo-app-7c9-x2");
+    expect(within(next).getByRole("link", { name: /^채널 글/ }).getAttribute("href")).toMatch(/^\/channels\/.+\?message=\d+$/);
     expect(gone).toHaveTextContent("지워짐");
     expect(gone).toHaveTextContent("기록 없음");
-    await userEvent.click(within(gone).getByRole("button", { name: "사건 경과 보기" }));
+    await userEvent.click(within(gone).getByRole("button", { name: "자세히" }));
     expect(await within(gone).findByText(/‘로그 보기’ 권한이 있어야 보입니다/)).toBeInTheDocument();
     expect(within(gone).queryByRole("link", { name: /재연/ })).toBeNull();
     expect(within(gone).getByRole("link", { name: "격리 직후의 파드" }).getAttribute("href")).toContain("at=");
@@ -341,6 +346,7 @@ describe("SecurityPage", () => {
     });
     renderApp(<SecurityPage />, "/security?view=quarantine&namespace=demo");
     const card = (await screen.findByRole("list", { name: "격리된 파드" })).querySelector("li") as HTMLElement;
+    await userEvent.click(within(card).getByRole("button", { name: "자세히" }));
     const web = await within(card).findByRole("region", { name: "웹 요청" });
     expect(calls.some((c) => c.startsWith("/api/v1/live/pods/logs"))).toBe(false); // 누르기 전에는 읽지 않는다
     await userEvent.click(await within(web).findByRole("button", { name: "파드 로그에서 웹 요청 찾기" }));
@@ -375,6 +381,7 @@ describe("SecurityPage", () => {
     });
     renderApp(<SecurityPage />, "/security?view=quarantine&namespace=demo");
     const card = (await screen.findByRole("list", { name: "격리된 파드" })).querySelector("li") as HTMLElement;
+    await userEvent.click(within(card).getByRole("button", { name: "자세히" }));
     const story = await within(card).findByRole("region", { name: "사건 경과" });
     await within(card).findByText(/Hubble Relay: 격리 앞뒤 30분 흐름 3묶음, 막힌 연결 4번/);
     const steps = within(story).getAllByRole("listitem").map((li) => li.textContent ?? "");

@@ -38,8 +38,8 @@ export function QuarantineView() {
         <EmptyState title="격리된 파드가 없습니다" hint="최근 7일 동안 볼 수 있는 네임스페이스에서 격리된 파드가 없습니다." />
       ) : (
         <ul aria-label="격리된 파드" className="flex max-w-[1500px] flex-col gap-3 p-4 sm:px-5">
-          {items.map((q, i) => (
-            <QuarantineCard key={q.pod.uid} q={q} url={url} first={i === 0} />
+          {items.map((q) => (
+            <QuarantineCard key={q.pod.uid} q={q} url={url} />
           ))}
         </ul>
       )}
@@ -47,9 +47,9 @@ export function QuarantineView() {
   );
 }
 
-function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first: boolean }) {
+function QuarantineCard({ q, url }: { q: Quarantine; url: UrlState }) {
   const live = useNow();
-  const [open, setOpen] = useState(first || q.state === "held");
+  const [open, setOpen] = useState(false);
   const now = url.atMs ?? live;
   const at = parseTime(q.quarantinedAt) ?? parseTime(q.stateAt);
   const st = STATE[q.state];
@@ -83,7 +83,7 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
     </dl>
   );
   return (
-    <li className={`rounded-lg border border-l-4 border-line bg-surface ${q.state === "held" ? "border-l-st-error" : "border-l-line-strong"}`}>
+    <li className={`rounded-xl border bg-surface ${q.state === "held" ? "border-st-error/50" : "border-line"}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
         <span className={`rounded px-1.5 py-px text-xs font-bold ${st.tone}`} title={st.hint}>
           {st.label}
@@ -106,7 +106,7 @@ function QuarantineCard({ q, url, first }: { q: Quarantine; url: UrlState; first
       {open ? <QuarantineStoryPanel q={q} about={about} /> : <div className="border-t border-line">{about}</div>}
       <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-line px-4 py-2 text-sm">
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="font-semibold text-ink hover:underline">
-          {open ? "경과 접기" : "사건 경과 보기"}
+          {open ? "접기" : "자세히"}
         </button>
         <Link to={{ pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(q.pod.namespace), uid: q.pod.uid, at: podAt, tab: "events" }) }} className="font-semibold text-accent hover:underline">
           이 파드의 이벤트

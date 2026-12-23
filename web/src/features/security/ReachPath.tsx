@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { CSSProperties } from "react";
 import { reachCheckQuery, securityQuery, type ReachRequest } from "../../api/queries";
 import type { ReachPeer, ReachStep, ReachVerdict } from "../../api/types";
 import { ArrowRightIcon, CloseIcon } from "../../components/icons";
@@ -41,6 +42,9 @@ function PeerList({ peers, onOpen }: { peers: readonly ReachPeer[]; onOpen: (uid
 }
 
 /** 두 곳 사이의 답 하나: 결론, 양쪽에서 왜 그런지, 그렇게 만든 정책의 내용. */
+/** 까닭 칸 순서: 나갈 때 · 들어올 때 · Service, DNS 는 막혔을 때만 끝에 */
+const STEP_ORDER: Record<ReachStep["kind"], number> = { egress: 0, ingress: 1, service: 2, dns: 3 };
+
 export function ReachPath({ request, peers = [], onOpen, onTest, onClose }: { request: ReachRequest; /** 상대가 네임스페이스일 때 그 안의 워크로드 */ peers?: readonly ReachPeer[]; onOpen?: (uid: string) => void; onTest?: () => void; onClose: () => void }) {
   const [url] = useUrlState();
   const query = useQuery(reachCheckQuery(request, url.at));
@@ -49,6 +53,7 @@ export function ReachPath({ request, peers = [], onOpen, onTest, onClose }: { re
   const from = result?.from.name ?? "";
   const to = result?.to.target?.name ?? result?.to.host ?? "";
   const steps = result?.steps ?? [];
+  const shown = steps.filter((s) => s.kind === "egress" || s.kind === "ingress" || s.kind === "service" || !free(s)).sort((a, b) => STEP_ORDER[a.kind] - STEP_ORDER[b.kind]);
   const title = (s: ReachStep) => ({ dns: "DNS 조회", service: "Service", egress: `${from}에서 나갈 때`, ingress: `${to}에 들어올 때` })[s.kind];
   return (
     <section aria-label="두 곳 사이의 통신" className="flex flex-col gap-4 bg-surface">
@@ -87,11 +92,9 @@ export function ReachPath({ request, peers = [], onOpen, onTest, onClose }: { re
       {onOpen ? <PeerList peers={peers} onOpen={onOpen} /> : null}
       {result && steps.every(free) ? <p className="text-sm text-ink-2">{result.to.target ? "양쪽 모두 이 통신을 제한하는 네트워크 정책이 없습니다." : `${from}에서 나가는 통신을 제한하는 네트워크 정책이 없습니다.`}</p> : null}
       {result && !steps.every(free) ? (
-        <ul aria-label="까닭" className="grid items-start gap-x-6 gap-y-4 lg:grid-cols-2">
-          {steps
-            .filter((s) => s.kind === "egress" || s.kind === "ingress" || !free(s))
-            .map((s) => (
-              <li key={s.kind} className="flex min-w-0 flex-col gap-2">
+        <ul aria-label="까닭" className="grid items-stretch gap-3 lg:grid-cols-[repeat(var(--n),minmax(0,1fr))]" style={{ "--n": shown.length } as CSSProperties}>
+          {shown.map((s) => (
+              <li key={s.kind} className={`flex min-w-0 flex-col gap-2 rounded-xl border bg-surface p-4 ${s.verdict === "deny" ? "border-st-error/50" : "border-line"}`}>
                 <p className="flex flex-wrap items-center gap-2 text-sm font-bold text-ink">
                   {title(s)}
                   <span className={STROKE[s.verdict]}>{s.verdict === "mixed" ? "파드마다 다름" : isOpen(s.verdict) ? "통과" : VERDICT_LABEL[s.verdict]}</span>

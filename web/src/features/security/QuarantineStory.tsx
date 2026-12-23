@@ -97,6 +97,7 @@ export function QuarantineStoryPanel({ q, about }: { q: Quarantine; about: React
             ))}
           </dl>
         </section>
+        <NextSteps q={q} thread={msgs.find((m) => m.channel)} />
         {sec.state !== "ok" ? <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{SECURITY_NOTE[sec.state]}</p> : null}
         {sec.truncated ? <p className="text-xs text-st-degraded">이벤트가 많아 앞부분만 읽었습니다.</p> : null}
         {messages.isError ? <p className="text-xs text-ink-3">알림·챗봇 글을 불러오지 못했습니다 (채널 권한이 없을 수 있습니다).</p> : null}
@@ -269,4 +270,40 @@ function FlowNote({ flows, pending, failed }: { flows: FlowList | undefined; pen
         : `Hubble ${where}: 격리 앞뒤 30분 흐름 ${flows.items.length}묶음${dropped ? `, 막힌 연결 ${dropped}번` : ""}${world ? `, 바깥 상대 ${world}곳` : ""}. 막힌 연결·바깥 연결·HTTP·DNS 를 경과에 넣었습니다.${flows.truncated ? " 흐름이 많아 앞부분만 읽었습니다." : ""}`;
   }
   return <p className="rounded-md bg-raised px-3 py-2 text-xs text-ink-2">{text}</p>;
+}
+
+/** 사람이 할 일과 같은 사건의 다른 기록: 격리는 끝이 아니라 조사의 시작이다. */
+function NextSteps({ q, thread }: { q: Quarantine; thread: { id: number; channel: string; channelName: string } | undefined }) {
+  const ns = q.pod.namespace;
+  return (
+    <section aria-label="다음 할 일" className="flex flex-col gap-2 text-sm">
+      <h3 className="text-xs font-bold text-ink-3">다음 할 일</h3>
+      <ul className="flex flex-col gap-1.5 text-ink">
+        <li>
+          {"이 파드가 읽을 수 있던 Secret 바꾸기 · "}
+          <Link to={`/resources/config?kind=Secret&namespace=${encodeURIComponent(ns)}`} className="font-semibold text-accent hover:underline">
+            {`${ns} 의 Secret`}
+          </Link>
+        </li>
+        <li>
+          {"같은 이미지를 쓰는 다른 워크로드 확인 · "}
+          <Link to={`/inspect/${encodeURIComponent(q.pod.uid)}`} className="font-semibold text-accent hover:underline">
+            이미지 보기
+          </Link>
+        </li>
+        <li className="text-ink-2">조사가 끝나면 챗봇 카드의 ‘격리 파드 삭제’ 로 지웁니다.</li>
+      </ul>
+      <h3 className="mt-1 text-xs font-bold text-ink-3">같은 사건</h3>
+      <p className="flex flex-wrap gap-x-4 gap-y-1">
+        {thread ? (
+          <Link to={`/channels/${encodeURIComponent(thread.channel)}?message=${thread.id}`} className="font-semibold text-accent hover:underline">
+            {`채널 글 (${thread.channelName || thread.channel})`}
+          </Link>
+        ) : null}
+        <Link to={`/audit?kind=terminal&q=${encodeURIComponent(q.pod.name)}`} className="font-semibold text-accent hover:underline">
+          터미널 감사 기록
+        </Link>
+      </p>
+    </section>
+  );
 }

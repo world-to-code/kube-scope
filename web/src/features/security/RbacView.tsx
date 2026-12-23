@@ -28,6 +28,7 @@ function Row({ row, dir }: { row: RbacRow; dir: Parameters<typeof subjectText>[1
         <span className="min-w-0 text-sm break-all text-ink">
           <span className="mr-1.5 text-xs text-ink-3">{b.roleKind}</span>
           {b.roleName}
+          <span className="block text-xs text-ink-3">{`${b.kind === "ClusterRoleBinding" ? "CRB" : "RB"} ${b.name}`}</span>
           {role ? null : <span className="block text-xs text-ink-3">역할이 없어 아무 권한도 주지 않습니다</span>}
         </span>
         <span className="text-sm text-ink-2">{b.kind === "ClusterRoleBinding" ? "클러스터 전체" : namespaceLabel(b.namespace)}</span>

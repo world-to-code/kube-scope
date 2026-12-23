@@ -5,8 +5,9 @@ import type { Channel, Proposal } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useNow } from "../../lib/clock";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
+import { CheckIcon } from "../../components/icons";
 import { ActionBar } from "../channels/ChannelActions";
-import { ORDER, stageOf } from "./proposalStage";
+import { ORDER, stageOf, type Stage } from "./proposalStage";
 
 /** 챗봇이 낸 제안(정책 제안 등)을 한곳에: 어디까지 왔는지, 근거(카드 본문), 승인·무시 버튼, 적용된 오브젝트. */
 export function ProposalsView() {
@@ -37,6 +38,33 @@ export function ProposalsView() {
   );
 }
 
+/** 모든 제안을 같은 네 단계로: 관찰 → 제안 → 검토(PR) → 적용. 무시·처리됨은 막대를 보이지 않는다. */
+const STEPS = ["관찰", "제안", "검토", "적용"] as const;
+const AT: Partial<Record<Stage["key"], number>> = { waiting: 1, pr: 2, applied: 3 };
+
+function Steps({ stage }: { stage: Stage["key"] }) {
+  const at = AT[stage];
+  if (at === undefined) return null;
+  return (
+    <ol aria-label="단계" className="mt-2 flex flex-wrap items-center gap-1.5">
+      {STEPS.map((s, i) => {
+        const done = i < at || (stage === "applied" && i === at);
+        const now = i === at && stage !== "applied";
+        return (
+          <li
+            key={s}
+            aria-current={now ? "step" : undefined}
+            className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 text-xs font-semibold ${now ? "border-ink bg-ink text-surface" : done ? "border-line-strong bg-surface text-ink-2" : "border-line bg-surface text-ink-3"}`}
+          >
+            {done ? <CheckIcon width={12} height={12} /> : null}
+            {s}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function ProposalCard({ p, channel, now }: { p: Proposal; channel: Channel | undefined; now: number }) {
   const stage = stageOf(p);
   const at = parseTime(p.updatedAt) ?? now;
@@ -49,6 +77,7 @@ function ProposalCard({ p, channel, now }: { p: Proposal; channel: Channel | und
           {formatRelative(at, now)}
         </span>
       </div>
+      <Steps stage={stage.key} />
       <p className="mt-1 text-xs text-ink-3">
         제안 <code className="font-mono">{p.proposal}</code> · 채널{" "}
         <Link to={`/channels/${encodeURIComponent(p.channel)}`} className="font-bold text-accent hover:underline">

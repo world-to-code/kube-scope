@@ -39,6 +39,7 @@ describe("정책 제안 보기", () => {
     const cards = [first as HTMLElement, second as HTMLElement] as const;
     expect(cards[0]).toHaveAccessibleName("제안 e3d669c0ab85");
     expect(within(cards[0]).getByText("결정 기다림")).toBeInTheDocument();
+    expect(within(within(cards[0]).getByRole("list", { name: "단계" })).getByText("제안").closest("li")).toHaveAttribute("aria-current", "step");
     expect(within(cards[0]).getByRole("button", { name: "차단으로 PR" })).toBeInTheDocument();
     await userEvent.click(within(cards[0]).getByText("근거와 시뮬레이션"));
     expect(cards[0]).toHaveTextContent("공격 중에 1번");
