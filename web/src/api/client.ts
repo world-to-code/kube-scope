@@ -34,6 +34,7 @@ import type {
   QuestionAudit,
   AuditFilter,
   SIEMAlert,
+  SIEMAlertPost,
   SIEMAlertFilter,
   SIEMEventFilter,
   SIEMEvent,
@@ -359,7 +360,7 @@ export const api = {
       signal,
     ),
   siemAlert: (id: number, signal?: AbortSignal) =>
-    getJson<{ alert: SIEMAlert; events: SIEMEvent[] }>(
+    getJson<{ alert: SIEMAlert; events: SIEMEvent[]; posts?: SIEMAlertPost[] }>(
       `/siem/alerts/${id}`,
       {},
       signal,

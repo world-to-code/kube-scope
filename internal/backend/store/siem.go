@@ -536,6 +536,32 @@ func (s *Store) AuditLoginFailure(ctx context.Context, user, login, reason strin
 	return audit(ctx, s.pool, who, change{action: "login.failed", target: who.Name, reason: reason}, "denied")
 }
 
+// AlertPost 는 경보를 알린 채널 글이다.
+type AlertPost struct {
+	Channel     string    `json:"channel"`
+	ChannelName string    `json:"channelName"`
+	Message     int64     `json:"message"`
+	Status      string    `json:"status"`
+	At          time.Time `json:"at"`
+}
+
+// SIEMAlertPosts 는 경보를 알린 채널 글이다 (SIEMIncoming 의 fingerprint 로 찾는다). 어느 채널에도 맞지 않은 글은 뺀다.
+func (s *Store) SIEMAlertPosts(ctx context.Context, id int64) ([]AlertPost, error) {
+	rows, err := s.pool.Query(ctx, `
+select m.channel_id::text, c.name, m.id, m.status, m.created_at from channel_message m join channel c on c.id = m.channel_id
+where m.kind = 'alert' and m.fingerprint = $1 order by m.id`, fmt.Sprintf("siem/%d", id))
+	if err != nil {
+		return nil, fmt.Errorf("경보 채널 글: %w", err)
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (p AlertPost, err error) {
+		return p, r.Scan(&p.Channel, &p.ChannelName, &p.Message, &p.Status, &p.At)
+	})
+	if out == nil {
+		out = []AlertPost{}
+	}
+	return out, err
+}
+
 // SIEMIncoming 은 경보를 채널 글로 만든다. 같은 경보는 한 줄을 고친다 (fingerprint).
 func SIEMIncoming(n SIEMNotice, publicURL string) Incoming {
 	sev := "info"

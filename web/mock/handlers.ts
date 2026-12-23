@@ -1002,7 +1002,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
               { ...base, seq: 92, at: at(14), action: "runtime.judge", summary: "런타임 판단 0.91 · 격리", detail: {} },
             ]
           : [{ ...base, seq: 93, at: at(20), source: "k8s-audit", category: "read", action: "secrets.get", actor: "guest", actorKind: "user", kind: "Secret", name: "db", outcome: "denied", summary: "Secret 읽기 거부", detail: {} }];
-      return { alert, events };
+      const posts = alert.id === 3 ? [] : [{ channel: "ch-sec", channelName: "보안 알림", message: 900 + alert.id, status: "firing", at: alert.firstAt }];
+      return { alert, events, posts };
     }
     if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
     if (path === "/integrations") return integrations();

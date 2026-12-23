@@ -2499,6 +2499,15 @@ export interface SIEMEvent {
 }
 
 /** 탐지 규칙과 켜짐, 최근 7일 경보 수. severity 가 비면 근거 이벤트의 심각도를 따른다. */
+/** 경보를 알린 채널 글 */
+export interface SIEMAlertPost {
+  channel: string;
+  channelName: string;
+  message: number;
+  status: string;
+  at: string;
+}
+
 export interface SIEMRule {
   id: string;
   title: string;
