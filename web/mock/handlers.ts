@@ -1053,6 +1053,30 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       return { items: ADDON_KINDS.map(([k, installer]) => ({ group: "apiextensions.k8s.io", resource: "customresourcedefinitions", namespace: "", name: `${k.resource}.${k.group}`, uid: `crd-${k.resource}`, createdAt: null, cells: {}, ...(installer ? { installer } : {}) })), nextCursor: null };
     if (path === "/catalog/kinds") return { items: [...CATALOG_KINDS, ...ADDON_KINDS.map(([k]) => k)], nextCursor: null };
     if (path === "/catalog/objects") return { items: addonObjects(q.get("group") ?? "", q.get("resource") ?? "").filter((o) => nsMatcher(q)(o.namespace)), nextCursor: null };
+    if (path === "/access/terminal/sessions") {
+      const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+      return {
+        sessions: [
+          { session: "t-live", kind: "kubectl", started: ago(6), last: ago(1), commands: 4, changes: 1, denied: 0 },
+          { session: "p-1", kind: "pod", target: "shop/web-7d9f-abc12", container: "app", started: ago(95), ended: ago(80), last: ago(80), reason: "ended", commands: 6, changes: 0, denied: 0 },
+          { session: "t-1", kind: "kubectl", started: ago(240), ended: ago(212), last: ago(212), reason: "idle", commands: 12, changes: 2, denied: 1 },
+          { session: "n-1", kind: "node", target: "kube-worker", started: ago(1500), last: ago(1490), commands: 3, changes: 0, denied: 0 },
+        ],
+      };
+    }
+    if (path.startsWith("/access/terminal/sessions/")) {
+      const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+      return {
+        lines: [
+          { at: ago(238), type: "command", text: "kubectl get pods -n shop" },
+          { at: ago(236), type: "command", text: "kubectl rollout restart deploy/web -n shop" },
+          { at: ago(236), type: "change", text: "PATCH /apis/apps/v1/namespaces/shop/deployments/web" },
+          { at: ago(230), type: "command", text: "kubectl delete pod web-7d9f-abc12", cancelled: true },
+          { at: ago(225), type: "command", text: "kubectl get secret db -o yaml", approx: true },
+          { at: ago(225), type: "denied", text: "GET /api/v1/namespaces/shop/secrets/db", reason: "Secret 값은 터미널에서 읽지 않습니다" },
+        ],
+      };
+    }
     if (path === "/access/me") return ACCESS_ME;
     if (path === "/access/directory") return ACCESS_DIR;
     if (path === "/access/binder") return ACCESS_BINDER;

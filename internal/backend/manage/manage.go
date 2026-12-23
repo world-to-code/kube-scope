@@ -22,6 +22,7 @@ import (
 // Store 는 관리 API 가 쓰는 저장소다.
 type Store interface {
 	TerminalSessions(ctx context.Context, user string, limit int) ([]store.TerminalSession, error)
+	TerminalSessionLines(ctx context.Context, user, session string) ([]store.SessionLine, error)
 	ActorFor(ctx context.Context, issuer, subject string) (store.Actor, error)
 	Clusters(ctx context.Context) ([]store.Cluster, error)
 	CreateCluster(ctx context.Context, who store.Actor, id, local string) (string, error)
@@ -120,6 +121,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"GET /api/v1/access/binder":          s.binder,
 		// 내 kubectl 터미널 기록 (live 는 감사 기록을 읽지 못한다)
 		"GET /api/v1/access/terminal/sessions": s.terminalSessions,
+		"GET /api/v1/access/terminal/sessions/{id}": s.terminalSessionLines,
 
 		"GET /api/v1/access/clusters":         s.clusters,
 		"POST /api/v1/access/clusters":        s.createCluster,
@@ -585,7 +587,7 @@ func (s *Server) policy(r *http.Request, who store.Actor) (any, error) {
 }
 
 // me 는 내 권한과, 줄 수 있는 권한의 설명이다. 누가 줬는지는 들어 있지 않다.
-// terminalSessions 는 내 최근 kubectl 터미널이다 (대상, 시작과 끝, 친 명령 수, 바꾼 요청 수).
+// terminalSessions 는 내 최근 터미널이다 (kubectl, 노드 셸, Pod 터미널: 대상, 시작과 끝, 친 명령 수, 바꾼 요청 수).
 func (s *Server) terminalSessions(r *http.Request, who store.Actor) (any, error) {
 	out, err := s.store.TerminalSessions(r.Context(), who.ID, 20)
 	if err != nil {
@@ -595,6 +597,22 @@ func (s *Server) terminalSessions(r *http.Request, who store.Actor) (any, error)
 		out = []store.TerminalSession{}
 	}
 	return map[string]any{"sessions": out}, nil
+}
+
+// terminalSessionLines 는 내 세션 하나에서 친 명령과 바꾼·막힌 요청이다. 남의 세션은 빈 목록이다.
+func (s *Server) terminalSessionLines(r *http.Request, who store.Actor) (any, error) {
+	id := r.PathValue("id")
+	if id == "" || !plain(id, 100) {
+		return nil, access.ErrInvalid
+	}
+	out, err := s.store.TerminalSessionLines(r.Context(), who.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		out = []store.SessionLine{}
+	}
+	return map[string]any{"lines": out}, nil
 }
 
 func (s *Server) me(r *http.Request, who store.Actor) (any, error) {

@@ -65,12 +65,33 @@ const routes = (open: () => unknown) => ({
     sessions: [
       {
         session: "t1",
+        kind: "kubectl",
         started: "2026-12-23T01:00:00Z",
         ended: "2026-12-23T01:20:00Z",
+        last: "2026-12-23T01:20:00Z",
         reason: "idle",
         commands: 7,
         changes: 2,
+        denied: 1,
       },
+      {
+        session: "n1",
+        kind: "node",
+        target: "node-a",
+        started: "2026-12-22T01:00:00Z",
+        last: "2026-12-22T01:05:00Z",
+        commands: 3,
+        changes: 0,
+        denied: 0,
+      },
+    ],
+  }),
+  "/api/v1/access/terminal/sessions/t1": () => ({
+    lines: [
+      { at: "2026-12-23T01:01:00Z", type: "command", text: "kubectl get pods" },
+      { at: "2026-12-23T01:02:00Z", type: "command", text: "kubectl delete pod x", cancelled: true },
+      { at: "2026-12-23T01:03:00Z", type: "change", text: "DELETE /api/v1/namespaces/demo/pods/web" },
+      { at: "2026-12-23T01:04:00Z", type: "denied", text: "GET /api/v1/namespaces/demo/secrets", reason: "Secret" },
     ],
   }),
   "/api/v1/live/terminal": open,
@@ -121,6 +142,17 @@ it("kubectl 터미널을 고른 네임스페이스로 열고, 탭으로 오가�
   const recent = await screen.findByRole("region", { name: "최근 세션" });
   expect(within(recent).getByText(/입력 없음/)).toBeInTheDocument();
   expect(within(recent).getByText("7")).toBeInTheDocument();
+  expect(within(recent).getByText("막힘 1")).toBeInTheDocument();
+  // 노드 셸도 나오고, 끝 기록 없이 오래 조용하면 "끝 기록 없음"
+  expect(within(recent).getByText("노드 셸")).toBeInTheDocument();
+  expect(within(recent).getByText("끝 기록 없음")).toBeInTheDocument();
+
+  await user.click(within(recent).getAllByRole("button", { name: "명령 보기" })[0] as HTMLElement);
+  const log = await within(recent).findByRole("list", { name: "세션 기록" });
+  expect(within(log).getByText("kubectl get pods")).toBeInTheDocument();
+  expect(within(log).getByText("Ctrl-C 로 버림")).toBeInTheDocument();
+  expect(within(log).getByText("DELETE /api/v1/namespaces/demo/pods/web")).toBeInTheDocument();
+  expect(within(log).getByText("Secret")).toBeInTheDocument();
 });
 
 it("권한이 없으면 권한 요청으로, 꺼져 있으면 켜는 방법을 알린다", async () => {

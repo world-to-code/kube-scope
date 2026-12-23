@@ -443,11 +443,19 @@ export const catalogMatchQuery = (p: CatalogObjectsParams, enabled: boolean) =>
     staleTime: 30_000,
   });
 
-/** 내 최근 kubectl 터미널. */
+/** 내 최근 터미널 (kubectl, 노드 셸, Pod 터미널). */
 export const terminalSessionsQuery = () =>
   queryOptions({
     queryKey: ["terminalSessions"] as const,
     queryFn: ({ signal }) => api.terminalSessions(signal),
+    staleTime: 10_000,
+  });
+
+/** 내 세션 하나에서 친 명령과 요청. */
+export const terminalSessionLinesQuery = (session: string) =>
+  queryOptions({
+    queryKey: ["terminalSessions", session] as const,
+    queryFn: ({ signal }) => api.terminalSessionLines(session, signal),
     staleTime: 10_000,
   });
 
