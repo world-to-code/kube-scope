@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { incidentsQuery, rolloutsQuery, storyQuery } from "../../api/queries";
 import type { GitCommit, Incident, Rollout, RolloutSync, StoryDeploy } from "../../api/types";
 import { Course } from "../../components/Course";
-import { ChevronLeftIcon, FileIcon, ReplayIcon, RewindIcon } from "../../components/icons";
+import { ChevronLeftIcon, LogsIcon, ReplayIcon, RewindIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { TimeText } from "../../components/TimeText";
@@ -155,7 +155,7 @@ function Detail({ rollout: r, all, now }: { rollout: Rollout; all: readonly Roll
           </Link>
           {pod ? (
             <Link to={{ pathname: `/inspect/${encodeURIComponent(pod.uid)}`, search: withView(carrySearch(url), "logs") }} className={ACTION} title={`${pod.name} 의 로그`}>
-              <FileIcon width={16} height={16} />새 Pod 로그
+              <LogsIcon width={16} height={16} />새 Pod 로그
             </Link>
           ) : null}
           <Link to={graph} className={ACTION} title="배포가 시작된 순간의 관계 그래프를 봅니다">

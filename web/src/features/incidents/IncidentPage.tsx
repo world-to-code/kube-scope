@@ -3,7 +3,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { fixesQuery, incidentEvidenceQuery, incidentsQuery } from "../../api/queries";
 import type { Fix, Incident } from "../../api/types";
-import { ChevronLeftIcon, FileIcon, ReplayIcon, RewindIcon } from "../../components/icons";
+import { ChevronLeftIcon, LogsIcon, ReplayIcon, RewindIcon, ShieldIcon, TimelineIcon, UsageIcon, WarnIcon, WorkloadIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { Course } from "../../components/Course";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -144,6 +144,7 @@ function Warnings({ it }: { it: Incident }) {
 }
 
 type TabKey = "jail" | "course" | "usage" | "members" | "warnings";
+const TAB_ICON: Record<TabKey, typeof TimelineIcon> = { jail: ShieldIcon, course: TimelineIcon, usage: UsageIcon, members: WorkloadIcon, warnings: WarnIcon };
 
 function Detail({ it, now }: { it: Incident; now: number }) {
   const [url] = useUrlState();
@@ -232,7 +233,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
           ) : null}
           {pod ? (
             <Link to={{ pathname: `/inspect/${encodeURIComponent(pod.uid)}`, search: withView(carrySearch(url), "logs") }} className={ACTION} title={`${pod.name} 의 로그`}>
-              <FileIcon width={16} height={16} />
+              <LogsIcon width={16} height={16} />
               로그 보기
             </Link>
           ) : null}
@@ -287,6 +288,10 @@ function Detail({ it, now }: { it: Incident; now: number }) {
         <div role="tablist" aria-label="장애 상세" className="mb-4 flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
           {tabs.map((t) => (
             <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => go(t.key)} className={`inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
+{(() => {
+                const Icon = TAB_ICON[t.key];
+                return <Icon width={16} height={16} />;
+              })()}
               {t.label}
               {t.count ? <span className="tnum text-xs font-normal text-ink-3">{t.count}</span> : null}
             </button>

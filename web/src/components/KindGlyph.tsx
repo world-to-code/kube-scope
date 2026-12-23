@@ -1,22 +1,19 @@
 import { memo } from "react";
 import type { Kind } from "../api/types";
-import { kindShape } from "../lib/kindShape";
+import { lensOf } from "../lib/lens";
+import { Glyph } from "./icons";
+import { KIND_ICON, type IconDef } from "./iconData";
 
-const W = 22;
-const H = 14;
+/** 종류의 그림. 생태계 종류(렌즈)는 표에서 빌린 윤곽의 종류 그림을, 모르는 종류는 끼워 넣는 조각을 쓴다. */
+export function kindIcon(kind: Kind): IconDef {
+  const own = KIND_ICON[kind];
+  if (own) return own;
+  const lens = lensOf(kind);
+  const borrowed = lens ? KIND_ICON[lens.shape] : undefined;
+  return borrowed ?? (KIND_ICON.CustomResource as IconDef);
+}
 
-/** 그래프의 도형을 작게 줄인 표시. 옆에 종류 이름이 늘 있으므로 읽어 주지 않는다. */
-export const KindGlyph = memo(function KindGlyph({ kind, className = "" }: { kind: Kind; className?: string }) {
-  const s = kindShape(kind, W, H);
-  return (
-    <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden className={`shrink-0 ${className}`} fill="var(--surface)" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
-      {s.back.map((d) => (
-        <path key={d} d={d} />
-      ))}
-      <path d={s.body} />
-      {s.lines.map((d) => (
-        <path key={d} d={d} fill="none" />
-      ))}
-    </svg>
-  );
+/** 종류 그림을 작게. 옆에 종류 이름이 늘 있으므로 읽어 주지 않는다. 색은 상태를 위해 아껴 글자 색을 따른다. */
+export const KindGlyph = memo(function KindGlyph({ kind, size = 16, className = "" }: { kind: Kind; size?: number; className?: string }) {
+  return <Glyph def={kindIcon(kind)} width={size} height={size} className={`shrink-0 ${className}`} />;
 });

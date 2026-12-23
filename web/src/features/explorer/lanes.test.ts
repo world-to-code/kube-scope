@@ -134,7 +134,7 @@ describe("선과 도형", () => {
   it("종류마다 윤곽이 모두 다르다 (큰 노드와 작은 배지 모두)", () => {
     for (const [w, h] of [[264, 68], [22, 14]] as const) {
       // 생태계 종류(렌즈)까지 모두 윤곽이 다르다: 렌즈는 표의 shape 를 빌리고 표시 줄의 개수로 나뉜다
-      const outlines = KIND_ORDER.map((k) => JSON.stringify({ ...kindShape(k, w, h), padX: 0 }));
+      const outlines = KIND_ORDER.map((k) => JSON.stringify({ ...kindShape(k, w, h), padL: 0, padR: 0 }));
       expect(new Set(outlines).size).toBe(KIND_ORDER.length);
       for (const o of outlines) expect(o).not.toMatch(/NaN|undefined/);
     }

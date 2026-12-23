@@ -33,6 +33,7 @@ import { OLD_REPLICA_SETS } from "../../lib/oldReplicaSets";
 import { edgeId, filterGraph, focusGraph, namespaceQuotas, problemChains, problemOrder, QUOTA_WARN, structureKey, type NamespaceQuota } from "../../lib/graph";
 import { KIND_ORDER, KIND_SHORT, CLUSTER_NAMESPACE_PARAM, graphNamespace, kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { kindShape } from "../../lib/kindShape";
+import { ShapeLayers } from "../../components/ShapeLayers";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem, worstStatus } from "../../lib/status";
 import { NodeMenu } from "./NodeMenu";
@@ -86,14 +87,8 @@ function NodeShape({ data, selected }: { data: KData; selected: boolean }) {
           <path d={shape.body} fill="none" stroke="var(--bg)" strokeWidth={5} />
         </>
       ) : null}
-      <g fill="var(--surface)" stroke={stroke} strokeWidth={bad ? 2.5 : tone ? 2 : 1.2} strokeDasharray={data.status === "terminating" ? "5 4" : undefined}>
-        {shape.back.map((d) => (
-          <path key={d} d={d} />
-        ))}
-        <path d={shape.body} fill={bad ? `var(--st-${data.status}-soft)` : undefined} />
-        {shape.lines.map((d) => (
-          <path key={d} d={d} fill="none" />
-        ))}
+      <g fill="var(--surface)" stroke={stroke} color={stroke} strokeWidth={bad ? 2.5 : tone ? 2 : 1.2} strokeDasharray={data.status === "terminating" ? "5 4" : undefined}>
+        <ShapeLayers shape={shape} bodyFill={bad ? `var(--st-${data.status}-soft)` : undefined} dashedBody={data.status !== "terminating"} />
       </g>
     </svg>
   );
@@ -103,7 +98,7 @@ const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
   const bad = isProblem(data.status);
   const chain = data.chain;
   const title = `${data.kind} ${data.namespace ? `${data.namespace}/` : ""}${data.name}, ${STATUS_LABEL[data.status]}${data.reason ? ` (${data.reason})` : ""}`;
-  const padX = kindShape(data.kind, NODE_W, NODE_H).padX;
+  const { padL, padR } = kindShape(data.kind, NODE_W, NODE_H);
   return (
     <div title={chain && !bad ? `${title}. ${CHAIN_TEXT}` : title} className="relative h-full w-full">
       <NodeShape data={data} selected={selected === true} />
@@ -113,11 +108,11 @@ const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
       <Handle id={TREE_HANDLE} type="source" position={Position.Bottom} isConnectable={false} style={{ left: TREE_X }} />
       <WarnBadge n={data.warnings} />
       {/* 겹친 카드(Deployment, ReplicaSet)는 앞장이 조금 아래에 있어 글자도 맞춰 내린다. */}
-      <div className={`relative flex h-full w-full items-center gap-2 ${data.kind === "Deployment" ? "pt-2.5" : data.kind === "ReplicaSet" ? "pt-1" : ""}`} style={{ paddingLeft: padX + 2, paddingRight: padX + 2 }}>
+      <div className={`relative flex h-full w-full items-center gap-2 ${data.kind === "Deployment" ? "pt-2.5" : data.kind === "ReplicaSet" ? "pt-1" : ""}`} style={{ paddingLeft: padL + 2, paddingRight: padR + 2 }}>
         <StatusIcon status={data.status} size={bad ? 22 : chain ? 16 : 14} className={bad || chain || data.status !== "healthy" ? "" : "opacity-70"} />
         <span className="flex min-w-0 flex-1 flex-col justify-center">
           <span className="flex items-baseline gap-1.5 text-xs leading-4 font-semibold text-ink-3">
-            <span className="shrink-0">{KIND_SHORT[data.kind] ?? data.kind}</span>
+            <span className="inline-flex shrink-0 items-center gap-1 self-center"><KindGlyph kind={data.kind} size={13} />{KIND_SHORT[data.kind] ?? data.kind}</span>
             {bad ? (
               <span className={`truncate font-bold ${STATUS_TEXT[data.status]}`}>{data.reason || STATUS_LABEL[data.status]}</span>
             ) : chain ? (

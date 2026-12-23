@@ -20,8 +20,7 @@ describe("종류 목록", () => {
     for (const [w, h] of [[220, 56], [34, 20]] as const) {
       const seen = new Map<string, Kind>();
       for (const k of KIND_ORDER) {
-        const { body, back, lines } = kindShape(k, w, h);
-        const key = JSON.stringify([body, back, lines]);
+        const key = JSON.stringify({ ...kindShape(k, w, h), padL: 0, padR: 0 });
         expect(seen.get(key), `${k} (${w}x${h})`).toBeUndefined();
         seen.set(key, k);
       }
