@@ -3,7 +3,7 @@
  * Alertmanager 알림 → 챗봇 알림 카드 → (스레드) 조사 결과·세부 → 사람의 질문과 답 → 수정안 진행 → 해결.
  * 챗봇 글의 본문은 chat-gateway 가 Slack 글(mrkdwn)에서 옮긴 모양 그대로다.
  */
-import type { Channel, ChannelMessage, Proposal, QuestionAudit } from "../src/api/types";
+import type { AuditEntry, Channel, ChannelMessage, Proposal, QuestionAudit } from "../src/api/types";
 
 export function buildChannels(now: number): { channels: Channel[]; messages: Record<string, ChannelMessage[]> } {
   const at = (min: number) => new Date(now - min * 60_000).toISOString();
@@ -114,3 +114,19 @@ export function buildQuestions(now: number): QuestionAudit[] {
     },
   ];
 }
+
+/** 감사 기록 터미널 탭: kubectl 세션 하나와 노드 셸 하나 (최신 먼저) */
+export function buildTerminalAudit(now: number, type: string): AuditEntry[] {
+  if (type !== "terminal") return [];
+  const at = (min: number) => new Date(now - min * 60_000).toISOString();
+  const by = { actorId: "u-dev", actor: "dev", actorLogin: "dev", actorNow: "dev", outcome: "allowed" as const };
+  return [
+    { ...by, seq: 905, at: at(12), action: "terminal.api", target: "shop/deployments/cart", detail: { session: "t-1", method: "PATCH", path: "/apis/apps/v1/namespaces/shop/deployments/cart", verb: "patch" } },
+    { ...by, seq: 904, at: at(12), action: "terminal.command", target: "kubectl", detail: { session: "t-1", command: "kubectl -n shop rollout restart deploy/cart" } },
+    { ...by, seq: 903, at: at(25), action: "terminal.command", target: "kubectl", detail: { session: "t-1", command: "kubectl -n shop get pods" } },
+    { ...by, seq: 902, at: at(30), action: "terminal.command", target: "kubectl", detail: { session: "t-1", command: "kubectl get ns" } },
+    { ...by, seq: 901, at: at(300), action: "node.shell.command", target: "worker-2", detail: { kind: "Node", name: "worker-2", session: "n-1", command: "crictl ps" } },
+    { ...by, seq: 900, at: at(310), action: "node.shell.command", target: "worker-2", detail: { kind: "Node", name: "worker-2", session: "n-1", command: "journalctl -u kubelet --since -1h" } },
+  ];
+}
+

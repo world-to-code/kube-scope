@@ -7,7 +7,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
+import { findLink } from "../../lib/recordLinks";
 import { api } from "../../api/client";
 import {
   accessMeQuery,
@@ -213,6 +214,9 @@ function AlertDetail({ id }: { id: number }) {
     <div className="flex flex-col gap-3 p-4">
       <section aria-label="근거 이벤트">
         <h4 className="mb-1.5 text-sm font-bold text-ink">근거 이벤트</h4>
+        <p className="mb-1.5 text-xs text-ink-2">
+          처음 <When at={alert.firstAt} /> · 마지막 <When at={alert.lastAt} /> · {alert.count}번
+        </p>
         {events.length === 0 ? (
           <p className="text-sm text-ink-2">
             보존 기간이 지나 근거 이벤트가 지워졌습니다.
@@ -224,6 +228,11 @@ function AlertDetail({ id }: { id: number }) {
                 <When at={e.at} />
                 <strong className="text-ink">{e.actor || "—"}</strong>
                 <span className="break-all text-ink">{e.summary}</span>
+                {e.kind && e.name ? (
+                  <Link to={findLink({ kind: e.kind, namespace: e.namespace ?? "", name: e.name })} className="text-xs text-accent hover:underline">
+                    {target(e)}
+                  </Link>
+                ) : null}
                 {command(e) ? (
                   <code className="font-mono text-xs break-all text-ink-2">
                     {command(e)}
@@ -378,7 +387,7 @@ function Alerts() {
                 <th scope="col" className={`${TH} w-8`}>
                   <span className="sr-only">펼치기</span>
                 </th>
-                {["심각도", "경보", "처음", "마지막", "횟수", "상태"].map(
+                {["심각도", "경보", "마지막", "횟수", "상태"].map(
                   (h) => (
                     <th
                       key={h}
@@ -425,12 +434,9 @@ function Alerts() {
                         <span className="font-semibold break-all text-ink">
                           {a.title}
                         </span>
-                        {a.namespace ? (
-                          <span className="block text-xs text-ink-2">{`네임스페이스 ${a.namespace}`}</span>
+                        {a.actor || a.namespace ? (
+                          <span className="block text-xs break-all text-ink-2">{[a.actor, a.namespace ? `네임스페이스 ${a.namespace}` : ""].filter(Boolean).join(" · ")}</span>
                         ) : null}
-                      </td>
-                      <td className={TD}>
-                        <When at={a.firstAt} />
                       </td>
                       <td className={TD}>
                         <When at={a.lastAt} />
@@ -450,7 +456,7 @@ function Alerts() {
                     </tr>
                     {shown ? (
                       <tr className="border-b border-line">
-                        <td colSpan={7}>
+                        <td colSpan={6}>
                           <AlertDetail id={a.id} />
                         </td>
                       </tr>
@@ -462,7 +468,7 @@ function Alerts() {
               !items.some((a) => a.id === linked) &&
               open.has(linked) ? (
                 <tr className="border-b border-line">
-                  <td colSpan={7}>
+                  <td colSpan={6}>
                     <p className="px-4 pt-3 text-sm font-semibold text-ink">{`링크로 연 경보 #${linked}`}</p>
                     <AlertDetail id={linked} />
                   </td>

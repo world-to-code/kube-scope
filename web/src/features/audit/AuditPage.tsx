@@ -290,12 +290,15 @@ function KindTable({
   me,
   directory,
   initialQuery = "",
+  group,
 }: {
   type: string;
   cols: Col[];
   me: AccessMe;
   directory: AccessDirectory;
   initialQuery?: string;
+  /** 같은 키의 줄을 묶고 묶음 머리 줄을 단다 (터미널은 세션) */
+  group?: { key: (e: AuditEntry) => string; head: (items: readonly AuditEntry[]) => ReactNode };
 }) {
   const [f, setF] = useState({ q: initialQuery, from: "", outcome: "" });
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
@@ -338,8 +341,10 @@ function KindTable({
               </tr>
             </thead>
             <tbody>
-              {items.map((e) => {
+              {items.map((e, i) => {
                 const shown = open.has(e.seq);
+                const gk = group?.key(e) ?? "";
+                const startsGroup = group && gk !== "" && (i === 0 || group.key(items[i - 1] as AuditEntry) !== gk);
                 const toggle = () => {
                   const next = new Set(open);
                   if (shown) next.delete(e.seq);
@@ -348,6 +353,13 @@ function KindTable({
                 };
                 return (
                   <Fragment key={e.seq}>
+                    {startsGroup ? (
+                      <tr className="border-t border-line-strong bg-raised">
+                        <td colSpan={cols.length + 1} className="px-4 py-2">
+                          {group.head(items.filter((x) => group.key(x) === gk))}
+                        </td>
+                      </tr>
+                    ) : null}
                     <tr
                       className="cursor-pointer border-t border-line hover:bg-raised"
                       onClick={toggle}
@@ -459,6 +471,7 @@ function QuestionDetails({ q }: { q: QuestionAudit }) {
               ? r.stoppedBy
               : "끝까지 답함",
           ],
+          ["걸린 시간", r ? secs(r.seconds) : "—"],
           ["답한 시각", answered === null ? "—" : formatFull(answered)],
           ["질문 번호", q.question ? `#${q.question}` : "—"],
         ].map(([k, v]) => (
@@ -547,17 +560,8 @@ function Questions() {
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const audit = useInfiniteQuery(questionAuditQuery(f));
   const items = audit.data?.pages.flatMap((p) => p.items) ?? [];
-  const cols = [
-    "시각",
-    "질문한 사람",
-    "질문",
-    "보던 리소스",
-    "채널",
-    "도구 호출",
-    "비용",
-    "걸린 시간",
-    "결과",
-  ];
+  // 다섯 칸: 어디서·무엇을 보던 중인지는 질문 아래 줄, 걸린 시간·모델은 펼침에
+  const cols = ["시각", "사람", "질문", "도구 · 비용", "결과"];
   return (
     <>
       <Filters
@@ -575,7 +579,7 @@ function Questions() {
         />
       ) : (
         <div className="overflow-x-auto" aria-busy={audit.isPlaceholderData}>
-          <table className="w-full min-w-[1080px] text-sm">
+          <table className="w-full min-w-[760px] text-sm">
             <thead className="border-b border-line bg-raised">
               <tr>
                 <th scope="col" className={`${TH} w-8`}>
@@ -585,7 +589,7 @@ function Questions() {
                   <th
                     key={h}
                     scope="col"
-                    className={`${TH} ${["도구 호출", "비용", "걸린 시간"].includes(h) ? "text-right" : ""}`}
+                    className={`${TH} ${h === "도구 · 비용" ? "text-right" : h === "시각" ? "w-[170px]" : h === "사람" ? "w-[120px]" : ""}`}
                   >
                     {h}
                   </th>
@@ -631,38 +635,17 @@ function Questions() {
                       <td className={TD}>
                         <Who e={q} />
                       </td>
-                      <td className={`${TD} max-w-[320px]`}>
+                      <td className={`${TD} max-w-[560px]`}>
                         <span className="line-clamp-2 text-ink">{q.text}</span>
-                      </td>
-                      <td className={TD}>
-                        {a.about_kind ? (
-                          <span className="text-ink">
-                            <span className="font-semibold">
-                              {a.about_kind}
-                            </span>{" "}
-                            <span className="break-all">{`${a.about_namespace ? `${a.about_namespace}/` : ""}${a.about_name}`}</span>
-                          </span>
-                        ) : (
-                          <span className="text-ink-3">—</span>
-                        )}
-                      </td>
-                      <td className={TD}>
-                        {q.channel === "" ? (
-                          "기타 알림"
-                        ) : q.channelName ? (
-                          q.room ? (
-                            `질문방 · ${q.channelName}`
-                          ) : (
-                            q.channelName
-                          )
-                        ) : (
-                          <span className="text-ink-3">지워진 채널</span>
-                        )}
+                        <span className="mt-0.5 block text-xs break-all text-ink-2">
+                          {q.channel === "" ? "기타 알림" : q.channelName ? (q.room ? `${q.channelName} 질문방` : q.channelName) : <span className="text-ink-3">지워진 채널</span>}
+                          {a.about_kind ? ` · ${a.about_kind} ${a.about_namespace ? `${a.about_namespace}/` : ""}${a.about_name} 보던 중` : ""}
+                        </span>
                       </td>
                       <td className={`${TD} tnum text-right whitespace-nowrap`}>
                         {q.run ? (
                           <>
-                            {`${q.run.toolCalls}회`}
+                            {`${q.run.toolCalls}회 · ${usd(q.run.costUsd)}`}
                             {q.run.denied.length > 0 ? (
                               <span className="ml-1.5 rounded-full bg-st-degraded-soft px-1.5 text-xs font-bold text-st-degraded">{`막음 ${q.run.denied.length}`}</span>
                             ) : null}
@@ -670,12 +653,6 @@ function Questions() {
                         ) : (
                           "—"
                         )}
-                      </td>
-                      <td className={`${TD} tnum text-right`}>
-                        {q.run ? usd(q.run.costUsd) : "—"}
-                      </td>
-                      <td className={`${TD} tnum text-right`}>
-                        {q.run ? secs(q.run.seconds) : "—"}
                       </td>
                       <td className={TD}>
                         <Badge bad={res.bad} plain={res.plain}>
@@ -717,6 +694,43 @@ const BUTTON_LABEL: Record<string, string> = {
 };
 
 /** 터미널 기록이 어디서 열린 것인지: kubectl 은 작업 Pod, 노드 셸은 노드, Pod 터미널은 그 Pod. */
+const READ_VERBS = new Set(["get", "list", "watch"]);
+
+/** 세션 길이: 1분 아래는 초, 1시간 아래는 분, 그 위는 시간과 분 */
+function span(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}초`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
+}
+
+/** 터미널 세션 한 묶음의 머리: 누가 · 어디 · 언제부터 언제까지 · 친 명령 · 바꾼 요청. 이 쪽에 받은 기록으로 센다. */
+function SessionHead({ items }: { items: readonly AuditEntry[] }) {
+  const first = items[items.length - 1];
+  const last = items[0];
+  if (!first || !last) return null;
+  const from = parseTime(first.at);
+  const to = parseTime(last.at);
+  const commands = items.filter((e) => e.action !== "terminal.api" && typeof e.detail.command === "string").length;
+  const writes = items.filter((e) => e.action === "terminal.api" && !READ_VERBS.has(String(e.detail.verb ?? "get"))).length;
+  const session = String(first.detail.session ?? "");
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+      <strong className="text-ink">{`${first.actorNow || first.actor} · ${terminalWhere(first)}`}</strong>
+      <span className="tnum text-ink-2">
+        {from === null || to === null ? "—" : `${formatFull(from)} ~ ${formatFull(to).slice(-8)} · ${span(to - from)}`}
+      </span>
+      <span className="text-ink-2">{`친 명령 ${commands}`}</span>
+      <span className={writes > 0 ? "font-semibold text-st-degraded" : "text-ink-2"}>{`바꾼 요청 ${writes}`}</span>
+      <Link to={`/audit?kind=all&session=${encodeURIComponent(session)}`} className="ml-auto text-xs font-semibold text-accent hover:underline">
+        세션 기록 전체
+      </Link>
+    </div>
+  );
+}
+
+const SESSION_GROUP = { key: (e: AuditEntry) => (typeof e.detail.session === "string" ? e.detail.session : ""), head: (items: readonly AuditEntry[]) => <SessionHead items={items} /> };
+
 function terminalWhere(e: AuditEntry): string {
   if (e.action.startsWith("terminal."))
     return e.action === "terminal.api" ? `kubectl → ${e.target}` : "kubectl";
@@ -918,6 +932,7 @@ function KindView({
       me={me}
       directory={directory}
       initialQuery={q}
+      {...(kind === "terminal" ? { group: SESSION_GROUP } : {})}
     />
   );
 }

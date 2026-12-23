@@ -27,7 +27,7 @@ import type {
   UsageResponse,
 } from "../src/api/types";
 import type { MockResource, Obs, World } from "./world.ts";
-import { buildChannels, buildProposals, buildQuestions } from "./channels.ts";
+import { buildChannels, buildProposals, buildQuestions, buildTerminalAudit } from "./channels.ts";
 import { buildFixes } from "./fixes.ts";
 import { phaseFinder } from "./phase.ts";
 import { POLICIES, selects, policyChanges, policyImpact, reachCheck, reachMap, reachMatrix, reachPreview, reachTest, manifestHints, type MockWorkload } from "./reach.ts";
@@ -884,7 +884,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/network/flows") return { state: "not_configured", ...window, items: [], truncated: false };
     if (path === "/rooms/access") return { canAsk: false };
     if (path === "/access/audit/questions") return { items: buildQuestions(clock()), next: 0 };
-    if (path === "/access/audit") return { items: [], next: 0 };
+    if (path === "/access/audit") return { items: buildTerminalAudit(clock(), q.get("type") ?? ""), next: 0 };
     if (["/channel-messages", "/channel-hooks", "/chat-links"].includes(path) || /^\/channels\/[^/]+\/hooks$/.test(path) || /^\/access\/users\/[^/]+\/tokens$/.test(path)) return { items: [] };
     return undefined;
   }
@@ -986,6 +986,22 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/quarantine") return quarantine(q);
     // 보안 관제 요약 (실제로는 최고 관리자만)
     if (path === "/siem/summary") return { open: 2, acked: 1, high: 1, events: 148, denied: 5 };
+    if (path === "/siem/alerts") return { items: siemAlerts(clock()), next: 0 };
+    const sa = /^\/siem\/alerts\/(\d+)$/.exec(path);
+    if (sa) {
+      const alert = siemAlerts(clock()).find((x) => x.id === Number(sa[1]));
+      if (!alert) return undefined;
+      const at = (min: number) => new Date(clock() - min * 60_000).toISOString();
+      const base = { source: "k8s-event", ref: "event:1", category: "runtime", action: "runtime.exec", actor: "system:serviceaccount:shop/web", actorKind: "serviceaccount", namespace: "shop", kind: "Pod", name: "web-7d9f-k8q", outcome: "allowed", severity: "high" as const };
+      const events =
+        alert.id === 1
+          ? [
+              { ...base, seq: 91, at: at(15), summary: "셸에서 /tmp/xmrig 실행", detail: { command: "/tmp/xmrig -o pool:3333" } },
+              { ...base, seq: 92, at: at(14), action: "runtime.judge", summary: "런타임 판단 0.91 · 격리", detail: {} },
+            ]
+          : [{ ...base, seq: 93, at: at(20), source: "k8s-audit", category: "read", action: "secrets.get", actor: "guest", actorKind: "user", kind: "Secret", name: "db", outcome: "denied", summary: "Secret 읽기 거부", detail: {} }];
+      return { alert, events };
+    }
     if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
     if (path === "/integrations") return integrations();
     if (path === "/channels" || path.startsWith("/channels/")) {
@@ -1131,4 +1147,13 @@ const COST_MOCK = {
   ],
   nodes: [{ name: "worker-2", cpuShare: 0.15, memoryShare: 0.18, pods: 6, monthly: 420000 }],
 };
+
+function siemAlerts(now: number) {
+  const at = (min: number) => new Date(now - min * 60_000).toISOString();
+  return [
+    { id: 1, rule: "runtime-exec", key: "shop/web-7d9f-k8q", severity: "high" as const, title: "셸에서 낯선 바이너리 실행", status: "open" as const, firstAt: at(15), lastAt: at(14), count: 1, actor: "system:serviceaccount:shop/web", namespace: "shop" },
+    { id: 2, rule: "denied-burst", key: "guest", severity: "medium" as const, title: "거부가 10분에 20번 넘음", status: "open" as const, firstAt: at(40), lastAt: at(20), count: 23, actor: "guest", namespace: "data" },
+    { id: 3, rule: "new-ip-login", key: "mkim", severity: "low" as const, title: "처음 보는 IP 에서 로그인", status: "ack" as const, firstAt: at(1500), lastAt: at(1500), count: 1, actor: "mkim", handledBy: "admin", handledAt: at(1400) },
+  ];
+}
 
