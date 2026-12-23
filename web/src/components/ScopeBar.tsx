@@ -142,7 +142,8 @@ function TimePicker() {
   const { open, box, setOpen } = useDropdown();
   const id = useId();
   const [when, setWhen] = useState("");
-  const incidents = useQuery({ ...incidentsQuery({ namespace: url.namespace, spanMs: 7 * 24 * 3_600_000, at: null }), enabled: open });
+  // 개요가 이미 받는 24시간 장애를 같이 쓴다 (7일치를 따로 계산하게 하지 않는다). 열려 있는 동안 다시 받지 않는다.
+  const incidents = useQuery({ ...incidentsQuery({ namespace: url.namespace, spanMs: 24 * 3_600_000, at: null }), enabled: open, refetchInterval: false, staleTime: 5 * 60_000 });
   const starts = (incidents.data?.items ?? [])
     .map((i) => ({ i, t: parseTime(i.start) }))
     .filter((x): x is { i: (typeof x)["i"]; t: number } => x.t !== null)

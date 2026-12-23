@@ -35,7 +35,7 @@ describe("ResourceList", () => {
     renderApp(<ResourceList />, "/explore?namespace=shop");
     await screen.findByRole("option", { name: /cart-api-7d9-abcde/ });
     expect(optionNames()).toEqual(["cart-api-7d9-abcde", "catalog-5c4-zzzzz", "cart-api-7d9-fghij", "cart-api", "cart-config"]);
-    expect(calls[0]).toBe("/api/v1/resources?limit=500&namespace=shop");
+    expect(calls[0]).toBe("/api/v1/resources?limit=2000&namespace=shop");
     expect(screen.getByText("전체 5개")).toBeInTheDocument();
   });
 
@@ -60,7 +60,7 @@ describe("ResourceList", () => {
     renderApp(<ResourceList />, `/explore?q=${encodeURIComponent("app=cart image:nginx fghij a:!x,y")}`);
     await screen.findByRole("option", { name: /cart-api-7d9-fghij/ });
     expect(optionNames()).toEqual(["cart-api-7d9-fghij"]);
-    expect(calls).toContain("/api/v1/resources?image=nginx&label=app%3Dcart&limit=500");
+    expect(calls).toContain("/api/v1/resources?image=nginx&label=app%3Dcart&limit=2000");
     expect(screen.getByText("이름 fghij · 라벨 app=cart · 이미지 nginx")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("낱말 하나에 하나만");
   });

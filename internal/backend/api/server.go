@@ -380,7 +380,10 @@ func keys(m map[string]bool) []string {
 	return out
 }
 
-func parseLimit(r *http.Request) (int, error) {
+func parseLimit(r *http.Request) (int, error) { return parseLimitMax(r, 500) }
+
+// parseLimitMax 는 상한을 따로 둔다. 리소스 목록은 메모리에 든 상태를 자르는 것이라 한 번에 많이 줘도 싸다.
+func parseLimitMax(r *http.Request, max int) (int, error) {
 	v := r.URL.Query().Get("limit")
 	if v == "" {
 		return 100, nil
@@ -389,8 +392,8 @@ func parseLimit(r *http.Request) (int, error) {
 	if err != nil || n < 1 {
 		return 0, badRequest("limit 은 1 이상의 정수여야 한다: %q", v)
 	}
-	if n > 500 {
-		n = 500
+	if n > max {
+		n = max
 	}
 	return n, nil
 }
@@ -530,7 +533,7 @@ func (s *Server) resources(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	limit, err := parseLimit(r)
+	limit, err := parseLimitMax(r, 5000)
 	if err != nil {
 		return nil, err
 	}

@@ -61,7 +61,7 @@ describe("ResourcesPage", () => {
     const { calls } = stub();
     renderApp(page, "/resources/workloads?namespace=shop");
     await waitFor(() => expect(rowNames()).toEqual(["cart-7d9-aaa", "cart-7d9-zzz", "old-backend-pod"]));
-    expect(calls).toContain("/api/v1/resources?kind=Pod&limit=500&namespace=shop");
+    expect(calls).toContain("/api/v1/resources?kind=Pod&limit=2000&namespace=shop");
 
     const headers = within(grid()).getAllByRole("columnheader").map((h) => h.textContent);
     expect(headers).toEqual(["상태", "이름", "네임스페이스", "준비", "재시작", "CPU", "메모리", "노드", "나이"]);

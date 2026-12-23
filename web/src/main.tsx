@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "react-router";
 import { ApiError } from "./api/client";
-import { meQuery } from "./api/queries";
+import { accessMeQuery, meQuery } from "./api/queries";
 import { LoginGate } from "./features/auth/LoginGate";
 import { captureInvite } from "./lib/invite";
 import { captureCluster, getCluster } from "./lib/cluster";
@@ -42,6 +42,10 @@ if (import.meta.env.MODE === "demo") (await import("./demo/install")).installDem
 
 captureInvite();
 captureCluster();
+
+// 로그인 상태와 내 권한을 함께 묻기 시작한다. 로그인 게이트가 차례로 묻으면 첫 화면이 그만큼 늦게 뜬다.
+void queryClient.prefetchQuery(meQuery());
+void queryClient.prefetchQuery(accessMeQuery());
 
 const root = document.getElementById("root");
 if (!root) throw new Error("#root 가 없습니다");
