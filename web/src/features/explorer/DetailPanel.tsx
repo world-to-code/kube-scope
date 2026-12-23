@@ -14,7 +14,7 @@ import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../compo
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
-import { detailBlocks, type DetailBlock, type EndpointRow } from "../../lib/detail";
+import { containerLines, detailBlocks, type ContainerLine, type DetailBlock, type EndpointRow } from "../../lib/detail";
 import { OLD_REPLICA_SETS, isOldReplicaSet, withoutOld } from "../../lib/oldReplicaSets";
 import { UNLINKED_KINDS } from "../../lib/graph";
 import { kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
@@ -81,7 +81,7 @@ const SECTION_ORDER = [
   "init-containers", "volumes", "conditions", "selector", "labels", "annotations", "scheduling", "managers", "finalizers", "raw",
 ];
 // Pod 는 컨테이너가 곧 핵심이다 (상태, 재시작, 마지막 종료 이유).
-const POD_FIRST = ["containers", "origin", "usage", "logs", "events"];
+const POD_FIRST = ["usage", "containers", "origin", "logs", "events"];
 const BUTTON = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
 const MENU_ITEM = "inline-flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm font-semibold text-ink hover:bg-raised";
 
@@ -261,6 +261,47 @@ function DetailBlockView({ block, config, onSelect }: { id: string; title: strin
         ))}
       </div>
     </Section>
+  );
+}
+
+/** 옆 상자의 컨테이너: 컨테이너마다 작은 카드 (상태, 이미지, 요청 / 한도, 재시작, 직전 종료). 나머지 설정은 자세히 보기에 */
+function ContainerCards({ lines }: { lines: readonly ContainerLine[] }) {
+  const pair = (mem: string, cpu: string) => [mem, cpu].filter(Boolean).join(" · ") || "—";
+  return (
+    <ul className="flex flex-col gap-2">
+      {lines.map((l) => (
+        <li key={`${l.init ? "init-" : ""}${l.name}`} className="flex flex-col gap-1.5 rounded-lg border border-line px-3 py-2.5 text-sm">
+          <span className="flex min-w-0 items-center gap-2">
+            <span aria-hidden className={`size-2 shrink-0 rounded-full ${l.ready === true ? "bg-st-healthy" : l.ready === false ? "bg-st-error" : "bg-line-strong"}`} />
+            <span className="truncate font-bold text-ink">{l.name}</span>
+            {l.init ? <span className="rounded bg-raised px-1 text-[11px] font-semibold text-ink-3">init</span> : null}
+            {l.state ? <span className={`ml-auto shrink-0 text-xs ${l.warn ? "font-bold text-st-degraded" : "text-ink-3"}`}>{l.state}</span> : null}
+          </span>
+          <span className="truncate font-mono text-xs text-ink-2" title={l.image}>
+            {l.image}
+          </span>
+          <span className="tnum flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-ink-3">
+            <span>
+              요청 <span className="text-ink">{pair(l.memory.request, l.cpu.request)}</span>
+            </span>
+            <span>
+              한도 <span className="font-semibold text-ink">{pair(l.memory.limit, l.cpu.limit)}</span>
+            </span>
+            {l.restarts !== null ? (
+              <span>
+                재시작 <span className={l.restarts > 0 ? "font-bold text-st-error" : "text-ink"}>{l.restarts}</span>
+              </span>
+            ) : null}
+          </span>
+          {l.last ? (
+            <span className="text-xs break-words text-ink-2">
+              <span className="font-semibold text-ink">직전 종료</span> {l.last}
+              {l.lastMessage ? <span className="mt-0.5 block font-mono break-all text-ink-3">{l.lastMessage}</span> : null}
+            </span>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -483,6 +524,7 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
   const why = isProblem(r.status) ? explainReason(r.reason) : null;
   const facts = summaryFacts(r, { refTime });
   const blocks = detailBlocks(r.kind, r.detail);
+  const lines = containerLines(r.detail);
   const containers = containerNames(r.kind, r.detail);
   const children = withoutOld(data.children, showOld);
   // 컨테이너 묶음이 있으면 이미지가 거기 나온다.
@@ -680,7 +722,13 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             ) : null],
             ...blocks.map((b): [string, ReactElement] => [
               b.id,
-              <DetailBlockView key={b.id} id={b.id} title={b.title} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />,
+              (b.id === "containers" || b.id === "init-containers") && lines.some((l) => l.init === (b.id === "init-containers")) ? (
+                <Section key={b.id} id={b.id} title={b.title} count={lines.filter((l) => l.init === (b.id === "init-containers")).length}>
+                  <ContainerCards lines={lines.filter((l) => l.init === (b.id === "init-containers"))} />
+                </Section>
+              ) : (
+                <DetailBlockView key={b.id} id={b.id} title={b.title} block={b} config={live && b.id === "config-keys" && !r.deleted ? r : undefined} onSelect={onSelect} />
+              ),
             ]),
             ["logs", live && r.kind === "Pod" && !r.deleted && containers.length > 0 ? (
               <Section key="logs" id="logs" title="로그">

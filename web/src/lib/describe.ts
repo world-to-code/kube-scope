@@ -8,6 +8,8 @@ export interface DescribeSection {
   id: string;
   title: string;
   note?: string;
+  /** 처음에 펼쳐 둘지. 없으면 펼친다 */
+  open?: boolean;
   groups: ReadonlyArray<{ title?: string; rows: readonly DetailRow[] }>;
 }
 
@@ -39,6 +41,7 @@ export function describeResource(data: ResourceDetailResponse, refTime: number):
       id: b.id,
       title: b.title,
       ...(b.note ? { note: b.note } : {}),
+      open: b.open,
       groups: b.count === 0 ? [{ rows: [{ key: "", value: b.empty ?? "없음" }] }] : groups,
     };
   });

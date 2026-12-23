@@ -120,6 +120,51 @@ function alive(res: MockResource, t: number): Obs | null {
   return o && o.change !== "Deleted" ? o : null;
 }
 
+/**
+ * 목의 Pod 상세는 짧은 꼴(containers 에 상태까지)로 적어 두었다. 실제 에이전트가 보내는 꼴(spec·status·meta)로 바꿔 내보낸다.
+ * 메모리 한도는 OOM 이 나는 앱만 낮게 잡는다.
+ */
+function realPodDetail(res: MockResource): unknown {
+  const d = (res.detail ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(d.containers)) return res.detail;
+  const flat = d.containers as Array<Record<string, unknown>>;
+  const hash = res.ref.name.split("-").at(-2) ?? "";
+  const statuses = flat.map((c) => ({
+    name: c.name,
+    image: c.image,
+    ready: c.ready === true,
+    restartCount: c.restartCount ?? 0,
+    state: c.state === "running" ? { running: { startedAt: "2026-12-22T09:00:00Z" } } : c.state === "waiting" ? { waiting: { reason: c.reason ?? "ContainerCreating" } } : { terminated: { reason: c.reason ?? "Completed" } },
+    ...(c.lastState ? { lastState: c.lastState } : {}),
+  }));
+  const allReady = flat.every((c) => c.ready === true);
+  const scheduled = d.nodeName !== null && d.nodeName !== undefined;
+  const given = Array.isArray(d.conditions) ? (d.conditions as Array<Record<string, unknown>>) : [];
+  const conditions = given.length > 0 ? given : [
+    { type: "PodScheduled", status: scheduled ? "True" : "False" },
+    { type: "Initialized", status: "True" },
+    { type: "ContainersReady", status: allReady ? "True" : "False", ...(allReady ? {} : { reason: "ContainersNotReady" }) },
+    { type: "Ready", status: allReady ? "True" : "False", ...(allReady ? {} : { reason: "ContainersNotReady" }) },
+  ];
+  return {
+    meta: { labels: { app: res.app ?? res.ref.name, ...(hash ? { "pod-template-hash": hash } : {}) }, annotations: {} },
+    spec: {
+      nodeName: d.nodeName ?? undefined,
+      serviceAccountName: "default",
+      schedulerName: "default-scheduler",
+      containers: flat.map((c) => ({
+        name: c.name,
+        image: c.image,
+        imagePullPolicy: "IfNotPresent",
+        ports: [{ name: "http", containerPort: 8080, protocol: "TCP" }],
+        readinessProbe: { httpGet: { path: "/ready", port: "http" }, periodSeconds: 10, failureThreshold: 3 },
+        resources: { requests: { cpu: "100m", memory: "128Mi" }, limits: { cpu: "500m", memory: "256Mi" } },
+      })),
+    },
+    status: { phase: d.phase, podIP: d.podIP ?? undefined, qosClass: d.qosClass, conditions, containerStatuses: statuses },
+  };
+}
+
 function toResource(w: World, res: MockResource, o: Obs, t: number): Resource {
   const owner = res.ownerUid ? w.resources.get(res.ownerUid) : undefined;
   return {
@@ -394,7 +439,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
         resourceVersion: String(100_000 + res.obs.filter((h) => h.t <= at).length * 37 + (uid.charCodeAt(0) % 50)),
         deleted: o.change === "Deleted",
         truncated: false,
-        detail: res.detail,
+        detail: res.ref.kind === "Pod" ? realPodDetail(res) : res.detail,
       },
       owners,
       children: children.slice(0, 200),

@@ -51,8 +51,11 @@ describe("자세히 보기", () => {
     const { calls } = stub(true);
     const user = userEvent.setup();
     page("/inspect/p1");
-    const basic = await screen.findByRole("region", { name: "기본 정보" });
-    expect(within(basic).getByText("web-1")).toBeInTheDocument();
+    // 컨테이너는 표로 (init 은 꼬리표), 이름·종류처럼 머리에 있는 것은 기본 정보에서 뺀다
+    const table = await screen.findByRole("region", { name: "컨테이너" });
+    expect(within(table).getAllByRole("row").map((r) => r.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("web:1"), expect.stringContaining("migrateinit")]));
+    expect(within(screen.getByRole("region", { name: "기본 정보" })).queryByText("web-1")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "라벨" })).getByText("app=web")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "이벤트" })).getByText(/Started container/)).toBeInTheDocument();
 
     await user.click(await screen.findByRole("button", { name: "로그" }));
@@ -85,14 +88,14 @@ describe("자세히 보기", () => {
   it("수정안이 없으면 머리에 아무것도 더하지 않는다", async () => {
     stub(false);
     page("/inspect/p1");
-    await screen.findByRole("region", { name: "기본 정보" });
+    await screen.findByRole("region", { name: "이벤트" });
     expect(screen.queryByLabelText("이 리소스의 수정안")).toBeNull();
   });
 
   it("실시간 조회를 켜지 않은 설치에서는 로그 주소로 와도 정보만 보인다", async () => {
     stub(false);
     page("/inspect/p1?view=logs");
-    expect(await screen.findByRole("region", { name: "기본 정보" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "이벤트" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "로그" })).toBeNull();
   });
 
