@@ -68,7 +68,10 @@ export default function TerminalPage() {
         </p>
       </header>
 
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+      {/* 연 터미널이 있으면 화면 높이만큼, 없으면 낮게 두어 아래 최근 세션이 바로 보이게 */}
+      <div
+        className={`grid shrink-0 gap-4 lg:grid-cols-[260px_minmax(0,1fr)] ${tabs.length > 0 ? "min-h-[32rem] lg:h-[calc(100dvh-13rem)]" : ""}`}
+      >
         <aside aria-label="대상" className="flex flex-col gap-4">
           <section className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3">
             <h2 className="font-bold">클러스터 (kubectl)</h2>
@@ -127,7 +130,7 @@ export default function TerminalPage() {
 
         <section
           aria-label="세션"
-          className="flex min-h-[32rem] min-w-0 flex-col rounded-lg border border-line bg-surface"
+          className={`flex min-w-0 flex-col rounded-lg border border-line bg-surface ${tabs.length > 0 ? "min-h-[32rem]" : ""}`}
         >
           {tabs.length === 0 ? (
             <div className="p-6">
