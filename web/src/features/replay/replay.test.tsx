@@ -295,11 +295,11 @@ const openWorkspace = async (story: StoryResponse = STORY) => {
   await screen.findByTestId("headline");
   await waitFor(() => expect(screen.getAllByRole("tab").length).toBeGreaterThan(0));
 };
-const DEFAULT_TABS = ["관계 재연", "Pod 별 생애", "파드 수 흐름", "단계 기록", "이 시각의 상태"];
+const DEFAULT_TABS = ["관계 재연", "Pod 별 생애", "단계 기록", "이 시각의 상태"];
 const saved = (root: unknown, ids: string[]) => JSON.stringify({ grid: { root, width: 400, height: 600, orientation: "HORIZONTAL" }, panels: Object.fromEntries(ids.map((id) => [id, { id, contentComponent: id, title: id }])) });
 
 describe("ReplayPage 작업 공간", () => {
-  it("넓은 화면에서는 패널로 나뉜 작업 공간이 되고, 기본 배치로 다섯 패널을 연다", async () => {
+  it("넓은 화면에서는 패널로 나뉜 작업 공간이 되고, 기본 배치로 네 패널을 연다 (파드 수 흐름은 설정에서)", async () => {
     await openWorkspace();
     expect(screen.getByTestId("replay")).toHaveAttribute("data-layout", "dock");
     expect(tabs()).toEqual(DEFAULT_TABS);
@@ -362,7 +362,7 @@ describe("ReplayPage 작업 공간", () => {
     await user.click(gear);
     const menu = screen.getByRole("dialog", { name: "재연 설정" });
     const box = (name: RegExp) => within(menu).getByRole("checkbox", { name });
-    expect(box(/^파드 수 흐름/)).toBeChecked();
+    expect(box(/^파드 수 흐름/)).not.toBeChecked();
     expect(box(/^경고만/)).not.toBeChecked();
     // 만들지 않은 패널은 보이지 않는다
     expect(within(menu).queryByRole("checkbox", { name: /^로그/ })).toBeNull();
@@ -370,9 +370,12 @@ describe("ReplayPage 작업 공간", () => {
     // 경고 건수를 이름 옆에 보여 준다
     expect(menu).toHaveTextContent("경고만1건");
 
-    // 끄면 닫힌다
+    // 켜면 Pod 별 생애 옆 탭으로 열리고, 끄면 닫힌다
     await user.click(box(/^파드 수 흐름/));
-    await waitFor(() => expect(tabs()).toEqual(["관계 재연", "Pod 별 생애", "단계 기록", "이 시각의 상태"]));
+    await waitFor(() => expect(tabs()).toEqual(["관계 재연", "Pod 별 생애", "파드 수 흐름", "단계 기록", "이 시각의 상태"]));
+    expect(box(/^파드 수 흐름/)).toBeChecked();
+    await user.click(box(/^파드 수 흐름/));
+    await waitFor(() => expect(tabs()).toEqual(DEFAULT_TABS));
     expect(box(/^파드 수 흐름/)).not.toBeChecked();
     expect(screen.queryByRole("tabpanel", { name: "파드 수 흐름" })).toBeNull();
 
@@ -412,7 +415,7 @@ describe("ReplayPage 작업 공간", () => {
     await openWorkspace();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "이 시각의 상태 패널 닫기" }));
-    await waitFor(() => expect(tabs()).toEqual(["관계 재연", "Pod 별 생애", "파드 수 흐름", "단계 기록"]));
+    await waitFor(() => expect(tabs()).toEqual(["관계 재연", "Pod 별 생애", "단계 기록"]));
     await user.click(screen.getByRole("button", { name: "재연 설정" }));
     expect(within(screen.getByRole("dialog", { name: "재연 설정" })).getByRole("checkbox", { name: /^이 시각의 상태/ })).not.toBeChecked();
   });
