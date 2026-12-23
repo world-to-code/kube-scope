@@ -265,7 +265,7 @@ export function ScopeConfirm({
               type="button"
               disabled={change.isPending}
               onClick={() => pick(true)}
-              className="h-8 rounded-md bg-accent px-3 font-bold text-accent-ink hover:opacity-90 disabled:opacity-50"
+              className="h-8 rounded-md bg-primary px-3 font-bold text-primary-ink hover:opacity-90 disabled:opacity-50"
             >
               내 권한으로 묻기
             </button>

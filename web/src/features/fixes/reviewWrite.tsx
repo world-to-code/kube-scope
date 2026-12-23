@@ -120,7 +120,7 @@ export function Composer({
           type="button"
           disabled={empty || busy}
           onClick={() => void submit()}
-          className="h-8 rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90 disabled:opacity-50"
+          className="h-8 rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-50"
         >
           {primary.text}
         </button>
@@ -233,7 +233,7 @@ export function SubmitReview({
               () => undefined, // 실패하면 쓴 글을 남긴다
             )
           }
-          className="h-8 rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90 disabled:opacity-50"
+          className="h-8 rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-50"
         >
           리뷰 보내기
         </button>

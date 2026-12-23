@@ -164,7 +164,7 @@ export function ClusterPicker() {
                     `/clusters?ids=${encodeURIComponent([...picked].join(","))}`,
                   );
                 }}
-                className="h-8 rounded-md bg-accent px-3 font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
+                className="h-8 rounded-md bg-primary px-3 font-bold text-primary-ink disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {picked.size < 2
                   ? "두 개 이상 고르면 함께 봅니다"

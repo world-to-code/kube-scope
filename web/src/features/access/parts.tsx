@@ -6,7 +6,7 @@ import { errorMessage } from "../../lib/errors";
 import { formatFull, parseTime } from "../../lib/time";
 
 export const BUTTON = "inline-flex h-9 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:cursor-default disabled:opacity-50";
-export const PRIMARY = "inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-accent px-3.5 text-sm font-bold text-accent-ink hover:opacity-90 disabled:cursor-default disabled:opacity-50";
+export const PRIMARY = "inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-primary px-3.5 text-sm font-bold text-primary-ink hover:opacity-90 disabled:cursor-default disabled:opacity-50";
 export const DANGER = "inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-st-error px-3 text-sm font-bold text-surface disabled:opacity-50";
 export const FIELD = "h-9 w-full min-w-0 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-ink hover:border-ink-3";
 

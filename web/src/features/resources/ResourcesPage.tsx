@@ -319,7 +319,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
               {query.data?.truncated ? <span className="font-semibold text-st-degraded">앞의 {query.data.items.length.toLocaleString("ko-KR")}개만 불러옴</span> : null}
               {query.isError && query.data ? <span className="font-semibold text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
               {canCreate ? (
-                <Link to={{ pathname: "/create", search: withKind(carrySearch({ ...url, at: null }), kind) }} className="inline-flex h-8 shrink-0 items-center rounded-md bg-accent px-3 text-sm font-bold text-accent-ink hover:opacity-90">
+                <Link to={{ pathname: "/create", search: withKind(carrySearch({ ...url, at: null }), kind) }} className="inline-flex h-8 shrink-0 items-center rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90">
                   만들기
                 </Link>
               ) : null}

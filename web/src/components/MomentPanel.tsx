@@ -166,7 +166,7 @@ export function MomentPanel({ now, cursor, onSeek }: { now: number; cursor: numb
             <button type="button" className={iconBtn} disabled={prev === null} onClick={() => seek(prev)} aria-label="이전 일" title="이전 일">
               <StepBackIcon width={15} height={15} />
             </button>
-            <button type="button" onClick={toggle} disabled={steps.length === 0} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-sm font-bold text-surface hover:opacity-90 disabled:opacity-50">
+            <button type="button" onClick={toggle} disabled={steps.length === 0} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-50">
               {running ? <PauseIcon width={14} height={14} /> : <PlayIcon width={14} height={14} />}
               {running ? "멈춤" : "구간 재생"}
             </button>

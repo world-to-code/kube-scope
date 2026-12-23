@@ -6,7 +6,8 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ---------- 토큰 ----------
-   종이(중성 회백) 위의 먹색 글자, 군청 하나를 강조색으로 쓴다. 왼쪽 레일은 두 테마 모두 먹색이다.
+   맑은 무채색(흰 바탕 + zinc 회색) 위에 파랑 하나를 강조로 쓴다. 기본 동작 단추는 먹색(어두운 화면은 흰색)이다.
+   왼쪽 메뉴는 화면과 같은 계열이고, 과거 시점은 보라로 구분한다.
    상태색(빨강·호박·청록·자주·초록)은 상태에만 쓰고, 항상 모양이 다른 아이콘과 같이 나온다. */
 :root {
   color-scheme: light;
@@ -15,87 +16,93 @@
   --move: 220ms;
   --ease: cubic-bezier(0.2, 0.8, 0.3, 1);
   --time-col: 116px; /* 날짜까지 나오는 시각(MM-DD HH:MM:SS)이 한 줄에 들어가는 폭 */
-  --bg: #f0f1ed;
+  --bg: #fafafa;
   --surface: #ffffff;
-  --raised: #f5f5f2;
-  --sunken: #e6e7e2;
-  --line: #d9dad4;
-  --line-strong: #b1b3ab;
-  --ink: #15171c;
-  --ink-2: #454954;
-  --ink-3: #686c77;
-  --accent: #2c36e6;
-  --accent-soft: #e3e5fd;
+  --raised: #f4f4f5;
+  --sunken: #f0f0f2;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --ink: #18181b;
+  --ink-2: #52525b;
+  --ink-3: #71717a;
+  --accent: #2563eb;
+  --accent-soft: #eff6ff;
   --accent-ink: #ffffff;
-  --chart: #2c36e6; /* 그래프의 선과 면. 두 테마 모두 밝기와 대비를 검사한 값이다 */
-  --rail: #14161d;
-  --rail-raised: #23262f;
-  --rail-ink: #eceef4;
-  --rail-ink-2: #9ca1b0;
-  --rail-line: #2c2f3a;
-  --rail-accent: #8f98ff;
-  --past: #8a5200;
-  --past-soft: #fbefd2;
-  --past-line: #ddb15a;
-  --live: #0b7a55;
-  --live-soft: #dcf2e8;
+  --primary: #18181b;
+  --primary-ink: #fafafa;
+  --link: #1d4ed8;
+  --chart: #2563eb; /* 그래프의 선과 면. 두 테마 모두 밝기와 대비를 검사한 값이다 */
+  --rail: #fafafa;
+  --rail-raised: #ececef;
+  --rail-ink: #18181b;
+  --rail-ink-2: #71717a;
+  --rail-line: #e4e4e7;
+  --rail-accent: #18181b;
+  --past: #6d28d9;
+  --past-soft: #f5f3ff;
+  --past-line: #c4b5fd;
+  --live: #15803d;
+  --live-soft: #f0fdf4;
 
-  --st-error: #cf2a1e;
-  --st-error-soft: #fde6e3;
-  --st-degraded: #955800;
-  --st-degraded-soft: #fbedcc;
-  --st-pending: #08768f;
-  --st-pending-soft: #d9f0f5;
-  --st-terminating: #983489;
-  --st-terminating-soft: #f6e2f2;
-  --st-healthy: #16794a;
-  --st-healthy-soft: #def2e6;
-  --st-unknown: #686c77;
-  --st-unknown-soft: #e9eae6;
+  --st-error: #c81e1e;
+  --st-error-soft: #fef2f2;
+  --st-degraded: #b45309;
+  --st-degraded-soft: #fffbeb;
+  --st-pending: #0e7490;
+  --st-pending-soft: #ecfeff;
+  --st-terminating: #a21caf;
+  --st-terminating-soft: #fdf4ff;
+  --st-healthy: #15803d;
+  --st-healthy-soft: #f0fdf4;
+  --st-unknown: #71717a;
+  --st-unknown-soft: #f4f4f5;
 
-  --shadow-card: 0 1px 2px rgb(21 23 28 / 0.05);
-  --shadow-pop: 0 10px 30px rgb(21 23 28 / 0.16), 0 1px 3px rgb(21 23 28 / 0.1);
+  --shadow-card: 0 1px 2px rgb(24 24 27 / 0.05);
+  --shadow-pop: 0 10px 30px rgb(24 24 27 / 0.16), 0 1px 3px rgb(24 24 27 / 0.1);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #15161c;
-  --surface: #1c1e26;
-  --raised: #252833;
-  --sunken: #101116;
-  --line: #2f323e;
-  --line-strong: #4a4e5e;
-  --ink: #eceef3;
-  --ink-2: #b6bac7;
-  --ink-3: #8b90a0;
-  --accent: #929bff;
-  --accent-soft: #282c5e;
-  --accent-ink: #0f1130;
-  --chart: #7c86f2;
-  --rail: #0e0f14;
-  --rail-raised: #1e2029;
-  --rail-ink: #eceef4;
-  --rail-ink-2: #9499a8;
-  --rail-line: #262934;
-  --rail-accent: #929bff;
-  --past: #f3bb55;
-  --past-soft: #3a2e14;
-  --past-line: #7d6226;
-  --live: #4bd1a2;
-  --live-soft: #153a2f;
+  --bg: #0b0b0d;
+  --surface: #18181b;
+  --raised: #222226;
+  --sunken: #111113;
+  --line: #27272a;
+  --line-strong: #3f3f46;
+  --ink: #fafafa;
+  --ink-2: #c4c4cc;
+  --ink-3: #9b9ba4;
+  --accent: #60a5fa;
+  --accent-soft: #172554;
+  --accent-ink: #0b0b0d;
+  --primary: #fafafa;
+  --primary-ink: #18181b;
+  --link: #93c5fd;
+  --chart: #60a5fa;
+  --rail: #0b0b0d;
+  --rail-raised: #27272a;
+  --rail-ink: #fafafa;
+  --rail-ink-2: #a1a1aa;
+  --rail-line: #27272a;
+  --rail-accent: #fafafa;
+  --past: #a78bfa;
+  --past-soft: #2e1f55;
+  --past-line: #5b4a99;
+  --live: #4ade80;
+  --live-soft: #0f2e1c;
 
-  --st-error: #ff7a6c;
-  --st-error-soft: #47211e;
-  --st-degraded: #f2b545;
-  --st-degraded-soft: #3f3112;
-  --st-pending: #55cbe6;
-  --st-pending-soft: #12353f;
-  --st-terminating: #e08fd3;
-  --st-terminating-soft: #40233b;
-  --st-healthy: #57c990;
-  --st-healthy-soft: #173527;
-  --st-unknown: #8b90a0;
-  --st-unknown-soft: #272a35;
+  --st-error: #f87171;
+  --st-error-soft: #3b1414;
+  --st-degraded: #fbbf24;
+  --st-degraded-soft: #3a2a0a;
+  --st-pending: #22d3ee;
+  --st-pending-soft: #083344;
+  --st-terminating: #e879f9;
+  --st-terminating-soft: #3b0d3f;
+  --st-healthy: #4ade80;
+  --st-healthy-soft: #0f2e1c;
+  --st-unknown: #9b9ba4;
+  --st-unknown-soft: #222226;
 
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 12px 34px rgb(0 0 0 / 0.55), 0 1px 3px rgb(0 0 0 / 0.4);
@@ -117,6 +124,9 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-ink: var(--accent-ink);
+  --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink);
+  --color-link: var(--link);
   --color-rail: var(--rail);
   --color-rail-raised: var(--rail-raised);
   --color-rail-ink: var(--rail-ink);

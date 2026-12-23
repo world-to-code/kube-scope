@@ -10,7 +10,7 @@ type State = { at: "closed" } | { at: "checking" } | { at: "ready" } | { at: "ru
 
 const LABEL: Record<Action, string> = { cordon: "배치 멈춤 (cordon)", uncordon: "다시 배치 (uncordon)" };
 const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:opacity-50";
-const PRIMARY = "inline-flex h-9 items-center rounded-md bg-accent px-3.5 text-sm font-bold text-accent-ink hover:opacity-90 disabled:opacity-50";
+const PRIMARY = "inline-flex h-9 items-center rounded-md bg-primary px-3.5 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-50";
 
 const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
