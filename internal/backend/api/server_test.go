@@ -184,6 +184,11 @@ func (f *fakeReader) Observations(_ context.Context, _ string, ns *string, _, _ 
 	}
 	return out, nil
 }
+// RolloutObservations 는 가짜에서 Observations 와 같다 (Pod 상태 JSON 을 빼는 것은 DB 의 일).
+func (f *fakeReader) RolloutObservations(ctx context.Context, cluster string, ns *string, from, to time.Time, limit int) ([]store.ObservationRow, error) {
+	return f.Observations(ctx, cluster, ns, from, to, limit)
+}
+
 func (f *fakeReader) PolicyObservations(_ context.Context, _ string, ns *string, _, _ time.Time, _ int) ([]store.ObservationRow, error) {
 	var out []store.ObservationRow
 	for _, o := range f.policyObs {

@@ -36,7 +36,7 @@ func scopeOf(t *testing.T, kinds ...string) *store.Scope {
 
 // 조회를 추가하면 실패한다. 권한 범위를 적용하고 store 의 TestScope 에 넣은 뒤 여기에 적는다.
 func TestEveryReadIsScoped(t *testing.T) {
-	scoped := []string{"CatalogChanges", "CatalogKinds", "CatalogObjects", "Changes", "ConfigChanges", "Creations", "Events", "History", "Observations", "PolicyObservations", "Owners", "PodUsage", "ProblemObservations", "ProblemSince", "Subtree",
+	scoped := []string{"CatalogChanges", "CatalogKinds", "CatalogObjects", "Changes", "ConfigChanges", "Creations", "Events", "History", "Observations", "PolicyObservations", "RolloutObservations", "Owners", "PodUsage", "ProblemObservations", "ProblemSince", "Subtree",
 		"Quarantines", "Allowed", "ResourceAt", "StateAt", "Timeline", "UsagePods", "Warnings", "WarningsByNamespace"}
 	// Range: 저장된 기간만 준다. TerminalCommands: 부르는 쪽이 먼저 그 파드의 Allowed(Logs) 를 확인한다.
 	// ChangeActors: 장애 근거가 범위로 거른 Subtree 의 UID 와 그때 상태의 ConfigMap 이름으로만 묻는다.

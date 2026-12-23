@@ -85,6 +85,13 @@ func reads(s *Store) map[string]func(context.Context) ([]string, error) {
 			}
 			return out, err
 		},
+		"RolloutObservations": func(ctx context.Context) (out []string, err error) {
+			rows, err := s.RolloutObservations(ctx, c, nil, from, to, 100)
+			for _, r := range rows {
+				out = append(out, r.UID)
+			}
+			return out, err
+		},
 		"PolicyObservations": func(ctx context.Context) (out []string, err error) {
 			rows, err := s.PolicyObservations(ctx, c, nil, from, to, 100)
 			for _, r := range rows {
@@ -241,7 +248,7 @@ func TestScope(t *testing.T) {
 	both := func(v ...string) []string { return v }
 	same := func(uids []string, more map[string][]string) map[string][]string {
 		out := map[string][]string{}
-		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "ProblemSince", "ProblemObservations"} {
+		for _, name := range []string{"StateAt", "ResourceAt", "History", "Owners", "Changes", "Observations", "RolloutObservations", "ProblemSince", "ProblemObservations"} {
 			out[name] = uids
 		}
 		out["PolicyObservations"] = nil // 이 자료에는 정책이 없다 (범위 조건은 Observations 와 같다)

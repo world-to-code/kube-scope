@@ -489,9 +489,19 @@ func (s *Store) PolicyObservations(ctx context.Context, cluster string, namespac
 	return s.observations(ctx, cluster, namespace, from, to, limit, "kind = any(", PolicyKinds)
 }
 
+// RolloutObservations 는 Observations 와 같되 Pod 의 상태 JSON 은 싣지 않는다. 배포 기록은 Pod 의 소유자만 보는데,
+// 관측 대부분이 Pod 라 그 JSON 을 읽고 보내는 데 시간이 가장 많이 든다.
+func (s *Store) RolloutObservations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]ObservationRow, error) {
+	return s.observationsCols(ctx, cluster, namespace, from, to, limit, "kind <> all(", SecurityKinds, "case when kind = 'Pod' then null else status_json end")
+}
+
 func (s *Store) observations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int, kindCond string, kinds []string) ([]ObservationRow, error) {
+	return s.observationsCols(ctx, cluster, namespace, from, to, limit, kindCond, kinds, "status_json")
+}
+
+func (s *Store) observationsCols(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int, kindCond string, kinds []string, statusCol string) ([]ObservationRow, error) {
 	q := newQuery(`select uid, kind, namespace, name, derived_status, status_reason, observed_at, resource_version, deleted, truncated,
-  owner_refs, status_json, event_type, snapshot from resource_observation where cluster_id = `, cluster)
+  owner_refs, `+statusCol+`, event_type, snapshot from resource_observation where cluster_id = `, cluster)
 	q.and("observed_at >= ", from)
 	q.and("observed_at <= ", to)
 	q.and(kindCond, kinds, ")")

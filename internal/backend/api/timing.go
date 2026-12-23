@@ -42,7 +42,8 @@ func Timed(next http.Handler, log *slog.Logger) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		w := &timedWriter{ResponseWriter: rw, start: time.Now(), status: http.StatusOK}
 		next.ServeHTTP(w, r)
-		if d := time.Since(w.start); d >= SlowAfter {
+		// 오래 기다렸다 답하는 요청(wait=)은 원래 느리다
+		if d := time.Since(w.start); d >= SlowAfter && r.URL.Query().Get("wait") == "" {
 			log.Warn("느린 요청", "method", r.Method, "path", r.URL.Path, "query", r.URL.RawQuery, "status", w.status, "ms", d.Milliseconds())
 		}
 	})
