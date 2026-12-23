@@ -1,0 +1,37 @@
+import type { CostPrice, CostReport } from "../../api/types";
+
+const HOURS = 730;
+const GIB = 1024 ** 3;
+
+/** 쿠버네티스 수량으로: 0.8 → "800m", 2 → "2" */
+export function coresQuantity(cores: number): string {
+  const m = Math.round(cores * 1000);
+  return m % 1000 === 0 ? String(m / 1000) : `${m}m`;
+}
+
+/** 쿠버네티스 수량으로: 4.5Gi, 512Mi (Mi 아래는 올림) */
+export function memoryQuantity(bytes: number): string {
+  const gi = bytes / GIB;
+  if (gi >= 1) return `${Math.round(gi * 10) / 10}Gi`;
+  return `${Math.max(1, Math.ceil(bytes / 1024 ** 2))}Mi`;
+}
+
+/** 추천 값으로 바꿀 때 달라지는 한 달 비용 (Pod 수만큼). 늘어나면 +, 줄면 − */
+export function workloadDelta(w: CostReport["workloads"][number], rates: CostReport["rates"]): number {
+  const perPod = (w.cpuWant - w.cpu) * rates.cpuHour + ((w.memoryWant - w.memory) / GIB) * rates.memoryGbHour;
+  return perPod * HOURS * w.pods;
+}
+
+/**
+ * 단가를 바꾸면 계산·저장소 비용이 어떻게 되는지. 네임스페이스별 CPU·메모리·저장소 금액을 지금 단가로 나눠
+ * 쓰는 양을 되돌리고 새 단가를 곱한다. 노드 방식은 노드 한 대 월 비용의 비율만큼 CPU·메모리가 바뀐다고 본다.
+ */
+export function priceDelta(r: CostReport, next: Pick<CostPrice, "mode" | "cpuHour" | "memoryGbHour" | "storageGbMonth" | "nodeMonth">): number {
+  const sum = (k: "cpu" | "memory" | "storage") => r.namespaces.reduce((a, n) => a + n[k], 0);
+  const ratio = (a: number, b: number) => (b > 0 ? a / b : 1);
+  const p = r.price;
+  const cpu = next.mode === "node" ? ratio(next.nodeMonth, p.mode === "node" ? p.nodeMonth : 0) : ratio(next.cpuHour, r.rates.cpuHour);
+  const memory = next.mode === "node" ? cpu : ratio(next.memoryGbHour, r.rates.memoryGbHour);
+  const storage = ratio(next.storageGbMonth, r.rates.storageGbMonth);
+  return sum("cpu") * (cpu - 1) + sum("memory") * (memory - 1) + sum("storage") * (storage - 1);
+}
