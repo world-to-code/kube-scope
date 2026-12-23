@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Resource } from "../../api/types";
-import { SortIcon, WarnIcon } from "../../components/icons";
+import { ShieldIcon, SortIcon, WarnIcon } from "../../components/icons";
 import { Sparkline } from "../../components/Sparkline";
 import { MidName } from "../../components/MidName";
 import { StatusIcon } from "../../components/StatusIcon";
@@ -39,8 +39,9 @@ const Row = memo(function Row({
       aria-rowindex={index + 2}
       onClick={() => onSelect(resource.uid)}
       style={{ gridTemplateColumns: template }}
-      className={`grid h-full cursor-pointer items-center gap-x-3 border-b border-l-[3px] border-b-line px-5 pl-[17px] text-sm ${
-        selected ? "border-l-accent bg-accent-soft" : "border-l-transparent hover:bg-raised"
+      // 문제 줄은 줄 전체를 옅은 바탕으로, 고른 줄은 파란 바탕으로 (왼쪽 띠는 쓰지 않는다)
+      className={`grid h-full cursor-pointer items-center gap-x-3 border-b border-b-line px-5 text-sm ${
+        selected ? "bg-accent-soft" : bad ? "bg-st-error-soft/40 hover:bg-st-error-soft/70" : "hover:bg-raised"
       }`}
     >
       {columns.map((c) => {
@@ -59,8 +60,9 @@ const Row = memo(function Row({
             <span key={c.id} role="gridcell" title={resource.name} className={`flex min-w-0 items-center gap-2 ${bad ? "font-bold" : "font-semibold"} text-ink`}>
               <MidName name={resource.name} />
               {ctx.jailed?.has(resource.uid) ? (
-                <span title="보안 탐지로 격리된 파드입니다 (서비스에서 빠지고 통신이 막힘). 보안 › 격리된 파드에서 경과를 봅니다." className="shrink-0 rounded-full bg-st-error-soft px-1.5 py-px text-xs font-bold text-st-error">
-                  🔒 격리
+                <span title="보안 탐지로 격리된 파드입니다 (서비스에서 빠지고 통신이 막힘). 보안 › 격리된 파드에서 경과를 봅니다." className="inline-flex shrink-0 items-center gap-1 rounded-full bg-st-error-soft px-1.5 py-px text-xs font-bold text-st-error">
+                  <ShieldIcon width={11} height={11} aria-hidden />
+                  격리
                 </span>
               ) : null}
             </span>

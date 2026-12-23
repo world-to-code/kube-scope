@@ -308,9 +308,8 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
     podUsageColumn("cpu"),
     podUsageColumn("memory"),
     { id: "node", label: "노드", track: "minmax(88px, 0.8fr)", cell: (r) => text(r.summary?.node) },
+    // IP 와 소유자는 옆 상자에서 본다 (요약의 IP, 관계 탭의 소유 사슬)
     COL.age,
-    { id: "ip", label: "IP", track: "100px", cell: (r) => text(r.summary?.ip) },
-    COL.owner,
   ],
   Deployment: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
   DaemonSet: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
@@ -496,6 +495,7 @@ export function summaryFacts(r: Resource, ctx: TableContext): Fact[] {
     out.push({ label: c.label, value: cell.text, ...(cell.tone ? { tone: cell.tone } : {}), ...(cell.title ? { title: cell.title } : {}) });
   }
   if (r.kind === "Pod" && r.summary?.phase) out.unshift({ label: "단계", value: r.summary.phase });
+  if (r.kind === "Pod" && r.summary?.ip) out.push({ label: "IP", value: r.summary.ip });
   return out;
 }
 

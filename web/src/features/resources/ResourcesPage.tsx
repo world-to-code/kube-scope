@@ -136,7 +136,7 @@ function KindTabs({
         aria-controls="resource-table-panel"
         tabIndex={selected ? 0 : -1}
         onClick={() => go(key)}
-        className={`inline-flex h-9 items-center rounded-md border px-3 text-sm whitespace-nowrap ${selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"}`}
+        className={`inline-flex h-9 items-center rounded-md border px-3 text-sm whitespace-nowrap ${selected ? "border-ink bg-surface font-bold text-ink ring-1 ring-ink" : "border-line-strong bg-surface font-semibold text-ink-2 hover:bg-raised hover:text-ink"}`}
       >
         {p.label}
       </button>
@@ -163,13 +163,13 @@ function KindTabs({
             tabIndex={selected ? 0 : -1}
             onClick={() => go(k)}
             className={`inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm whitespace-nowrap ${
-              selected ? "border-ink bg-ink font-bold text-surface" : "border-line-strong bg-surface font-semibold text-ink hover:bg-raised"
+              selected ? "border-ink bg-surface font-bold text-ink ring-1 ring-ink" : "border-line-strong bg-surface font-semibold text-ink-2 hover:bg-raised hover:text-ink"
             }`}
           >
             {kindLabel(k)}
-            {c ? <span className={`tnum font-medium ${selected ? "opacity-80" : "text-ink-3"}`}>{c.total.toLocaleString("ko-KR")}</span> : null}
+            {c ? <span className="tnum font-medium text-ink-3">{c.total.toLocaleString("ko-KR")}</span> : null}
             {c && c.problems > 0 ? (
-              <span className={`tnum inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-xs font-bold ${selected ? "bg-surface text-st-error" : "bg-st-error-soft text-st-error"}`} title={`문제 상태 ${c.problems}개`}>
+              <span className={`tnum inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-xs font-bold bg-st-error-soft text-st-error`} title={`문제 상태 ${c.problems}개`}>
                 <WarnIcon width={12} height={12} />
                 <span className="sr-only">문제</span>
                 {c.problems}
@@ -373,10 +373,13 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
       </section>
 
       {showDetail && wide ? (
+        // 표를 덮는다: 표 폭이 바뀌지 않아 칸이 흔들리지 않는다
         <>
-          <ResizeHandle label="상세 패널 너비" side="right" width={rightW} min={RIGHT.min} max={RIGHT.max} onChange={setRightW} />
-          <aside aria-label="리소스 상세" className="slide-in h-full shrink-0" style={{ width: rightW }}>
-            <DetailPanel onNavigate={onNavigate} graphLink />
+          <aside aria-label="리소스 상세" className="slide-in absolute inset-y-0 right-0 z-20 flex h-full max-w-[60%] bg-surface shadow-pop" style={{ width: rightW }}>
+            <ResizeHandle label="상세 패널 너비" side="right" width={rightW} min={RIGHT.min} max={RIGHT.max} onChange={setRightW} />
+            <div className="min-w-0 flex-1">
+              <DetailPanel onNavigate={onNavigate} graphLink />
+            </div>
           </aside>
         </>
       ) : null}

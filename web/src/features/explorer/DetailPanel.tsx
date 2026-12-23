@@ -8,7 +8,7 @@ import { TargetFixes } from "../fixes/TargetFixes";
 import { incidentsLink, workloadOf } from "../../lib/recordLinks";
 import { useFixesVisible } from "../../lib/useFixesVisible";
 import type { EdgeType, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, ReplayIcon, WarnIcon } from "../../components/icons";
+import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, ReplayIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
@@ -368,10 +368,13 @@ function JailNote({ uid, namespace, reason }: { uid: string; namespace: string; 
   if (!hit && reason !== "Quarantined") return null;
   const gone = hit && hit.state !== "held";
   return (
-    <p role="note" className="flex flex-wrap items-center gap-x-2 rounded-md border border-l-4 border-line border-l-st-error bg-surface px-3 py-2 text-sm">
-      <span className="font-bold text-st-error">{gone ? (hit.state === "released" ? "🔒 격리됐다가 풀린 파드입니다" : "🔒 격리된 채 지워진 파드입니다") : "🔒 보안 탐지로 격리된 파드입니다"}</span>
+    <p role="note" className="flex flex-wrap items-center gap-x-2 rounded-md bg-st-error-soft px-3 py-2 text-sm">
+      <span className="inline-flex items-center gap-1.5 font-bold text-st-error">
+        <ShieldIcon width={14} height={14} aria-hidden />
+        {gone ? (hit.state === "released" ? "격리됐다가 풀린 파드입니다" : "격리된 채 지워진 파드입니다") : "보안 탐지로 격리된 파드입니다"}
+      </span>
       {hit?.reason ? <span className="text-ink-2">{hit.reason}</span> : null}
-      <Link to={{ pathname: "/security", search: `?view=quarantine&namespace=${encodeURIComponent(namespace)}` }} className="font-semibold text-accent hover:underline">
+      <Link to={{ pathname: "/security", search: `?view=quarantine&namespace=${encodeURIComponent(namespace)}` }} className="font-semibold text-link hover:underline">
         사건 경과 보기
       </Link>
     </p>
