@@ -32,18 +32,21 @@ describe("TopActions", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("설정은 바로 가는 단추, 계정 메뉴에 권한·설정·로그아웃", async () => {
+  it("계정 메뉴에 내 권한·설정·테마·자동 갱신·로그아웃", async () => {
     const u = setup(true);
-    expect(screen.getByRole("link", { name: "설정" }).getAttribute("href")).toBe("/settings");
     await u.click(await screen.findByRole("button", { name: "계정: 김서연" }));
     const panel = screen.getByRole("dialog", { name: "계정: 김서연" });
-    expect(within(panel).getByRole("link", { name: "권한" }).getAttribute("href")).toBe("/access");
+    expect(within(panel).getByRole("link", { name: "내 권한" }).getAttribute("href")).toBe("/access?view=mine");
+    expect(within(panel).getByRole("link", { name: "설정" }).getAttribute("href")).toBe("/settings");
+    await u.click(within(panel).getByRole("radio", { name: "어둡게" }));
+    expect(within(panel).getByRole("radio", { name: "어둡게" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(panel).getByRole("combobox", { name: "자동 갱신 주기" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "로그아웃" })).toBeTruthy();
   });
 
-  it("로그인 전에는 새 글과 계정이 없다", async () => {
+  it("로그인 전에는 새 글과 계정이 없고 설정 단추만 있다", async () => {
     setup(false);
-    expect(await screen.findByRole("button", { name: /테마/ })).toBeTruthy();
+    expect((await screen.findByRole("link", { name: "설정" })).getAttribute("href")).toBe("/settings");
     expect(screen.queryByRole("button", { name: /새 글/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /계정/ })).toBeNull();
   });

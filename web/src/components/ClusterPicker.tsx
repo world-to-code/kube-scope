@@ -12,6 +12,7 @@ import { useCluster } from "../lib/cluster";
 import { useNow } from "../lib/clock";
 import { connection } from "../lib/clusterGlance";
 import { switchCluster } from "../lib/switchCluster";
+import { ChevronDownIcon } from "./icons";
 
 export function Dot({ live }: { live: boolean }) {
   return (
@@ -27,7 +28,8 @@ export function Dot({ live }: { live: boolean }) {
  * 이름을 누르면 그 클러스터로 바꾸고, 여러 개를 골라 함께 볼 수 있다 (/clusters).
  * 다른 클러스터는 최고 관리자만 본다 (권한에 아직 클러스터 범위가 없다).
  */
-export function ClusterPicker() {
+/** segment 면 보는 범위 줄의 첫 칸으로 그린다 (테두리 없이) */
+export function ClusterPicker({ segment = false }: { segment?: boolean } = {}) {
   const me = useQuery(meQuery());
   const loggedIn = Boolean(me.data?.user);
   const access = useQuery({
@@ -98,18 +100,26 @@ export function ClusterPicker() {
         aria-controls={id}
         aria-label={`클러스터 ${current}`}
         onClick={() => setOpen(!open)}
-        className={`flex h-9 max-w-[240px] min-w-0 items-center gap-2 rounded-md border px-2.5 text-sm font-semibold hover:border-ink-3 ${
-          cluster
-            ? "border-accent bg-accent-soft text-accent"
-            : "border-line-strong bg-surface text-ink"
-        }`}
+        className={
+          segment
+            ? `flex h-9 max-w-[220px] min-w-0 items-center gap-2 rounded-l-md px-3 text-sm font-semibold hover:bg-raised focus-visible:outline-offset-[-2px] ${cluster ? "bg-accent-soft text-accent" : "text-ink"}`
+            : `flex h-9 max-w-[240px] min-w-0 items-center gap-2 rounded-md border px-2.5 text-sm font-semibold hover:border-ink-3 ${
+                cluster
+                  ? "border-accent bg-accent-soft text-accent"
+                  : "border-line-strong bg-surface text-ink"
+              }`
+        }
       >
-        <span className="shrink-0 font-normal text-ink-2">클러스터</span>
+        <span className={segment ? "sr-only" : "shrink-0 font-normal text-ink-2"}>클러스터</span>
         <Dot live={connection(currentEntry, now).live} />
         <span className="truncate">{current}</span>
-        <span aria-hidden className="text-ink-3">
-          ▾
-        </span>
+        {segment ? (
+          <ChevronDownIcon width={13} height={13} aria-hidden className="shrink-0 text-ink-3" />
+        ) : (
+          <span aria-hidden className="text-ink-3">
+            ▾
+          </span>
+        )}
       </button>
       {open ? (
         <div
