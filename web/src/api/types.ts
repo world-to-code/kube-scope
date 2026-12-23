@@ -2484,3 +2484,78 @@ export interface SIEMEventFilter {
   /** 이 시각부터 (RFC 3339). 빈 문자열이면 전체 */
   from: string;
 }
+
+/** 비용 단가. mode 가 node 면 노드 한 대의 월 비용(nodeMonth)에서 CPU·메모리 단가를 나눈다 */
+export interface CostPrice {
+  mode: "rate" | "node";
+  currency: "USD" | "KRW";
+  cpuHour: number;
+  memoryGbHour: number;
+  storageGbMonth: number;
+  nodeMonth: number;
+  /** 단가를 정하지 않아 기본 단가(AWS 일반)를 쓰는 중 */
+  default: boolean;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+/** 비용 화면. 금액은 모두 한 달 기준, CPU 는 코어, 메모리·저장소는 바이트 */
+export interface CostReport {
+  price: CostPrice;
+  rates: { cpuHour: number; memoryGbHour: number; storageGbMonth: number };
+  summary: {
+    monthly: number;
+    compute: number;
+    storage: number;
+    savings: number;
+    idle: number;
+    /** 사용 ÷ 요청 (0~1). 사용량을 아는 Pod 가 없으면 null */
+    efficiency: number | null;
+    measured: number;
+    unmeasured: number;
+    unknownSize: number;
+  };
+  /** 줄일 곳. 요청·사용·추천은 Pod 하나 기준 */
+  workloads: {
+    namespace: string;
+    kind: string;
+    name: string;
+    pods: number;
+    cpu: number;
+    memory: number;
+    cpuUsed: number;
+    memoryUsed: number;
+    cpuWant: number;
+    memoryWant: number;
+    monthly: number;
+    savings: number;
+    /** 요청이 사용보다 작다 */
+    under: boolean;
+  }[];
+  namespaces: {
+    namespace: string;
+    cpu: number;
+    memory: number;
+    storage: number;
+    total: number;
+    efficiency: number | null;
+  }[];
+  orphans: {
+    kind: "PersistentVolumeClaim" | "PersistentVolume";
+    namespace?: string;
+    name: string;
+    phase: string;
+    bytes: number;
+    monthly: number | null;
+  }[];
+  /** 남는 노드. 범위가 없는 사람(최고 관리자)에게만 온다 */
+  nodes:
+    | {
+        name: string;
+        cpuShare: number;
+        memoryShare: number;
+        pods: number;
+        monthly: number;
+      }[]
+    | null;
+}

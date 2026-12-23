@@ -272,6 +272,14 @@ export const siemEventsQuery = (f: SIEMEventFilter) =>
     retry: false,
   });
 
+export const costQuery = (namespace: string | null) =>
+  queryOptions({
+    queryKey: ["cost", namespace] as const,
+    queryFn: ({ signal }) => api.cost({ namespace: opt(namespace) }, signal),
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
+  });
+
 export const siemSummaryQuery = () =>
   queryOptions({
     queryKey: ["siem", "summary"] as const,

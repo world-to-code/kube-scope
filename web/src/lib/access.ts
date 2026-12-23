@@ -166,6 +166,7 @@ const ACTIONS: Record<string, string> = {
   "siem.alert.closed": "보안 경보 닫음",
   "siem.alert.open": "보안 경보 다시 엶",
   "siem.rule.update": "보안 관제 규칙 바꿈",
+  "cost.price.update": "비용 단가 바꿈",
   "terminal.session": "kubectl 터미널",
   "terminal.command": "kubectl 터미널 명령",
   "terminal.api": "kubectl 터미널 요청",

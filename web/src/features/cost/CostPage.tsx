@@ -1,0 +1,522 @@
+import { useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "../../api/client";
+import { accessMeQuery, costQuery } from "../../api/queries";
+import type { CostPrice, CostReport } from "../../api/types";
+import { SummaryCards, type SummaryItem } from "../../components/SummaryCards";
+import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { CLUSTER_NAMESPACE_PARAM, namespaceLabel } from "../../lib/kinds";
+import { carrySearch, useUrlState } from "../../lib/params";
+import { bytesText, coresText } from "../../lib/resourceTable";
+import { BUTTON, FIELD, PRIMARY } from "../access/parts";
+import { money, percent } from "./format";
+
+type View = "savings" | "namespaces" | "storage" | "nodes";
+
+const HINT: Record<View, string> = {
+  savings:
+    "요청이 최근 24시간 사용량 p95 의 1.5배를 넘는 워크로드입니다. 추천은 p95 에 20% 여유를 둔 값이고, 바꾸기는 워크로드 상세의 YAML 편집에서 합니다.",
+  namespaces:
+    "네임스페이스마다 요청한 CPU·메모리와 PVC 크기로 센 한 달 비용입니다.",
+  storage:
+    "지금 있는 Pod 가 하나도 쓰지 않는 PVC 와, 아무 PVC 에도 묶이지 않은 PV 입니다.",
+  nodes:
+    "노드 위 Pod 들의 요청 합이 할당 가능량의 20% 아래인 노드입니다 (CPU·메모리 둘 다). 비우면 노드를 줄일 수 있습니다.",
+};
+
+function Table({
+  label,
+  head,
+  children,
+}: {
+  label: string;
+  head: string[];
+  children: ReactNode;
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <table aria-label={label} className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-line text-left text-xs text-ink-3">
+            {head.map((h, i) => (
+              <th
+                key={h}
+                scope="col"
+                className={`px-4 py-2 font-semibold ${i > 0 ? "text-right" : ""}`}
+              >
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
+      </table>
+    </div>
+  );
+}
+
+const TD = "px-4 py-2 text-right tnum";
+
+function Savings({ r }: { r: CostReport }) {
+  const [url] = useUrlState();
+  const c = r.price.currency;
+  if (r.workloads.length === 0)
+    return (
+      <EmptyState
+        title="줄일 곳이 없습니다"
+        hint={
+          r.summary.measured === 0
+            ? "사용량 기록이 하루가 넘은 Pod 가 아직 없습니다."
+            : "요청이 사용량에 맞습니다."
+        }
+      />
+    );
+  return (
+    <Table
+      label="줄일 곳"
+      head={[
+        "워크로드",
+        "Pod",
+        "CPU 요청 → 추천",
+        "메모리 요청 → 추천",
+        "월 비용",
+        "줄일 수 있는 금액",
+      ]}
+    >
+      {r.workloads.map((w) => (
+        <tr
+          key={`${w.namespace}/${w.kind}/${w.name}`}
+          className="border-b border-line last:border-0"
+        >
+          <td className="px-4 py-2">
+            <Link
+              to={{
+                pathname: "/resources",
+                search: carrySearch(url, { namespace: w.namespace, q: w.name }),
+              }}
+              className="font-bold text-ink hover:text-accent"
+            >
+              {w.name}
+            </Link>
+            <span className="ml-2 text-xs text-ink-3">
+              {w.kind} · {namespaceLabel(w.namespace)}
+            </span>
+          </td>
+          <td className={TD}>{w.pods}</td>
+          <td className={TD} title={`사용량 p95 ${coresText(w.cpuUsed)} 코어`}>
+            {coresText(w.cpu)} → {coresText(w.cpuWant)}
+          </td>
+          <td className={TD} title={`사용량 p95 ${bytesText(w.memoryUsed)}`}>
+            {bytesText(w.memory)} → {bytesText(w.memoryWant)}
+          </td>
+          <td className={TD}>{money(w.monthly, c)}</td>
+          <td className={`${TD} font-bold`}>
+            {w.under ? (
+              <span className="text-st-degraded">요청이 사용보다 작음</span>
+            ) : (
+              <span className="text-st-healthy">{money(w.savings, c)}</span>
+            )}
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+function Namespaces({ r }: { r: CostReport }) {
+  const c = r.price.currency;
+  if (r.namespaces.length === 0)
+    return <EmptyState title="볼 수 있는 네임스페이스가 없습니다" />;
+  const top = Math.max(...r.namespaces.map((n) => n.total), 1);
+  return (
+    <Table
+      label="네임스페이스별 비용"
+      head={["네임스페이스", "몫", "CPU", "메모리", "저장소", "합계", "효율"]}
+    >
+      {r.namespaces.map((n) => (
+        <tr key={n.namespace} className="border-b border-line last:border-0">
+          <td className="px-4 py-2 font-bold text-ink">
+            {namespaceLabel(n.namespace)}
+          </td>
+          <td className="px-4 py-2">
+            <div
+              className="ml-auto flex h-2 w-40 overflow-hidden rounded bg-raised"
+              title={`CPU ${money(n.cpu, c)} · 메모리 ${money(n.memory, c)} · 저장소 ${money(n.storage, c)}`}
+            >
+              <span
+                className="bg-accent"
+                style={{ width: `${(n.cpu / top) * 100}%` }}
+              />
+              <span
+                className="bg-st-healthy"
+                style={{ width: `${(n.memory / top) * 100}%` }}
+              />
+              <span
+                className="bg-st-degraded"
+                style={{ width: `${(n.storage / top) * 100}%` }}
+              />
+            </div>
+          </td>
+          <td className={TD}>{money(n.cpu, c)}</td>
+          <td className={TD}>{money(n.memory, c)}</td>
+          <td className={TD}>{money(n.storage, c)}</td>
+          <td className={`${TD} font-bold`}>{money(n.total, c)}</td>
+          <td className={TD}>
+            {n.efficiency === null ? "모름" : percent(n.efficiency)}
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+function Storage({ r }: { r: CostReport }) {
+  const [url] = useUrlState();
+  const c = r.price.currency;
+  if (r.orphans.length === 0)
+    return <EmptyState title="버려진 저장소가 없습니다" />;
+  return (
+    <Table label="버려진 저장소" head={["이름", "상태", "크기", "월 비용"]}>
+      {r.orphans.map((o) => (
+        <tr
+          key={`${o.kind}/${o.namespace ?? ""}/${o.name}`}
+          className="border-b border-line last:border-0"
+        >
+          <td className="px-4 py-2">
+            <Link
+              to={{
+                pathname: "/resources",
+                search: carrySearch(url, {
+                  namespace: o.namespace ?? null,
+                  kinds: [o.kind],
+                  q: o.name,
+                }),
+              }}
+              className="font-bold text-ink hover:text-accent"
+            >
+              {o.name}
+            </Link>
+            <span className="ml-2 text-xs text-ink-3">
+              {o.kind === "PersistentVolume"
+                ? "PV"
+                : `PVC · ${namespaceLabel(o.namespace ?? "")}`}
+            </span>
+          </td>
+          <td className={TD}>{o.phase}</td>
+          <td className={TD}>{o.bytes > 0 ? bytesText(o.bytes) : "모름"}</td>
+          <td className={`${TD} font-bold`}>
+            {o.monthly === null ? "모름" : money(o.monthly, c)}
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+function Nodes({ r }: { r: CostReport }) {
+  const [url] = useUrlState();
+  const c = r.price.currency;
+  if (!r.nodes || r.nodes.length === 0)
+    return <EmptyState title="남는 노드가 없습니다" />;
+  return (
+    <Table
+      label="남는 노드"
+      head={["노드", "Pod", "CPU 요청 몫", "메모리 요청 몫", "월 비용"]}
+    >
+      {r.nodes.map((n) => (
+        <tr key={n.name} className="border-b border-line last:border-0">
+          <td className="px-4 py-2">
+            <Link
+              to={{
+                pathname: "/resources",
+                search: carrySearch(url, {
+                  namespace: null,
+                  kinds: ["Node"],
+                  q: n.name,
+                }),
+              }}
+              className="font-bold text-ink hover:text-accent"
+            >
+              {n.name}
+            </Link>
+          </td>
+          <td className={TD}>{n.pods}</td>
+          <td className={TD}>{percent(n.cpuShare)}</td>
+          <td className={TD}>{percent(n.memoryShare)}</td>
+          <td className={`${TD} font-bold`}>{money(n.monthly, c)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+type PriceForm = {
+  mode: CostPrice["mode"];
+  currency: CostPrice["currency"];
+  cpuHour: string;
+  memoryGbHour: string;
+  storageGbMonth: string;
+  nodeMonth: string;
+};
+
+function PriceEditor({
+  price,
+  onDone,
+}: {
+  price: CostPrice;
+  onDone: () => void;
+}) {
+  const qc = useQueryClient();
+  const [f, setF] = useState<PriceForm>({
+    mode: price.mode,
+    currency: price.currency,
+    cpuHour: String(price.cpuHour),
+    memoryGbHour: String(price.memoryGbHour),
+    storageGbMonth: String(price.storageGbMonth),
+    nodeMonth: String(price.nodeMonth),
+  });
+  const save = useMutation({
+    mutationFn: () =>
+      api.setCostPrice({
+        mode: f.mode,
+        currency: f.currency,
+        cpuHour: Number(f.cpuHour) || 0,
+        memoryGbHour: Number(f.memoryGbHour) || 0,
+        storageGbMonth: Number(f.storageGbMonth) || 0,
+        nodeMonth: Number(f.nodeMonth) || 0,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["cost"] });
+      onDone();
+    },
+  });
+  const num = (k: keyof PriceForm, label: string) => (
+    <label className="flex flex-col gap-1 text-xs text-ink-2">
+      {label}
+      <input
+        type="number"
+        min="0"
+        step="any"
+        inputMode="decimal"
+        aria-label={label}
+        className={FIELD}
+        value={f[k]}
+        onChange={(e) => setF({ ...f, [k]: e.target.value })}
+      />
+    </label>
+  );
+  return (
+    <form
+      aria-label="단가"
+      className="grid gap-3 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <label className="flex flex-col gap-1 text-xs text-ink-2">
+        정하는 방식
+        <select
+          aria-label="정하는 방식"
+          className={FIELD}
+          value={f.mode}
+          onChange={(e) =>
+            setF({ ...f, mode: e.target.value as PriceForm["mode"] })
+          }
+        >
+          <option value="rate">자원 단가 (클라우드)</option>
+          <option value="node">노드 한 대 월 비용 (온프레미스)</option>
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-ink-2">
+        통화
+        <select
+          aria-label="통화"
+          className={FIELD}
+          value={f.currency}
+          onChange={(e) =>
+            setF({ ...f, currency: e.target.value as PriceForm["currency"] })
+          }
+        >
+          <option value="USD">USD</option>
+          <option value="KRW">KRW</option>
+        </select>
+      </label>
+      {f.mode === "node" ? (
+        num("nodeMonth", "노드 한 대 월 비용")
+      ) : (
+        <>
+          {num("cpuHour", "vCPU 시간당")}
+          {num("memoryGbHour", "메모리 GiB 시간당")}
+        </>
+      )}
+      {num("storageGbMonth", "저장소 GiB 월")}
+      <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3">
+        <button type="submit" className={PRIMARY} disabled={save.isPending}>
+          저장
+        </button>
+        <button type="button" className={BUTTON} onClick={onDone}>
+          닫기
+        </button>
+        {save.isError ? (
+          <p role="alert" className="text-sm text-st-error">
+            저장하지 못했습니다. 값을 확인하세요 (노드 방식은 노드 비용이, 자원
+            방식은 CPU 나 메모리 단가가 있어야 합니다).
+          </p>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+function priceText(r: CostReport): string {
+  const p = r.price;
+  const c = p.currency;
+  const head = p.default
+    ? "기본 단가(AWS 일반)"
+    : p.mode === "node"
+      ? `노드 한 대 월 ${money(p.nodeMonth, c)}`
+      : "정한 단가";
+  return `${head} · vCPU 시간당 ${money(r.rates.cpuHour, c, 4)} · 메모리 GiB 시간당 ${money(r.rates.memoryGbHour, c, 4)} · 저장소 GiB 월 ${money(r.rates.storageGbMonth, c, 3)}`;
+}
+
+/** 비용: 요청량과 사용량으로 한 달 비용을 추정하고, 줄일 곳과 버려진 것을 보여 준다. */
+export default function CostPage() {
+  const [url] = useUrlState();
+  const [params, setParams] = useSearchParams();
+  const namespace =
+    url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM
+      ? url.namespace
+      : null;
+  const q = useQuery(costQuery(namespace));
+  const me = useQuery({ ...accessMeQuery(), retry: false });
+  const [editing, setEditing] = useState(false);
+  if (q.isError)
+    return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  if (!q.data)
+    return (
+      <div className="p-6">
+        <SkeletonRows />
+      </div>
+    );
+  const r = q.data;
+  const c = r.price.currency;
+  const s = r.summary;
+  const views: { key: View; label: string }[] = [
+    { key: "savings", label: "줄일 곳" },
+    { key: "namespaces", label: "네임스페이스" },
+    { key: "storage", label: "버려진 저장소" },
+    ...(r.nodes ? [{ key: "nodes" as const, label: "남는 노드" }] : []),
+  ];
+  const asked = params.get("view");
+  const view = views.find((v) => v.key === asked)?.key ?? "savings";
+  const savers = r.workloads.filter((w) => !w.under).length;
+  const cards: SummaryItem[] = [
+    {
+      label: "월 비용",
+      value: money(s.monthly, c),
+      detail: `계산 ${money(s.compute, c)} · 저장소 ${money(s.storage, c)} · 요청량 기준`,
+    },
+    {
+      label: "줄일 수 있는 금액",
+      value: money(s.savings, c),
+      detail: savers > 0 ? `워크로드 ${savers}곳` : "없음",
+      tone: s.savings > 0 ? "healthy" : undefined,
+      to: { search: "?view=savings" },
+    },
+    {
+      label: "놀고 있는 몫",
+      value: money(s.idle, c),
+      detail:
+        s.unmeasured > 0
+          ? `사용량 모르는 Pod ${s.unmeasured}개 빼고`
+          : "요청 − 사용량 p95",
+      tone: s.idle > s.monthly * 0.3 ? "degraded" : undefined,
+    },
+    {
+      label: "효율",
+      value: s.efficiency === null ? "모름" : percent(s.efficiency),
+      detail: "사용량 p95 ÷ 요청",
+      tone:
+        s.efficiency !== null && s.efficiency < 0.4 ? "degraded" : undefined,
+    },
+  ];
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-ink">비용</h1>
+            <p className="text-sm text-ink-2">
+              요청량과 최근 24시간 사용량으로 한 달(730시간) 비용을 추정합니다.
+              할인과 예약 인스턴스는 반영하지 않습니다.
+              {namespace
+                ? ` ${namespaceLabel(namespace)} 네임스페이스만 셉니다.`
+                : ""}
+            </p>
+            <p className="text-xs text-ink-3">{priceText(r)}</p>
+          </div>
+          {me.data?.root && !editing ? (
+            <button
+              type="button"
+              className={BUTTON}
+              onClick={() => setEditing(true)}
+            >
+              단가 바꾸기
+            </button>
+          ) : null}
+        </header>
+        {editing ? (
+          <PriceEditor price={r.price} onDone={() => setEditing(false)} />
+        ) : null}
+        <SummaryCards label="비용 요약" items={cards} />
+        {s.unknownSize > 0 ? (
+          <p className="text-xs text-ink-3">
+            크기를 모르는 PVC {s.unknownSize}개는 금액에서 뺐습니다 (agent 를
+            새로 올리면 크기를 받습니다).
+          </p>
+        ) : null}
+        <div
+          role="tablist"
+          aria-label="비용 보기"
+          className="flex flex-wrap gap-1 border-b border-line"
+        >
+          {views.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              role="tab"
+              aria-selected={view === v.key}
+              onClick={() =>
+                setParams((prev) => {
+                  const next = new URLSearchParams(prev);
+                  next.set("view", v.key);
+                  return next;
+                })
+              }
+              className={`-mb-px border-b-2 px-3 py-2 text-sm font-bold ${view === v.key ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-ink-2">{HINT[view]}</p>
+        <section
+          aria-label={views.find((v) => v.key === view)?.label}
+          className="overflow-hidden rounded-lg border border-line bg-surface"
+        >
+          {view === "savings" ? (
+            <Savings r={r} />
+          ) : view === "namespaces" ? (
+            <Namespaces r={r} />
+          ) : view === "storage" ? (
+            <Storage r={r} />
+          ) : (
+            <Nodes r={r} />
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

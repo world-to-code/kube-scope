@@ -36,6 +36,8 @@ import type {
   SIEMEvent,
   SIEMRule,
   SIEMSummary,
+  CostPrice,
+  CostReport,
   BinderStatus,
   RbacResponse,
   CatalogKind,
@@ -376,6 +378,19 @@ export const api = {
       },
       signal,
     ),
+  cost: (params: { namespace?: string }, signal?: AbortSignal) =>
+    getJson<CostReport>("/cost", params, signal),
+  setCostPrice: async (
+    p: Omit<CostPrice, "default" | "updatedBy" | "updatedAt">,
+  ) => {
+    const cluster = getCluster();
+    const res = await send(
+      "PUT",
+      `/cost/price${cluster ? `?cluster=${encodeURIComponent(cluster)}` : ""}`,
+      p,
+    );
+    return (await res.json()) as CostPrice;
+  },
   siemSummary: (signal?: AbortSignal) =>
     getJson<SIEMSummary>("/siem/summary", {}, signal),
   siemRules: (signal?: AbortSignal) =>

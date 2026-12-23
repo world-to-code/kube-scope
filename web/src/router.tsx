@@ -73,6 +73,7 @@ const ChannelsPage = lazy(() => import("./features/channels/ChannelsPage"));
 const FixesPage = lazy(() => import("./features/fixes/FixesPage"));
 const FindPage = lazy(() => import("./features/links/FindPage"));
 const TerminalPage = lazy(() => import("./features/terminal/TerminalPage"));
+const CostPage = lazy(() => import("./features/cost/CostPage"));
 const SIEMPage = lazy(() => import("./features/siem/SIEMPage"));
 const ClustersPage = lazy(() => import("./features/clusters/ClustersPage"));
 const ChatLinkPage = lazy(() => import("./features/access/ChatLinkPage"));
@@ -117,6 +118,7 @@ export const router = createBrowserRouter(
         { path: "settings", element: <SettingsPage /> },
         { path: "audit", element: <AuditPage /> },
         { path: "terminal", element: <TerminalPage /> },
+        { path: "cost", element: <CostPage /> },
         { path: "siem", element: <SIEMPage /> },
         { path: "clusters", element: <ClustersPage /> },
         { path: "link/chat", element: <ChatLinkPage /> },
