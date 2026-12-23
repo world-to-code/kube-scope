@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import { siemRuleFieldsQuery, siemRulesQuery } from "../../api/queries";
+import { siemRuleFieldsQuery, siemRulesQuery, siemSettingsQuery } from "../../api/queries";
 import type {
   SIEMGroupBy,
   SIEMRule,
@@ -85,6 +85,52 @@ function Switch({ on, label, busy, onClick }: { on: boolean; label: string; busy
   );
 }
 
+const NOTIFY_LEVELS: SIEMSeverity[] = ["low", "medium", "high", "critical"];
+
+/** 채널로 알릴 가장 낮은 심각도. 경보는 모두 남고, 이 심각도 이상만 채널 글이 된다. */
+function NotifySetting() {
+  const qc = useQueryClient();
+  const settings = useQuery(siemSettingsQuery());
+  const save = useMutation({
+    mutationFn: (v: SIEMSeverity | "") => api.setSiemSettings(v),
+    onSuccess: (data) => qc.setQueryData(siemSettingsQuery().queryKey, data),
+  });
+  if (!settings.data) return null;
+  const { notifyMin, default: def, updatedBy } = settings.data;
+  const current = notifyMin || def;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 text-sm">
+      <span id="siem-notify" className="font-semibold text-ink">채널 알림</span>
+      <div role="radiogroup" aria-labelledby="siem-notify" className="flex flex-wrap gap-1.5">
+        {NOTIFY_LEVELS.map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="radio"
+            aria-checked={current === v}
+            disabled={save.isPending}
+            onClick={() => current !== v && save.mutate(v === def ? "" : v)}
+            className={`h-8 rounded-full border px-3 text-sm font-semibold ${current === v ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink"}`}
+          >
+            {`${SEVERITY_TEXT[v]} 이상`}
+          </button>
+        ))}
+      </div>
+      <span className="text-xs text-ink-3">
+        {notifyMin
+          ? `${updatedBy ?? ""} 이(가) 바꿈 · 기본은 ${SEVERITY_TEXT[def]} 이상`
+          : "설치 기본값입니다"}
+        {" · 낮은 경보도 이 화면에는 모두 남습니다"}
+      </span>
+      {save.isError ? (
+        <span role="alert" className="text-xs text-st-error">
+          {save.error instanceof Error ? save.error.message : "바꾸지 못했습니다"}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 type Editing = { id: string } | { id: "new" } | null;
 
 /** 탐지 규칙: 기본 규칙과 직접 만든 규칙. 켜고 끄기, 기준 고치기, 조건으로 새 규칙 만들기. */
@@ -106,6 +152,7 @@ export function Rules() {
 
   return (
     <div>
+      <NotifySetting />
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
         <p className="text-sm text-ink-2">
           {`기본 규칙 ${items.length - custom}개 · 직접 만든 규칙 ${custom}개`}

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -307,5 +308,35 @@ func TestSIEMCustomRules(t *testing.T) {
 	var audited int
 	if err := s.pool.QueryRow(ctx, `select count(*) from audit_log where action like 'siem.rule.%'`).Scan(&audited); err != nil || audited != 5 {
 		t.Errorf("감사 기록: %d %v", audited, err)
+	}
+}
+
+func TestSIEMSettings(t *testing.T) {
+	s, ctx := open(t)
+	who := Actor{Name: "root"}
+	got, err := s.SIEMSettingsWith(ctx, "medium")
+	if err != nil || got.NotifyMin != "" || got.Default != "medium" {
+		t.Fatalf("처음: %+v %v", got, err)
+	}
+	if err := s.SetSIEMNotifyMin(ctx, who, "loud"); !errors.Is(err, ErrInvalidRule) {
+		t.Fatalf("잘못된 심각도: %v", err)
+	}
+	if err := s.SetSIEMNotifyMin(ctx, who, "high"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.SIEMSettingsWith(ctx, "medium")
+	if got.NotifyMin != "high" || got.UpdatedBy != "root" || got.UpdatedAt == nil {
+		t.Fatalf("바꾼 뒤: %+v", got)
+	}
+	// 기본값으로 돌리기
+	if err := s.SetSIEMNotifyMin(ctx, who, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = s.SIEMSettingsWith(ctx, "low"); got.NotifyMin != "" || got.Default != "low" {
+		t.Fatalf("되돌린 뒤: %+v", got)
+	}
+	var audited int
+	if err := s.pool.QueryRow(ctx, `select count(*) from audit_log where action = 'siem.setting.update'`).Scan(&audited); err != nil || audited != 2 {
+		t.Fatalf("감사 기록: %d %v", audited, err)
 	}
 }

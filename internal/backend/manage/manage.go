@@ -87,6 +87,8 @@ type Server struct {
 	Cluster string
 	// SIEM 은 보안 관제의 저장소다. 없으면 /api/v1/siem 을 달지 않는다.
 	SIEM SIEM
+	// SIEMNotify 는 채널로 알릴 가장 낮은 경보 심각도의 기본값이다 (SIEM_NOTIFY_SEVERITY). 화면에서 바꾸면 그 값을 쓴다.
+	SIEMNotify string
 	// Cost 는 비용 단가의 저장소다. 없으면 /api/v1/cost/price 를 달지 않는다.
 	Cost Cost
 	// PublicURL 은 브라우저가 여는 이 KubeScope 의 주소다 (PUBLIC_URL). 대화 도구 계정 연결 링크에 쓴다.
@@ -120,7 +122,7 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		"GET /api/v1/access/audit/questions": s.questionAudit,
 		"GET /api/v1/access/binder":          s.binder,
 		// 내 kubectl 터미널 기록 (live 는 감사 기록을 읽지 못한다)
-		"GET /api/v1/access/terminal/sessions": s.terminalSessions,
+		"GET /api/v1/access/terminal/sessions":      s.terminalSessions,
 		"GET /api/v1/access/terminal/sessions/{id}": s.terminalSessionLines,
 
 		"GET /api/v1/access/clusters":         s.clusters,

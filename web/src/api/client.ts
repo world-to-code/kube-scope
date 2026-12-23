@@ -34,6 +34,8 @@ import type {
   QuestionAudit,
   AuditFilter,
   SIEMAlert,
+  SIEMSettings,
+  SIEMSeverity,
   SIEMAlertFilter,
   SIEMEventFilter,
   SIEMEvent,
@@ -402,6 +404,11 @@ export const api = {
   },
   siemSummary: (signal?: AbortSignal) =>
     getJson<SIEMSummary>("/siem/summary", {}, signal),
+  siemSettings: (signal?: AbortSignal) =>
+    getJson<SIEMSettings>("/siem/settings", {}, signal),
+  /** 빈 값은 기본값(SIEM_NOTIFY_SEVERITY)으로 돌린다 */
+  setSiemSettings: async (notifyMin: SIEMSeverity | "") =>
+    (await send("POST", "/siem/settings", { notifyMin })).json() as Promise<SIEMSettings>,
   siemRules: (signal?: AbortSignal) =>
     getJson<{ items: SIEMRule[] }>("/siem/rules", {}, signal),
   setSiemRule: async (id: string, enabled: boolean) => {

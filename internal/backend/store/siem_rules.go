@@ -469,3 +469,40 @@ select
 	}
 	return f, nil
 }
+
+// SIEMSettings 는 보안 관제 설정이다. NotifyMin 이 비면 Default(환경 변수)를 쓴다.
+type SIEMSettings struct {
+	NotifyMin string     `json:"notifyMin"`
+	Default   string     `json:"default"`
+	UpdatedBy string     `json:"updatedBy,omitempty"`
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+}
+
+// SIEMSettingsWith 는 저장된 설정이다. def 는 환경 변수의 기본 심각도다.
+func (s *Store) SIEMSettingsWith(ctx context.Context, def string) (SIEMSettings, error) {
+	out := SIEMSettings{Default: def}
+	var min *string
+	err := s.pool.QueryRow(ctx, `select notify_min, updated_by, updated_at from siem_setting`).Scan(&min, &out.UpdatedBy, &out.UpdatedAt)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return out, fmt.Errorf("보안 관제 설정: %w", err)
+	}
+	if min != nil {
+		out.NotifyMin = *min
+	}
+	return out, nil
+}
+
+// SetSIEMNotifyMin 은 채널로 알릴 가장 낮은 심각도를 바꾼다. 빈 값은 기본값으로 돌린다.
+func (s *Store) SetSIEMNotifyMin(ctx context.Context, who Actor, min string) error {
+	if min != "" && !slices.Contains(ruleSeverities, min) {
+		return ErrInvalidRule
+	}
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `
+insert into siem_setting (id, notify_min, updated_by, updated_at) values (true, nullif($1, ''), $2, now())
+on conflict (id) do update set notify_min = excluded.notify_min, updated_by = excluded.updated_by, updated_at = now()`, min, who.Name); err != nil {
+			return fmt.Errorf("보안 관제 설정 저장: %w", err)
+		}
+		return audit(ctx, tx, who, change{action: "siem.setting.update", target: "notify", detail: map[string]any{"notifyMin": min}}, "allowed")
+	})
+}

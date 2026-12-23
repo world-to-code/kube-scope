@@ -88,7 +88,9 @@ function setup(path: string, me = ME) {
         posted.push({ path: `${init.method === "DELETE" ? "DELETE " : ""}${u.pathname}`, body: init.body ? JSON.parse(String(init.body)) : null });
         const reply = u.pathname === "/api/v1/siem/rules/preview"
           ? { events: 12, keys: 2, alerts: 1, sample: ["kim"] }
-          : u.pathname === "/api/v1/siem/rules" ? { id: "custom-1" } : { ...ALERT, status: "closed" };
+          : u.pathname === "/api/v1/siem/rules" ? { id: "custom-1" }
+          : u.pathname === "/api/v1/siem/settings" ? { notifyMin: "high", default: "medium", updatedBy: "root" }
+          : { ...ALERT, status: "closed" };
         return new Response(JSON.stringify(reply), { status: 200 });
       }
       asked.push(u.pathname + u.search);
@@ -98,6 +100,7 @@ function setup(path: string, me = ME) {
         "/api/v1/siem/alerts/7": { alert: ALERT, events: [EVENT, CMD] },
         "/api/v1/siem/events": { items: [CMD], next: 0 },
         "/api/v1/siem/rules": { items: RULES },
+        "/api/v1/siem/settings": { notifyMin: "", default: "medium" },
         "/api/v1/siem/rules/fields": { actions: ["pod.exec", "configmap.value.view"], namespaces: ["shop"], kinds: ["Pod"] },
         "/api/v1/siem/summary": { open: 2, acked: 1, high: 1, events: 40, denied: 10 },
       };
@@ -205,6 +208,19 @@ describe("SIEMPage", () => {
     expect(table.textContent).toContain("crictl ps");
     expect(table.textContent).toContain("노드 kube-master");
     expect(table.textContent).toContain("터미널·셸");
+  });
+
+  it("규칙: 채널로 알릴 심각도를 고르면 저장하고, 기본값을 고르면 빈 값으로 돌린다", async () => {
+    const { posted, user } = setup("/siem?view=rules");
+    const group = await screen.findByRole("radiogroup", { name: "채널 알림" });
+    expect(within(group).getByRole("radio", { name: "보통 이상" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/설치 기본값입니다/)).toBeInTheDocument();
+    await user.click(within(group).getByRole("radio", { name: "높음 이상" }));
+    await vi.waitFor(() => expect(posted).toEqual([{ path: "/api/v1/siem/settings", body: { notifyMin: "high" } }]));
+    expect(await screen.findByText(/root 이\(가\) 바꿈/)).toBeInTheDocument();
+    expect(within(group).getByRole("radio", { name: "높음 이상" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(group).getByRole("radio", { name: "보통 이상" }));
+    await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: "/api/v1/siem/settings", body: { notifyMin: "" } }));
   });
 
   it("규칙: 조건을 읽기 쉽게 보이고, 끄면 enabled false 를 보낸다", async () => {
