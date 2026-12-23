@@ -19,10 +19,12 @@ type Summary struct {
 	Available *int64 `json:"available,omitempty"`
 
 	// Pod
-	Restarts *int64   `json:"restarts,omitempty"`
-	Node     string   `json:"node,omitempty"`
-	IP       string   `json:"ip,omitempty"`
-	Images   []string `json:"images,omitempty"`
+	Restarts *int64 `json:"restarts,omitempty"`
+	// Deployment: 마지막 배포 (가장 늦게 만든 ReplicaSet). 이미지는 파드 틀의 것
+	RolledAt *time.Time `json:"rolledAt,omitempty"`
+	Node     string     `json:"node,omitempty"`
+	IP       string     `json:"ip,omitempty"`
+	Images   []string   `json:"images,omitempty"`
 
 	// Job, CronJob
 	Succeeded    *int64     `json:"succeeded,omitempty"`
@@ -79,6 +81,11 @@ type detail struct {
 		Containers []struct {
 			Image string `json:"image"`
 		} `json:"containers"`
+		Template struct {
+			Containers []struct {
+				Image string `json:"image"`
+			} `json:"containers"`
+		} `json:"template"`
 		Type             string `json:"type"`
 		ClusterIP        string `json:"clusterIP"`
 		VolumeName       string `json:"volumeName"`
@@ -178,6 +185,9 @@ func summarize(r store.ResourceRow) *Summary {
 	case "Deployment":
 		s.Desired, s.Ready = orZero(d.Spec.Replicas), orZero(d.Status.ReadyReplicas)
 		s.UpToDate, s.Available = orZero(d.Status.UpdatedReplicas), orZero(d.Status.AvailableReplicas)
+		for _, c := range d.Spec.Template.Containers {
+			s.Images = append(s.Images, c.Image)
+		}
 	case "ReplicaSet", "StatefulSet":
 		s.Desired, s.Ready = orZero(d.Spec.Replicas), orZero(d.Status.ReadyReplicas)
 	case "DaemonSet":

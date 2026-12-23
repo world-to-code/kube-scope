@@ -194,19 +194,24 @@ func TestSummary(t *testing.T) {
 			{"ready": true, "restartCount": 3}, {"ready": false, "restartCount": 2}}},
 	})
 	dep := withJSON(row("d", "Deployment", "demo", "d", "healthy"), map[string]any{
-		"spec": map[string]any{"replicas": 3}, "status": map[string]any{"readyReplicas": 2, "updatedReplicas": 3}})
+		"spec":   map[string]any{"replicas": 3, "template": map[string]any{"containers": []any{map[string]any{"name": "web", "image": "shop/web:a3f9"}}}},
+		"status": map[string]any{"readyReplicas": 2, "updatedReplicas": 3}})
+	// 거느린 ReplicaSet 둘: 늦게 만든 것이 마지막 배포
+	rsOld := withJSON(row("rs1", "ReplicaSet", "demo", "d-1", "healthy", "d"), map[string]any{"createdAt": "2026-11-20T00:00:00Z"})
+	rsNew := withJSON(row("rs2", "ReplicaSet", "demo", "d-2", "healthy", "d"), map[string]any{"createdAt": "2026-11-29T09:30:00Z"})
 	pv := withJSON(row("v", "PersistentVolume", "", "v", "degraded"), map[string]any{
 		"spec": map[string]any{"storageClassName": "fast", "claimRef": map[string]any{"namespace": "db", "name": "data"}}, "status": map[string]any{"phase": "Released"}})
 	bad := row("x", "Pod", "demo", "x", "healthy")
 	bad.StatusJSON = []byte(`{"spec":{"nodeNa`)
-	st := NewState(t0, []store.ResourceRow{pod, dep, pv, bad, row("c", "ConfigMap", "demo", "c", "")})
+	st := NewState(t0, []store.ResourceRow{pod, dep, rsNew, rsOld, pv, bad, row("c", "ConfigMap", "demo", "c", "")})
 	get := func(uid string) *Summary { r, _ := st.Get(uid); return st.Resource(r).Summary }
 
 	p := get("p")
 	if *p.Ready != 1 || *p.Desired != 2 || *p.Restarts != 5 || p.Node != "n1" || p.IP != "10.0.0.1" || len(p.Images) != 2 || p.CreatedAt.Hour() != 1 {
 		t.Fatalf("Pod: %+v", p)
 	}
-	if d := get("d"); *d.Ready != 2 || *d.Desired != 3 || *d.UpToDate != 3 || *d.Available != 0 {
+	if d := get("d"); *d.Ready != 2 || *d.Desired != 3 || *d.UpToDate != 3 || *d.Available != 0 ||
+		len(d.Images) != 1 || d.Images[0] != "shop/web:a3f9" || d.RolledAt == nil || !d.RolledAt.Equal(time.Date(2026, 11, 29, 9, 30, 0, 0, time.UTC)) {
 		t.Fatalf("Deployment: %+v", d)
 	}
 	if v := get("v"); v.Claim != "db/data" || v.Phase != "Released" || v.StorageClass != "fast" {
@@ -216,7 +221,7 @@ func TestSummary(t *testing.T) {
 		t.Fatal("읽을 수 없거나 없는 JSON 은 요약이 없다")
 	}
 	b, _ := json.Marshal(get("d"))
-	if string(b) != `{"ready":2,"desired":3,"upToDate":3,"available":0}` {
+	if string(b) != `{"ready":2,"desired":3,"upToDate":3,"available":0,"rolledAt":"2026-11-29T09:30:00Z","images":["shop/web:a3f9"]}` {
 		t.Fatalf("해당하지 않는 필드는 빠진다: %s", b)
 	}
 }

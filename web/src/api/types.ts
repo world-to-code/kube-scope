@@ -118,6 +118,8 @@ export interface Summary {
   upToDate?: number;
   available?: number;
   restarts?: number;
+  /** Deployment: 마지막 배포 (가장 늦게 만든 ReplicaSet) */
+  rolledAt?: string;
   node?: string;
   ip?: string;
   images?: string[];

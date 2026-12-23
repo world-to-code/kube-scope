@@ -15,6 +15,7 @@ import {
   readyCell,
   sortResources,
   summaryFacts,
+  shortImage,
   tableMinWidth,
 } from "./resourceTable";
 
@@ -104,7 +105,13 @@ describe("열 표기", () => {
   it("종류마다 맞는 열을 가진다", () => {
     const labels = (k: Kind) => columnsFor(k).map((c) => c.label);
     expect(labels("Pod")).toEqual(["상태", "이름", "네임스페이스", "준비", "재시작", "CPU", "메모리", "노드", "나이"]);
-    expect(labels("Deployment")).toEqual(["상태", "이름", "네임스페이스", "준비", "최신", "가용", "나이"]);
+    expect(labels("Deployment")).toEqual(["상태", "이름", "네임스페이스", "준비", "이미지", "마지막 배포", "나이"]);
+    // 새 버전으로 바꾸는 중이면 준비 칸에 진행, 최신·가용은 툴팁
+    const dep = (upToDate: number) => cellOf(res("d", "Deployment", { ready: 3, desired: 3, upToDate, available: 3, images: ["ghcr.io/acme/shop/web:a3f9c21", "envoy:1.30"] }), "ready");
+    expect([dep(1).text, dep(1).tone, dep(1).title]).toEqual(["3/3 · 1/3 새 버전", "warn", "최신 1 · 가용 3"]);
+    expect([dep(3).text, dep(3).tone]).toEqual(["3/3", undefined]);
+    expect(cellOf(res("d", "Deployment", { images: ["ghcr.io/acme/shop/web:a3f9c21", "envoy:1.30"] }), "image").text).toBe("shop/web:a3f9c21 외 1");
+    expect(shortImage("docker.io/library/nginx@sha256:abcdef0123")).toBe("library/nginx@abcdef0");
     expect(labels("Service")).toEqual(["이름", "네임스페이스", "엔드포인트", "종류", "ClusterIP", "포트", "나이"]);
     expect(labels("HorizontalPodAutoscaler")).toEqual(["상태", "이름", "네임스페이스", "대상", "개수 (최소~최대)", "목표"]);
     const ep = (ready: number, desired: number) => cellOf(res("s", "Service", { ready, desired }), "endpoints");
