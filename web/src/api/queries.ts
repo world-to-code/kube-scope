@@ -905,7 +905,8 @@ export const resourceDetailQuery = (uid: string, at: string | null) =>
   queryOptions({
     queryKey: ["resource", uid, at] as const,
     queryFn: ({ signal }) => api.resource(uid, { at: opt(at) }, signal),
-    refetchInterval: fast(at),
+    // 커밋 설명을 아직 받는 중이면 곧 다시 묻는다 (서버는 0.7초만 기다린다)
+    refetchInterval: (q) => (q.state.data?.describing ? DESCRIBE_RETRY_MS : fast(at)()),
     staleTime: stale(at),
     // 다른 리소스로 옮길 때 앞 리소스 내용을 잠깐이라도 보여 주면 헷갈리므로, 같은 uid 일 때만 이전 값을 쓴다.
     placeholderData: (prev) => (prev?.resource.uid === uid ? prev : undefined),
