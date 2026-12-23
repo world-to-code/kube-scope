@@ -2490,6 +2490,60 @@ export interface SIEMRule {
   windowSeconds: number;
   enabled: boolean;
   recent: number;
+  /** 관리자가 화면에서 만든 규칙 */
+  custom?: boolean;
+  def?: SIEMRuleDef;
+  /** 기본 규칙의 기준을 바꿨으면 처음 값 */
+  changed?: boolean;
+  base?: SIEMRuleLimits;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+/** 규칙의 조건. 같은 칸은 "또는", 칸끼리는 "그리고". 행동은 끝이 * 면 앞부분이 같은 것. */
+export interface SIEMRuleDef {
+  title: string;
+  description?: string;
+  sources?: string[];
+  categories?: string[];
+  outcomes?: string[];
+  actorKinds?: string[];
+  actions?: string[];
+  namespaces?: string[];
+  kinds?: string[];
+  actors?: string[];
+  minSeverity?: SIEMSeverity | "";
+  groupBy: SIEMGroupBy;
+}
+
+export type SIEMGroupBy =
+  | "actor"
+  | "source_ip"
+  | "namespace"
+  | "resource"
+  | "node"
+  | "action";
+
+/** 규칙의 기준: 시간 창 안에 몇 번이면 어느 심각도로 경보 */
+export interface SIEMRuleLimits {
+  threshold: number;
+  windowSeconds: number;
+  severity: SIEMSeverity | "";
+}
+
+/** 조건을 지난 7일에 대 본 결과 */
+export interface SIEMRulePreview {
+  events: number;
+  keys: number;
+  alerts: number;
+  sample: string[];
+}
+
+/** 조건 칸에 제안할 값 (지난 30일 보안 이벤트에 있던 것) */
+export interface SIEMRuleFields {
+  actions: string[];
+  namespaces: string[];
+  kinds: string[];
 }
 
 /** 보안 관제 첫 줄의 숫자 */

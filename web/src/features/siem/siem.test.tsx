@@ -61,6 +61,20 @@ const RULES = [
     enabled: true,
     recent: 0,
   },
+  {
+    id: "custom-abc",
+    title: "운영 터미널",
+    description: "shop 에서 터미널을 엶",
+    severity: "high",
+    threshold: 1,
+    windowSeconds: 300,
+    enabled: true,
+    recent: 1,
+    custom: true,
+    def: { title: "운영 터미널", description: "shop 에서 터미널을 엶", actions: ["pod.exec*"], namespaces: ["shop"], actorKinds: ["user"], groupBy: "actor" },
+    updatedBy: "boss",
+    updatedAt: "2026-12-24T01:00:00Z",
+  },
 ];
 
 function setup(path: string, me = ME) {
@@ -70,11 +84,12 @@ function setup(path: string, me = ME) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const u = new URL(String(input), "http://x");
-      if (init?.method === "POST") {
-        posted.push({ path: u.pathname, body: JSON.parse(String(init.body)) });
-        return new Response(JSON.stringify({ ...ALERT, status: "closed" }), {
-          status: 200,
-        });
+      if (init?.method === "POST" || init?.method === "DELETE") {
+        posted.push({ path: `${init.method === "DELETE" ? "DELETE " : ""}${u.pathname}`, body: init.body ? JSON.parse(String(init.body)) : null });
+        const reply = u.pathname === "/api/v1/siem/rules/preview"
+          ? { events: 12, keys: 2, alerts: 1, sample: ["kim"] }
+          : u.pathname === "/api/v1/siem/rules" ? { id: "custom-1" } : { ...ALERT, status: "closed" };
+        return new Response(JSON.stringify(reply), { status: 200 });
       }
       asked.push(u.pathname + u.search);
       const body: Record<string, unknown> = {
@@ -83,6 +98,7 @@ function setup(path: string, me = ME) {
         "/api/v1/siem/alerts/7": { alert: ALERT, events: [EVENT, CMD] },
         "/api/v1/siem/events": { items: [CMD], next: 0 },
         "/api/v1/siem/rules": { items: RULES },
+        "/api/v1/siem/rules/fields": { actions: ["pod.exec", "configmap.value.view"], namespaces: ["shop"], kinds: ["Pod"] },
         "/api/v1/siem/summary": { open: 2, acked: 1, high: 1, events: 40, denied: 10 },
       };
       return new Response(JSON.stringify(body[u.pathname] ?? {}), {
@@ -197,6 +213,8 @@ describe("SIEMPage", () => {
     expect(table.textContent).toContain("10분에 5번 이상");
     expect(table.textContent).toContain("한 번");
     expect(table.textContent).toContain("판단대로");
+    expect(table.textContent).toContain("직접 만듦");
+    expect(table.textContent).toContain("행동 pod.exec* · 네임스페이스 shop · 주체 사람 · 사람·계정별");
     await user.click(
       screen.getByRole("switch", { name: "로그인 실패 반복 켜기" }),
     );
@@ -205,6 +223,59 @@ describe("SIEMPage", () => {
         { path: "/api/v1/siem/rules/login-failures", body: { enabled: false } },
       ]),
     );
+  });
+
+  it("기본 규칙은 기준만 고친다", async () => {
+    const { posted, user } = setup("/siem?view=rules");
+    await user.click(await screen.findByRole("button", { name: "로그인 실패 반복 고치기" }));
+    const form = screen.getByRole("form", { name: "로그인 실패 반복 기준" });
+    const count = within(form).getByRole("spinbutton", { name: "횟수" });
+    await user.clear(count);
+    await user.type(count, "3");
+    await user.selectOptions(within(form).getByRole("combobox", { name: "경보 심각도" }), "critical");
+    expect(form.textContent).toContain("10분에 3번 이상 걸리면 경보");
+    await user.click(within(form).getByRole("button", { name: "기준 저장" }));
+    await vi.waitFor(() =>
+      expect(posted).toEqual([
+        { path: "/api/v1/siem/rules/login-failures", body: { limits: { threshold: 3, windowSeconds: 600, severity: "critical" } } },
+      ]),
+    );
+  });
+
+  it("조건을 골라 새 규칙을 만들고, 만들기 전에 지난 7일에 대 본다", async () => {
+    const { posted, user } = setup("/siem?view=rules");
+    await user.click(await screen.findByRole("button", { name: "규칙 만들기" }));
+    const form = screen.getByRole("form", { name: "새 규칙" });
+    const create = within(form).getByRole("button", { name: "규칙 만들기" });
+    expect(create).toBeDisabled();
+    await user.type(within(form).getByRole("textbox", { name: "이름" }), "Secret 거부");
+    expect(within(form).getByText("조건을 하나 이상 고르세요.")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "거부" }));
+    await user.type(within(form).getByRole("combobox", { name: /리소스 종류/ }), "secrets{Enter}");
+    await user.selectOptions(within(form).getByRole("combobox", { name: "묶는 기준" }), "source_ip");
+    await user.click(within(form).getByRole("button", { name: "지난 7일에 대 보기" }));
+    expect(await within(form).findByRole("status")).toHaveTextContent("경보 1개");
+    await user.click(create);
+    const rule = {
+      title: "Secret 거부", description: "", sources: [], categories: [], outcomes: ["denied"], actorKinds: [], actions: [],
+      namespaces: [], kinds: ["secrets"], actors: [], minSeverity: "", groupBy: "source_ip", threshold: 1, windowSeconds: 300, severity: "medium",
+    };
+    await vi.waitFor(() =>
+      expect(posted).toEqual([
+        { path: "/api/v1/siem/rules/preview", body: rule },
+        { path: "/api/v1/siem/rules", body: rule },
+      ]),
+    );
+  });
+
+  it("직접 만든 규칙은 조건을 고치거나 지운다", async () => {
+    const { posted, user } = setup("/siem?view=rules");
+    await user.click(await screen.findByRole("button", { name: "운영 터미널 고치기" }));
+    const form = screen.getByRole("form", { name: "운영 터미널 조건" });
+    expect(within(form).getByText("pod.exec*")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "규칙 지우기" }));
+    await user.click(within(form).getByRole("button", { name: "지우기" }));
+    await vi.waitFor(() => expect(posted).toEqual([{ path: "DELETE /api/v1/siem/rules/custom-abc", body: null }]));
   });
 
   it("최고 관리자가 아니면 보이지 않는다", async () => {

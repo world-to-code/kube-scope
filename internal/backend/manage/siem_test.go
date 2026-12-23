@@ -29,9 +29,30 @@ func TestSIEMRoutes(t *testing.T) {
 	c.want(404, "root", "GET", "/api/v1/siem/alerts/99", "")
 	c.want(404, "root", "POST", "/api/v1/siem/alerts/99", `{"status":"closed"}`)
 	c.want(400, "root", "POST", "/api/v1/siem/alerts/99", `{"status":"gone"}`)
+	c.want(200, "root", "POST", "/api/v1/siem/rules/login-failures", `{"limits":{"threshold":3,"windowSeconds":600,"severity":"critical"}}`)
+	c.want(400, "root", "POST", "/api/v1/siem/rules/login-failures", `{"limits":{"threshold":0,"windowSeconds":600,"severity":"high"}}`)
+	c.want(200, "root", "POST", "/api/v1/siem/rules/login-failures", `{"reset":true}`)
+
+	// 관리자 규칙: 만들고, 미리 보고, 지운다
+	rule := `{"title":"설정 값 보기","actions":["configmap.value.view"],"groupBy":"actor","threshold":1,"windowSeconds":300,"severity":"high"}`
+	c.want(403, "lead", "POST", "/api/v1/siem/rules", rule)
+	c.want(400, "root", "POST", "/api/v1/siem/rules", `{"title":"빈 조건","groupBy":"actor","threshold":1,"windowSeconds":300,"severity":"high"}`)
+	if p := c.want(200, "root", "POST", "/api/v1/siem/rules/preview", rule); p["events"] != float64(0) || p["alerts"] != float64(0) {
+		t.Fatalf("미리 보기: %v", p)
+	}
+	if f := c.want(200, "root", "GET", "/api/v1/siem/rules/fields", ""); f["actions"] == nil || f["namespaces"] == nil {
+		t.Fatalf("칸 값: %v", f)
+	}
+	id, _ := c.want(200, "root", "POST", "/api/v1/siem/rules", rule)["id"].(string)
+	if rules := c.want(200, "root", "GET", "/api/v1/siem/rules", "")["items"].([]any); len(rules) != len(store.Rules)+1 || rules[len(rules)-1].(map[string]any)["custom"] != true {
+		t.Fatalf("만든 규칙: %v", rules)
+	}
+	c.want(200, "root", "DELETE", "/api/v1/siem/rules/"+id, "")
+	c.want(404, "root", "DELETE", "/api/v1/siem/rules/node-shell", "")
+
 	// 규칙을 바꾼 것은 감사 기록(권한 변경 묶음)에 남는다
 	items := c.want(200, "root", "GET", "/api/v1/access/audit?type=siem", "")["items"].([]any)
-	if len(items) != 1 || items[0].(map[string]any)["action"] != "siem.rule.update" {
+	if len(items) != 5 || items[0].(map[string]any)["action"] != "siem.rule.delete" {
 		t.Fatalf("감사: %v", items)
 	}
 }

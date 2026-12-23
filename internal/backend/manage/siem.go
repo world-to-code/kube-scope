@@ -22,7 +22,11 @@ type SIEM interface {
 	SecurityEvents(ctx context.Context, f store.SecurityFilter) ([]store.SecurityEvent, error)
 	SIEMRules(ctx context.Context) ([]store.RuleState, error)
 	SIEMSummaryCounts(ctx context.Context) (store.SIEMSummary, error)
-	SetSIEMRule(ctx context.Context, who store.Actor, id string, enabled bool) error
+	SetSIEMRule(ctx context.Context, who store.Actor, id string, u store.RuleUpdate) error
+	CreateSIEMRule(ctx context.Context, who store.Actor, d store.RuleDef, l store.RuleLimits) (string, error)
+	DeleteSIEMRule(ctx context.Context, who store.Actor, id string) error
+	PreviewSIEMRule(ctx context.Context, d store.RuleDef, l store.RuleLimits) (store.RulePreview, error)
+	SIEMRuleFields(ctx context.Context) (store.RuleFields, error)
 	Deliver(ctx context.Context, items []store.Incoming) (int, error)
 }
 
@@ -167,16 +171,65 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return map[string]any{"items": rules}, nil
 	}))
-	mux.Handle("POST /api/v1/siem/rules/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
-		var in struct {
-			Enabled *bool `json:"enabled"`
+	// 규칙 입력: 조건(def)과 기준(threshold, windowSeconds, severity)
+	type ruleIn struct {
+		store.RuleDef
+		store.RuleLimits
+	}
+	invalid := func(err error) error {
+		switch {
+		case errors.Is(err, store.ErrInvalidRule):
+			return access.ErrInvalid
+		case errors.Is(err, store.ErrTooMany):
+			return &clientError{http.StatusConflict, "too_many", "규칙은 50개까지 만들 수 있습니다. 쓰지 않는 규칙을 지우세요"}
 		}
-		if err := decode(r, &in); err != nil || in.Enabled == nil {
+		return notFound(err)
+	}
+	mux.Handle("POST /api/v1/siem/rules", root(func(r *http.Request, who store.Actor) (any, error) {
+		var in ruleIn
+		if err := decode(r, &in); err != nil {
 			return nil, access.ErrInvalid
 		}
-		if err := c.SetSIEMRule(r.Context(), who, r.PathValue("id"), *in.Enabled); err != nil {
-			return nil, notFound(err)
+		id, err := c.CreateSIEMRule(r.Context(), who, in.RuleDef, in.RuleLimits)
+		if err != nil {
+			return nil, invalid(err)
 		}
-		return map[string]any{"id": r.PathValue("id"), "enabled": *in.Enabled}, nil
+		return map[string]any{"id": id}, nil
+	}))
+	mux.Handle("GET /api/v1/siem/rules/fields", root(func(r *http.Request, _ store.Actor) (any, error) {
+		return c.SIEMRuleFields(r.Context())
+	}))
+	mux.Handle("POST /api/v1/siem/rules/preview", root(func(r *http.Request, _ store.Actor) (any, error) {
+		var in ruleIn
+		if err := decode(r, &in); err != nil {
+			return nil, access.ErrInvalid
+		}
+		p, err := c.PreviewSIEMRule(r.Context(), in.RuleDef, in.RuleLimits)
+		if err != nil {
+			return nil, invalid(err)
+		}
+		return p, nil
+	}))
+	mux.Handle("POST /api/v1/siem/rules/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
+		var in struct {
+			Enabled *bool             `json:"enabled"`
+			Limits  *store.RuleLimits `json:"limits"`
+			Def     *store.RuleDef    `json:"def"`
+			Reset   bool              `json:"reset"`
+		}
+		if err := decode(r, &in); err != nil || in.Enabled == nil && in.Limits == nil && in.Def == nil && !in.Reset {
+			return nil, access.ErrInvalid
+		}
+		u := store.RuleUpdate{Enabled: in.Enabled, Limits: in.Limits, Def: in.Def, Reset: in.Reset}
+		if err := c.SetSIEMRule(r.Context(), who, r.PathValue("id"), u); err != nil {
+			return nil, invalid(err)
+		}
+		return map[string]any{"id": r.PathValue("id")}, nil
+	}))
+	mux.Handle("DELETE /api/v1/siem/rules/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
+		if err := c.DeleteSIEMRule(r.Context(), who, r.PathValue("id")); err != nil {
+			return nil, invalid(err)
+		}
+		return map[string]any{"id": r.PathValue("id")}, nil
 	}))
 }
