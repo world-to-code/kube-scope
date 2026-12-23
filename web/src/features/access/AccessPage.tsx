@@ -262,7 +262,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
                     ["list", "하나씩 보기"],
                   ] as const
                 ).map(([v, label]) => (
-                  <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`h-7 rounded px-2.5 text-xs font-bold ${view === v ? "bg-ink text-surface" : "text-ink-2 hover:bg-raised"}`}>
+                  <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`h-7 rounded px-2.5 text-xs font-bold ${view === v ? "bg-raised text-ink ring-1 ring-line-strong" : "text-ink-2 hover:bg-raised"}`}>
                     {label}
                   </button>
                 ))}
@@ -441,8 +441,8 @@ export default function AccessPage() {
     : [
         { key: "manage", label: "사용자와 그룹" },
         ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
+        { key: "requests", label: "권한 요청" },
         { key: "mine", label: "내 권한" },
-        { key: "requests", label: pending > 0 ? `권한 요청 (${pending})` : "권한 요청" },
       ];
   // 감사 기록은 따로 된 화면으로 옮겼다 (예전 링크: 사람 조건을 들고 간다)
   if (params.get("view") === "audit") {
@@ -461,16 +461,19 @@ export default function AccessPage() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 sm:p-6">
-        <div className="flex flex-wrap gap-1" role="group" aria-label="보기">
+        <div className="flex flex-wrap gap-x-5 border-b border-line" role="group" aria-label="보기">
           {tabs.map((t) => (
             <button
               key={t.key}
               type="button"
               aria-pressed={tab === t.key}
+              aria-label={t.key === "requests" && pending > 0 ? `권한 요청 (${pending})` : undefined}
               onClick={() => patch("view", t.key)}
-              className={`h-9 rounded-md px-3 text-sm font-bold ${tab === t.key ? "bg-ink text-surface" : "text-ink-2 hover:bg-raised"}`}
+              className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 text-sm font-semibold ${tab === t.key ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
             >
               {t.label}
+              {/* 결정할 요청 수는 파란 배지 */}
+              {t.key === "requests" && pending > 0 ? <span className="tnum rounded-full bg-accent-soft px-1.5 text-xs font-bold text-accent">{pending}</span> : null}
             </button>
           ))}
         </div>
