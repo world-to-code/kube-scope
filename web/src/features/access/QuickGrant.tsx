@@ -132,6 +132,8 @@ export function QuickGrant({
   const kinds = new Set(listed.map((k) => `${k.group}/${k.resource}`));
   const actions = offered.filter((p) => !p.management && !p.cluster);
   const actionIds = new Set(actions.map((p) => p.id));
+  const chosen = actions.filter((p) => state.actions.includes(p.id));
+  const left = actions.filter((p) => p.ready && !state.actions.includes(p.id));
   const change = state.actions.some(
     (a) => offered.find((p) => p.id === a)?.change,
   );
@@ -570,6 +572,20 @@ export function QuickGrant({
         className={`rounded-lg border p-4 text-sm lg:sticky lg:top-2 ${result.count > QUICK_MAX ? "border-st-error" : "border-accent"} bg-surface`}
       >
         <p className="text-base font-bold text-ink">{`권한 ${result.count}개를 줍니다`}</p>
+        {/* 문장으로: 어디서 · 무엇을 · 언제까지, 그리고 할 수 없는 것 */}
+        <dl className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-1">
+          <dt className="text-ink-3">어디서</dt>
+          <dd className="break-words text-ink">
+            {state.how === "app" ? (single ?? "네임스페이스 하나를 고르세요") : state.namespaces.length === 0 ? "고르지 않음" : state.namespaces.join(", ")}
+          </dd>
+          <dt className="text-ink-3">무엇을</dt>
+          <dd className="break-words text-ink">{chosen.length === 0 ? "고르지 않음" : chosen.map((p) => p.label).join(", ")}</dd>
+          <dt className="text-ink-3">언제까지</dt>
+          <dd className="text-ink">{state.expires ? new Date(state.expires).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" }) : "기한 없음"}</dd>
+        </dl>
+        {chosen.length > 0 && left.length > 0 ? (
+          <p className="mt-1 text-ink-3">{`할 수 없는 것: ${left.slice(0, 4).map((p) => p.label).join(", ")}${left.length > 4 ? ` 외 ${left.length - 4}개` : ""}`}</p>
+        ) : null}
         <p className="mt-1 text-ink-2">
           {`네임스페이스 ${state.how === "app" ? (single ? 1 : 0) : state.namespaces.length}곳 × 대상 ${targets.length}개 × 동작 ${state.actions.length}개`}
         </p>
