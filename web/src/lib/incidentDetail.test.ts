@@ -30,7 +30,8 @@ describe("경과", () => {
     const ms = momentsOf(IT, { findings: [change, f({ at: at(1) })], restarts: [r(9), r(0), r(4)] }, []);
     expect(ms.map((m) => [m.kind, m.when])).toEqual([["change", "시작 5분 전"], ["start", ""], ["restart", "시작할 때"], ["restart", "시작 9분 뒤"], ["end", "시작 20분 뒤"]]);
     expect(ms[0]?.title).toBe("새 ReplicaSet rs 로 배포 시작");
-    expect(ms[3]?.title).toBe("마지막 재시작, 모두 3회");
+    expect(ms[2]?.title).toBe("컨테이너 재시작 · a / app");
+    expect(ms[3]?.title).toBe("마지막 재시작 · 모두 3회");
   });
 });
 

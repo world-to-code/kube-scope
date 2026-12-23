@@ -100,7 +100,7 @@ describe("장애", () => {
   it("줄을 누르면 상세로: 경과가 먼저, 나머지는 탭으로 하나씩, 돌아가면 찾던 이름과 구간 그대로", async () => {
     const user = setup({ from: "", to: "", items: [OOM], more: false }, "/incidents?q=api&span=7d");
     await user.click(await screen.findByRole("link", { name: /메모리 한도를 넘어/ }));
-    expect((await screen.findAllByRole("tab")).map((t) => t.textContent?.replace(/\d+$/, ""))).toEqual(["경과", "원인", "리소스", "사용량", "경고", "보안 사건"]);
+    expect((await screen.findAllByRole("tab")).map((t) => t.textContent?.replace(/(\d+|없음)$/, ""))).toEqual(["경과", "원인", "리소스", "사용량", "경고", "보안 사건"]);
     const course = await screen.findByRole("list", { name: "경과" });
     expect(within(course).getAllByRole("listitem").map((li) => li.textContent).join("|")).toMatch(/kubectl edit 로 직접 수정.*장애 시작.*컨테이너 재시작.*이어지는 중/);
     // 머리: 오늘이어도 날짜가 붙고, 원인이 된 변경이 명령 이름으로 나온다

@@ -16,6 +16,10 @@ export interface Cause {
   /** 원인이 가리키는 리소스로 가는 주소 */
   href?: string;
   hrefLabel?: string;
+  /** 근거 줄: 이 원인을 낸 관측마다 시각과 곳 */
+  proof: { at?: string; text: string }[];
+  /** 근거의 종류 (oom, crash, node …) */
+  code: string;
 }
 
 /** 원인이 가리키는 다른 리소스 (할당량). 근거의 리소스는 Pod 를 만들지 못한 쪽이다. */
@@ -39,8 +43,10 @@ export function causesOf(findings: readonly IncidentFinding[], start: string, ja
     const title = named ? t.title.slice(who.length + 2) : t.title;
     const key = [f.code, title, t.detail].join("\n");
     const cur = out.get(key);
-    if (!cur) out.set(key, { key, level: f.level, title, detail: t.detail, where: named ? [who] : [], ...linkOf(f) });
+    const line = { at: f.at, text: who || f.resource?.name || title };
+    if (!cur) out.set(key, { key, level: f.level, title, detail: t.detail, where: named ? [who] : [], proof: [line], code: f.code, ...linkOf(f) });
     else {
+      cur.proof.push(line);
       if (named && !cur.where.includes(who)) cur.where.push(who);
       if (RANK[f.level] < RANK[cur.level]) cur.level = f.level;
     }
@@ -58,6 +64,8 @@ export interface Moment {
   when: string;
   /** 이어진 화면 */
   href?: string;
+  /** 같은 일이 되풀이된 수 */
+  count?: number;
 }
 
 /** 장애의 경과를 시각 순으로: 앞의 변경, 시작, 재시작의 처음과 마지막, 수정안, 회복. */
@@ -81,8 +89,9 @@ export function momentsOf(it: Incident, ev: Pick<IncidentEvidence, "findings" | 
     if (!first || !last) continue;
     const total = rs.reduce((n, r) => n + r.count, 0);
     const why = (r: typeof first) => `${r.reason || "이유 모름"}${r.exitCode !== null ? `, 종료 코드 ${r.exitCode}` : ""}`;
-    add({ key: `r${who}`, at: first.at, kind: "restart", title: first === last && total > 1 ? `컨테이너 재시작 ${total}회` : total > 1 ? "컨테이너가 재시작하기 시작함" : "컨테이너 재시작", detail: `${who} (${why(first)})` });
-    if (first !== last) add({ key: `l${who}`, at: last.at, kind: "restart", title: `마지막 재시작, 모두 ${total}회`, detail: `${who} (${why(last)})` });
+    const firstCount = first === last ? total : first.count;
+    add({ key: `r${who}`, at: first.at, kind: "restart", title: `컨테이너 재시작 · ${who}`, detail: why(first), count: firstCount > 1 ? firstCount : undefined });
+    if (first !== last) add({ key: `l${who}`, at: last.at, kind: "restart", title: `마지막 재시작 · 모두 ${total}회`, detail: `${who} · ${why(last)}` });
   }
   for (const f of fixes) add({ key: `f${f.id}`, at: f.createdAt, kind: "fix", title: `수정안 만듦: ${f.title || f.id.slice(0, 8)}`, href: `/fixes/${f.id}` });
   if (it.end !== null) add({ key: "end", at: it.end, kind: "end", title: "회복" });
