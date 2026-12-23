@@ -136,7 +136,9 @@ export function RecentSessions({ live }: { live: boolean }) {
                         <td className={`${TD} font-mono text-xs break-all`}>
                           {s.target
                             ? `${s.target}${s.container ? ` · ${s.container}` : ""}`
-                            : <span className="text-ink-3">—</span>}
+                            : s.kind === "kubectl"
+                              ? <span className="font-sans text-sm text-ink-2">클러스터 · 내 권한 범위</span>
+                              : <span className="text-ink-3">—</span>}
                         </td>
                         <td
                           className={`${TD} tnum whitespace-nowrap`}
