@@ -94,10 +94,7 @@ func (s *Store) PodUsage(ctx context.Context, cluster string, f UsageFilter) (ou
 		where += " and (not deleted or (true" + scopeKinds(ctx, History, &args) + "))"
 	}
 	rows, err := s.pool.Query(ctx, `
-with l as (
-  select distinct on (uid) cluster_id, uid, kind, namespace, name, deleted, observed_at from resource_observation
-   where cluster_id = $1 and kind = 'Pod'`+only+`
-   order by uid, observed_at desc, seq desc),
+with l as (`+podLatest(only)+`),
 v as (select * from l where exists (
         select 1 from pod_usage m where m.cluster_id = l.cluster_id and m.uid = l.uid and m.at > $2 and m.at <= $3)`+where+`
       order by deleted, observed_at desc, uid limit `+arg(f.Pods+1)+`)
@@ -156,14 +153,8 @@ func (s *Store) UsagePods(ctx context.Context, cluster string, f UsageFilter) (o
 		where += " and (not deleted or (true" + scopeKinds(ctx, History, &args) + "))"
 	}
 	rows, err := s.pool.Query(ctx, `
-with first as (
-  select uid, min(observed_at) as born from resource_observation
-   where cluster_id = $1 and kind = 'Pod'`+only+` group by uid),
-l as (
-  select distinct on (uid) cluster_id, uid, kind, namespace, name, deleted, observed_at from resource_observation
-   where cluster_id = $1 and kind = 'Pod'`+only+`
-   order by uid, observed_at desc, seq desc)
-select uid, namespace, name, deleted from (select l.* from l join first using (uid) where first.born <= $3) l
+with l as (`+podLatest(only)+`)
+select uid, namespace, name, deleted from (select * from l where born <= $3) l
  where (not deleted or observed_at >= $2)`+where+`
  order by deleted, observed_at desc, uid limit `+arg(f.Pods+1), args...)
 	if err != nil {
@@ -180,4 +171,14 @@ select uid, namespace, name, deleted from (select l.* from l join first using (u
 		return out[:f.Pods], true, nil
 	}
 	return out, false, nil
+}
+
+// podLatest 는 Pod 마다 마지막 관측 한 줄이다 (지워진 것 포함). only 는 uid 로 거르는 조건 (" and uid = any(...)").
+// resource_latest 의 seq 로 바로 이어, 모든 관측을 정렬하지 않는다. 열: cluster_id, uid, kind, namespace, name, deleted, observed_at, born
+func podLatest(only string) string {
+	return `
+  select o.cluster_id, o.uid, o.kind, o.namespace, o.name, o.deleted, o.observed_at, c.first_seen as born
+    from (select * from resource_latest where cluster_id = $1` + only + `) c join resource_observation o
+      on o.cluster_id = c.cluster_id and o.uid = c.uid and o.observed_at = c.observed_at and o.seq = c.seq
+   where o.kind = 'Pod'`
 }

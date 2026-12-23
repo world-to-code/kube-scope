@@ -85,12 +85,13 @@ func (s *Store) CostInput(ctx context.Context, cluster string, now time.Time) (c
 	return in, nil
 }
 
-// latest 는 그 종류의 리소스마다 마지막 관측이다 (지워진 것 뺌). 열: uid, kind, namespace, name, status_json
+// latest 는 그 종류의 리소스마다 마지막 관측이다. 열: uid, kind, namespace, name, deleted, status_json
+// resource_latest 에서 지워지지 않은 것만 골라 그 관측 한 줄씩 잇는다 (모든 관측을 정렬하지 않는다). deleted 는 늘 false.
 const costLatest = `
 with l as (
-  select distinct on (uid) uid, kind, namespace, name, deleted, status_json from resource_observation
-   where cluster_id = $1 and kind = $2
-   order by uid, observed_at desc, seq desc)`
+  select o.uid, o.kind, o.namespace, o.name, o.deleted, o.status_json from resource_latest c join resource_observation o
+      on o.cluster_id = c.cluster_id and o.uid = c.uid and o.observed_at = c.observed_at and o.seq = c.seq
+   where c.cluster_id = $1 and not c.deleted and o.kind = $2)`
 
 func quantity(v string) float64 {
 	q, err := resource.ParseQuantity(v)
