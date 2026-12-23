@@ -472,12 +472,18 @@ const FULL_FIT = { padding: 28, minZoom: 0.04, maxZoom: 1 };
 function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
   const [url, update] = useUrlState();
   // 집중한 리소스의 종류 (상세 패널이 이미 읽은 것을 함께 쓴다). 네임스페이스를 고른 채 Gateway 에 집중하면 전체를 읽는다.
-  const focusKind = useQuery({
+  const needKind = url.focus !== null && url.namespace !== null;
+  const focusDetail = useQuery({
     ...resourceDetailQuery(url.focus ?? "", url.at),
-    enabled: url.focus !== null && url.namespace !== null,
+    enabled: needKind,
     select: (d) => d.resource.kind,
-  }).data;
-  const query = useQuery(graphQuery(graphNamespace(url.namespace, url.focus, focusKind), url.at, url.problemsOnly && url.focus === null));
+  });
+  const focusKind = focusDetail.data;
+  // 종류를 알아야 어느 범위를 읽을지 정해진다. 모르는 채 먼저 읽으면 종류가 온 뒤 그래프를 한 번 더 받는다.
+  const query = useQuery({
+    ...graphQuery(graphNamespace(url.namespace, url.focus, focusKind), url.at, url.problemsOnly && url.focus === null),
+    enabled: !(needKind && focusDetail.isPending),
+  });
   const flow = useReactFlow<AnyNode, Edge>();
 
   const [showOld, setShowOld] = useStoredFlag(OLD_REPLICA_SETS, false);

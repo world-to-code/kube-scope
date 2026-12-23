@@ -25,6 +25,7 @@ export function useTimeline() {
     () => resolveWindow({ now: edge, rangeMs: span, at: focus, oldest }),
     [edge, span, focus, oldest],
   );
-  const timeline = useQuery(timelineQuery(url.namespace, toIso(win.from), toIso(win.to), TIMELINE_BUCKETS));
+  // 가장 오래된 기록(meta)이 오면 창이 잘려 키가 바뀐다. 그 전에 물으면 같은 막대를 두 번 받으므로 meta 를 기다린다.
+  const timeline = useQuery({ ...timelineQuery(url.namespace, toIso(win.from), toIso(win.to), TIMELINE_BUCKETS), enabled: !meta.isPending });
   return { win, timeline, now, oldest };
 }
