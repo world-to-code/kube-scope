@@ -13,7 +13,7 @@ import { STATUS_LABEL } from "../../lib/status";
 import { useStoredFlag } from "../../lib/storage";
 import { formatSpan } from "../../lib/time";
 import { pointsOf, USAGE_RANGES } from "../../lib/usage";
-import { UsageDonut } from "./UsageDonut";
+import { UsageBar } from "./UsageBar";
 
 const ROLES: Array<[ClusterComponent["role"], string]> = [
   ["control", "쿠버네티스"],
@@ -162,14 +162,14 @@ export function ClusterOverview() {
                       <ResourceLink target={n.node} />
                       {res ? <span className="text-sm text-ink-2">{res.reason || STATUS_LABEL[res.status]}</span> : null}
                     </div>
-                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-sm">
-                      {[["kubelet", n.kubelet], ["컨테이너 런타임", n.runtime.replace("://", " ")], ["운영체제", [n.os, n.arch].filter(Boolean).join(", ")], ["커널", n.kernel]].map(([label, value]) => (
-                        <div key={label} className="contents">
-                          <dt className="text-ink-3">{label}</dt>
-                          <dd className="break-all text-ink-2">{value || "-"}</dd>
-                        </div>
+                    {/* 버전은 한 줄 (운영체제는 title) */}
+                    <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-ink-3" title={[n.os, n.arch].filter(Boolean).join(", ")}>
+                      {[["kubelet", n.kubelet], ["런타임", n.runtime.replace("://", " ")], ["커널", n.kernel]].map(([label, value]) => (
+                        <span key={label}>
+                          {label} <span className="font-mono text-ink-2">{value || "-"}</span>
+                        </span>
                       ))}
-                    </dl>
+                    </p>
                     {trend ? (
                       !history.data ? (
                         <p className="text-sm text-ink-3">{history.isError ? errorMessage(history.error) : "불러오는 중입니다."}</p>
@@ -185,9 +185,9 @@ export function ClusterOverview() {
                     ) : url.at !== null ? (
                       <p className="text-sm text-ink-3">과거 시점에서는 지금 사용률을 보여 주지 않습니다.</p>
                     ) : (
-                      <div className="flex justify-around gap-4">
-                        <UsageDonut metric="cpu" used={u ? u.cpuMilli / 1000 : undefined} capacity={parseQuantity(res?.summary?.cpu)} />
-                        <UsageDonut metric="memory" used={u?.memoryBytes} capacity={parseQuantity(res?.summary?.memory)} />
+                      <div className="flex flex-col gap-2">
+                        <UsageBar metric="cpu" used={u ? u.cpuMilli / 1000 : undefined} capacity={parseQuantity(res?.summary?.cpu)} />
+                        <UsageBar metric="memory" used={u?.memoryBytes} capacity={parseQuantity(res?.summary?.memory)} />
                       </div>
                     )}
                   </section>

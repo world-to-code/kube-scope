@@ -215,6 +215,9 @@ describe("AccessPage", () => {
     // 2곳 × 3종류 × 3동작 가운데 dev 가 이미 받은 shop 의 Pod 보기는 뺀다.
     expect(total.getByText("권한 17개를 줍니다")).toBeInTheDocument();
     expect(total.getByText("이미 받은 권한 1개는 다시 주지 않습니다.")).toBeInTheDocument();
+    expect(total.getByText("shop, team-*")).toBeInTheDocument();
+    expect(total.getByText("기한 없음")).toBeInTheDocument();
+    expect(total.getByText(/^할 수 없는 것: /)).toBeInTheDocument();
     await user.click(form.getByRole("checkbox", { name: /ConfigMap 키 이름 보기/ }));
     expect(form.getByText("고른 대상에 쓸 수 없음")).toBeInTheDocument();
     expect(total.getByText(/맞지 않는 조합 6개는 뺐습니다/)).toBeInTheDocument();

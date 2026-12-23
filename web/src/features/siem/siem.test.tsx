@@ -167,7 +167,7 @@ describe("SIEMPage", () => {
     await screen.findByRole("table");
     await user.type(screen.getByLabelText("사람"), "kim");
     await user.selectOptions(screen.getByLabelText("원천"), "kubescope");
-    await user.selectOptions(screen.getByLabelText("분류"), "exec");
+    await user.click(within(screen.getByRole("radiogroup", { name: "분류" })).getByRole("radio", { name: "터미널·셸" }));
     await user.selectOptions(screen.getByLabelText("심각도"), "high");
     await user.click(screen.getByRole("button", { name: "찾기" }));
     await vi.waitFor(() =>
