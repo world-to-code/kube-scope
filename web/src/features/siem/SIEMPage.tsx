@@ -1,3 +1,5 @@
+import { useNow } from "../../lib/clock";
+import { HourBars, hourBuckets } from "../explorer/FeedGroup";
 import { Fragment, useState, type ReactNode } from "react";
 import {
   useInfiniteQuery,
@@ -501,6 +503,7 @@ function Events() {
   const [f, setF] = useState<SIEMEventFilter>(start.filter);
   const events = useInfiniteQuery(siemEventsQuery(f));
   const items = events.data?.pages.flatMap((p) => p.items) ?? [];
+  const now = useNow();
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [k]: e.target.value });
   return (
@@ -620,6 +623,21 @@ function Events() {
         />
       ) : (
         <div className="overflow-x-auto" aria-busy={events.isPlaceholderData}>
+          {/* 고른 거르개의 시간별 수 (불러온 것에서 셈). 높음 이상·거부는 빨강 */}
+          <div className="border-b border-line px-4 py-3">
+            <HourBars
+              label="시간마다 보안 이벤트 수"
+              refTime={now}
+              buckets={hourBuckets(
+                items,
+                (e) => ({
+                  ts: parseTime(e.at) ?? 0,
+                  tone: e.severity === "critical" || e.severity === "high" ? "error" : e.outcome === "denied" || e.outcome === "failed" ? "degraded" : "quiet",
+                }),
+                now,
+              )}
+            />
+          </div>
           <table className="w-full min-w-[1000px] text-sm">
             <thead className="border-b border-line bg-raised">
               <tr>
