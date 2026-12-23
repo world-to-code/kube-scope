@@ -35,6 +35,7 @@ import type {
   SIEMEventFilter,
   SIEMEvent,
   SIEMRule,
+  SIEMSummary,
   BinderStatus,
   RbacResponse,
   CatalogKind,
@@ -375,6 +376,8 @@ export const api = {
       },
       signal,
     ),
+  siemSummary: (signal?: AbortSignal) =>
+    getJson<SIEMSummary>("/siem/summary", {}, signal),
   siemRules: (signal?: AbortSignal) =>
     getJson<{ items: SIEMRule[] }>("/siem/rules", {}, signal),
   setSiemRule: async (id: string, enabled: boolean) => {

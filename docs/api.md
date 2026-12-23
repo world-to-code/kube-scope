@@ -1213,6 +1213,7 @@ flowchart LR
 | `GET /siem/alerts/{id}` | `{ alert, events }`. 근거 이벤트는 최근 50개, 오래된 것부터 |
 | `POST /siem/alerts/{id}` `{status, note}` | `open`, `ack`, `closed`. 닫은 경보는 바꿀 수 없다 (404). 감사 기록 `siem.alert.<status>` |
 | `GET /siem/events?q=&actor=&namespace=&source=&category=&outcome=&severity=&from=&to=&before=` | `{ items, next }`, 최근 것부터 100개씩 |
+| `GET /siem/summary` | `{open, acked, high, events, denied}`. 경보는 지금 상태(`high` 는 닫히지 않은 높음·치명), 이벤트는 최근 24시간 |
 | `GET /siem/rules` | `{ items: [{id, title, description, severity, threshold, windowSeconds, enabled, recent}] }`. `recent` 는 최근 7일 경보 수 |
 | `POST /siem/rules/{id}` `{enabled}` | 켜고 끈다. 감사 기록 `siem.rule.update` |
 

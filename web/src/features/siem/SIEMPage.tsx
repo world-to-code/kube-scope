@@ -13,6 +13,7 @@ import {
   siemAlertsQuery,
   siemEventsQuery,
   siemRulesQuery,
+  siemSummaryQuery,
 } from "../../api/queries";
 import type {
   SIEMAlert,
@@ -24,6 +25,7 @@ import type {
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
+import { SummaryCards, type SummaryItem } from "../../components/SummaryCards";
 
 type View = "alerts" | "events" | "rules";
 
@@ -89,6 +91,9 @@ const ACTOR_KIND_TEXT: Record<string, string> = {
   system: "시스템",
   chatbot: "챗봇",
 };
+const SEVERITY_SET = new Set(["info", "low", "medium", "high", "critical"]);
+const OUTCOME_SET = new Set(["allowed", "denied", "failed"]);
+
 const PERIODS = [
   ["", "전체 기간"],
   ["1", "지난 24시간"],
@@ -286,7 +291,10 @@ function AlertDetail({ id }: { id: number }) {
 function Alerts() {
   const [params, setParams] = useSearchParams();
   const linked = Number(params.get("alert") ?? "") || 0;
-  const [f, setF] = useState({ status: linked ? "" : "active", severity: "" });
+  const [f, setF] = useState({
+    status: linked ? "" : "active",
+    severity: SEVERITY_SET.has(params.get("severity") ?? "") ? (params.get("severity") ?? "") : "",
+  });
   const [open, setOpen] = useState<ReadonlySet<number>>(
     new Set(linked ? [linked] : []),
   );
@@ -468,9 +476,27 @@ const EMPTY_EVENTS: SIEMEventFilter = {
   from: "",
 };
 
+/** 주소로 시작 거르기를 받는다 (첫 줄 숫자 카드가 쓴다): outcome, days */
+function linkedEvents(params: URLSearchParams) {
+  const outcome = params.get("outcome") ?? "";
+  const days = params.get("days") ?? "";
+  const form = {
+    ...EMPTY_EVENTS,
+    outcome: OUTCOME_SET.has(outcome) ? outcome : "",
+    days: PERIODS.some(([k]) => k === days) ? days : "",
+  };
+  const { days: d, ...rest } = form;
+  return {
+    form,
+    filter: { ...rest, from: d ? new Date(Date.now() - Number(d) * 86_400_000).toISOString() : "" },
+  };
+}
+
 function Events() {
-  const [form, setForm] = useState({ ...EMPTY_EVENTS, days: "" });
-  const [f, setF] = useState<SIEMEventFilter>(EMPTY_EVENTS);
+  const [params] = useSearchParams();
+  const [start] = useState(() => linkedEvents(params));
+  const [form, setForm] = useState(start.form);
+  const [f, setF] = useState<SIEMEventFilter>(start.filter);
   const events = useInfiniteQuery(siemEventsQuery(f));
   const items = events.data?.pages.flatMap((p) => p.items) ?? [];
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) =>
@@ -778,6 +804,43 @@ function Rules() {
 }
 
 /** 보안 관제: 경보, 보안 이벤트, 탐지 규칙 (최고 관리자). */
+/** 첫 줄: 열린 경보, 높음 이상, 24시간 이벤트, 그 가운데 거부. 누르면 그 조건으로 거른 탭으로 간다. */
+function SIEMSummaryCards() {
+  const q = useQuery(siemSummaryQuery());
+  if (!q.data) return null;
+  const s = q.data;
+  const items: SummaryItem[] = [
+    {
+      label: "열린 경보",
+      value: String(s.open + s.acked),
+      detail: s.open + s.acked === 0 ? "없음" : `확인 전 ${s.open} · 확인함 ${s.acked}`,
+      tone: s.open > 0 ? "degraded" : undefined,
+      to: { search: "?view=alerts" },
+    },
+    {
+      label: "높음 이상",
+      value: String(s.high),
+      detail: "닫히지 않은 높음·치명 경보",
+      tone: s.high > 0 ? "error" : "healthy",
+      to: { search: "?view=alerts&severity=high" },
+    },
+    {
+      label: "보안 이벤트 · 24시간",
+      value: String(s.events),
+      detail: "감사 기록, API 서버 감사, 경고 이벤트",
+      to: { search: "?view=events&days=1" },
+    },
+    {
+      label: "거부 · 24시간",
+      value: String(s.denied),
+      detail: s.events > 0 ? `이벤트의 ${Math.round((s.denied / s.events) * 100)}%` : "없음",
+      tone: s.denied > 0 ? "degraded" : undefined,
+      to: { search: "?view=events&outcome=denied&days=1" },
+    },
+  ];
+  return <SummaryCards label="보안 관제 요약" items={items} />;
+}
+
 export default function SIEMPage() {
   const me = useQuery(accessMeQuery());
   const [params, setParams] = useSearchParams();
@@ -803,6 +866,7 @@ export default function SIEMPage() {
             경보는 채널로도 알립니다.
           </p>
         </header>
+        <SIEMSummaryCards />
         <div
           role="tablist"
           aria-label="보안 관제 보기"
@@ -834,9 +898,9 @@ export default function SIEMPage() {
           className="overflow-hidden rounded-lg border border-line bg-surface"
         >
           {info.key === "alerts" ? (
-            <Alerts />
+            <Alerts key={params.get("severity") ?? ""} />
           ) : info.key === "events" ? (
-            <Events />
+            <Events key={`${params.get("outcome") ?? ""}/${params.get("days") ?? ""}`} />
           ) : (
             <Rules />
           )}

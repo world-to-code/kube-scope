@@ -2454,6 +2454,20 @@ export interface SIEMRule {
   recent: number;
 }
 
+/** 보안 관제 첫 줄의 숫자 */
+export interface SIEMSummary {
+  /** 아무도 손대지 않은 경보 */
+  open: number;
+  /** 확인만 한 경보 */
+  acked: number;
+  /** 닫히지 않은 높음·치명 경보 */
+  high: number;
+  /** 최근 24시간 보안 이벤트 */
+  events: number;
+  /** 그 가운데 거부된 것 */
+  denied: number;
+}
+
 export interface SIEMAlertFilter {
   status: string;
   severity: string;
