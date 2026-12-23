@@ -74,7 +74,10 @@ describe("역할", () => {
   it("역할 탭: 항목과 받은 대상을 펼쳐 보고, 받은 대상이 있으면 지울 수 없다", async () => {
     const user = setup("/access?view=roles");
     await user.click(await screen.findByRole("button", { name: /보기 전용/ }));
-    expect(screen.getByText("네임스페이스는 할당할 때")).toBeTruthy();
+    // 표: 역할 · 할 수 있는 것 · 받은 대상 · 네임스페이스
+    const row = screen.getByRole("button", { name: /보기 전용/ }).closest("tr") as HTMLElement;
+    expect(within(row).getByText("할당할 때")).toBeTruthy();
+    expect(within(row).getByText("리소스 보기 · 이벤트 보기")).toBeTruthy();
     expect(screen.getByText("리소스 보기, 이벤트 보기")).toBeTruthy();
     expect(screen.getByText(/^할당할 때 정한 네임스페이스 › 모든 종류/)).toBeTruthy();
     expect(screen.getByText("김개발")).toBeTruthy();

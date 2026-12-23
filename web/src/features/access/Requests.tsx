@@ -8,8 +8,9 @@ import { fitsResource, grantScopeText } from "../../lib/access";
 import { UNSET } from "../../lib/policy";
 import { formatFull, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
-import { BUTTON, DANGER, Failure, FIELD, PRIMARY } from "./parts";
+import { BUTTON, Failure, FIELD, PRIMARY } from "./parts";
 import { TargetFields } from "./TargetFields";
+import { EditorSheet } from "./EditorSheet";
 
 const DURATIONS = [
   [15, "15분"],
@@ -109,7 +110,7 @@ function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
         </button>
         {sent ? (
           <p role="status" className="text-sm font-semibold text-st-healthy">
-            요청했습니다. 승인되면 아래 목록에 표시됩니다.
+            요청했습니다. 승인되면 내 요청에 표시됩니다.
           </p>
         ) : null}
         <Failure error={change.error} />
@@ -144,7 +145,7 @@ function RequestRow({ r, me, units, mine }: { r: AccessRequest; me: AccessMe; un
           <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessRequestDecide(r.id, true, note.trim()))} className={PRIMARY}>
             {`승인 (${minutesText(r.minutes)})`}
           </button>
-          <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessRequestDecide(r.id, false, note.trim()))} className={DANGER}>
+          <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessRequestDecide(r.id, false, note.trim()))} className={`${BUTTON} hover:border-st-error hover:text-st-error`}>
             거절
           </button>
         </div>
@@ -181,25 +182,54 @@ function List({ title, items, me, units, mine, empty }: { title: string; items: 
 /** 권한 요청과 승인. 승인할 수 있는지는 서버가 다시 판정한다. */
 export function Requests({ me, units }: { me: AccessMe; units: readonly AccessUnit[] }) {
   const requests = useQuery({ ...accessRequestsQuery(), refetchInterval: 15_000 });
+  const [picked, setPicked] = useState<"decide" | "mine" | "past" | null>(null);
+  const [asking, setAsking] = useState(false);
   if (requests.isPending) return <SkeletonRows />;
   if (requests.isError) return <ErrorState error={requests.error} onRetry={() => void requests.refetch()} />;
   const items = requests.data.items;
   const toDecide = items.filter((r) => r.canDecide);
   const mine = items.filter((r) => r.user === me.id);
   const others = items.filter((r) => r.user !== me.id && !r.canDecide);
+  // 결정할 요청 · 내 요청 · 지난 요청을 세그먼트로. 처음에는 결정할 것이 있으면 그것, 없으면 내 요청
+  const segments = (
+    [
+      ["decide", "결정할 요청", toDecide.length, toDecide.length > 0 || !me.root],
+      ["mine", "내 요청", mine.length, !me.root],
+      ["past", "지난 요청", others.length, others.length > 0],
+    ] as const
+  ).filter(([, , , show]) => show);
+  const fallback = toDecide.length > 0 ? "decide" : !me.root ? "mine" : "past";
+  const seg = segments.some(([k]) => k === picked) ? picked : segments.some(([k]) => k === fallback) ? fallback : null;
   return (
-    <div className="flex flex-col gap-5">
-      {toDecide.length > 0 || !me.root ? <List title="결정할 요청" items={toDecide} me={me} units={units} mine={false} empty="기다리는 요청이 없습니다." /> : null}
-      {me.root ? null : (
-        <section className="overflow-hidden rounded-lg border border-line bg-surface">
-          <h3 className="border-b border-line px-5 py-3 text-base font-bold text-ink">권한 요청하기</h3>
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {segments.length > 1 ? (
+          <div role="group" aria-label="요청 묶음" className="flex rounded-md border border-line-strong p-0.5">
+            {segments.map(([k, label, n]) => (
+              <button key={k} type="button" aria-pressed={seg === k} onClick={() => setPicked(k)} className={`h-8 rounded px-3 text-sm font-bold ${seg === k ? "bg-raised text-ink ring-1 ring-line-strong" : "text-ink-2 hover:bg-raised"}`}>
+                {label}
+                {k !== "past" ? <span className={`ml-1.5 tnum ${k === "decide" && n > 0 ? "text-accent" : "text-ink-3"}`}>{n}</span> : null}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span />
+        )}
+        {me.root ? null : (
+          <button type="button" onClick={() => setAsking(true)} className={PRIMARY}>
+            권한 요청하기
+          </button>
+        )}
+      </div>
+      {asking ? (
+        <EditorSheet title="권한 요청하기" onClose={() => setAsking(false)}>
           <RequestForm me={me} ttlHours={requests.data.ttlHours} />
-        </section>
-      )}
-      {me.root ? null : <List title="내 요청" items={mine} me={me} units={units} mine empty="최근 30일 동안 한 요청이 없습니다." />}
-      {others.length > 0 ? <List title="지난 요청" items={others} me={me} units={units} mine={false} empty="" /> : null}
-      {me.root && toDecide.length === 0 && others.length === 0 ? <EmptyState title="기다리는 요청이 없습니다" hint="다른 사람이 권한을 요청하면 여기에서 승인하거나 거절합니다." /> : null}
+        </EditorSheet>
+      ) : null}
+      {seg === "decide" ? <List title="결정할 요청" items={toDecide} me={me} units={units} mine={false} empty="기다리는 요청이 없습니다." /> : null}
+      {seg === "mine" ? <List title="내 요청" items={mine} me={me} units={units} mine empty="최근 30일 동안 한 요청이 없습니다." /> : null}
+      {seg === "past" ? <List title="지난 요청" items={others} me={me} units={units} mine={false} empty="" /> : null}
+      {seg === null ? <EmptyState title="기다리는 요청이 없습니다" hint="다른 사람이 권한을 요청하면 여기에서 승인하거나 거절합니다." /> : null}
     </div>
   );
 }
-

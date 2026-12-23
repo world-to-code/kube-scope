@@ -1,6 +1,6 @@
 // docs/api.md 의 모든 엔드포인트를 목 클러스터 위에서 구현한다.
 import { LENS_KINDS } from "../src/lib/lens.ts";
-import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, ADDON_KINDS, CATALOG_KINDS, addonObjects } from "./access.ts";
+import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, ADDON_KINDS, accessRequests, CATALOG_KINDS, addonObjects } from "./access.ts";
 import type {
   Change,
   ChangesResponse,
@@ -1066,7 +1066,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
           installations: [{ id: 1, account: "example-org", selection: "selected", url: "https://github.com/organizations/example-org/settings/installations/1", suspended: false, repos: ["example-org/shop", "example-org/shop-deploy"], permissions: { contents: "read", issues: "read", metadata: "read", pull_requests: "read" } }],
         }],
       };
-    if (path === "/access/requests") return { items: [], ttlHours: 24 };
+    if (path === "/access/requests") return accessRequests();
     // 노드 사용량: worker-1 은 메모리를 많이 쓰는 노드 (원형 그래프의 '높음' 을 보려고)
     if (path === "/usage/nodes") {
       const at = new Date(clock()).toISOString();

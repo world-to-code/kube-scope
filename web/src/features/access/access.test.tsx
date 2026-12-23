@@ -166,6 +166,9 @@ describe("AccessPage", () => {
     const user = setup(ME);
     await user.click(await screen.findByRole("button", { name: /^dev/ }));
     expect(screen.getByRole("button", { name: "dev 사용 중지 (차단)" })).toBeInTheDocument();
+    // 사용 중지·강제 로그아웃·삭제는 더 보기 안에, 상세 맨 위에 할 수 있는 일 요약
+    expect(screen.getByRole("button", { name: "dev 사용 중지 (차단)" }).closest("details")).not.toBeNull();
+    expect(screen.getByRole("region", { name: "할 수 있는 일" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "dev 삭제" })).toBeNull();
     expect(screen.queryByRole("button", { name: "이름 바꾸기" })).toBeNull();
     expect(screen.queryByRole("button", { name: "파트 영역 관리" })).toBeNull();
@@ -333,6 +336,7 @@ describe("AccessPage", () => {
     await user.type(decide.getByLabelText("dev의 요청에 남길 메모"), "30분 안에");
     await user.click(decide.getByRole("button", { name: "승인 (1시간)" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/requests/r1/approve", body: { note: "30분 안에" } }]));
+    await user.click(screen.getByRole("button", { name: /^내 요청/ }));
     const mine = within(screen.getByRole("region", { name: "내 요청" }));
     await user.click(mine.getByRole("button", { name: "요청 거두기" }));
     await waitFor(() => expect(sent.at(-1)).toEqual({ method: "DELETE", path: "/access/requests/r2", body: undefined }));
@@ -340,6 +344,7 @@ describe("AccessPage", () => {
 
   it("권한 요청: 대상, 할 일, 시간, 이유를 정해 요청한다", async () => {
     const user = setup(ME, "/access?view=requests");
+    await user.click(await screen.findByRole("button", { name: "권한 요청하기" }));
     const form = within(await screen.findByRole("form", { name: "권한 요청하기" }));
     expect(form.getByRole("button", { name: "요청하기" })).toBeDisabled();
     await choose(user, form, "요청할 대상 리소스 종류", "po", /^Pod/);
@@ -358,6 +363,7 @@ describe("AccessPage", () => {
 
   it("권한 요청: 긴급 노드 셸은 네임스페이스 없이 30분까지만 요청한다", async () => {
     const user = setup(ME, "/access?view=requests");
+    await user.click(await screen.findByRole("button", { name: "권한 요청하기" }));
     const form = within(await screen.findByRole("form", { name: "권한 요청하기" }));
     await choose(user, form, "요청할 대상 리소스 종류", "no", /^Node/);
     await user.click(form.getByRole("radio", { name: "전부" }));
@@ -373,6 +379,7 @@ describe("AccessPage", () => {
     setup(ROOT, "/access?view=requests");
     await screen.findByRole("region", { name: "결정할 요청" });
     expect(screen.queryByRole("form", { name: "권한 요청하기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "권한 요청하기" })).toBeNull();
     expect(screen.queryByRole("region", { name: "내 요청" })).toBeNull();
   });
 
