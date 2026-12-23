@@ -10,6 +10,10 @@ func TestSIEMRoutes(t *testing.T) {
 	c := setupWith(t, func(s *Server, st *store.Store) { s.SIEM = st })
 	c.want(403, "lead", "GET", "/api/v1/siem/alerts", "")
 	c.want(403, "lead", "GET", "/api/v1/siem/events", "")
+	c.want(403, "lead", "GET", "/api/v1/siem/summary", "")
+	if sum := c.want(200, "root", "GET", "/api/v1/siem/summary", ""); sum["open"] != float64(0) || sum["high"] != float64(0) || sum["events"] != float64(0) {
+		t.Fatalf("요약: %v", sum)
+	}
 	c.want(400, "root", "GET", "/api/v1/siem/alerts?status=gone", "")
 	c.want(400, "root", "GET", "/api/v1/siem/events?severity=huge", "")
 	if out := c.want(200, "root", "GET", "/api/v1/siem/alerts?status=active", ""); len(out["items"].([]any)) != 0 {

@@ -620,3 +620,32 @@ func SIEMIncoming(n SIEMNotice, publicURL string) Incoming {
 	}
 	return in
 }
+
+// SIEMSummary 는 보안 관제 첫 줄의 숫자다.
+type SIEMSummary struct {
+	// Open 은 아직 아무도 손대지 않은 경보, Acked 는 확인만 한 경보다.
+	Open  int `json:"open"`
+	Acked int `json:"acked"`
+	// High 는 닫히지 않은 경보 가운데 높음·치명이다.
+	High int `json:"high"`
+	// Events, Denied 는 최근 24시간의 보안 이벤트와 그 가운데 거부된 것이다.
+	Events int `json:"events"`
+	Denied int `json:"denied"`
+}
+
+// SIEMSummaryCounts 는 닫히지 않은 경보와 최근 24시간 이벤트를 센다.
+func (s *Store) SIEMSummaryCounts(ctx context.Context) (SIEMSummary, error) {
+	var out SIEMSummary
+	err := s.pool.QueryRow(ctx, `
+select
+  (select count(*) from siem_alert where status = 'open'),
+  (select count(*) from siem_alert where status = 'ack'),
+  (select count(*) from siem_alert where status <> 'closed' and severity in ('high', 'critical')),
+  (select count(*) from security_event where ts > now() - interval '24 hours'),
+  (select count(*) from security_event where ts > now() - interval '24 hours' and outcome = 'denied')`).
+		Scan(&out.Open, &out.Acked, &out.High, &out.Events, &out.Denied)
+	if err != nil {
+		return out, fmt.Errorf("보안 관제 요약: %w", err)
+	}
+	return out, nil
+}

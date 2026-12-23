@@ -144,6 +144,21 @@ func TestSIEM(t *testing.T) {
 			t.Errorf("노드 셸 규칙: %+v", r)
 		}
 	}
+	sum, err := s.SIEMSummaryCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var open, acked, hi, events, denied int
+	if err := s.pool.QueryRow(ctx, `select
+  count(*) filter (where status = 'open'), count(*) filter (where status = 'ack'),
+  count(*) filter (where status <> 'closed' and severity in ('high', 'critical')),
+  (select count(*) from security_event), (select count(*) from security_event where outcome = 'denied')
+from siem_alert`).Scan(&open, &acked, &hi, &events, &denied); err != nil {
+		t.Fatal(err)
+	}
+	if sum != (SIEMSummary{Open: open, Acked: acked, High: hi, Events: events, Denied: denied}) || sum.Events == 0 || sum.Open+sum.Acked == 0 {
+		t.Errorf("요약: %+v (기대 %d %d %d %d %d)", sum, open, acked, hi, events, denied)
+	}
 	if err := s.SetSIEMRule(ctx, who, "nope", true); err != ErrNotFound {
 		t.Errorf("없는 규칙: %v", err)
 	}

@@ -83,6 +83,7 @@ function setup(path: string, me = ME) {
         "/api/v1/siem/alerts/7": { alert: ALERT, events: [EVENT, CMD] },
         "/api/v1/siem/events": { items: [CMD], next: 0 },
         "/api/v1/siem/rules": { items: RULES },
+        "/api/v1/siem/summary": { open: 2, acked: 1, high: 1, events: 40, denied: 10 },
       };
       return new Response(JSON.stringify(body[u.pathname] ?? {}), {
         status: u.pathname in body ? 200 : 404,
@@ -125,6 +126,22 @@ describe("SIEMPage", () => {
         (u) => u.startsWith("/api/v1/siem/alerts?") && u.includes("status="),
       ),
     ).toBe(false);
+  });
+
+  it("첫 줄 요약: 숫자를 누르면 그 조건으로 거른 탭이 열린다", async () => {
+    const { asked, user } = setup("/siem");
+    const cards = within(await screen.findByRole("list", { name: "보안 관제 요약" }));
+    expect(cards.getByRole("link", { name: "열린 경보 3, 확인 전 2 · 확인함 1" })).toHaveAttribute("href", "/siem?view=alerts");
+    expect(cards.getByRole("link", { name: "거부 · 24시간 10, 이벤트의 25%" })).toHaveAttribute("href", "/siem?view=events&outcome=denied&days=1");
+    await user.click(cards.getByRole("link", { name: /^높음 이상 1/ }));
+    await vi.waitFor(() =>
+      expect(asked.some((u) => u.startsWith("/api/v1/siem/alerts?") && u.includes("severity=high") && u.includes("status=active"))).toBe(true),
+    );
+    await user.click(cards.getByRole("link", { name: /^거부 · 24시간/ }));
+    await vi.waitFor(() =>
+      expect(asked.some((u) => u.startsWith("/api/v1/siem/events?") && u.includes("outcome=denied") && u.includes("from="))).toBe(true),
+    );
+    expect((screen.getByLabelText("결과") as HTMLSelectElement).value).toBe("denied");
   });
 
   it("경보: 기본은 처리 중인 것만", async () => {

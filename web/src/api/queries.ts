@@ -272,6 +272,14 @@ export const siemEventsQuery = (f: SIEMEventFilter) =>
     retry: false,
   });
 
+export const siemSummaryQuery = () =>
+  queryOptions({
+    queryKey: ["siem", "summary"] as const,
+    queryFn: ({ signal }) => api.siemSummary(signal),
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
 export const siemRulesQuery = () =>
   queryOptions({
     queryKey: ["siem", "rules"] as const,

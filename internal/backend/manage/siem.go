@@ -21,6 +21,7 @@ type SIEM interface {
 	SetSIEMAlert(ctx context.Context, who store.Actor, id int64, status, note string) (store.SIEMAlert, error)
 	SecurityEvents(ctx context.Context, f store.SecurityFilter) ([]store.SecurityEvent, error)
 	SIEMRules(ctx context.Context) ([]store.RuleState, error)
+	SIEMSummaryCounts(ctx context.Context) (store.SIEMSummary, error)
 	SetSIEMRule(ctx context.Context, who store.Actor, id string, enabled bool) error
 	Deliver(ctx context.Context, items []store.Incoming) (int, error)
 }
@@ -152,6 +153,9 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 			next = items[siemPage-1].Seq
 		}
 		return map[string]any{"items": items, "next": next}, nil
+	}))
+	mux.Handle("GET /api/v1/siem/summary", root(func(r *http.Request, _ store.Actor) (any, error) {
+		return c.SIEMSummaryCounts(r.Context())
 	}))
 	mux.Handle("GET /api/v1/siem/rules", root(func(r *http.Request, _ store.Actor) (any, error) {
 		rules, err := c.SIEMRules(r.Context())
