@@ -69,6 +69,7 @@ const FixesPage = lazy(() => import("./features/fixes/FixesPage"));
 const FindPage = lazy(() => import("./features/links/FindPage"));
 const TerminalPage = lazy(() => import("./features/terminal/TerminalPage"));
 const SIEMPage = lazy(() => import("./features/siem/SIEMPage"));
+const ClustersPage = lazy(() => import("./features/clusters/ClustersPage"));
 const ChatLinkPage = lazy(() => import("./features/access/ChatLinkPage"));
 
 // 하위 경로에 올릴 때(예: 데모의 /kube-scope/demo/) 빌드의 base 를 그대로 따른다. 보통은 "/".
@@ -112,6 +113,7 @@ export const router = createBrowserRouter(
         { path: "audit", element: <AuditPage /> },
         { path: "terminal", element: <TerminalPage /> },
         { path: "siem", element: <SIEMPage /> },
+        { path: "clusters", element: <ClustersPage /> },
         { path: "link/chat", element: <ChatLinkPage /> },
         { path: "*", element: <NotFound /> },
       ],

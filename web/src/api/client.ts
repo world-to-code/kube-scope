@@ -175,8 +175,11 @@ async function getJson<T>(
   try {
     // 다른 클러스터를 골랐으면 조회는 모두 그 클러스터로 (권한 관리 API 는 클러스터와 관계없다).
     const cluster = getCluster();
+    // 부른 쪽이 cluster 를 정했으면 그대로 쓴다 (클러스터 한눈에). 빈 값은 자기 클러스터다.
     const all =
-      cluster && !path.startsWith("/access/") ? { ...params, cluster } : params;
+      cluster && !path.startsWith("/access/") && params.cluster === undefined
+        ? { ...params, cluster }
+        : params;
     res = await fetch(`${API_BASE}${path}${buildQuery(all)}`, {
       signal,
       headers: { Accept: "application/json" },
@@ -960,6 +963,12 @@ export const api = {
   },
 
   meta: (signal?: AbortSignal) => getJson<Meta>("/meta", {}, signal),
+  /** 정한 클러스터의 메타 (빈 값 = 자기 클러스터). 고른 클러스터와 관계없다. */
+  metaOf: (cluster: string, signal?: AbortSignal) =>
+    getJson<Meta>("/meta", { cluster }, signal),
+  /** 정한 클러스터의 네임스페이스 요약. */
+  namespacesOf: (cluster: string, signal?: AbortSignal) =>
+    getJson<NamespacesResponse>("/namespaces", { cluster }, signal),
 
   nodeUsage: (signal?: AbortSignal) =>
     getJson<{ items: NodeUsage[] }>("/usage/nodes", {}, signal),

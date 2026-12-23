@@ -603,6 +603,21 @@ export const schedulingQuery = (uid: string, at: string | null) =>
     staleTime: stale(at),
   });
 
+/** 클러스터 한눈에: 클러스터마다 따로 조회한다 (고른 클러스터와 관계없다). 빈 값은 자기 클러스터. */
+export const clusterGlanceQuery = (cluster: string) =>
+  queryOptions({
+    queryKey: ["clusterGlance", cluster] as const,
+    queryFn: async ({ signal }) => {
+      const [meta, ns] = await Promise.all([
+        api.metaOf(cluster, signal),
+        api.namespacesOf(cluster, signal),
+      ]);
+      return { meta, namespaces: ns.items };
+    },
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
 export const namespacesQuery = (at: string | null) =>
   queryOptions({
     queryKey: ["namespaces", at] as const,
