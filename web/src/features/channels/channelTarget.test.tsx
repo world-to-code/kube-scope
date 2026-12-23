@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { renderApp, stubFetch } from "../../test/utils";
 import type { Channel, ChannelMessage } from "../../api/types";
 import { ChannelChat } from "./ChannelChat";
@@ -31,7 +31,8 @@ describe("채널의 그 글로", () => {
     renderApp(<ChannelChat channel={CH} target={4} />);
     const row = (await screen.findByText("예전 알림")).closest("#msg-4");
     expect(row).toHaveAttribute("aria-current", "true");
-    expect(scroll).toHaveBeenCalled();
+    // 찾아 옮기는 것은 그린 다음이라, 바쁜 CI 에서는 글이 보인 뒤에 불린다
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
     expect(calls.filter((c) => c.includes("before=10"))).toHaveLength(1);
   });
 
