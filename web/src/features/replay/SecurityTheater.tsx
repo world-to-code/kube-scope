@@ -12,6 +12,7 @@ import {
   type TheaterLine,
 } from "../../lib/securityScene";
 import { formatClock } from "../../lib/time";
+import { ShieldIcon } from "../../components/icons";
 import { useView } from "./view";
 
 // 관계 재연 위에 겹치는 보안 장면. 커서가 격리된 파드의 사건 구간에 들어오면
@@ -543,8 +544,9 @@ function Respond({
                     ✕
                   </span>
                 </span>
-                <span className="w-40 shrink-0 truncate rounded border-2 border-st-error bg-st-error-soft px-2 py-1 text-center text-xs font-bold text-st-error">
-                  🔒 {ep.pod.name.slice(-5)}
+                <span className="inline-flex w-40 shrink-0 items-center justify-center gap-1 truncate rounded border border-st-error/40 bg-st-error-soft px-2 py-1 text-xs font-bold text-st-error">
+                  <ShieldIcon width={12} height={12} aria-hidden />
+                  {ep.pod.name.slice(-5)}
                 </span>
                 <span className="sr-only">{`${who} 의 ${what} 끊김`}</span>
               </div>
@@ -609,7 +611,8 @@ export function SecurityTheater() {
         onClick={() => setHidden(null)}
         className="absolute top-3 right-14 z-20 rounded-full border border-st-error bg-surface px-3 py-1 text-xs font-bold text-st-error shadow hover:bg-st-error-soft"
       >
-        🔒 보안 장면 보기
+        <ShieldIcon width={12} height={12} aria-hidden className="mr-1 inline" />
+        보안 장면 보기
       </button>
     );
   }
@@ -619,8 +622,9 @@ export function SecurityTheater() {
       className={`absolute inset-0 z-20 flex min-h-0 flex-col bg-surface/95 backdrop-blur-sm ${playing ? "" : "th-paused"}`}
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2">
-        <span className="rounded border border-st-error bg-st-error-soft px-1.5 text-xs font-bold text-st-error">
-          🔒 보안 장면
+        <span className="inline-flex items-center gap-1 rounded bg-st-error-soft px-1.5 text-xs font-bold text-st-error">
+          <ShieldIcon width={12} height={12} aria-hidden />
+          보안 장면
         </span>
         <span className="text-sm font-bold text-ink">
           {phase === "intrude"
