@@ -35,6 +35,7 @@ function setup(path: string, root = true, report: CostReport = REPORT) {
       const body: Record<string, unknown> = {
         "/api/v1/access/me": { root, user: "boss", catalog: [], live: true },
         "/api/v1/cost": report,
+        "/api/v1/resources": { items: [{ uid: "uid-web", kind: "Deployment", namespace: "shop", name: "web" }, { uid: "uid-node", kind: "Node", namespace: "", name: "kube-worker" }] },
       };
       return new Response(JSON.stringify(body[u.pathname] ?? {}), { status: u.pathname in body ? 200 : 404 });
     }),
@@ -56,20 +57,20 @@ describe("비용 화면", () => {
     expect(screen.getByText(/크기를 모르는 PVC 1개/)).toBeInTheDocument();
     const rows = within(screen.getByRole("table", { name: "줄일 곳" })).getAllByRole("row");
     expect(rows[1]).toHaveTextContent("web");
-    expect(rows[1]).toHaveTextContent("1.00 → 0.12");
+    expect(rows[1]).toHaveTextContent("1 → 120m");
     expect(rows[1]).toHaveTextContent(money(80, "USD"));
-    expect(rows[2]).toHaveTextContent("요청이 사용보다 작음");
-    expect(within(rows[1] as HTMLElement).getByRole("link", { name: "web" })).toHaveAttribute("href", "/resources?namespace=shop&q=web");
+    expect(within(rows[2] as HTMLElement).getByTitle(/요청이 사용보다 작음/)).toHaveTextContent(/^\+/);
+    expect(within(rows[1] as HTMLElement).getByRole("link", { name: "shop/web" })).toHaveAttribute("href", "/resources?namespace=shop&q=web");
   });
 
   it("탭: 네임스페이스, 버려진 저장소, 남는 노드", async () => {
     const { user } = setup("/cost");
     await screen.findByRole("list", { name: "비용 요약" });
-    await user.click(screen.getByRole("tab", { name: "버려진 저장소" }));
+    await user.click(screen.getByRole("tab", { name: /^버려진 저장소/ }));
     expect(screen.getByRole("table", { name: "버려진 저장소" })).toHaveTextContent("old-data");
-    await user.click(screen.getByRole("tab", { name: "남는 노드" }));
+    await user.click(screen.getByRole("tab", { name: /^남는 노드/ }));
     expect(screen.getByRole("table", { name: "남는 노드" })).toHaveTextContent("kube-worker");
-    await user.click(screen.getByRole("tab", { name: "네임스페이스" }));
+    await user.click(screen.getByRole("tab", { name: /^네임스페이스/ }));
     expect(screen.getByRole("table", { name: "네임스페이스별 비용" })).toHaveTextContent("shop");
   });
 
@@ -77,7 +78,7 @@ describe("비용 화면", () => {
     const { asked } = setup("/cost?namespace=shop", false, { ...REPORT, nodes: null });
     await screen.findByRole("list", { name: "비용 요약" });
     expect(asked).toContain("/api/v1/cost?namespace=shop");
-    expect(screen.queryByRole("tab", { name: "남는 노드" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /^남는 노드/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "단가 바꾸기" })).toBeNull();
   });
 
@@ -90,5 +91,29 @@ describe("비용 화면", () => {
     await user.type(screen.getByLabelText("노드 한 대 월 비용"), "150000");
     await user.click(screen.getByRole("button", { name: "저장" }));
     await vi.waitFor(() => expect(put).toEqual([{ mode: "node", currency: "KRW", cpuHour: 0.04048, memoryGbHour: 0.00543, storageGbMonth: 0.08, nodeMonth: 150000 }]));
+  });
+
+  it("고치기: 옆 상자에 바뀌는 줄, 영향, kubectl 명령, YAML 편집으로 가는 길", async () => {
+    const { user } = setup("/cost");
+    const rows = within(await screen.findByRole("table", { name: "줄일 곳" })).getAllByRole("row");
+    await user.click(within(rows[1] as HTMLElement).getByRole("button", { name: "고치기" }));
+    const panel = screen.getByRole("dialog", { name: "고치기" });
+    expect(within(panel).getByRole("region", { name: "바뀌는 줄" })).toHaveTextContent("requests: { cpu: 120m, memory: 240Mi }");
+    expect(within(panel).getByRole("list", { name: "영향" })).toHaveTextContent(`월 ${money(80, "USD")} 줄어듦`);
+    expect(panel).toHaveTextContent("kubectl -n shop set resources deploy/web --requests=cpu=120m,memory=240Mi");
+    expect(await within(panel).findByRole("link", { name: "YAML 편집에서 고치기" })).toHaveAttribute("href", "/inspect/uid-web?tab=yaml");
+  });
+
+  it("단가 바꾸기: 저장 전에 월 비용이 어떻게 바뀌는지, 남는 노드는 비우기 미리 보기로", async () => {
+    const { user } = setup("/cost");
+    await user.click(await screen.findByRole("button", { name: "단가 바꾸기" }));
+    const cpu = screen.getByLabelText("vCPU 시간당");
+    await user.clear(cpu);
+    await user.type(cpu, "0.08096");
+    // CPU 몫 800 이 두 배가 된다
+    expect(screen.getByRole("region", { name: "바꾸면" })).toHaveTextContent(`+${money(800, "USD")}`);
+    await user.click(screen.getByRole("button", { name: "닫기" }));
+    await user.click(screen.getByRole("tab", { name: /^남는 노드/ }));
+    expect(await screen.findByRole("link", { name: "비우기 미리 보기" })).toHaveAttribute("href", "/inspect/uid-node?do=drain");
   });
 });

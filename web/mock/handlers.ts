@@ -973,6 +973,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/manifest-hints") return manifestHints(reachWorkloads(clock()), q.get("namespace") ?? "");
     if (path === "/security/reach/matrix") return reachMatrix(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q.get("namespace"));
     if (path === "/security/reach/test") return reachTest(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), JSON.parse(q.get("body") ?? "{}") as Parameters<typeof reachTest>[2]);
+    if (path === "/cost") return COST_MOCK;
     if (path === "/security/reach/check") {
       const r = reachCheck(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q);
       if (!r) throw new MockHttpError(404, "not_found", "보내는 워크로드를 찾을 수 없습니다");
@@ -1101,3 +1102,29 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     throw new MockHttpError(404, "not_found", `없는 경로입니다: ${pathname}`);
   };
 }
+
+const GI_ = 1024 ** 3;
+/** 비용 화면 (원화, 노드 방식). 줄일 곳·네임스페이스·버려진 저장소·남는 노드 */
+const COST_MOCK = {
+  price: { mode: "node", currency: "KRW", cpuHour: 0, memoryGbHour: 0, storageGbMonth: 120, nodeMonth: 420000, default: false },
+  rates: { cpuHour: 19.2, memoryGbHour: 5.2, storageGbMonth: 120 },
+  summary: { monthly: 1284000, compute: 1240000, storage: 44000, savings: 318000, idle: 526000, efficiency: 0.59, measured: 104, unmeasured: 6, unknownSize: 0 },
+  workloads: [
+    { namespace: "monitoring", kind: "StatefulSet", name: "prometheus", pods: 1, cpu: 2, memory: 8 * GI_, cpuUsed: 0.6, memoryUsed: 3.9 * GI_, cpuWant: 0.8, memoryWant: 4.5 * GI_, monthly: 61000, savings: 47000, under: false },
+    { namespace: "ml", kind: "Deployment", name: "trainer-gpu", pods: 1, cpu: 2, memory: 4 * GI_, cpuUsed: 0.7, memoryUsed: 2.4 * GI_, cpuWant: 1, memoryWant: 3 * GI_, monthly: 43000, savings: 31800, under: false },
+    { namespace: "search", kind: "StatefulSet", name: "opensearch", pods: 2, cpu: 1, memory: 4 * GI_, cpuUsed: 0.3, memoryUsed: 2.1 * GI_, cpuWant: 0.4, memoryWant: 2.6 * GI_, monthly: 58000, savings: 24600, under: false },
+    { namespace: "shop", kind: "Deployment", name: "cart", pods: 2, cpu: 0.3, memory: 128 * 2 ** 20, cpuUsed: 0.3, memoryUsed: 470 * 2 ** 20, cpuWant: 0.3, memoryWant: 512 * 2 ** 20, monthly: 9800, savings: 0, under: true },
+  ],
+  namespaces: [
+    { namespace: "monitoring", cpu: 182000, memory: 141000, storage: 14400, total: 337400, efficiency: 0.42 },
+    { namespace: "ml", cpu: 160000, memory: 88000, storage: 12000, total: 260000, efficiency: 0.51 },
+    { namespace: "search", cpu: 98000, memory: 104000, storage: 9600, total: 211600, efficiency: 0.55 },
+    { namespace: "shop", cpu: 120000, memory: 62000, storage: 4800, total: 186800, efficiency: 0.71 },
+  ],
+  orphans: [
+    { kind: "PersistentVolumeClaim", namespace: "ml", name: "data-minio-old", phase: "Bound", bytes: 20 * GI_, monthly: 2400 },
+    { kind: "PersistentVolume", name: "pvc-1a2b3c", phase: "Released", bytes: 10 * GI_, monthly: 1200 },
+  ],
+  nodes: [{ name: "worker-2", cpuShare: 0.15, memoryShare: 0.18, pods: 6, monthly: 420000 }],
+};
+

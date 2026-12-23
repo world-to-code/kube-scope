@@ -16,6 +16,7 @@ export const UsageChart = memo(function UsageChart({
   live,
   limit = null,
   marks = [],
+  requestLabel = "요청",
 }: {
   metric: UsageMetric;
   points: readonly UsagePoint[];
@@ -27,6 +28,8 @@ export const UsageChart = memo(function UsageChart({
   live: boolean;
   /** 한도 (넘으면 OOM·스로틀링). 주면 선을 긋는다 */
   limit?: number | null;
+  /** request 선의 이름. 추천 값을 그릴 때 "추천" */
+  requestLabel?: string;
   /** 세로 표시 (재시작 등) */
   marks?: readonly { t: number; label: string; tone: "error" | "warn" }[];
 }) {
@@ -73,8 +76,8 @@ export const UsageChart = memo(function UsageChart({
         <span className="tnum text-base font-bold text-ink">{now ? formatUsage(now.v, metric) : "—"}</span>
         <span className="tnum text-xs text-ink-3">
           최고 {formatUsage(peak, metric)}
-          {request !== null ? ` · 요청 ${formatUsage(request, metric)}` : ""}
-          {request !== null && request > 0 && now ? ` (요청의 ${Math.round((now.v / request) * 100)}%)` : ""}
+          {request !== null ? ` · ${requestLabel} ${formatUsage(request, metric)}` : ""}
+          {request !== null && request > 0 && now ? ` (${requestLabel}의 ${Math.round((now.v / request) * 100)}%)` : ""}
           {showLimit ? ` · 한도 ${formatUsage(limit, metric)} (최고가 한도의 ${Math.round((peak / limit) * 100)}%)` : ""}
         </span>
       </figcaption>
@@ -111,7 +114,7 @@ export const UsageChart = memo(function UsageChart({
           </svg>
           {showRequest ? (
             <span className="pointer-events-none absolute inset-x-0 border-t-2 border-dotted border-ink-3" style={{ top: y(request) }}>
-              <span className="absolute left-1 bottom-0.5 rounded-sm bg-surface px-1 text-xs text-ink-2">요청</span>
+              <span className="absolute left-1 bottom-0.5 rounded-sm bg-surface px-1 text-xs text-ink-2">{requestLabel}</span>
             </span>
           ) : null}
           {showLimit ? (

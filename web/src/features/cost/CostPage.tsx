@@ -11,6 +11,10 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { bytesText, coresText } from "../../lib/resourceTable";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 import { money, percent } from "./format";
+import { FixPanel } from "./FixPanel";
+import { useUidOf } from "./uidOf";
+import { coresQuantity, memoryQuantity, priceDelta, workloadDelta } from "./recommend";
+import { Drawer } from "../../components/Drawer";
 import { IdleIcon, NamespacesIcon, OrphanIcon, SavingsIcon } from "../../components/icons";
 
 type View = "savings" | "namespaces" | "storage" | "nodes";
@@ -18,7 +22,7 @@ const VIEW_ICON: Record<View, typeof SavingsIcon> = { savings: SavingsIcon, name
 
 const HINT: Record<View, string> = {
   savings:
-    "요청이 최근 24시간 사용량 p95 의 1.5배를 넘는 워크로드입니다. 추천은 p95 에 20% 여유를 둔 값이고, 바꾸기는 워크로드 상세의 YAML 편집에서 합니다.",
+    "요청이 최근 24시간 사용량 p95 의 1.5배를 넘는 워크로드입니다. 추천은 p95 에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 YAML 편집이나 kubectl 로 바꿉니다.",
   namespaces:
     "네임스페이스마다 요청한 CPU·메모리와 PVC 크기로 센 한 달 비용입니다.",
   storage:
@@ -60,7 +64,7 @@ function Table({
 
 const TD = "px-4 py-2 text-right tnum";
 
-function Savings({ r }: { r: CostReport }) {
+function Savings({ r, onFix }: { r: CostReport; onFix: (key: string) => void }) {
   const [url] = useUrlState();
   const c = r.price.currency;
   if (r.workloads.length === 0)
@@ -79,49 +83,58 @@ function Savings({ r }: { r: CostReport }) {
       label="줄일 곳"
       head={[
         "워크로드",
-        "Pod",
         "CPU 요청 → 추천",
         "메모리 요청 → 추천",
-        "월 비용",
-        "줄일 수 있는 금액",
+        "24시간 사용 (p95)",
+        "줄일 금액",
+        "",
       ]}
     >
-      {r.workloads.map((w) => (
-        <tr
-          key={`${w.namespace}/${w.kind}/${w.name}`}
-          className="border-b border-line last:border-0"
-        >
-          <td className="px-4 py-2">
-            <Link
-              to={{
-                pathname: "/resources",
-                search: carrySearch(url, { namespace: w.namespace, q: w.name }),
-              }}
-              className="font-bold text-ink hover:text-accent"
-            >
-              {w.name}
-            </Link>
-            <span className="ml-2 text-xs text-ink-3">
-              {w.kind} · {namespaceLabel(w.namespace)}
-            </span>
-          </td>
-          <td className={TD}>{w.pods}</td>
-          <td className={TD} title={`사용량 p95 ${coresText(w.cpuUsed)} 코어`}>
-            {coresText(w.cpu)} → {coresText(w.cpuWant)}
-          </td>
-          <td className={TD} title={`사용량 p95 ${bytesText(w.memoryUsed)}`}>
-            {bytesText(w.memory)} → {bytesText(w.memoryWant)}
-          </td>
-          <td className={TD}>{money(w.monthly, c)}</td>
-          <td className={`${TD} font-bold`}>
-            {w.under ? (
-              <span className="text-st-degraded">요청이 사용보다 작음</span>
-            ) : (
-              <span className="text-st-healthy">{money(w.savings, c)}</span>
-            )}
-          </td>
-        </tr>
-      ))}
+      {r.workloads.map((w) => {
+        const key = `${w.namespace}/${w.kind}/${w.name}`;
+        const delta = w.under ? Math.max(0, workloadDelta(w, r.rates)) : -w.savings;
+        return (
+          <tr key={key} className="border-b border-line last:border-0">
+            <td className="px-4 py-2">
+              <Link
+                to={{
+                  pathname: "/resources",
+                  search: carrySearch(url, { namespace: w.namespace, q: w.name }),
+                }}
+                className="font-bold text-ink hover:text-accent"
+              >
+                {`${w.namespace}/${w.name}`}
+              </Link>
+              <span className="ml-2 text-xs text-ink-3">
+                {`${w.kind} · Pod ${w.pods}개`}
+              </span>
+            </td>
+            <td className={TD}>
+              <span className="text-ink-2">{coresQuantity(w.cpu)} →</span>{" "}
+              <b className="text-ink">{coresQuantity(w.cpuWant)}</b>
+            </td>
+            <td className={TD}>
+              <span className="text-ink-2">{memoryQuantity(w.memory)} →</span>{" "}
+              <b className="text-ink">{memoryQuantity(w.memoryWant)}</b>
+            </td>
+            <td className={`${TD} text-ink-2`}>
+              {`${coresText(w.cpuUsed)} · ${bytesText(w.memoryUsed)}`}
+            </td>
+            <td className={`${TD} font-bold`}>
+              {w.under ? (
+                <span className="text-st-error" title="요청이 사용보다 작음 · 올려야 합니다">{`+${money(delta, c)}`}</span>
+              ) : (
+                <span className="text-st-healthy">{money(-delta, c)}</span>
+              )}
+            </td>
+            <td className="px-4 py-2 text-right">
+              <button type="button" onClick={() => onFix(key)} className={BUTTON}>
+                고치기
+              </button>
+            </td>
+          </tr>
+        );
+      })}
     </Table>
   );
 }
@@ -224,7 +237,7 @@ function Nodes({ r }: { r: CostReport }) {
   return (
     <Table
       label="남는 노드"
-      head={["노드", "Pod", "CPU 요청 몫", "메모리 요청 몫", "월 비용"]}
+      head={["노드", "Pod", "CPU 요청 몫", "메모리 요청 몫", "월 비용", ""]}
     >
       {r.nodes.map((n) => (
         <tr key={n.name} className="border-b border-line last:border-0">
@@ -247,9 +260,23 @@ function Nodes({ r }: { r: CostReport }) {
           <td className={TD}>{percent(n.cpuShare)}</td>
           <td className={TD}>{percent(n.memoryShare)}</td>
           <td className={`${TD} font-bold`}>{money(n.monthly, c)}</td>
+          <td className="px-4 py-2 text-right">
+            <DrainLink name={n.name} />
+          </td>
         </tr>
       ))}
     </Table>
+  );
+}
+
+/** 노드 자세히의 비우기(dry-run 미리 보기)로 바로 */
+function DrainLink({ name }: { name: string }) {
+  const uid = useUidOf("Node", "", name).data;
+  if (!uid) return null;
+  return (
+    <Link to={`/inspect/${encodeURIComponent(uid)}?do=drain`} className={BUTTON}>
+      비우기 미리 보기
+    </Link>
   );
 }
 
@@ -264,9 +291,11 @@ type PriceForm = {
 
 function PriceEditor({
   price,
+  report,
   onDone,
 }: {
   price: CostPrice;
+  report: CostReport;
   onDone: () => void;
 }) {
   const qc = useQueryClient();
@@ -311,7 +340,7 @@ function PriceEditor({
   return (
     <form
       aria-label="단가"
-      className="grid gap-3 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3"
+      className="flex h-full flex-col gap-3 overflow-y-auto p-5"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();
@@ -354,12 +383,13 @@ function PriceEditor({
         </>
       )}
       {num("storageGbMonth", "저장소 GiB 월")}
-      <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-3">
-        <button type="submit" className={PRIMARY} disabled={save.isPending}>
-          저장
-        </button>
+      <PricePreview report={report} f={f} />
+      <div className="mt-auto flex items-end justify-end gap-2 border-t border-line pt-3">
         <button type="button" className={BUTTON} onClick={onDone}>
           닫기
+        </button>
+        <button type="submit" className={PRIMARY} disabled={save.isPending}>
+          저장
         </button>
         {save.isError ? (
           <p role="alert" className="text-sm text-st-error">
@@ -369,6 +399,33 @@ function PriceEditor({
         ) : null}
       </div>
     </form>
+  );
+}
+
+/** 저장 전에: 이 단가면 월 비용이 어떻게 바뀌는지 */
+function PricePreview({ report, f }: { report: CostReport; f: PriceForm }) {
+  if (f.currency !== report.price.currency)
+    return <p className="text-xs text-ink-3">통화를 바꾸면 금액을 새로 셉니다.</p>;
+  const c = report.price.currency;
+  const now = report.summary.monthly;
+  const d = priceDelta(report, {
+    mode: f.mode,
+    cpuHour: Number(f.cpuHour) || 0,
+    memoryGbHour: Number(f.memoryGbHour) || 0,
+    storageGbMonth: Number(f.storageGbMonth) || 0,
+    nodeMonth: Number(f.nodeMonth) || 0,
+  });
+  return (
+    <section aria-label="바꾸면" className="rounded-lg bg-raised px-4 py-3 text-sm">
+      <p className="text-xs font-semibold text-ink-3">바꾸면</p>
+      <p className="tnum mt-1 text-ink">
+        {`월 ${money(now, c)} → `}
+        <b>{money(now + d, c)}</b>
+        <span className={`ml-2 font-semibold ${d > 0 ? "text-st-error" : d < 0 ? "text-st-healthy" : "text-ink-3"}`}>
+          {d === 0 ? "같음" : `${d > 0 ? "+" : "−"}${money(Math.abs(d), c)}`}
+        </span>
+      </p>
+    </section>
   );
 }
 
@@ -405,12 +462,20 @@ export default function CostPage() {
   const r = q.data;
   const c = r.price.currency;
   const s = r.summary;
-  const views: { key: View; label: string }[] = [
-    { key: "savings", label: "줄일 곳" },
+  const views: { key: View; label: string; count?: number }[] = [
+    { key: "savings", label: "줄일 곳", count: r.workloads.length },
     { key: "namespaces", label: "네임스페이스" },
-    { key: "storage", label: "버려진 저장소" },
-    ...(r.nodes ? [{ key: "nodes" as const, label: "남는 노드" }] : []),
+    { key: "storage", label: "버려진 저장소", count: r.orphans.length },
+    ...(r.nodes ? [{ key: "nodes" as const, label: "남는 노드", count: r.nodes.length }] : []),
   ];
+  const fixing = r.workloads.find((w) => `${w.namespace}/${w.kind}/${w.name}` === params.get("fix"));
+  const setFix = (key: string | null) =>
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (key) next.set("fix", key);
+      else next.delete("fix");
+      return next;
+    });
   const asked = params.get("view");
   const view = views.find((v) => v.key === asked)?.key ?? "savings";
   const savers = r.workloads.filter((w) => !w.under).length;
@@ -445,19 +510,18 @@ export default function CostPage() {
     },
   ];
   return (
+    <div className="relative h-full">
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-lg font-bold text-ink">비용</h1>
-            <p className="text-sm text-ink-2">
-              요청량과 최근 24시간 사용량으로 한 달(730시간) 비용을 추정합니다.
-              할인과 예약 인스턴스는 반영하지 않습니다.
-              {namespace
-                ? ` ${namespaceLabel(namespace)} 네임스페이스만 셉니다.`
-                : ""}
-            </p>
-            <p className="text-xs text-ink-3">{priceText(r)}</p>
+            <h1 className="flex flex-wrap items-baseline gap-x-3 text-lg font-bold text-ink">
+              비용
+              <span className="text-sm font-normal text-ink-2">
+                {`요청량 기준 한 달(730시간) 추정${namespace ? ` · ${namespaceLabel(namespace)}` : ""}`}
+              </span>
+            </h1>
+            <p className="mt-1 text-xs text-ink-3" title="할인과 예약 인스턴스는 반영하지 않습니다">{`단가: ${priceText(r)}`}</p>
           </div>
           {me.data?.root && !editing ? (
             <button
@@ -469,9 +533,6 @@ export default function CostPage() {
             </button>
           ) : null}
         </header>
-        {editing ? (
-          <PriceEditor price={r.price} onDone={() => setEditing(false)} />
-        ) : null}
         <SummaryCards label="비용 요약" items={cards} />
         {s.unknownSize > 0 ? (
           <p className="text-xs text-ink-3">
@@ -504,6 +565,7 @@ export default function CostPage() {
                 return <Icon width={16} height={16} />;
               })()}
               {v.label}
+              {v.count ? <span className="tnum rounded-full bg-raised px-1.5 text-xs font-semibold text-ink-2">{v.count}</span> : null}
             </button>
           ))}
         </div>
@@ -513,7 +575,7 @@ export default function CostPage() {
           className="overflow-hidden rounded-lg border border-line bg-surface"
         >
           {view === "savings" ? (
-            <Savings r={r} />
+            <Savings r={r} onFix={setFix} />
           ) : view === "namespaces" ? (
             <Namespaces r={r} />
           ) : view === "storage" ? (
@@ -523,6 +585,17 @@ export default function CostPage() {
           )}
         </section>
       </div>
+    </div>
+      {editing ? (
+        <Drawer label="단가 바꾸기" side="right" className="w-full max-w-[420px] bg-surface" onClose={() => setEditing(false)}>
+          <PriceEditor price={r.price} report={r} onDone={() => setEditing(false)} />
+        </Drawer>
+      ) : null}
+      {fixing ? (
+        <Drawer label="고치기" side="right" className="w-full max-w-[560px] bg-surface" onClose={() => setFix(null)}>
+          <FixPanel w={fixing} r={r} onClose={() => setFix(null)} />
+        </Drawer>
+      ) : null}
     </div>
   );
 }
