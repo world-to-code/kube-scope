@@ -39,6 +39,10 @@ import type {
   SIEMEventFilter,
   SIEMEvent,
   SIEMRule,
+  SIEMRuleDef,
+  SIEMRuleFields,
+  SIEMRuleLimits,
+  SIEMRulePreview,
   SIEMSummary,
   CostPrice,
   CostReport,
@@ -407,6 +411,26 @@ export const api = {
   setSiemRule: async (id: string, enabled: boolean) => {
     await send("POST", `/siem/rules/${encodeURIComponent(id)}`, { enabled });
   },
+  /** 기준이나 조건을 바꾼다. reset 은 기본 규칙의 기준을 처음 값으로. */
+  updateSiemRule: async (
+    id: string,
+    body: { limits?: SIEMRuleLimits; def?: SIEMRuleDef; reset?: boolean },
+  ) => {
+    await send("POST", `/siem/rules/${encodeURIComponent(id)}`, body);
+  },
+  createSiemRule: async (rule: SIEMRuleDef & SIEMRuleLimits) => {
+    const res = await send("POST", "/siem/rules", rule);
+    return (await res.json()) as { id: string };
+  },
+  deleteSiemRule: async (id: string) => {
+    await send("DELETE", `/siem/rules/${encodeURIComponent(id)}`);
+  },
+  previewSiemRule: async (rule: SIEMRuleDef & SIEMRuleLimits) => {
+    const res = await send("POST", "/siem/rules/preview", rule);
+    return (await res.json()) as SIEMRulePreview;
+  },
+  siemRuleFields: (signal?: AbortSignal) =>
+    getJson<SIEMRuleFields>("/siem/rules/fields", {}, signal),
 
   /** 챗봇 질문 감사. next 가 0 이면 끝이다. */
   questionAudit: (

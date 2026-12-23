@@ -1,6 +1,6 @@
 import { useNow } from "../../lib/clock";
 import { HourBars, hourBuckets } from "../explorer/FeedGroup";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -15,14 +15,11 @@ import {
   siemAlertQuery,
   siemAlertsQuery,
   siemEventsQuery,
-  siemRulesQuery,
   siemSummaryQuery,
 } from "../../api/queries";
 import type {
   SIEMAlert,
   SIEMEventFilter,
-  SIEMRule,
-  SIEMSeverity,
   SIEMEvent,
 } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -30,6 +27,16 @@ import { formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 import { SummaryCards, type SummaryItem } from "../../components/SummaryCards";
 import { AlertsIcon, EventsIcon, RulesIcon } from "../../components/icons";
+import {
+  ACTOR_KIND_TEXT,
+  CATEGORY_TEXT,
+  OUTCOME_TEXT,
+  SEVERITY_TEXT,
+  SOURCE_TEXT,
+  STATUS_TEXT,
+} from "./labels";
+import { Pill, SeverityBadge } from "./parts";
+import { Rules } from "./Rules";
 
 type View = "alerts" | "events" | "rules";
 
@@ -49,53 +56,10 @@ const VIEWS: ReadonlyArray<{ key: View; label: string; hint: string }> = [
   {
     key: "rules",
     label: "규칙",
-    hint: "경보를 만드는 규칙입니다. 끈 규칙은 돌지 않고, 다시 켜면 그때부터 봅니다.",
+    hint: "경보를 만드는 규칙입니다. 기본 규칙은 기준을 고칠 수 있고, 조건을 골라 새 규칙도 만듭니다. 끈 규칙은 돌지 않고, 다시 켜거나 조건을 바꾸면 그때부터 봅니다.",
   },
 ];
 
-const SEVERITY_TEXT: Record<SIEMSeverity, string> = {
-  info: "정보",
-  low: "낮음",
-  medium: "보통",
-  high: "높음",
-  critical: "심각",
-};
-const SEVERITY_TONE: Record<SIEMSeverity, string> = {
-  info: "bg-st-unknown-soft text-ink-2",
-  low: "bg-st-unknown-soft text-ink",
-  medium: "bg-st-degraded-soft text-st-degraded",
-  high: "bg-st-error-soft text-st-error",
-  critical: "bg-st-error text-surface",
-};
-const STATUS_TEXT: Record<SIEMAlert["status"], string> = {
-  open: "열림",
-  ack: "확인함",
-  closed: "닫음",
-};
-const SOURCE_TEXT: Record<string, string> = {
-  kubescope: "KubeScope",
-  "k8s-audit": "API 서버 감사",
-  "k8s-event": "쿠버네티스 이벤트",
-};
-const CATEGORY_TEXT: Record<string, string> = {
-  auth: "로그인",
-  access: "권한",
-  read: "민감한 읽기",
-  change: "바꿈",
-  exec: "터미널·셸",
-  runtime: "런타임",
-};
-const OUTCOME_TEXT: Record<string, string> = {
-  allowed: "허용",
-  denied: "거부",
-  failed: "실패",
-};
-const ACTOR_KIND_TEXT: Record<string, string> = {
-  user: "사람",
-  serviceaccount: "서비스 계정",
-  system: "시스템",
-  chatbot: "챗봇",
-};
 const SEVERITY_SET = new Set(["info", "low", "medium", "high", "critical"]);
 const OUTCOME_SET = new Set(["allowed", "denied", "failed"]);
 
@@ -115,24 +79,6 @@ function When({ at }: { at: string }) {
     <span className="tnum whitespace-nowrap text-ink-2">
       {t === null ? at : formatFull(t)}
     </span>
-  );
-}
-
-function Pill({ tone, children }: { tone: string; children: ReactNode }) {
-  return (
-    <span
-      className={`inline-block rounded-full px-2 py-px text-xs font-bold whitespace-nowrap ${tone}`}
-    >
-      {children}
-    </span>
-  );
-}
-
-function SeverityBadge({ s }: { s: SIEMSeverity }) {
-  return (
-    <Pill tone={SEVERITY_TONE[s] ?? SEVERITY_TONE.info}>
-      {SEVERITY_TEXT[s] ?? s}
-    </Pill>
   );
 }
 
@@ -753,104 +699,6 @@ function Events() {
         </div>
       )}
     </>
-  );
-}
-
-// ── 규칙 ─────────────────────────────────────────────────────────────────────
-
-function windowText(seconds: number): string {
-  if (seconds % 3600 === 0) return `${seconds / 3600}시간`;
-  if (seconds % 60 === 0) return `${seconds / 60}분`;
-  return `${seconds}초`;
-}
-
-function conditionText(
-  r: Pick<SIEMRule, "threshold" | "windowSeconds">,
-): string {
-  return r.threshold <= 1
-    ? "한 번"
-    : `${windowText(r.windowSeconds)}에 ${r.threshold}번 이상`;
-}
-
-function Rules() {
-  const qc = useQueryClient();
-  const rules = useQuery(siemRulesQuery());
-  const toggle = useMutation({
-    mutationFn: (r: SIEMRule) => api.setSiemRule(r.id, !r.enabled),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["siem", "rules"] }),
-  });
-  if (rules.isPending) return <SkeletonRows />;
-  if (rules.isError)
-    return (
-      <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />
-    );
-  return (
-    <div className="overflow-x-auto">
-      {toggle.isError ? (
-        <p
-          role="alert"
-          className="border-b border-line px-4 py-2 text-sm text-st-error"
-        >
-          {toggle.error instanceof Error
-            ? toggle.error.message
-            : "바꾸지 못했습니다"}
-        </p>
-      ) : null}
-      <table className="w-full min-w-[760px] text-sm">
-        <thead className="border-b border-line bg-raised">
-          <tr>
-            {["규칙", "조건", "심각도", "최근 7일 경보", "켜짐"].map((h) => (
-              <th
-                key={h}
-                scope="col"
-                className={`${TH} ${h === "최근 7일 경보" ? "text-right" : ""}`}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rules.data.items.map((r) => (
-            <tr
-              key={r.id}
-              className={`border-b border-line ${r.enabled ? "" : "text-ink-3"}`}
-            >
-              <td className={TD}>
-                <span className="font-semibold text-ink">{r.title}</span>
-                <span className="block text-xs text-ink-2">
-                  {r.description}
-                </span>
-              </td>
-              <td className={`${TD} whitespace-nowrap`}>{conditionText(r)}</td>
-              <td className={TD}>
-                {r.severity ? (
-                  <SeverityBadge s={r.severity} />
-                ) : (
-                  <span className="text-ink-2">판단대로</span>
-                )}
-              </td>
-              <td className={`${TD} tnum text-right`}>{r.recent}</td>
-              <td className={TD}>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={r.enabled}
-                  aria-label={`${r.title} 켜기`}
-                  disabled={toggle.isPending}
-                  onClick={() => toggle.mutate(r)}
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${r.enabled ? "bg-accent" : "bg-line-strong"}`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 rounded-full bg-surface transition-transform ${r.enabled ? "translate-x-4" : "translate-x-0.5"}`}
-                  />
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
