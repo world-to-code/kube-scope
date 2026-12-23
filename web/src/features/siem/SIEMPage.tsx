@@ -791,7 +791,7 @@ export default function SIEMPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
         <header>
-          <h1 className="text-lg font-bold text-ink">보안 관제</h1>
+          <h1 className="text-xl font-bold text-ink">보안 관제</h1>
           <p className="text-sm text-ink-2">
             흩어진 보안 기록을 한곳에 모으고, 규칙에 걸린 것을 경보로 남깁니다.
             경보는 채널로도 알립니다.

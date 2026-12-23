@@ -515,7 +515,7 @@ export default function CostPage() {
       <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="flex flex-wrap items-baseline gap-x-3 text-lg font-bold text-ink">
+            <h1 className="flex flex-wrap items-baseline gap-x-3 text-xl font-bold text-ink">
               비용
               <span className="text-sm font-normal text-ink-2">
                 {`요청량 기준 한 달(730시간) 추정${namespace ? ` · ${namespaceLabel(namespace)}` : ""}`}

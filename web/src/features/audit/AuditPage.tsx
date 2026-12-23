@@ -938,7 +938,7 @@ export default function AuditPage() {
       <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
         <header className="flex flex-wrap items-end gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-bold text-ink">감사 기록</h1>
+            <h1 className="text-xl font-bold text-ink">감사 기록</h1>
             <p className="text-sm text-ink-2">
               KubeScope 에서 누가 무엇을 했는지 남긴 기록입니다. 왼쪽 숫자는{" "}
               {spanLabel} 동안의 기록 수입니다.
