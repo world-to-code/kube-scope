@@ -21,7 +21,7 @@ import {
   resolveName,
   type Named,
 } from "../../lib/audit";
-import { formatFull, parseTime } from "../../lib/time";
+import { formatDuration, formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "./parts";
 
 const TYPES = [
@@ -100,6 +100,42 @@ function terminalRow(
     default:
       return null;
   }
+}
+
+/** 한 터미널로 좁혔을 때 맨 위 카드: 누가, 어디서, 언제 열고 닫았나, 명령과 막힌 수. 받은 쪽 안의 기록으로 센다. */
+function SessionCard({ items }: { items: readonly AuditEntry[] }) {
+  const opened = items.find((e) => SESSIONS[e.action] && e.detail.phase === "started");
+  const closed = items.find((e) => SESSIONS[e.action] && e.detail.phase !== undefined && e.detail.phase !== "started");
+  const head = opened ?? closed;
+  if (!head) return null;
+  const name = SESSIONS[head.action] ?? "터미널";
+  const where = [head.detail.namespace, head.detail.pod ?? head.detail.name, head.detail.container, head.detail.node].filter((v) => typeof v === "string" && v).join(" / ") || head.target;
+  const commands = items.filter((e) => COMMANDS.has(e.action) || e.action === "terminal.api").length;
+  const denied = items.filter((e) => e.outcome === "denied").length;
+  const from = opened ? parseTime(opened.at) : null;
+  const to = closed ? parseTime(closed.at) : null;
+  const facts: Array<[string, ReactNode]> = [
+    ["사람", head.actorNow || head.actor],
+    ["대상", <span className="font-mono text-xs">{where}</span>],
+    ["열림", from === null ? "기록 밖" : formatFull(from)],
+    ["닫힘", to === null ? "아직 열림" : `${formatFull(to)}${closed?.reason ? ` · ${closed.reason}` : ""}`],
+    ["길이", from !== null && to !== null ? formatDuration(to - from) : "—"],
+    ["명령", String(commands)],
+    ["막힘", <span className={denied > 0 ? "font-bold text-st-error" : ""}>{denied}</span>],
+  ];
+  return (
+    <section aria-label="터미널 세션" className="border-b border-line px-4 py-3">
+      <h3 className="mb-2 text-sm font-bold text-ink">{`${name} 세션`}</h3>
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4 lg:grid-cols-7">
+        {facts.map(([k, v]) => (
+          <div key={k} className="flex min-w-0 flex-col gap-0.5">
+            <dt className="text-xs text-ink-3">{k}</dt>
+            <dd className="truncate text-ink">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }
 
 /** 터미널 세션 판단 단계 (backend internal/backend/judge) */
@@ -643,6 +679,7 @@ export function AuditLog({
           ) : null}
         </div>
       ) : null}
+      {session && items.length > 0 ? <SessionCard items={items} /> : null}
       {audit.isPending ? (
         <SkeletonRows />
       ) : audit.isError && !audit.data ? (

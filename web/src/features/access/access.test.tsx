@@ -594,6 +594,12 @@ describe("AccessPage", () => {
     await user.click(screen.getByRole("button", { name: "이 터미널의 열고 닫음과 명령 모두 보기" }));
     await waitFor(() => expect(asked.some((a) => a.includes("/access/audit") && a.includes("session=abc123"))).toBe(true));
     expect(within(screen.getByLabelText("좁힌 조건")).getByText(/터미널: abc123/)).toBeInTheDocument();
+    // 한 터미널로 좁히면 맨 위에 세션 카드: 어디서, 얼마나, 명령 수
+    const card = within(screen.getByRole("region", { name: "터미널 세션" }));
+    expect(card.getByText("터미널 세션")).toBeInTheDocument();
+    expect(card.getByText("shop / web-1")).toBeInTheDocument();
+    expect(card.getByText("길이").nextSibling).toHaveTextContent(/2분/);
+    expect(card.getByText("명령").nextSibling).toHaveTextContent("1");
     await user.click(screen.getByRole("button", { name: "lead이(가) 한 일만 보기" }));
     await waitFor(() => expect(asked.some((a) => a.includes("actor=me") && a.includes("session=abc123"))).toBe(true));
     await user.click(screen.getByRole("button", { name: "터미널 조건 지우기" }));
