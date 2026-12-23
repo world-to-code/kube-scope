@@ -31,13 +31,16 @@ const ENTRY: Record<string, { label: string; hint: string }> = {
  */
 export function RuntimeView() {
   const [url] = useUrlState();
-  const [sp] = useSearchParams();
+  const [sp, setSp] = useSearchParams();
   const pod = sp.get("pod");
+  // "0.8 이상" 칩: 심각만 (주소에 남겨 공유된다)
+  const severe = sp.get("score") === "0.8";
   const query = useQuery(runtimeQuery(url.namespace, url.at));
   if (query.isPending) return <SkeletonRows rows={4} height={96} />;
   if (!query.data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   const data = query.data;
-  const items = pod ? data.items.filter((j) => j.pod === pod) : data.items;
+  const all = pod ? data.items.filter((j) => j.pod === pod) : data.items;
+  const items = severe ? all.filter((j) => j.score >= 0.8) : all;
   const critical = items.filter((j) => j.level === "critical").length;
   return (
     <div className="flex flex-col">
@@ -47,6 +50,29 @@ export function RuntimeView() {
         {data.hidden > 0 ? <span className="ml-1">{`로그 권한이 없는 파드의 판단 ${data.hidden}건은 뺐습니다.`}</span> : null}
         {data.truncated || data.more ? <span className="ml-1">오래된 것은 빠졌을 수 있습니다.</span> : null}
       </p>
+      {all.length > 0 ? (
+        <div role="radiogroup" aria-label="점수" className="flex gap-1.5 border-b border-line px-5 py-2">
+          {([[false, `모두 ${all.length}`], [true, `0.8 이상 ${all.filter((j) => j.score >= 0.8).length}`]] as const).map(([on, label]) => (
+            <button
+              key={label}
+              type="button"
+              role="radio"
+              aria-checked={severe === on}
+              onClick={() =>
+                setSp((prev) => {
+                  const next = new URLSearchParams(prev);
+                  if (on) next.set("score", "0.8");
+                  else next.delete("score");
+                  return next;
+                }, { replace: true })
+              }
+              className={`tnum h-8 rounded-full border px-3 text-xs font-semibold ${severe === on ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:bg-raised"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {pod ? (
         <p className="border-b border-line px-5 py-2 text-sm text-ink-2">
           {`파드 ${pod} 의 판단만 보고 있습니다. `}

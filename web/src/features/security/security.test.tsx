@@ -298,6 +298,10 @@ describe("SecurityPage", () => {
     expect(within(crit).getByRole("link", { name: "attack-lab-python-1" }).getAttribute("href")).toContain("uid=uid-attack-lab-python-1");
     expect(anom).toHaveTextContent("이상 0.55");
     expect(anom).toHaveTextContent("기록된 명령이 없습니다");
+    // 0.8 이상 칩: 심각만 남는다
+    await userEvent.click(screen.getByRole("radio", { name: "0.8 이상 1" }));
+    expect(within(screen.getByRole("list", { name: "런타임 판단" })).queryByText(/이상 0.55/)).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("score=0.8");
     expect(within(anom).getByText("web-2").tagName).toBe("SPAN"); // 지금 없는 파드는 링크가 아니다
     expect(screen.getByText(/로그 권한이 없는 파드의 판단 2건/)).toBeInTheDocument();
     expect(screen.getByText(/심각 1건/)).toBeInTheDocument();
