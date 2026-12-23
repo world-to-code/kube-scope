@@ -21,8 +21,8 @@ const Row = memo(function Row({ step, current, refTime, compact, onPick }: { ste
   const sec = step.type === "security";
   const warn = step.severity === "WARN" || sec;
   const detail = step.type === "event" ? step.message : sec ? `${step.message ?? ""}${step.target && step.target !== (step.message ?? "").split(" ")[0] ? ` → ${step.target}` : ""}` : undefined;
-  const tone = `border-b border-l-4 border-line text-left focus-visible:outline-offset-[-2px] ${
-    current ? "border-l-accent bg-accent-soft" : sec ? "border-l-st-error bg-st-error-soft/40 hover:bg-raised" : warn ? "border-l-st-degraded hover:bg-raised" : "border-l-transparent hover:bg-raised"
+  const tone = `border-b border-line text-left focus-visible:outline-offset-[-2px] ${
+    current ? "bg-accent-soft" : sec ? "bg-st-error-soft/40 hover:bg-raised" : "hover:bg-raised"
   }`;
   const warnText = sec ? "font-bold text-st-error" : "font-bold text-st-degraded";
   if (compact) {

@@ -4,7 +4,7 @@
  */
 
 /** 배치의 모양이 바뀌어 예전 저장 값을 버려야 하면 끝의 버전을 올린다. */
-export const LAYOUT_KEY = "kubescope.replay.layout.v3";
+export const LAYOUT_KEY = "kubescope.replay.layout.v4";
 
 export const PANEL_IDS = ["scene", "lanes", "count", "steps", "state", "warn"] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
@@ -29,7 +29,7 @@ export const PANEL_HINT: Record<PanelId, string> = {
 };
 
 /** 처음 열었을 때 보이는 패널. 나머지는 재연 설정에서 켠다. */
-export const DEFAULT_OPEN: readonly PanelId[] = ["scene", "lanes", "count", "steps", "state"];
+export const DEFAULT_OPEN: readonly PanelId[] = ["scene", "lanes", "steps", "state"];
 
 export function isPanelId(v: unknown): v is PanelId {
   return typeof v === "string" && (PANEL_IDS as readonly string[]).includes(v);
