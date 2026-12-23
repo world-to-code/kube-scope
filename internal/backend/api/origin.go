@@ -1,8 +1,6 @@
 package api
 
 import (
-	"encoding/json"
-	"sort"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -97,14 +95,8 @@ func anchorOf(st *State, row store.ResourceRow) ([]store.ResourceRow, store.Reso
 // argoOrigin 은 사슬(chain[0] 이 그 리소스 자신) 가운데 하나를 관리하는 Argo CD Application 의 이력에서 anchor 무렵의 배포를 고른다.
 func argoOrigin(st *State, chain []store.ResourceRow, anchor store.ResourceRow) *origin {
 	var best *origin
-	for _, r := range st.Rows {
-		if r.Kind != "Application" || len(r.StatusJSON) == 0 {
-			continue
-		}
-		var d appStatus
-		if json.Unmarshal(r.StatusJSON, &d) != nil {
-			continue
-		}
+	for _, app := range st.argoApps() {
+		r, d := app.row, app.d
 		var via *store.ResourceRow
 		for i := range chain {
 			for _, res := range d.Status.Resources {
@@ -120,8 +112,7 @@ func argoOrigin(st *State, chain []store.ResourceRow, anchor store.ResourceRow) 
 		if via == nil {
 			continue
 		}
-		hist := d.Status.History
-		sort.Slice(hist, func(i, j int) bool { return hist[i].DeployedAt.Before(hist[j].DeployedAt) })
+		hist := d.Status.History // argoApps 가 시각 순으로 정렬해 둔다
 		// 동기화가 끝난 시각이 기록되고 리소스는 동기화 도중에 생기므로, 조금 뒤에 끝난 배포까지 본다 (deploysOf 와 같은 여유).
 		limit := anchor.FirstSeenAt.Add(2 * time.Minute)
 		for i := len(hist) - 1; i >= 0; i-- {

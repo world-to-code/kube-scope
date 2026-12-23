@@ -512,7 +512,7 @@ func (s *Server) rollouts(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	obs, err := s.store.Observations(r.Context(), s.cl(r.Context()), parseNamespace(r), from, to, maxStoryObservations)
+	obs, err := s.store.RolloutObservations(r.Context(), s.cl(r.Context()), parseNamespace(r), from, to, maxStoryObservations)
 	if err != nil {
 		return nil, err
 	}

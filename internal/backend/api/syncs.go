@@ -41,12 +41,9 @@ func syncsOf(st *State, obs []store.ObservationRow, catalog []store.CatalogChang
 		shown[it.Workload.UID], shown[it.ReplicaSet.UID] = true, true
 	}
 	out := []*syncItem{}
-	for _, r := range st.Rows {
-		if r.Kind != "Application" || r.Deleted || len(r.StatusJSON) == 0 {
-			continue
-		}
-		var d appStatus
-		if json.Unmarshal(r.StatusJSON, &d) != nil || len(d.Status.History) == 0 {
+	for _, app := range st.argoApps() {
+		r, d := app.row, app.d
+		if r.Deleted || len(d.Status.History) == 0 {
 			continue
 		}
 		managed := map[[3]string]bool{}

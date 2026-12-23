@@ -489,9 +489,19 @@ func (s *Store) PolicyObservations(ctx context.Context, cluster string, namespac
 	return s.observations(ctx, cluster, namespace, from, to, limit, "kind = any(", PolicyKinds)
 }
 
+// RolloutObservations 는 Observations 와 같되 Pod 의 상태 JSON 은 싣지 않는다. 배포 기록은 Pod 의 소유자만 보는데,
+// 관측 대부분이 Pod 라 그 JSON 을 읽고 보내는 데 시간이 가장 많이 든다.
+func (s *Store) RolloutObservations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int) ([]ObservationRow, error) {
+	return s.observationsCols(ctx, cluster, namespace, from, to, limit, "kind <> all(", SecurityKinds, "case when kind = 'Pod' then null else status_json end")
+}
+
 func (s *Store) observations(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int, kindCond string, kinds []string) ([]ObservationRow, error) {
+	return s.observationsCols(ctx, cluster, namespace, from, to, limit, kindCond, kinds, "status_json")
+}
+
+func (s *Store) observationsCols(ctx context.Context, cluster string, namespace *string, from, to time.Time, limit int, kindCond string, kinds []string, statusCol string) ([]ObservationRow, error) {
 	q := newQuery(`select uid, kind, namespace, name, derived_status, status_reason, observed_at, resource_version, deleted, truncated,
-  owner_refs, status_json, event_type, snapshot from resource_observation where cluster_id = `, cluster)
+  owner_refs, `+statusCol+`, event_type, snapshot from resource_observation where cluster_id = `, cluster)
 	q.and("observed_at >= ", from)
 	q.and("observed_at <= ", to)
 	q.and(kindCond, kinds, ")")
@@ -530,8 +540,17 @@ func (s *Store) observations(ctx context.Context, cluster string, namespace *str
 // NamespaceNames 는 기록에 나오는 모든 네임스페이스다. 권한을 물어볼 대상이며 사용자에게 그대로 보여 주지 않는다.
 func (s *Store) NamespaceNames(ctx context.Context, cluster string) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `
-select namespace from resource_observation where cluster_id = $1 and namespace <> ''
-union select namespace from runtime_event where cluster_id = $1 and namespace <> ''
+with recursive o(ns) as (
+  -- 관측·이벤트는 수십만 줄이라, 네임스페이스 색인을 다음 이름으로 건너뛰며 읽는다 (네임스페이스 수만큼만 찾는다)
+  select min(namespace) from resource_observation where cluster_id = $1 and namespace > ''
+  union all
+  select (select min(namespace) from resource_observation where cluster_id = $1 and namespace > o.ns) from o where o.ns is not null),
+e(ns) as (
+  select min(namespace) from runtime_event where cluster_id = $1 and namespace > ''
+  union all
+  select (select min(namespace) from runtime_event where cluster_id = $1 and namespace > e.ns) from e where e.ns is not null)
+select ns from o where ns is not null
+union select ns from e where ns is not null
 union select namespace from catalog_object where cluster_id = $1 and namespace <> ''`, cluster)
 	if err != nil {
 		return nil, fmt.Errorf("네임스페이스 조회: %w", err)
