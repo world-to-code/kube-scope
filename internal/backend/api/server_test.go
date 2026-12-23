@@ -299,6 +299,34 @@ func TestResourcesPaginationAndCache(t *testing.T) {
 	}
 }
 
+// 지금을 보는 요청은 2초 칸 안에서 상태 하나를 함께 쓰고, 칸이 바뀌면 새로 읽는다. 과거 시각은 초마다 따로다.
+func TestLiveStateShared(t *testing.T) {
+	f := &fakeReader{}
+	s, _ := newTestServer(f)
+	now := t0
+	s.now = func() time.Time { return now }
+	ctx := context.Background()
+	for _, step := range []struct {
+		at    time.Time
+		now   time.Time
+		calls int
+	}{
+		{t0, t0, 1},
+		{t0.Add(time.Second), t0.Add(time.Second), 1}, // 같은 칸
+		{t0.Add(2 * time.Second), t0.Add(2 * time.Second), 2},
+		{t0.Add(-time.Hour), t0.Add(2 * time.Second), 3},
+		{t0.Add(-time.Hour + time.Second), t0.Add(2 * time.Second), 4}, // 과거는 묶지 않는다
+	} {
+		now = step.now
+		if _, err := s.state(ctx, step.at); err != nil {
+			t.Fatal(err)
+		}
+		if f.stateCalls != step.calls {
+			t.Fatalf("%s: 상태를 %d 번 읽었다, 기대 %d", step.at, f.stateCalls, step.calls)
+		}
+	}
+}
+
 func TestClusterScopeNamespace(t *testing.T) {
 	_, h := newTestServer(&fakeReader{rows: sample().Rows})
 	var page struct{ Total int }
