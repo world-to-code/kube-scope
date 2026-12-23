@@ -43,6 +43,19 @@ function Todo({ icon, tone, title, detail, view }: { icon: ReactNode; tone: stri
   );
 }
 
+/** 머리의 숫자 카드. 누르면 그 탭으로 */
+function Stat({ label, value, sub, tone, to }: { label: string; value: number | null; sub: string; tone?: string; to: ReturnType<ReturnType<typeof useLink>> }) {
+  return (
+    <Link to={to} className="flex min-w-0 flex-col gap-1 rounded-xl border border-line bg-surface px-4 py-3.5 hover:border-line-strong hover:bg-raised">
+      <span className="text-xs font-semibold text-ink-2">{label}</span>
+      <span className={`tnum text-3xl leading-9 font-bold ${value ? (tone ?? "text-ink") : "text-ink"}`}>{value ?? "—"}</span>
+      <span className="truncate text-xs text-ink-3" title={sub}>
+        {sub}
+      </span>
+    </Link>
+  );
+}
+
 /** 한 방향을 제한하는 워크로드 수 */
 function limitText(groups: readonly PolicyGroup[], pick: (g: PolicyGroup) => FlowSide): [string, string] {
   const uids = (list: readonly PolicyGroup[]) => new Set(list.flatMap((g) => g.members.map((m) => m.target.uid))).size;
@@ -84,9 +97,16 @@ export function SecurityOverview() {
   const pending = sources.some((s) => s.query.isLoading);
   const size = { width: 17, height: 17 };
   const none = held.length + critical.length + waiting.length + violations.length === 0;
+  const refusedTotal = rows.reduce((n, r) => n + r.refused, 0);
   const targets = new Set(violations.map((v) => v.target.uid || `${v.target.namespace}/${v.target.name}`)).size;
   return (
     <div className="mx-auto flex max-w-[1160px] flex-col gap-6 p-5">
+      <dl aria-label="한눈에" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="격리 중" value={quarantine.data ? held.length : null} tone="text-st-error" sub={held.length > 0 ? [...new Set(held.map((q) => namespaceLabel(q.pod.namespace)))].join(", ") : "격리된 파드 없음"} to={link("quarantine")} />
+        <Stat label="런타임 판단" value={runtime.data ? (runtime.data.items ?? []).length : null} sub={`심각 ${critical.length}`} tone={critical.length > 0 ? "text-st-error" : undefined} to={link("runtime")} />
+        <Stat label="설정 위반" value={data ? targets + refusedTotal : null} tone="text-st-degraded" sub={`Pod 보안 ${refusedTotal} · Kyverno ${targets}`} to={link(targets > 0 ? "kyverno" : "pods")} />
+        <Stat label="정책 제안" value={url.at === null && proposals.data ? waiting.length : null} sub={url.at === null ? "결정을 기다림" : "지금 시점에서만"} to={link("proposals")} />
+      </dl>
       <section aria-label="확인할 일" className="flex flex-col gap-3">
         <h2 className="text-base font-bold text-ink">확인할 일</h2>
         <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">

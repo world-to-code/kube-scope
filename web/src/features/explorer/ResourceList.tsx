@@ -42,9 +42,7 @@ const ItemRow = memo(function ItemRow({
       aria-selected={selected}
       title={title}
       onClick={() => onSelect(resource.uid)}
-      className={`flex h-full cursor-pointer items-center gap-2.5 border-l-[3px] pr-3 pl-3 ${
-        selected ? "border-accent bg-accent-soft" : "border-transparent hover:bg-raised"
-      }`}
+      className={`flex h-full cursor-pointer items-center gap-2.5 px-3 ${selected ? "bg-accent-soft" : "hover:bg-raised"}`}
     >
       <StatusIcon status={resource.status} reason={resource.reason} />
       <span data-name className={`flex min-w-0 flex-1 text-sm ${problem ? "font-bold text-ink" : "font-medium text-ink"}`}>

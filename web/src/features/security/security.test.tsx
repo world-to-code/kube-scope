@@ -167,7 +167,7 @@ describe("SecurityPage", () => {
     expect(storage).not.toHaveTextContent("hostPath 볼륨 빼기");
     const kube = rows.find((r) => r.textContent?.startsWith("kube-system")) as HTMLElement;
     expect(kube).toHaveTextContent("고칠 것 없음");
-    expect(kube).toHaveTextContent("privileged 켜짐");
+    expect(within(kube as HTMLElement).getByTitle("지금 enforce")).toHaveTextContent("privileged");
   });
 
   it("restricted 는 낮은 항목까지 보고, 설정을 모르면 통과라고 하지 않는다", async () => {
@@ -298,6 +298,10 @@ describe("SecurityPage", () => {
     expect(within(crit).getByRole("link", { name: "attack-lab-python-1" }).getAttribute("href")).toContain("uid=uid-attack-lab-python-1");
     expect(anom).toHaveTextContent("이상 0.55");
     expect(anom).toHaveTextContent("기록된 명령이 없습니다");
+    // 0.8 이상 칩: 심각만 남는다
+    await userEvent.click(screen.getByRole("radio", { name: "0.8 이상 1" }));
+    expect(within(screen.getByRole("list", { name: "런타임 판단" })).queryByText(/이상 0.55/)).toBeNull();
+    expect(screen.getByTestId("location")).toHaveTextContent("score=0.8");
     expect(within(anom).getByText("web-2").tagName).toBe("SPAN"); // 지금 없는 파드는 링크가 아니다
     expect(screen.getByText(/로그 권한이 없는 파드의 판단 2건/)).toBeInTheDocument();
     expect(screen.getByText(/심각 1건/)).toBeInTheDocument();

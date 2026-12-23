@@ -142,6 +142,9 @@ export default function SecurityPage() {
   const query = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view === "pods" || view === "kyverno" });
   // 격리 중인 파드 수를 탭에 보인다. 보안 화면 권한(정책 전체)이 없어도 볼 수 있는 파드만큼은 보인다.
   const held = (useQuery(quarantineQuery(url.namespace, url.at)).data?.items ?? []).filter((q) => q.state === "held").length;
+  // 설정 검사 탭의 숫자: Kyverno 를 어긴 워크로드 수. 이미 그 질의를 읽는 화면(현황·설정 검사)에서만 (격리 화면은 보안 권한 없이도 연다)
+  const checks = useQuery({ ...securityQuery(url.namespace, url.at), enabled: view === "overview" || view === "pods" || view === "kyverno" }).data?.violations;
+  const broken = useMemo(() => new Set(groupViolations(checks ?? []).map((v) => v.target.uid || `${v.target.namespace}/${v.target.name}`)).size, [checks]);
   const data = query.data;
 
   const open = (t: Tab) =>
@@ -167,7 +170,7 @@ export default function SecurityPage() {
             {groups.map((g) => (
               <button key={g.key} type="button" aria-pressed={g === group} onClick={() => (g.tabs[0] ? open(g.tabs[0]) : undefined)} className={`inline-flex h-10 shrink-0 items-center border-b-2 text-sm font-semibold whitespace-nowrap ${g === group ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
                 {g.label}
-                {g.key === "threats" ? badge : null}
+                {g.key === "threats" ? badge : g.key === "checks" && broken > 0 ? <span className="tnum ml-1.5 rounded-full bg-st-degraded-soft px-1.5 text-xs font-bold text-st-degraded">{broken}</span> : null}
               </button>
             ))}
           </div>

@@ -4,7 +4,7 @@ import type { SecurityResponse } from "../../api/types";
 import { ChevronRightIcon } from "../../components/icons";
 import { EmptyState } from "../../components/States";
 import { useUrlState } from "../../lib/params";
-import { blockedBy, FINDING_FIX, findingText, namespaceStandards, psaText, ROLE_TEXT, standardVerdict, type NamespaceStandard, type PodGroup, type PodStandard } from "../../lib/security";
+import { blockedBy, FINDING_FIX, findingText, namespaceStandards, ROLE_TEXT, standardVerdict, type NamespaceStandard, type PodGroup, type PodStandard } from "../../lib/security";
 import { TargetLink } from "./parts";
 
 const LEVELS: { key: PodStandard; hint: string }[] = [
@@ -62,16 +62,28 @@ function MixedNote({ s }: { s: NamespaceStandard }) {
   );
 }
 
+const ENFORCE_TONE: Record<string, string> = { privileged: "bg-st-error-soft text-st-error", baseline: "bg-st-degraded-soft text-st-degraded", restricted: "bg-st-healthy-soft text-st-healthy" };
+
+/** 지금 네임스페이스에 걸린 enforce 수준 (라벨 pod-security.kubernetes.io/enforce). 없으면 "없음" */
+function Enforce({ level }: { level: string }) {
+  return (
+    <span title="지금 enforce" className={`inline-flex h-6 w-fit items-center gap-1.5 rounded-full px-2 text-xs font-semibold ${ENFORCE_TONE[level] ?? "bg-raised text-ink-3"}`}>
+      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
+      {level || "없음"}
+    </span>
+  );
+}
+
 function NamespaceRow({ s, level, open }: { s: NamespaceStandard; level: PodStandard; open: boolean }) {
   return (
     <li className="border-b border-line">
       <details open={open} className="group">
-        <summary className="grid min-h-[48px] cursor-pointer list-none grid-cols-[14px_minmax(0,1fr)_170px] items-center gap-3 px-5 py-2 text-sm hover:bg-raised focus-visible:outline-offset-[-2px] md:grid-cols-[14px_minmax(0,1fr)_220px_minmax(0,2fr)] [&::-webkit-details-marker]:hidden">
+        <summary className="grid min-h-[48px] cursor-pointer list-none grid-cols-[14px_minmax(0,1fr)_110px_170px] items-center gap-3 px-5 py-2 text-sm hover:bg-raised focus-visible:outline-offset-[-2px] md:grid-cols-[14px_minmax(0,1fr)_120px_200px_minmax(0,2fr)] [&::-webkit-details-marker]:hidden">
           <ChevronRightIcon width={14} height={14} className="text-ink-3 group-open:rotate-90" />
           <span className="truncate font-bold text-ink">{s.namespace}</span>
+          <Enforce level={s.psa?.enforce ?? ""} />
           <Verdict s={s} />
-          <span className="col-start-2 col-end-4 min-w-0 text-xs text-ink-2 md:col-auto">
-            {psaText(s.psa) ? <span className="mr-2 text-ink-3">{psaText(s.psa)} ·</span> : null}
+          <span className="col-start-2 col-end-5 min-w-0 text-xs text-ink-2 md:col-auto">
             {s.apps > 0 ? (
               <>
                 {s.reasons
@@ -142,6 +154,13 @@ export function PodStandardsView({ data }: { data: SecurityResponse }) {
         </p>
       </div>
       {!data.collected.podSettings ? <p className="border-b border-line px-5 py-3 text-sm text-ink-2">이 시점에는 파드 권한 설정이 아직 수집되지 않았습니다.</p> : null}
+      <div aria-hidden className="hidden h-9 grid-cols-[14px_minmax(0,1fr)_120px_200px_minmax(0,2fr)] items-center gap-3 border-b border-line bg-raised px-5 text-xs font-semibold text-ink-3 md:grid">
+        <span />
+        <span>네임스페이스</span>
+        <span>지금 enforce</span>
+        <span>{`${level} 로 켜면`}</span>
+        <span>걸리는 것</span>
+      </div>
       <ul aria-label="네임스페이스별 결과">
         {rest.map((s) => (
           <NamespaceRow key={s.namespace} s={s} level={level} open={url.namespace === s.namespace} />

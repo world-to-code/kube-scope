@@ -105,12 +105,12 @@ const setup = (path = "/network?view=reach&namespace=shop") => {
   return { ...stub, sent };
 };
 
-it("클러스터 전체에서는 제한하는 네임스페이스와 묶음을 먼저 보이고, 표는 펼쳐서 본다", async () => {
+it("클러스터 전체에서는 칸 표를 펼친 채 맨 위에, 그 아래 제한하는 네임스페이스와 묶음", async () => {
   setup("/network?view=reach");
   const shop = await screen.findByRole("article", { name: "shop" });
   expect(shop).toHaveTextContent("web");
   expect(within(shop).getByRole("list", { name: "나갈 수 있는 곳" })).toHaveTextContent("pay443");
-  await userEvent.click(screen.getByRole("button", { name: "모든 네임스페이스 표" }));
+  expect(screen.getByRole("button", { name: "모든 네임스페이스 표" })).toHaveAttribute("aria-expanded", "true");
   await userEvent.click(await screen.findByRole("button", { name: "shop → shop: 막힘" }));
   expect(await screen.findByRole("region", { name: "정책에 적힌 규칙" })).toBeInTheDocument();
   expect(screen.getByRole("region", { name: "두 곳 사이의 통신" })).toBeInTheDocument();
