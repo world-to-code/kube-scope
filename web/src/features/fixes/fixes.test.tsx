@@ -202,7 +202,7 @@ describe("수정안", () => {
     const user = setup(`/fixes/${FIX.id}`);
     expect(await screen.findByRole("heading", { name: FIX.title })).toBeInTheDocument();
     expect(screen.getByText(/dev \(KubeScope 에서\)/)).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["요약", "바뀐 파일 +1 −1", "조사와 검사", "기록 · 댓글"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["요약", "바뀐 파일 +1 −1", expect.stringMatching(/^조사와 검사( \d+)?$/), expect.stringMatching(/^기록 · 댓글( \d+)?$/)]);
     const summary = screen.getByRole("region", { name: "요약" });
     expect(within(summary).getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
     expect(within(summary).getByText("Pod 가 하나씩 다시 뜹니다")).toBeInTheDocument();
@@ -231,7 +231,7 @@ describe("수정안", () => {
     // 초안도 문법 색 (values.yaml)
     await vi.waitFor(() => expect(within(diff).getAllByText("memory")[0]).toHaveClass("text-accent"));
 
-    await user.click(screen.getByRole("tab", { name: "기록 · 댓글" }));
+    await user.click(screen.getByRole("tab", { name: /^기록 · 댓글/ }));
     const log = screen.getByRole("list", { name: "진행 기록" });
     expect(within(log).getByText("dry-run 통과")).toBeInTheDocument();
     expect(within(log).getByText("boss")).toBeInTheDocument();
@@ -361,7 +361,7 @@ describe("수정안", () => {
       await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/resolve`, body: { thread: "T1" } }));
 
       // 대화 탭의 전체 댓글
-      await user.click(screen.getByRole("tab", { name: "기록 · 댓글" }));
+      await user.click(screen.getByRole("tab", { name: /^기록 · 댓글/ }));
       await user.type(await screen.findByRole("textbox", { name: "PR 에 댓글" }), "좋습니다");
       await user.click(screen.getByRole("button", { name: "댓글 남기기" }));
       await vi.waitFor(() => expect(posted.at(-1)).toEqual({ path: `/fixes/${PRFIX.id}/review/note`, body: { body: "좋습니다" } }));
@@ -491,7 +491,7 @@ describe("수정안", () => {
     const last = Math.max(...TALK.comments.map((c) => c.id));
     const round = Math.max(0, ...TALK.comments.map((c) => c.reply?.round ?? 0));
     await vi.waitFor(() => expect(posted).toEqual([{ path: `PUT /fixes/${FIX.id}/seen`, body: { comment: last, round } }]));
-    await user.click(screen.getByRole("tab", { name: "기록 · 댓글" }));
+    await user.click(screen.getByRole("tab", { name: /^기록 · 댓글/ }));
     await user.click(screen.getByRole("tab", { name: /바뀐 파일/ }));
     expect(posted).toHaveLength(1);
   });

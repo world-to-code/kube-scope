@@ -934,6 +934,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       return r;
     }
     if (path === "/quarantine") return quarantine(q);
+    // 보안 관제 요약 (실제로는 최고 관리자만)
+    if (path === "/siem/summary") return { open: 2, acked: 1, high: 1, events: 148, denied: 5 };
     if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
     if (path === "/integrations") return integrations();
     if (path === "/channels" || path.startsWith("/channels/")) {

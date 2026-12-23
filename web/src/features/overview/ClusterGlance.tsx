@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { clusterInfoQuery, costQuery, kindCountsQuery, kindResourcesQuery, metaQuery, namespacesQuery, nodeUsageQuery } from "../../api/queries";
+import { clusterInfoQuery, costQuery, kindCountsQuery, kindResourcesQuery, metaQuery, namespacesQuery, nodeUsageQuery, quarantineQuery, siemSummaryQuery } from "../../api/queries";
 import type { ClusterComponent, Kind, NodeUsage, Resource } from "../../api/types";
 import { KindGlyph } from "../../components/KindGlyph";
 import { StatusIcon } from "../../components/StatusIcon";
@@ -298,6 +298,41 @@ export function Components() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+function Fig({ label, value, detail, tone, to }: { label: string; value: number; detail: string; tone: string; to: string }) {
+  return (
+    <Link to={to} className="flex min-w-0 flex-col gap-0.5 rounded-lg bg-raised px-3.5 py-2.5 hover:bg-sunken">
+      <span className="truncate text-xs text-ink-3">{label}</span>
+      <span className={`tnum text-xl font-bold ${value > 0 ? tone : "text-ink"}`}>{value}</span>
+      <span className="truncate text-xs text-ink-3">{detail}</span>
+    </Link>
+  );
+}
+
+/** 보안: 열린 경보, 격리된 파드, 24시간 거부, 확인만 한 경보. 보안 관제를 읽을 수 있을 때만 (관리자) */
+export function SecurityGlance() {
+  const [url] = useUrlState();
+  const sum = useQuery({ ...siemSummaryQuery(), enabled: url.at === null }).data;
+  const held = (useQuery({ ...quarantineQuery(url.namespace, url.at), enabled: Boolean(sum) }).data?.items ?? []).filter((q) => q.state === "held").length;
+  if (!sum) return null;
+  const search = carrySearch(url);
+  return (
+    <section aria-label="보안" className={CARD}>
+      <div className={HEAD}>
+        <h2 className={TITLE}>보안</h2>
+        <Link to={{ pathname: "/siem", search }} className={MORE}>
+          보안 관제
+        </Link>
+      </div>
+      <div className="grid grid-cols-2 gap-2.5 px-5 pb-5">
+        <Fig label="열린 경보" value={sum.open} detail={sum.high > 0 ? `높음 이상 ${sum.high}` : "높음 없음"} tone="text-st-error" to={`/siem${search}`} />
+        <Fig label="격리된 파드" value={held} detail={held > 0 ? "풀기 전까지 통신 막힘" : "없음"} tone="text-st-error" to={`/security${search}`} />
+        <Fig label="24시간 거부" value={sum.denied} detail={`보안 이벤트 ${sum.events}건 중`} tone="text-st-degraded" to={`/siem${search}`} />
+        <Fig label="확인만 한 경보" value={sum.acked} detail="닫지 않음" tone="text-st-degraded" to={`/siem${search}`} />
+      </div>
     </section>
   );
 }
