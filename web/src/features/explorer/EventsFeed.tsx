@@ -4,11 +4,12 @@ import { eventsQuery, quarantineQuery } from "../../api/queries";
 import type { KubeEvent, Quarantine } from "../../api/types";
 import { InfoIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
+import { Dot, Tag } from "../../components/Tag";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { VirtualFeed } from "../../components/VirtualFeed";
 import { useNow } from "../../lib/clock";
 import { eventLines, eventName, reasonName, type EventLine } from "../../lib/feedText";
-import { named, whenHeads } from "../../lib/feedList";
+import { named, withHeads } from "../../lib/feedList";
 import { useUrlState } from "../../lib/params";
 import { groupReplay } from "../../lib/replay";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
@@ -16,15 +17,15 @@ import { useFeedGroups } from "../../lib/useFeedGroups";
 import { useRefTime } from "../../lib/useRefTime";
 import { NothingLoaded } from "./ChangesFeed";
 import { useSearchText } from "../../lib/useSearchText";
-import { FEED_ROW, FeedBar, FeedItem, FilterChips, HourBars, NameButton, hourBuckets } from "./FeedGroup";
+import { FEED_ROW, FeedBar, FeedCard, FeedItem, FilterChips, HourBars, NameButton, hourBuckets } from "./FeedGroup";
 
 /** 새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안의 정상적인 실패 */
 function Expected({ event }: { event: KubeEvent }) {
   if (!event.expected) return null;
   return (
-    <span className="shrink-0 rounded border border-line px-1.5 text-xs font-medium text-ink-2" title="새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안 잠깐 준비되지 않은 것이라 경고로 세지 않습니다.">
+    <Tag tone="neutral" title="새 Pod 가 뜨거나 예전 Pod 가 내려가는 동안 잠깐 준비되지 않은 것이라 경고로 세지 않습니다.">
       {event.expected === "starting" ? "시작하는 동안, 정상" : "종료하는 동안, 정상"}
-    </span>
+    </Tag>
   );
 }
 
@@ -33,8 +34,8 @@ function EventTitle({ event }: { event: KubeEvent }) {
   const name = eventName(event);
   return (
     <>
-      <b className={`shrink-0 font-bold ${event.severity === "WARN" ? "text-st-degraded" : "text-ink-2"}`}>{name ?? event.reason}</b>
-      {name ? <span className="text-xs text-ink-3">{event.reason}</span> : null}
+      <b className={`shrink-0 font-bold ${event.severity === "WARN" && !event.expected ? "text-ink" : "text-ink-2"}`}>{name ?? event.reason}</b>
+      {name ? <span className="font-mono text-xs text-ink-3">{event.reason}</span> : null}
     </>
   );
 }
@@ -61,7 +62,7 @@ export function SeverityReason({ event }: { event: KubeEvent }) {
 const isThreat = (e: Pick<KubeEvent, "reason">) => e.reason === "Quarantined";
 
 function ThreatChip() {
-  return <span className="inline-flex shrink-0 items-center gap-1 rounded bg-st-error-soft px-1.5 text-xs leading-5 font-bold text-st-error"><ShieldIcon width={12} height={12} />보안 위협</span>;
+  return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-st-error-soft px-2 py-0.5 text-xs font-bold text-st-error"><ShieldIcon width={12} height={12} />보안 위협</span>;
 }
 
 type JailState = Quarantine["state"];
@@ -116,6 +117,12 @@ function EventDetail({ line, titled, named, onSelect }: { line: EventLine; /** �
   );
 }
 
+const LEGEND = [
+  { tone: "error", label: "격리" },
+  { tone: "degraded", label: "경고" },
+  { tone: "quiet", label: "정보" },
+] as const;
+
 const readEvent = (e: KubeEvent) => ({ key: e.id, ts: parseTime(e.ts) ?? 0, root: e.root ?? e.object });
 /** 거르기 단추로 보이는 이유의 수 */
 const REASONS = 6;
@@ -148,10 +155,7 @@ export function EventsFeed() {
   const jailOf = useMemo(() => new Map((jails.data?.items ?? []).map((q) => [q.pod.uid, q] as const)), [jails.data]);
   const now = useNow();
   const ref = useRefTime();
-  const rowsShown = useMemo(() => {
-    const heads = whenHeads(rows.map((r) => readEvent(r.group.latest).ts), ref);
-    return rows.map((r, i) => ({ ...r, head: heads[i] ?? null }));
-  }, [rows, ref]);
+  const rowsShown = useMemo(() => withHeads(rows, (r) => readEvent(r.group.latest).ts, ref), [rows, ref]);
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
@@ -164,6 +168,7 @@ export function EventsFeed() {
           { label: "정보 이벤트도 보기", title: "기본은 경고(WARN)만 보여 줍니다", on: url.includeInfo, onChange: (v) => update({ includeInfo: v }) },
           { label: "워크로드별로 묶기", title: "같은 워크로드에서 10분 안에 잇따라 일어난 이벤트를 한 줄로 묶습니다", on: grouped, onChange: setGrouped },
         ]}
+        legend={LEGEND}
         chips={loaded.length > 0 ? <FilterChips label="이유로 거르기" chips={chips} total={items.length} value={only} onChange={(id) => update({ only: id })} /> : null}
         bars={loaded.length > 0 ? <HourBars onPick={(ms) => onJump(toIso(ms))} label="시간마다 이벤트 수" refTime={ref} buckets={hourBuckets(items, (e) => ({ ts: parseTime(e.ts) ?? 0, tone: isThreat(e) ? "error" : e.severity === "WARN" ? "degraded" : "quiet" }), ref)} /> : null}
       />
@@ -179,6 +184,7 @@ export function EventsFeed() {
       ) : rows.length === 0 ? (
         <NothingLoaded label={[found, reasonName(only) ?? only].filter(Boolean).join(", ")} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "", q: "" })} />
       ) : (
+        <FeedCard>
         <VirtualFeed
           items={rowsShown}
           rowHeight={FEED_ROW}
@@ -187,7 +193,7 @@ export function EventsFeed() {
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={({ group, open, head }) => {
+          renderRow={({ group, open, head, headCount }) => {
             const lines = eventLines(group.items);
             const lead = lines[0];
             if (!lead) return null;
@@ -202,17 +208,22 @@ export function EventsFeed() {
             return (
               <FeedItem
                 head={head}
+                headCount={headCount}
                 root={root}
                 latest={group.latest.ts}
                 // 시작·종료하는 동안의 정상 경고는 점을 회색으로 낮춘다
-                mark={<SeverityMark warn={lines.some((l) => l.latest.severity === "WARN" && !l.latest.expected)} size={18} />}
+                mark={(() => {
+                  const warn = lines.some((l) => l.latest.severity === "WARN" && !l.latest.expected);
+                  return <Dot tone={threat ? "error" : warn ? "warn" : "neutral"} label={warn ? "경고" : "정보"} />;
+                })()}
                 what={
-                  <span className="flex min-w-0 flex-wrap items-baseline gap-x-2" title={e.message}>
-                    <EventTitle event={e} />
-                    <Expected event={e} />
-                    {/* 우리말 이름이 없는 이유는 메시지를 봐야 안다 */}
-                    {eventName(e) || open ? null : <span className="min-w-0 truncate text-ink-2">{e.message}</span>}
-                    {others.length > 0 ? <span className="text-xs text-ink-2">{`함께: ${others.join(", ")}`}</span> : null}
+                  <span className="flex min-w-0 flex-col gap-0.5" title={e.message}>
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <EventTitle event={e} />
+                      <Expected event={e} />
+                      {others.length > 0 ? <span className="text-xs text-ink-2">{`함께: ${others.join(", ")}`}</span> : null}
+                    </span>
+                    {open ? null : <span className="min-w-0 truncate text-xs text-ink-2">{e.message}</span>}
                   </span>
                 }
                 count={count > 1 ? <span>{`${count}회`}</span> : null}
@@ -242,6 +253,7 @@ export function EventsFeed() {
             );
           }}
         />
+        </FeedCard>
       )}
     </div>
   );

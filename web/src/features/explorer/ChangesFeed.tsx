@@ -1,48 +1,76 @@
 import { useCallback, useMemo, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { changesQuery } from "../../api/queries";
-import type { Change } from "../../api/types";
-import { ArrowRightIcon, RolloutIcon } from "../../components/icons";
+import type { Change, Status } from "../../api/types";
+import { ArrowRightIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
-import { StatusIcon } from "../../components/StatusIcon";
-import { STATUS_TEXT } from "../../components/statusClasses";
+import { Dot, Tag, type TagTone } from "../../components/Tag";
 import { VirtualFeed } from "../../components/VirtualFeed";
 import { useNow } from "../../lib/clock";
 import { OUTCOMES, OUTCOME_LABEL, reasonLine, stepLabel, strandsOf, summarizeChanges, type ChangeSummary, type Strand } from "../../lib/feedText";
-import { named, whenHeads } from "../../lib/feedList";
+import { named, withHeads } from "../../lib/feedList";
 import { useUrlState } from "../../lib/params";
 import { groupReplay } from "../../lib/replay";
-import { isProblem } from "../../lib/status";
+import { STATUS_LABEL, isProblem } from "../../lib/status";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
 import { useFeedGroups } from "../../lib/useFeedGroups";
 import { useRefTime } from "../../lib/useRefTime";
 import { useSearchText } from "../../lib/useSearchText";
-import { FEED_ROW, FeedBar, FeedItem, FilterChips, HourBars, NameButton, hourBuckets, type BarTone } from "./FeedGroup";
+import { FEED_ROW, FeedBar, FeedCard, FeedItem, FilterChips, HourBars, NameButton, hourBuckets, type BarTone } from "./FeedGroup";
 
 const OUTCOME_TONE: Record<ChangeSummary["outcome"], BarTone> = { bad: "error", recovered: "healthy", rollout: "accent", brief: "quiet", other: "quiet" };
+const LEGEND = [
+  { tone: "error", label: "나빠짐" },
+  { tone: "healthy", label: "회복" },
+  { tone: "accent", label: "배포 과정" },
+  { tone: "quiet", label: "그 밖" },
+] as const;
 
 const PASSING = {
   rollout: "배포로 새 파드가 뜨고 예전 파드가 빠지는 동안의 상태입니다. 장애로 세지 않습니다.",
   brief: "몇 분 안에 스스로 회복했습니다. 장애로 세지 않습니다.",
 } as const;
 
+const STATUS_TONE: Record<Status, TagTone> = { error: "error", degraded: "warn", pending: "warn", terminating: "neutral", healthy: "ok", unknown: "neutral" };
+const OUTCOME_DOT: Record<ChangeSummary["outcome"], TagTone> = { bad: "error", recovered: "ok", rollout: "accent", brief: "neutral", other: "neutral" };
+
 function OutcomeMark({ s }: { s: ChangeSummary }) {
-  if (s.outcome === "bad") return <StatusIcon status={s.lead.status} size={18} decorative />;
-  if (s.outcome === "recovered") return <StatusIcon status="healthy" size={18} decorative />;
-  if (s.outcome === "rollout") return <RolloutIcon width={17} height={17} className="text-ink-2" />;
-  return <span aria-hidden className="h-2 w-2 rounded-full bg-line-strong" />;
+  return <Dot tone={s.outcome === "bad" ? STATUS_TONE[s.lead.status] : OUTCOME_DOT[s.outcome]} />;
 }
 
-/** 묶음의 결과를 한 문장으로. */
+/** 묶음의 결과: 상태 알약(전 → 후)과 한 줄 설명. */
 export function ChangeText({ s }: { s: ChangeSummary }) {
-  const tone = s.outcome === "bad" ? STATUS_TEXT[s.lead.status] : s.outcome === "recovered" ? "text-st-healthy" : "text-ink-2";
   const title = s.outcome === "rollout" || s.outcome === "brief" ? PASSING[s.outcome] : undefined;
+  const prev = s.lead.prevStatus;
+  const pills =
+    s.outcome === "bad" || s.outcome === "recovered" ? (
+      <>
+        {prev && prev !== s.lead.status ? (
+          <>
+            <Tag tone={STATUS_TONE[prev]}>{STATUS_LABEL[prev]}</Tag>
+            <ArrowRightIcon width={13} height={13} aria-hidden className="shrink-0 text-ink-3" />
+          </>
+        ) : null}
+        <Tag tone={STATUS_TONE[s.lead.status]}>{STATUS_LABEL[s.lead.status]}</Tag>
+      </>
+    ) : s.outcome === "rollout" ? (
+      <Tag tone="accent">{OUTCOME_LABEL.rollout}</Tag>
+    ) : s.outcome === "brief" ? (
+      <Tag tone="neutral">{OUTCOME_LABEL.brief}</Tag>
+    ) : null;
   return (
-    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2" title={title}>
-      {s.outcome === "other" ? null : <span className={`shrink-0 font-bold ${tone}`}>{OUTCOME_LABEL[s.outcome]}</span>}
-      <span className={s.outcome === "bad" ? "font-medium text-ink" : "text-ink-2"}>{s.text}</span>
-      {s.code ? <span className="text-xs text-ink-3">{s.code}</span> : null}
+    <span className="flex min-w-0 flex-col gap-1" title={title}>
+      {pills ? (
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {s.outcome === "bad" || s.outcome === "recovered" ? <span className="sr-only">{OUTCOME_LABEL[s.outcome]}</span> : null}
+          {pills}
+        </span>
+      ) : null}
+      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-xs">
+        <span className={s.outcome === "bad" || s.outcome === "other" ? "text-ink-2" : "text-ink-3"}>{s.text}</span>
+        {s.code ? <span className="text-ink-3">· {s.code}</span> : null}
+      </span>
     </span>
   );
 }
@@ -53,9 +81,9 @@ function Step({ change, onJump }: { change: Change; onJump: (iso: string) => voi
   const ms = parseTime(change.observedAt) ?? 0;
   const calm = change.transient || change.change === "Deleted" || !isProblem(change.status);
   return (
-    <button type="button" onClick={() => onJump(change.observedAt)} title={`${formatFull(ms)} 의 클러스터 보기`} className="inline-flex items-baseline gap-1.5 rounded px-1 hover:bg-accent-soft">
-      <span className={`text-sm font-semibold ${calm ? "text-ink-2" : STATUS_TEXT[change.status]}`}>{stepLabel(change)}</span>
-      <span className="tnum text-xs text-ink-3">{formatClock(ms, ref)}</span>
+    <button type="button" onClick={() => onJump(change.observedAt)} title={`${formatFull(ms)} 의 클러스터 보기`} className="inline-flex items-center gap-1.5 rounded-full hover:ring-2 hover:ring-line-strong">
+      <Tag tone={calm ? (change.status === "healthy" ? "ok" : "neutral") : STATUS_TONE[change.status]}>{stepLabel(change)}</Tag>
+      <span className="tnum pr-1 text-xs text-ink-3">{formatClock(ms, ref)}</span>
     </button>
   );
 }
@@ -134,10 +162,7 @@ export function ChangesFeed() {
   const all = useMemo(() => rows.flatMap((r) => { const s = summarizeChanges(r.group.items); return s ? [{ ...r, s }] : []; }), [rows]);
   const only = OUTCOMES.find((o) => o === url.only) ?? "";
   const shown = useMemo(() => (only ? all.filter((r) => r.s.outcome === only) : all), [all, only]);
-  const rowsShown = useMemo(() => {
-    const heads = whenHeads(shown.map((r) => readChange(r.group.latest).ts), ref);
-    return shown.map((r, i) => ({ ...r, head: heads[i] ?? null }));
-  }, [shown, ref]);
+  const rowsShown = useMemo(() => withHeads(shown, (r) => readChange(r.group.latest).ts, ref), [shown, ref]);
   const chips = OUTCOMES.map((id) => ({ id, label: OUTCOME_LABEL[id], count: all.filter((r) => r.s.outcome === id).length })).filter((c) => c.count > 0 || c.id === only);
 
   return (
@@ -151,6 +176,7 @@ export function ChangesFeed() {
           { label: "상태가 바뀐 것만", title: "끄면 상태가 그대로인 갱신(관측)까지 모두 보여 줍니다", on: !url.allChanges, onChange: (v) => update({ allChanges: !v }) },
           { label: "워크로드별로 묶기", title: "같은 워크로드에서 10분 안에 잇따라 일어난 변화를 한 줄로 묶습니다", on: grouped, onChange: setGrouped },
         ]}
+        legend={LEGEND}
         chips={query.data ? <FilterChips label="결과로 거르기" chips={chips} total={all.length} value={only} onChange={(id) => update({ only: id })} /> : null}
         bars={query.data ? <HourBars onPick={(ms) => onJump(toIso(ms))} label="시간마다 변화 수" refTime={ref} buckets={hourBuckets(all, (r) => ({ ts: readChange(r.group.latest).ts, tone: OUTCOME_TONE[r.s.outcome] }), ref)} /> : null}
       />
@@ -166,6 +192,7 @@ export function ChangesFeed() {
       ) : shown.length === 0 ? (
         <NothingLoaded label={[found, only ? OUTCOME_LABEL[only] : ""].filter(Boolean).join(", ")} more={query.hasNextPage} loading={query.isFetchingNextPage} onMore={loadMore} onClear={() => update({ only: "", q: "" })} />
       ) : (
+        <FeedCard>
         <VirtualFeed
           items={rowsShown}
           rowHeight={FEED_ROW}
@@ -174,16 +201,17 @@ export function ChangesFeed() {
           hasMore={query.hasNextPage}
           loadingMore={query.isFetchingNextPage}
           onLoadMore={loadMore}
-          renderRow={({ group, open, partial, s, head }) => {
+          renderRow={({ group, open, partial, s, head, headCount }) => {
             const root = group.items.length === 1 ? group.latest.resource : group.root;
             return (
               <FeedItem
                 head={head}
+                headCount={headCount}
                 root={root}
                 latest={group.latest.observedAt}
                 mark={<OutcomeMark s={s} />}
                 what={<ChangeText s={s} />}
-                count={group.items.length > 1 ? <span title={partial ? "이전 기록을 더 불러오면 늘어날 수 있습니다" : undefined}>{`변화 ${group.items.length}회${partial ? " 이상" : ""}`}</span> : null}
+                count={group.items.length > 1 ? <span title={partial ? "이전 기록을 더 불러오면 늘어날 수 있습니다" : `변화 ${group.items.length}번`}>{`${group.items.length}번${partial ? "+" : ""}`}</span> : null}
                 open={open}
                 selected={url.uid !== null && group.items.some((c) => c.resource.uid === url.uid)}
                 showNamespace={url.namespace === null}
@@ -201,6 +229,7 @@ export function ChangesFeed() {
             );
           }}
         />
+        </FeedCard>
       )}
     </div>
   );

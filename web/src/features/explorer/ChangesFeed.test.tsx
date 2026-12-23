@@ -54,7 +54,7 @@ describe("변화 기록", () => {
     expect(within(row).queryByRole("button", { name: "이때의 클러스터 보기" })).toBeNull();
     await user.click(within(row).getByRole("button", { name: "checkout-1 펼치기" }));
     expect(within(row).getByText(/^\S.*: 시작 직후 종료 반복 \(CrashLoopBackOff\)$/)).toBeInTheDocument();
-    expect(within(row).getByText("정상")).toBeInTheDocument();
+    expect(within(row).getAllByText("정상").length).toBeGreaterThan(0);
     await user.click(within(row).getByTitle("checkout-1 상세 보기"));
     expect(screen.getByTestId("where")).toHaveTextContent("uid=q");
     await user.click(within(row).getByRole("button", { name: /^오류/ }));
