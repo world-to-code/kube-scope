@@ -125,6 +125,10 @@ type Rule struct {
 	Threshold int           `json:"threshold"`
 	Match     string        `json:"-"`
 	Key       string        `json:"-"`
+	// Custom 은 관리자가 화면에서 만든 규칙이다. Def 가 그 조건이고, Match 는 Def 에서 만든 SQL 에 값은 args 로 넘긴다.
+	Custom bool     `json:"custom,omitempty"`
+	Def    *RuleDef `json:"def,omitempty"`
+	args   []any
 }
 
 const protectedNamespaces = `'kube-system', 'kube-public', 'kube-node-lease', 'kubescope', 'kubescope-users', 'kubescope-breakglass', 'kubescope-terminal'`
@@ -210,16 +214,16 @@ func (s *Store) SIEMRun(ctx context.Context, notifyMin string) (moved int64, not
 		if err := tx.QueryRow(ctx, `select coalesce(max(seq), 0) from security_event`).Scan(&upto); err != nil {
 			return fmt.Errorf("보안 이벤트 번호: %w", err)
 		}
-		for _, r := range Rules {
-			// 처음 보는 규칙은 지금부터 본다: 예전 기록으로 경보를 쏟아내지 않는다.
-			if _, err := tx.Exec(ctx, `insert into siem_rule (id, seen) values ($1, $2) on conflict (id) do nothing`, r.ID, upto); err != nil {
-				return fmt.Errorf("규칙 등록: %w", err)
-			}
-			var enabled bool
-			var seen int64
-			if err := tx.QueryRow(ctx, `select enabled, seen from siem_rule where id = $1`, r.ID).Scan(&enabled, &seen); err != nil {
-				return fmt.Errorf("규칙 조회: %w", err)
-			}
+		// 처음 보는 기본 규칙은 지금부터 본다: 예전 기록으로 경보를 쏟아내지 않는다.
+		if _, err := tx.Exec(ctx, `insert into siem_rule (id, seen) select unnest($1::text[]), $2 on conflict (id) do nothing`, builtinIDs(), upto); err != nil {
+			return fmt.Errorf("규칙 등록: %w", err)
+		}
+		rules, err := loadRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, lr := range rules {
+			r, enabled, seen := lr.Rule, lr.Enabled, lr.seen
 			if enabled && seen < upto {
 				n, err := detect(ctx, tx, r, seen, upto, notifyMin)
 				if err != nil {
@@ -245,7 +249,7 @@ with hits as (
 select h.k, min(h.ts), max(h.ts), array_agg(h.seq order by h.seq), array_agg(distinct h.severity), max(h.actor), max(h.namespace),
   (select count(*) from security_event e where e.seq <= $2 and e.ts > max(h.ts) - make_interval(secs => $3) and (`+r.Match+`)
     and coalesce((`+r.Key+`), '') = h.k)
-from hits h where h.k <> '' group by h.k`, seen, upto, r.Window.Seconds())
+from hits h where h.k <> '' group by h.k`, append([]any{seen, upto, r.Window.Seconds()}, r.args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -521,70 +525,6 @@ returning `+alertCols, id, status, note, who.Name))
 			detail: map[string]any{"rule": a.Rule, "key": a.Key, "severity": a.Severity, "note": note}}, "allowed")
 	})
 	return a, err
-}
-
-// RuleState 는 규칙과 켜짐, 최근 7일 경보 수다.
-type RuleState struct {
-	Rule
-	Window  int  `json:"windowSeconds"`
-	Enabled bool `json:"enabled"`
-	Recent  int  `json:"recent"`
-}
-
-// SIEMRules 는 모든 규칙의 상태다. 아직 한 번도 돌지 않은 규칙은 켜진 것으로 보인다.
-func (s *Store) SIEMRules(ctx context.Context) ([]RuleState, error) {
-	rows, err := s.pool.Query(ctx, `
-select r.id, coalesce(s.enabled, true),
-  (select count(*) from siem_alert a where a.rule = r.id and a.last_at > now() - interval '7 days')
-from unnest($1::text[]) as r(id) left join siem_rule s on s.id = r.id`, ruleIDs())
-	if err != nil {
-		return nil, fmt.Errorf("규칙 조회: %w", err)
-	}
-	defer rows.Close()
-	state := map[string]RuleState{}
-	for rows.Next() {
-		var id string
-		var st RuleState
-		if err := rows.Scan(&id, &st.Enabled, &st.Recent); err != nil {
-			return nil, fmt.Errorf("규칙 읽기: %w", err)
-		}
-		state[id] = st
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	out := make([]RuleState, 0, len(Rules))
-	for _, r := range Rules {
-		st := state[r.ID]
-		st.Rule, st.Window = r, int(r.Window.Seconds())
-		out = append(out, st)
-	}
-	return out, nil
-}
-
-func ruleIDs() []string {
-	out := make([]string, len(Rules))
-	for i, r := range Rules {
-		out[i] = r.ID
-	}
-	return out
-}
-
-// SetSIEMRule 은 규칙을 켜거나 끄고 감사 기록에 남긴다. 다시 켜면 그때부터 본다.
-func (s *Store) SetSIEMRule(ctx context.Context, who Actor, id string, enabled bool) error {
-	if _, ok := RuleByID(id); !ok {
-		return ErrNotFound
-	}
-	return s.inTx(ctx, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-insert into siem_rule (id, enabled, seen) values ($1, $2, (select coalesce(max(seq), 0) from security_event))
-on conflict (id) do update set enabled = excluded.enabled,
-  seen = case when excluded.enabled and not siem_rule.enabled then excluded.seen else siem_rule.seen end`, id, enabled)
-		if err != nil {
-			return fmt.Errorf("규칙 바꾸기: %w", err)
-		}
-		return audit(ctx, tx, who, change{action: "siem.rule.update", target: id, detail: map[string]any{"enabled": enabled}}, "allowed")
-	})
 }
 
 // AuditLoginFailure 는 실패한 자체 로그인을 남긴다. 아이디 칸에 비밀번호를 넣는 일이 있어 없는 아이디는 남기지 않는다.

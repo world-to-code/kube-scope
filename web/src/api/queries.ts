@@ -302,6 +302,15 @@ export const siemRulesQuery = () =>
     retry: false,
   });
 
+/** 규칙 조건 칸의 제안 값 */
+export const siemRuleFieldsQuery = () =>
+  queryOptions({
+    queryKey: ["siem", "ruleFields"] as const,
+    queryFn: ({ signal }) => api.siemRuleFields(signal),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
 export const accessAuditQuery = (f: AuditFilter) =>
   infiniteQueryOptions({
     queryKey: ["access", "audit", f] as const,

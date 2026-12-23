@@ -788,6 +788,15 @@ create table if not exists siem_rule (
   enabled boolean not null default true,
   seen    bigint  not null default 0
 );
+-- 규칙 고치기 (12-24): 기본 규칙은 기준(threshold, window_seconds, severity)만 바꾸고, null 이면 코드의 값이다.
+-- def 가 있으면 관리자가 화면에서 만든 규칙이다 (조건은 정해진 칸만, SQL 은 받지 않는다).
+alter table siem_rule add column if not exists threshold      int;
+alter table siem_rule add column if not exists window_seconds int;
+alter table siem_rule add column if not exists severity       text;
+alter table siem_rule add column if not exists def            jsonb;
+alter table siem_rule add column if not exists updated_by     text not null default '';
+alter table siem_rule add column if not exists updated_at     timestamptz;
+alter table siem_rule add column if not exists created_at     timestamptz not null default now();
 
 -- 경보. 같은 규칙과 열쇠로 열린 경보는 하나다.
 create table if not exists siem_alert (

@@ -985,6 +985,8 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     }
     if (path === "/quarantine") return quarantine(q);
     // 보안 관제 요약 (실제로는 최고 관리자만)
+    if (path === "/siem/rules") return { items: siemRules() };
+    if (path === "/siem/rules/fields") return { actions: ["pod.exec", "pod.exec.command", "configmap.value.view", "secrets.get", "node.shell", "login.failed"], namespaces: ["shop", "payments", "kube-system"], kinds: ["Pod", "secrets", "ConfigMap"] };
     if (path === "/siem/summary") return { open: 2, acked: 1, high: 1, events: 148, denied: 5 };
     if (path === "/siem/alerts") return { items: siemAlerts(clock()), next: 0 };
     const sa = /^\/siem\/alerts\/(\d+)$/.exec(path);
@@ -1181,3 +1183,21 @@ function siemAlerts(now: number) {
   ];
 }
 
+
+function siemRules() {
+  const r = (id: string, title: string, description: string, severity: string, threshold: number, windowSeconds: number, recent: number, extra: Record<string, unknown> = {}) =>
+    ({ id, title, description, severity, threshold, windowSeconds, enabled: true, recent, ...extra });
+  return [
+    r("login-failures", "로그인 실패 반복", "같은 IP(없으면 계정)의 로그인 실패가 10분에 5번 이상", "high", 3, 600, 2,
+      { changed: true, base: { threshold: 5, windowSeconds: 600, severity: "high" }, updatedBy: "root", updatedAt: new Date(Date.now() - 3_600_000).toISOString() }),
+    r("denied-burst", "권한 밖 시도 반복", "같은 사람이나 서비스 계정의 거부가 5분에 10번 이상", "medium", 10, 300, 1),
+    r("secret-reads", "Secret 대량 읽기", "같은 사람이 10분에 Secret 을 20번 이상 읽음", "high", 20, 600, 0),
+    r("node-shell", "노드 셸", "노드의 root 셸을 엶", "high", 1, 60, 3),
+    r("terminal-flagged", "터미널 이상 판단", "터미널에서 친 명령이 평소와 다르거나 위험하다고 판단함", "", 1, 60, 1),
+    { ...r("off-hours-change", "업무 시간 밖 바꿈", "밤 10시부터 아침 7시 사이에 사람이 바꿈 (서버 시간대)", "low", 1, 60, 0), enabled: false },
+    r("custom-7a1f", "결제 네임스페이스 터미널", "payments 에서 사람이 터미널을 엶", "high", 1, 300, 1, {
+      custom: true, updatedBy: "root", updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+      def: { title: "결제 네임스페이스 터미널", description: "payments 에서 사람이 터미널을 엶", actions: ["pod.exec*"], namespaces: ["payments"], actorKinds: ["user"], outcomes: ["allowed"], groupBy: "actor" },
+    }),
+  ];
+}
