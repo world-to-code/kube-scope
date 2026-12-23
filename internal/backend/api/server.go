@@ -153,6 +153,9 @@ type Authorizer interface {
 }
 
 // stateKey 에 범위를 넣어, 다른 권한으로 만든 상태를 돌려주지 않는다.
+// liveShare 는 지금을 보는 요청들이 상태 하나를 함께 쓰는 칸의 길이다.
+const liveShare = 2 * time.Second
+
 type stateKey struct {
 	at      int64 // 초 단위 시각
 	scope   string
@@ -443,6 +446,11 @@ func decodeCursor(v string) (time.Time, string, error) {
 func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
 	key := stateKey{at: at.Unix(), scope: store.ScopeFrom(ctx).Key(), cluster: s.cl(ctx)}
 	now := s.now()
+	// 지금(LIVE)을 보는 요청은 초마다 시각이 달라 매번 상태 전체를 다시 만들었다 (벤치에서 한 번에 80ms).
+	// 2초 칸으로 묶어 그 칸에서 처음 만든 상태를 함께 쓴다. 화면은 10초마다 갱신하므로 2초 늦은 것은 보이지 않는다.
+	if d := now.Sub(at); d >= 0 && d < liveShare {
+		key.at = at.Unix() / int64(liveShare/time.Second) * int64(liveShare/time.Second)
+	}
 	s.mu.Lock()
 	if c, ok := s.cache[key]; ok && now.Before(c.expires) {
 		s.mu.Unlock()
