@@ -155,7 +155,7 @@ describe("수정안", () => {
     const todo = await screen.findByRole("region", { name: "할 일" });
     expect(within(todo).getByText(/PR 을 올릴지 정해 주세요/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "진행 단계" })).toBeInTheDocument();
-    await user.click(await within(todo).findByRole("button", { name: "PR 올리기" }));
+    await user.click(await within(screen.getByRole("group", { name: "수정안 버튼" })).findByRole("button", { name: "PR 올리기" }));
     const dialog = screen.getByRole("dialog", { name: "PR 올리기" });
     expect(within(dialog).getByText("이 수정안을 PR 로 올립니다.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "확인" }));
@@ -175,7 +175,7 @@ describe("수정안", () => {
     expect(within(chain).getByText(/2번째 시도 · 이 수정안/)).toBeInTheDocument();
     const todo = screen.getByRole("region", { name: "할 일" });
     expect(within(todo).getByText(/다시 고칠지, 되돌릴지/)).toBeInTheDocument();
-    await user.click(await within(todo).findByRole("button", { name: "다시 고치기" }));
+    await user.click(await within(screen.getByRole("group", { name: "수정안 버튼" })).findByRole("button", { name: "다시 고치기" }));
     await user.click(within(screen.getByRole("dialog", { name: "다시 고치기" })).getByRole("button", { name: "확인" }));
     expect(posted).toEqual([{ path: `/fixes/${RETRO.id}/act`, body: { action: "act_fix_rework" } }]);
   });
@@ -186,7 +186,7 @@ describe("수정안", () => {
       setup(`/fixes/${FIX.id}`);
       const todo = await screen.findByRole("region", { name: "할 일" });
       expect(await within(todo).findByText(/‘demo 알림’ 채널의 ‘챗봇 조치 승인’ 권한이 있어야/)).toBeInTheDocument();
-      expect(within(todo).getByRole("button", { name: "버리기" })).toBeDisabled();
+      expect(within(screen.getByRole("group", { name: "수정안 버튼" })).getByRole("button", { name: "버리기" })).toBeDisabled();
     } finally {
       DEMO.canAct = true;
     }
@@ -202,7 +202,7 @@ describe("수정안", () => {
     const user = setup(`/fixes/${FIX.id}`);
     expect(await screen.findByRole("heading", { name: FIX.title })).toBeInTheDocument();
     expect(screen.getByText(/dev \(KubeScope 에서\)/)).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["바뀐 파일 +1 −1", "조사와 검사", "기록 · 댓글"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent?.trim())).toEqual(["요약", "바뀐 파일 +1 −1", "조사와 검사", "기록 · 댓글"]);
     const summary = screen.getByRole("region", { name: "요약" });
     expect(within(summary).getByText("OOMKilled 가 6번 났습니다")).toBeInTheDocument();
     expect(within(summary).getByText("Pod 가 하나씩 다시 뜹니다")).toBeInTheDocument();
@@ -417,6 +417,7 @@ describe("수정안", () => {
     try {
       const user = setup(`/fixes/${PRFIX.id}?tab=checks`);
       expect(await screen.findByText(/GitHub App 을 연결하지 않아 CI 와 리뷰를/)).toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: "요약" }));
       expect(within(screen.getByRole("region", { name: "요약" })).getByText(/CI 읽지 못함/)).toBeInTheDocument();
       await user.click(screen.getByRole("tab", { name: /바뀐 파일/ }));
       expect(await screen.findByText(/PR 의 바뀐 줄과 리뷰를 읽지 못했습니다/)).toBeInTheDocument();
@@ -447,7 +448,7 @@ describe("수정안", () => {
   it("초안의 줄에 댓글을 달고, 고른 댓글로 다시 쓰게 한다", async () => {
     talk = TALK;
     shown = { ...DETAIL, diff: "-  memory: 1Gi\n+  memory: 2Gi", actions: [...(DETAIL.actions ?? []), REWRITE] };
-    const user = setup(`/fixes/${FIX.id}`);
+    const user = setup(`/fixes/${FIX.id}?tab=files`);
     await screen.findByRole("region", { name: "논의" });
     const diff = screen.getByRole("group", { name: "바뀌는 줄" });
     expect(within(diff).getByText("3Gi 로 해 주세요")).toBeInTheDocument();
@@ -457,7 +458,7 @@ describe("수정안", () => {
     expect(posted).toEqual([{ path: `/fixes/${FIX.id}/comments`, body: { body: "지금 값은 왜 1Gi 인가요", line: 0, draft: "d1" } }]);
 
     // 할 일 칸에는 없다: 댓글을 골라야 하므로 논의 칸에서 누른다
-    expect(within(screen.getByRole("region", { name: "할 일" })).queryByRole("button", { name: "댓글로 다시 쓰기" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "수정안 버튼" })).queryByRole("button", { name: "댓글로 다시 쓰기" })).not.toBeInTheDocument();
     const box = screen.getByRole("region", { name: "논의" });
     expect(within(box).getByText("반영하지 않음")).toBeInTheDocument();
     // 챗봇이 이미 답한 댓글은 저절로 고르지 않는다
@@ -498,7 +499,7 @@ describe("수정안", () => {
   it("초대만 받은 사람은 보고 댓글을 달지만 결정하지 못하고, PR 뒤에는 읽기만 한다", async () => {
     talk = { ...TALK, manage: false, members: [{ id: "me", name: "나", by: "boss", me: true, at: now }] };
     shown = { ...DETAIL, invited: true, channel: "", channelName: "", actions: [...(DETAIL.actions ?? []), REWRITE] };
-    setup(`/fixes/${FIX.id}`);
+    setup(`/fixes/${FIX.id}?tab=files`);
     const box = await screen.findByRole("region", { name: "논의" });
     expect(within(box).getByRole("textbox", { name: "수정안에 댓글" })).toBeInTheDocument();
     expect(within(box).queryByRole("button", { name: /다시 쓰기/ })).not.toBeInTheDocument();
@@ -510,7 +511,7 @@ describe("수정안", () => {
 
   it("닫힌 논의에는 쓰는 칸이 없다", async () => {
     talk = { ...TALK, open: false };
-    setup(`/fixes/${FIX.id}`);
+    setup(`/fixes/${FIX.id}?tab=files`);
     const box = await screen.findByRole("region", { name: "논의" });
     expect(within(box).getByText("지난 초안의 의견")).toBeInTheDocument();
     expect(within(box).queryByRole("textbox")).not.toBeInTheDocument();

@@ -22,17 +22,9 @@ function look(a: ChannelAction): string {
   return /discard|reject/.test(a.id) ? `${BUTTON} text-st-error` : BUTTON;
 }
 
-/**
- * 지금 할 일과 버튼. 버튼은 Slack 진행 글의 것과 같고, 누르면 확인 창을 거쳐 챗봇에게 넘긴다.
- * 처리하는 동안은 누른 사람과 상태를 보이고 버튼을 잠근다. 챗봇이 새 상태를 보내면 버튼이 바뀐다.
- */
-export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel; now: number }) {
-  const [asking, setAsking] = useState<ChannelAction | null>(null);
+/** 버튼과 그 둘레가 함께 쓰는 값: 누를 수 있나, 누가 눌러 처리 중인가 */
+function useFixAct(fix: Fix, channel: Channel | undefined, now: number) {
   const actions = fix.actions ?? [];
-  const turn = HUMAN_TURN.has(fix.state);
-  const tone = fix.terminal ? "border-line bg-raised" : turn ? "border-st-degraded bg-st-degraded-soft" : "border-line bg-surface";
-  // 옛 챗봇은 수정안에 버튼을 싣지 않는다: 진행 글이 채널에 있으면 그 글의 버튼을 쓴다
-  const legacy = actions.length === 0 && channel && fix.message?.actions?.length ? <ActionBar channel={channel} m={fix.message} now={now} /> : null;
   const a = fix.acting;
   const age = a ? now - (parseTime(a.at) ?? now) : 0;
   const lost = a?.status === "asked" && age > PICKUP_MS;
@@ -44,69 +36,81 @@ export function FixActions({ fix, channel, now }: { fix: Fix; channel?: Channel;
   const buttons = actions.filter((x) => x.id !== REWRITE_ACTION); // 댓글로 다시 쓰기는 논의 칸에서 댓글을 골라 누른다
   const label = (id: string) => actions.find((x) => x.id === id)?.label ?? id;
   const pr = fix.state === "pr_open" && fix.repo && fix.pr ? `https://github.com/${fix.repo}/pull/${fix.pr}` : null;
+  return { actions, a, lost, busy, can, list, bot, buttons, label, pr };
+}
+
+/**
+ * 머리 오른쪽의 버튼. Slack 진행 글의 것과 같고, 누르면 확인 창을 거쳐 챗봇에게 넘긴다.
+ * 처리하는 동안은 잠근다. 챗봇이 새 상태를 보내면 버튼이 바뀐다.
+ */
+export function FixButtons({ fix, channel, now }: { fix: Fix; channel?: Channel; now: number }) {
+  const [asking, setAsking] = useState<ChannelAction | null>(null);
+  const { busy, can, buttons, pr } = useFixAct(fix, channel, now);
+  if (buttons.length === 0 && !pr) return null;
   return (
-    <section aria-label="할 일" className={`flex flex-col gap-3 rounded-lg border px-4 py-3 ${tone}`}>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1">
-          <h3 className="text-xs font-bold text-ink-2">{fix.terminal ? "결과" : turn ? "사람이 정할 차례" : "지금"}</h3>
-          <p className="text-sm text-ink">{nextStep(fix)}</p>
-          {fix.error ? <p className="text-sm text-st-error">{fix.error}</p> : null}
-        </div>
-        {buttons.length > 0 || pr ? (
-          <div role="group" aria-label="수정안 버튼" className="flex shrink-0 flex-wrap gap-2 max-sm:w-full">
-            {pr ? (
-              <a href={pr} target="_blank" rel="noreferrer" className={`${PRIMARY} inline-flex items-center`}>
-                GitHub 에서 PR 보기
-              </a>
-            ) : null}
-            {buttons.map((x) => (
-              <button
-                key={x.id}
-                type="button"
-                disabled={!can || busy}
-                title={can ? undefined : "이 수정안이 보이는 채널의 ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다"}
-                onClick={() => setAsking(x)}
-                className={look(x)}
-              >
-                {x.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-      </div>
+    <div role="group" aria-label="수정안 버튼" className="flex shrink-0 flex-wrap gap-2 max-sm:w-full">
+      {buttons.map((x) => (
+        <button
+          key={x.id}
+          type="button"
+          disabled={!can || busy}
+          title={can ? undefined : "이 수정안이 보이는 채널의 ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다"}
+          onClick={() => setAsking(x)}
+          className={look(x)}
+        >
+          {x.label}
+        </button>
+      ))}
+      {pr ? (
+        <a href={pr} target="_blank" rel="noreferrer" className={`${buttons.length > 0 ? BUTTON : PRIMARY} inline-flex items-center`}>
+          GitHub 에서 PR 보기
+        </a>
+      ) : null}
+      {asking ? <ConfirmFix fix={fix} action={asking} onClose={() => setAsking(null)} /> : null}
+    </div>
+  );
+}
+
+/** 지금 할 일: 누구 차례인지, 다음 걸음, 버튼을 누를 수 있는지. 단계 막대 옆에 둔다. */
+export function FixTurn({ fix, channel, now }: { fix: Fix; channel?: Channel; now: number }) {
+  const { actions, a, lost, can, list, bot, buttons, label } = useFixAct(fix, channel, now);
+  const turn = HUMAN_TURN.has(fix.state);
+  // 옛 챗봇은 수정안에 버튼을 싣지 않는다: 진행 글이 채널에 있으면 그 글의 버튼을 쓴다
+  const legacy = actions.length === 0 && channel && fix.message?.actions?.length ? <ActionBar channel={channel} m={fix.message} now={now} /> : null;
+  return (
+    <section aria-label="할 일" className="flex min-w-0 flex-col gap-1">
+      <h3 className={`text-sm font-bold ${fix.terminal ? "text-ink-2" : turn ? "text-st-degraded" : "text-ink-2"}`}>{fix.terminal ? "결과" : turn ? "사람이 정할 차례" : "지금"}</h3>
+      <p className="text-sm text-ink-2">{nextStep(fix)}</p>
+      {fix.error ? <p className="text-sm text-st-error">{fix.error}</p> : null}
       {buttons.length > 0 ? (
-        <>
-          {a ? (
-            <p role="status" className={`text-xs ${lost ? "text-st-degraded" : "text-ink-2"}`}>
-              {lost
-                ? `${a.by || "누군가"} 님이 누른 ‘${label(a.action)}’ 을 챗봇이 2분 안에 받지 못해 실행하지 않았습니다. 다시 누를 수 있습니다.`
-                : a.status === "taken"
-                  ? `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 눌렀습니다 (${formatRelative(parseTime(a.at) ?? now, now)}) · 챗봇이 처리하고 있습니다.`
-                  : `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 눌렀습니다 · 챗봇에게 보내는 중…`}
-            </p>
-          ) : !can && list.isPending ? (
-            <p className="text-xs text-ink-3">버튼을 누를 수 있는지 확인하고 있습니다…</p>
-          ) : !can && list.isError ? (
-            <p className="text-xs text-st-degraded">채널 목록을 읽지 못해 버튼을 누를 수 있는지 확인하지 못했습니다. 새로고침해 보세요.</p>
-          ) : can && bot && !bot.online ? (
-            <p className="text-xs text-st-degraded">챗봇이 응답하지 않아 지금 누르면 처리되지 않을 수 있습니다.</p>
-          ) : !can && fix.invited && !fix.channel ? (
-            <p className="text-xs text-ink-3">초대받은 수정안입니다. 보고 댓글을 달 수 있고, 결정은 채널의 ‘챗봇 조치 승인’ 권한이 있는 사람이 합니다.</p>
-          ) : !can ? (
-            <p className="text-xs text-ink-3">
-              버튼은 {fix.channelName ? `‘${fix.channelName}’ 채널의` : "이 채널의"} ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다. Slack 진행 글에서도 같은 버튼을 누를 수 있습니다.
-            </p>
-          ) : null}
-        </>
+        a ? (
+          <p role="status" className={`text-xs ${lost ? "text-st-degraded" : "text-ink-2"}`}>
+            {lost
+              ? `${a.by || "누군가"} 님이 누른 ‘${label(a.action)}’ 을 챗봇이 2분 안에 받지 못해 실행하지 않았습니다. 다시 누를 수 있습니다.`
+              : a.status === "taken"
+                ? `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 눌렀습니다 (${formatRelative(parseTime(a.at) ?? now, now)}) · 챗봇이 처리하고 있습니다.`
+                : `${a.by || "누군가"} 님이 ‘${label(a.action)}’ 을 눌렀습니다 · 챗봇에게 보내는 중…`}
+          </p>
+        ) : !can && list.isPending ? (
+          <p className="text-xs text-ink-3">버튼을 누를 수 있는지 확인하고 있습니다…</p>
+        ) : !can && list.isError ? (
+          <p className="text-xs text-st-degraded">채널 목록을 읽지 못해 버튼을 누를 수 있는지 확인하지 못했습니다. 새로고침해 보세요.</p>
+        ) : can && bot && !bot.online ? (
+          <p className="text-xs text-st-degraded">챗봇이 응답하지 않아 지금 누르면 처리되지 않을 수 있습니다.</p>
+        ) : !can && fix.invited && !fix.channel ? (
+          <p className="text-xs text-ink-3">초대받은 수정안입니다. 보고 댓글을 달 수 있고, 결정은 채널의 ‘챗봇 조치 승인’ 권한이 있는 사람이 합니다.</p>
+        ) : !can ? (
+          <p className="text-xs text-ink-3">
+            버튼은 {fix.channelName ? `‘${fix.channelName}’ 채널의` : "이 채널의"} ‘챗봇 조치 승인’ 권한이 있어야 누를 수 있습니다. Slack 진행 글에서도 같은 버튼을 누를 수 있습니다.
+          </p>
+        ) : null
       ) : (
         legacy
       )}
-      {asking ? <ConfirmFix fix={fix} action={asking} onClose={() => setAsking(null)} /> : null}
     </section>
   );
 }
 
-/** 누르기 전 확인 창. 문구는 챗봇이 정한 고정 문구(모델이 쓴 글이 아님)를 그대로 보인다. */
 export function ConfirmFix({ fix, action, onClose, run }: { fix: Fix; action: ChannelAction; onClose: () => void; /** 버튼 대신 보낼 것 (고른 댓글과 함께 다시 쓰기) */ run?: () => Promise<void> }) {
   const change = useChange();
   const client = useQueryClient();

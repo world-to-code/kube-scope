@@ -26,8 +26,8 @@ function Mark({ tone, label }: { tone: Tone; label?: string }) {
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid gap-1 sm:grid-cols-[4rem_1fr] sm:gap-4">
-      <dt className="pt-0.5 text-sm font-semibold text-ink-3">{label}</dt>
+    <div className="grid gap-1 py-3.5 first:pt-0 last:pb-0 sm:grid-cols-[6rem_1fr] sm:gap-4">
+      <dt className="pt-0.5 text-sm font-bold text-ink">{label}</dt>
       <dd className="min-w-0 text-ink">{children}</dd>
     </div>
   );
@@ -51,12 +51,12 @@ function resultLine(fix: Fix): { tone: Tone; text: string; detail?: string } | n
 export function FixSummary({ fix, onOpenChecks }: { fix: Fix; onOpenChecks: () => void }) {
   const result = resultLine(fix);
   return (
-    <section aria-label="요약" className="rounded-lg border border-line bg-surface">
-      <dl className="flex flex-col gap-3 px-5 py-4">
+    <section aria-label="요약" className="flex flex-col gap-4">
+      <dl className="flex flex-col divide-y divide-line rounded-xl border border-line bg-surface px-5 py-4">
         {fix.hypothesis || fix.reason ? (
           <Row label="원인">
             {fix.hypothesis ? (
-              <p className="text-base leading-relaxed font-semibold">
+              <p className="text-sm leading-relaxed font-semibold">
                 <InlineText text={fix.hypothesis} />
               </p>
             ) : null}
@@ -125,14 +125,13 @@ function Progress({ fix, onOpen }: { fix: Fix; onOpen: () => void }) {
     },
   ];
   return (
-    <ul aria-label="조사와 검사 요약" className="grid border-t border-line max-sm:divide-y sm:grid-cols-3 sm:divide-x divide-line">
+    <ul aria-label="조사와 검사 요약" className="grid gap-3 sm:grid-cols-3">
       {items.map((x) => (
         <li key={x.label}>
-          <button type="button" onClick={onOpen} className="group flex h-full min-h-10 w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-raised">
-            <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT[x.tone]}`} />
-            <span className="shrink-0 font-semibold text-ink-2">{x.label}</span>{" "}
-            <span className={`min-w-0 flex-1 truncate ${x.tone === "bad" ? "font-semibold text-st-error" : "text-ink"}`}>{x.text}</span>
-            <ChevronRightIcon width={13} height={13} className="shrink-0 text-ink-3 group-hover:text-ink" />
+          <button type="button" onClick={onOpen} className="group relative flex h-full w-full flex-col items-start gap-1 rounded-xl border border-line bg-surface px-4 py-3.5 text-left hover:border-line-strong hover:bg-raised">
+            <span aria-hidden className={`absolute top-4 right-4 size-2 rounded-full ${DOT[x.tone]}`} />
+            <span className="text-xs font-semibold text-ink-2">{x.label}</span>{" "}
+            <span className={`max-w-full truncate pr-4 text-base font-bold ${x.tone === "bad" ? "text-st-error" : "text-ink"}`}>{x.text}</span>
           </button>
         </li>
       ))}

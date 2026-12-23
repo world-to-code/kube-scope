@@ -9,7 +9,7 @@ import {
   fixTalkQuery,
 } from "../../api/queries";
 import type { ChannelMessage, Fix } from "../../api/types";
-import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "../../components/icons";
+import { ChevronRightIcon, PullRequestIcon, SearchIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { Tag } from "../../components/Tag";
 import { KindBadge } from "../../components/KindBadge";
@@ -24,12 +24,11 @@ import { useUrlState } from "../../lib/params";
 import { channelLink, findLink, incidentsLink } from "../../lib/recordLinks";
 import { useSearchText } from "../../lib/useSearchText";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
-import { FixActions } from "./FixActions";
+import { FixButtons, FixTurn } from "./FixActions";
 import { FixChain, FixRetroBox } from "./FixRetro";
 import {
   filesBadge,
   HUMAN_TURN,
-  outcomeOf,
   progressOf,
   STAGES,
   type Progress,
@@ -415,7 +414,7 @@ function FixList() {
   );
 }
 
-type Tab = "files" | "checks" | "log";
+type Tab = "summary" | "files" | "checks" | "log";
 
 /** 단계 표시: 이름과 막대. 지금 단계는 굵게, 멈춘 단계는 붉게. */
 function Stages({ progress }: { progress: Progress }) {
@@ -560,15 +559,23 @@ const REVIEW_REASON: Record<string, string> = {
 };
 
 /** 옆 칸의 한 묶음 */
+const SIDE_CARD = "rounded-xl border border-line bg-surface px-5 py-4";
+
 function Side({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section
-      aria-label={title}
-      className="flex flex-col gap-2 border-b border-line pb-4 last:border-b-0"
-    >
-      <h3 className="text-xs font-bold tracking-wide text-ink-3">{title}</h3>
+    <section aria-label={title} className={`flex flex-col gap-3 ${SIDE_CARD}`}>
+      <h3 className="text-base font-bold text-ink">{title}</h3>
       {children}
     </section>
+  );
+}
+
+function SideFact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <dt className="text-xs text-ink-3">{label}</dt>
+      <dd className="min-w-0 text-sm text-ink [overflow-wrap:anywhere]">{children}</dd>
+    </div>
   );
 }
 
@@ -583,8 +590,7 @@ function FixDetail({ id }: { id: string }) {
   listParams.delete("tab");
   const listSearch = listParams.size ? `?${listParams}` : "";
   const f = query.data;
-  // 반영한 뒤에는 바뀐 줄보다 나아졌는지를 먼저 본다
-  const first: Tab = f && outcomeOf(f, parseTime) ? "checks" : "files";
+  const first: Tab = "summary";
   const asked = params.get("tab");
   const tab: Tab = asked === "log" || asked === "checks" || asked === "files" ? asked : first;
   const reviewQuery = useQuery({
@@ -595,13 +601,17 @@ function FixDetail({ id }: { id: string }) {
   const talk = useQuery({ ...fixTalkQuery(id), enabled: Boolean(f) }).data;
   useSeeTalk(f, talk, tab === "files");
   const back = (
-    <Link
-      to={{ pathname: "/fixes", search: listSearch }}
-      className="inline-flex items-center gap-1 text-sm font-semibold text-ink-2 hover:text-ink"
-    >
-      <ChevronLeftIcon width={14} height={14} />
-      수정안 목록
-    </Link>
+    <nav aria-label="위치" className="flex items-center gap-1.5 text-sm">
+      <Link to={{ pathname: "/fixes", search: listSearch }} aria-label="수정안 목록" className="font-semibold text-link hover:underline">
+        수정안
+      </Link>
+      {f ? (
+        <>
+          <ChevronRightIcon width={14} height={14} className="text-ink-3" />
+          <span className="font-mono text-ink-2">{f.pr ? `#${f.pr}` : f.id.slice(0, 8)}</span>
+        </>
+      ) : null}
+    </nav>
   );
   if (query.isPending) return <SkeletonRows rows={6} height={48} />;
   if (query.isError || !f)
@@ -640,6 +650,7 @@ function FixDetail({ id }: { id: string }) {
       { replace: true },
     );
   const tabs: { key: Tab; label: string; extra?: string }[] = [
+    { key: "summary", label: "요약" },
     { key: "files", label: "바뀐 파일", extra: filesBadge(f, review) },
     { key: "checks", label: "조사와 검사" },
     { key: "log", label: "기록 · 댓글" },
@@ -650,193 +661,175 @@ function FixDetail({ id }: { id: string }) {
   ) : f.diff ? (
     <DiffLines diff={f.diff} path={f.path} />
   ) : null;
+  const openChecks = () => {
+    go("checks");
+    tabsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-auto bg-bg">
-      <header className="flex flex-col gap-3 border-b border-line bg-surface px-5 py-4">
-        {back}
-        <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="min-w-0 text-lg font-bold text-ink">
-              {f.title || `수정안 ${f.id.slice(0, 8)}`}
-            </h2>
-            <StateBadge fix={f} />
-            {pr ? (
-              <a
-                href={pr}
-                target="_blank"
-                rel="noreferrer"
-                className="font-mono text-sm font-bold text-accent hover:underline"
-              >
-                #{f.pr}
-              </a>
-            ) : null}
-          </div>
-          <p className="text-sm text-ink-2">
-            {KIND_TEXT[f.kind] ?? f.kind} 수정안
-            {f.incident ? ` · 챗봇 사건 #${f.incident}` : ""} · {by(f)} ·{" "}
-            <span title={formatFull(created)}>
-              {formatRelative(created, now)} 만듦
-            </span>{" "}
-            ·{" "}
-            <span title={formatFull(updated)}>
-              {formatRelative(updated, now)} 바뀜
-            </span>
-          </p>
-        </div>
-        <Stages progress={progressOf(f)} />
-      </header>
-      <div className="flex shrink-0 flex-col gap-5 px-5 py-4 lg:flex-row lg:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-          {/* 지켜보는 중·나아짐은 결과 칸이 말한다 */}
-          {(f.state === "verifying" || f.state === "verified") && !f.actions?.length ? null : (
-            <FixActions fix={f} channel={channel} now={now} />
-          )}
-          <FixSummary
-            fix={f}
-            onOpenChecks={() => {
-              go("checks");
-              tabsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-            }}
-          />
-          <FixRetroBox fix={f} />
-          <div
-            ref={tabsRef}
-            role="tablist"
-            aria-label="수정안 보기"
-            className="flex shrink-0 gap-1 border-b border-line"
-          >
-            {tabs.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.key}
-                onClick={() => go(t.key)}
-                className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
-              >
-                {t.label}{" "}
-                {t.extra ? (
-                  <span className="tnum text-xs font-normal text-ink-3">
-                    {t.extra}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </div>
-          <div
-            role="tabpanel"
-            aria-label={tabs.find((t) => t.key === tab)?.label}
-          >
-            {tab === "checks" ? (
-              <FixSteps
-                fix={f}
-                now={now}
-                investigation={
-                  <Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />
-                }
-              />
-            ) : tab === "files" ? (
-              <Files
-                fix={f}
-                review={review}
-                reviewNote={reviewNote}
-                draft={draft}
-                now={now}
-                focus={focus}
-              />
-            ) : (
-              <div className="flex flex-col gap-6">
-              <Conversation
-                fix={f}
-                review={review}
-                reviewNote={reviewNote}
-                now={now}
-                onOpenThread={(t) => {
-                  setFocus(t);
-                  go("files");
-                }}
-              />
-              {review && talk && threads.length ? (
-                <Discussion fix={f} talk={talk} threads={threads} now={now} all />
-              ) : null}
+    <div className="flex h-full min-h-0 flex-col overflow-auto bg-surface">
+      <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-4 pt-4 pb-12 sm:px-6">
+        <header className="flex flex-col gap-3">
+          {back}
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+            <div className="flex min-w-0 flex-col gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                <h2 className="flex min-w-0 items-center gap-2.5 text-2xl leading-tight font-bold text-ink">
+                  <PullRequestIcon aria-hidden width={24} height={24} className="shrink-0 text-ink-2" />
+                  <span className="min-w-0 break-words">{f.title || `수정안 ${f.id.slice(0, 8)}`}</span>
+                </h2>
+                <StateBadge fix={f} />
               </div>
-            )}
-          </div>
-        </div>
-        <aside
-          aria-label="수정안 정보"
-          className="flex w-full shrink-0 flex-col gap-4 rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-0 lg:w-[320px]"
-        >
-          {f.repo ? <GitHubViewer repo={f.repo} /> : null}
-          {talk && (talk.open || talk.members.length) ? (
-            <Side title="함께 보는 사람">
-              <Members fix={f} talk={talk} />
-            </Side>
-          ) : null}
-          <Side title="대상">
-            {f.targets.length ? (
-              <ul className="flex flex-col gap-1.5">
-                {f.targets.map((t) => (
-                  <li
-                    key={`${t.kind}/${t.namespace}/${t.name}`}
-                    className="flex min-w-0 items-start gap-2 text-sm text-ink"
-                  >
-                    <TargetKind kind={t.kind} />
-                    <span className="flex min-w-0 flex-col">
-                      <Link
-                        to={findLink(t)}
-                        title="지금 상태, 로그, YAML 을 봅니다"
-                        className="truncate font-semibold text-accent hover:underline"
-                      >
-                        {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
-                        {t.name}
-                      </Link>
-                      <Link
-                        to={incidentsLink(t)}
-                        aria-label={`${t.name} 장애 기록`}
-                        className="self-start text-xs text-ink-2 hover:text-accent hover:underline"
-                      >
-                        장애 기록
-                      </Link>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-ink-3">기록 없음</p>
-            )}
-          </Side>
-          {f.previous?.length || f.next ? (
-            <Side title="이어진 시도">
-              <FixChain fix={f} />
-            </Side>
-          ) : null}
-          <Side title="고칠 곳">
-            {f.repo ? (
-              <p className="flex flex-col font-mono text-xs text-ink [overflow-wrap:anywhere]">
-                <span>{slashBreaks(f.repo)}</span>
-                {f.path ? <span className="text-ink-2">{slashBreaks(f.path)}</span> : null}
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2">
+                <span>
+                  {KIND_TEXT[f.kind] ?? f.kind} 수정안
+                  {f.incident ? ` · 챗봇 사건 #${f.incident}` : ""}
+                </span>
+                <span>
+                  {by(f)} ·{" "}
+                  <span title={formatFull(created)}>{formatRelative(created, now)} 만듦</span>
+                </span>
+                <span title={formatFull(updated)}>{formatRelative(updated, now)} 바뀜</span>
+                {pr ? (
+                  <a href={pr} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-accent hover:underline">
+                    <PullRequestIcon width={13} height={13} />
+                    PR #{f.pr}
+                  </a>
+                ) : null}
               </p>
-            ) : (
-              <p className="text-xs text-ink-3">—</p>
-            )}
-            {!f.pr && f.branch ? (
-              <p className="text-xs text-ink-2">{`브랜치 ${f.branch} · PR 아직 없음`}</p>
+            </div>
+            <FixButtons fix={f} channel={channel} now={now} />
+          </div>
+        </header>
+        {(f.state === "verifying" || f.state === "verified") && !f.actions?.length ? (
+          <div className="rounded-xl border border-line bg-surface px-5 py-4">
+            <Stages progress={progressOf(f)} />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4 rounded-xl border border-line bg-surface px-5 py-4 lg:flex-row lg:items-center lg:gap-6">
+            <div className="min-w-0 flex-1">
+              <Stages progress={progressOf(f)} />
+            </div>
+            <div className="min-w-0 border-line lg:w-[360px] lg:border-l lg:pl-6">
+              <FixTurn fix={f} channel={channel} now={now} />
+            </div>
+          </div>
+        )}
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+          <div className="flex min-w-0 flex-1 flex-col gap-4">
+            <div ref={tabsRef} role="tablist" aria-label="수정안 보기" className="flex shrink-0 gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
+              {tabs.map((t) => (
+                <button
+                  key={t.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.key}
+                  onClick={() => go(t.key)}
+                  className={`-mb-px inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink font-bold text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+                >
+                  {t.label}{" "}
+                  {t.extra ? <span className="tnum rounded-full bg-raised px-1.5 text-xs font-semibold text-ink-2">{t.extra}</span> : null}
+                </button>
+              ))}
+            </div>
+            <div role="tabpanel" aria-label={tabs.find((t) => t.key === tab)?.label}>
+              {tab === "summary" ? (
+                <div className="flex flex-col gap-4">
+                  <FixRetroBox fix={f} />
+                  <FixSummary fix={f} onOpenChecks={openChecks} />
+                  {f.diff ? (
+                    <section aria-label="바뀐 줄" className="flex flex-col gap-3 rounded-xl border border-line bg-surface px-5 py-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <h3 className="text-base font-bold text-ink">바뀐 줄</h3>
+                        <button type="button" onClick={() => go("files")} className="text-sm font-semibold text-link hover:underline">
+                          바뀐 파일 탭
+                        </button>
+                      </div>
+                      <DiffLines diff={f.diff} path={f.path} />
+                    </section>
+                  ) : null}
+                </div>
+              ) : tab === "checks" ? (
+                <FixSteps fix={f} now={now} investigation={<Investigation items={f.investigation ?? []} channel={f.channel} channelName={f.channelName} now={now} />} />
+              ) : tab === "files" ? (
+                <Files fix={f} review={review} reviewNote={reviewNote} draft={draft} now={now} focus={focus} />
+              ) : (
+                <div className="flex flex-col gap-6">
+                  <Conversation
+                    fix={f}
+                    review={review}
+                    reviewNote={reviewNote}
+                    now={now}
+                    onOpenThread={(t) => {
+                      setFocus(t);
+                      go("files");
+                    }}
+                  />
+                  {review && talk && threads.length ? <Discussion fix={f} talk={talk} threads={threads} now={now} all /> : null}
+                </div>
+              )}
+            </div>
+          </div>
+          <aside aria-label="수정안 정보" className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-0 lg:w-[320px]">
+            {f.repo ? (
+              <div className={SIDE_CARD}>
+                <GitHubViewer repo={f.repo} />
+              </div>
             ) : null}
-            <p className="text-xs text-ink-2">{`시도 ${f.attempts}번`}</p>
-          </Side>
-          {f.channel ? (
-            <Side title="진행 글">
-              <Link
-                to={channelLink(f.channel, f.message?.id ?? f.investigation?.[0]?.id)}
-                className="inline-flex items-center gap-1 text-sm font-bold text-accent hover:underline"
-              >
-                {f.channelName || "채널"} 에서 보기
-                <ChevronRightIcon width={13} height={13} />
-              </Link>
+            {talk && (talk.open || talk.members.length) ? (
+              <Side title="함께 보는 사람">
+                <Members fix={f} talk={talk} />
+              </Side>
+            ) : null}
+            <Side title="대상">
+              {f.targets.length ? (
+                <ul className="flex flex-col gap-2">
+                  {f.targets.map((t) => (
+                    <li key={`${t.kind}/${t.namespace}/${t.name}`} className="flex min-w-0 flex-col gap-1 text-sm text-ink">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <TargetKind kind={t.kind} />
+                        <Link to={findLink(t)} title="지금 상태, 로그, YAML 을 봅니다" className="truncate font-bold text-ink hover:text-accent hover:underline">
+                          {t.namespace ? `${namespaceLabel(t.namespace)}/` : ""}
+                          {t.name}
+                        </Link>
+                      </span>
+                      <span className="flex gap-3 text-sm">
+                        <Link to={incidentsLink(t)} aria-label={`${t.name} 장애 기록`} className="font-semibold text-link hover:underline">
+                          장애 기록
+                        </Link>
+                        <Link to={findLink(t)} aria-label={`${t.name} 자세히 보기`} className="font-semibold text-link hover:underline">
+                          자세히 보기
+                        </Link>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-ink-3">기록 없음</p>
+              )}
             </Side>
-          ) : null}
-        </aside>
+            {f.previous?.length || f.next ? (
+              <Side title="이어진 시도">
+                <FixChain fix={f} />
+              </Side>
+            ) : null}
+            <Side title="고칠 곳">
+              <dl className="flex flex-col gap-2.5">
+                {f.repo ? <SideFact label="저장소"><span className="font-mono text-xs">{slashBreaks(f.repo)}</span></SideFact> : null}
+                {f.path ? <SideFact label="파일"><span className="font-mono text-xs">{slashBreaks(f.path)}</span></SideFact> : null}
+                {f.branch ? <SideFact label="브랜치"><span className="font-mono text-xs">{f.branch}{f.pr ? "" : " · PR 아직 없음"}</span></SideFact> : null}
+                <SideFact label="시도">{`${f.attempts}번째`}</SideFact>
+              </dl>
+            </Side>
+            {f.channel ? (
+              <Side title="진행 글">
+                <Link to={channelLink(f.channel, f.message?.id ?? f.investigation?.[0]?.id)} className="inline-flex items-center gap-1 text-sm font-bold text-link hover:underline">
+                  {f.channelName || "채널"} 에서 보기
+                  <ChevronRightIcon width={13} height={13} />
+                </Link>
+              </Side>
+            ) : null}
+          </aside>
+        </div>
       </div>
     </div>
   );
