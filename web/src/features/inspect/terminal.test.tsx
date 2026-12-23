@@ -88,9 +88,10 @@ it.each([
   ["Pod가 아닌 것", "", true, false, "Deployment"],
 ])("%s에서는 터미널이 없다", async (_, extra, live, deleted, kind) => {
   page(`/inspect/p1?view=terminal${extra}`, live, deleted, kind);
-  expect(await screen.findByRole("button", { name: "정보 (describe)" })).toHaveAttribute("aria-current", "page");
+  expect(await screen.findByRole("tab", { name: "정보" })).toHaveAttribute("aria-selected", "true");
   // 로그인 정보를 받은 뒤에도 없어야 한다.
   await act(() => new Promise((r) => setTimeout(r, 50)));
+  expect(screen.queryByRole("tab", { name: "터미널" })).toBeNull();
   expect(screen.queryByRole("button", { name: "터미널" })).toBeNull();
 });
 
