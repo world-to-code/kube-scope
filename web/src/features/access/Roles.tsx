@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { metaQuery } from "../../api/queries";
@@ -65,6 +65,28 @@ const changes = (statements: readonly AccessStatement[], catalog: readonly Acces
 function subjectName(a: AccessAssignment, d: AccessDirectory): string {
   if (a.user) return d.users.find((u) => u.id === a.user)?.name ?? "사용자";
   return `${d.groups.find((g) => g.id === a.group)?.name ?? "그룹"} (그룹)`;
+}
+
+/** 역할 표의 "할 수 있는 것": 동작 이름 셋까지, 나머지는 수 */
+function roleSummary(r: AccessRole, catalog: readonly AccessPermission[]): string {
+  const labels = [...new Set(r.statements.flatMap((st) => st.actions))].map((id) => catalog.find((p) => p.id === id)?.label ?? id);
+  return labels.length <= 3 ? labels.join(" · ") : `${labels.slice(0, 3).join(" · ")} 외 ${labels.length - 3}`;
+}
+
+/** 역할 표의 "네임스페이스": 할당할 때 정함, 모든 네임스페이스, 클러스터 범위, 영역, 이름들 */
+function roleWhere(r: AccessRole, units: readonly AccessUnit[]): string {
+  if (r.placeholder) return "할당할 때";
+  const all = new Set(
+    r.statements.flatMap((st) => st.resources.map((sc) => (sc.unit ? `${units.find((u) => u.id === sc.unit)?.name ?? "관리"} 영역` : sc.namespace === ANY ? "모든 네임스페이스" : sc.namespace === "" ? "클러스터" : sc.namespace))),
+  );
+  return [...all].join(", ") || "—";
+}
+
+/** 역할 표의 "받은 대상": 그룹 수 · 사람 수 */
+function holders(assignments: readonly AccessAssignment[]): string {
+  const groups = assignments.filter((a) => a.group).length;
+  const people = assignments.length - groups;
+  return [groups ? `그룹 ${groups}` : "", people ? `사람 ${people}` : ""].filter(Boolean).join(" · ") || "없음";
 }
 
 const nsText = (namespaces: readonly string[]) => namespaces.map((ns) => (ns === ANY ? "모든 네임스페이스" : ns)).join(", ");
@@ -375,62 +397,89 @@ export function Roles({ me, d }: { me: AccessMe; d: AccessDirectory }) {
       {roles.length === 0 ? (
         <EmptyState title="역할이 없습니다" hint={canCreate ? "새 역할로 보기 전용, 개발자 같은 묶음을 만들어 두면 사람마다 하나씩 고르지 않고 한 번에 줄 수 있습니다." : "역할을 만들려면 역할 만들기 권한이 필요합니다."} />
       ) : (
-        <ul className="divide-y divide-line">
-          {roles.map((r) => {
-            const assignments = (d.assignments ?? []).filter((a) => a.role === r.id);
-            const expanded = open === r.id;
-            return (
-              <li key={r.id}>
-                <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : r.id)} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 text-left hover:bg-raised">
-                  <span aria-hidden className="text-ink-3">
-                    {expanded ? "▾" : "▸"}
-                  </span>
-                  <span className="text-base font-bold text-ink">{r.name}</span>
-                  {r.placeholder ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">네임스페이스는 할당할 때</span> : null}
-                  {changes(r.statements, me.catalog) ? <span className="rounded-full bg-st-degraded-soft px-2 py-px text-xs font-bold text-st-degraded">바꾸는 동작 포함</span> : null}
-                  <span className="text-sm text-ink-3">{`${unitName(r.unit)} · 할당 ${r.assigned}`}</span>
-                  {r.description ? <span className="w-full pl-6 text-sm text-ink-2">{r.description}</span> : null}
-                </button>
-                {expanded ? (
-                  <div className="flex flex-col gap-4 border-t border-line bg-raised px-5 py-4">
-                    <div>
-                      <h4 className="mb-2 text-sm font-bold text-ink">담긴 권한</h4>
-                      <RoleItems role={r} me={me} units={d.units} />
-                    </div>
-                    <div>
-                      <h4 className="mb-2 text-sm font-bold text-ink">{`받은 대상 ${assignments.length}`}</h4>
-                      {assignments.length === 0 ? (
-                        <p className="text-sm text-ink-3">아직 아무에게도 할당하지 않았습니다. 사용자와 그룹 탭에서 사람을 골라 역할을 할당합니다.</p>
-                      ) : (
-                        <ul className="flex flex-col gap-1 text-sm">
-                          {assignments.map((a) => (
-                            <li key={a.id} className="flex flex-wrap gap-x-3">
-                              <span className="font-semibold text-ink">{subjectName(a, d)}</span>
-                              {a.namespaces.length > 0 ? <span className="text-ink-2">{nsText(a.namespaces)}</span> : null}
-                              <span className="tnum text-ink-3">{untilText(a.expires)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                    {r.canManage ? (
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => setEditing(r)} className={BUTTON}>
-                          고치기
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="border-b border-line bg-raised">
+              <tr>
+                {["역할", "할 수 있는 것", "받은 대상", "네임스페이스"].map((h) => (
+                  <th key={h} scope="col" className="px-5 py-2 text-left text-xs font-bold whitespace-nowrap text-ink-2">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {roles.map((r) => {
+                const assignments = (d.assignments ?? []).filter((a) => a.role === r.id);
+                const expanded = open === r.id;
+                return (
+                  <Fragment key={r.id}>
+                    <tr className={`cursor-pointer border-t border-line align-top ${expanded ? "bg-raised" : "hover:bg-raised"}`} onClick={() => setOpen(expanded ? null : r.id)}>
+                      <td className="px-5 py-3">
+                        <button type="button" aria-expanded={expanded} onClick={(e) => (e.stopPropagation(), setOpen(expanded ? null : r.id))} className="flex items-center gap-2 text-left">
+                          <span aria-hidden className="text-ink-3">
+                            {expanded ? "▾" : "▸"}
+                          </span>
+                          <span className="font-bold text-ink">{r.name}</span>
                         </button>
-                        {r.assigned === 0 ? (
-                          <Confirm label="지우기" name={r.name} warning="받은 사람이 없는 역할입니다. 지워도 아무의 권한도 바뀌지 않습니다." run={() => api.accessChange("DELETE", `/roles/${encodeURIComponent(r.id)}`)} />
-                        ) : (
-                          <span className="self-center text-xs text-ink-3">받은 대상이 있으면 지울 수 없습니다. 할당을 먼저 거두세요.</span>
-                        )}
-                      </div>
+                        <span className="mt-0.5 block pl-5 text-xs text-ink-3">{unitName(r.unit)}</span>
+                      </td>
+                      <td className="px-5 py-3">
+                        <span className="flex flex-wrap items-center gap-2">
+                          {changes(r.statements, me.catalog) ? <span className="rounded-full bg-st-degraded-soft px-2 py-px text-xs font-bold text-st-degraded">바꾸는 동작 포함</span> : null}
+                          <span className="text-ink">{roleSummary(r, me.catalog)}</span>
+                        </span>
+                        {r.description ? <span className="mt-0.5 block text-xs text-ink-2">{r.description}</span> : null}
+                      </td>
+                      <td className="px-5 py-3 whitespace-nowrap text-ink-2">{holders(assignments)}</td>
+                      <td className="px-5 py-3 text-ink-2">{r.placeholder ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">할당할 때</span> : roleWhere(r, d.units)}</td>
+                    </tr>
+                    {expanded ? (
+                      <tr>
+                        <td colSpan={4} className="p-0">
+                                  <div className="flex flex-col gap-4 border-t border-line bg-raised px-5 py-4">
+                                    <div>
+                                      <h4 className="mb-2 text-sm font-bold text-ink">담긴 권한</h4>
+                                      <RoleItems role={r} me={me} units={d.units} />
+                                    </div>
+                                    <div>
+                                      <h4 className="mb-2 text-sm font-bold text-ink">{`받은 대상 ${assignments.length}`}</h4>
+                                      {assignments.length === 0 ? (
+                                        <p className="text-sm text-ink-3">아직 아무에게도 할당하지 않았습니다. 사용자와 그룹 탭에서 사람을 골라 역할을 할당합니다.</p>
+                                      ) : (
+                                        <ul className="flex flex-col gap-1 text-sm">
+                                          {assignments.map((a) => (
+                                            <li key={a.id} className="flex flex-wrap gap-x-3">
+                                              <span className="font-semibold text-ink">{subjectName(a, d)}</span>
+                                              {a.namespaces.length > 0 ? <span className="text-ink-2">{nsText(a.namespaces)}</span> : null}
+                                              <span className="tnum text-ink-3">{untilText(a.expires)}</span>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                    </div>
+                                    {r.canManage ? (
+                                      <div className="flex flex-wrap gap-2">
+                                        <button type="button" onClick={() => setEditing(r)} className={BUTTON}>
+                                          고치기
+                                        </button>
+                                        {r.assigned === 0 ? (
+                                          <Confirm label="지우기" name={r.name} warning="받은 사람이 없는 역할입니다. 지워도 아무의 권한도 바뀌지 않습니다." run={() => api.accessChange("DELETE", `/roles/${encodeURIComponent(r.id)}`)} />
+                                        ) : (
+                                          <span className="self-center text-xs text-ink-3">받은 대상이 있으면 지울 수 없습니다. 할당을 먼저 거두세요.</span>
+                                        )}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                        </td>
+                      </tr>
                     ) : null}
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

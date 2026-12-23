@@ -9,7 +9,8 @@ import { accessDirectoryQuery, accessMeQuery, accessRequestsQuery, meQuery } fro
 import type { AccessDirectory, AccessGrant, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
-import { dependents, grantsOf, KIND_TEXT, presence, type Kind } from "../../lib/access";
+import { abilitiesOf, dependents, grantsOf, KIND_TEXT, presence, type Kind } from "../../lib/access";
+import { MoreIcon } from "../../components/icons";
 import { useNow } from "../../lib/clock";
 import { formatRelative } from "../../lib/time";
 import { getRefresh, pollInterval } from "../../lib/refresh";
@@ -196,35 +197,46 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
                 이름 바꾸기
               </button>
             ) : null}
-            {user && (user.sessions ?? 0) > 0 && (can("user.disable") || user.id === me.id) ? (
-              <Confirm
-                label="강제 로그아웃"
-                name={item.name}
-                warning={user.id === me.id ? "이 화면을 포함해 내 모든 세션이 끝나고 다시 로그인해야 합니다." : "모든 세션을 바로 끝냅니다. 열려 있는 터미널과 로그 이어보기도 닫힙니다. 로그인 수단은 그대로라 다시 로그인할 수 있습니다. 막으려면 사용 중지를 쓰세요."}
-                run={() => api.accessChange("DELETE", `${path}/sessions`)}
-              />
-            ) : null}
-            {user && can("user.disable") ? (
-              user.disabled ? (
-                <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate(() => api.accessChange("PUT", `${path}/disabled`, { disabled: false }))} className={BUTTON}>
-                  다시 사용
-                </button>
-              ) : (
-                <Confirm label="사용 중지 (차단)" name={item.name} warning="바로 로그아웃되고, 다시 사용으로 바꿀 때까지 로그인할 수 없습니다. 이 사람이 다른 사람에게 나눠 준 권한은 남습니다." run={() => api.accessChange("PUT", `${path}/disabled`, { disabled: true })} />
-              )
-            ) : null}
             {user && me.root ? (
               <Link to={`/audit?kind=all&actor=${encodeURIComponent(user.id)}`} className={BUTTON}>
                 감사 기록 보기
               </Link>
             ) : null}
-            {can(`${kind}.delete`) ? (
-              <Confirm label="삭제" name={item.name} warning={`이 ${KIND_TEXT[kind]}의 권한과 거기서 나온 권한도 모두 사라집니다.`} run={() => api.accessChange("DELETE", path)} />
+            {(user && (user.sessions ?? 0) > 0 && (can("user.disable") || user.id === me.id)) || (user && can("user.disable")) || can(`${kind}.delete`) ? (
+              <details className="relative">
+                <summary aria-label="더 보기" title="더 보기" className={`${BUTTON} w-9 cursor-pointer list-none justify-center px-0 [&::-webkit-details-marker]:hidden`}>
+                  <MoreIcon />
+                </summary>
+                <div className="absolute left-0 z-20 mt-1 flex w-80 flex-col items-start gap-2 rounded-lg border border-line bg-surface p-2.5 shadow-pop">
+                  {user && (user.sessions ?? 0) > 0 && (can("user.disable") || user.id === me.id) ? (
+                    <Confirm
+                      label="강제 로그아웃"
+                      name={item.name}
+                      warning={user.id === me.id ? "이 화면을 포함해 내 모든 세션이 끝나고 다시 로그인해야 합니다." : "모든 세션을 바로 끝냅니다. 열려 있는 터미널과 로그 이어보기도 닫힙니다. 로그인 수단은 그대로라 다시 로그인할 수 있습니다. 막으려면 사용 중지를 쓰세요."}
+                      run={() => api.accessChange("DELETE", `${path}/sessions`)}
+                    />
+                  ) : null}
+                  {user && can("user.disable") ? (
+                    user.disabled ? (
+                      <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate(() => api.accessChange("PUT", `${path}/disabled`, { disabled: false }))} className={BUTTON}>
+                        다시 사용
+                      </button>
+                    ) : (
+                      <Confirm label="사용 중지 (차단)" name={item.name} warning="바로 로그아웃되고, 다시 사용으로 바꿀 때까지 로그인할 수 없습니다. 이 사람이 다른 사람에게 나눠 준 권한은 남습니다." run={() => api.accessChange("PUT", `${path}/disabled`, { disabled: true })} />
+                    )
+                  ) : null}
+                  {can(`${kind}.delete`) ? (
+                    <Confirm label="삭제" name={item.name} warning={`이 ${KIND_TEXT[kind]}의 권한과 거기서 나온 권한도 모두 사라집니다.`} run={() => api.accessChange("DELETE", path)} />
+                  ) : null}
+                </div>
+              </details>
             ) : null}
             <Failure error={toggle.error} />
           </div>
         )}
       </div>
+
+      {!user?.root ? <Abilities d={d} me={me} kind={kind} id={id} /> : null}
 
       {user && (me.root || can("user.disable")) ? (
         <Tokens user={user.id} name={item.name} canCreate={me.root} canRevoke now={now} />
@@ -323,6 +335,32 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
       {user && can("user.invite") ? <Identity user={user} /> : null}
       <Members key={`${kind}-${id}`} d={d} kind={kind} id={id} unitOf={unitOf} />
     </div>
+  );
+}
+
+/** 할 수 있는 일: 직접·역할·그룹으로 받은 권한을 범위마다 보기·바꾸기로. 자세한 판정은 아래 dry-run 으로. */
+function Abilities({ d, me, kind, id }: { d: AccessDirectory; me: AccessMe; kind: Kind; id: string }) {
+  const a = abilitiesOf(d, kind, id, me.catalog);
+  const parts = [a.roles > 0 ? `역할 ${a.roles}개` : "", a.direct > 0 ? `직접 받은 권한 ${a.direct}개` : "", a.groups > 0 ? `그룹 ${a.groups}개` : ""].filter(Boolean);
+  return (
+    <section aria-label="할 수 있는 일" className="rounded-lg border border-line bg-surface px-5 py-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-sm font-bold text-ink">할 수 있는 일</h3>
+        <span className="text-xs text-ink-3">{parts.length > 0 ? `${parts.join(" · ")}을 합친 결과 · 내가 볼 수 있는 권한만` : "받은 권한이 없습니다"}</span>
+      </div>
+      {a.items.length === 0 ? (
+        <p className="text-sm text-ink-3">어디에서도 리소스를 보거나 바꿀 수 없습니다.</p>
+      ) : (
+        <ul className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          {a.items.map((x) => (
+            <li key={x.where} className="flex min-w-0 items-baseline justify-between gap-3 border-b border-line pb-1.5">
+              <span className="truncate font-mono text-ink">{x.where}</span>
+              <span className={`shrink-0 font-semibold ${x.change ? "text-st-degraded" : "text-ink-2"}`}>{[x.view ? "보기" : "", x.change ? "바꾸기" : ""].filter(Boolean).join(" · ")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

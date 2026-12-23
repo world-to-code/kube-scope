@@ -260,3 +260,35 @@ export function heldAt(
     if (g.id && sameScope(g.scope, only)) out.set(g.permission, g);
   return out;
 }
+
+/** 범위 하나에서 할 수 있는 일. where 는 네임스페이스 이름, "모든 네임스페이스", "클러스터 범위", "<영역> 영역" */
+export interface Ability {
+  where: string;
+  view: boolean;
+  change: boolean;
+}
+
+/**
+ * 사람이나 그룹이 받은 권한(직접, 역할, 사람이면 속한 그룹의 것까지)을 네임스페이스마다 "보기 · 바꾸기" 로 줄인다.
+ * 관리 권한(사람·권한을 다루는 것)은 넣지 않는다. 내가 볼 수 있는 권한만 셈하므로 실제보다 적을 수 있다.
+ */
+export function abilitiesOf(d: AccessDirectory, kind: "user" | "group", id: string, catalog: readonly AccessPermission[]): { items: Ability[]; roles: number; direct: number; groups: number } {
+  const groups = kind === "user" ? d.members.filter((m) => m.user === id).map((m) => m.group) : [];
+  const all = [...grantsOf(d, kind, id), ...groups.flatMap((g) => grantsOf(d, "group", g))];
+  const perm = new Map(catalog.map((p) => [p.id, p]));
+  const by = new Map<string, Ability>();
+  for (const g of all) {
+    const p = perm.get(g.permission);
+    if (!p || p.management) continue;
+    const where = g.scope.unit ? `${d.units.find((u) => u.id === g.scope.unit)?.name ?? "관리"} 영역` : g.scope.namespace === ANY ? "모든 네임스페이스" : g.scope.namespace === "" ? "클러스터 범위" : g.scope.namespace;
+    const a = by.get(where) ?? { where, view: false, change: false };
+    if (p.change) a.change = true;
+    else a.view = true;
+    by.set(where, a);
+  }
+  // 넓은 범위 먼저, 나머지는 이름 순
+  const rank = (w: string) => (w === "모든 네임스페이스" ? 0 : w.endsWith(" 영역") ? 1 : w === "클러스터 범위" ? 2 : 3);
+  const items = [...by.values()].sort((a, b) => rank(a.where) - rank(b.where) || a.where.localeCompare(b.where));
+  const roles = new Set(all.filter((g) => g.assignment).map((g) => g.assignment)).size;
+  return { items, roles, direct: grantsOf(d, kind, id).filter((g) => !g.assignment).length, groups: groups.length };
+}
