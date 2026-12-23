@@ -406,6 +406,16 @@ function RailAdmin({
           감사 기록
         </RailLink>
       ) : null}
+      {access.data?.root ? (
+        <RailLink
+          to={{ pathname: "/siem", search: "" }}
+          active={location.pathname === "/siem"}
+          compact={compact}
+          icon={<ShieldAlertIcon {...iconSize} />}
+        >
+          보안 관제
+        </RailLink>
+      ) : null}
     </>
   );
 }
@@ -425,11 +435,6 @@ function Rail({
   const news =
     useQuery({ ...fixNewsQuery(), enabled: Boolean(me.data?.user) }).data
       ?.fixes ?? 0;
-  const access = useQuery({
-    ...accessMeQuery(),
-    retry: false,
-    enabled: Boolean(me.data?.user),
-  });
   const queryClient = useQueryClient();
   const onExplore = location.pathname.startsWith("/explore");
   const onReplay = location.pathname.startsWith("/replay/");
@@ -569,16 +574,6 @@ function Rail({
             icon={<TerminalIcon {...iconSize} />}
           >
             터미널
-          </RailLink>
-        ) : null}
-        {access.data?.root || DEMO ? (
-          <RailLink
-            to={{ pathname: "/siem", search: "" }}
-            active={location.pathname === "/siem"}
-            compact={compact}
-            icon={<ShieldAlertIcon {...iconSize} />}
-          >
-            보안 관제
           </RailLink>
         ) : null}
 
