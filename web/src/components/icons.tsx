@@ -109,3 +109,14 @@ export const OrphanIcon = icon(ICON.orphan);
 export const IdleIcon = icon(ICON.idle);
 export const AlertsIcon = icon(ICON.alerts);
 export const RulesIcon = icon(ICON.rules);
+
+/** 가로 점 셋: 더 보기 메뉴 */
+export function MoreIcon() {
+  return (
+    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden fill="currentColor">
+      <circle cx="3.5" cy="8" r="1.4" />
+      <circle cx="8" cy="8" r="1.4" />
+      <circle cx="12.5" cy="8" r="1.4" />
+    </svg>
+  );
+}

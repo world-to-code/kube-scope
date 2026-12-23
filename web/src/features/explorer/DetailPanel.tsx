@@ -8,12 +8,11 @@ import { TargetFixes } from "../fixes/TargetFixes";
 import { incidentsLink, workloadOf } from "../../lib/recordLinks";
 import { useFixesVisible } from "../../lib/useFixesVisible";
 import type { EdgeType, RelatedResource, Resource, ResourceRef } from "../../api/types";
-import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, ReplayIcon, ShieldIcon, WarnIcon } from "../../components/icons";
-import { KindBadge } from "../../components/KindBadge";
+import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, MoreIcon, ReplayIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
-import { STATUS_TEXT } from "../../components/statusClasses";
+import { STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { TimeText } from "../../components/TimeText";
 import { detailBlocks, type DetailBlock, type EndpointRow } from "../../lib/detail";
 import { OLD_REPLICA_SETS, isOldReplicaSet, withoutOld } from "../../lib/oldReplicaSets";
@@ -86,15 +85,6 @@ const POD_FIRST = ["containers", "origin", "usage", "logs", "events"];
 const BUTTON = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
 const MENU_ITEM = "inline-flex h-9 w-full items-center gap-2 rounded-md px-2.5 text-left text-sm font-semibold text-ink hover:bg-raised";
 
-function MoreIcon() {
-  return (
-    <svg width={16} height={16} viewBox="0 0 16 16" aria-hidden fill="currentColor">
-      <circle cx="3.5" cy="8" r="1.4" />
-      <circle cx="8" cy="8" r="1.4" />
-      <circle cx="12.5" cy="8" r="1.4" />
-    </svg>
-  );
-}
 
 function orderSections(kind: string, problem: boolean, keep: (id: string) => boolean, parts: ReadonlyArray<readonly [string, ReactElement | null]>): ReactElement[] {
   const shown = parts.filter((p): p is readonly [string, ReactElement] => p[1] !== null && keep(p[0]));
@@ -275,47 +265,70 @@ function DetailBlockView({ block, config, onSelect }: { id: string; title: strin
 }
 
 const ResourceButton = memo(function ResourceButton({ resource, onSelect }: { resource: Resource; onSelect: (r: ResourceRef) => void }) {
+  const bad = resource.status !== "healthy";
   return (
     <button
       type="button"
       onClick={() => onSelect(resource)}
       title={`${resource.kind} ${resource.name}, ${STATUS_LABEL[resource.status]}${resource.reason ? ` (${resource.reason})` : ""}`}
-      className="-mx-2 flex h-9 w-[calc(100%+1rem)] min-w-0 items-center gap-2 rounded-md px-2 text-left hover:bg-raised"
+      className="-mx-2 flex h-9 w-[calc(100%+1rem)] min-w-0 items-center gap-2.5 rounded-md px-2 text-left hover:bg-raised"
     >
-      <StatusIcon status={resource.status} reason={resource.reason} />
-      <KindBadge kind={resource.kind} />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{resource.name}</span>
-      {resource.reason && resource.status !== "healthy" ? (
-        <span className={`max-w-[40%] shrink-0 truncate text-xs ${STATUS_TEXT[resource.status]}`}>{resource.reason}</span>
+      <KindGlyph kind={resource.kind} size={15} className="shrink-0 text-ink-2" />
+      <span className="min-w-0 truncate text-sm font-bold text-ink">{resource.name}</span>
+      <span aria-hidden className="shrink-0 text-xs text-ink-3">{resource.kind.split(".")[0]}</span>
+      {bad ? (
+        <span className={`ml-auto inline-flex max-w-[40%] shrink-0 items-center gap-1 truncate text-xs font-semibold ${STATUS_TEXT[resource.status]}`}>
+          <StatusIcon status={resource.status} reason={resource.reason} size={13} />
+          {resource.reason || STATUS_LABEL[resource.status]}
+        </span>
       ) : null}
     </button>
   );
 });
 
-/** 길어질 수 있는 목록은 처음 몇 개만 그리고 나머지는 펼치게 한다. */
-function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]; current: ResourceRef; onSelect: (r: ResourceRef) => void }) {
+const NODE_EDGE: Partial<Record<Resource["status"], string>> = { error: "border-st-error/60", degraded: "border-st-degraded/60", pending: "border-st-pending/60" };
+
+/** 작은 그래프 칸: 종류 그림, 이름, 종류. 지금 보는 것은 파란 테두리 */
+function MiniNode({ r, here, onSelect }: { r: Resource; here?: boolean; onSelect?: (r: ResourceRef) => void }) {
+  const body = (
+    <>
+      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-md ${r.status === "healthy" ? "bg-raised text-ink-2" : `${STATUS_SOFT_BG[r.status]} ${STATUS_TEXT[r.status]}`}`}>
+        <KindGlyph kind={r.kind} size={15} />
+      </span>
+      <span className="flex min-w-0 flex-col leading-tight">
+        <span className="truncate text-[13px] font-bold text-ink">{r.name}</span>
+        <span className="truncate text-[11px] text-ink-3">
+          {r.kind}
+          {r.status !== "healthy" ? ` · ${STATUS_LABEL[r.status]}` : ""}
+        </span>
+      </span>
+    </>
+  );
+  const look = `flex h-12 w-[136px] min-w-0 items-center gap-2 rounded-lg border bg-surface px-2 text-left ${here ? "border-accent ring-2 ring-accent/20" : (NODE_EDGE[r.status] ?? "border-line-strong")}`;
+  return here || !onSelect ? (
+    <span aria-current={here ? "true" : undefined} title={`${r.kind} ${r.name}${here ? " (지금 보는 리소스)" : ""}`} className={look}>
+      {body}
+    </span>
+  ) : (
+    <button type="button" onClick={() => onSelect(r)} aria-label={`${r.kind} ${r.name}`} title={`${r.kind} ${r.name}, ${STATUS_LABEL[r.status]}`} className={`${look} hover:bg-raised`}>
+      {body}
+    </button>
+  );
+}
+
+/** 소유 사슬: 최상위부터 지금 보는 것까지 작은 칸을 선으로 잇는다 */
+function OwnerChain({ owners, current, onSelect }: { owners: readonly Resource[]; current: Resource; onSelect: (r: ResourceRef) => void }) {
   // API 는 직속 소유자부터 주므로, 최상위가 왼쪽에 오게 뒤집는다.
   const chain = useMemo(() => [...owners].reverse(), [owners]);
   return (
-    <nav aria-label="소유 사슬" className="flex flex-wrap items-center gap-x-1 gap-y-1">
+    <nav aria-label="소유 사슬" className="flex flex-wrap items-center gap-y-2">
       {chain.map((o) => (
-        <span key={o.uid} className="flex min-w-0 items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onSelect(o)}
-            title={`${o.kind} ${o.name}, ${STATUS_LABEL[o.status]}`}
-            className="flex h-8 max-w-[260px] min-w-0 items-center gap-1.5 rounded-md border border-line-strong bg-surface pr-2.5 pl-1.5 hover:border-ink-3 hover:bg-raised"
-          >
-            <StatusIcon status={o.status} size={14} />
-            <KindBadge kind={o.kind} className="border-0 bg-transparent" />
-            <span className="truncate text-sm font-medium">{o.name}</span>
-          </button>
-          <ChevronRightIcon width={14} height={14} className="shrink-0 text-ink-3" />
+        <span key={o.uid} className="flex min-w-0 items-center">
+          <MiniNode r={o} onSelect={onSelect} />
+          <span aria-hidden className="h-px w-3 bg-line-strong" />
         </span>
       ))}
-      <span className="flex h-8 items-center gap-1 rounded-md bg-accent-soft px-2.5 text-sm font-bold text-accent" aria-current="true">
-        {current.kind} (지금 보는 리소스)
-      </span>
+      <MiniNode r={current} here />
     </nav>
   );
 }
@@ -565,7 +578,19 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
         </div>
         <div role="tabpanel" aria-label={PANEL_TABS.find((t) => t.id === tab)?.label}>
           {tab === "history" ? (
-            <Timeline history={data.history} events={data.events} onJump={onJump} />
+            <>
+              <Timeline history={data.history} events={data.events} onJump={onJump} />
+              <p className="flex gap-4 px-5 pt-1 pb-4 text-sm font-bold">
+                {canReplay(r.kind) ? (
+                  <Link to={{ pathname: `/replay/${encodeURIComponent(r.uid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at, via: readVia(url.tab) }) }} className="text-link hover:underline">
+                    재연으로 보기
+                  </Link>
+                ) : null}
+                <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search: withFrom(carrySearch(url), inspectFromTab(url.tab)) }} className="text-link hover:underline">
+                  자세히 보기에서 모두
+                </Link>
+              </p>
+            </>
           ) : (
             <>
           {tab === "summary" ? (
@@ -677,6 +702,15 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
           ])}
               {tab === "summary" ? (
                 <p className="border-t border-line px-5 py-3 text-xs text-ink-3">라벨·주석·원본·로그 전체는 위의 자세히 보기에 있습니다.</p>
+              ) : tab === "relations" && !UNLINKED_KINDS.has(r.kind) ? (
+                <p className="px-5 py-3">
+                  <Link
+                    to={{ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace === null ? null : namespaceParam(r.namespace), uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }}
+                    className="text-sm font-bold text-link hover:underline"
+                  >
+                    관계 그래프에서 보기
+                  </Link>
+                </p>
               ) : null}
             </>
           )}
