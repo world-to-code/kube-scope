@@ -70,6 +70,11 @@ const REASONS: Record<string, string> = {
   shutdown: "서버가 다시 시작됨",
   unavailable: "접속하지 못했거나 권한을 다시 확인하지 못함",
   kubernetes_forbidden: "쿠버네티스 RBAC 이 허용하지 않음",
+  blocked: "PodDisruptionBudget 이 지금은 막음",
+  too_many: "한 번에 열 수 있는 수를 넘음",
+  no_pr: "아직 PR 이 없음",
+  not_linked: "GitHub App 이 연결되지 않음",
+  unreadable: "GitHub App 이 이 저장소에 설치되지 않음",
 };
 
 const PHASES: Record<string, string> = {
