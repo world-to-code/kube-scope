@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Fix, Incident } from "../api/types";
-import { durationText, findingText, headline, incidentFixes, incidentReplay } from "./incidents";
+import { averageDuration, averageText, durationText, findingText, headline, incidentFixes, incidentReplay, repeatedIds } from "./incidents";
 
 const base: Incident = {
   id: "d@t",
@@ -99,5 +99,27 @@ describe("장애와 이어지는 수정안", () => {
     // 끝난 장애는 끝난 뒤 하루까지
     const ended = { ...base, end: "2026-12-04T10:30:00Z" };
     expect(incidentFixes(ended, [fix("late", "2026-12-05T11:00:00Z"), fix("next", "2026-12-05T09:00:00Z")], now).map((f) => f.id)).toEqual(["next"]);
+  });
+});
+
+describe("목록 머리의 숫자", () => {
+  const ref = (name: string) => ({ kind: "Deployment" as const, namespace: "shop", name, uid: name });
+  it("같은 워크로드에 24시간 안에 다시 난 장애만 센다", () => {
+    const items = [
+      { id: "a1", root: ref("a"), start: "2026-12-20T00:00:00Z", end: "2026-12-20T00:30:00Z" },
+      { id: "a2", root: ref("a"), start: "2026-12-20T10:00:00Z", end: null },
+      { id: "b1", root: ref("b"), start: "2026-12-18T00:00:00Z", end: "2026-12-18T00:10:00Z" },
+      { id: "b2", root: ref("b"), start: "2026-12-20T00:00:00Z", end: "2026-12-20T00:10:00Z" },
+    ];
+    expect([...repeatedIds(items)]).toEqual(["a2"]);
+  });
+  it("평균 지속은 끝난 것만", () => {
+    const avg = averageDuration([
+      { start: "2026-12-20T00:00:00Z", end: "2026-12-20T00:20:00Z" },
+      { start: "2026-12-20T00:00:00Z", end: "2026-12-20T00:40:00Z" },
+      { start: "2026-12-20T00:00:00Z", end: null },
+    ]);
+    expect(averageText(avg)).toBe("30분");
+    expect(averageText(averageDuration([]))).toBe("—");
   });
 });
