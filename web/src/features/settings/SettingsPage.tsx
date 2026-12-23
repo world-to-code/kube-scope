@@ -32,9 +32,18 @@ const RESETS: readonly ResetItem[] = [
   { id: "dismissed", title: "숨긴 알림", hint: "개요의 '지나간 경고' 에서 숨긴 항목을 다시 보이게 합니다. 기록 자체는 지워진 적이 없습니다", prefixes: ["kubescope.overview.dismissed."] },
 ];
 
+/** 왼쪽 목록의 항목. 카드 제목과 같은 순서 */
+const SECTIONS = [
+  { id: "account", title: "계정" },
+  { id: "screen", title: "화면" },
+  { id: "reset", title: "기본값으로 되돌리기" },
+  { id: "connection", title: "연결 정보" },
+] as const;
+const sectionId = (title: string) => SECTIONS.find((x) => x.title === title)?.id;
+
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-lg border border-line bg-surface">
+    <section id={sectionId(title) ? `settings-${sectionId(title)}` : undefined} className="scroll-mt-4 rounded-lg border border-line bg-surface">
       <h2 className="border-b border-line px-5 py-3 text-lg font-bold text-ink">{title}</h2>
       <div className="divide-y divide-line">{children}</div>
     </section>
@@ -127,7 +136,20 @@ export default function SettingsPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[860px] flex-col gap-5 p-6">
+      <div className="mx-auto grid max-w-[1100px] gap-6 p-6 lg:grid-cols-[180px_minmax(0,1fr)]">
+        {/* 왼쪽 목록: 계정 · 화면 · 되돌리기 · 연결 정보 */}
+        <nav aria-label="설정 목록" className="hidden lg:block">
+          <ul className="sticky top-0 flex flex-col gap-0.5">
+            {SECTIONS.map((x) => (
+              <li key={x.id}>
+                <a href={`#settings-${x.id}`} className="flex h-9 items-center rounded-md px-3 text-sm font-semibold text-ink-2 hover:bg-raised hover:text-ink">
+                  {x.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      <div className="flex min-w-0 flex-col gap-5">
         <p className="text-sm text-ink-2">계정 말고 여기서 바꾼 것은 이 브라우저에만 저장됩니다. 클러스터나 다른 사람의 화면에는 영향이 없습니다.</p>
 
         <Account />
@@ -220,6 +242,7 @@ export default function SettingsPage() {
             <span className="tnum text-sm text-ink">{meta.data ? `${meta.data.kinds.length}종` : "—"}</span>
           </Row>
         </Card>
+      </div>
       </div>
     </div>
   );

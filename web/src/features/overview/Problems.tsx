@@ -48,7 +48,9 @@ function hintsByRoot(context: ProblemContext | undefined, refTime: number, oldes
   return out;
 }
 
-const ACTION = "inline-flex h-8 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:border-accent hover:text-accent";
+const ACTION = "inline-flex h-8 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-semibold text-ink hover:border-ink-3 hover:bg-raised";
+const PRIMARY = "inline-flex h-8 items-center rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90";
+const MENU_ITEM = "flex h-8 w-full items-center rounded-md px-2.5 text-sm font-semibold text-ink hover:bg-raised";
 
 const ProblemRow = memo(function ProblemRow({ group, event, hints, fixes, refTime, oldest }: { group: ProblemGroup; event: KubeEvent | null; hints: readonly Hint[]; fixes: readonly Fix[]; refTime: number; oldest: number | null }) {
   const [url] = useUrlState();
@@ -122,23 +124,31 @@ const ProblemRow = memo(function ProblemRow({ group, event, hints, fixes, refTim
           {fixes.map((f) => (
             <p key={f.id} className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
               <StateBadge fix={f} />
-              <Link to={`/fixes/${encodeURIComponent(f.id)}`} className="min-w-0 truncate font-semibold text-accent hover:underline">
+              <Link to={`/fixes/${encodeURIComponent(f.id)}`} className="min-w-0 truncate font-semibold text-link hover:underline">
                 {f.title || `수정안 ${f.id.slice(0, 8)}`}
               </Link>
             </p>
           ))}
-          <div className="flex flex-wrap gap-2">
-            <Link to={graph(root, group.focusUid)} className={ACTION}>
-              관계 그래프
-            </Link>
-            <Link to={incidentsLink(root)} className={ACTION}>
-              장애 기록
-            </Link>
+          {/* 단추는 둘(재연이 기본, 장애)과 ⋯ */}
+          <div className="flex flex-wrap items-center gap-2">
             {canReplay(root.kind) ? (
-              <Link to={{ pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace: url.namespace, from, to: url.at, via: "overview" }) }} className={ACTION}>
+              <Link to={{ pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace: url.namespace, from, to: url.at, via: "overview" }) }} className={PRIMARY}>
                 재연
               </Link>
             ) : null}
+            <Link to={incidentsLink(root)} className={ACTION}>
+              장애 기록
+            </Link>
+            <details className="relative">
+              <summary aria-label="더 보기" title="더 보기" className={`${ACTION} cursor-pointer list-none px-2.5 [&::-webkit-details-marker]:hidden`}>
+                ⋯
+              </summary>
+              <div className="absolute left-0 z-20 mt-1 flex w-44 flex-col gap-0.5 rounded-lg border border-line bg-surface p-1.5 shadow-pop">
+                <Link to={graph(root, group.focusUid)} className={MENU_ITEM}>
+                  관계 그래프
+                </Link>
+              </div>
+            </details>
           </div>
           {known ? <ProblemChain group={group} refTime={refTime} /> : null}
         </div>
