@@ -652,8 +652,8 @@ function FixDetail({ id }: { id: string }) {
   const tabs: { key: Tab; label: string; extra?: string }[] = [
     { key: "summary", label: "요약" },
     { key: "files", label: "바뀐 파일", extra: filesBadge(f, review) },
-    { key: "checks", label: "조사와 검사" },
-    { key: "log", label: "기록 · 댓글" },
+    { key: "checks", label: "조사와 검사", extra: f.investigation?.length ? String(f.investigation.length) : undefined },
+    { key: "log", label: "기록 · 댓글", extra: talk?.comments.length ? String(talk.comments.length) : undefined },
   ];
   const threads = threadsOf(talk);
   const draft = talk && (f.diff || threads.length || talk.open) ? (
