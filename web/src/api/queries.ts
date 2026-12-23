@@ -295,6 +295,13 @@ export const siemSummaryQuery = () =>
     retry: false,
   });
 
+export const siemSettingsQuery = () =>
+  queryOptions({
+    queryKey: ["siem", "settings"] as const,
+    queryFn: ({ signal }) => api.siemSettings(signal),
+    retry: false,
+  });
+
 export const siemRulesQuery = () =>
   queryOptions({
     queryKey: ["siem", "rules"] as const,

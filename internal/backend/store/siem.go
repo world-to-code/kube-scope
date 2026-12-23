@@ -195,6 +195,14 @@ func (s *Store) SIEMRun(ctx context.Context, notifyMin string) (moved int64, not
 		if err := tx.QueryRow(ctx, `select pg_try_advisory_xact_lock(hashtext('kubescope-siem'))`).Scan(&locked); err != nil || !locked {
 			return err
 		}
+		// 화면에서 정한 알림 심각도가 있으면 그것을 쓴다
+		var saved *string
+		if err := tx.QueryRow(ctx, `select notify_min from siem_setting`).Scan(&saved); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("보안 관제 설정: %w", err)
+		}
+		if saved != nil && SeverityRank(*saved) > 0 {
+			notifyMin = *saved
+		}
 		since := time.Now().Add(-siemLook)
 		var empty bool
 		if err := tx.QueryRow(ctx, `select not exists (select 1 from security_event)`).Scan(&empty); err != nil {

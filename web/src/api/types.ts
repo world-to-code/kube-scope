@@ -2498,7 +2498,14 @@ export interface SIEMEvent {
   detail: Record<string, unknown>;
 }
 
-/** 탐지 규칙과 켜짐, 최근 7일 경보 수. severity 가 비면 근거 이벤트의 심각도를 따른다. */
+/** 보안 관제 설정. notifyMin 이 비면 default(SIEM_NOTIFY_SEVERITY)를 쓴다 */
+export interface SIEMSettings {
+  notifyMin: SIEMSeverity | "";
+  default: SIEMSeverity;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
 /** 경보를 알린 채널 글 */
 export interface SIEMAlertPost {
   channel: string;
@@ -2508,6 +2515,7 @@ export interface SIEMAlertPost {
   at: string;
 }
 
+/** 탐지 규칙과 켜짐, 최근 7일 경보 수. severity 가 비면 근거 이벤트의 심각도를 따른다. */
 export interface SIEMRule {
   id: string;
   title: string;

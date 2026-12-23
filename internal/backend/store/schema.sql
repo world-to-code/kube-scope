@@ -798,6 +798,14 @@ alter table siem_rule add column if not exists updated_by     text not null defa
 alter table siem_rule add column if not exists updated_at     timestamptz;
 alter table siem_rule add column if not exists created_at     timestamptz not null default now();
 
+-- 보안 관제 설정 (12-24): 채널로 알릴 가장 낮은 심각도. 비면 SIEM_NOTIFY_SEVERITY(기본 medium)를 쓴다.
+create table if not exists siem_setting (
+  id         boolean     primary key default true check (id),
+  notify_min text,
+  updated_by text        not null default '',
+  updated_at timestamptz
+);
+
 -- 경보. 같은 규칙과 열쇠로 열린 경보는 하나다.
 create table if not exists siem_alert (
   id         bigint      generated always as identity primary key,

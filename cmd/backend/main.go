@@ -358,7 +358,7 @@ func run(log *slog.Logger) error {
 		ms.Cluster = cfg.clusterID
 		ms.PublicURL = cfg.auth.PublicURL
 		ms.Scopes = az
-		ms.SIEM, ms.Cost = st, st
+		ms.SIEM, ms.Cost, ms.SIEMNotify = st, st, cfg.siemNotify
 		ms.GitHub = &manage.GitHubLink{Store: st, Users: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
 		if cfg.box != nil {
 			// 배포 기록의 커밋을 연결한 GitHub App 으로 읽어 설명한다. 키는 쓸 때만 풀고 30초만 들고 있는다.

@@ -987,6 +987,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/quarantine") return quarantine(q);
     // 보안 관제 요약 (실제로는 최고 관리자만)
     if (path === "/siem/rules") return { items: siemRules() };
+    if (path === "/siem/settings") return { notifyMin: "", default: "medium" };
     if (path === "/siem/rules/fields") return { actions: ["pod.exec", "pod.exec.command", "configmap.value.view", "secrets.get", "node.shell", "login.failed"], namespaces: ["shop", "payments", "kube-system"], kinds: ["Pod", "secrets", "ConfigMap"] };
     if (path === "/siem/summary") return { open: 2, acked: 1, high: 1, events: 148, denied: 5 };
     if (path === "/siem/alerts") return { items: siemAlerts(clock()), next: 0 };

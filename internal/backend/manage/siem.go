@@ -1,6 +1,7 @@
 package manage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -28,6 +29,8 @@ type SIEM interface {
 	DeleteSIEMRule(ctx context.Context, who store.Actor, id string) error
 	PreviewSIEMRule(ctx context.Context, d store.RuleDef, l store.RuleLimits) (store.RulePreview, error)
 	SIEMRuleFields(ctx context.Context) (store.RuleFields, error)
+	SIEMSettingsWith(ctx context.Context, def string) (store.SIEMSettings, error)
+	SetSIEMNotifyMin(ctx context.Context, who store.Actor, min string) error
 	Deliver(ctx context.Context, items []store.Incoming) (int, error)
 }
 
@@ -200,6 +203,21 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 			return nil, invalid(err)
 		}
 		return map[string]any{"id": id}, nil
+	}))
+	mux.Handle("GET /api/v1/siem/settings", root(func(r *http.Request, _ store.Actor) (any, error) {
+		return c.SIEMSettingsWith(r.Context(), cmp.Or(s.SIEMNotify, "medium"))
+	}))
+	mux.Handle("POST /api/v1/siem/settings", root(func(r *http.Request, who store.Actor) (any, error) {
+		var in struct {
+			NotifyMin *string `json:"notifyMin"`
+		}
+		if err := decode(r, &in); err != nil || in.NotifyMin == nil {
+			return nil, access.ErrInvalid
+		}
+		if err := c.SetSIEMNotifyMin(r.Context(), who, *in.NotifyMin); err != nil {
+			return nil, invalid(err)
+		}
+		return c.SIEMSettingsWith(r.Context(), cmp.Or(s.SIEMNotify, "medium"))
 	}))
 	mux.Handle("GET /api/v1/siem/rules/fields", root(func(r *http.Request, _ store.Actor) (any, error) {
 		return c.SIEMRuleFields(r.Context())
