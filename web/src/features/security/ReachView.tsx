@@ -95,8 +95,8 @@ function PolicyMaps({ scope, namespace, onPick, onPair }: { scope: string; names
 }
 
 /** 모두 늘어놓은 표. 필요할 때만 편다. */
-function Table({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+function Table({ title, children, initial = false }: { title: string; children: ReactNode; initial?: boolean }) {
+  const [open, setOpen] = useState(initial);
   return (
     <section className="max-w-[1200px] overflow-hidden rounded-xl border border-line bg-surface shadow-card">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex h-12 w-full items-center gap-2 px-5 text-left text-sm font-bold text-ink hover:bg-raised">
@@ -246,10 +246,11 @@ export function ReachView() {
             <>
               {scope === "" ? (
                 <>
-                  <ReachSpaces onPick={pick} />
-                  <Table title="모든 네임스페이스 표">
+                  {/* 네임스페이스 사이 칸 표를 펼친 채 맨 위에. 칸을 누르면 아래에서 까닭이 열린다 */}
+                  <Table title="모든 네임스페이스 표" initial>
                     <ReachMatrixCard title="네임스페이스 사이의 통신" namespace={null} onPick={pick} />
                   </Table>
+                  <ReachSpaces onPick={pick} />
                 </>
               ) : subject && picked.data ? (
                 <>
