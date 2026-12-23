@@ -10,6 +10,7 @@ import { useFixesVisible } from "../../lib/useFixesVisible";
 import type { EdgeType, RelatedResource, Resource, ResourceRef } from "../../api/types";
 import { ChevronRightIcon, CloseIcon, FileIcon, GraphIcon, IncidentIcon, LogsIcon, ReplayIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
+import { KindGlyph } from "../../components/KindGlyph";
 import { EmptyState, ErrorState, SkeletonBlock, SkeletonRows } from "../../components/States";
 import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -344,10 +345,21 @@ function RelatedList({ related, onSelect }: { related: readonly RelatedResource[
   );
 }
 
-function PanelHeader({ title, onClose }: { title: ReactNode; onClose: () => void }) {
+/** 요약의 한 칸: 이름 위, 값 아래 */
+function Fact({ label, title, className = "text-ink", children }: { label: string; title?: string; className?: string; children: ReactNode }) {
   return (
-    <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line pr-3 pl-5">
-      <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-ink-2">{title}</h2>
+    <div className="flex min-w-0 flex-col gap-0.5" title={title}>
+      <dt className="text-xs text-ink-3">{label}</dt>
+      <dd className={`min-w-0 break-words ${className}`}>{children}</dd>
+    </div>
+  );
+}
+
+function PanelHeader({ title, kind, onClose }: { title: ReactNode; kind?: Resource["kind"]; onClose: () => void }) {
+  return (
+    <div className={`flex h-11 shrink-0 items-center gap-2 pr-3 pl-5 ${kind ? "" : "border-b border-line"}`}>
+      {kind ? <KindGlyph kind={kind} size={15} className="shrink-0 text-ink-3" /> : null}
+      <h2 className={`min-w-0 flex-1 truncate ${kind ? "text-xs font-medium text-ink-3" : "text-sm font-semibold text-ink-2"}`}>{title}</h2>
       <button type="button" onClick={onClose} aria-label="상세 닫기 (선택 해제)" title="선택 해제" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-ink">
         <CloseIcon width={16} height={16} />
       </button>
@@ -466,11 +478,11 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
-      <PanelHeader title={`${kindLabel(r.kind)}, ${namespaceLabel(r.namespace)}`} onClose={onClose} />
+      <PanelHeader title={`${kindLabel(r.kind)} · ${namespaceLabel(r.namespace)}`} kind={r.kind} onClose={onClose} />
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-3 px-5 py-4">
+        <div className="flex flex-col gap-3 px-5 pb-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <p className="display text-xl leading-snug break-all text-ink">{r.name}</p>
-          <div className="flex flex-wrap items-center gap-1.5">
             {r.deleted ? (
               <>
                 {/* 지워진 것은 "종료 중" 같은 진행형 상태를 앞세우지 않는다: 계속 지워지는 중인 것처럼 보인다 */}
@@ -481,7 +493,6 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
               <StatusPill key={r.uid} status={r.status} reason={r.reason} className="max-w-full" />
             )}
           </div>
-          {why ? <p className={`text-base font-semibold ${STATUS_TEXT[r.status]}`}>{why}</p> : null}
           {r.kind === "Pod" ? <JailNote uid={r.uid} namespace={r.namespace} reason={r.reason} /> : null}
           <div className="flex flex-wrap gap-2 empty:hidden">
             <Link
@@ -541,43 +552,14 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             </details>
           </div>
           {fixesVisible ? <TargetFixes {...workload} /> : null}
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-            <dt className="text-ink-3">이 상태가 된 때</dt>
-            <dd>
-              <TimeText iso={r.observedAt} />
-            </dd>
-            {/* 만들어진 때를 알면 그것만, 모르면 KubeScope 가 처음 본 때 (수집 전부터 있던 것은 실제보다 늦다) */}
-            <dt className="text-ink-3" title={created !== null ? `KubeScope 가 처음 본 때: ${r.firstSeenAt}` : undefined}>
-              {created !== null ? "만들어진 때" : "처음 본 때"}
-            </dt>
-            <dd>
-              <TimeText iso={created !== null ? (r.summary?.createdAt ?? r.firstSeenAt) : r.firstSeenAt} />
-            </dd>
-            {facts.map((f) => (
-              <Fragment key={f.label}>
-                <dt className="text-ink-3">{f.label}</dt>
-                <dd className={`flex min-w-0 items-center gap-1.5 ${f.tone === "error" ? "font-bold text-st-error" : f.tone === "warn" ? "font-bold text-st-degraded" : "font-medium text-ink"}`} title={f.title}>
-                  {f.tone ? <WarnIcon width={14} height={14} className="shrink-0" /> : null}
-                  <span className="truncate">{f.value}</span>
-                </dd>
-              </Fragment>
-            ))}
-          </dl>
           {query.isError ? <p className="text-xs text-st-error">갱신 실패, 이전 결과를 보여 주는 중</p> : null}
         </div>
 
-        {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
-          <div className="flex flex-wrap items-start gap-2 border-t border-line px-4 py-3">
-            <WorkloadActions key={r.uid} target={r} />
-            <DeleteAction key={`delete-${r.uid}`} target={r} />
-          </div>
-        ) : null}
-
-        <div role="tablist" aria-label="상세" className="flex gap-1 border-t border-line px-4">
+        <div role="tablist" aria-label="상세" className="mx-5 flex gap-1 border-b border-line">
           {PANEL_TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => pickTab(t.id)} className={`h-10 border-b-2 px-2.5 text-sm font-semibold ${tab === t.id ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => pickTab(t.id)} className={`-mb-px h-10 border-b-2 px-2.5 text-sm ${tab === t.id ? "border-ink font-bold text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
               {t.label}
-              {t.id === "history" && data.history.length + data.events.length > 0 ? <span className="tnum ml-1 text-xs font-normal text-ink-3">{data.history.length + data.events.length}</span> : null}
+              {t.id === "history" && data.history.length + data.events.length > 0 ? <span className="tnum ml-1.5 rounded-full bg-raised px-1.5 text-xs font-semibold text-ink-2">{data.history.length + data.events.length}</span> : null}
             </button>
           ))}
         </div>
@@ -586,6 +568,36 @@ export function DetailPanel({ onNavigate, graphLink = false }: { onNavigate?: (r
             <Timeline history={data.history} events={data.events} onJump={onJump} />
           ) : (
             <>
+          {tab === "summary" ? (
+            <div className="flex flex-col gap-3 px-5 pt-4 pb-1">
+              <dl className="grid grid-cols-2 gap-x-5 gap-y-3.5 text-sm">
+                <Fact label="이 상태가 된 때">
+                  <TimeText iso={r.observedAt} />
+                </Fact>
+                {why ? (
+                  <Fact label="왜" className={`font-semibold ${STATUS_TEXT[r.status]}`}>
+                    {why}
+                  </Fact>
+                ) : null}
+                {facts.map((f) => (
+                  <Fact key={f.label} label={f.label} title={f.title} className={f.tone === "error" ? "font-bold text-st-error" : f.tone === "warn" ? "font-bold text-st-degraded" : "text-ink"}>
+                    {f.tone ? <WarnIcon width={14} height={14} className="mr-1 inline shrink-0 align-[-2px]" /> : null}
+                    {f.value}
+                  </Fact>
+                ))}
+                {/* 만들어진 때를 알면 그것만, 모르면 KubeScope 가 처음 본 때 (수집 전부터 있던 것은 실제보다 늦다) */}
+                <Fact label={created !== null ? "만들어진 때" : "처음 본 때"} title={created !== null ? `KubeScope 가 처음 본 때: ${r.firstSeenAt}` : undefined}>
+                  <TimeText iso={created !== null ? (r.summary?.createdAt ?? r.firstSeenAt) : r.firstSeenAt} />
+                </Fact>
+              </dl>
+              {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
+                <div className="flex flex-wrap items-start gap-2 pt-1">
+                  <WorkloadActions key={r.uid} target={r} />
+                  <DeleteAction key={`delete-${r.uid}`} target={r} />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           {orderSections(r.kind, isProblem(r.status), (id) => !DETAIL_ONLY.has(id) && RELATION_IDS.has(id) === (tab === "relations"), [
             ["usage", USAGE_KINDS.has(r.kind) ? (
               <Section key="usage" id="usage" title="CPU·메모리 사용량">
