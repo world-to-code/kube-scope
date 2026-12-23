@@ -685,7 +685,7 @@ function usePageTitle(): string {
 }
 
 /** 자기 제목 줄을 가진 화면: 본문 첫 줄의 화면 이름을 두지 않는다 */
-const OWN_TITLE = /^\/(clusters|channels|incidents|cost|siem|terminal|inspect|network\/policies\/)/;
+const OWN_TITLE = /^\/(clusters|channels|incidents|cost|siem|terminal|inspect|replay|network\/policies\/)/;
 
 /** 본문 첫 줄: 화면 이름과 지금 보는 범위 */
 function PageTitle() {

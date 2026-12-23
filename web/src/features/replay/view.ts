@@ -4,7 +4,8 @@ import type { StateAt, Win } from "../../lib/replay";
 import type { Scene } from "../../lib/scene";
 
 /** 패널을 그리는 방식: 작업 공간의 패널 안(dock)인가, 좁은 화면의 한 줄 쌓기(stack)인가. */
-export type PanelMode = "dock" | "stack";
+/** dock = 끌어 옮기는 작업 공간, card = 넓은 화면의 기본 칸 배치, stack = 좁은 화면에 한 줄로 */
+export type PanelMode = "dock" | "stack" | "card";
 
 /** 모든 패널이 같이 보는 재연 상태. 커서와 구간은 하나뿐이고 패널은 그것을 서로 다르게 그릴 뿐이다. */
 export interface ReplayView {

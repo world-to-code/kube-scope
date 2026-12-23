@@ -5,8 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { storyQuery } from "../../api/queries";
 import type { StoryResponse } from "../../api/types";
 import { JailStories } from "../security/JailStories";
-import { ChevronDownIcon, GraphIcon, InfoIcon, PauseIcon, PlayIcon, ShieldIcon, StepBackIcon, StepForwardIcon } from "../../components/icons";
-import { KindBadge } from "../../components/KindBadge";
+import { ChevronDownIcon, ChevronRightIcon, GraphIcon, LinkIcon, InfoIcon, PauseIcon, PlayIcon, ReplayIcon, ShieldIcon, StepBackIcon, StepForwardIcon } from "../../components/icons";
+import { KindGlyph } from "../../components/KindGlyph";
 import { ErrorState, SkeletonBlock } from "../../components/States";
 import { StatusPill } from "../../components/StatusIcon";
 import { useMediaQuery } from "../../lib/hooks";
@@ -37,7 +37,7 @@ import { useStoredFlag } from "../../lib/storage";
 import { formatClock, formatFull, parseTime, toIso } from "../../lib/time";
 import { LayoutMenu } from "./LayoutMenu";
 import { ScenePanel } from "./ScenePanel";
-import { CountPanel, LIMITS_NOTE, LanesPanel, StepsPanel } from "./panels";
+import { CountPanel, LIMITS_NOTE, LanesPanel, StatePanel, StepsPanel, WarnPanel } from "./panels";
 import { useDock } from "./useDock";
 import { ReplayViewContext, type ReplayView } from "./view";
 
@@ -62,6 +62,32 @@ const iconBtn = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounde
 function relativeToIncident(ms: number): string {
   if (Math.abs(ms) < 1000) return "장애 시작";
   return `장애 ${formatElapsed(Math.abs(ms))} ${ms > 0 ? "뒤" : "전"}`;
+}
+
+/** 지금 보는 재연(구간·시각)의 주소를 복사한다 */
+function ShareButton() {
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
+  return (
+    <button
+      type="button"
+      title="이 재연의 주소를 복사합니다"
+      onBlur={() => setState("idle")}
+      onClick={() => {
+        if (!navigator.clipboard) {
+          setState("failed");
+          return;
+        }
+        navigator.clipboard.writeText(window.location.href).then(
+          () => setState("done"),
+          () => setState("failed"),
+        );
+      }}
+      className={btn}
+    >
+      <LinkIcon width={15} height={15} />
+      {state === "done" ? "복사됨" : state === "failed" ? "복사하지 못함" : "공유"}
+    </button>
+  );
 }
 
 function Replay({ story, from, live }: { story: StoryResponse; from: string; live: boolean }) {
@@ -218,8 +244,11 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const warnCount = useMemo(() => warnSteps(story.steps).length, [story.steps]);
 
   // 넓은 화면에서는 패널을 끌어 배치하는 작업 공간, 좁으면 한 줄로 쌓는다. (matchMedia 가 없는 환경은 쌓기)
-  const wide = useMediaQuery(DOCK_QUERY);
-  const dockMode = wide && typeof window.matchMedia === "function";
+  const wide = useMediaQuery(DOCK_QUERY) && typeof window.matchMedia === "function";
+  // 기본은 정해진 칸 배치. 끌어 옮기는 작업 공간은 설정에서 켠다
+  const [free, setFree] = useStoredFlag("kubescope.replay.freeLayout", false);
+  const dockMode = wide && free;
+  const layout = dockMode ? "dock" : wide ? "card" : "stack";
   const dock = useDock();
   const [deploysOpen, setDeploysOpen] = useStoredFlag("kubescope.replay.deploys.open", false);
   /** 처음부터 끝까지 트는 데 걸리는 시간 */
@@ -303,25 +332,43 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
       notes={warnCount > 0 ? { warn: `${warnCount.toLocaleString("ko-KR")}건` } : undefined}
       onToggle={dock.toggle}
       onReset={dock.reset}
+      free={wide ? { on: free, set: setFree } : undefined}
     />
   );
 
   return (
     <ReplayViewContext.Provider value={view}>
-      <div className={`h-full bg-bg ${dockMode ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`} data-testid="replay" data-layout={dockMode ? "dock" : "stack"}>
+      <div className={`h-full bg-bg ${dockMode ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`} data-testid="replay" data-layout={layout}>
         {/* ---- 한 줄 요약 ---- */}
-        <header className="shrink-0 bg-surface px-5 pt-3 pb-3">
-          <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-ink-2">
-            <Link to={viaLink} className="font-semibold text-accent underline-offset-2 hover:underline">
+        <header className={`shrink-0 px-5 pt-3 pb-3 ${dockMode ? "bg-surface" : ""}`}>
+          <nav aria-label="위치" className="mb-2 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-ink-2">
+            <Link to={viaLink} className="font-semibold text-link underline-offset-2 hover:underline">
               {VIA_LABEL[via].label}
             </Link>
-            <span aria-hidden>›</span>
-            <KindBadge kind={w.kind} />
-            <span className="font-bold text-ink">{w.name}</span>
-            <span>{namespaceLabel(w.namespace)}</span>
-            <span className="ml-auto max-sm:ml-0 max-sm:w-full">{windowSelect}</span>
+            <ChevronRightIcon width={14} height={14} className="text-ink-3" aria-hidden />
+            <span className="inline-flex items-center gap-1.5">
+              <KindGlyph kind={w.kind} size={14} className="text-ink-3" />
+              {w.namespace ? `${namespaceLabel(w.namespace)}/` : ""}
+              {w.name}
+            </span>
+            <ChevronRightIcon width={14} height={14} className="text-ink-3" aria-hidden />
+            <span>재연</span>
+          </nav>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="flex min-w-0 items-center gap-2.5 text-2xl font-bold text-ink">
+              <ReplayIcon width={22} height={22} className="shrink-0 text-ink-2" />
+              <span className="min-w-0 truncate">재연 · {w.name}</span>
+            </h1>
+            <span className="tnum text-sm text-ink-3">{windowText}</span>
+            <span className="ml-auto flex flex-wrap items-center gap-2 max-sm:ml-0 max-sm:w-full">
+              {windowSelect}
+              <button type="button" className={btn} onClick={widen} disabled={win.to - win.from >= MAX_SPAN}>
+                구간 넓히기
+              </button>
+              <ShareButton />
+            </span>
           </div>
-          <p className="display text-lg text-balance text-ink" data-testid="headline">
+          <p className="mt-2 text-sm font-semibold text-balance text-ink" data-testid="headline">
             {headline.text}
           </p>
           {jailed.length > 0 ? (
@@ -425,7 +472,11 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
         </header>
 
         {/* ---- 재생 ---- */}
-        <div className={`z-30 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-y border-line bg-surface px-5 py-2.5 ${dockMode ? "relative" : "sticky top-0"}`} role="group" aria-label="재생">
+        <div
+          className={`z-30 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 bg-surface ${dockMode ? "relative border-y border-line px-5 py-2.5" : layout === "card" ? "sticky top-0 mx-5 rounded-lg border border-line px-5 py-3.5 shadow-sm" : "sticky top-0 border-y border-line px-5 py-2.5"}`}
+          role="group"
+          aria-label="재생"
+        >
           <div className="flex items-center gap-1">
             <button type="button" className={iconBtn} onClick={() => stepBy(-1)} aria-label="이전 단계" title="이전 단계 (←)">
               <StepBackIcon width={16} height={16} />
@@ -532,6 +583,24 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
             >
               <Workspace dock={dock} />
             </Suspense>
+          </div>
+        ) : layout === "card" ? (
+          <div className="flex flex-col gap-4 px-5 pt-4 pb-10" data-testid="cards">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+              <div className="flex min-w-0 flex-col gap-4">
+                <ScenePanel mode="card" />
+                <LanesPanel mode="card" />
+              </div>
+              <div className="flex min-w-0 flex-col gap-4">
+                <StatePanel mode="card" />
+                {warnCount > 0 ? <WarnPanel mode="card" /> : null}
+              </div>
+            </div>
+            <StepsPanel mode="card" />
+            <p className="flex items-start gap-2 text-sm text-ink-3">
+              <InfoIcon width={16} height={16} className="mt-0.5 shrink-0" />
+              <span>{LIMITS_NOTE}</span>
+            </p>
           </div>
         ) : (
           <>

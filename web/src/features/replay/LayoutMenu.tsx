@@ -14,7 +14,10 @@ export function LayoutMenu({
   notes,
   onToggle,
   onReset,
+  free,
 }: {
+  /** 넓은 화면에서 패널을 끌어 배치할지 (끄면 정해진 칸 배치) */
+  free?: { on: boolean; set: (on: boolean) => void };
   /** 지금 열려 있는 패널 */
   open: ReadonlySet<PanelId>;
   /** 패널을 끌어 배치하는 화면인가. 한 줄로 쌓은 화면에는 고를 패널이 없다 */
@@ -75,6 +78,15 @@ export function LayoutMenu({
               <span className="block text-xs text-ink-3">아무 일도 없는 동안은 다음 일까지 빨리 감기</span>
             </span>
           </label>
+          {free ? (
+            <label className="mt-1 flex cursor-pointer items-start gap-2.5 rounded-md border-t border-line px-2 pt-2.5 pb-1.5 hover:bg-raised">
+              <input type="checkbox" className="mt-[3px] h-4 w-4 shrink-0 accent-[var(--accent)]" checked={free.on} onChange={(e) => free.set(e.target.checked)} />
+              <span>
+                <span className="block text-sm font-semibold text-ink">패널을 끌어 배치하기</span>
+                <span className="block text-xs text-ink-3">끄면 관계 · Pod 별 생애 · 이 시각의 상태 · 단계 기록을 정해진 칸에 둡니다</span>
+              </span>
+            </label>
+          ) : null}
           {dock ? (
             <>
               <p className="mt-1 border-t border-line px-2 pt-2.5 pb-1 text-xs font-semibold text-ink-3">보일 패널</p>
