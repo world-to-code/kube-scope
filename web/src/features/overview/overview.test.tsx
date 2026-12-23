@@ -82,7 +82,8 @@ describe("OverviewPage", () => {
     expect(await screen.findByRole("heading", { name: /지금 문제 1건/ })).toBeInTheDocument();
     // 멀쩡한 ReplicaSet 의 조상을 물어서 Deployment 이름으로 보여 준다
     expect(calls.some((c) => c.startsWith("/api/v1/resources/rs-cart"))).toBe(true);
-    expect(calls.find((c) => c.startsWith("/api/v1/resources?"))).toContain("status=error%2Cdegraded%2Cpending");
+    // 문제 목록은 문제 상태만 묻는다 (클러스터 칸이 따로 노드·종류 수를 묻는다)
+    expect(calls.some((c) => c.startsWith("/api/v1/resources?") && c.includes("status=error%2Cdegraded%2Cpending") && !c.includes("kind="))).toBe(true);
     const list = screen.getByRole("list", { name: "문제" });
     expect(within(list).getByRole("link", { name: "cart" })).toHaveAttribute("href", "/inspect/d-cart");
     expect(within(list).getByText("시작 직후 종료 반복")).toBeInTheDocument();

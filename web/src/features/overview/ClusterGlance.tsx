@@ -1,0 +1,303 @@
+import type { ReactNode } from "react";
+import { Link } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { clusterInfoQuery, costQuery, kindCountsQuery, kindResourcesQuery, metaQuery, namespacesQuery, nodeUsageQuery } from "../../api/queries";
+import type { ClusterComponent, Kind, NodeUsage, Resource } from "../../api/types";
+import { KindGlyph } from "../../components/KindGlyph";
+import { StatusIcon } from "../../components/StatusIcon";
+import { STATUS_TEXT } from "../../components/statusClasses";
+import { useCluster } from "../../lib/cluster";
+import { carrySearch, useUrlState } from "../../lib/params";
+import { bytesText, coresText, parseQuantity } from "../../lib/resourceTable";
+import { STATUS_LABEL } from "../../lib/status";
+import { useLiveValues } from "../../lib/useLiveValues";
+import { CARD } from "./card";
+
+const HEAD = "flex items-center justify-between gap-3 px-5 pt-4 pb-3";
+const TITLE = "text-base font-bold text-ink";
+const MORE = "text-sm font-semibold text-link hover:underline";
+const WARN_AT = 0.85;
+
+function Cell({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 px-4 first:pl-0">
+      <dt className="truncate text-xs text-ink-3">{label}</dt>
+      <dd className="truncate text-base font-bold text-ink">{children}</dd>
+    </div>
+  );
+}
+
+/** 맨 위 한 줄: 이 클러스터가 무엇이고 얼마나 큰가 (버전, 노드, 네임스페이스, Pod, 런타임, 네트워크, 월 비용 추정) */
+export function ClusterStrip() {
+  const [url] = useUrlState();
+  const cluster = useCluster();
+  const clusterId = useQuery(metaQuery(url.at)).data?.clusterId;
+  const info = useQuery(clusterInfoQuery(url.at)).data;
+  const nodes = useQuery(kindResourcesQuery("Node", null, url.at)).data?.items;
+  const ns = useQuery(namespacesQuery(url.at)).data?.items;
+  const pods = useQuery(kindCountsQuery([{ kinds: ["Pod"], namespace: null }], url.at)).data?.find(([k]) => k === "Pod")?.[1];
+  const cost = useQuery({ ...costQuery(null), retry: false, enabled: url.at === null }).data;
+  if (!info && !nodes) return null;
+  const control = info?.components.find((c) => c.role === "control" && /apiserver/.test(c.name)) ?? info?.components.find((c) => c.role === "control");
+  const version = control?.versions[0] ?? info?.nodes[0]?.kubelet ?? "";
+  const network = info?.components.find((c) => c.role === "network");
+  const runtime = info?.nodes[0]?.runtime ?? "";
+  const notReady = nodes?.filter((n) => n.status !== "healthy").length ?? 0;
+  return (
+    <section aria-label="클러스터" className={`${CARD} flex flex-wrap items-center gap-y-3 px-5 py-3.5`}>
+      <div className="mr-6 flex min-w-0 items-center gap-2.5">
+        <KindGlyph kind="Node" size={20} className="text-accent" />
+        <span className="text-base font-bold text-ink">{cluster || clusterId || "클러스터"}</span>
+      </div>
+      <dl className="flex min-w-0 flex-1 flex-wrap items-center divide-x divide-line gap-y-2">
+        {version ? <Cell label="Kubernetes">{version}</Cell> : null}
+        {nodes ? (
+          <Cell label="노드">
+            {nodes.length}{" "}
+            <span className={`text-sm ${notReady > 0 ? "text-st-degraded" : "text-st-healthy"}`}>{notReady > 0 ? `${notReady}개 준비 안 됨` : "모두 준비"}</span>
+          </Cell>
+        ) : null}
+        {ns ? <Cell label="네임스페이스">{ns.length}</Cell> : null}
+        {pods ? <Cell label="Pod">{pods.total}</Cell> : null}
+        {runtime ? <Cell label="런타임">{runtime.replace("://", " ")}</Cell> : null}
+        {network ? <Cell label="네트워크">{`${network.name}${network.versions[0] ? ` ${network.versions[0].replace(/^v/, "")}` : ""}`}</Cell> : null}
+        {cost?.summary.monthly ? (
+          <Cell label="월 비용 추정">
+            <Link to={{ pathname: "/cost", search: carrySearch(url) }} className="hover:underline">
+              {`${cost.price.currency === "KRW" ? "₩" : cost.price.currency === "USD" ? "$" : ""}${Math.round(cost.summary.monthly).toLocaleString()}`}
+            </Link>
+          </Cell>
+        ) : null}
+      </dl>
+    </section>
+  );
+}
+
+function Meter({ label, used, total, fmt, tone }: { label: string; used: number; total: number; fmt: (n: number) => string; tone: string }) {
+  const ratio = total > 0 ? used / total : 0;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <p className="flex items-baseline justify-between gap-2">
+        <span className="text-sm font-bold text-ink">{label}</span>
+        <span className="tnum text-sm text-ink-2">
+          <b className={`text-lg ${ratio >= WARN_AT ? "text-st-degraded" : "text-ink"}`}>{Math.round(ratio * 100)}%</b> 사용
+        </span>
+      </p>
+      <span className="h-2 overflow-hidden rounded-full bg-raised" aria-hidden>
+        <span className={`block h-full rounded-full ${ratio >= WARN_AT ? "bg-st-degraded" : tone}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} />
+      </span>
+      <p className="tnum text-xs text-ink-3">{`사용 ${fmt(used)} · 할당 가능 ${fmt(total)}`}</p>
+    </div>
+  );
+}
+
+function sumUsage(nodes: readonly Resource[], usage: ReadonlyMap<string, NodeUsage>) {
+  let cpu = 0;
+  let cpuCap = 0;
+  let mem = 0;
+  let memCap = 0;
+  for (const n of nodes) {
+    const u = usage.get(n.name);
+    const c = parseQuantity(n.summary?.cpu);
+    const m = parseQuantity(n.summary?.memory);
+    if (!u || c === null || m === null) continue;
+    cpu += u.cpuMilli / 1000;
+    cpuCap += c;
+    mem += u.memoryBytes;
+    memCap += m;
+  }
+  return { cpu, cpuCap, mem, memCap };
+}
+
+function useNodes() {
+  const [url] = useUrlState();
+  const live = useLiveValues();
+  const nodes = useQuery(kindResourcesQuery("Node", null, url.at)).data?.items;
+  const usage = useQuery({ ...nodeUsageQuery(url.at, live), retry: false }).data;
+  const byName = new Map((usage?.items ?? []).map((u) => [u.node, u]));
+  return { nodes, byName, has: (usage?.items.length ?? 0) > 0 };
+}
+
+/** 자원: 클러스터 전체의 CPU·메모리 사용 (노드 할당 가능 대비). 지금 사용량을 읽을 수 있을 때만 */
+export function ResourceUse() {
+  const [url] = useUrlState();
+  const { nodes, byName, has } = useNodes();
+  if (!nodes || !has) return null;
+  const s = sumUsage(nodes, byName);
+  if (s.cpuCap === 0 && s.memCap === 0) return null;
+  return (
+    <section aria-label="자원" className={CARD}>
+      <div className={HEAD}>
+        <h2 className={TITLE}>자원</h2>
+        <Link to={{ pathname: "/resources/cluster", search: carrySearch(url, { kinds: ["Node"] }) }} className={MORE}>
+          노드별 보기
+        </Link>
+      </div>
+      <div className="grid gap-6 px-5 pb-5 sm:grid-cols-2">
+        <Meter label="CPU" used={s.cpu} total={s.cpuCap} fmt={(n) => `${coresText(n)}코어`} tone="bg-accent" />
+        <Meter label="메모리" used={s.mem} total={s.memCap} fmt={bytesText} tone="bg-st-healthy" />
+      </div>
+    </section>
+  );
+}
+
+function Bar({ ratio }: { ratio: number | null }) {
+  if (ratio === null) return <span className="text-xs text-ink-3">—</span>;
+  return (
+    <span className="flex items-center gap-2">
+      <span className="h-1.5 w-20 overflow-hidden rounded-full bg-raised" aria-hidden>
+        <span className={`block h-full rounded-full ${ratio >= WARN_AT ? "bg-st-error" : "bg-accent"}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} />
+      </span>
+      <span className={`tnum text-xs ${ratio >= WARN_AT ? "font-bold text-st-error" : "text-ink-2"}`}>{`${Math.round(ratio * 100)}%`}</span>
+    </span>
+  );
+}
+
+/** 노드 표: 상태, CPU·메모리 사용률, kubelet */
+export function NodeTable() {
+  const [url] = useUrlState();
+  const { nodes, byName } = useNodes();
+  const info = useQuery(clusterInfoQuery(url.at)).data;
+  if (!nodes || nodes.length === 0) return null;
+  const kubelet = new Map((info?.nodes ?? []).map((n) => [n.node.name, n.kubelet]));
+  const shown = [...nodes].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
+  return (
+    <section aria-label="노드" className={CARD}>
+      <div className={HEAD}>
+        <h2 className={TITLE}>
+          노드 <span className="text-sm font-normal text-ink-3">{nodes.length}</span>
+        </h2>
+        <Link to={{ pathname: "/resources/cluster", search: carrySearch(url, { kinds: ["Node"] }) }} className={MORE}>
+          노드 화면
+        </Link>
+      </div>
+      <div className="overflow-x-auto px-5 pb-4">
+        <table className="w-full min-w-[520px] text-sm">
+          <thead className="text-left text-xs text-ink-3">
+            <tr className="border-b border-line">
+              <th className="py-2 font-semibold">이름</th>
+              <th className="py-2 font-semibold">상태</th>
+              <th className="py-2 font-semibold">CPU</th>
+              <th className="py-2 font-semibold">메모리</th>
+              <th className="py-2 font-semibold">kubelet</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {shown.map((n) => {
+              const u = byName.get(n.name);
+              const c = parseQuantity(n.summary?.cpu);
+              const m = parseQuantity(n.summary?.memory);
+              return (
+                <tr key={n.uid}>
+                  <td className="py-2.5">
+                    <Link to={{ pathname: `/inspect/${encodeURIComponent(n.uid)}`, search: carrySearch(url) }} className="inline-flex items-center gap-2 font-bold text-ink hover:text-accent hover:underline">
+                      <KindGlyph kind="Node" size={14} className="text-ink-3" />
+                      {n.name}
+                    </Link>
+                  </td>
+                  <td className={`py-2.5 text-xs font-semibold ${STATUS_TEXT[n.status]}`}>
+                    <span className="inline-flex items-center gap-1.5">
+                      <StatusIcon status={n.status} size={13} />
+                      {n.status === "healthy" ? "준비" : n.reason || STATUS_LABEL[n.status]}
+                    </span>
+                  </td>
+                  <td className="py-2.5">
+                    <Bar ratio={u && c ? u.cpuMilli / 1000 / c : null} />
+                  </td>
+                  <td className="py-2.5">
+                    <Bar ratio={u && m ? u.memoryBytes / m : null} />
+                  </td>
+                  <td className="tnum py-2.5 text-xs text-ink-2">{kubelet.get(n.name) ?? ""}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {nodes.length > shown.length ? <p className="pt-2 text-xs text-ink-3">{`외 ${nodes.length - shown.length}개는 노드 화면에서`}</p> : null}
+      </div>
+    </section>
+  );
+}
+
+const WORKLOADS: Kind[] = ["Deployment", "StatefulSet", "DaemonSet", "CronJob", "Job", "Pod"];
+const OTHERS: Kind[] = ["Service", "HTTPRoute", "ConfigMap", "PersistentVolumeClaim"];
+const SHORT: Partial<Record<Kind, string>> = { PersistentVolumeClaim: "PVC" };
+
+/** 워크로드: 종류마다 수와 문제 수. 아래 줄은 다른 흔한 종류의 수 */
+export function Workloads() {
+  const [url] = useUrlState();
+  const counts = useQuery(kindCountsQuery([{ kinds: [...WORKLOADS, ...OTHERS], namespace: url.namespace }], url.at)).data;
+  if (!counts) return null;
+  const of = new Map(counts);
+  const main = WORKLOADS.filter((k) => (of.get(k)?.total ?? 0) > 0);
+  const rest = OTHERS.filter((k) => (of.get(k)?.total ?? 0) > 0);
+  if (main.length === 0) return null;
+  return (
+    <section aria-label="워크로드" className={CARD}>
+      <div className={HEAD}>
+        <h2 className={TITLE}>워크로드</h2>
+        <Link to={{ pathname: "/resources/workloads", search: carrySearch(url) }} className={MORE}>
+          전체 종류
+        </Link>
+      </div>
+      <ul className="grid gap-x-8 gap-y-4 px-5 pb-4 sm:grid-cols-2">
+        {main.map((k) => {
+          const c = of.get(k);
+          return (
+            <li key={k} className="flex min-w-0 flex-col gap-0.5">
+              <Link to={{ pathname: "/resources/workloads", search: carrySearch(url, { kinds: [k] }) }} className="flex items-center gap-2 hover:underline">
+                <KindGlyph kind={k} size={15} className="text-ink-2" />
+                <span className="text-sm font-bold text-ink">{k}</span>
+                <span className="tnum ml-auto text-lg font-bold text-ink">{c?.total ?? 0}</span>
+              </Link>
+              <span className={`text-xs ${c && c.problems > 0 ? "font-semibold text-st-degraded" : "text-ink-3"}`}>{c && c.problems > 0 ? `문제 ${c.problems}` : "모두 정상"}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {rest.length > 0 ? (
+        <p className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line px-5 py-3 text-sm text-ink-2">
+          {rest.map((k) => (
+            <span key={k} className="inline-flex items-center gap-1.5">
+              <KindGlyph kind={k} size={13} className="text-ink-3" />
+              {SHORT[k] ?? k} <b className="tnum text-ink">{of.get(k)?.total ?? 0}</b>
+            </span>
+          ))}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+const ROLE_DOT: Record<ClusterComponent["role"], string> = { control: "bg-accent", network: "bg-st-healthy", storage: "bg-st-degraded", addon: "bg-ink-3" };
+
+/** 구성 요소: 컨트롤 플레인·네트워크·저장소·애드온과 버전 */
+export function Components() {
+  const [url] = useUrlState();
+  const info = useQuery(clusterInfoQuery(url.at)).data;
+  // 이름 없는 칸(이미지에서 이름을 못 읽은 것)은 빼고, 긴 빌드 꼬리표는 앞부분만
+  const items = (info?.components ?? []).filter((c) => c.name.trim() !== "");
+  if (items.length === 0) return null;
+  const shown = items.slice(0, 10);
+  return (
+    <section aria-label="구성 요소" className={CARD}>
+      <div className={HEAD}>
+        <h2 className={TITLE}>구성 요소</h2>
+        <Link to={{ pathname: "/cluster", search: carrySearch(url) }} className={MORE}>
+          클러스터 정보
+        </Link>
+      </div>
+      <ul className="flex flex-col gap-2 px-5 pb-4">
+        {shown.map((c) => (
+          <li key={`${c.role}-${c.name}`} className="flex items-center gap-2.5 text-sm">
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${ROLE_DOT[c.role]}`} />
+            <span className="min-w-0 truncate font-bold text-ink">{c.name}</span>
+            <span title={c.versions.join(", ")} className="tnum ml-auto max-w-[45%] shrink-0 truncate font-mono text-xs text-ink-2">
+              {c.versions.map((v) => (v.length > 16 ? v.replace(/-.*/, "") : v)).join(", ")}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
