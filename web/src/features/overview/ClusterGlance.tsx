@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { clusterInfoQuery, costQuery, kindCountsQuery, kindResourcesQuery, metaQuery, namespacesQuery, nodeUsageQuery, quarantineQuery, siemSummaryQuery } from "../../api/queries";
-import type { ClusterComponent, Kind, NodeUsage, Resource } from "../../api/types";
+import { clusterInfoQuery, costQuery, kindCountsQuery, kindResourcesQuery, metaQuery, namespacesQuery, nodeHistoryQuery, nodeUsageQuery, quarantineQuery, siemSummaryQuery } from "../../api/queries";
+import type { ClusterComponent, Kind, NodeHistory, NodeUsage, Resource } from "../../api/types";
 import { KindGlyph } from "../../components/KindGlyph";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -10,7 +10,6 @@ import { useCluster } from "../../lib/cluster";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { bytesText, coresText, parseQuantity } from "../../lib/resourceTable";
 import { STATUS_LABEL } from "../../lib/status";
-import { useLiveValues } from "../../lib/useLiveValues";
 import { CARD } from "./card";
 
 const HEAD = "flex items-center justify-between gap-3 px-5 pt-4 pb-3";
@@ -73,7 +72,33 @@ export function ClusterStrip() {
   );
 }
 
-function Meter({ label, used, total, fmt, tone }: { label: string; used: number; total: number; fmt: (n: number) => string; tone: string }) {
+/** 노드 추이를 시각마다 더한 사용률 (0~1). which 1 = CPU(마이크로코어), 2 = 메모리(바이트) */
+function trendOf(h: NodeHistory | undefined, which: 1 | 2, total: number): number[] {
+  if (!h || total <= 0) return [];
+  const sum = new Map<number, number>();
+  for (const n of h.items) for (const p of n.points) sum.set(p[0], (sum.get(p[0]) ?? 0) + p[which]);
+  const scale = which === 1 ? 1e6 : 1;
+  return [...sum.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v / scale / total);
+}
+
+/** 24시간 사용률 선. 위아래는 0~100% */
+function Spark({ values, stroke, label }: { values: readonly number[]; stroke: string; label: string }) {
+  if (values.length < 2) return null;
+  const w = 200;
+  const h = 32;
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - Math.min(1, Math.max(0, v)) * h).toFixed(1)}`).join(" ");
+  return (
+    <span className="flex items-center gap-2">
+      <span className="shrink-0 text-xs text-ink-3">24시간</span>
+      <svg role="img" aria-label={label} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={`h-8 min-w-0 flex-1 ${stroke}`}>
+        <polyline points={`0,${h} ${pts} ${w},${h}`} fill="currentColor" fillOpacity={0.12} stroke="none" />
+        <polyline points={pts} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      </svg>
+    </span>
+  );
+}
+
+function Meter({ label, used, total, fmt, tone, trend }: { label: string; used: number; total: number; fmt: (n: number) => string; tone: string; trend?: ReactNode }) {
   const ratio = total > 0 ? used / total : 0;
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -87,6 +112,7 @@ function Meter({ label, used, total, fmt, tone }: { label: string; used: number;
         <span className={`block h-full rounded-full ${ratio >= WARN_AT ? "bg-st-degraded" : tone}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} />
       </span>
       <p className="tnum text-xs text-ink-3">{`사용 ${fmt(used)} · 할당 가능 ${fmt(total)}`}</p>
+      {trend}
     </div>
   );
 }
@@ -111,9 +137,8 @@ function sumUsage(nodes: readonly Resource[], usage: ReadonlyMap<string, NodeUsa
 
 function useNodes() {
   const [url] = useUrlState();
-  const live = useLiveValues();
   const nodes = useQuery(kindResourcesQuery("Node", null, url.at)).data?.items;
-  const usage = useQuery({ ...nodeUsageQuery(url.at, live), retry: false }).data;
+  const usage = useQuery({ ...nodeUsageQuery(url.at, true), retry: false }).data;
   const byName = new Map((usage?.items ?? []).map((u) => [u.node, u]));
   return { nodes, byName, has: (usage?.items.length ?? 0) > 0 };
 }
@@ -122,6 +147,8 @@ function useNodes() {
 export function ResourceUse() {
   const [url] = useUrlState();
   const { nodes, byName, has } = useNodes();
+  const canTrend = useQuery(metaQuery(url.at)).data?.nodeHistory === true && url.at === null;
+  const history = useQuery({ ...nodeHistoryQuery(24 * 60, canTrend), retry: false }).data;
   if (!nodes || !has) return null;
   const s = sumUsage(nodes, byName);
   if (s.cpuCap === 0 && s.memCap === 0) return null;
@@ -134,8 +161,8 @@ export function ResourceUse() {
         </Link>
       </div>
       <div className="grid gap-6 px-5 pb-5 sm:grid-cols-2">
-        <Meter label="CPU" used={s.cpu} total={s.cpuCap} fmt={(n) => `${coresText(n)}코어`} tone="bg-accent" />
-        <Meter label="메모리" used={s.mem} total={s.memCap} fmt={bytesText} tone="bg-st-healthy" />
+        <Meter label="CPU" used={s.cpu} total={s.cpuCap} fmt={(n) => `${coresText(n)}코어`} tone="bg-accent" trend={<Spark values={trendOf(history, 1, s.cpuCap)} stroke="text-accent" label="CPU 사용률 24시간" />} />
+        <Meter label="메모리" used={s.mem} total={s.memCap} fmt={bytesText} tone="bg-st-healthy" trend={<Spark values={trendOf(history, 2, s.memCap)} stroke="text-st-healthy" label="메모리 사용률 24시간" />} />
       </div>
     </section>
   );
