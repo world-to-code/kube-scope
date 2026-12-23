@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { storyQuery } from "../../api/queries";
 import type { StoryResponse } from "../../api/types";
 import { JailStories } from "../security/JailStories";
-import { ChevronDownIcon, GraphIcon, InfoIcon, PauseIcon, PlayIcon, StepBackIcon, StepForwardIcon } from "../../components/icons";
+import { ChevronDownIcon, GraphIcon, InfoIcon, PauseIcon, PlayIcon, ShieldIcon, StepBackIcon, StepForwardIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { ErrorState, SkeletonBlock } from "../../components/States";
 import { StatusPill } from "../../components/StatusIcon";
@@ -57,6 +57,12 @@ const MARK: Record<MarkTone, string> = { error: "bg-st-error", warn: "bg-st-degr
 
 const btn = "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold whitespace-nowrap text-ink hover:bg-raised disabled:opacity-40";
 const iconBtn = "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface text-ink hover:bg-raised disabled:opacity-40";
+
+/** 장애 시작에서 얼마나 떨어졌나: "장애 1분 뒤", "장애 30초 전" */
+function relativeToIncident(ms: number): string {
+  if (Math.abs(ms) < 1000) return "장애 시작";
+  return `장애 ${formatElapsed(Math.abs(ms))} ${ms > 0 ? "뒤" : "전"}`;
+}
 
 function Replay({ story, from, live }: { story: StoryResponse; from: string; live: boolean }) {
   const [sp, setSp] = useSearchParams();
@@ -198,6 +204,9 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   // 격리 이벤트(Quarantined)가 있으면 보안 화면의 사건 경과로 잇는다
   const [jailOpen, setJailOpen] = useState(false);
   const via = readVia(sp.get("via"));
+  // 장애에서 열었으면 처음 받은 t 가 장애 시작이다 (재생하면서 주소의 t 는 바뀔 수 있다)
+  const [incidentStart] = useState(() => parseTime(sp.get("t")));
+  const incidentAt = via === "incidents" ? incidentStart : null;
   const viaLink = (() => {
     const q = new URLSearchParams(VIA_LABEL[via].search ?? "");
     if (sp.get("namespace")) q.set("namespace", sp.get("namespace") ?? "");
@@ -246,6 +255,12 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
   const deploys = story.deploys ?? [];
   const lastDeploy = deploys[deploys.length - 1];
   const lastDeployMs = lastDeploy ? parseTime(lastDeploy.deployedAt) : null;
+  const pctOf = (t: number) => Math.min(100, Math.max(0, ((t - domain.from) / Math.max(1, domain.to - domain.from)) * 100));
+  // 재생 막대 위의 이름표: 마지막 배포, 장애에서 왔으면 장애 시작
+  const pins = [
+    ...(lastDeployMs !== null && lastDeployMs >= domain.from && lastDeployMs <= domain.to && lastDeploy ? [{ at: lastDeployMs, label: `배포 ${shortRevision(lastDeploy.revision)}`, tone: "accent" as const }] : []),
+    ...(incidentAt !== null && incidentAt >= domain.from && incidentAt <= domain.to ? [{ at: incidentAt, label: "장애 시작", tone: "error" as const }] : []),
+  ];
   const windowButtons = (
     <span className="flex flex-wrap items-center gap-2">
       <button type="button" className={btn} onClick={widen} disabled={win.to - win.from >= MAX_SPAN}>
@@ -310,8 +325,8 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
             {headline.text}
           </p>
           {jailed.length > 0 ? (
-            <p role="note" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-l-4 border-line border-l-st-error bg-surface px-3 py-2 text-sm">
-              <span className="font-bold text-st-error">{`🔒 이 구간에 보안 탐지로 격리된 파드가 있습니다: ${jailed.join(", ")}`}</span>
+            <p role="note" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-st-error-soft px-3 py-2 text-sm">
+              <span className="inline-flex items-center gap-1.5 font-bold text-st-error"><ShieldIcon width={15} height={15} />{`이 구간에 보안 탐지로 격리된 파드가 있습니다: ${jailed.join(", ")}`}</span>
               <span className="text-ink-2">
                 {story.steps.some((x) => x.type === "security")
                   ? "파드 안에서 실행한 명령과 Tetragon 차단, 누가 격리했는지는 단계 기록에 시각 순으로 있습니다. 알림·조사·격리 뒤에 생긴 일까지 한 번에 보려면 사건 경과를 펼치세요."
@@ -410,8 +425,8 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
         </header>
 
         {/* ---- 재생 ---- */}
-        <div className={`z-30 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 border-y border-line-strong bg-surface px-5 py-2 ${dockMode ? "relative" : "sticky top-0"}`} role="group" aria-label="재생">
-          <div className="flex items-center gap-1.5">
+        <div className={`z-30 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-y border-line bg-surface px-5 py-2.5 ${dockMode ? "relative" : "sticky top-0"}`} role="group" aria-label="재생">
+          <div className="flex items-center gap-1">
             <button type="button" className={iconBtn} onClick={() => stepBy(-1)} aria-label="이전 단계" title="이전 단계 (←)">
               <StepBackIcon width={16} height={16} />
             </button>
@@ -419,16 +434,69 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
               type="button"
               onClick={togglePlay}
               aria-pressed={playing}
+              aria-label={playing ? "일시정지" : atEnd ? "다시 재생" : "재생"}
               title="재생 / 일시정지 (스페이스)"
-              className="inline-flex h-9 w-[104px] shrink-0 items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-sm font-bold text-primary-ink hover:opacity-90"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary text-primary-ink hover:opacity-90"
             >
-              {playing ? <PauseIcon width={15} height={15} /> : <PlayIcon width={15} height={15} />}
-              {playing ? "일시정지" : atEnd ? "다시 재생" : "재생"}
+              {playing ? <PauseIcon width={16} height={16} /> : <PlayIcon width={16} height={16} />}
             </button>
             <button type="button" className={iconBtn} onClick={() => stepBy(1)} aria-label="다음 단계" title="다음 단계 (→)">
               <StepForwardIcon width={16} height={16} />
             </button>
           </div>
+          <div className="flex min-w-[112px] flex-col leading-tight" aria-live={playing ? "off" : "polite"} data-testid="state-at">
+            <span className="tnum font-mono text-lg font-semibold text-ink">{formatClock(cursor, refTime)}</span>
+            <span className="tnum text-xs whitespace-nowrap text-ink-3">
+              {incidentAt !== null ? `${relativeToIncident(cursor - incidentAt)} · ` : ""}
+              {speed}배속
+              {state.desired !== null ? (
+                <>
+                  {" · 준비 "}
+                  <b className={state.ready !== null && state.ready < state.desired ? "text-st-degraded" : "text-ink-2"}>{state.ready ?? "—"}</b>/{state.desired}
+                </>
+              ) : null}
+              <span className="sr-only">{` Pod ${state.pods.length}개${state.pods.length > 0 ? `: ${summarizePods(state.pods)}` : ""}`}</span>
+            </span>
+          </div>
+          {dockMode ? null : <span className="ml-auto flex sm:hidden">{settings}</span>}
+          <label className="relative block h-11 min-w-[200px] flex-1 max-sm:order-last max-sm:basis-full">
+            <span className="sr-only">재연 시각</span>
+            <span className="pointer-events-none absolute inset-x-2 top-0 h-4" aria-hidden>
+              {pins.map((p) => (
+                <span key={p.label} className={`absolute top-0 -translate-x-1/2 text-[11px] font-semibold whitespace-nowrap ${p.tone === "error" ? "text-st-error" : "text-accent"}`} style={{ left: `${pctOf(p.at)}%` }}>
+                  {p.label}
+                </span>
+              ))}
+            </span>
+            <span className="pointer-events-none absolute inset-x-2 top-[26px] h-1 rounded-full bg-line" aria-hidden>
+              {incidentAt !== null && incidentAt <= domain.to ? <span className="absolute inset-y-0 right-0 rounded-r-full bg-st-error-soft" style={{ left: `${pctOf(incidentAt)}%` }} /> : null}
+              <span className="absolute inset-y-0 left-0 rounded-l-full bg-ink" style={{ width: `${pctOf(cursor)}%` }} />
+              <span className="absolute inset-x-0 -top-[5px] h-3.5" data-testid="slider-marks">
+                {marks
+                  .filter((m) => m.tone !== "info")
+                  .map((m) => (
+                    <span key={m.at} className={`absolute top-1/2 size-1.5 -translate-1/2 rounded-full ring-2 ring-surface ${MARK[m.tone]}`} style={{ left: `${pctOf(m.at)}%` }} />
+                  ))}
+              </span>
+              {pins.map((p) => (
+                <span key={p.label} className={`absolute -top-2 h-5 w-px ${p.tone === "error" ? "bg-st-error" : "bg-accent"}`} style={{ left: `${pctOf(p.at)}%` }} />
+              ))}
+              <span className="absolute -top-2.5 h-6 w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: `${pctOf(cursor)}%` }}>
+                <span className="absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 rounded-full border-2 border-ink bg-surface" />
+              </span>
+            </span>
+            <input
+              type="range"
+              className="peer absolute inset-x-0 top-3 h-7 w-full cursor-pointer opacity-0"
+              min={domain.from}
+              max={domain.to}
+              step={1000}
+              value={cursor}
+              aria-valuetext={formatClock(cursor, refTime)}
+              onChange={(e) => seek(Number(e.target.value))}
+            />
+            <span className="pointer-events-none absolute inset-x-0 top-3 h-7 rounded-md peer-focus-visible:outline-2 peer-focus-visible:outline-accent" aria-hidden />
+          </label>
           <select
             aria-label="재생 속도"
             title="실제 시간의 몇 배로 재생할지. 일이 몰린 곳은 하나씩 볼 수 있게 더 천천히 갑니다"
@@ -438,43 +506,12 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
           >
             {SPEEDS.map((s) => (
               <option key={s} value={s}>
-                {s}배속
+                {s}×
               </option>
             ))}
           </select>
-          {dockMode ? null : <span className="ml-auto flex sm:hidden">{settings}</span>}
-          <label className="relative flex min-w-[160px] flex-1 items-center max-sm:order-last max-sm:basis-full gap-2 text-sm text-ink-2">
-            <span className="sr-only">재연 시각</span>
-            {/* 손잡이의 절반(8px)만큼 안쪽이 실제로 움직이는 폭이다 */}
-            <span className="pointer-events-none absolute inset-x-2 top-0 h-2" aria-hidden data-testid="slider-marks">
-              {marks.map((m) => (
-                <span key={m.at} className={`absolute h-2 w-[3px] -translate-x-1/2 rounded-full ${MARK[m.tone]}`} style={{ left: `${((m.at - domain.from) / (domain.to - domain.from)) * 100}%` }} />
-              ))}
-            </span>
-            <input
-              type="range"
-              className="h-9 min-w-0 flex-1 accent-[var(--accent)]"
-              min={domain.from}
-              max={domain.to}
-              step={1000}
-              value={cursor}
-              aria-valuetext={formatClock(cursor, refTime)}
-              onChange={(e) => seek(Number(e.target.value))}
-            />
-          </label>
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-sm" aria-live={playing ? "off" : "polite"} data-testid="state-at">
-            <span className="tnum text-lg font-bold text-ink">{formatClock(cursor, refTime)}</span>
-            {state.desired !== null ? (
-              <span className="tnum whitespace-nowrap text-ink-2">
-                준비 <span className={`font-bold ${state.ready !== null && state.ready < state.desired ? "text-st-degraded" : "text-ink"}`}>{state.ready ?? "—"}</span>/{state.desired}
-              </span>
-            ) : null}
-            <span className="min-w-0 truncate text-ink-2 max-2xl:sr-only" title={state.pods.map((p) => p.name).join("\n")}>
-              Pod {state.pods.length}개{state.pods.length > 0 ? `: ${summarizePods(state.pods)}` : ""}
-            </span>
-          </div>
           {state.status ? <span className="max-sm:hidden" title={state.reason || undefined}><StatusPill status={state.status} /></span> : null}
-          <Link to={{ pathname: "/explore", search: `?${exploreSearch.toString()}` }} className="inline-flex h-9 shrink-0 items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-accent hover:underline" title="관계 그래프에서 이 시각의 클러스터 상태를 봅니다">
+          <Link to={{ pathname: "/explore", search: `?${exploreSearch.toString()}` }} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-sm font-semibold whitespace-nowrap text-ink hover:bg-raised" title="관계 그래프에서 이 시각의 클러스터 상태를 봅니다">
             <GraphIcon width={15} height={15} />이 시각의 클러스터
           </Link>
           <span className={dockMode ? "flex" : "hidden sm:flex"}>{settings}</span>

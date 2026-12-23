@@ -6,14 +6,13 @@ function openIds(api: DockviewApi): PanelId[] {
   return api.panels.map((p) => p.id).filter(isPanelId);
 }
 
-/** 기본 배치: 왼쪽에 그림(관계 재연 · Pod 별 생애 · 파드 수 흐름 탭), 오른쪽에 단계 기록과 이 시각의 상태 탭. */
+/** 기본 배치: 왼쪽에 그림(관계 재연 · Pod 별 생애 탭), 오른쪽에 단계 기록과 이 시각의 상태 탭. 파드 수 흐름은 Pod 별 생애와 겹쳐 설정에서 켠다. */
 function applyDefault(api: DockviewApi): void {
   const add = (id: PanelId, position?: { referencePanel: PanelId; direction: "right" | "within" }, inactive = false) =>
     api.addPanel({ id, component: id, title: PANEL_TITLE[id], ...(position ? { position } : {}), inactive });
   add("scene");
   add("steps", { referencePanel: "scene", direction: "right" });
   add("lanes", { referencePanel: "scene", direction: "within" }, true);
-  add("count", { referencePanel: "scene", direction: "within" }, true);
   add("state", { referencePanel: "steps", direction: "within" }, true);
   // 그림이 주인공이다. 단계 기록은 한 줄을 읽을 만큼만.
   if (api.width > 0) api.getPanel("steps")?.group.api.setSize({ width: Math.round(Math.min(api.width * 0.3, 440)) });

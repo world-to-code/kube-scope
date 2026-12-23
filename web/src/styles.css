@@ -682,11 +682,13 @@
   border: 1px solid var(--accent);
 }
 .seg-started {
-  background: var(--st-healthy-soft);
+  background: var(--surface);
   border: 1.5px solid var(--st-healthy);
 }
+/* 가장 긴 칸이라 진한 덩어리가 되지 않게 옅게 채운다 */
 .seg-ready {
-  background: var(--st-healthy);
+  background: color-mix(in srgb, var(--st-healthy) 28%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--st-healthy) 55%, var(--surface));
 }
 .seg-killing {
   background: repeating-linear-gradient(45deg, var(--st-terminating) 0 3px, var(--st-terminating-soft) 3px 7px);
