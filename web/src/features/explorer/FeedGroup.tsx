@@ -1,3 +1,4 @@
+import { useTimeline } from "../../lib/useTimeline";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { ResourceRef } from "../../api/types";
@@ -279,17 +280,25 @@ export function HourBars({ buckets, refTime, label, onPick }: { buckets: readonl
 
 /** 기록의 두 탭: 변화 · 이벤트 */
 export function FeedTabs({ value, onChange }: { value: "changes" | "events"; onChange: (v: "changes" | "events") => void }) {
+  // 탭 옆 수는 시간 막대와 같은 질의(같은 창)의 합: 변화 수, 경고 이벤트 수
+  const buckets = useTimeline().timeline.data?.buckets;
+  const total = (k: "changes" | "warnings") => (buckets ? buckets.reduce((n, b) => n + b[k], 0) : null);
   // 탭 줄 모양은 장애 상세와 같다
   const tabs = [
-    { id: "changes", label: "변화" },
-    { id: "events", label: "이벤트" },
+    { id: "changes", label: "변화", count: total("changes"), warn: false, title: "시간 막대 구간의 변화 수" },
+    { id: "events", label: "이벤트", count: total("warnings"), warn: true, title: "시간 막대 구간의 경고 이벤트 수" },
   ] as const;
   return (
     <div className="mx-4 flex shrink-0 items-end gap-1 border-b border-line pt-1.5 @2xl:mx-5">
       <div role="tablist" aria-label="기록" className="flex gap-1">
         {tabs.map((t) => (
-          <button key={t.id} type="button" role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={`-mb-px h-11 border-b-2 px-3 text-sm ${value === t.id ? "border-ink font-bold text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
+          <button key={t.id} type="button" role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={`-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm ${value === t.id ? "border-ink font-bold text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
             {t.label}
+            {t.count ? (
+              <span title={t.title} className={`tnum rounded-full px-1.5 text-xs font-bold ${t.warn ? "bg-st-degraded text-white" : "bg-raised text-ink-2"}`}>
+                {t.count > 999 ? "999+" : t.count}
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
