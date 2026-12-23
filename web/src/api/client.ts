@@ -67,6 +67,7 @@ import type {
   NodeShellResult,
   TerminalOpenResult,
   TerminalSession,
+  TerminalSessionLine,
   ChangesParams,
   ChangesResponse,
   EventsParams,
@@ -965,6 +966,13 @@ export const api = {
   terminalSessions: (signal?: AbortSignal) =>
     getJson<{ sessions: TerminalSession[] }>(
       "/access/terminal/sessions",
+      {},
+      signal,
+    ),
+
+  terminalSessionLines: (session: string, signal?: AbortSignal) =>
+    getJson<{ lines: TerminalSessionLine[] }>(
+      `/access/terminal/sessions/${encodeURIComponent(session)}`,
       {},
       signal,
     ),

@@ -503,6 +503,9 @@ alter table audit_log add column if not exists actor_login text not null default
 create index if not exists audit_log_ts on audit_log (ts desc);
 -- 내 kubectl 터미널 기록 (12-23)
 create index if not exists audit_log_terminal on audit_log (actor_id, ts desc) where action like 'terminal.%';
+-- 내 터미널 세션: kubectl, 노드 셸, Pod 터미널 (12-24)
+create index if not exists audit_log_sessions on audit_log (actor_id, ts desc)
+  where (action like 'terminal.%' or action like 'node.shell%' or action like 'pod.exec%');
 -- 챗봇 질문 감사: 질문의 답(chatbot.answer, target = 질문 ID)과 질문 토큰으로 부른 도구(actor_login = chatbot:question/<ID>)
 create index if not exists audit_log_answer on audit_log (target) where action = 'chatbot.answer';
 create index if not exists audit_log_question_tool on audit_log (actor_login) where action = 'mcp.tool';

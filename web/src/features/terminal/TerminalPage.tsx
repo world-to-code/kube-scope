@@ -7,16 +7,16 @@ import {
   namespacesQuery,
   terminalSessionsQuery,
 } from "../../api/queries";
-import type { TerminalOpenResult, TerminalSession } from "../../api/types";
+import type { TerminalOpenResult } from "../../api/types";
 import type { TerminalScreenProps } from "../../components/TerminalScreen";
 import { EmptyState } from "../../components/States";
 import { CLUSTER_NAMESPACE_PARAM } from "../../lib/kinds";
 import { useUrlState } from "../../lib/params";
 import { endText } from "../../lib/terminal";
-import { formatFull, parseTime } from "../../lib/time";
 import { useUnsaved } from "../../lib/unsaved";
 import { NodeShellPanel } from "../inspect/NodeShellPanel";
 import { NodeRow } from "./NodeRow";
+import { RecentSessions } from "./RecentSessions";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 
 const TerminalScreen = lazy<React.ComponentType<TerminalScreenProps>>(
@@ -64,7 +64,7 @@ export default function TerminalPage() {
         <p className="text-ink-2">
           클러스터 안에서 kubectl 을 칩니다. kubeconfig 나 토큰은 필요 없고,
           당신의 쿠버네티스 신원과 KubeScope 권한으로 실행합니다. 친 줄과 바꾸는
-          요청은 감사 기록에 남습니다.
+          요청은 감사 기록에 남고, 내 세션은 아래 최근 세션에서 다시 봅니다.
         </p>
       </header>
 
@@ -189,7 +189,7 @@ export default function TerminalPage() {
         </section>
       </div>
 
-      <RecentSessions />
+      <RecentSessions live={tabs.length > 0} />
     </div>
   );
 }
@@ -254,9 +254,13 @@ function KubectlSession({ namespace }: { namespace: string }) {
                 container: state.pod.container,
                 context: namespace,
               }}
-              onReady={() =>
-                setState((s) => (s.at === "open" ? { ...s, ready: true } : s))
-              }
+              onReady={() => {
+                setState((s) => (s.at === "open" ? { ...s, ready: true } : s));
+                // 새 세션이 최근 세션에 "열림" 으로 보이게
+                void queryClient.invalidateQueries({
+                  queryKey: terminalSessionsQuery().queryKey,
+                });
+              }}
               onEnd={(reason) => {
                 setState({ at: "ended", reason });
                 void queryClient.invalidateQueries({
@@ -299,70 +303,5 @@ function KubectlSession({ namespace }: { namespace: string }) {
         ) : null}
       </div>
     </div>
-  );
-}
-
-const REASONS: Record<string, string> = {
-  ended: "셸 종료",
-  idle: "입력 없음",
-  timeout: "시간 끝",
-  access_lost: "권한 바뀜",
-  lost: "연결 끊김",
-  shutdown: "서버 재시작",
-  forbidden: "권한 없음",
-  record_failed: "기록 실패",
-};
-
-function RecentSessions() {
-  const q = useQuery(terminalSessionsQuery());
-  const rows: TerminalSession[] = q.data?.sessions ?? [];
-  if (q.isError || rows.length === 0) return null;
-  const when = (v?: string) => {
-    const t = parseTime(v);
-    return t === null ? "" : formatFull(t);
-  };
-  return (
-    <section aria-label="최근 세션" className="flex flex-col gap-2">
-      <h2 className="font-bold">내 최근 kubectl 세션</h2>
-      <div className="overflow-x-auto rounded-lg border border-line">
-        <table className="w-full text-sm">
-          <thead className="bg-raised">
-            <tr>
-              <th className="px-3 py-2 text-left text-xs font-bold text-ink-2">
-                시작
-              </th>
-              <th className="px-3 py-2 text-left text-xs font-bold text-ink-2">
-                끝
-              </th>
-              <th className="px-3 py-2 text-right text-xs font-bold text-ink-2">
-                친 명령
-              </th>
-              <th className="px-3 py-2 text-right text-xs font-bold text-ink-2">
-                바꾼 요청
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((s) => (
-              <tr key={s.session} className="border-t border-line">
-                <td className="tnum px-3 py-2 whitespace-nowrap">
-                  {when(s.started)}
-                </td>
-                <td className="tnum px-3 py-2 whitespace-nowrap text-ink-2">
-                  {s.ended
-                    ? `${when(s.ended)}${s.reason ? ` · ${REASONS[s.reason] ?? s.reason}` : ""}`
-                    : "열림"}
-                </td>
-                <td className="tnum px-3 py-2 text-right">{s.commands}</td>
-                <td className="tnum px-3 py-2 text-right">{s.changes}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-ink-3">
-        친 명령과 요청 하나하나는 관리자가 감사 기록에서 봅니다.
-      </p>
-    </section>
   );
 }

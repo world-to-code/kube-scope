@@ -1414,11 +1414,29 @@ export interface TerminalOpenResult {
 /** 내 kubectl 터미널 하나의 요약. */
 export interface TerminalSession {
   session: string;
+  /** kubectl 터미널, 노드 셸, Pod 터미널 */
+  kind: "kubectl" | "node" | "pod";
+  /** 노드 이름이나 "네임스페이스/Pod" (kubectl 은 없음) */
+  target?: string;
+  container?: string;
   started: string;
   ended?: string;
+  /** 마지막으로 기록이 남은 때 */
+  last: string;
   reason?: string;
   commands: number;
   changes: number;
+  denied: number;
+}
+
+/** 내 터미널 세션 안의 한 줄: 친 명령, 바꾸는 요청, 막힌 요청 */
+export interface TerminalSessionLine {
+  at: string;
+  type: "command" | "change" | "denied";
+  text: string;
+  approx?: boolean;
+  cancelled?: boolean;
+  reason?: string;
 }
 
 export interface NodeShellResult {
