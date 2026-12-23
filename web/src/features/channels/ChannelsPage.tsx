@@ -37,30 +37,46 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
   const units = (directory.data?.units ?? []).filter((u) => u.can.includes("channel.manage"));
   const channels = all.filter((c) => !c.room);
   const rooms = all.filter((c) => c.room);
+  const [creating, setCreating] = useState(false);
   return (
     <>
-      <div>
-        <p className="text-sm text-ink-2">Alertmanager 와 챗봇의 알림이 모이는 곳입니다. 관리자가 채널마다 어떤 알림을 받을지 라벨 조건으로 정합니다.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-ink">채널</h1>
+          <p className="mt-1 text-sm text-ink-2">Alertmanager 와 챗봇의 알림이 모이는 곳입니다. 관리자가 채널마다 어떤 알림을 받을지 라벨 조건으로 정합니다.</p>
+        </div>
+        {units.length > 0 ? (
+          <button type="button" onClick={() => setCreating(true)} className={PRIMARY}>
+            채널 만들기
+          </button>
+        ) : null}
       </div>
       {channels.length === 0 ? (
         <EmptyState title="볼 수 있는 채널이 없습니다" hint={units.length > 0 ? "아래에서 채널을 만드세요." : "채널을 볼 권한(채널 보기)을 관리자에게 요청하세요."} />
       ) : (
-        <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-surface">
-          {channels.map((c) => (
-            <li key={c.id}>
-              <Link to={`/channels/${encodeURIComponent(c.id)}`} className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 hover:bg-raised">
-                <span className="min-w-0">
-                  <span className="block font-bold break-all text-ink">{c.name}</span>
-                  {c.description ? <span className="block text-sm text-ink-3">{c.description}</span> : null}
-                </span>
-                <span className="flex items-center gap-2 text-sm">
-                  {c.firing > 0 ? <span className="rounded-full bg-st-error-soft px-2 py-px font-bold text-st-error">{`발생 중 ${c.firing}`}</span> : null}
-                  {c.unread > 0 ? <span className="rounded-full bg-accent-soft px-2 py-px font-bold text-accent">{`새 글 ${c.unread}`}</span> : <span className="text-ink-3">새 글 없음</span>}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <div className="overflow-hidden rounded-lg border border-line bg-surface">
+          <div aria-hidden className={`${LIST_GRID} hidden border-b border-line bg-raised px-5 py-2 text-xs font-semibold text-ink-3 md:grid`}>
+            <span>채널</span>
+            <span>받는 것</span>
+            <span>발생 중</span>
+            <span>새 글</span>
+          </div>
+          <ul className="flex flex-col divide-y divide-line">
+            {channels.map((c) => (
+              <li key={c.id}>
+                <Link to={`/channels/${encodeURIComponent(c.id)}`} className={`${LIST_GRID} grid items-center gap-y-1.5 px-5 py-3 hover:bg-raised`}>
+                  <span className="min-w-0">
+                    <span className="block font-bold break-all text-ink">{c.name}</span>
+                    {c.description ? <span className="block text-sm text-ink-3">{c.description}</span> : null}
+                  </span>
+                  <RouteChips routes={c.routes} />
+                  <span className="text-sm">{c.firing > 0 ? <span className="tnum rounded-full bg-st-error-soft px-2 py-px font-bold text-st-error">{`발생 중 ${c.firing}`}</span> : <span className="text-ink-3">—</span>}</span>
+                  <span className="text-sm">{c.unread > 0 ? <span className="tnum rounded-full bg-accent-soft px-2 py-px font-bold text-accent">{`새 글 ${c.unread}`}</span> : <span className="text-ink-3">새 글 없음</span>}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {rooms.length > 0 ? (
         <section aria-labelledby="rooms-title" className="flex flex-col gap-2">
@@ -86,7 +102,13 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
           </ul>
         </section>
       ) : null}
-      {units.length > 0 ? <CreateChannel units={units} /> : null}
+      {units.length > 0 && creating ? (
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]" onClick={(e) => e.target === e.currentTarget && setCreating(false)}>
+          <div role="dialog" aria-modal="true" aria-label="채널 만들기" className="pop-in w-full max-w-2xl" onKeyDown={(e) => e.key === "Escape" && setCreating(false)}>
+            <CreateChannel units={units} onClose={() => setCreating(false)} />
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }
@@ -138,7 +160,27 @@ function RoomHeader({ channel }: { channel: Channel }) {
   );
 }
 
-function CreateChannel({ units }: { units: { id: string; name: string }[] }) {
+const LIST_GRID = "grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_96px_96px]";
+const SOURCE_SHORT: Record<string, string> = { any: "모든 알림", alertmanager: "Alertmanager", chatops: "챗봇", siem: "보안 관제" };
+
+/** 채널이 받는 것: 조건마다 칩. 관리할 수 없으면 조건을 받지 못해 비워 둔다. 조건이 없으면 글이 들어올 길이 없다. */
+function RouteChips({ routes }: { routes: Channel["routes"] }) {
+  if (routes === null) return <span className="text-sm text-ink-3">—</span>;
+  if (routes.length === 0)
+    return <span className="inline-flex w-fit rounded-full bg-st-degraded-soft px-2 py-px text-xs font-bold text-st-degraded">글이 들어올 길이 없음</span>;
+  return (
+    <span className="flex min-w-0 flex-wrap gap-1">
+      {routes.map((r, i) => (
+        <span key={i} className="inline-flex max-w-full items-center gap-1 truncate rounded-full border border-line px-2 py-px text-xs text-ink-2">
+          <span className="font-semibold text-ink">{SOURCE_SHORT[r.source] ?? r.source}</span>
+          {r.matchers.map((m) => `${m.label}${m.op}${m.value}`).join(", ")}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function CreateChannel({ units, onClose }: { units: { id: string; name: string }[]; onClose: () => void }) {
   const [unit, setUnit] = useState(units[0]?.id ?? "");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -146,8 +188,13 @@ function CreateChannel({ units }: { units: { id: string; name: string }[] }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   return (
-    <section className="rounded-lg border border-line bg-surface">
-      <h2 className="border-b border-line px-5 py-3 text-base font-bold text-ink">채널 만들기</h2>
+    <section className="rounded-lg border border-line bg-surface shadow-pop">
+      <div className="flex items-center justify-between border-b border-line px-5 py-3">
+        <h2 className="text-base font-bold text-ink">채널 만들기</h2>
+        <button type="button" onClick={onClose} aria-label="닫기" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-ink">
+          ×
+        </button>
+      </div>
       <form
         className="flex flex-wrap items-end gap-3 px-5 py-4"
         onSubmit={(e) => {
@@ -171,7 +218,7 @@ function CreateChannel({ units }: { units: { id: string; name: string }[] }) {
         </label>
         <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm text-ink-2">
           이름
-          <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="예: demo 알림" className={FIELD} />
+          <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="예: demo 알림" className={FIELD} autoFocus />
         </label>
         <label className="flex min-w-[240px] flex-[2] flex-col gap-1 text-sm text-ink-2">
           설명 (선택)

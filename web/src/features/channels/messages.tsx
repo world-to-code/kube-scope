@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { api } from "../../api/client";
 import { accessMeQuery } from "../../api/queries";
 import type { Channel, ChannelMessage, ChannelRoute } from "../../api/types";
-import { BotIcon, ChevronRightIcon } from "../../components/icons";
+import { BotIcon, ChevronRightIcon, ShieldIcon } from "../../components/icons";
 import { SlackInline, SlackText } from "../../components/SlackText";
 import { fixIdOf, hhmm, jailOf, PICKUP_MS, tone, when, type Jailed } from "../../lib/chat";
 import { alertTarget, findLink, incidentsLink } from "../../lib/recordLinks";
@@ -32,7 +32,8 @@ export function Jail({ m, jailed }: { m: ChannelMessage; jailed: Jailed }) {
       title={`${q.pod.name}: 격리 근거·시각·지금 상태 보기`}
       className={`inline-flex items-center gap-1 rounded-full px-2 py-px text-xs font-bold hover:underline ${q.state === "held" ? "bg-st-error-soft text-st-error" : "bg-raised text-ink-2"}`}
     >
-      {`🔒 ${label}`}
+      <ShieldIcon width={12} height={12} aria-hidden />
+      {label}
     </Link>
   );
 }
@@ -49,7 +50,7 @@ export function Judged({ m }: { m: ChannelMessage }) {
       to={`/security?${sp.toString()}`}
       onClick={(e) => e.stopPropagation()}
       title="판단 이유(신호와 점수)와 실행한 명령 보기"
-      className="inline-flex items-center gap-1 rounded-full bg-raised px-2 py-px text-xs font-bold text-accent hover:underline"
+      className="inline-flex items-center gap-1 rounded-full bg-raised px-2 py-px text-xs font-bold text-link hover:underline"
     >
       판단 근거 보기
     </Link>
@@ -82,7 +83,7 @@ export function AlertCard({
     .join("/");
   return (
     <article
-      className={`rounded-md border border-l-4 border-line bg-surface ${t.bar}`}
+      className="rounded-md border border-line bg-surface"
     >
       <div className="flex items-center hover:bg-raised">
         <button

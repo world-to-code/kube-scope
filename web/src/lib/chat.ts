@@ -50,37 +50,32 @@ const SEVERITY_TEXT: Record<string, string> = {
 export function tone(
   m: ChannelMessage,
   open = false,
-): { text: string; badge: string; bar: string; hint?: string } {
+): { text: string; badge: string; hint?: string } {
   if (m.status === "resolved" && open)
     return {
       text: "알림 멈춤",
       badge: "bg-st-degraded-soft text-st-degraded",
-      bar: "border-l-st-degraded",
       hint: "알림 조건은 멈췄지만 파드가 아직 격리 중입니다. 조사를 마치고 격리 파드를 지우면 끝납니다.",
     };
   if (m.status === "resolved")
     return {
       text: "해소됨",
       badge: "bg-st-healthy-soft text-st-healthy",
-      bar: "border-l-st-healthy",
       hint: "알림 조건이 더는 맞지 않습니다.",
     };
   if (m.severity === "critical")
     return {
       text: "심각",
       badge: "bg-st-error-soft text-st-error",
-      bar: "border-l-st-error",
     };
   if (m.severity === "warning")
     return {
       text: "경고",
       badge: "bg-st-degraded-soft text-st-degraded",
-      bar: "border-l-st-degraded",
     };
   return {
     text: SEVERITY_TEXT[m.severity ?? ""] ?? (m.severity || "발생 중"),
     badge: "bg-st-unknown-soft text-st-unknown",
-    bar: "border-l-st-unknown",
   };
 }
 
