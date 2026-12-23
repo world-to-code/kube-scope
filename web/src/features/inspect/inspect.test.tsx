@@ -143,7 +143,7 @@ describe("자세히 보기", () => {
     stub(true);
     const user = userEvent.setup();
     page("/inspect/p1");
-    await user.click(await screen.findByRole("button", { name: "기록" }));
+    await user.click(await screen.findByRole("tab", { name: /^기록/ }));
     expect(screen.getByTestId("location")).toHaveTextContent("view=history");
     expect(within(screen.getByRole("list", { name: "상태와 이벤트" })).getByText(/Started container/)).toBeInTheDocument();
   });
@@ -186,7 +186,7 @@ describe("자세히 보기", () => {
       ["/access", "/inspect/p1"],
     );
     const at = () => screen.getByTestId("location").textContent;
-    await user.click(await screen.findByRole("button", { name: "YAML" }));
+    await user.click(await screen.findByRole("tab", { name: "YAML" }));
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     await user.click(within(screen.getByRole("navigation", { name: "위치" })).getAllByRole("link")[0] as HTMLElement);
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));

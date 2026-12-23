@@ -2,8 +2,12 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { useQuery } from "@tanstack/react-query";
 import { resourceDetailQuery } from "../../api/queries";
 import type { ResourceRef } from "../../api/types";
-import { ChangesIcon, ChevronRightIcon, FileIcon, LogsIcon, ShellIcon, YamlIcon } from "../../components/icons";
-import { KindBadge } from "../../components/KindBadge";
+import { ChevronRightIcon, LogsIcon, MoreIcon, ReplayIcon, ShellIcon } from "../../components/icons";
+import { KindGlyph } from "../../components/KindGlyph";
+import { STATUS_TEXT } from "../../components/statusClasses";
+import { TimeText } from "../../components/TimeText";
+import { STATUS_LABEL } from "../../lib/status";
+import { toIso } from "../../lib/time";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusPill } from "../../components/StatusIcon";
 import { containerNames } from "../../lib/containers";
@@ -12,7 +16,7 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { UNLINKED_KINDS } from "../../lib/graph";
 import { groupOfKind, summaryFacts } from "../../lib/resourceTable";
 import { useRefTime } from "../../lib/useRefTime";
-import { canReplay } from "../../lib/replay";
+import { canReplay, replaySearch } from "../../lib/replay";
 import { incidentsLink, workloadOf } from "../../lib/recordLinks";
 import { useFixesVisible } from "../../lib/useFixesVisible";
 import { useLiveValues } from "../../lib/useLiveValues";
@@ -29,11 +33,13 @@ import { YamlView } from "./YamlView";
 import { Timeline } from "../explorer/Timeline";
 import { INSPECT_FROM, readInspectFrom } from "../../lib/inspectFrom";
 
-const TAB = "inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-bold";
+const TAB = "inline-flex h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm font-bold";
+const HEAD_BUTTON = "inline-flex h-9 items-center gap-2 rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
+const CARD_COLS: Record<number, string> = { 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4" };
+const MENU_ITEM = "flex h-9 items-center rounded-md px-2.5 text-sm font-semibold text-ink hover:bg-raised";
 
 type View = "describe" | "logs" | "yaml" | "terminal" | "history";
-const VIEW_LABEL: Record<View, string> = { describe: "정보 (describe)", logs: "로그", yaml: "YAML", terminal: "터미널", history: "기록" };
-const VIEW_ICON: Record<View, typeof FileIcon> = { describe: FileIcon, logs: LogsIcon, yaml: YamlIcon, terminal: ShellIcon, history: ChangesIcon };
+const VIEW_LABEL: Record<View, string> = { describe: "정보", logs: "로그", yaml: "YAML", terminal: "터미널", history: "기록" };
 
 /** 리소스 하나를 전체 너비로 본다: 정보(describe), 로그, YAML, 터미널. */
 export default function InspectPage() {
@@ -92,94 +98,148 @@ export default function InspectPage() {
       : { pathname: "/inspect", search: carrySearch(url) };
   const workload = workloadOf(r, data.owners); // 장애와 수정안은 Pod 이 아니라 워크로드에 붙는다
 
+  const meta = summaryFacts(r, { refTime }).filter((f) => f.label === "노드" || f.label === "IP");
+  const since = r.observedAt;
+  const count = data.history.length + data.events.length;
+  // Pod 는 재연이 워크로드에 붙으므로 맨 위의 워크로드로 연다
+  const replayUid = canReplay(r.kind) ? r.uid : [...data.owners].reverse().find((o) => canReplay(o.kind))?.uid;
+  const replayTo = replayUid ? { pathname: `/replay/${encodeURIComponent(replayUid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at }) } : null;
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <header className="shrink-0 border-b border-line px-4 pt-3 sm:px-6">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <nav aria-label="위치" className="flex w-full min-w-0 items-center gap-1 text-sm text-ink-3">
-            {trail.map((t, i) => (
-              <span key={`${t}-${i}`} className="flex items-center gap-1">
-                {i === 0 ? (
-                  <Link
-                    to={home}
-                    onClick={(e) => {
-                      if (key === "default") return;
-                      e.preventDefault();
-                      back();
-                    }}
-                    className="font-semibold text-ink-2 hover:text-ink hover:underline"
-                  >
-                    {t}
-                  </Link>
-                ) : (
-                  <span>{t}</span>
-                )}
-                <ChevronRightIcon width={14} height={14} aria-hidden />
-              </span>
-            ))}
-            <span aria-current="page" className="truncate font-semibold text-ink">
-              {r.name}
+        <nav aria-label="위치" className="flex w-full min-w-0 items-center gap-1.5 text-sm text-ink-3">
+          {trail.map((t, i) => (
+            <span key={`${t}-${i}`} className="flex items-center gap-1.5">
+              {i === 0 ? (
+                <Link
+                  to={home}
+                  onClick={(e) => {
+                    if (key === "default") return;
+                    e.preventDefault();
+                    back();
+                  }}
+                  className="font-semibold text-link hover:underline"
+                >
+                  {t}
+                </Link>
+              ) : (
+                <span className="text-ink-2">{t}</span>
+              )}
+              <ChevronRightIcon width={14} height={14} aria-hidden />
             </span>
-          </nav>
-          <KindBadge kind={r.kind} />
-          <h2 className="display min-w-0 text-xl break-all text-ink">{r.name}</h2>
-          <StatusPill status={r.status} reason={r.reason} />
-          <span className="text-sm text-ink-3">
-            {namespaceLabel(r.namespace)}
-            {r.deleted ? ", 삭제됨" : ""}
+          ))}
+          <span aria-current="page" className="truncate text-ink-2">
+            {r.name}
           </span>
-          <span className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
-          {canReplay(workload.kind) ? (
-            <Link to={incidentsLink(workload)} className="text-sm font-bold text-link hover:underline">
-              장애 기록
-            </Link>
-          ) : null}
-          {!UNLINKED_KINDS.has(r.kind) ? (
-            <Link to={{ pathname: "/explore", search: carrySearch(url, { uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }} className="text-sm font-bold text-link hover:underline">
-              관계 그래프
-            </Link>
-          ) : null}
-          {group ? (
-            <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className="text-sm font-bold text-link hover:underline">
-              목록에서 보기
-            </Link>
-          ) : null}
-          </span>
+        </nav>
+        <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <KindGlyph kind={r.kind} size={26} className="shrink-0 text-ink-2" />
+              <h2 className="min-w-0 text-2xl leading-tight font-bold break-all text-ink">{r.name}</h2>
+              <span className="text-sm text-ink-3">
+                {r.kind}
+                {r.namespace ? ` · ${namespaceLabel(r.namespace)}` : ""}
+                {r.deleted ? " · 삭제됨" : ""}
+              </span>
+              <StatusPill status={r.status} reason={r.reason} />
+            </div>
+            <p className="tnum flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-2">
+              {meta.map((f) => (
+                <span key={f.label}>
+                  {f.label} <span className="text-ink">{f.value}</span>
+                </span>
+              ))}
+              {r.summary?.createdAt ? (
+                <span className="inline-flex items-baseline gap-1">
+                  <TimeText iso={r.summary.createdAt} relative={false} dated className="[&>span]:font-normal" /> 만들어짐
+                </span>
+              ) : null}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {views.includes("logs") ? (
+              <button type="button" onClick={() => show("logs")} className={HEAD_BUTTON}>
+                <LogsIcon width={16} height={16} />
+                로그
+              </button>
+            ) : null}
+            {views.includes("terminal") ? (
+              <button type="button" onClick={() => show("terminal")} className={HEAD_BUTTON}>
+                <ShellIcon width={16} height={16} />
+                터미널
+              </button>
+            ) : null}
+            {replayTo ? (
+              <Link to={replayTo} className={HEAD_BUTTON} title="이 워크로드에 일어난 일을 순서대로 봅니다">
+                <ReplayIcon width={16} height={16} />
+                재연
+              </Link>
+            ) : null}
+            <details className="relative">
+              <summary aria-label="더 보기" title="더 보기" className={`${HEAD_BUTTON} w-9 cursor-pointer list-none justify-center px-0 [&::-webkit-details-marker]:hidden`}>
+                <MoreIcon />
+              </summary>
+              <div className="absolute right-0 z-20 mt-1 flex w-52 flex-col gap-0.5 rounded-lg border border-line bg-surface p-1.5 shadow-pop">
+                {canReplay(workload.kind) ? (
+                  <Link to={incidentsLink(workload)} className={MENU_ITEM}>
+                    장애 기록
+                  </Link>
+                ) : null}
+                {!UNLINKED_KINDS.has(r.kind) ? (
+                  <Link to={{ pathname: "/explore", search: carrySearch(url, { uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) }} className={MENU_ITEM}>
+                    관계 그래프
+                  </Link>
+                ) : null}
+                {group ? (
+                  <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className={MENU_ITEM}>
+                    목록에서 보기
+                  </Link>
+                ) : null}
+              </div>
+            </details>
+          </div>
         </div>
         {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
-          <div className="flex flex-wrap items-start gap-2 mt-2">
+          <div className="mt-3 flex flex-wrap items-start gap-2">
             <WorkloadActions key={r.uid} target={r} open={opened === "restart" || opened === "scale" ? { action: opened, replicas: sp.get("replicas") ?? "" } : undefined} />
             <DeleteAction key={`delete-${r.uid}`} target={r} open={opened === "delete"} />
           </div>
         ) : null}
         {live && !r.deleted && url.at === null && r.kind === "Node" ? (
-          <div className="mt-2">
+          <div className="mt-3">
             <NodeActions key={r.uid} target={r} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
           </div>
         ) : null}
-        {cards.length > 0 ? (
-          <dl aria-label="한눈에" className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {cards.map((f) => (
-              <div key={f.label} className="rounded-lg border border-line bg-surface px-3 py-2" title={f.title}>
-                <dt className="text-xs text-ink-3">{f.label}</dt>
-                <dd className={`tnum mt-0.5 truncate text-lg font-bold ${f.tone === "error" ? "text-st-error" : f.tone === "warn" ? "text-st-degraded" : "text-ink"}`}>{f.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
+        <dl aria-label="한눈에" className={`mt-4 grid grid-cols-2 gap-3 ${CARD_COLS[Math.min(4, cards.slice(0, 3).length + 1)] ?? ""}`}>
+          <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
+            <dt className="text-xs font-semibold text-ink-2">상태</dt>
+            <dd className={`mt-1 truncate text-2xl font-bold ${STATUS_TEXT[r.status]}`}>{r.reason || STATUS_LABEL[r.status]}</dd>
+            <dd className="mt-0.5 text-xs text-ink-3">
+              <TimeText iso={since} relative={false} className="[&>span]:font-normal [&>span]:text-ink-3" /> 부터
+            </dd>
+          </div>
+          {cards.slice(0, 3).map((f) => (
+            <div key={f.label} className="rounded-xl border border-line bg-surface px-4 py-3.5" title={f.title}>
+              <dt className="text-xs font-semibold text-ink-2">{f.label}</dt>
+              <dd className={`tnum mt-1 truncate text-2xl font-bold ${f.tone === "error" ? "text-st-error" : f.tone === "warn" ? "text-st-degraded" : "text-ink"}`}>{f.value}</dd>
+              {f.title ? <dd className="mt-0.5 truncate text-xs text-ink-3">{f.title}</dd> : null}
+            </div>
+          ))}
+        </dl>
         {fixesVisible ? <TargetFixes {...workload} /> : null}
-        <nav aria-label="보기" className="mt-1 -mb-px flex gap-1">
+        <div role="tablist" aria-label="보기" className="mt-3 -mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]">
           {views.map((v) => {
             const on = v === view;
-            const Icon = VIEW_ICON[v];
             return (
-              <button key={v} type="button" aria-current={on ? "page" : undefined} onClick={() => show(v)} className={`${TAB} ${on ? "border-ink text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
-                <Icon width={16} height={16} />
+              <button key={v} type="button" role="tab" aria-selected={on} onClick={() => show(v)} className={`${TAB} ${on ? "border-ink text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
                 {VIEW_LABEL[v]}
+                {v === "history" && count > 0 ? <span className="tnum rounded-full bg-raised px-1.5 text-xs font-semibold text-ink-2">{count}</span> : null}
               </button>
             );
           })}
-        </nav>
+        </div>
       </header>
       {view === "history" ? (
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 sm:px-6">
