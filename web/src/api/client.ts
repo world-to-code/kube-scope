@@ -31,6 +31,7 @@ import type {
   AccessMe,
   AccessPreview,
   AuditEntry,
+  AuditSummary,
   QuestionAudit,
   AuditFilter,
   SIEMAlert,
@@ -328,6 +329,9 @@ export const api = {
   },
 
   /** next 가 0 이면 끝이다. */
+  auditSummary: (from: string, signal?: AbortSignal) =>
+    getJson<AuditSummary>("/access/audit/summary", { from }, signal),
+
   accessAudit: (f: AuditFilter, before: number, signal?: AbortSignal) =>
     getJson<{ items: AuditEntry[]; next: number }>(
       "/access/audit",

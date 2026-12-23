@@ -62,6 +62,22 @@ const MCP = {
   reason: "",
 };
 
+const SUMMARY = {
+  from: "2026-12-17T00:00:00.000Z",
+  bucketSeconds: 86400,
+  total: 42,
+  denied: 3,
+  people: 2,
+  types: [
+    { key: "chatbot", total: 5, denied: 0 },
+    { key: "access", total: 4, denied: 2 },
+    { key: "terminal", total: 9, denied: 1 },
+  ],
+  buckets: [{ at: "2026-12-23T00:00:00.000Z", total: 30, denied: 3 }],
+  actors: [{ id: "u1", name: "김서연", login: "kim", total: 30, denied: 2, last: "2026-12-23T05:00:00Z" }],
+  notable: [{ ...MCP, seq: 11, action: "grant.create", target: "g1", outcome: "denied", reason: "not_allowed", actorLogin: "kim" }],
+};
+
 function setup(path: string) {
   const asked: string[] = [];
   vi.stubGlobal(
@@ -75,6 +91,7 @@ function setup(path: string) {
         "/api/v1/channels": { items: [] },
         "/api/v1/access/audit/questions": { items: [Q], next: 0 },
         "/api/v1/access/audit": { items: [MCP], next: 0 },
+        "/api/v1/access/audit/summary": SUMMARY,
       };
       return new Response(JSON.stringify(body[u.pathname] ?? {}), {
         status: u.pathname in body ? 200 : 404,
@@ -89,7 +106,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("AuditPage", () => {
   it("챗봇 질문: 열 제목이 있는 표, 비용·시간·도구 호출, 펼치면 도구 호출 하나씩", async () => {
-    const { user } = setup("/audit");
+    const { user } = setup("/audit?kind=questions");
     const table = await screen.findByRole("table");
     expect(
       within(table)
@@ -245,9 +262,30 @@ describe("AuditPage", () => {
         });
       }),
     );
-    renderApp(<AuditPage />, "/audit");
+    renderApp(<AuditPage />, "/audit?kind=questions");
     expect(await screen.findByText("예전 기록 (내역 없음)")).toBeTruthy();
     expect(screen.queryByText("답 없음")).toBeNull();
+  });
+
+  it("처음은 요약: 기간의 수, 종류별 수가 왼쪽 목록에, 많이 남긴 사람과 눈여겨볼 기록", async () => {
+    const { asked, user } = setup("/audit");
+    const cards = await screen.findByRole("list", { name: "감사 기록 요약" });
+    expect(cards.textContent).toContain("42");
+    expect(cards.textContent).toContain("지난 7일 · 2명");
+    const kinds = screen.getByRole("tablist", { name: "감사 기록 종류" });
+    expect(within(kinds).getByRole("tab", { name: "요약" })).toHaveAttribute("aria-selected", "true");
+    expect(within(kinds).getByRole("tab", { name: "권한 변경" }).textContent).toBe("권한 변경24");
+    const people = screen.getByRole("region", { name: "많이 남긴 사람" });
+    expect(within(people).getByRole("link", { name: "김서연" })).toHaveAttribute("href", "/audit?kind=all&actor=u1");
+    const notable = screen.getByRole("region", { name: "눈여겨볼 기록" });
+    expect(notable.textContent).toContain("g1");
+    expect(notable.textContent).toContain("거부됨");
+    await user.click(screen.getByRole("radio", { name: "30일" }));
+    await vi.waitFor(() =>
+      expect(asked.filter((a) => a.startsWith("/api/v1/access/audit/summary"))).toHaveLength(2),
+    );
+    await user.click(within(kinds).getByRole("tab", { name: "터미널" }));
+    expect(await screen.findByRole("region", { name: "터미널" })).toBeInTheDocument();
   });
 
   it("최고 관리자가 아니면 보이지 않는다", async () => {

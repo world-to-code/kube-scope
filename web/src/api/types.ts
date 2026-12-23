@@ -2635,3 +2635,23 @@ export interface FixRequestBody {
   hasEgress?: boolean;
 }
 
+
+/** 감사 기록 요약: 기간 안의 수를 종류·시간·사람으로 나눈 것 */
+export interface AuditSummary {
+  from: string;
+  bucketSeconds: number;
+  total: number;
+  denied: number;
+  people: number;
+  types: { key: string; total: number; denied: number }[];
+  buckets: { at: string; total: number; denied: number }[];
+  actors: {
+    id: string;
+    name: string;
+    login?: string;
+    total: number;
+    denied: number;
+    last: string;
+  }[];
+  notable: AuditEntry[];
+}
