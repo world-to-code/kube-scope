@@ -36,7 +36,8 @@ it("확인한 것을 그대로 만든다", async () => {
   expect((await editor()).value).toContain("kind: Service");
   await user.click(screen.getByRole("button", { name: "확인하기" }));
   expect(await screen.findByText(/클러스터 밖에서 접속/)).toBeInTheDocument();
-  expect(screen.getByLabelText("만들 YAML")).toHaveAttribute("readonly");
+  // 확인한 뒤에도 고칠 수 있고, 고치면 다시 확인해야 만든다
+  expect(screen.getByLabelText("만들 YAML")).not.toHaveAttribute("readonly");
   await user.click(screen.getByRole("button", { name: "만들기" }));
   expect(await screen.findByText(/shop\/my-app을\(를\) 만들었습니다/)).toBeInTheDocument();
   const [first, second] = sent as Array<{ object: { kind: string }; preview?: boolean }>;
@@ -73,7 +74,18 @@ it("YAML 이 틀리거나 둘이면 보내지 않고, 서버가 거부하면 이
   await user.click(screen.getByRole("button", { name: "확인하기" }));
   expect(await screen.findByText("정책이 막았습니다")).toBeInTheDocument();
   expect(screen.getByLabelText("만들 YAML")).toHaveValue("kind: Pod\n");
-  expect(screen.queryByRole("button", { name: "만들기" })).toBeNull();
+  expect(screen.getByRole("button", { name: "만들기" })).toBeDisabled();
+});
+
+it("쓰다가 멈추면 알아서 확인한다", async () => {
+  const sent = stub([made(false)]);
+  renderApp(<CreatePage />, "/create?namespace=shop&kind=Service");
+  const box = await editor();
+  fireEvent.change(box, { target: { value: box.value.replace("my-app", "my-app2") } });
+  expect(sent).toHaveLength(0);
+  expect(await screen.findByText(/클러스터 밖에서 접속/, {}, { timeout: 3000 })).toBeInTheDocument();
+  expect(sent).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "만들기" })).toBeEnabled();
 });
 
 it("실시간 조회를 켜지 않은 설치에서는 쓸 수 없다", async () => {
