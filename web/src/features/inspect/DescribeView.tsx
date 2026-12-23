@@ -3,6 +3,7 @@ import type { ResourceDetailResponse, ResourceRef } from "../../api/types";
 import { CopyTextButton } from "../../components/CopyTextButton";
 import { describeResource, describeText } from "../../lib/describe";
 import { useRefTime } from "../../lib/useRefTime";
+import { HpaLine } from "./HpaLine";
 
 /** kubectl describe 처럼 다 펼쳐서 이어 읽는다. */
 export function DescribeView({ data, onSelect }: { data: ResourceDetailResponse; onSelect: (r: ResourceRef) => void }) {
@@ -10,6 +11,7 @@ export function DescribeView({ data, onSelect }: { data: ResourceDetailResponse;
   const sections = useMemo(() => describeResource(data, refTime), [data, refTime]);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+      <HpaLine data={data} onSelect={onSelect} />
       <div className="mb-3">
         <CopyTextButton text={describeText(sections)} label="글로 복사" />
       </div>
