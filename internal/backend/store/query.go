@@ -530,8 +530,17 @@ func (s *Store) observations(ctx context.Context, cluster string, namespace *str
 // NamespaceNames 는 기록에 나오는 모든 네임스페이스다. 권한을 물어볼 대상이며 사용자에게 그대로 보여 주지 않는다.
 func (s *Store) NamespaceNames(ctx context.Context, cluster string) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `
-select namespace from resource_observation where cluster_id = $1 and namespace <> ''
-union select namespace from runtime_event where cluster_id = $1 and namespace <> ''
+with recursive o(ns) as (
+  -- 관측·이벤트는 수십만 줄이라, 네임스페이스 색인을 다음 이름으로 건너뛰며 읽는다 (네임스페이스 수만큼만 찾는다)
+  select min(namespace) from resource_observation where cluster_id = $1 and namespace > ''
+  union all
+  select (select min(namespace) from resource_observation where cluster_id = $1 and namespace > o.ns) from o where o.ns is not null),
+e(ns) as (
+  select min(namespace) from runtime_event where cluster_id = $1 and namespace > ''
+  union all
+  select (select min(namespace) from runtime_event where cluster_id = $1 and namespace > e.ns) from e where e.ns is not null)
+select ns from o where ns is not null
+union select ns from e where ns is not null
 union select namespace from catalog_object where cluster_id = $1 and namespace <> ''`, cluster)
 	if err != nil {
 		return nil, fmt.Errorf("네임스페이스 조회: %w", err)

@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	ttl         = time.Minute // 권한을 거두면 늦어도 이만큼 뒤에 적용된다
+	ttl         = time.Minute      // 권한을 거두면 늦어도 이만큼 뒤에 적용된다
+	ahead       = 15 * time.Second // 범위가 끝나기 이만큼 전부터 뒤에서 새로 묻는다
 	timeout     = 14 * time.Second
 	parallelism = 16
 )
@@ -81,10 +82,11 @@ type Authorizer struct {
 }
 
 type entry struct {
-	mu      sync.Mutex // 같은 사용자의 요청이 겹쳐도 한 번만 묻는다
-	scope   *store.Scope
-	expires time.Time
-	used    time.Time // Authorizer.mu 로 지킨다
+	mu         sync.Mutex // 같은 사용자의 요청이 겹쳐도 한 번만 묻는다
+	scope      *store.Scope
+	expires    time.Time
+	refreshing bool      // 뒤에서 새로 묻는 중
+	used       time.Time // Authorizer.mu 로 지킨다
 }
 
 // New 는 Authorizer 를 만든다.
@@ -102,7 +104,14 @@ func (a *Authorizer) Scope(ctx context.Context, userID string) (*store.Scope, er
 	e := a.entry(name)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.scope != nil && a.now().Before(e.expires) {
+	now := a.now()
+	if e.scope != nil && now.Before(e.expires) {
+		// 끝나기 조금 전에 뒤에서 새로 묻는다. 쓰는 사람의 요청이 1분마다 수백 건의 권한 확인을 기다리지 않게.
+		// 끝난 범위는 쓰지 않으므로 거둔 권한이 늦게 적용되지는 않는다.
+		if now.After(e.expires.Add(-ahead)) && !e.refreshing {
+			e.refreshing = true
+			go a.refresh(e, name)
+		}
 		return e.scope, nil
 	}
 	e.scope = nil // 새로 확인하지 못하면 예전 범위를 쓰지 않는다
@@ -116,6 +125,21 @@ func (a *Authorizer) Scope(ctx context.Context, userID string) (*store.Scope, er
 	}
 	e.scope, e.expires = scope, started.Add(ttl)
 	return scope, nil
+}
+
+// refresh 는 곧 끝날 범위를 뒤에서 새로 묻는다.
+func (a *Authorizer) refresh(e *entry, name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	started := a.now()
+	scope, err := a.resolve(ctx, name, kubeid.Groups(a.identities))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.refreshing = false
+	if err != nil {
+		return // 지금 범위는 끝날 때까지 쓰고, 그 뒤의 요청이 직접 묻는다
+	}
+	e.scope, e.expires = scope, started.Add(ttl)
 }
 
 func (a *Authorizer) entry(key string) *entry {

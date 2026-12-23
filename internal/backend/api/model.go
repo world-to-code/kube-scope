@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -84,6 +85,33 @@ type State struct {
 	summaries []*Summary          // Rows 와 같은 순서
 	rbac      []store.ResourceRow // 역할과 바인딩. RBAC 보기에서만 쓴다
 	security  []store.ResourceRow // 정책과 검사 결과. 목록·그래프·집계에는 넣지 않고 보안 보기에서만 쓴다
+
+	appsOnce sync.Once
+	apps     []parsedApp // Argo CD Application 의 상태를 한 번만 해석해 둔다 (배포 기록이 배포마다 다시 읽었다)
+}
+
+// parsedApp 은 해석한 Application 하나다. 이력은 배포 시각 순으로 정렬해 둔다. 여러 요청이 함께 읽으므로 바꾸지 않는다.
+type parsedApp struct {
+	row store.ResourceRow
+	d   appStatus
+}
+
+// argoApps 는 해석할 수 있는 Application 들이다 (지워진 것 포함, 상태 JSON 이 있는 것만).
+func (st *State) argoApps() []parsedApp {
+	st.appsOnce.Do(func() {
+		for _, r := range st.Rows {
+			if r.Kind != "Application" || len(r.StatusJSON) == 0 {
+				continue
+			}
+			var d appStatus
+			if json.Unmarshal(r.StatusJSON, &d) != nil {
+				continue
+			}
+			sort.SliceStable(d.Status.History, func(i, j int) bool { return d.Status.History[i].DeployedAt.Before(d.Status.History[j].DeployedAt) })
+			st.apps = append(st.apps, parsedApp{row: r, d: d})
+		}
+	})
+	return st.apps
 }
 
 // NewState 는 행들로 State 를 만든다: 색인과 관계를 한 번 계산해 둔다.
