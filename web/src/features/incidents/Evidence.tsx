@@ -1,4 +1,5 @@
 import type { Incident, IncidentEvidence } from "../../api/types";
+import { KindGlyph } from "../../components/KindGlyph";
 import { TimeText } from "../../components/TimeText";
 import { UsageChart } from "../../components/UsageChart";
 import { parseTime } from "../../lib/time";
@@ -21,9 +22,9 @@ export function Restarts({ restarts }: { restarts: Restart[] }) {
     groups.set(key, g);
   }
   return (
-    <div className="overflow-x-auto rounded-md border border-line">
+    <div className="overflow-x-auto rounded-lg border border-line bg-surface">
       <table className="w-full min-w-[560px] text-sm">
-        <caption className="px-3 pt-2 text-left text-sm font-bold text-ink">재시작 {restarts.reduce((n, r) => n + r.count, 0)}번</caption>
+        <caption className="px-4 pt-3 pb-1 text-left text-base font-bold text-ink">재시작 {restarts.reduce((n, r) => n + r.count, 0)}번</caption>
         <thead className="text-xs text-ink-2">
           <tr>
             <th scope="col" className="px-3 py-1.5 text-left font-semibold">Pod / 컨테이너</th>
@@ -106,8 +107,7 @@ export function UsageView({ ev, it, shown }: { ev: IncidentEvidence; it: Inciden
   const { usage, pods } = shown;
   const start = parseTime(it.start) ?? 0;
   return (
-    <div>
-      <p className="text-sm text-ink-2">빨간 점선은 한도, 세로선은 장애 시작과 재시작입니다. 30초마다 측정한 값이라 짧은 치솟음은 안 보일 수 있습니다.</p>
+    <div className="flex flex-col gap-4">
       {pods.map((uid) => {
         const pod = usage.pods.get(uid);
         const marks = [
@@ -117,16 +117,18 @@ export function UsageView({ ev, it, shown }: { ev: IncidentEvidence; it: Inciden
             .map((r) => ({ t: parseTime(r.at) ?? 0, label: `${r.container} 재시작 (${r.reason || "이유 모름"}${r.exitCode !== null ? `, ${r.exitCode}` : ""})`, tone: r.reason === "OOMKilled" ? ("error" as const) : ("warn" as const) })),
         ];
         return (
-          <div key={uid} className="mt-4">
-            <p className="mb-1 truncate text-sm font-semibold text-ink">
-              {pod?.name ?? uid}
-              {pod?.deleted ? <span className="ml-1.5 text-xs font-normal text-ink-3">(지금은 지워짐)</span> : null}
+          <section key={uid} aria-label={`${pod?.name ?? uid} 사용량`} className="rounded-lg border border-line bg-surface px-5 py-4">
+            <p className="mb-2 flex min-w-0 items-center gap-2 text-base font-bold text-ink">
+              <KindGlyph kind="Pod" size={15} className="text-ink-3" />
+              <span className="truncate">{pod?.name ?? uid}</span>
+              {pod?.deleted ? <span className="text-xs font-normal text-ink-3">(지금은 지워짐)</span> : null}
             </p>
             <div className="grid gap-4 lg:grid-cols-2">
               <UsageChart metric="memory" points={pointsOf(pod, "memory")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "memory")} marks={marks} />
               <UsageChart metric="cpu" points={pointsOf(pod, "cpu")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "cpu")} marks={marks} />
             </div>
-          </div>
+            <p className="mt-2 text-xs text-ink-3">붉은 점선은 한도, 세로선은 장애 시작과 재시작입니다. 30초마다 잰 값이라 짧은 치솟음은 안 보일 수 있습니다.</p>
+          </section>
         );
       })}
     </div>
