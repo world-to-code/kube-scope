@@ -156,15 +156,16 @@ export default function SecurityPage() {
     });
   const location = useLocation();
   if (NETWORK_VIEWS.has(sp.get("view") ?? "") || (!sp.has("view") && REACH_PARAMS.some((k) => sp.has(k)))) return <Navigate to={{ pathname: "/network", search: location.search }} replace />;
-  const badge = held > 0 ? <span className="ml-1.5 rounded-full bg-st-error px-1.5 text-xs text-white">{held}</span> : null;
+  const badge = held > 0 ? <span className="tnum ml-1.5 rounded-full bg-st-error-soft px-1.5 text-xs font-bold text-st-error">{held}</span> : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <div className="shrink-0 border-b border-line px-5">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
-          <div role="group" aria-label="보안 묶음" className="inline-flex shrink-0 overflow-hidden rounded-md border border-line-strong">
+        {/* 묶음은 밑줄 탭, 묶음 안의 보기는 그 아래 알약 줄 */}
+        <div className="flex flex-wrap items-center gap-x-5">
+          <div role="group" aria-label="보안 묶음" className="flex gap-x-5 overflow-x-auto">
             {groups.map((g) => (
-              <button key={g.key} type="button" aria-pressed={g === group} onClick={() => (g.tabs[0] ? open(g.tabs[0]) : undefined)} className={`h-8 border-l border-line-strong px-3.5 text-sm font-semibold whitespace-nowrap first:border-l-0 ${g === group ? "bg-ink text-surface" : "bg-surface text-ink-2 hover:bg-raised"}`}>
+              <button key={g.key} type="button" aria-pressed={g === group} onClick={() => (g.tabs[0] ? open(g.tabs[0]) : undefined)} className={`inline-flex h-10 shrink-0 items-center border-b-2 text-sm font-semibold whitespace-nowrap ${g === group ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
                 {g.label}
                 {g.key === "threats" ? badge : null}
               </button>
@@ -172,17 +173,17 @@ export default function SecurityPage() {
           </div>
           {query.isError && data ? <p className="text-sm text-st-error">갱신에 실패해 이전 결과를 보여 주고 있습니다.</p> : null}
         </div>
-        {group && group.tabs.length > 1 ? (
-          <div role="group" aria-label={`${group.label} 보기`} className="flex gap-x-5 overflow-x-auto">
-            {group.tabs.map((t) => (
-              <button key={t.label} type="button" aria-pressed={t === tab} onClick={() => open(t)} className={`h-10 shrink-0 border-b-2 text-sm font-semibold ${t === tab ? "border-ink text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
-                {t.label}
-                {t.view === "quarantine" ? badge : null}
-              </button>
-            ))}
-          </div>
-        ) : null}
       </div>
+      {group && group.tabs.length > 1 ? (
+        <div role="group" aria-label={`${group.label} 보기`} className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-5 py-2">
+          {group.tabs.map((t) => (
+            <button key={t.label} type="button" aria-pressed={t === tab} onClick={() => open(t)} className={`inline-flex h-8 shrink-0 items-center rounded-md px-3 text-sm font-semibold ${t === tab ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}>
+              {t.label}
+              {t.view === "quarantine" ? badge : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {view === "overview" ? (
         <div className="min-h-0 flex-1 overflow-auto bg-bg">
           <SecurityOverview />

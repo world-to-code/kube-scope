@@ -125,8 +125,7 @@ describe("자세히 보기", () => {
     page("/explore?uid=p1&namespace=shop");
     await user.click(await screen.findByRole("link", { name: "자세히 보기" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/inspect/p1?namespace=shop&from=graph");
-    expect(await screen.findByRole("link", { name: /web-1/, current: "page" })).toBeInTheDocument();
-    const trail = screen.getByRole("navigation", { name: "위치" });
+    const trail = await screen.findByRole("navigation", { name: "위치" });
     expect(trail).toHaveTextContent(/관계 그래프.*shop.*web-1/);
     await user.click(within(trail).getByRole("link", { name: "관계 그래프" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/explore?uid=p1&namespace=shop");
@@ -149,13 +148,21 @@ describe("자세히 보기", () => {
     expect(within(screen.getByRole("list", { name: "상태와 이벤트" })).getByText(/Started container/)).toBeInTheDocument();
   });
 
-  it("종류를 정하지 않으면 열어 둔 리소스의 종류를 보여 주고, 바꿔도 보던 것은 그대로다", async () => {
+  it("고르기 화면은 찾기가 먼저이고, 종류를 바꾸면 그 종류를 읽는다. 리소스를 열면 목록 없이 전체 너비다", async () => {
     const { calls } = stub(true);
-    page("/inspect/p1?view=yaml");
-    await screen.findByRole("link", { name: /web-1/, current: "page" });
+    page("/inspect");
+    expect(await screen.findByRole("searchbox", { name: "리소스 찾기" })).toHaveFocus();
     await userEvent.setup().selectOptions(screen.getByLabelText("종류"), "Node");
-    expect(screen.getByTestId("location").textContent).toBe("/inspect/p1?view=yaml&kind=Node");
+    expect(screen.getByTestId("location").textContent).toBe("/inspect?kind=Node");
     expect(calls.some((c) => c.includes("kind=Node"))).toBe(true);
+  });
+
+  it("리소스를 열면 고르기 목록을 읽지 않는다", async () => {
+    const { calls } = stub(true);
+    page("/inspect/p1");
+    await screen.findByRole("navigation", { name: "위치" });
+    expect(screen.queryByRole("searchbox", { name: "리소스 찾기" })).toBeNull();
+    expect(calls.some((c) => c.startsWith("/api/v1/resources?") && c.includes("kind=Pod"))).toBe(false);
   });
 
   it("고치던 글이 있으면 묻고, 취소하면 옮기지 않는다", async () => {

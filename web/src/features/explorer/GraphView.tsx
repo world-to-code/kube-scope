@@ -762,11 +762,11 @@ function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
         {lead}
         {query.data ? (
           problems.length > 0 ? (
-            <div className="flex items-center overflow-hidden rounded-md border-2 border-st-error text-st-error" role="group" aria-label="문제 리소스 차례로 보기">
+            <div className="flex items-center overflow-hidden rounded-md border border-st-error/40 text-st-error" role="group" aria-label="문제 리소스 차례로 보기">
               <button type="button" onClick={() => cycleProblem(-1)} aria-label="이전 문제 리소스" title="이전 문제 리소스" className="inline-flex h-8 w-8 items-center justify-center hover:bg-st-error-soft">
                 <ChevronLeftIcon width={15} height={15} />
               </button>
-              <button type="button" onClick={() => cycleProblem(1)} title="누를 때마다 다음 문제 리소스로 이동합니다" className="tnum inline-flex h-8 items-center gap-2 border-x-2 border-st-error bg-st-error-soft px-3 text-sm font-bold">
+              <button type="button" onClick={() => cycleProblem(1)} title="누를 때마다 다음 문제 리소스로 이동합니다" className="tnum inline-flex h-8 items-center gap-2 border-x border-st-error/30 bg-st-error-soft px-3 text-sm font-bold">
                 문제 {problems.length.toLocaleString("ko-KR")}건
                 {problemIndex >= 0 ? (
                   <span className="font-semibold">
@@ -835,7 +835,7 @@ function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
       </div>
       {focus ? (
         <div className="flex min-h-10 shrink-0 items-center gap-3 border-b border-line bg-accent-soft px-5 py-1 text-sm text-ink">
-          <button type="button" onClick={leaveFocus} title="Escape" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-accent bg-surface px-2.5 font-bold text-accent hover:bg-accent hover:text-accent-ink">
+          <button type="button" onClick={leaveFocus} title="Escape" className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2.5 font-bold text-ink hover:bg-raised">
             <ChevronLeftIcon width={14} height={14} />
             전체 그래프로
           </button>
@@ -929,7 +929,35 @@ function GraphInner({ lead, trail }: { lead?: ReactNode; trail?: ReactNode }) {
         {menu ? <NodeMenu key={`${menu.node.uid}:${menu.x}:${menu.y}`} {...menu} focused={focus === menu.node.uid} onDetail={openDetail} onFocus={openFocus} onClose={closeMenu} /> : null}
         {lanes && hasNodes ? <StickyHeaders lanes={lanes.lanes} frames={lanes.frames} /> : null}
       </div>
+      {hasNodes ? <ShortLegend /> : null}
     </div>
+  );
+}
+
+/** 그래프 아래에 늘 보이는 짧은 범례. 자세한 것은 도구 줄의 "범례" 안에. */
+function ShortLegend() {
+  const line = (t: EdgeType) => (
+    <svg width="22" height="8" aria-hidden>
+      <line x1="1" x2="21" y1="4" y2="4" {...EDGE_STYLE[t]} stroke="var(--ink-2)" strokeWidth={1.6} />
+    </svg>
+  );
+  return (
+    <p aria-label="짧은 범례" className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface px-4 py-1 text-xs text-ink-3">
+      <span className="inline-flex items-center gap-1.5">{line("owns")}소유</span>
+      <span className="inline-flex items-center gap-1.5">{line("routes")}들어오는 경로</span>
+      <span className="inline-flex items-center gap-1.5">{line("uses")}쓰는 설정·저장소</span>
+      <span className="inline-flex items-center gap-1.5">
+        <svg width="22" height="8" aria-hidden>
+          <line x1="1" x2="21" y1="4" y2="4" stroke="var(--st-error)" strokeWidth={2.6} />
+        </svg>
+        문제까지 이어짐
+      </span>
+      <span className="inline-flex items-center gap-1.5 text-st-degraded">
+        <WarnIcon width={12} height={12} />
+        <span className="text-ink-3">경고 수</span>
+      </span>
+      <span className="ml-auto">더블클릭: 연결된 것만 보기</span>
+    </p>
   );
 }
 

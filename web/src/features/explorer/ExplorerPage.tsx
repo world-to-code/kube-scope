@@ -29,9 +29,9 @@ export default function ExplorerPage() {
   const closeDetail = useCallback(() => update({ uid: null }, { replace: false }), [update]);
   const [leftW, setLeftW] = usePanelWidth("kubescope.panel.left", LEFT.initial, LEFT.min, LEFT.max);
   const [rightW, setRightW] = usePanelWidth("kubescope.panel.right", RIGHT.initial, RIGHT.min, RIGHT.max);
-  const [besideOpen, setBesideOpen] = usePanelWidth("kubescope.side.explorer", 1, 0, 1);
+  // 그래프를 넓게 쓰도록 리소스 목록은 기본으로 접는다 (v2: 예전에 펼쳐 둔 값은 따르지 않음)
+  const [besideOpen, setBesideOpen] = usePanelWidth("kubescope.side.explorer.v2", 0, 0, 1);
   const beside = listBeside && besideOpen === 1;
-  const [detailOpen, setDetailOpen] = usePanelWidth("kubescope.panel.detailOpen", 1, 0, 1);
   // 고른 것이 없으면 빈 패널 대신 가운데 화면을 넓게 쓴다.
   // 그래프에서 더블클릭할 때 첫 클릭에 패널이 열리면 둘째 클릭이 패널에 떨어진다. 그래서 조금 늦게 연다.
   const detailReady = useDelayedOn(url.uid !== null, 320);
@@ -46,19 +46,7 @@ export default function ExplorerPage() {
       <ListIcon width={18} height={18} />
     </button>
   );
-  const detailButton = wide ? (
-    <button
-      type="button"
-      onClick={() => setDetailOpen(detailOpen === 1 ? 0 : 1)}
-      aria-pressed={detailOpen === 1}
-      aria-label={detailOpen === 1 ? "상세 패널 접기" : "상세 패널 펼치기"}
-      title={detailOpen === 1 ? "상세 패널 접기" : "상세 패널 펼치기"}
-      className={`${ICON_BUTTON} ${detailOpen === 1 ? "text-accent!" : ""}`}
-    >
-      <PanelIcon width={17} height={17} />
-    </button>
-  ) : null;
-  const showDetail = wide && detailReady && (!graph || detailOpen === 1);
+  const showDetail = wide && detailReady;
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
@@ -81,7 +69,7 @@ export default function ExplorerPage() {
               </div>
             }
           >
-            <GraphView lead={listButton} trail={detailButton} />
+            <GraphView lead={listButton} />
           </Suspense>
         ) : (
           <div className="@container flex h-full min-h-0 flex-col">
@@ -91,7 +79,12 @@ export default function ExplorerPage() {
         )}
       </section>
 
-      {showDetail ? (
+      {showDetail && graph ? (
+        // 그래프 위에서는 옆 상자가 오른쪽을 덮는다: 닫으면 그래프가 그대로 전체 폭이다
+        <aside aria-label="리소스 상세" className="slide-in absolute inset-y-0 right-0 z-20 h-full max-w-[60%] border-l border-line shadow-pop" style={{ width: 470 }}>
+          <DetailPanel />
+        </aside>
+      ) : showDetail ? (
         <>
           <ResizeHandle label="상세 패널 너비" side="right" width={rightW} min={RIGHT.min} max={RIGHT.max} onChange={setRightW} />
           <aside aria-label="리소스 상세" className="slide-in h-full shrink-0" style={{ width: rightW }}>
