@@ -255,6 +255,9 @@ describe("SecurityPage", () => {
     expect(glance).toHaveTextContent("첫 실행부터 알림 10분 뒤, 격리 11분 뒤");
     expect(glance).toHaveTextContent("격리된 채 남아 있음");
     expect(calls.find((c) => c.startsWith("/api/v1/channel-messages?"))).toContain("pod=demo-app-7c9-x2");
+    const next = within(held).getByRole("region", { name: "다음 할 일" });
+    expect(within(next).getByRole("link", { name: "터미널 감사 기록" }).getAttribute("href")).toBe("/audit?kind=terminal&q=demo-app-7c9-x2");
+    expect(within(next).getByRole("link", { name: /^채널 글/ }).getAttribute("href")).toMatch(/^\/channels\/.+\?message=\d+$/);
     expect(gone).toHaveTextContent("지워짐");
     expect(gone).toHaveTextContent("기록 없음");
     await userEvent.click(within(gone).getByRole("button", { name: "자세히" }));
