@@ -2,7 +2,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { useQuery } from "@tanstack/react-query";
 import { resourceDetailQuery } from "../../api/queries";
 import type { ResourceRef } from "../../api/types";
-import { ChevronLeftIcon, FileIcon, LogsIcon, ShellIcon, YamlIcon } from "../../components/icons";
+import { ChangesIcon, ChevronRightIcon, FileIcon, LogsIcon, ShellIcon, YamlIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusPill } from "../../components/StatusIcon";
@@ -25,12 +25,14 @@ import { TerminalView } from "./TerminalView";
 import { NodeActions } from "./NodeActions";
 import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
+import { Timeline } from "../explorer/Timeline";
+import { INSPECT_FROM, readInspectFrom } from "../../lib/inspectFrom";
 
 const TAB = "inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-bold";
 
-type View = "describe" | "logs" | "yaml" | "terminal";
-const VIEW_LABEL: Record<View, string> = { describe: "정보 (describe)", logs: "로그", yaml: "YAML", terminal: "터미널" };
-const VIEW_ICON: Record<View, typeof FileIcon> = { describe: FileIcon, logs: LogsIcon, yaml: YamlIcon, terminal: ShellIcon };
+type View = "describe" | "logs" | "yaml" | "terminal" | "history";
+const VIEW_LABEL: Record<View, string> = { describe: "정보 (describe)", logs: "로그", yaml: "YAML", terminal: "터미널", history: "기록" };
+const VIEW_ICON: Record<View, typeof FileIcon> = { describe: FileIcon, logs: LogsIcon, yaml: YamlIcon, terminal: ShellIcon, history: ChangesIcon };
 
 /** 리소스 하나를 전체 너비로 본다: 정보(describe), 로그, YAML, 터미널. */
 export default function InspectPage() {
@@ -58,6 +60,7 @@ export default function InspectPage() {
   if (live && !r.deleted && YAML_KINDS.has(r.kind)) views.push("yaml");
   // 터미널은 지금의 컨테이너에만 열 수 있다.
   if (live && !r.deleted && url.at === null && containers.length > 0) views.push("terminal");
+  views.push("history");
   const view = views.find((v) => v === sp.get("view")) ?? "describe";
   const opened = sp.get("do"); // kubectl 입력이 연 작업. 미리 보기까지만 하고 실행은 사람이 누른다
   const show = (next: View) => {
@@ -71,16 +74,47 @@ export default function InspectPage() {
   };
   const onSelect = (next: ResourceRef) => void navigate({ pathname: `/inspect/${encodeURIComponent(next.uid)}`, search: carrySearch(url) });
   const group = groupOfKind(r.kind);
+  const from = readInspectFrom(sp.get("from"));
+  const origin = from ? INSPECT_FROM[from] : null;
+  // 위치 줄의 앞 칸들. 첫 칸을 누르면 들어온 곳으로 돌아간다 (기록이 있으면 뒤로, 없으면 그 화면을 새로 연다).
+  const trail: string[] = origin ? [...origin.trail] : group ? ["리소스", group.label] : ["자세히 보기"];
+  if (from === "graph" && r.namespace) trail.push(namespaceLabel(r.namespace));
+  const home = origin
+    ? { pathname: origin.pathname, search: carrySearch(url, { tab: origin.tab, uid: r.uid }) }
+    : group
+      ? { pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }
+      : { pathname: "/inspect", search: carrySearch(url) };
   const workload = workloadOf(r, data.owners); // 장애와 수정안은 Pod 이 아니라 워크로드에 붙는다
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
       <header className="shrink-0 border-b border-line px-4 pt-3 sm:px-6">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <button type="button" onClick={back} className="inline-flex h-8 items-center gap-1 rounded-md border border-line-strong bg-surface pr-2.5 pl-1.5 text-sm font-bold text-ink hover:bg-raised">
-            <ChevronLeftIcon width={16} height={16} />
-            뒤로
-          </button>
+          <nav aria-label="위치" className="flex w-full min-w-0 items-center gap-1 text-sm text-ink-3">
+            {trail.map((t, i) => (
+              <span key={`${t}-${i}`} className="flex items-center gap-1">
+                {i === 0 ? (
+                  <Link
+                    to={home}
+                    onClick={(e) => {
+                      if (key === "default") return;
+                      e.preventDefault();
+                      back();
+                    }}
+                    className="font-semibold text-ink-2 hover:text-ink hover:underline"
+                  >
+                    {t}
+                  </Link>
+                ) : (
+                  <span>{t}</span>
+                )}
+                <ChevronRightIcon width={14} height={14} aria-hidden />
+              </span>
+            ))}
+            <span aria-current="page" className="truncate font-semibold text-ink">
+              {r.name}
+            </span>
+          </nav>
           <KindBadge kind={r.kind} />
           <h2 className="display min-w-0 text-xl break-all text-ink">{r.name}</h2>
           <StatusPill status={r.status} reason={r.reason} />
@@ -131,7 +165,13 @@ export default function InspectPage() {
           })}
         </nav>
       </header>
-      {view !== "describe" ? (
+      {view === "history" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 sm:px-6">
+          <div className="max-w-4xl">
+            <Timeline history={data.history} events={data.events} initial={40} className="py-1" onJump={(iso) => void navigate({ pathname: "/explore", search: carrySearch(url, { at: iso, uid: r.uid, tab: "changes" }) })} />
+          </div>
+        </div>
+      ) : view !== "describe" ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6">
           {url.at ? <p className="mb-2 text-sm text-ink-2">과거 시점을 보는 중이지만, 여기서는 지금의 {view === "logs" ? "로그" : "YAML"}를 읽습니다.</p> : null}
           {view === "logs" ? <PodLogsView key={r.uid} pod={r} containers={containers} wide /> : view === "terminal" ? <TerminalView key={r.uid} pod={r} containers={containers} /> : <YamlView key={r.uid} target={r} canEdit={url.at === null && !r.deleted} />}

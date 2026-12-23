@@ -131,7 +131,8 @@ describe("ResourcesPage", () => {
     expect(within(panel).getByText("시작 직후 종료 반복")).toBeInTheDocument();
     const link = within(panel).getByRole("link", { name: "관계 그래프에서 보기" });
     expect(link.getAttribute("href")).toBe("/explore?namespace=shop&uid=p-cart-7d9-aaa&focus=p-cart-7d9-aaa");
-    // 소유자를 누르면 그 종류의 표로 옮겨 간다
+    // 소유자는 관계 탭에 있다. 누르면 그 종류의 표로 옮겨 간다
+    await user.click(within(panel).getByRole("tab", { name: "관계" }));
     await user.click(within(panel).getByRole("button", { name: /cart-7d9$/ }));
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/resources/workloads?namespace=shop&uid=rs-cart&kind=ReplicaSet"));
   });
