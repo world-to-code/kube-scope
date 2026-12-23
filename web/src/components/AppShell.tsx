@@ -102,6 +102,8 @@ const NO_SCOPE: ReadonlySet<string> = new Set([
   "/settings",
   "/access",
   "/audit",
+  "/siem",
+  "/clusters",
 ]);
 
 /** 지금의 기록만 있는 화면(채널·수정안): 과거 시점을 보다가 와도 시간 막대와 과거 표시를 두지 않는다. 시점은 주소에 남아 돌아가면 이어진다. */
@@ -673,32 +675,35 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
                 ? "보안"
                 : location.pathname === "/siem"
                   ? "보안 관제"
-                  : location.pathname === "/network"
-                    ? "통신"
-                    : location.pathname === "/browse"
-                      ? "전체 종류"
-                      : location.pathname === "/access"
-                        ? LINK_VIEWS.has(
-                            new URLSearchParams(location.search).get("view") ??
-                              "",
-                          )
-                          ? "연결"
-                          : "권한"
-                        : location.pathname.startsWith("/channels")
-                          ? "채널"
-                          : /^\/fixes(\/|$)/.test(location.pathname)
-                            ? "수정안"
-                            : location.pathname === "/create"
-                              ? "리소스 만들기"
-                              : /^\/(inspect(\/|$)|find$)/.test(
-                                    location.pathname,
-                                  )
-                                ? "자세히 보기"
-                                : location.pathname === "/settings"
-                                  ? "설정"
-                                  : location.pathname === "/audit"
-                                    ? "감사 기록"
-                                    : (group?.label ?? "KubeScope");
+                  : location.pathname === "/clusters"
+                    ? "클러스터"
+                    : location.pathname === "/network"
+                      ? "통신"
+                      : location.pathname === "/browse"
+                        ? "전체 종류"
+                        : location.pathname === "/access"
+                          ? LINK_VIEWS.has(
+                              new URLSearchParams(location.search).get(
+                                "view",
+                              ) ?? "",
+                            )
+                            ? "연결"
+                            : "권한"
+                          : location.pathname.startsWith("/channels")
+                            ? "채널"
+                            : /^\/fixes(\/|$)/.test(location.pathname)
+                              ? "수정안"
+                              : location.pathname === "/create"
+                                ? "리소스 만들기"
+                                : /^\/(inspect(\/|$)|find$)/.test(
+                                      location.pathname,
+                                    )
+                                  ? "자세히 보기"
+                                  : location.pathname === "/settings"
+                                    ? "설정"
+                                    : location.pathname === "/audit"
+                                      ? "감사 기록"
+                                      : (group?.label ?? "KubeScope");
 
   return (
     <header
@@ -766,9 +771,6 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
                 : `마지막으로 변화를 받은 시각: ${formatFull(newest)}`
             }
           >
-            <span className="truncate font-semibold text-ink-2">
-              {meta.data.clusterId}
-            </span>
             {newest === null ? (
               <span>수집된 데이터 없음</span>
             ) : lag !== null && lag > 120_000 ? (
