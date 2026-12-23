@@ -8,7 +8,7 @@ import { ErrorState, SkeletonRows } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel, namespaceParam } from "../../lib/kinds";
-import { carrySearch, useUrlState } from "../../lib/params";
+import { carrySearch, useUrlState, withView } from "../../lib/params";
 import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, type ProblemGroup } from "../../lib/problems";
 import { incidentsLink } from "../../lib/recordLinks";
 import { canReplay, changedKeysText, replaySearch } from "../../lib/replay";
@@ -65,6 +65,8 @@ const ProblemRow = memo(function ProblemRow({ group, event, hints, fixes, refTim
   const from = recent ? toIso(since - 5 * 60_000) : url.atMs !== null ? toIso(url.atMs - 3_600_000) : null;
   const graph = (r: ResourceRef, uid = r.uid) => ({ pathname: "/explore", search: carrySearch(url, { namespace: url.namespace ?? namespaceParam(r.namespace), uid, tab: "graph" }) });
   const panel = `problem-${root.uid}`;
+  // 로그는 가장 나쁜 Pod 의 것
+  const logPod = group.pods.find((p) => p.uid === group.focusUid) ?? group.pods[0] ?? null;
   return (
     <li className="border-t border-line">
       {/* 줄 어디를 눌러도 펼친다: 펼치기 단추를 줄 크기로 늘리고, 링크는 그 위에 둔다. */}
@@ -146,6 +148,19 @@ const ProblemRow = memo(function ProblemRow({ group, event, hints, fixes, refTim
               <div className="absolute left-0 z-20 mt-1 flex w-44 flex-col gap-0.5 rounded-lg border border-line bg-surface p-1.5 shadow-pop">
                 <Link to={graph(root, group.focusUid)} className={MENU_ITEM}>
                   관계 그래프
+                </Link>
+                {logPod ? (
+                  <Link to={{ pathname: `/inspect/${encodeURIComponent(logPod.uid)}`, search: withView(carrySearch(url), "logs") }} title={`${logPod.name} 의 로그`} className={MENU_ITEM}>
+                    로그
+                  </Link>
+                ) : null}
+                {fixes[0] ? (
+                  <Link to={`/fixes/${encodeURIComponent(fixes[0].id)}`} className={MENU_ITEM}>
+                    수정안
+                  </Link>
+                ) : null}
+                <Link to={{ pathname: `/inspect/${encodeURIComponent(root.uid)}`, search: carrySearch(url) }} className={MENU_ITEM}>
+                  자세히 보기
                 </Link>
               </div>
             </details>

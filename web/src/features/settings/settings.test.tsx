@@ -27,18 +27,23 @@ describe("설정", () => {
     expect(getRefresh()).toBe("30s");
     expect(localStorage.getItem("kubescope.graph.byNode")).toBe("0");
     expect(await screen.findByText("home")).toBeInTheDocument();
+    // 바꾼 항목 옆에 "바꿈 · 날짜" 와 되돌리기
+    expect(screen.getAllByText(/^바꿈 · \d\d-\d\d$/).length).toBe(3);
+    await user.click(screen.getByRole("button", { name: "테마 되돌리기" }));
+    expect(localStorage.getItem("kubescope.theme") ?? "system").toBe("system");
+    expect(screen.queryByRole("button", { name: "테마 되돌리기" })).toBeNull();
   });
 
-  it("고른 묶음만 되돌리고, 저장된 것이 없으면 누를 수 없다", async () => {
+  it("고른 묶음만 되돌리고, 저장된 것이 없으면 되돌리기가 없다", async () => {
     localStorage.setItem("kubescope.replay.layout.v1", "{}");
     localStorage.setItem("kubescope.panel.left", "400");
     const user = userEvent.setup();
     renderApp(<SettingsPage />, "/settings");
-    expect(screen.getByRole("button", { name: "접고 펼친 상태 되돌리기" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "접고 펼친 상태 되돌리기" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "재연 화면 배치 되돌리기" }));
     expect(localStorage.getItem("kubescope.replay.layout.v1")).toBeNull();
     expect(localStorage.getItem("kubescope.panel.left")).toBe("400");
-    expect(screen.getByRole("button", { name: "재연 화면 배치 되돌리기" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "재연 화면 배치 되돌리기" })).toBeNull();
   });
 
   it("모두 되돌리기는 한 번 더 확인하고, 이 사이트 것만 지운다", async () => {
@@ -46,7 +51,7 @@ describe("설정", () => {
     localStorage.setItem("other", "x");
     const user = userEvent.setup();
     renderApp(<SettingsPage />, "/settings");
-    await user.click(screen.getByRole("button", { name: "모두 되돌리기…" }));
+    await user.click(screen.getByRole("button", { name: "모두 기본값으로…" }));
     expect(localStorage.getItem("kubescope.panel.left")).toBe("400");
     await user.click(screen.getByRole("button", { name: "모두 되돌리기" }));
     expect(localStorage.getItem("kubescope.panel.left")).toBeNull();

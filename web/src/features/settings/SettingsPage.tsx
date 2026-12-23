@@ -36,30 +36,73 @@ const RESETS: readonly ResetItem[] = [
 const SECTIONS = [
   { id: "account", title: "계정" },
   { id: "screen", title: "화면" },
-  { id: "reset", title: "기본값으로 되돌리기" },
   { id: "connection", title: "연결 정보" },
 ] as const;
 const sectionId = (title: string) => SECTIONS.find((x) => x.title === title)?.id;
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function Card({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section id={sectionId(title) ? `settings-${sectionId(title)}` : undefined} className="scroll-mt-4 rounded-lg border border-line bg-surface">
-      <h2 className="border-b border-line px-5 py-3 text-lg font-bold text-ink">{title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3">
+        <h2 className="text-lg font-bold text-ink">{title}</h2>
+        {action}
+      </div>
       <div className="divide-y divide-line">{children}</div>
     </section>
   );
 }
 
-function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+/** 설정 한 줄. changed 면 오른쪽에 "바꿈 · 날짜" 와 되돌리기 */
+function Row({ title, hint, children, changed, onReset }: { title: string; hint?: string; children?: ReactNode; changed?: boolean; onReset?: () => void }) {
+  const at = changed ? changedAt(title) : null;
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3.5">
       <div className="min-w-[220px] flex-1">
         <p className="text-base font-semibold text-ink">{title}</p>
         {hint ? <p className="mt-0.5 text-sm text-ink-3">{hint}</p> : null}
       </div>
-      <div className="shrink-0">{children}</div>
+      {children ? <div className="shrink-0">{children}</div> : null}
+      {onReset ? (
+        <div className="flex w-[180px] shrink-0 items-center justify-end gap-2">
+          {changed ? (
+            <>
+              <span className="text-xs font-semibold text-ink-2">{at ? `바꿈 · ${at}` : "바꿈"}</span>
+              <button type="button" onClick={onReset} aria-label={`${title} 되돌리기`} className={BUTTON}>
+                되돌리기
+              </button>
+            </>
+          ) : (
+            <span className="text-xs text-ink-3">기본값</span>
+          )}
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** 이 화면에서 바꾼 날을 기억한다 (다른 화면에서 바꾼 배치·접힘은 날짜를 모른다). "모두 되돌리기" 가 함께 지운다 */
+const AT_PREFIX = "kubescope.settings.at.";
+function markChanged(title: string) {
+  try {
+    const d = new Date();
+    localStorage.setItem(AT_PREFIX + title, `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+  } catch {
+    // 무시
+  }
+}
+function changedAt(title: string): string | null {
+  try {
+    return localStorage.getItem(AT_PREFIX + title);
+  } catch {
+    return null;
+  }
+}
+function forget(title: string) {
+  try {
+    localStorage.removeItem(AT_PREFIX + title);
+  } catch {
+    // 무시
+  }
 }
 
 const BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:cursor-default disabled:opacity-50";
@@ -126,6 +169,16 @@ export default function SettingsPage() {
     clearStored(item.prefixes);
     setMessage(`${item.title}: 기본값으로 되돌렸습니다.`);
   };
+  // 바꾸면 날을 적고, 되돌리면 지운다
+  const change = <T,>(title: string, set: (v: T) => void) => (v: T) => {
+    set(v);
+    markChanged(title);
+  };
+  const undo = (title: string, run: () => void) => () => {
+    run();
+    forget(title);
+    setMessage(`${title}: 기본값으로 되돌렸습니다.`);
+  };
   const resetAll = () => {
     clearStored(["kubescope."]);
     setPref("system");
@@ -153,12 +206,31 @@ export default function SettingsPage() {
         <p className="text-sm text-ink-2">계정 말고 여기서 바꾼 것은 이 브라우저에만 저장됩니다. 클러스터나 다른 사람의 화면에는 영향이 없습니다.</p>
 
         <Account />
-        <Card title="화면">
-          <Row title="테마">
+        <Card
+          title="화면"
+          action={
+            confirming ? (
+              <span className="flex items-center gap-2">
+                <span className="text-sm text-ink-2">테마와 자동 갱신까지 처음 상태로</span>
+                <button type="button" onClick={resetAll} className={`${BUTTON} hover:border-st-error hover:text-st-error`}>
+                  모두 되돌리기
+                </button>
+                <button type="button" onClick={() => setConfirming(false)} className={BUTTON}>
+                  취소
+                </button>
+              </span>
+            ) : (
+              <button type="button" onClick={() => setConfirming(true)} className={BUTTON}>
+                모두 기본값으로…
+              </button>
+            )
+          }
+        >
+          <Row title="테마" changed={pref !== "system"} onReset={undo("테마", () => setPref("system"))}>
             <div role="radiogroup" aria-label="테마" className="flex overflow-hidden rounded-md border border-line-strong">
               {THEMES.map((t) => (
                 <label key={t.key} className="cursor-pointer border-r border-line-strong last:border-r-0">
-                  <input type="radio" name="theme" className="peer sr-only" checked={pref === t.key} onChange={() => setPref(t.key)} />
+                  <input type="radio" name="theme" className="peer sr-only" checked={pref === t.key} onChange={() => change("테마", setPref)(t.key)} />
                   <span className="inline-flex h-9 items-center px-3 text-sm font-semibold text-ink-2 peer-checked:bg-ink peer-checked:text-surface peer-focus-visible:outline-2 peer-focus-visible:outline-offset-[-3px] peer-focus-visible:outline-accent hover:bg-raised">
                     {t.label}
                   </span>
@@ -166,12 +238,12 @@ export default function SettingsPage() {
               ))}
             </div>
           </Row>
-          <Row title="자동 갱신" hint="지금(LIVE)을 볼 때 새로 불러오는 주기입니다. 과거 시점은 바뀌지 않습니다.">
+          <Row title="자동 갱신" hint="지금(LIVE)을 볼 때 새로 불러오는 주기입니다. 과거 시점은 바뀌지 않습니다." changed={refresh !== DEFAULT_REFRESH} onReset={undo("자동 갱신", () => setRefresh(DEFAULT_REFRESH))}>
             <select
               value={refresh}
               aria-label="자동 갱신 주기"
               onChange={(e) => {
-                if (isRefreshKey(e.target.value)) setRefresh(e.target.value);
+                if (isRefreshKey(e.target.value)) change("자동 갱신", setRefresh)(e.target.value);
               }}
               className="h-9 min-w-[120px] rounded-md border border-line-strong bg-surface px-2.5 text-sm font-semibold text-ink hover:border-ink-3"
             >
@@ -182,51 +254,27 @@ export default function SettingsPage() {
               ))}
             </select>
           </Row>
-          <Row title="그래프에서 네임스페이스와 Node 를 상자로 그리기" hint="끄면 리소스 사이의 관계만으로 배치합니다.">
-            <Toggle checked={byNode} onChange={setByNode}>
+          <Row title="그래프에서 네임스페이스와 Node 를 상자로 그리기" hint="끄면 리소스 사이의 관계만으로 배치합니다." changed={!byNode} onReset={undo("그래프에서 네임스페이스와 Node 를 상자로 그리기", () => setByNode(true))}>
+            <Toggle checked={byNode} onChange={change("그래프에서 네임스페이스와 Node 를 상자로 그리기", setByNode)}>
               상자로 그리기
             </Toggle>
           </Row>
-          <Row title="이전 버전의 ReplicaSet 보기" hint="지난 배포가 남긴, Pod 이 없는 ReplicaSet 입니다. 그래프, 목록, 표, 상세에 함께 적용됩니다. 문제가 있으면 꺼도 보입니다.">
-            <Toggle checked={showOld} onChange={setShowOld}>
+          <Row title="이전 버전의 ReplicaSet 보기" hint="지난 배포가 남긴, Pod 이 없는 ReplicaSet 입니다. 그래프, 목록, 표, 상세에 함께 적용됩니다. 문제가 있으면 꺼도 보입니다." changed={showOld} onReset={undo("이전 버전의 ReplicaSet 보기", () => setShowOld(false))}>
+            <Toggle checked={showOld} onChange={change("이전 버전의 ReplicaSet 보기", setShowOld)}>
               이전 버전도 보기
             </Toggle>
           </Row>
-          <Row title="과거 시점 목록에 생성과 삭제도 넣기" hint="끄면 경고, 나빠짐, 회복만 보여 줍니다.">
-            <Toggle checked={allMoments} onChange={setAllMoments}>
+          <Row title="과거 시점 목록에 생성과 삭제도 넣기" hint="끄면 경고, 나빠짐, 회복만 보여 줍니다." changed={allMoments} onReset={undo("과거 시점 목록에 생성과 삭제도 넣기", () => setAllMoments(false))}>
+            <Toggle checked={allMoments} onChange={change("과거 시점 목록에 생성과 삭제도 넣기", setAllMoments)}>
               생성·삭제도 보기
             </Toggle>
           </Row>
-        </Card>
-
-        <Card title="기본값으로 되돌리기">
           {RESETS.map((item) => {
             const n = resetCount(item);
-            return (
-              <Row key={item.id} title={item.id === "dismissed" && n > 0 ? `${item.title} ${n}개` : item.title} hint={item.hint}>
-                <button type="button" disabled={n === 0} onClick={() => reset(item)} aria-label={`${item.title} 되돌리기`} className={BUTTON}>
-                  {n === 0 ? "기본값 사용 중" : "되돌리기"}
-                </button>
-              </Row>
-            );
+            return <Row key={item.id} title={item.id === "dismissed" && n > 0 ? `${item.title} ${n}개` : item.title} hint={item.hint} changed={n > 0} onReset={() => reset(item)} />;
           })}
-          <Row title="모두 되돌리기" hint="테마와 자동 갱신까지 위의 모든 설정을 처음 상태로 돌립니다.">
-            {confirming ? (
-              <span className="flex gap-2">
-                <button type="button" onClick={resetAll} className="inline-flex h-9 items-center rounded-md bg-st-error px-3 text-sm font-bold text-surface">
-                  모두 되돌리기
-                </button>
-                <button type="button" onClick={() => setConfirming(false)} className={BUTTON}>
-                  취소
-                </button>
-              </span>
-            ) : (
-              <button type="button" onClick={() => setConfirming(true)} className={BUTTON}>
-                모두 되돌리기…
-              </button>
-            )}
-          </Row>
         </Card>
+
         <p role="status" className="min-h-5 text-sm font-semibold text-st-healthy">
           {message}
         </p>
