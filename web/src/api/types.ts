@@ -1558,6 +1558,15 @@ export interface RbacBinding {
   role: string;
   subjects: RbacSubject[];
 }
+/** 강한 권한을 받은 사용자·ServiceAccount 가 마지막으로 바꾼(또는 Secret 을 읽은) 때 */
+export interface RbacUsage {
+  /** false 면 API 서버 감사 기록이 없다 */
+  collected: boolean;
+  since: string;
+  days: number;
+  /** "User:kim", "ServiceAccount:ns/name" 마다 마지막 기록. 없으면 그 기간에 기록이 없다 */
+  last: Record<string, string>;
+}
 export interface RbacResponse {
   at: string;
   collected: boolean;

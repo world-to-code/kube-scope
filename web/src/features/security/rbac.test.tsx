@@ -26,11 +26,12 @@ const DATA: RbacResponse = {
 };
 const DIR = { units: [], users: [{ id: UID, unit: "t", name: "김개발", root: false, disabled: false, linked: true }], groups: [], members: [], grants: [] };
 
-function page(root: boolean, data: RbacResponse = DATA) {
+function page(root: boolean, data: RbacResponse = DATA, usage: unknown = { collected: false, since: "", days: 0, last: {} }) {
   const { calls } = stubFetch({
     "/api/v1/auth/me": () => ({ enabled: true, method: "local", user: { name: "u", groups: [], expiresAt: "2099-01-01T00:00:00Z" } }),
     "/api/v1/access/me": () => ({ id: "u", name: "u", root, grants: [], catalog: [] }),
     "/api/v1/access/directory": () => DIR,
+    "/api/v1/security/rbac/usage": () => usage,
     "/api/v1/security/rbac": () => data,
     "/api/v1/security": () => ({ at: data.at, collected: { networkPolicies: true, podSettings: true, reports: true }, pods: [], policies: [], admission: [], results: [], resultsOmitted: 0, violations: [] }),
   });
@@ -93,6 +94,17 @@ describe("RBAC 화면", () => {
     expect(rows()[0]).toHaveAttribute("aria-expanded", "true");
     expect(within(list).getByText("core › secrets (이름 2개로 좁힘): get")).toBeInTheDocument();
     expect(within(list).getByText(/다른 역할을 모아 만든 역할/)).toBeInTheDocument();
+  });
+
+  it("강한 권한을 받은 사용자·ServiceAccount 는 마지막 변경, 그 기간에 없으면 기록 없음", async () => {
+    const recent = new Date(Date.now() - 2 * 3600_000).toISOString();
+    const data: RbacResponse = { ...DATA, bindings: DATA.bindings.map((b) => (b.uid === "b-admin" ? { ...b, subjects: [...b.subjects, { kind: "User", name: "kim" }] } : b)) };
+    page(true, data, { collected: true, since: "2026-11-24T00:00:00Z", days: 30, last: { "ServiceAccount:cicd/runner": recent } });
+    const list = await screen.findByRole("list", { name: "RBAC 바인딩" });
+    expect(await within(list).findByText("30일 동안 기록 없음")).toBeInTheDocument();
+    expect(within(list).getByText(/^마지막 변경 /)).toBeInTheDocument();
+    // 그룹은 따지지 않는다
+    expect(within(list).getAllByText(/기록 없음|마지막 변경/)).toHaveLength(2);
   });
 
   it("아직 수집하지 않았으면 권한이 없다고 하지 않는다", async () => {

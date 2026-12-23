@@ -486,6 +486,15 @@ export const crdsQuery = () =>
     staleTime: 60_000,
   });
 
+/** 지금 기준만 있다 (과거 시점이면 쓰지 않는다) */
+export const rbacUsageQuery = () =>
+  queryOptions({
+    queryKey: ["security", "rbac-usage"] as const,
+    queryFn: ({ signal }) => api.rbacUsage(signal),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
 export const rbacQuery = (namespace: string | null, at: string | null) =>
   queryOptions({
     queryKey: ["security", "rbac", namespace, at] as const,

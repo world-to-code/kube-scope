@@ -156,6 +156,20 @@ func (f *fakeReader) K8sAuditFor(_ context.Context, _ string, targets []store.K8
 	return out, nil
 }
 
+func (f *fakeReader) K8sAuditLastUse(_ context.Context, _ string, users []string, since time.Time) (store.K8sAuditUse, error) {
+	out := store.K8sAuditUse{Last: map[string]time.Time{}}
+	for _, a := range f.k8sAudit {
+		if out.Oldest == nil || a.At.Before(*out.Oldest) {
+			t := a.At
+			out.Oldest = &t
+		}
+		if a.At.After(since) && slices.Contains(users, a.User) && a.At.After(out.Last[a.User]) {
+			out.Last[a.User] = a.At
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeReader) ChangeActors(_ context.Context, uids, cms []string, from, to time.Time) ([]store.ChangeActor, error) {
 	var out []store.ChangeActor
 	for _, a := range f.actors {
