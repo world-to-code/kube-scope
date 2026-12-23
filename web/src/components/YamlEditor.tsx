@@ -16,6 +16,8 @@ export interface EditorProps {
   lint?: (text: string) => LintIssue[] | Promise<LintIssue[]>;
   /** 이 자리로 커서를 옮기고 보이게 한다. n 이 바뀔 때마다 (같은 자리로 다시 가기) */
   jump?: { pos: number; n: number };
+  /** 처음 열 때 접어 둘 맨 위 키 (예: status). 읽는 사람이 바꾸는 칸을 먼저 보게 한다 */
+  fold?: readonly string[];
 }
 
 function PlainEditor({ label, value, onChange, readOnly = false }: Pick<EditorProps, "label" | "value" | "onChange" | "readOnly">) {

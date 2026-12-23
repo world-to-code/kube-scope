@@ -55,6 +55,15 @@ it("모두 접고 펼친다", async () => {
   expect(folded()).toBe(0);
 });
 
+it("처음에 고른 맨 위 키만 접어 둔다", () => {
+  const text = "kind: Pod\nspec:\n  x: 1\nstatus:\n  phase: Running\n  podIP: 10.0.0.1\n";
+  render(<CodeEditor label="글" value={text} readOnly fold={["status"]} />);
+  const v = viewOf("글");
+  expect(foldedRanges(v.state).size).toBe(1);
+  expect(v.contentDOM.textContent).toContain("x: 1");
+  expect(v.contentDOM.textContent).not.toContain("phase: Running");
+});
+
 it("읽기만 할 때는 고칠 수 없지만 키보드로 들어올 수 있다", () => {
   const { rerender } = render(<CodeEditor label="글" value={TEXT} readOnly />);
   expect(viewOf("글").state.readOnly).toBe(true);

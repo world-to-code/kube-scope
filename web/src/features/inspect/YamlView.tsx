@@ -97,7 +97,7 @@ export function YamlView({ target, canEdit }: { target: ResourceRef; canEdit: bo
               환경 변수나 명령처럼 비밀이 있을 수 있는 값 <span className="tnum font-bold">{state.masked}</span>곳을 {"<가림>"}으로 바꿨습니다. 이 YAML을 kubectl로 그대로 적용하지 마세요.
             </p>
           ) : null}
-          <YamlEditor label={`${target.name} YAML`} value={state.text} readOnly className="h-[420px] min-h-[280px] flex-auto" />
+          <YamlEditor label={`${target.name} YAML`} value={state.text} readOnly fold={["status"]} className="h-[420px] min-h-[280px] flex-auto" />
         </>
       ) : null}
     </div>
