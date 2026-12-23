@@ -60,7 +60,7 @@ export default function TerminalPage() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 md:p-6">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">터미널</h1>
+        <h1 className="text-xl font-bold text-ink">터미널</h1>
         <p className="text-ink-2">
           클러스터 안에서 kubectl 을 칩니다. kubeconfig 나 토큰은 필요 없고,
           당신의 쿠버네티스 신원과 KubeScope 권한으로 실행합니다. 친 줄과 바꾸는
