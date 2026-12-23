@@ -186,6 +186,8 @@ export default function InspectPage() {
   const workload = workloadOf(r, data.owners); // 장애와 수정안은 Pod 이 아니라 워크로드에 붙는다
 
   const meta = summaryFacts(r, { refTime }).filter((f) => f.label === "노드" || f.label === "IP");
+  // 재시작·크기 조정은 머리 단추, 삭제는 더 보기 메뉴 (모두 가운데 창에서 확인)
+  const acting = live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind);
   const graphTo = UNLINKED_KINDS.has(r.kind) ? null : { pathname: "/explore", search: carrySearch(url, { uid: r.uid, tab: "graph", focus: r.deleted ? null : r.uid }) };
   const since = r.observedAt;
   const count = data.history.length + data.events.length;
@@ -275,32 +277,30 @@ export default function InspectPage() {
                 터미널
               </button>
             ) : null}
+            {acting ? <WorkloadActions key={r.uid} target={r} open={opened === "restart" || opened === "scale" ? { action: opened, replicas: sp.get("replicas") ?? "" } : undefined} /> : null}
             {replayTo ? (
               <Link to={replayTo} className={HEAD_BUTTON} title="이 워크로드에 일어난 일을 순서대로 봅니다">
                 <ReplayIcon width={16} height={16} />
                 재연
               </Link>
             ) : null}
-            {group ? (
-              <details className="relative">
+            {group || acting ? (
+              <details className="relative" open={opened === "delete" || undefined}>
                 <summary aria-label="더 보기" title="더 보기" className={`${HEAD_BUTTON} w-9 cursor-pointer list-none justify-center px-0 [&::-webkit-details-marker]:hidden`}>
                   <MoreIcon />
                 </summary>
                 <div className="absolute right-0 z-20 mt-1 flex w-52 flex-col gap-0.5 rounded-lg border border-line bg-surface p-1.5 shadow-pop">
-                  <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className={MENU_ITEM}>
-                    목록에서 보기
-                  </Link>
+                  {group ? (
+                    <Link to={{ pathname: `/resources/${group.key}`, search: carrySearch(url, { kinds: [r.kind], uid: r.uid }) }} className={MENU_ITEM}>
+                      목록에서 보기
+                    </Link>
+                  ) : null}
+                  {acting ? <DeleteAction key={`delete-${r.uid}`} target={r} open={opened === "delete"} menu /> : null}
                 </div>
               </details>
             ) : null}
           </div>
         </div>
-        {live && !r.deleted && url.at === null && DELETE_KINDS.has(r.kind) ? (
-          <div className="mt-3 flex flex-wrap items-start gap-2">
-            <WorkloadActions key={r.uid} target={r} open={opened === "restart" || opened === "scale" ? { action: opened, replicas: sp.get("replicas") ?? "" } : undefined} />
-            <DeleteAction key={`delete-${r.uid}`} target={r} open={opened === "delete"} />
-          </div>
-        ) : null}
         {live && !r.deleted && url.at === null && r.kind === "Node" ? (
           <div className="mt-3">
             <NodeActions key={r.uid} target={r} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
