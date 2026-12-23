@@ -19,7 +19,7 @@ import { useChange } from "../../lib/useChange";
 import { BUTTON, Failure } from "../access/parts";
 import { BotNotice } from "./BotNotice";
 import { IncidentCard, ThreadPanel } from "./Incident";
-import { AlertCard, BotMessage, Question, RepeatLine, ScopeConfirm, Waiting } from "./messages";
+import { AlertCard, BotMessage, Question, RepeatLine, ScopeConfirm, SpokenAlert, Waiting } from "./messages";
 
 const ASK_MAX = 1000;
 /** 맨 아래에서 이만큼 안이면 "맨 아래를 보는 중" 으로 본다 (새 글이 오면 따라 내려간다). */
@@ -267,12 +267,14 @@ export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?
                   </div>
                 ) : null}
                 {m.kind === "alert" ? (
-                  <AlertCard
-                    m={m}
-                    now={now}
-                    targets={targets}
-                    jailed={jailed}
-                  />
+                  <SpokenAlert m={m}>
+                    <AlertCard
+                      m={m}
+                      now={now}
+                      targets={targets}
+                      jailed={jailed}
+                    />
+                  </SpokenAlert>
                 ) : m.kind === "question" ? (
                   <>
                     <Question m={m} />

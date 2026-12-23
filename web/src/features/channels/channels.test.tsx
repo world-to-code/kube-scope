@@ -39,7 +39,7 @@ const CONVERSATION: ChannelMessage[] = [
   msg(20, { source: "kubescope", kind: "question", thread: "20", status: "asked", title: "오래된 질문", body: "오래된 질문", authorName: "dev", createdAt: old, updatedAt: old }),
   msg(12, { source: "kubescope", kind: "question", thread: "10", status: "taken", title: "메모리는?", body: "메모리는?", authorName: "dev", createdAt: new Date().toISOString(),
     labels: { about_uid: "u-web", about_kind: "Deployment", about_namespace: "demo", about_name: "demo-app", about_at: "2026-12-03T15:50:00Z" } }),
-  msg(11, { source: "chatops", kind: "answer", thread: "10", title: "답", body: "원인: 메모리 누수" }),
+  msg(11, { source: "chatops", kind: "answer", thread: "10", title: "답", body: "원인: 메모리 누수", labels: { tools: "get_events,list_pods" } }),
   msg(10, { source: "kubescope", kind: "question", thread: "10", status: "taken", title: "왜 느려?", body: "demo-app 왜 느려?", authorName: "dev" }),
   msg(3, { source: "chatops", kind: "bot", title: "조사 결과 · 주의" }),
 ];
@@ -113,6 +113,21 @@ describe("채널", () => {
     await user.type(within(screen.getByRole("dialog", { name: "채널 만들기" })).getByLabelText("이름"), "운영");
     await user.click(screen.getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(sent).toContainEqual({ method: "POST", path: "/channels", body: { unit: "team", name: "운영", description: "" } }));
+    // 첫 조건이 없으면 연결 조건은 저장하지 않는다
+    expect(sent.some((x) => x.method === "PUT")).toBe(false);
+  });
+
+  it("채널 만들기: 받을 것과 첫 조건까지 한 번에 저장한다", async () => {
+    const user = setup("/channels");
+    await user.click(await screen.findByRole("button", { name: "채널 만들기" }));
+    const dialog = within(screen.getByRole("dialog", { name: "채널 만들기" }));
+    await user.type(dialog.getByLabelText("이름"), "shop 알림");
+    await user.click(dialog.getByRole("radio", { name: "Alertmanager 만" }));
+    await user.type(dialog.getByLabelText("값"), "shop");
+    await user.click(dialog.getByRole("button", { name: "만들기" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({ method: "PUT", path: "/channels/c9", body: { name: "shop 알림", description: "", routes: [{ source: "alertmanager", matchers: [{ label: "namespace", op: "=", value: "shop" }] }] } }),
+    );
   });
 
   it("질문방: 목록에서 따로 보이고, 방에는 챗봇이 보는 범위와 리소스 링크, 지우기가 있다 (설정 없음)", async () => {
@@ -126,6 +141,7 @@ describe("채널", () => {
     vi.stubGlobal("scrollTo", vi.fn());
     setup("/channels/r1");
     expect(await screen.findByText(/챗봇은 내 권한으로 demo 네임스페이스 안에서만 조회합니다/)).toBeTruthy();
+    expect(screen.getByText("나만 봅니다")).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "Deployment demo/web 보기" })[0]?.getAttribute("href")).toBe("/explore?namespace=demo&uid=d-1");
     expect(screen.getAllByRole("button", { name: "질문방 지우기" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "설정" })).toBeNull();
@@ -257,6 +273,8 @@ describe("채널", () => {
     const user = setup("/channels/c3");
     const q = await screen.findByText("demo-app 왜 느려?");
     expect(screen.getByText("메모리 누수", { exact: false })).toBeTruthy();
+    // 답 아래 챗봇이 조회한 도구
+    expect(screen.getByText("get_events · list_pods")).toBeTruthy();
     // 시간순: 질문 10 → 답 11 → 질문 12 → 기다림
     expect(q.compareDocumentPosition(screen.getByText("메모리 누수", { exact: false })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText(/답을 준비하고 있습니다/)).toBeTruthy();

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { api } from "../../api/client";
 import { channelHooksQuery } from "../../api/queries";
 import type {
@@ -363,8 +363,15 @@ function Hooks({ channel }: { channel: string }) {
   const items = list.data?.items ?? [];
   const refresh = () =>
     client.invalidateQueries({ queryKey: ["channels", "hooks", channel] });
+  const [params] = useSearchParams();
+  const focus = params.get("focus") === "hooks";
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (focus) box.current?.scrollIntoView({ block: "start" });
+  }, [focus]);
   return (
     <section
+      ref={box}
       className="rounded-lg border border-line bg-surface"
       aria-labelledby="hooks-title"
     >
