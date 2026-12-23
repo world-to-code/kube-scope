@@ -8,9 +8,15 @@ import { LoginGate } from "./features/auth/LoginGate";
 import { captureInvite } from "./lib/invite";
 import { captureCluster, getCluster } from "./lib/cluster";
 import { switchCluster } from "./lib/switchCluster";
+import { reloadOnce } from "./lib/staleBuild";
 import { getRefresh } from "./lib/refresh";
 import { router } from "./router";
 import "./styles.css";
+
+// 배포 뒤 옛 탭이 사라진 화면 파일을 부르면 Vite 가 알린다. 새 버전을 받도록 한 번 다시 불러온다.
+window.addEventListener("vite:preloadError", (event) => {
+  if (reloadOnce()) event.preventDefault();
+});
 
 const queryClient: QueryClient = new QueryClient({
   queryCache: new QueryCache({
