@@ -177,7 +177,36 @@ export function ReachTestCard({ initial, workloads, cilium }: { /** 출발지를
           </p>
         ) : null}
         {targets.length > 0 && from.length > 0 && now.isPending ? <SkeletonRows rows={4} height={36} /> : null}
-        {data && data.targets.length === shown.length ? (
+        {data && data.targets.length === shown.length && data.rows.length === 1 && !only ? (
+          // 출발지가 하나면 도착지마다 한 줄: 결과와 까닭(막은 정책 이름)
+          <table aria-label="시험 결과" className="w-full text-left text-sm">
+            <thead className="border-b border-line text-xs font-semibold text-ink-3">
+              <tr>
+                <th scope="col" className="py-2 pr-3">도착지</th>
+                <th scope="col" className="w-[180px] py-2 pr-3">결과</th>
+                <th scope="col" className="py-2">까닭</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((t, i) => {
+                const r = data.rows[0];
+                const before = r?.before[i];
+                if (!r || !before) return null;
+                const host = asked[i]?.host ?? t.host;
+                const label = t === PROBE ? "그 밖의 도메인" : targetText(t);
+                return (
+                  <tr key={targetText(t)} className="border-b border-line last:border-b-0">
+                    <th scope="row" className={`py-2 pr-3 font-bold break-all text-ink ${t === PROBE ? "" : "font-mono text-xs"}`}>{t === PROBE ? label : endText(label)}</th>
+                    <td className="py-2 pr-3">
+                      <Result before={before} after={r.after?.[i]} label={`${r.from.name} → ${label}`} selected={cell?.from === r.from.uid && cell.target.host === host && cell.target.port === t.port} onClick={() => setCell({ from: r.from.uid, target: { ...t, host } })} />
+                    </td>
+                    <td className="py-2 text-ink-2">{hint(r.after?.[i] ?? before)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : data && data.targets.length === shown.length ? (
           <div className="overflow-x-auto">
             <table aria-label="시험 결과" className="border-separate border-spacing-1 text-left">
               <thead>

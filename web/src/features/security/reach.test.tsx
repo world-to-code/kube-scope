@@ -197,6 +197,16 @@ it("도착지로 워크로드와 네임스페이스를 고르고, 뺀다", async
   expect(screen.getByText("출발지를 고르면 결과가 나옵니다.")).toBeInTheDocument();
 });
 
+it("출발지가 하나면 도착지마다 한 줄로 결과와 까닭을 보인다", async () => {
+  setup("/network?part=test&s=shop%2Fweb");
+  const to = await screen.findByRole("combobox", { name: "도착지" });
+  await userEvent.type(to, "github.com:443{Enter}");
+  const table = await screen.findByRole("table", { name: "시험 결과" });
+  const row = within(table).getByRole("row", { name: /github\.com/ });
+  expect(within(row).getByRole("button", { name: "web → github.com:443: 허용" })).toBeInTheDocument();
+  expect(row).toHaveTextContent("정책이 허용");
+});
+
 it("왼쪽 목록을 접으면 기억하고, 다시 펼친다", async () => {
   setup();
   await userEvent.click(await screen.findByRole("button", { name: "워크로드 접기" }));
