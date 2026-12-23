@@ -6,6 +6,7 @@ import type { Incident, IncidentEvidence, Kind } from "../../api/types";
 import { ChangesIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { StatusPill } from "../../components/StatusIcon";
+import { Tag } from "../../components/Tag";
 import { TimeText } from "../../components/TimeText";
 import { reasonLine } from "../../lib/feedText";
 import type { Cause } from "../../lib/incidentDetail";
@@ -19,22 +20,7 @@ import type { usageOf } from "./Evidence";
 
 const CARD = "rounded-lg border border-line bg-surface";
 
-/** 점 하나와 짧은 글의 알약 */
-export function Tag({ tone, children }: { tone: "error" | "warn" | "neutral" | "accent" | "ok"; children: ReactNode }) {
-  const look = {
-    error: ["bg-st-error-soft text-st-error", "bg-st-error"],
-    warn: ["bg-st-degraded-soft text-st-degraded", "bg-st-degraded"],
-    neutral: ["bg-raised text-ink-2", "bg-ink-3"],
-    accent: ["bg-accent-soft text-accent", "bg-accent"],
-    ok: ["bg-st-healthy-soft text-st-healthy", "bg-st-healthy"],
-  }[tone];
-  return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-bold whitespace-nowrap ${look[0]}`}>
-      <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${look[1]}`} />
-      {children}
-    </span>
-  );
-}
+export { Tag } from "../../components/Tag";
 
 export function Nothing({ text }: { text: string }) {
   return <p className="rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-sm text-ink-3">{text}</p>;

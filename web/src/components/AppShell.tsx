@@ -119,8 +119,8 @@ const scopeless = (pathname: string) =>
 
 const EXPLORER_TITLE: Record<ExplorerTab, string> = {
   graph: "관계 그래프",
-  changes: "기록 · 변화",
-  events: "기록 · 이벤트",
+  changes: "기록",
+  events: "기록",
 };
 
 function Logo({ compact }: { compact: boolean }) {
