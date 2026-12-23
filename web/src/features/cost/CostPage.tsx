@@ -11,8 +11,10 @@ import { carrySearch, useUrlState } from "../../lib/params";
 import { bytesText, coresText } from "../../lib/resourceTable";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 import { money, percent } from "./format";
+import { IdleIcon, NamespacesIcon, OrphanIcon, SavingsIcon } from "../../components/icons";
 
 type View = "savings" | "namespaces" | "storage" | "nodes";
+const VIEW_ICON: Record<View, typeof SavingsIcon> = { savings: SavingsIcon, namespaces: NamespacesIcon, storage: OrphanIcon, nodes: IdleIcon };
 
 const HINT: Record<View, string> = {
   savings:
@@ -495,8 +497,12 @@ export default function CostPage() {
                   return next;
                 })
               }
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-bold ${view === v.key ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-bold ${view === v.key ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
             >
+              {(() => {
+                const Icon = VIEW_ICON[v.key];
+                return <Icon width={16} height={16} />;
+              })()}
               {v.label}
             </button>
           ))}

@@ -26,6 +26,7 @@ import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 import { SummaryCards, type SummaryItem } from "../../components/SummaryCards";
+import { AlertsIcon, EventsIcon, RulesIcon } from "../../components/icons";
 
 type View = "alerts" | "events" | "rules";
 
@@ -34,6 +35,7 @@ const ALERTS = {
   label: "경보",
   hint: "규칙에 걸린 것입니다. 같은 규칙과 같은 대상은 한 경보로 묶이고, 확인하고 닫을 때까지 남습니다.",
 };
+const VIEW_ICON: Record<View, typeof AlertsIcon> = { alerts: AlertsIcon, events: EventsIcon, rules: RulesIcon };
 const VIEWS: ReadonlyArray<{ key: View; label: string; hint: string }> = [
   ALERTS,
   {
@@ -886,8 +888,12 @@ export default function SIEMPage() {
                   return next;
                 })
               }
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-bold ${info.key === v.key ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-bold ${info.key === v.key ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
             >
+              {(() => {
+                const Icon = VIEW_ICON[v.key];
+                return <Icon width={16} height={16} />;
+              })()}
               {v.label}
             </button>
           ))}

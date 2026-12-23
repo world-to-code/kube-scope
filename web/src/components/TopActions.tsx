@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import { channelsQuery, meQuery } from "../api/queries";
 import { useTheme, type ThemePref } from "../lib/theme";
 import { ChatDockButton } from "../features/channels/ChatDock";
-import { BellIcon, BotIcon, ConfigIcon, HashIcon, InboxIcon, KeyIcon, MonitorIcon, MoonIcon, SunIcon, UserIcon } from "./icons";
+import { AccessIcon, BellIcon, BotIcon, GearIcon, HashIcon, InboxIcon, MonitorIcon, MoonIcon, SunIcon, UserIcon } from "./icons";
 
 const THEME_NEXT: Record<ThemePref, ThemePref> = { system: "light", light: "dark", dark: "system" };
 const THEME_LABEL: Record<ThemePref, string> = { system: "시스템 설정", light: "밝은 테마", dark: "어두운 테마" };
@@ -117,11 +117,11 @@ function Account({ name }: { name: string }) {
           </p>
           <div className="py-1">
             <Link to="/access" className={item}>
-              <KeyIcon width={15} height={15} className="shrink-0 text-ink-3" />
+              <AccessIcon width={15} height={15} className="shrink-0 text-ink-3" />
               권한
             </Link>
             <Link to="/settings" className={item}>
-              <ConfigIcon width={15} height={15} className="shrink-0 text-ink-3" />
+              <GearIcon width={15} height={15} className="shrink-0 text-ink-3" />
               설정
             </Link>
           </div>
@@ -170,7 +170,7 @@ export function TopActions() {
         <ThemeIcon width={17} height={17} />
       </button>
       <Link to="/settings" aria-label="설정" title="설정" aria-current={location.pathname === "/settings" ? "page" : undefined} className={`${ICON_BUTTON} aria-[current=page]:border-accent aria-[current=page]:text-accent`}>
-        <ConfigIcon width={17} height={17} />
+        <GearIcon width={17} height={17} />
       </Link>
       {user ? <Account name={user.name} /> : null}
     </div>

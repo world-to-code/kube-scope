@@ -12,6 +12,8 @@ import { StatusIcon, StatusPill } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { useElementSize } from "../../lib/hooks";
 import { kindShape } from "../../lib/kindShape";
+import { ShapeLayers } from "../../components/ShapeLayers";
+import { KindGlyph } from "../../components/KindGlyph";
 import { KIND_SHORT, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { stepLine } from "../../lib/feedText";
 import { formatElapsed } from "../../lib/replay";
@@ -68,14 +70,8 @@ function Shape({ node, v, selected }: { node: SceneNode; v: NodeView; selected: 
           <path d={shape.body} fill="none" stroke="var(--bg)" strokeWidth={5} />
         </>
       ) : null}
-      <g fill="var(--surface)" stroke={color} strokeWidth={bad ? 2.5 : v.impact ? 2 : 1.2} strokeDasharray={v.status === "terminating" ? "5 4" : undefined}>
-        {shape.back.map((d) => (
-          <path key={d} d={d} />
-        ))}
-        <path d={shape.body} fill={bad ? `var(--st-${v.status}-soft)` : undefined} className={v.status === "pending" ? "scene-wait" : undefined} />
-        {shape.lines.map((d) => (
-          <path key={d} d={d} fill="none" />
-        ))}
+      <g fill="var(--surface)" stroke={color} color={color} strokeWidth={bad ? 2.5 : v.impact ? 2 : 1.2} strokeDasharray={v.status === "terminating" ? "5 4" : undefined}>
+        <ShapeLayers shape={shape} bodyFill={bad ? `var(--st-${v.status}-soft)` : undefined} bodyClass={v.status === "pending" ? "scene-wait" : undefined} dashedBody={v.status !== "terminating"} />
       </g>
     </svg>
   );
@@ -119,12 +115,12 @@ const Card = memo(function Card({ node, v, usage, selected, onSelect }: { node: 
           <span
             key={v.pulse?.kind === "status" && v.status === "error" ? v.pulse.at : "still"}
             className={`flex h-full w-full items-center gap-2 ${v.pulse?.kind === "status" && v.status === "error" ? "scene-shake" : ""} ${node.kind === "Deployment" ? "pt-2.5" : node.kind === "ReplicaSet" ? "pt-1" : ""}`}
-            style={{ paddingLeft: shape.padX + 2, paddingRight: shape.padX + 2 }}
+            style={{ paddingLeft: shape.padL + 2, paddingRight: shape.padR + 2 }}
           >
             <StatusIcon status={v.status} size={far ? 26 : bad ? 22 : 16} decorative />
             <span className="flex min-w-0 flex-1 flex-col justify-center">
               <span className={`flex items-baseline gap-1.5 font-semibold text-ink-3 ${far ? "text-[19px] leading-[22px]" : "text-xs leading-4"}`}>
-                <span className="shrink-0">{KIND_SHORT[node.kind] ?? node.kind}</span>
+                <span className="inline-flex shrink-0 items-center gap-1 self-center"><KindGlyph kind={node.kind} size={13} />{KIND_SHORT[node.kind] ?? node.kind}</span>
                 {detail ? <span className={`truncate font-bold ${color}`}>{detail}</span> : null}
                 {facts && !(far && detail) ? <span className={`tnum shrink-0 ${v.counts?.was != null ? "font-bold text-ink" : "text-ink-2"}`}>{facts}</span> : null}
                 {v.phase && v.phase !== detail && alive && !(far && (detail || facts)) ? <span className="shrink-0 text-ink-2">{v.phase}</span> : null}

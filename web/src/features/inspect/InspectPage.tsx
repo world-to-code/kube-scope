@@ -2,7 +2,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { useQuery } from "@tanstack/react-query";
 import { resourceDetailQuery } from "../../api/queries";
 import type { ResourceRef } from "../../api/types";
-import { ChevronLeftIcon } from "../../components/icons";
+import { ChevronLeftIcon, FileIcon, LogsIcon, ShellIcon, YamlIcon } from "../../components/icons";
 import { KindBadge } from "../../components/KindBadge";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { StatusPill } from "../../components/StatusIcon";
@@ -26,10 +26,11 @@ import { NodeActions } from "./NodeActions";
 import { WorkloadActions } from "./WorkloadActions";
 import { YamlView } from "./YamlView";
 
-const TAB = "inline-flex h-10 items-center border-b-2 px-3 text-sm font-bold";
+const TAB = "inline-flex h-10 items-center gap-1.5 border-b-2 px-3 text-sm font-bold";
 
 type View = "describe" | "logs" | "yaml" | "terminal";
 const VIEW_LABEL: Record<View, string> = { describe: "정보 (describe)", logs: "로그", yaml: "YAML", terminal: "터미널" };
+const VIEW_ICON: Record<View, typeof FileIcon> = { describe: FileIcon, logs: LogsIcon, yaml: YamlIcon, terminal: ShellIcon };
 
 /** 리소스 하나를 전체 너비로 본다: 정보(describe), 로그, YAML, 터미널. */
 export default function InspectPage() {
@@ -120,8 +121,10 @@ export default function InspectPage() {
         <nav aria-label="보기" className="mt-1 -mb-px flex gap-1">
           {views.map((v) => {
             const on = v === view;
+            const Icon = VIEW_ICON[v];
             return (
               <button key={v} type="button" aria-current={on ? "page" : undefined} onClick={() => show(v)} className={`${TAB} ${on ? "border-accent text-ink" : "border-transparent text-ink-3 hover:text-ink"}`}>
+                <Icon width={16} height={16} />
                 {VIEW_LABEL[v]}
               </button>
             );
