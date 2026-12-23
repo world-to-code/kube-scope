@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api } from "../../api/client";
@@ -13,6 +13,7 @@ import { CopyTextButton } from "../../components/CopyTextButton";
 import { useNow } from "../../lib/clock";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
+import { useDebouncedCallback } from "../../lib/hooks";
 import { BUTTON, Confirm, FIELD, Failure, PRIMARY } from "../access/parts";
 
 /** 공용 입력 칸에서 w-full 을 뺀 것. 둘 다 두면 w-full 이 이긴다. */
@@ -296,6 +297,7 @@ function General({ channel }: { channel: Channel }) {
               조건 더하기
             </button>
           </div>
+          <RoutePreviewLine channel={channel.id} routes={routes} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -314,6 +316,36 @@ function General({ channel }: { channel: Channel }) {
         </div>
       </form>
     </section>
+  );
+}
+
+/** 저장 전에 조건을 지난 7일의 글에 대어 본다. 입력이 멈춘 뒤 0.5초에 묻는다. */
+function RoutePreviewLine({ channel, routes }: { channel: string; routes: ChannelRoute[] }) {
+  const ready = routes.length > 0 && routes.every((r) => r.matchers.every((m) => m.label.trim() !== ""));
+  const key = JSON.stringify(routes);
+  const [asked, setAsked] = useState(key);
+  const settle = useDebouncedCallback((k: string) => setAsked(k), 500);
+  useEffect(() => settle(key), [key, settle]);
+  const q = useQuery({
+    queryKey: ["routePreview", channel, asked],
+    queryFn: () => api.previewRoutes(channel, JSON.parse(asked) as ChannelRoute[]),
+    enabled: ready && asked === key,
+    staleTime: 60_000,
+    retry: false,
+  });
+  if (!ready) return null;
+  let text = "지난 7일 글에 대어 보는 중…";
+  if (q.isError) text = "조건을 확인하세요 (정규식이나 라벨 이름이 맞지 않습니다).";
+  else if (q.data) {
+    const d = q.data;
+    text = `지난 7일이면: 알림 ${d.total}건 가운데 ${d.match}건이 이 채널로 옵니다`;
+    if (d.unsorted > 0) text += ` · 그중 ${d.unsorted}건은 지금 기타 알림에 있습니다`;
+    if (d.partial) text += " (최근 2만 건만 셈)";
+  }
+  return (
+    <p role="status" aria-label="지난 7일이면" className={`rounded-md bg-raised px-3 py-2 text-sm ${q.isError ? "text-st-error" : "text-ink-2"}`}>
+      {text}
+    </p>
   );
 }
 

@@ -78,6 +78,7 @@ function setup(path: string, units = [{ id: "team", parent: "", name: "팀", can
       sent.push({ method: init.method, path: p, body: init.body ? JSON.parse(String(init.body)) : undefined });
       if (p === "/channels" && init.method === "POST") return new Response(JSON.stringify({ id: "c9" }));
       if (p.endsWith("/ask")) return new Response(JSON.stringify({ id: 50 }));
+      if (p.endsWith("/routes/preview")) return new Response(JSON.stringify({ days: 7, total: 120, match: 14, unsorted: 3 }));
       if (p.endsWith("/hooks") && init.method === "POST") return new Response(JSON.stringify({ token: "ksh_secret", info: { id: "h2", channel: "c1", name: "am", createdAt: "", createdBy: "boss", expiresAt: "2027-06-01T00:00:00Z" } }));
       return new Response(null, { status: 204 });
     }
@@ -213,6 +214,9 @@ describe("채널", () => {
     await user.clear(value);
     await user.type(value, "demo|shop");
     await user.selectOptions(screen.getByLabelText("조건 1 라벨 1 비교"), "=~");
+    // 저장 전에 지난 7일의 글로 미리 본다 (입력이 멈춘 뒤 한 번)
+    expect(await screen.findByRole("status", { name: "지난 7일이면" }, { timeout: 2000 })).toHaveTextContent("알림 120건 가운데 14건이 이 채널로 옵니다 · 그중 3건은 지금 기타 알림에 있습니다");
+    await waitFor(() => expect(sent.filter((x) => x.path === "/channels/c1/routes/preview").at(-1)).toEqual({ method: "POST", path: "/channels/c1/routes/preview", body: { routes: [{ source: "alertmanager", matchers: [{ label: "namespace", op: "=~", value: "demo|shop" }] }] } }));
     await user.click(screen.getByRole("button", { name: "저장" }));
     await waitFor(() =>
       expect(sent).toContainEqual({
