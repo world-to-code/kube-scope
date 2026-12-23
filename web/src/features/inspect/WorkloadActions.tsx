@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
 import type { ResourceRef, WorkloadChange, WorkloadChangeResult } from "../../api/types";
 import { CHANGE_KINDS as KINDS, canChange } from "../../lib/changeKinds";
+import { CenterDialog } from "../../components/CenterDialog";
 
 type Action = WorkloadChange["action"];
 type State =
@@ -101,7 +102,7 @@ export function WorkloadActions({ target, open }: { target: ResourceRef; open?: 
           ))}
       </div>
       {state.at === "closed" ? null : (
-        <section aria-label={LABEL[action]} className="flex max-w-xl flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
+        <CenterDialog label={LABEL[action]} title={`${name} ${LABEL[action]}`} onClose={close}>
           {state.at === "edit" ? (
             <form noValidate onSubmit={submit} className="flex flex-wrap items-end gap-2">
               <label className="flex flex-col gap-1 font-semibold text-ink-2">
@@ -175,7 +176,7 @@ export function WorkloadActions({ target, open }: { target: ResourceRef; open?: 
               </button>
             </div>
           )}
-        </section>
+        </CenterDialog>
       )}
     </div>
   );
