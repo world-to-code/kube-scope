@@ -106,6 +106,20 @@ export function summaryOf(w: World, res: MockResource, o: Obs, t: number): Summa
         out.upToDate = Math.min(desired, pods.length);
         out.available = ready;
       }
+      if (res.ref.kind === "Deployment") {
+        // 백엔드처럼: 이미지는 파드 틀의 것(여기서는 첫 Pod), 마지막 배포는 가장 늦게 생긴 ReplicaSet
+        const pod = pods[0];
+        const images = pod ? (Array.isArray(rec(pod.res.detail).containers) ? (rec(pod.res.detail).containers as unknown[]).map((c) => str(rec(c).image)).filter((v): v is string => v !== undefined) : []) : [];
+        if (images.length) out.images = images;
+        let last: number | null = null;
+        for (const uid of w.children.get(res.ref.uid) ?? []) {
+          const rs = w.resources.get(uid);
+          const ro = rs?.ref.kind === "ReplicaSet" ? obsAt(rs, t) : null;
+          const at = rs && ro ? Date.parse(summaryOf(w, rs, ro, t)?.createdAt ?? "") : NaN;
+          if (!Number.isNaN(at) && (last === null || at > last)) last = at;
+        }
+        if (last !== null) out.rolledAt = iso(last);
+      }
       return out;
     }
     case "Job": {

@@ -271,7 +271,29 @@ func NewState(at time.Time, all []store.ResourceRow) *State {
 		}
 	}
 	s.countEndpoints()
+	s.markRollouts()
 	return s
+}
+
+// markRollouts 는 Deployment 요약에 마지막 배포 시각을 적는다: 거느린 ReplicaSet 가운데 가장 늦게 만들어진 것.
+// 파드 틀이 바뀔 때마다 새 ReplicaSet 이 생기므로 "방금 배포한 것" 을 표에서 찾을 수 있다 (되돌리기는 옛 ReplicaSet 을 다시 써서 잡지 못한다).
+func (s *State) markRollouts() {
+	for i, r := range s.Rows {
+		if r.Kind != "Deployment" || s.summaries[i] == nil {
+			continue
+		}
+		var last *time.Time
+		for _, c := range s.children[r.UID] {
+			j, ok := s.byUID[c]
+			if !ok || s.Rows[j].Kind != "ReplicaSet" || s.summaries[j] == nil || s.summaries[j].CreatedAt == nil {
+				continue
+			}
+			if at := s.summaries[j].CreatedAt; last == nil || at.After(*last) {
+				last = at
+			}
+		}
+		s.summaries[i].RolledAt = last
+	}
 }
 
 // countEndpoints 는 선택자가 있는 Service 마다 자기 EndpointSlice 의 엔드포인트를 더하고 (Ready / Desired),

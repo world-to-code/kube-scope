@@ -312,6 +312,42 @@ function podUsageColumn(metric: UsageMetric): Column {
   };
 }
 
+/** 이미지 이름을 짧게: 레지스트리와 앞 경로를 빼고 "마지막 경로:태그". digest 는 앞 7자 */
+export function shortImage(image: string): string {
+  const at = image.indexOf("@");
+  const base = at >= 0 ? image.slice(0, at) : image;
+  const digest = at >= 0 ? image.slice(at + 1).replace(/^sha256:/, "").slice(0, 7) : "";
+  const name = base.split("/").slice(-2).join("/");
+  return digest ? `${name}@${digest}` : name;
+}
+
+/** Deployment 준비 칸: 준비/원하는 수, 툴팁에 최신·가용. 새 버전으로 바꾸는 중이면 "1/3 새 버전" */
+function rolloutReadyCell(s: Summary | null | undefined): Cell {
+  const base = readyCell(s);
+  if (!s || typeof s.desired !== "number") return base;
+  const extra = `최신 ${s.upToDate ?? 0} · 가용 ${s.available ?? 0}`;
+  const rolling = typeof s.upToDate === "number" && s.upToDate < s.desired && s.desired > 0;
+  return {
+    ...base,
+    ...(rolling ? { text: `${base.text} · ${s.upToDate}/${s.desired} 새 버전`, tone: "warn" as const } : {}),
+    title: [base.title, extra].filter(Boolean).join(" · "),
+  };
+}
+
+const deploymentReady: Column = { id: "ready", label: "준비", track: "minmax(64px, auto)", align: "right", cell: (r) => rolloutReadyCell(r.summary) };
+const imageColumn: Column = {
+  id: "image",
+  label: "이미지",
+  track: "minmax(180px, 1.6fr)",
+  cell: (r) => {
+    const all = r.summary?.images ?? [];
+    const first = all[0];
+    if (!first) return { text: DASH, sort: null };
+    return { text: all.length > 1 ? `${shortImage(first)} 외 ${all.length - 1}` : shortImage(first), sort: shortImage(first), title: all.join("\n") };
+  },
+};
+const rolledColumn: Column = { id: "rolledAt", label: "마지막 배포", track: "minmax(96px, 0.6fr)", cell: (r, ctx) => timeCell(r.summary?.rolledAt, ctx) };
+
 const upToDate: Column = { id: "upToDate", label: "최신", track: "64px", align: "right", cell: (r) => count(r.summary?.upToDate) };
 const available: Column = { id: "available", label: "가용", track: "64px", align: "right", cell: (r) => count(r.summary?.available) };
 
@@ -338,7 +374,7 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
     // IP 와 소유자는 옆 상자에서 본다 (요약의 IP, 관계 탭의 소유 사슬)
     COL.age,
   ],
-  Deployment: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
+  Deployment: [COL.status, COL.name, COL.namespace, deploymentReady, imageColumn, rolledColumn, COL.age],
   DaemonSet: [COL.status, COL.name, COL.namespace, COL.ready, upToDate, available, COL.age],
   StatefulSet: [COL.status, COL.name, COL.namespace, COL.ready, COL.age],
   ReplicaSet: [COL.status, COL.name, COL.namespace, COL.ready, COL.owner, COL.age],
