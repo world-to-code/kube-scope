@@ -523,7 +523,7 @@ function Rail({
         </RailLink>
         <RailLink
           to={{ pathname: "/network", search: carry }}
-          active={location.pathname === "/network"}
+          active={location.pathname === "/network" || location.pathname.startsWith("/network/")}
           compact={compact}
           icon={<ReachIcon {...iconSize} />}
         >
@@ -666,7 +666,7 @@ function TopBar({ onMenu }: { onMenu?: () => void }) {
                     ? "비용"
                     : location.pathname === "/clusters"
                       ? "클러스터"
-                      : location.pathname === "/network"
+                      : location.pathname === "/network" || location.pathname.startsWith("/network/")
                         ? "통신"
                         : location.pathname === "/browse"
                           ? "전체 종류"

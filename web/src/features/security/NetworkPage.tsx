@@ -9,11 +9,10 @@ const TABS = [
   { view: "reach", part: "test", label: "시험" },
 ] as const;
 type Tab = (typeof TABS)[number];
-/** 정책 탭 안의 갈래: 목록 · 변경 기록 · 적용 전 미리 보기 */
+/** 정책 탭 안의 갈래: 목록 · 새 정책 미리 보기. 변경 기록은 정책마다 상세 화면에 있다 */
 const POLICY_PARTS = [
   { part: "", label: "목록" },
-  { part: "changes", label: "변경 기록" },
-  { part: "preview", label: "적용 전 미리 보기" },
+  { part: "preview", label: "새 정책 미리 보기" },
 ] as const;
 
 export default function NetworkPage() {

@@ -142,9 +142,8 @@ it("걸린 정책의 이름에서 그 정책으로 간다", async () => {
   const names = within(web).getByRole("list", { name: "걸린 정책" });
   expect(within(names).queryByText("other")).toBeNull();
   await userEvent.click(within(names).getByRole("link", { name: "only-github" }));
-  const card = await screen.findByRole("article", { name: "only-github" });
-  expect(within(card).getByRole("list", { name: "나가는 통신" })).toHaveTextContent("pay443");
-  expect(within(card).getByRole("list", { name: "워크로드" })).toHaveTextContent("web");
+  // 정책 상세 주소로 간다
+  expect(screen.getByTestId("location").textContent).toMatch(/^\/network\/policies\/shop\/only-github/);
 });
 
 it("그림에서 상대를 누르면 까닭과 그 정책을 보여 주고, 요청 시험으로 이어진다", async () => {
