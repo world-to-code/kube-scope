@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { accessDirectoryQuery, channelsQuery } from "../../api/queries";
-import type { Channel } from "../../api/types";
-import { BotIcon } from "../../components/icons";
+import type { Channel, ChannelMatcher, ChannelRoute } from "../../api/types";
+import { BotIcon, ShieldIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, FIELD, Failure, PRIMARY } from "../access/parts";
@@ -133,8 +133,10 @@ function RoomHeader({ channel }: { channel: Channel }) {
           <BotIcon width={18} height={18} className="shrink-0 text-accent" />
           {channel.name}
         </h1>
-        <p className="text-sm text-ink-2">
-          {`챗봇은 내 권한으로 ${room.namespace} 네임스페이스 안에서만 조회합니다. `}
+        <p className="mt-1.5 inline-flex flex-wrap items-center gap-x-1.5 rounded-md bg-raised px-2.5 py-1 text-sm text-ink-2">
+          <ShieldIcon width={14} height={14} className="shrink-0 text-ink-3" />
+          <strong className="text-ink">나만 봅니다</strong>
+          {` · 챗봇은 내 권한으로 ${room.namespace} 네임스페이스 안에서만 조회합니다 · `}
           <Link to={`/explore?namespace=${encodeURIComponent(room.namespace)}&uid=${encodeURIComponent(room.uid)}`} className="font-bold text-accent hover:underline">
             {`${room.kind} ${room.namespace}/${room.name} 보기`}
           </Link>
@@ -184,6 +186,10 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
   const [unit, setUnit] = useState(units[0]?.id ?? "");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [source, setSource] = useState<ChannelRoute["source"]>("any");
+  const [label, setLabel] = useState("namespace");
+  const [op, setOp] = useState<ChannelMatcher["op"]>("=");
+  const [value, setValue] = useState("");
   const change = useChange();
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -201,8 +207,11 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
           e.preventDefault();
           change.mutate(async () => {
             const made = await api.createChannel({ unit, name: name.trim(), description: description.trim() });
+            // 첫 조건까지 받았으면 바로 저장한다 (조건이 없는 연결은 서버가 받지 않는다)
+            if (label.trim() && value.trim())
+              await api.updateChannel(made.id, { name: name.trim(), description: description.trim(), routes: [{ source, matchers: [{ label: label.trim(), op, value: value.trim() }] }] });
             await client.invalidateQueries({ queryKey: ["channels"] });
-            void navigate(`/channels/${encodeURIComponent(made.id)}?tab=settings`);
+            void navigate(`/channels/${encodeURIComponent(made.id)}?tab=settings&focus=hooks`);
           });
         }}
       >
@@ -224,7 +233,45 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
           설명 (선택)
           <input value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} placeholder="무엇을 받는 채널인지" className={FIELD} />
         </label>
-        <button type="submit" disabled={!name.trim() || !unit || change.isPending} className={PRIMARY}>
+        <fieldset className="flex w-full flex-col gap-2">
+          <legend className="mb-1 text-sm text-ink-2">받을 것</legend>
+          <div role="radiogroup" aria-label="받을 것" className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["any", "모든 알림"],
+                ["alertmanager", "Alertmanager 만"],
+                ["chatops", "챗봇 글만"],
+                ["siem", "보안 관제만"],
+              ] as const
+            ).map(([k, text]) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={source === k}
+                onClick={() => setSource(k)}
+                className={`h-8 rounded-full border px-3 text-sm font-semibold ${source === k ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink"}`}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2" aria-label="첫 조건">
+            <input aria-label="라벨" value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} className={`${FIELD} w-40 font-mono`} />
+            <select aria-label="비교" value={op} onChange={(e) => setOp(e.target.value as ChannelMatcher["op"])} className={`${FIELD} w-20 font-mono`}>
+              {(["=", "!=", "=~", "!~"] as const).map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+            <input aria-label="값" value={value} maxLength={200} onChange={(e) => setValue(e.target.value)} placeholder="예: shop" className={`${FIELD} min-w-[160px] flex-1 font-mono`} />
+          </div>
+          <p className="text-xs text-ink-3">
+            {value.trim() ? "조건은 만든 뒤 설정에서 더 넣을 수 있습니다." : "값을 비우면 조건 없이 만들고, 설정에서 정합니다."} 만든 뒤 받는 토큰 자리로 갑니다.
+          </p>
+        </fieldset>
+        <button type="submit" disabled={!name.trim() || !unit || change.isPending} className={`${PRIMARY} ml-auto`}>
           만들기
         </button>
       </form>

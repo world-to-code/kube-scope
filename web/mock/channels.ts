@@ -50,7 +50,7 @@ export function buildChannels(now: number): { channels: Channel[]; messages: Rec
     }),
     msg(80, { source: "kubescope", kind: "question", thread: String(id + 1), status: "taken", title: "한도를 얼마로 올리면 돼?", body: "한도를 얼마로 올리면 돼?", authorName: "dev" }),
     msg(79, {
-      kind: "answer", thread: String(id), title: "지난 7일 최대 사용량은 배포 뒤 251Mi 입니다.",
+      kind: "answer", thread: String(id), title: "지난 7일 최대 사용량은 배포 뒤 251Mi 입니다.", labels: { tools: "get_usage_history,get_rollouts" },
       body: "지난 7일 최대 사용량은 배포 뒤 251Mi 입니다.\n\n• 캐시 2048 항목이면 약 300Mi 를 씁니다 (배포 전 512 항목에서 180Mi)\n• 여유 20% 를 두면 한도 384Mi, 요청 256Mi 를 권합니다\n\n`kubectl -n shop set resources deploy/cart --limits=memory=384Mi` 대신 배포 저장소의 values 를 고치는 수정안을 만들 수 있습니다.",
     }),
     msg(60, {

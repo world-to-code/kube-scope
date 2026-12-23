@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import { accessMeQuery } from "../../api/queries";
 import type { Channel, ChannelMessage, ChannelRoute } from "../../api/types";
-import { BotIcon, ChevronRightIcon, ShieldIcon } from "../../components/icons";
+import { BellIcon, BotIcon, ChevronRightIcon, ShieldIcon } from "../../components/icons";
 import { SlackInline, SlackText } from "../../components/SlackText";
 import { fixIdOf, hhmm, jailOf, PICKUP_MS, tone, when, type Jailed } from "../../lib/chat";
 import { alertTarget, findLink, incidentsLink } from "../../lib/recordLinks";
@@ -407,6 +407,12 @@ export function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: Cha
             {open ? "접기" : "전체 보기"}
           </button>
         ) : null}
+        {answer && m.labels?.tools ? (
+          <p className="text-xs text-ink-3">
+            {"조회: "}
+            <span className="font-mono">{m.labels.tools.split(",").join(" · ")}</span>
+          </p>
+        ) : null}
         <MessageTail m={m} channel={channel} now={now} />
         {onReply ? (
           <button type="button" onClick={onReply} className="self-start text-sm font-bold text-ink-3 hover:text-ink">
@@ -415,6 +421,19 @@ export function BotMessage({ m, quote, channel, now, jailed, onReply }: { m: Cha
         ) : null}
       </div>
     </article>
+  );
+}
+
+/** 채널 기록의 알림 줄: 왼쪽에 보낸 곳 아이콘(Alertmanager 종, 보안 관제 방패)을 두어 챗봇 글과 같은 줄에 선다 */
+export function SpokenAlert({ m, children }: { m: ChannelMessage; children: ReactNode }) {
+  const Icon = m.source === "siem" ? ShieldIcon : BellIcon;
+  return (
+    <div className="flex items-start gap-3">
+      <span title={speakerOf(m)} className="mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-raised text-ink-2">
+        <Icon width={16} height={16} />
+      </span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
   );
 }
 

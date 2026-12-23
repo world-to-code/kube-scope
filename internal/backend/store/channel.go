@@ -567,6 +567,32 @@ values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13)`,
 	return n, err
 }
 
+// answerLabels 는 답 글의 라벨에 챗봇이 부른 도구 이름을 `tools` 로 더한다 (부른 차례, 같은 이름은 한 번, 막힌 것 뺌).
+// 화면이 답 아래 "조회: …" 로 보인다. 인자와 결과는 넣지 않는다: 그것은 감사 기록(최고 관리자)에만 있다.
+func answerLabels(in map[string]string, run *Run) map[string]string {
+	if run == nil || len(run.Tools) == 0 {
+		return in
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, t := range run.Tools {
+		if t.Status == "denied" || t.Tool == "" || seen[t.Tool] {
+			continue
+		}
+		seen[t.Tool] = true
+		names = append(names, t.Tool)
+	}
+	if len(names) == 0 {
+		return in
+	}
+	out := make(map[string]string, len(in)+1)
+	for k, v := range in {
+		out[k] = v
+	}
+	out["tools"] = strings.Join(names, ",")
+	return out
+}
+
 // reply 는 답을 질문의 채널·스레드에 넣는다. 그 질문이 없으면(지워짐, 보관 기간 지남) 넣지 않는다.
 func reply(ctx context.Context, tx pgx.Tx, in Incoming) (bool, error) {
 	var ch *string
@@ -578,7 +604,7 @@ func reply(ctx context.Context, tx pgx.Tx, in Incoming) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("질문 조회: %w", err)
 	}
-	labels, _ := json.Marshal(in.Labels)
+	labels, _ := json.Marshal(answerLabels(in.Labels, in.Run))
 	links, _ := json.Marshal(in.Links)
 	if in.Links == nil {
 		links = []byte("[]")
