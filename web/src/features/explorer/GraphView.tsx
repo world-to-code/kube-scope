@@ -28,18 +28,16 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FitIcon, WarnIcon }
 import { EmptyState, ErrorState, SkeletonBlock, Toggle } from "../../components/States";
 import { StatusIcon } from "../../components/StatusIcon";
 import { KindGlyph } from "../../components/KindGlyph";
-import { STATUS_TEXT } from "../../components/statusClasses";
+import { STATUS_BORDER, STATUS_SOFT_BG, STATUS_TEXT } from "../../components/statusClasses";
 import { OLD_REPLICA_SETS } from "../../lib/oldReplicaSets";
 import { edgeId, filterGraph, focusGraph, namespaceQuotas, problemChains, problemOrder, QUOTA_WARN, structureKey, type NamespaceQuota } from "../../lib/graph";
-import { KIND_ORDER, KIND_SHORT, CLUSTER_NAMESPACE_PARAM, graphNamespace, kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
-import { kindShape } from "../../lib/kindShape";
-import { ShapeLayers } from "../../components/ShapeLayers";
+import { KIND_ORDER, CLUSTER_NAMESPACE_PARAM, graphNamespace, kindLabel, namespaceLabel, namespaceParam } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { STATUS_LABEL, isProblem, worstStatus } from "../../lib/status";
 import { NodeMenu } from "./NodeMenu";
 import { fitViewport, focusViewport, isNodeVisible, layoutEdges, type Positions } from "./layout";
 import { NODE_H, NODE_W } from "./layout";
-import { useChangeCount, useElementSize } from "../../lib/hooks";
+import { useElementSize } from "../../lib/hooks";
 import { useStoredFlag } from "../../lib/storage";
 import { EDGE_STYLE, HANDLES, LEFT_HANDLE, TREE_HANDLE, TREE_X, buildLaneEdges, edgePath, type ElbowData } from "./edges";
 import { FRAME_HEADER, LANE_HEADER, laneLayout, type Frame, type Lane } from "./lanes";
@@ -71,57 +69,39 @@ function WarnBadge({ n }: { n: number }) {
   );
 }
 
-function NodeShape({ data, selected }: { data: KData; selected: boolean }) {
-  const shape = kindShape(data.kind, NODE_W, NODE_H);
-  const bad = isProblem(data.status);
-  const tone = bad || data.status === "terminating" ? data.status : data.chain;
-  const stroke = tone ? STATUS_VAR[tone] : "var(--ink-3)";
-  const changes = useChangeCount(data.status);
-  return (
-    <svg width={NODE_W} height={NODE_H} viewBox={`0 0 ${NODE_W} ${NODE_H}`} aria-hidden className="graph-shape absolute inset-0 overflow-visible" strokeLinejoin="round">
-      {changes > 0 ? <path key={changes} d={shape.body} fill="none" stroke={STATUS_VAR[data.status]} className="scene-burst" /> : null}
-      {bad ? <path d={shape.body} fill="none" stroke={stroke} strokeWidth={14} opacity={0.22} className={data.status === "error" ? "shape-pulse" : ""} /> : null}
-      {selected ? (
-        <>
-          <path d={shape.body} fill="none" stroke="var(--accent)" strokeWidth={11} />
-          <path d={shape.body} fill="none" stroke="var(--bg)" strokeWidth={5} />
-        </>
-      ) : null}
-      <g fill="var(--surface)" stroke={stroke} color={stroke} strokeWidth={bad ? 2.5 : tone ? 2 : 1.2} strokeDasharray={data.status === "terminating" ? "5 4" : undefined}>
-        <ShapeLayers shape={shape} bodyFill={bad ? `var(--st-${data.status}-soft)` : undefined} dashedBody={data.status !== "terminating"} />
-      </g>
-    </svg>
-  );
-}
-
+/**
+ * 노드는 흰 카드: 왼쪽에 종류 그림 칸, 이름, "종류 · 짧은 상태". 문제는 테두리와 그림 칸 색으로만 (바탕은 칠하지 않는다).
+ * 스스로는 멀쩡하지만 아래에 문제가 있으면 그 색의 옅은 테두리. 고르면 파란 테두리.
+ */
 const K8sNode = memo(function K8sNode({ data, selected }: NodeProps<KNode>) {
   const bad = isProblem(data.status);
   const chain = data.chain;
   const title = `${data.kind} ${data.namespace ? `${data.namespace}/` : ""}${data.name}, ${STATUS_LABEL[data.status]}${data.reason ? ` (${data.reason})` : ""}`;
-  const { padL, padR } = kindShape(data.kind, NODE_W, NODE_H);
+  const tone = bad || data.status === "terminating" ? data.status : null;
+  const border = selected ? "border-accent ring-2 ring-accent/40" : tone ? `${STATUS_BORDER[tone]}${bad ? " border-[1.5px]" : " border-dashed"}` : chain ? `${STATUS_BORDER[chain]} border-dashed` : "border-line-strong";
+  const short = bad ? data.reason || STATUS_LABEL[data.status] : chain ? CHAIN_TEXT : data.status === "terminating" || data.status === "pending" ? STATUS_LABEL[data.status] : "";
   return (
     <div title={chain && !bad ? `${title}. ${CHAIN_TEXT}` : title} className="relative h-full w-full">
-      <NodeShape data={data} selected={selected === true} />
       <Handle type="target" position={Position.Left} isConnectable={false} />
       <Handle type="source" position={Position.Right} isConnectable={false} />
       <Handle id={LEFT_HANDLE} type="source" position={Position.Left} isConnectable={false} />
       <Handle id={TREE_HANDLE} type="source" position={Position.Bottom} isConnectable={false} style={{ left: TREE_X }} />
       <WarnBadge n={data.warnings} />
-      {/* 겹친 카드(Deployment, ReplicaSet)는 앞장이 조금 아래에 있어 글자도 맞춰 내린다. */}
-      <div className={`relative flex h-full w-full items-center gap-2 ${data.kind === "Deployment" ? "pt-2.5" : data.kind === "ReplicaSet" ? "pt-1" : ""}`} style={{ paddingLeft: padL + 2, paddingRight: padR + 2 }}>
-        <StatusIcon status={data.status} size={bad ? 22 : chain ? 16 : 14} className={bad || chain || data.status !== "healthy" ? "" : "opacity-70"} />
-        <span className="flex min-w-0 flex-1 flex-col justify-center">
-          <span className="flex items-baseline gap-1.5 text-xs leading-4 font-semibold text-ink-3">
-            <span className="inline-flex shrink-0 items-center gap-1 self-center"><KindGlyph kind={data.kind} size={13} />{KIND_SHORT[data.kind] ?? data.kind}</span>
-            {bad ? (
-              <span className={`truncate font-bold ${STATUS_TEXT[data.status]}`}>{data.reason || STATUS_LABEL[data.status]}</span>
-            ) : chain ? (
-              <span className={`truncate ${STATUS_TEXT[chain]}`}>{CHAIN_TEXT}</span>
-            ) : data.status === "terminating" ? (
-              <span className={`truncate ${STATUS_TEXT[data.status]}`}>{STATUS_LABEL[data.status]}</span>
+      <div className={`flex h-full w-full items-center gap-3 rounded-lg border bg-surface px-3 shadow-sm ${border}`}>
+        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-md ${tone ? `${STATUS_SOFT_BG[tone]} ${STATUS_TEXT[tone]}` : "bg-raised text-ink-2"}`}>
+          <KindGlyph kind={data.kind} size={18} />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
+          <span className="truncate text-sm leading-5 font-bold text-ink">{data.name}</span>
+          <span className="flex min-w-0 items-baseline gap-1 text-xs leading-4 text-ink-3">
+            <span className="shrink-0">{data.kind}</span>
+            {short ? (
+              <>
+                <span aria-hidden>·</span>
+                <span className={`truncate font-semibold ${STATUS_TEXT[bad || data.status === "terminating" || data.status === "pending" ? data.status : (chain ?? data.status)]}`}>{short}</span>
+              </>
             ) : null}
           </span>
-          <span className={`line-clamp-2 text-sm leading-4 break-all ${bad || chain ? "font-bold" : "font-medium"} text-ink`}>{data.name}</span>
         </span>
       </div>
     </div>

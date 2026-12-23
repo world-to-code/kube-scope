@@ -25,3 +25,11 @@ export const STATUS_BG: Record<Status, string> = {
   healthy: "bg-st-healthy",
   unknown: "bg-st-unknown",
 };
+export const STATUS_BORDER: Record<Status, string> = {
+  error: "border-st-error",
+  degraded: "border-st-degraded",
+  pending: "border-st-pending",
+  terminating: "border-st-terminating",
+  healthy: "border-st-healthy",
+  unknown: "border-st-unknown",
+};
