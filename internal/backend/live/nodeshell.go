@@ -275,7 +275,8 @@ func (s *Server) openNodeShell(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, errShellPodStuck) {
 			reason, status, code, msg = "not_started", http.StatusConflict, "not_started", "노드 셸 Pod 가 20초 안에 뜨지 않았습니다. 노드가 준비되지 않았거나 이미지를 받지 못했습니다"
 		} else if _, c, _ := changeError(err); c == "policy_denied" || c == "kubernetes_forbidden" {
-			reason, status, code, msg = c, http.StatusForbidden, c, "정책이나 RBAC 이 노드 셸 Pod 를 막았습니다. 관리자가 노드 셸 배포 파일을 적용했는지 확인하세요"
+			reason, status, code, msg = c, http.StatusForbidden, c, "노드 셸 Pod 를 "+blockedBy(err)+" 이 막았습니다. 관리자가 노드 셸 배포 파일을 적용했는지 확인하세요"
+			s.log.Warn("노드 셸 Pod 를 막음", "error", err)
 		} else {
 			s.log.Error("노드 셸 Pod 실패", "error", err)
 		}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -323,4 +324,27 @@ func changeError(err error) (status int, code, msg string) {
 	default:
 		return http.StatusBadGateway, "kubernetes_unavailable", "API 서버에 요청하지 못했습니다"
 	}
+}
+
+var (
+	policyName  = regexp.MustCompile(`ValidatingAdmissionPolicy '([^']+)'`)
+	webhookName = regexp.MustCompile(`admission webhook "([^"]+)"`)
+)
+
+// blockedBy 는 KubeScope 가 띄우는 Pod 를 막은 곳의 이름이다. 정책의 거절 문구는 옮기지 않는다 (안에 값이 들어 있을 수 있다).
+func blockedBy(err error) string {
+	msg := err.Error()
+	if m := policyName.FindStringSubmatch(msg); m != nil {
+		return "정책 " + m[1]
+	}
+	if m := webhookName.FindStringSubmatch(msg); m != nil {
+		return "웹훅 " + m[1]
+	}
+	if strings.Contains(msg, "violates PodSecurity") {
+		return "Pod 보안 기준(PodSecurity)"
+	}
+	if strings.Contains(msg, "cannot impersonate") {
+		return "RBAC(대신하기 권한 없음)"
+	}
+	return "RBAC"
 }
