@@ -88,7 +88,13 @@ describe("BrowsePage", () => {
     setup("/browse");
     const kinds = await screen.findByRole("navigation", { name: "리소스 종류" });
     expect(screen.queryByRole("complementary", { name: "API 종류" })).toBeNull();
-    await userEvent.type(screen.getByRole("searchbox", { name: "종류 이름으로 찾기" }), "strimzi");
+    // 분류 칩으로 거른다
+    const chips = screen.getByRole("group", { name: "분류" });
+    const before = within(kinds).getAllByRole("button").length;
+    await userEvent.click(within(chips).getAllByRole("button")[1] as HTMLElement);
+    expect(within(kinds).getAllByRole("button").length).toBeLessThan(before);
+    await userEvent.click(within(chips).getByRole("button", { name: /^전체/ }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "종류 찾기 (예: Certificate, kyverno)" }), "strimzi");
     expect(within(kinds).getAllByRole("button")).toHaveLength(1);
     await userEvent.click(within(kinds).getByRole("button", { name: /^Kafka/ }));
     expect(await screen.findByRole("complementary", { name: "API 종류" })).toBeInTheDocument();

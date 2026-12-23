@@ -77,30 +77,58 @@ function KindNav({ groups, active, onPick }: { groups: readonly CategoryGroup[];
   );
 }
 
-/** 종류를 고르지 않았을 때: 용도별로 모든 종류. 고르면 이 목록이 옆으로 간다. */
+/** 종류를 고르지 않았을 때: 모든 종류를 표 하나로. 분류는 위의 칩으로 거른다. 고르면 이 목록이 옆으로 간다. */
 function Summary({ groups, onPick }: { groups: readonly CategoryGroup[]; onPick: (k: CatalogKind) => void }) {
+  const [only, setOnly] = useState<string | null>(null);
+  const shown = only === null ? groups : groups.filter((g) => g.key === only);
+  const total = groups.reduce((n, g) => n + g.kinds.length, 0);
+  const chip = (on: boolean) =>
+    `inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold ${on ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:border-ink-3 hover:text-ink"}`;
   return (
-    <nav aria-label="리소스 종류" className="gap-4 p-5 [columns:300px]">
-      {groups.map((g) => (
-        <section key={g.key} aria-label={g.label} className="mb-4 break-inside-avoid rounded-xl border border-line bg-surface p-4 shadow-card">
-          <h3 className="flex items-baseline gap-2 text-base font-bold text-ink">
-            {g.label}
-            <span className="tnum ml-auto text-sm font-semibold text-ink-2">{num(g.objects)}개</span>
-          </h3>
-          <p className="mb-2 text-xs text-ink-3">{g.hint}</p>
-          <ul>
-            {g.kinds.map((k) => (
-              <li key={kindKey(k)}>
-                <button type="button" onClick={() => onPick(k)} title={`${k.resource}.${groupName(k.group)}`} className="-mx-2 flex min-h-9 w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 text-left hover:bg-raised">
-                  <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${k.access === "allowed" ? "text-ink" : "text-ink-3"}`}>{k.kind}</span>
-                  <KindCount kind={k} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </nav>
+    <div className="flex flex-col gap-3 p-5">
+      <div role="group" aria-label="분류" className="flex flex-wrap gap-1.5">
+        <button type="button" aria-pressed={only === null} onClick={() => setOnly(null)} className={chip(only === null)}>
+          전체 <span className="tnum text-xs opacity-80">{num(total)}</span>
+        </button>
+        {groups.map((g) => (
+          <button key={g.key} type="button" aria-pressed={only === g.key} title={g.hint} onClick={() => setOnly(only === g.key ? null : g.key)} className={chip(only === g.key)}>
+            {g.label} <span className="tnum text-xs opacity-80">{num(g.kinds.length)}</span>
+          </button>
+        ))}
+      </div>
+      <nav aria-label="리소스 종류" className="overflow-hidden rounded-lg border border-line bg-surface">
+        <table className="w-full table-fixed text-sm">
+          <thead className="bg-raised text-left text-xs font-semibold text-ink-2">
+            <tr>
+              <th className="px-4 py-2.5">종류</th>
+              <th className="w-[22%] px-4 py-2.5 max-md:hidden">분류</th>
+              <th className="w-[30%] px-4 py-2.5 max-md:hidden">API 그룹</th>
+              <th className="w-[110px] px-4 py-2.5 text-right">개수</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.flatMap((g) =>
+              g.kinds.map((k) => (
+                <tr key={kindKey(k)} className="border-t border-line hover:bg-raised">
+                  <td className="px-4 py-1.5">
+                    <button type="button" onClick={() => onPick(k)} title={`${k.resource}.${groupName(k.group)}`} className={`max-w-full truncate text-left font-semibold hover:text-accent hover:underline ${k.access === "allowed" ? "text-ink" : "text-ink-3"}`}>
+                      {k.kind}
+                    </button>
+                  </td>
+                  <td className="truncate px-4 py-1.5 text-ink-2 max-md:hidden">{g.label}</td>
+                  <td className="truncate px-4 py-1.5 text-ink-3 max-md:hidden">
+                    {groupName(k.group)}/{k.version}
+                  </td>
+                  <td className="px-4 py-1.5 text-right">
+                    <KindCount kind={k} />
+                  </td>
+                </tr>
+              )),
+            )}
+          </tbody>
+        </table>
+      </nav>
+    </div>
   );
 }
 
@@ -154,7 +182,7 @@ export default function BrowsePage() {
   const landing = active === null && !searching;
   const kindTools = (
     <>
-      <SearchBox value={kindFilter} onChange={setKindFilter} label="종류 이름으로 찾기" className={landing ? "w-[260px] max-w-full" : ""} />
+      <SearchBox value={kindFilter} onChange={setKindFilter} label={landing ? "종류 찾기 (예: Certificate, kyverno)" : "종류 이름으로 찾기"} className={landing ? "w-[300px] max-w-full" : ""} />
       <Toggle checked={showEmpty} onChange={setShowEmpty}>
         비어 있는 종류도 보기
       </Toggle>
