@@ -96,6 +96,41 @@ func TestResourceDetailOrigin(t *testing.T) {
 	}
 }
 
+// GitHub 가 늦으면 상세는 커밋 설명을 기다리지 않고 describing 을 달아 돌려준다. 다음에 물으면 붙는다.
+func TestResourceDetailOriginDoesNotWaitForGitHub(t *testing.T) {
+	f := rolloutFixture()
+	f.rows = append(f.rows, withJSON(row("app1", "Application", "cicd", "shop", "healthy"), map[string]any{
+		"spec": map[string]any{"source": map[string]any{"repoURL": "https://github.com/me/deploy.git"}},
+		"status": map[string]any{"resources": []map[string]any{{"kind": "Deployment", "namespace": "demo", "name": "web"}},
+			"history": []map[string]any{{"revision": "abc1234", "deployedAt": t0.Add(-time.Hour).Format(time.RFC3339)}}}}))
+	s, h := newTestServer(f)
+	s.now = func() time.Time { return t0.Add(10 * time.Minute) }
+	gate := make(chan struct{})
+	s.Commits = commitsFunc(func(repo, sha string) *github.Commit {
+		<-gate
+		return &github.Commit{Repo: "me/deploy", SHA: sha, Title: "결제 재시도 고침"}
+	})
+	type detail struct {
+		Describing bool
+		Origin     *struct{ Commit *github.Commit }
+	}
+	var first detail
+	began := time.Now()
+	get(t, h, "/api/v1/resources/d1", &first)
+	if took := time.Since(began); took > 2*time.Second {
+		t.Fatalf("GitHub 를 %v 기다렸다", took)
+	}
+	if !first.Describing || first.Origin == nil || first.Origin.Commit != nil {
+		t.Fatalf("처음: %+v", first)
+	}
+	close(gate)
+	var next detail
+	get(t, h, "/api/v1/resources/d1", &next)
+	if next.Describing || next.Origin == nil || next.Origin.Commit == nil {
+		t.Fatalf("다음: %+v", next)
+	}
+}
+
 // 배포 기록의 각 줄에 그 ReplicaSet 을 만든 배포(커밋)가 붙는다.
 func TestRolloutsOrigin(t *testing.T) {
 	f := rolloutFixture()

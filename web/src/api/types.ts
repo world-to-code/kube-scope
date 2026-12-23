@@ -317,6 +317,8 @@ export interface ResourceDetailResponse {
   events: KubeEvent[];
   /** 만들어질 때 적용돼 있던 Argo CD 배포. 관리하는 Application 이 없거나 이력이 거기까지 닿지 않으면 없다 */
   origin?: ResourceOrigin;
+  /** 커밋 설명을 아직 받는 중이면 true. 곧 다시 묻는다 */
+  describing?: boolean;
 }
 
 /** 리소스가 어느 배포(커밋)에서 왔나 */

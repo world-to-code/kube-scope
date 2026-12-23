@@ -640,8 +640,11 @@ func (s *Server) resource(r *http.Request) (any, error) {
 		}
 	}
 	if o != nil && row.Kind != "Application" {
+		// 목록처럼 잠깐만 기다린다. 못 받았으면 describing 을 달아 화면이 곧 다시 묻게 한다 (조회는 뒤에서 마저 끝나 기억된다).
 		one := []deploy{o.deploy}
-		s.describeDeploys(r.Context(), one)
+		if !s.describeDeploysWithin(r.Context(), one, listDescribeWait) {
+			out["describing"] = true
+		}
 		o.deploy = one[0]
 		out["origin"] = o
 	}
