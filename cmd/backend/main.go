@@ -377,7 +377,7 @@ func run(log *slog.Logger) error {
 	au.UseLocal(st)
 	au.UseTokens(st)
 	au.Routes(mux)
-	hs := &http.Server{Addr: cfg.httpAddr, Handler: manage.RecordClient(cfg.ipHeader, au.Protect(mux)), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
+	hs := &http.Server{Addr: cfg.httpAddr, Handler: api.Timed(manage.RecordClient(cfg.ipHeader, au.Protect(mux)), log), ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 
 	errc := make(chan error, 2)
 	go func() { errc <- gs.Serve(lis) }()
