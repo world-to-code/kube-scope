@@ -3,7 +3,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { api } from "../../api/client";
 import { channelHooksQuery } from "../../api/queries";
-import type { Channel, ChannelHook, ChannelMatcher, ChannelRoute } from "../../api/types";
+import type {
+  Channel,
+  ChannelHook,
+  ChannelMatcher,
+  ChannelRoute,
+} from "../../api/types";
 import { CopyTextButton } from "../../components/CopyTextButton";
 import { useNow } from "../../lib/clock";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
@@ -16,10 +21,30 @@ const sized = (w: string) => FIELD.replace("w-full", w);
 const UNSORTED = "unsorted";
 const DAYS = [30, 90, 180, 365] as const;
 const OPS: ChannelMatcher["op"][] = ["=", "!=", "=~", "!~"];
-const SOURCE_TEXT: Record<ChannelRoute["source"], string> = { any: "모든 알림 (Alertmanager·챗봇)", alertmanager: "Alertmanager 알림만", chatops: "챗봇 글만" };
-const OP_TEXT: Record<ChannelMatcher["op"], string> = { "=": "= 같음", "!=": "!= 다름", "=~": "=~ 정규식에 맞음", "!~": "!~ 정규식에 안 맞음" };
+const SOURCE_TEXT: Record<ChannelRoute["source"], string> = {
+  any: "모든 알림 (Alertmanager·챗봇)",
+  alertmanager: "Alertmanager 알림만",
+  chatops: "챗봇 글만",
+  siem: "보안 관제 경보만",
+};
+const OP_TEXT: Record<ChannelMatcher["op"], string> = {
+  "=": "= 같음",
+  "!=": "!= 다름",
+  "=~": "=~ 정규식에 맞음",
+  "!~": "!~ 정규식에 안 맞음",
+};
 /** 자주 쓰는 라벨 이름 (직접 써도 된다) */
-const LABELS = ["namespace", "alertname", "severity", "category", "pod", "deployment", "service", "job", "node"];
+const LABELS = [
+  "namespace",
+  "alertname",
+  "severity",
+  "category",
+  "pod",
+  "deployment",
+  "service",
+  "job",
+  "node",
+];
 
 /** 채널 설정 (channel.manage). "기타 알림" 에서는 연결 조건으로 나누는 받는 토큰만 다룬다. */
 export function ChannelSettings({ channel }: { channel: Channel }) {
@@ -27,7 +52,9 @@ export function ChannelSettings({ channel }: { channel: Channel }) {
     return (
       <>
         <p className="text-sm text-ink-2">
-          아래 토큰으로 들어온 글은 채널마다의 연결 조건으로 나뉘고, 어느 조건에도 맞지 않으면 이곳에 모입니다. Alertmanager 에는 보통 이 토큰 하나를 줍니다.
+          아래 토큰으로 들어온 글은 채널마다의 연결 조건으로 나뉘고, 어느
+          조건에도 맞지 않으면 이곳에 모입니다. Alertmanager 에는 보통 이 토큰
+          하나를 줍니다.
         </p>
         <Hooks channel="" />
       </>
@@ -69,10 +96,17 @@ function General({ channel }: { channel: Channel }) {
   const [saved, setSaved] = useState(false);
   const change = useChange();
   const client = useQueryClient();
-  const setRoute = (i: number, r: ChannelRoute) => setRoutes(routes.map((x, j) => (j === i ? r : x)));
+  const setRoute = (i: number, r: ChannelRoute) =>
+    setRoutes(routes.map((x, j) => (j === i ? r : x)));
   return (
-    <section className="rounded-lg border border-line bg-surface" aria-labelledby="general-title">
-      <h2 id="general-title" className="border-b border-line px-5 py-3 text-base font-bold text-ink">
+    <section
+      className="rounded-lg border border-line bg-surface"
+      aria-labelledby="general-title"
+    >
+      <h2
+        id="general-title"
+        className="border-b border-line px-5 py-3 text-base font-bold text-ink"
+      >
         이름과 연결 조건
       </h2>
       <form
@@ -81,7 +115,11 @@ function General({ channel }: { channel: Channel }) {
           e.preventDefault();
           setSaved(false);
           change.mutate(async () => {
-            await api.updateChannel(channel.id, { name: name.trim(), description: description.trim(), routes });
+            await api.updateChannel(channel.id, {
+              name: name.trim(),
+              description: description.trim(),
+              routes,
+            });
             await client.invalidateQueries({ queryKey: ["channels"] });
             setSaved(true);
           });
@@ -90,75 +128,178 @@ function General({ channel }: { channel: Channel }) {
         <div className="flex flex-wrap gap-3">
           <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm text-ink-2">
             이름
-            <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={FIELD} />
+            <input
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+              className={FIELD}
+            />
           </label>
           <label className="flex min-w-[240px] flex-[2] flex-col gap-1 text-sm text-ink-2">
             설명
-            <input value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} className={FIELD} />
+            <input
+              value={description}
+              maxLength={300}
+              onChange={(e) => setDescription(e.target.value)}
+              className={FIELD}
+            />
           </label>
         </div>
         <div className="flex flex-col gap-2">
           <p className="text-sm font-bold text-ink">연결 조건</p>
           <p className="text-sm text-ink-2">
-            조건 하나 안의 라벨이 모두 맞으면 이 채널로 옵니다. 조건이 여러 개면 하나만 맞아도 됩니다. 알림 하나가 여러 채널에 갈 수 있습니다. <code className="font-mono text-xs">=~</code> 는 값 전체가 정규식에 맞아야 합니다 (예: <code className="font-mono text-xs">critical|warning</code>).
+            조건 하나 안의 라벨이 모두 맞으면 이 채널로 옵니다. 조건이 여러 개면
+            하나만 맞아도 됩니다. 알림 하나가 여러 채널에 갈 수 있습니다.{" "}
+            <code className="font-mono text-xs">=~</code> 는 값 전체가 정규식에
+            맞아야 합니다 (예:{" "}
+            <code className="font-mono text-xs">critical|warning</code>).
           </p>
           <datalist id="channel-label-names">
             {LABELS.map((l) => (
               <option key={l} value={l} />
             ))}
           </datalist>
-          {routes.length === 0 ? <p className="text-sm text-ink-3">조건이 없습니다. 이 채널에 묶인 받는 토큰으로 들어온 글만 옵니다.</p> : null}
+          {routes.length === 0 ? (
+            <p className="text-sm text-ink-3">
+              조건이 없습니다. 이 채널에 묶인 받는 토큰으로 들어온 글만 옵니다.
+            </p>
+          ) : null}
           {routes.map((r, i) => (
-            <fieldset key={i} className="flex flex-col gap-2 rounded-md border border-line p-3">
+            <fieldset
+              key={i}
+              className="flex flex-col gap-2 rounded-md border border-line p-3"
+            >
               <legend className="px-1 text-sm font-bold text-ink-2">{`조건 ${i + 1}`}</legend>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm text-ink-2">받을 것</span>
-                <select aria-label={`조건 ${i + 1} 출처`} value={r.source} onChange={(e) => setRoute(i, { ...r, source: e.target.value as ChannelRoute["source"] })} className={`${sized("w-auto")}`}>
-                  {(Object.keys(SOURCE_TEXT) as ChannelRoute["source"][]).map((s) => (
-                    <option key={s} value={s}>
-                      {SOURCE_TEXT[s]}
-                    </option>
-                  ))}
+                <select
+                  aria-label={`조건 ${i + 1} 출처`}
+                  value={r.source}
+                  onChange={(e) =>
+                    setRoute(i, {
+                      ...r,
+                      source: e.target.value as ChannelRoute["source"],
+                    })
+                  }
+                  className={`${sized("w-auto")}`}
+                >
+                  {(Object.keys(SOURCE_TEXT) as ChannelRoute["source"][]).map(
+                    (s) => (
+                      <option key={s} value={s}>
+                        {SOURCE_TEXT[s]}
+                      </option>
+                    ),
+                  )}
                 </select>
-                <button type="button" className={`${BUTTON} ml-auto`} onClick={() => setRoutes(routes.filter((_, j) => j !== i))}>
+                <button
+                  type="button"
+                  className={`${BUTTON} ml-auto`}
+                  onClick={() => setRoutes(routes.filter((_, j) => j !== i))}
+                >
                   조건 빼기
                 </button>
               </div>
               {r.matchers.map((m, k) => {
-                const setM = (v: ChannelMatcher) => setRoute(i, { ...r, matchers: r.matchers.map((x, j) => (j === k ? v : x)) });
+                const setM = (v: ChannelMatcher) =>
+                  setRoute(i, {
+                    ...r,
+                    matchers: r.matchers.map((x, j) => (j === k ? v : x)),
+                  });
                 const at = `조건 ${i + 1} 라벨 ${k + 1}`;
                 return (
                   <div key={k} className="flex flex-wrap items-center gap-2">
-                    <input aria-label={`${at} 이름`} value={m.label} placeholder="namespace" onChange={(e) => setM({ ...m, label: e.target.value })} list="channel-label-names" className={`${sized("w-44")} font-mono`} />
-                    <select aria-label={`${at} 비교`} value={m.op} onChange={(e) => setM({ ...m, op: e.target.value as ChannelMatcher["op"] })} className={sized("w-48")}>
+                    <input
+                      aria-label={`${at} 이름`}
+                      value={m.label}
+                      placeholder="namespace"
+                      onChange={(e) => setM({ ...m, label: e.target.value })}
+                      list="channel-label-names"
+                      className={`${sized("w-44")} font-mono`}
+                    />
+                    <select
+                      aria-label={`${at} 비교`}
+                      value={m.op}
+                      onChange={(e) =>
+                        setM({
+                          ...m,
+                          op: e.target.value as ChannelMatcher["op"],
+                        })
+                      }
+                      className={sized("w-48")}
+                    >
                       {OPS.map((o) => (
                         <option key={o} value={o}>
                           {OP_TEXT[o]}
                         </option>
                       ))}
                     </select>
-                    <input aria-label={`${at} 값`} value={m.value} placeholder="demo" onChange={(e) => setM({ ...m, value: e.target.value })} className={`${sized("min-w-40")} flex-1 font-mono`} />
-                    <button type="button" aria-label={`${at} 빼기`} className={BUTTON} disabled={r.matchers.length === 1} onClick={() => setRoute(i, { ...r, matchers: r.matchers.filter((_, j) => j !== k) })}>
+                    <input
+                      aria-label={`${at} 값`}
+                      value={m.value}
+                      placeholder="demo"
+                      onChange={(e) => setM({ ...m, value: e.target.value })}
+                      className={`${sized("min-w-40")} flex-1 font-mono`}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`${at} 빼기`}
+                      className={BUTTON}
+                      disabled={r.matchers.length === 1}
+                      onClick={() =>
+                        setRoute(i, {
+                          ...r,
+                          matchers: r.matchers.filter((_, j) => j !== k),
+                        })
+                      }
+                    >
                       빼기
                     </button>
                   </div>
                 );
               })}
               <div>
-                <button type="button" className={BUTTON} onClick={() => setRoute(i, { ...r, matchers: [...r.matchers, { label: "", op: "=", value: "" }] })}>
+                <button
+                  type="button"
+                  className={BUTTON}
+                  onClick={() =>
+                    setRoute(i, {
+                      ...r,
+                      matchers: [
+                        ...r.matchers,
+                        { label: "", op: "=", value: "" },
+                      ],
+                    })
+                  }
+                >
                   라벨 더하기
                 </button>
               </div>
             </fieldset>
           ))}
           <div>
-            <button type="button" className={BUTTON} onClick={() => setRoutes([...routes, { source: "any", matchers: [{ label: "namespace", op: "=", value: "" }] }])}>
+            <button
+              type="button"
+              className={BUTTON}
+              onClick={() =>
+                setRoutes([
+                  ...routes,
+                  {
+                    source: "any",
+                    matchers: [{ label: "namespace", op: "=", value: "" }],
+                  },
+                ])
+              }
+            >
               조건 더하기
             </button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" disabled={!name.trim() || change.isPending} className={PRIMARY}>
+          <button
+            type="submit"
+            disabled={!name.trim() || change.isPending}
+            className={PRIMARY}
+          >
             저장
           </button>
           {saved && !change.isPending ? (
@@ -181,16 +322,33 @@ function Hooks({ channel }: { channel: string }) {
   const change = useChange();
   const [label, setLabel] = useState("");
   const [days, setDays] = useState<number>(180);
-  const [made, setMade] = useState<{ token: string; info: ChannelHook } | null>(null);
+  const [made, setMade] = useState<{ token: string; info: ChannelHook } | null>(
+    null,
+  );
   const items = list.data?.items ?? [];
-  const refresh = () => client.invalidateQueries({ queryKey: ["channels", "hooks", channel] });
+  const refresh = () =>
+    client.invalidateQueries({ queryKey: ["channels", "hooks", channel] });
   return (
-    <section className="rounded-lg border border-line bg-surface" aria-labelledby="hooks-title">
-      <h2 id="hooks-title" className="border-b border-line px-5 py-3 text-base font-bold text-ink">{`받는 토큰 ${items.length}개`}</h2>
+    <section
+      className="rounded-lg border border-line bg-surface"
+      aria-labelledby="hooks-title"
+    >
+      <h2
+        id="hooks-title"
+        className="border-b border-line px-5 py-3 text-base font-bold text-ink"
+      >{`받는 토큰 ${items.length}개`}</h2>
       <div className="flex flex-col gap-3 px-5 py-4">
         <p className="text-sm text-ink-2">
-          Alertmanager 나 챗봇이 클러스터 안에서 <code className="font-mono text-xs">http://backend.&lt;네임스페이스&gt;.svc:8080/hooks/alertmanager</code> (챗봇은 <code className="font-mono text-xs">/hooks/messages</code>) 로 글을 넣을 때 씁니다.
-          {channel ? " 이 토큰으로 들어온 글은 연결 조건과 관계없이 이 채널에만 들어갑니다." : ""} 토큰은 글을 넣기만 하고, 사람의 권한은 없습니다.
+          Alertmanager 나 챗봇이 클러스터 안에서{" "}
+          <code className="font-mono text-xs">
+            http://backend.&lt;네임스페이스&gt;.svc:8080/hooks/alertmanager
+          </code>{" "}
+          (챗봇은 <code className="font-mono text-xs">/hooks/messages</code>) 로
+          글을 넣을 때 씁니다.
+          {channel
+            ? " 이 토큰으로 들어온 글은 연결 조건과 관계없이 이 채널에만 들어갑니다."
+            : ""}{" "}
+          토큰은 글을 넣기만 하고, 사람의 권한은 없습니다.
         </p>
         <form
           className="flex flex-wrap items-end gap-2"
@@ -205,28 +363,51 @@ function Hooks({ channel }: { channel: string }) {
         >
           <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm text-ink-2">
             이름 (어디서 쓰는지)
-            <input value={label} maxLength={64} onChange={(e) => setLabel(e.target.value)} placeholder="예: alertmanager" className={FIELD} />
+            <input
+              value={label}
+              maxLength={64}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder="예: alertmanager"
+              className={FIELD}
+            />
           </label>
           <label className="flex flex-col gap-1 text-sm text-ink-2">
             유효 기간
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))} className={`${sized("w-auto")}`}>
+            <select
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value))}
+              className={`${sized("w-auto")}`}
+            >
               {DAYS.map((d) => (
                 <option key={d} value={d}>{`${d}일`}</option>
               ))}
             </select>
           </label>
-          <button type="submit" disabled={!label.trim() || change.isPending} className={PRIMARY}>
+          <button
+            type="submit"
+            disabled={!label.trim() || change.isPending}
+            className={PRIMARY}
+          >
             토큰 만들기
           </button>
         </form>
         <Failure error={change.error} />
         {made ? (
-          <div role="status" className="flex flex-col gap-2 rounded-md border border-accent bg-accent-soft p-3">
+          <div
+            role="status"
+            className="flex flex-col gap-2 rounded-md border border-accent bg-accent-soft p-3"
+          >
             <p className="text-sm font-bold text-ink">{`"${made.info.name}" 토큰입니다. 이 화면을 떠나면 다시 볼 수 없습니다.`}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 rounded border border-line bg-surface px-2 py-1 font-mono text-xs break-all">{made.token}</code>
+              <code className="min-w-0 flex-1 rounded border border-line bg-surface px-2 py-1 font-mono text-xs break-all">
+                {made.token}
+              </code>
               <CopyTextButton text={made.token} label="토큰 복사" />
-              <button type="button" className={BUTTON} onClick={() => setMade(null)}>
+              <button
+                type="button"
+                className={BUTTON}
+                onClick={() => setMade(null)}
+              >
                 닫기
               </button>
             </div>
@@ -238,13 +419,28 @@ function Hooks({ channel }: { channel: string }) {
               const exp = parseTime(h.expiresAt) ?? 0;
               const used = parseTime(h.lastUsedAt);
               return (
-                <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+                <li
+                  key={h.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                >
                   <span className="min-w-0">
-                    <span className="block font-bold break-all text-ink">{h.name}</span>
+                    <span className="block font-bold break-all text-ink">
+                      {h.name}
+                    </span>
                     <span className="block text-ink-3">
-                      <span title={formatFull(exp)}>{exp < now ? "만료됨" : `만료 ${formatRelative(exp, now)}`}</span>
+                      <span title={formatFull(exp)}>
+                        {exp < now
+                          ? "만료됨"
+                          : `만료 ${formatRelative(exp, now)}`}
+                      </span>
                       {" · "}
-                      {used === null ? "아직 쓰지 않음" : <span title={formatFull(used)}>{`마지막 사용 ${formatRelative(used, now)}`}</span>}
+                      {used === null ? (
+                        "아직 쓰지 않음"
+                      ) : (
+                        <span
+                          title={formatFull(used)}
+                        >{`마지막 사용 ${formatRelative(used, now)}`}</span>
+                      )}
                     </span>
                   </span>
                   <Confirm

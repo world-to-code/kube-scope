@@ -37,6 +37,7 @@ const TYPES = [
   ["yaml", "YAML 보기"],
   ["change", "리소스 변경과 삭제"],
   ["terminal", "터미널 (Pod, kubectl, 노드)"],
+  ["siem", "보안 관제"],
 ] as const;
 /** 바꾼 기록은 시도와 결과가 따로 있다. */
 const PHASE_SHORT: Record<string, string> = {

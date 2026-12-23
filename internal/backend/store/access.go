@@ -595,7 +595,7 @@ type AuditFilter struct {
 
 // AuditTypes 는 작업의 종류마다 포함하는 action 이다 (LIKE).
 var AuditTypes = map[string][]string{
-	"login":  {"login", "logout", "user.logout", "user.password.%", "user.link", "user.unlink", "user.invite", "root.%"},
+	"login":  {"login", "login.%", "logout", "user.logout", "user.password.%", "user.link", "user.unlink", "user.invite", "root.%"},
 	"grant":  {"grant.%", "role.%"},
 	"member": {"group.member.%"},
 	"user":   {"user.create", "user.update", "user.delete", "user.enable", "user.disable"},
@@ -614,6 +614,7 @@ var AuditTypes = map[string][]string{
 	"token":   {"token.%", "chat.link", "chat.unlink"},
 	"mcp":     {"mcp.tool"},
 	"cluster": {"cluster.%"},
+	"siem":    {"siem.%"},
 }
 
 func init() {
@@ -625,7 +626,7 @@ func init() {
 		}
 		return out
 	}
-	AuditTypes["access"] = join("grant", "member", "user", "group", "unit", "cluster")
+	AuditTypes["access"] = join("grant", "member", "user", "group", "unit", "cluster", "siem")
 	AuditTypes["session"] = join("login", "token")
 	AuditTypes["resource"] = join("config", "logs", "yaml", "change", "terminal")
 }

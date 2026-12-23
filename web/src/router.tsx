@@ -1,5 +1,11 @@
 import { lazy } from "react";
-import { createBrowserRouter, Link, Navigate, useLocation, useRouteError } from "react-router";
+import {
+  createBrowserRouter,
+  Link,
+  Navigate,
+  useLocation,
+  useRouteError,
+} from "react-router";
 import { AppShell } from "./components/AppShell";
 import { LeaveGuard } from "./components/LeaveGuard";
 import { ErrorState } from "./components/States";
@@ -8,7 +14,11 @@ function RouteError() {
   const error = useRouteError();
   return (
     <div className="flex h-full items-center justify-center">
-      <ErrorState title="화면을 그리다가 문제가 생겼습니다" error={error} onRetry={() => window.location.reload()} />
+      <ErrorState
+        title="화면을 그리다가 문제가 생겼습니다"
+        error={error}
+        onRetry={() => window.location.reload()}
+      />
     </div>
   );
 }
@@ -48,51 +58,64 @@ const AuditPage = lazy(() => import("./features/audit/AuditPage"));
 const InspectPage = lazy(() => import("./features/inspect/InspectPage"));
 const CreatePage = lazy(() => import("./features/inspect/CreatePage"));
 const Workspace = lazy(() => import("./features/inspect/Workspace"));
-const LogsRedirect = lazy(() => import("./features/inspect/Workspace").then((m) => ({ default: m.LogsRedirect })));
+const LogsRedirect = lazy(() =>
+  import("./features/inspect/Workspace").then((m) => ({
+    default: m.LogsRedirect,
+  })),
+);
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
 const ChannelsPage = lazy(() => import("./features/channels/ChannelsPage"));
 const FixesPage = lazy(() => import("./features/fixes/FixesPage"));
 const FindPage = lazy(() => import("./features/links/FindPage"));
 const TerminalPage = lazy(() => import("./features/terminal/TerminalPage"));
+const SIEMPage = lazy(() => import("./features/siem/SIEMPage"));
 const ChatLinkPage = lazy(() => import("./features/access/ChatLinkPage"));
 
 // 하위 경로에 올릴 때(예: 데모의 /kube-scope/demo/) 빌드의 base 를 그대로 따른다. 보통은 "/".
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
 
-export const router = createBrowserRouter([
-  {
-    element: (
-      <>
-        <LeaveGuard />
-        <AppShell />
-      </>
-    ),
-    errorElement: <RouteError />,
-    children: [
-      { index: true, element: <OverviewPage /> },
-      { path: "explore", element: <ExplorerPage /> },
-      { path: "resources/:group?", element: <ResourcesPage /> },
-      { path: "browse", element: <BrowsePage /> },
-      { path: "incidents", element: <IncidentsPage /> },
-      { path: "incidents/:id", element: <IncidentPage /> },
-      { path: "rollouts", element: <RolloutsPage /> },
-      { path: "rollouts/:id", element: <RolloutPage /> },
-      { path: "replay/:uid", element: <ReplayPage /> },
-      { path: "inspect", element: <Workspace />, children: [{ path: ":uid", element: <InspectPage /> }] },
-      { path: "find", element: <FindPage /> },
-      { path: "cluster", element: <ClusterRedirect /> },
-      { path: "create", element: <CreatePage /> },
-      { path: "logs", element: <LogsRedirect /> },
-      { path: "security", element: <SecurityPage /> },
-      { path: "network", element: <NetworkPage /> },
-      { path: "channels/:id?", element: <ChannelsPage /> },
-      { path: "fixes/:id?", element: <FixesPage /> },
-      { path: "access", element: <AccessPage /> },
-      { path: "settings", element: <SettingsPage /> },
-      { path: "audit", element: <AuditPage /> },
-      { path: "terminal", element: <TerminalPage /> },
-      { path: "link/chat", element: <ChatLinkPage /> },
-      { path: "*", element: <NotFound /> },
-    ],
-  },
-], { basename });
+export const router = createBrowserRouter(
+  [
+    {
+      element: (
+        <>
+          <LeaveGuard />
+          <AppShell />
+        </>
+      ),
+      errorElement: <RouteError />,
+      children: [
+        { index: true, element: <OverviewPage /> },
+        { path: "explore", element: <ExplorerPage /> },
+        { path: "resources/:group?", element: <ResourcesPage /> },
+        { path: "browse", element: <BrowsePage /> },
+        { path: "incidents", element: <IncidentsPage /> },
+        { path: "incidents/:id", element: <IncidentPage /> },
+        { path: "rollouts", element: <RolloutsPage /> },
+        { path: "rollouts/:id", element: <RolloutPage /> },
+        { path: "replay/:uid", element: <ReplayPage /> },
+        {
+          path: "inspect",
+          element: <Workspace />,
+          children: [{ path: ":uid", element: <InspectPage /> }],
+        },
+        { path: "find", element: <FindPage /> },
+        { path: "cluster", element: <ClusterRedirect /> },
+        { path: "create", element: <CreatePage /> },
+        { path: "logs", element: <LogsRedirect /> },
+        { path: "security", element: <SecurityPage /> },
+        { path: "network", element: <NetworkPage /> },
+        { path: "channels/:id?", element: <ChannelsPage /> },
+        { path: "fixes/:id?", element: <FixesPage /> },
+        { path: "access", element: <AccessPage /> },
+        { path: "settings", element: <SettingsPage /> },
+        { path: "audit", element: <AuditPage /> },
+        { path: "terminal", element: <TerminalPage /> },
+        { path: "siem", element: <SIEMPage /> },
+        { path: "link/chat", element: <ChatLinkPage /> },
+        { path: "*", element: <NotFound /> },
+      ],
+    },
+  ],
+  { basename },
+);

@@ -716,3 +716,59 @@ do $$ begin
     grant update (pod, pod_uid, closed_at) on node_shell to kubescope_live;
   end if;
 end $$;
+
+-- 보안 관제 (12-23). 감사 기록, API 서버 감사, Warning 이벤트를 한 형식으로 옮긴 것. ref 가 원천의 줄이다.
+-- 옮기는 일은 백엔드 하나가 한다 (advisory lock). 그래서 seq 순서가 옮긴 순서다.
+create table if not exists security_event (
+  seq        bigint      generated always as identity primary key,
+  ts         timestamptz not null,
+  cluster_id text        not null default '',
+  source     text        not null,
+  ref        text        not null,
+  category   text        not null,
+  action     text        not null,
+  actor      text        not null default '',
+  actor_id   text        not null default '',
+  actor_kind text        not null default '',
+  source_ip  text        not null default '',
+  namespace  text        not null default '',
+  kind       text        not null default '',
+  name       text        not null default '',
+  node       text        not null default '',
+  outcome    text        not null default 'allowed',
+  severity   text        not null default 'info',
+  summary    text        not null default '',
+  detail     jsonb       not null default '{}'
+);
+create unique index if not exists security_event_ref on security_event (ref);
+create index if not exists security_event_ts on security_event (ts desc);
+create index if not exists security_event_actor on security_event (actor, ts desc);
+
+-- 탐지 규칙의 켜짐과 마지막으로 본 보안 이벤트 번호
+create table if not exists siem_rule (
+  id      text    primary key,
+  enabled boolean not null default true,
+  seen    bigint  not null default 0
+);
+
+-- 경보. 같은 규칙과 열쇠로 열린 경보는 하나다.
+create table if not exists siem_alert (
+  id         bigint      generated always as identity primary key,
+  rule       text        not null,
+  key        text        not null,
+  severity   text        not null,
+  title      text        not null,
+  status     text        not null default 'open' check (status in ('open', 'ack', 'closed')),
+  first_at   timestamptz not null,
+  last_at    timestamptz not null,
+  count      int         not null default 0,
+  actor      text        not null default '',
+  namespace  text        not null default '',
+  events     bigint[]    not null default '{}',
+  note       text        not null default '',
+  handled_by text        not null default '',
+  handled_at timestamptz,
+  notified   text        not null default ''
+);
+create unique index if not exists siem_alert_open on siem_alert (rule, key) where status <> 'closed';
+create index if not exists siem_alert_last on siem_alert (last_at desc);

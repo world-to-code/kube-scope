@@ -1164,7 +1164,56 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 
 쿠버네티스 API 서버가 감사 이벤트(audit.k8s.io/v1 EventList)를 보내는 곳이다. 사람의 로그인이 아니라 에이전트와 같은 수신 키(`Authorization: Bearer <키>`)로 확인하고, 키로 클러스터를 정한다. 설정은 `deploy/k8s-audit/` 와 안내의 "API 서버 감사 로그".
 
-- `ResponseComplete` 단계의 create, update, patch, delete 중 2xx 만 남긴다. 컨트롤러·노드·kube-system 서비스 계정, KubeScope 와 Argo CD 의 요청은 버린다.
+- `ResponseComplete` 단계에서 다음만 남긴다. 컨트롤러·노드·kube-system 서비스 계정, KubeScope 와 Argo CD 의 요청은 버린다.
+  - create, update, patch, delete 가운데 성공한 것(2xx, exec 의 101)과 막힌 것(401, 403)
+  - Secret 의 get, list (본문 없이 누가 어떤 이름을 읽었는지)
+- 장애 증거에는 성공한 변경만 쓴다. 막힌 것, Secret 읽기, exec 는 보안 관제가 쓴다.
 - 바꾼 내용은 patch 본문의 경로와, 이미지·복제본·자원 같은 안전한 칸의 값만. Secret 은 키 이름도, ConfigMap 은 값을 남기지 않는다.
 - 같은 `auditID` 는 한 번만 저장한다. 저장하지 못하면 503 을 주어 API 서버가 다시 보내게 한다.
 
+## 보안 관제 /api/v1/siem/* (최고 관리자만)
+
+KubeScope 감사 기록, API 서버 감사, 보안과 관련된 Warning 이벤트(정책 거절, 이미지 서명 실패, 쫓아냄)를 30초마다 보안 이벤트 한 형식으로 옮기고, 규칙으로 경보를 만든다. 로그인을 켰을 때만 돈다. 백엔드가 여럿이어도 한 곳만 돈다 (advisory lock).
+
+```mermaid
+flowchart LR
+  A[감사 기록] & K[API 서버 감사] & E[Warning 이벤트] -->|30초마다| S[(보안 이벤트)]
+  S --> R{규칙} --> L[(경보)] -->|medium 이상| C[채널]
+```
+
+- **보안 이벤트:** `{seq, at, source, ref, category, action, actor, actorKind, sourceIp, namespace, kind, name, node, outcome, severity, summary, detail}`.
+  - `source`: `kubescope`, `k8s-audit`, `k8s-event`.
+  - `category`: `auth`, `access`, `read`, `change`, `exec`, `runtime`.
+  - `severity`: `info`, `low`, `medium`, `high`, `critical`.
+  - `ref` 는 원천의 줄이다 (예: `audit_log:12`).
+  - 값(Secret, ConfigMap, 환경 변수)은 원천에도 없으므로 여기에도 없다.
+- **경보:** 같은 규칙과 같은 열쇠(사람, IP, 노드 등)로 열린 경보가 있으면 새로 만들지 않는다. 그 경보의 횟수와 마지막 시각만 올린다.
+  - 확인한 경보는 심각도가 오르면 다시 열린다.
+  - 닫은 뒤 다시 걸리면 새 경보가 생긴다.
+- **규칙:** 코드에 있다. 처음 돌거나 다시 켠 규칙은 그때부터 본다.
+  - `login-failures`: 로그인 실패 반복
+  - `denied-burst`: 권한 밖 시도 반복
+  - `secret-reads`: Secret 대량 읽기
+  - `grant-then-sensitive`: 권한 받은 뒤 민감한 일
+  - `root-grant`: 최고 관리자 지정
+  - `guard-change`: 사람이 권한, 허용 정책, 웹훅, 네트워크 정책을 직접 바꿈
+  - `node-shell`: 노드 셸
+  - `terminal-flagged`: 터미널 이상 판단
+  - `protected-namespace`: 보호 네임스페이스 변경
+  - `off-hours-change`: 업무 시간 밖 바꿈
+- **알림:** `SIEM_NOTIFY_SEVERITY`(기본 `medium`) 이상의 새 경보와, 심각도가 오른 경보를 채널에 보낸다.
+  - 출처는 `siem` 이고 라벨은 `alertname=KubeScopeSecurity`, `rule`, `severity` 다.
+  - 채널 연결 조건의 출처로 `siem` 을 고를 수 있다.
+  - 닫으면 그 줄이 해결됨으로 바뀐다.
+- **보존:** 보안 이벤트는 `SIEM_RETENTION_DAYS`(기본 90)일 동안 둔다. 닫은 경보는 1년 동안 둔다.
+
+| 요청 | 내용 |
+|---|---|
+| `GET /siem/alerts?status=&severity=&before=` | `{ items, next }`. `status` 는 `active`(닫지 않은 것), `open`, `ack`, `closed`. `severity` 는 그 이상 |
+| `GET /siem/alerts/{id}` | `{ alert, events }`. 근거 이벤트는 최근 50개, 오래된 것부터 |
+| `POST /siem/alerts/{id}` `{status, note}` | `open`, `ack`, `closed`. 닫은 경보는 바꿀 수 없다 (404). 감사 기록 `siem.alert.<status>` |
+| `GET /siem/events?q=&actor=&namespace=&source=&category=&outcome=&severity=&from=&to=&before=` | `{ items, next }`, 최근 것부터 100개씩 |
+| `GET /siem/rules` | `{ items: [{id, title, description, severity, threshold, windowSeconds, enabled, recent}] }`. `recent` 는 최근 7일 경보 수 |
+| `POST /siem/rules/{id}` `{enabled}` | 켜고 끈다. 감사 기록 `siem.rule.update` |
+
+자체 로그인의 실패도 감사 기록(`login.failed`, 거부)에 남는다. 없는 아이디는 입력값을 남기지 않는다 (아이디 칸에 비밀번호를 넣는 일이 있다).

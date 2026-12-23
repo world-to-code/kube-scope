@@ -9,6 +9,8 @@
 //	RETENTION_DAYS   보존 일수 (기본 7, 0 이면 정리하지 않음)
 //	USAGE_RETENTION_HOURS  Pod 사용량을 두는 시간 (기본 48, 1 이상)
 //	CLUSTER_ID       조회 API 가 보여 줄 클러스터 (기본 default)
+//	SIEM_RETENTION_DAYS  보안 이벤트를 두는 일수 (기본 90, 0 이면 정리하지 않음). 로그인을 켰을 때만 보안 관제가 돈다
+//	SIEM_NOTIFY_SEVERITY 채널로 알릴 가장 낮은 경보 심각도 (기본 medium: low, medium, high, critical)
 //	QUARANTINE_LABEL 보안 도구가 격리한 파드에 붙이는 라벨 (기본 kubescope.io/quarantine). 근거·시각·원래 라벨
 //	                 어노테이션은 같은 앞부분의 reason, quarantined-at, original-labels. 에이전트의 KUBESCOPE_QUARANTINE_LABELS 와 맞춘다
 //
@@ -61,6 +63,8 @@ type config struct {
 	ingestAddr    string
 	httpAddr      string
 	retentionDays int
+	siemKeep      time.Duration
+	siemNotify    string
 	usageKeep     time.Duration
 	prom          *prom.Client
 	tetragon      *tetragon.Client
@@ -99,6 +103,14 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return c, fmt.Errorf("RETENTION_DAYS 가 올바르지 않다: %q", getenv("RETENTION_DAYS"))
 	}
 	c.retentionDays = days
+	siemDays, err := strconv.Atoi(orDefault(getenv("SIEM_RETENTION_DAYS"), "90"))
+	if err != nil || siemDays < 0 {
+		return c, fmt.Errorf("SIEM_RETENTION_DAYS 가 올바르지 않다: %q", getenv("SIEM_RETENTION_DAYS"))
+	}
+	c.siemKeep = time.Duration(siemDays) * 24 * time.Hour
+	if c.siemNotify = orDefault(getenv("SIEM_NOTIFY_SEVERITY"), "medium"); store.SeverityRank(c.siemNotify) == 0 {
+		return c, fmt.Errorf("SIEM_NOTIFY_SEVERITY 가 올바르지 않다: %q", c.siemNotify)
+	}
 	hours, err := strconv.Atoi(orDefault(getenv("USAGE_RETENTION_HOURS"), "48"))
 	if err != nil || hours < 1 {
 		return c, fmt.Errorf("USAGE_RETENTION_HOURS 가 올바르지 않다: %q", getenv("USAGE_RETENTION_HOURS"))
@@ -346,6 +358,7 @@ func run(log *slog.Logger) error {
 		ms.Cluster = cfg.clusterID
 		ms.PublicURL = cfg.auth.PublicURL
 		ms.Scopes = az
+		ms.SIEM = st
 		ms.GitHub = &manage.GitHubLink{Store: st, Users: st, Box: cfg.box, Client: cfg.github, PublicURL: cfg.auth.PublicURL}
 		if cfg.box != nil {
 			// 배포 기록의 커밋을 연결한 GitHub App 으로 읽어 설명한다. 키는 쓸 때만 풀고 30초만 들고 있는다.
@@ -392,6 +405,10 @@ func run(log *slog.Logger) error {
 			Help: "최근 15분 동안 평소와 다르거나 위험하다고 판단한 터미널 세션 기록 수 (pod_namespace·terminal_pod: 수집 대상 레이블과 겹치지 않게)"}, []string{"pod_namespace", "terminal_pod", "user", "level"})
 		reg.MustRegister(flagged)
 		go flaggedLoop(ctx, st, flagged, log)
+	}
+	if cfg.auth.Enabled() {
+		// 보안 관제: 감사 기록·API 서버 감사·Warning 이벤트를 옮기고 규칙으로 경보를 만든다 (docs/api.md 의 보안 관제).
+		go siemLoop(ctx, st, cfg.siemNotify, cfg.siemKeep, cfg.auth.PublicURL, purged, purgeErrors, log)
 	}
 	log.Info("시작", "ingest", cfg.ingestAddr, "http", cfg.httpAddr, "retention_days", cfg.retentionDays, "login", cfg.auth.Method())
 
@@ -593,5 +610,48 @@ func appCredentials(st *store.Store, box *secretbox.Box, log *slog.Logger) githu
 			keys = append(keys, github.AppKey{ID: app.AppID, PEM: string(plain)})
 		}
 		return keys
+	}
+}
+
+func siemLoop(ctx context.Context, st *store.Store, notify string, keep time.Duration, publicURL string, purged *prometheus.CounterVec, errs prometheus.Counter, log *slog.Logger) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	lastPurge := time.Time{}
+	for {
+		rctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		_, notices, err := st.SIEMRun(rctx, notify)
+		cancel()
+		if err != nil {
+			errs.Inc()
+			log.Error("보안 관제 실패", "error", err)
+		}
+		for _, n := range notices {
+			dctx, dcancel := context.WithTimeout(ctx, 10*time.Second)
+			_, err := st.Deliver(dctx, []store.Incoming{store.SIEMIncoming(n, publicURL)})
+			if err == nil {
+				err = st.SIEMNotified(dctx, n.ID, n.Severity)
+			}
+			dcancel()
+			if err != nil {
+				log.Warn("보안 경보 알림 실패", "id", n.ID, "error", err)
+			}
+		}
+		if keep > 0 && time.Since(lastPurge) > time.Hour {
+			pctx, pcancel := context.WithTimeout(ctx, time.Minute)
+			n, err := st.PurgeSIEM(pctx, time.Now().Add(-keep))
+			pcancel()
+			if err != nil {
+				errs.Inc()
+				log.Error("보안 이벤트 정리 실패", "error", err)
+			} else {
+				lastPurge = time.Now()
+				purged.WithLabelValues("security_event").Add(float64(n))
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
 	}
 }

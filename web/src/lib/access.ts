@@ -1,23 +1,56 @@
-import type { AccessDirectory, AccessGrant, AccessMe, AccessPermission, AccessScope, AccessUnit } from "../api/types";
+import type {
+  AccessDirectory,
+  AccessGrant,
+  AccessMe,
+  AccessPermission,
+  AccessScope,
+  AccessUnit,
+} from "../api/types";
 
 export const ANY = "*";
 
 export type Kind = "user" | "group";
-export const KIND_TEXT: Record<Kind, string> = { user: "사용자", group: "그룹" };
+export const KIND_TEXT: Record<Kind, string> = {
+  user: "사용자",
+  group: "그룹",
+};
 
 /** 칸 몇 개를 뺀 사본. */
-export function without<T extends object, K extends keyof T>(v: T, ...keys: K[]): Omit<T, K> {
-  return Object.fromEntries(Object.entries(v).filter(([k]) => !(keys as PropertyKey[]).includes(k))) as Omit<T, K>;
+export function without<T extends object, K extends keyof T>(
+  v: T,
+  ...keys: K[]
+): Omit<T, K> {
+  return Object.fromEntries(
+    Object.entries(v).filter(([k]) => !(keys as PropertyKey[]).includes(k)),
+  ) as Omit<T, K>;
 }
 
 /** have 가 want 를 포함하는가 (이어지는 포함까지). */
-export function impliesPermission(catalog: readonly AccessPermission[], have: string, want: string): boolean {
-  return have === want || (catalog.find((p) => p.id === have)?.implies ?? []).some((next) => impliesPermission(catalog, next, want));
+export function impliesPermission(
+  catalog: readonly AccessPermission[],
+  have: string,
+  want: string,
+): boolean {
+  return (
+    have === want ||
+    (catalog.find((p) => p.id === have)?.implies ?? []).some((next) =>
+      impliesPermission(catalog, next, want),
+    )
+  );
 }
 
 /** 나눠 줄 수 있는 권한만. 범위까지 맞는지는 서버가 판정한다. */
 export function givable(me: AccessMe): AccessPermission[] {
-  return me.catalog.filter((p) => p.ready && !p.requestOnly && (me.root || me.grants.some((g) => g.delegable && impliesPermission(me.catalog, g.permission, p.id))));
+  return me.catalog.filter(
+    (p) =>
+      p.ready &&
+      !p.requestOnly &&
+      (me.root ||
+        me.grants.some(
+          (g) =>
+            g.delegable && impliesPermission(me.catalog, g.permission, p.id),
+        )),
+  );
 }
 
 /** 이 권한을 이 종류("그룹/리소스", 또는 모든 종류 "*")에 쓸 수 있는가. */
@@ -26,22 +59,58 @@ export function fitsResource(p: AccessPermission, resource: string): boolean {
 }
 
 /** 범위를 사람이 읽는 말로. */
-export function scopeText(scope: AccessScope, units: readonly AccessUnit[]): string {
-  if (scope.unit) return `${units.find((u) => u.id === scope.unit)?.name ?? "관리 영역"} 영역과 그 아래`;
-  const where = scope.namespace === ANY ? "모든 네임스페이스" : scope.namespace === "" ? "클러스터 범위" : scope.namespace;
-  const group = scope.group === ANY ? " (모든 API 그룹)" : scope.group ? `.${scope.group}` : "";
-  const what = scope.resource === ANY ? (scope.group === ANY ? "모든 종류" : `${scope.group || "기본"} API 그룹의 모든 종류`) : `${scope.resource}${group}`;
+export function scopeText(
+  scope: AccessScope,
+  units: readonly AccessUnit[],
+): string {
+  if (scope.unit)
+    return `${units.find((u) => u.id === scope.unit)?.name ?? "관리 영역"} 영역과 그 아래`;
+  const where =
+    scope.namespace === ANY
+      ? "모든 네임스페이스"
+      : scope.namespace === ""
+        ? "클러스터 범위"
+        : scope.namespace;
+  const group =
+    scope.group === ANY
+      ? " (모든 API 그룹)"
+      : scope.group
+        ? `.${scope.group}`
+        : "";
+  const what =
+    scope.resource === ANY
+      ? scope.group === ANY
+        ? "모든 종류"
+        : `${scope.group || "기본"} API 그룹의 모든 종류`
+      : `${scope.resource}${group}`;
   const [, kind = "", owner = ""] = (scope.owner ?? "").split("/");
-  const parts = [where, what, scope.owner ? `${kind}/${owner}에서 만든 것` : scope.name === ANY ? "모든 이름" : scope.name];
+  const parts = [
+    where,
+    what,
+    scope.owner
+      ? `${kind}/${owner}에서 만든 것`
+      : scope.name === ANY
+        ? "모든 이름"
+        : scope.name,
+  ];
   if (scope.key) parts.push(scope.key === ANY ? "모든 키" : `키 ${scope.key}`);
   return parts.join(" › ");
 }
 
 /** 권한의 범위. 쿠버네티스 권한은 네임스페이스 하나 전체라서 짧게 쓴다. */
-export function grantScopeText(permission: string, scope: AccessScope, catalog: readonly AccessPermission[], units: readonly AccessUnit[]): string {
-  if (!catalog.find((p) => p.id === permission)?.cluster) return scopeText(scope, units);
-  if (scope.namespace === ANY) return "모든 네임스페이스 (시스템 제외, 새로 생기는 것 포함)";
-  return scope.namespace.includes(ANY) ? `${scope.namespace} 에 맞는 네임스페이스 (시스템 제외, 새로 생기는 것 포함)` : `${scope.namespace} 네임스페이스 전체`;
+export function grantScopeText(
+  permission: string,
+  scope: AccessScope,
+  catalog: readonly AccessPermission[],
+  units: readonly AccessUnit[],
+): string {
+  if (!catalog.find((p) => p.id === permission)?.cluster)
+    return scopeText(scope, units);
+  if (scope.namespace === ANY)
+    return "모든 네임스페이스 (시스템 제외, 새로 생기는 것 포함)";
+  return scope.namespace.includes(ANY)
+    ? `${scope.namespace} 에 맞는 네임스페이스 (시스템 제외, 새로 생기는 것 포함)`
+    : `${scope.namespace} 네임스페이스 전체`;
 }
 
 export interface UnitRow {
@@ -71,7 +140,11 @@ export function dependents(grants: readonly AccessGrant[], id: string): number {
 }
 
 /** 이 사용자나 그룹의 권한. */
-export function grantsOf(d: AccessDirectory, kind: "user" | "group", id: string): AccessGrant[] {
+export function grantsOf(
+  d: AccessDirectory,
+  kind: "user" | "group",
+  id: string,
+): AccessGrant[] {
   return d.grants.filter((g) => g[kind] === id);
 }
 
@@ -88,6 +161,11 @@ const ACTIONS: Record<string, string> = {
   "pod.logs.view": "로그 보기",
   "pod.exec.command": "터미널 명령",
   "pod.exec.flagged": "터미널 이상 판단",
+  "login.failed": "로그인 실패",
+  "siem.alert.ack": "보안 경보 확인",
+  "siem.alert.closed": "보안 경보 닫음",
+  "siem.alert.open": "보안 경보 다시 엶",
+  "siem.rule.update": "보안 관제 규칙 바꿈",
   "terminal.session": "kubectl 터미널",
   "terminal.command": "kubectl 터미널 명령",
   "terminal.api": "kubectl 터미널 요청",
@@ -133,8 +211,13 @@ const ACTIONS: Record<string, string> = {
   "role.unassign": "역할 할당 거둠",
 };
 
-export function actionText(action: string, catalog: readonly AccessPermission[]): string {
-  return ACTIONS[action] ?? catalog.find((p) => p.id === action)?.label ?? action;
+export function actionText(
+  action: string,
+  catalog: readonly AccessPermission[],
+): string {
+  return (
+    ACTIONS[action] ?? catalog.find((p) => p.id === action)?.label ?? action
+  );
 }
 
 /** 이 시간 안에 요청이 있었으면 '접속 중' 으로 본다. 화면은 몇 초마다 다시 받으므로 열어 둔 사람은 계속 갱신된다. */
@@ -143,7 +226,10 @@ export const ONLINE_MS = 5 * 60_000;
 export type Presence = "online" | "idle" | "offline";
 
 /** 사용자의 접속 상태. 세션이 있으나 한동안 요청이 없으면 idle (로그인은 유지됨). */
-export function presence(u: { sessions?: number; seenAt?: string }, now: number): Presence {
+export function presence(
+  u: { sessions?: number; seenAt?: string },
+  now: number,
+): Presence {
   if (!u.sessions || !u.seenAt) return "offline";
   return now - Date.parse(u.seenAt) < ONLINE_MS ? "online" : "idle";
 }
@@ -162,10 +248,14 @@ export function sameScope(a: AccessScope, b: AccessScope): boolean {
 }
 
 /** 묶음의 대상이 하나일 때, 그 대상에 이미 있는 권한 (동작 → 권한). 대상이 여럿이면 비운다. */
-export function heldAt(existing: readonly AccessGrant[], scopes: readonly AccessScope[]): Map<string, AccessGrant> {
+export function heldAt(
+  existing: readonly AccessGrant[],
+  scopes: readonly AccessScope[],
+): Map<string, AccessGrant> {
   const out = new Map<string, AccessGrant>();
   const only = scopes.length === 1 ? scopes[0] : undefined;
   if (!only) return out;
-  for (const g of existing) if (g.id && sameScope(g.scope, only)) out.set(g.permission, g);
+  for (const g of existing)
+    if (g.id && sameScope(g.scope, only)) out.set(g.permission, g);
   return out;
 }

@@ -1,0 +1,175 @@
+package manage
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
+	"github.com/world-to-code/kube-scope/internal/backend/store"
+)
+
+// SIEM 은 보안 관제의 저장소다 (store.Store).
+type SIEM interface {
+	SIEMAlerts(ctx context.Context, f store.AlertFilter) ([]store.SIEMAlert, error)
+	SIEMAlertDetail(ctx context.Context, id int64) (store.SIEMAlert, []store.SecurityEvent, error)
+	SetSIEMAlert(ctx context.Context, who store.Actor, id int64, status, note string) (store.SIEMAlert, error)
+	SecurityEvents(ctx context.Context, f store.SecurityFilter) ([]store.SecurityEvent, error)
+	SIEMRules(ctx context.Context) ([]store.RuleState, error)
+	SetSIEMRule(ctx context.Context, who store.Actor, id string, enabled bool) error
+	Deliver(ctx context.Context, items []store.Incoming) (int, error)
+}
+
+const siemPage = 100
+
+var (
+	severities = []string{"", "info", "low", "medium", "high", "critical"}
+	siemSrc    = []string{"", "kubescope", "k8s-audit", "k8s-event"}
+	categories = []string{"", "auth", "access", "read", "change", "exec", "runtime"}
+	outcomes   = []string{"", "allowed", "denied", "failed"}
+)
+
+func plain(v string, max int) bool {
+	return len(v) <= max && utf8.ValidString(v) && !strings.ContainsRune(v, 0)
+}
+
+// siemRoutes 는 보안 관제 엔드포인트를 단다 (Routes 가 SIEM 이 있을 때 부른다). 모두 최고 관리자만 쓴다.
+func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
+	root := func(h handler) http.Handler {
+		return s.wrap(func(r *http.Request, who store.Actor) (any, error) {
+			st, err := s.store.LoadAccess(r.Context())
+			if err != nil {
+				return nil, err
+			}
+			if !st.Root(who.ID) {
+				return nil, access.ErrDenied
+			}
+			return h(r, who)
+		})
+	}
+	notFound := func(err error) error {
+		if errors.Is(err, store.ErrNotFound) {
+			return access.ErrNotFound
+		}
+		return err
+	}
+	mux.Handle("GET /api/v1/siem/alerts", root(func(r *http.Request, _ store.Actor) (any, error) {
+		q := r.URL.Query()
+		f := store.AlertFilter{Status: q.Get("status"), Severity: q.Get("severity"), Limit: siemPage + 1}
+		if !slices.Contains([]string{"", "active", "open", "ack", "closed"}, f.Status) || !slices.Contains(severities, f.Severity) {
+			return nil, access.ErrInvalid
+		}
+		if v := q.Get("before"); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n <= 0 {
+				return nil, access.ErrInvalid
+			}
+			f.Before = n
+		}
+		items, err := c.SIEMAlerts(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		var next int64
+		if len(items) > siemPage {
+			items = items[:siemPage]
+			next = items[siemPage-1].ID
+		}
+		return map[string]any{"items": items, "next": next}, nil
+	}))
+	mux.Handle("GET /api/v1/siem/alerts/{id}", root(func(r *http.Request, _ store.Actor) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			return nil, access.ErrNotFound
+		}
+		a, ev, err := c.SIEMAlertDetail(r.Context(), id)
+		if err != nil {
+			return nil, notFound(err)
+		}
+		return map[string]any{"alert": a, "events": ev}, nil
+	}))
+	mux.Handle("POST /api/v1/siem/alerts/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil || id <= 0 {
+			return nil, access.ErrNotFound
+		}
+		var in struct {
+			Status string `json:"status"`
+			Note   string `json:"note"`
+		}
+		if err := decode(r, &in); err != nil || !slices.Contains([]string{"open", "ack", "closed"}, in.Status) || !plain(in.Note, 2000) {
+			return nil, access.ErrInvalid
+		}
+		a, err := c.SetSIEMAlert(r.Context(), who, id, in.Status, in.Note)
+		if err != nil {
+			return nil, notFound(err)
+		}
+		if a.Status == "closed" {
+			// 채널의 경보 줄을 "해결됨" 으로 바꾼다. 보내지 못해도 닫은 것은 그대로다.
+			in := store.SIEMIncoming(store.SIEMNotice{ID: a.ID, Rule: a.Rule, Title: a.Title, Severity: a.Severity, Actor: a.Actor, Count: a.Count, Resolved: true}, s.PublicURL)
+			if _, err := c.Deliver(context.WithoutCancel(r.Context()), []store.Incoming{in}); err != nil {
+				s.log.Warn("경보 해결 알림 실패", "id", a.ID, "error", err)
+			}
+		}
+		return a, nil
+	}))
+	mux.Handle("GET /api/v1/siem/events", root(func(r *http.Request, _ store.Actor) (any, error) {
+		q := r.URL.Query()
+		f := store.SecurityFilter{Query: q.Get("q"), Actor: q.Get("actor"), Namespace: q.Get("namespace"), Source: q.Get("source"),
+			Category: q.Get("category"), Outcome: q.Get("outcome"), Severity: q.Get("severity"), Limit: siemPage + 1}
+		if !plain(f.Query, 200) || !plain(f.Actor, 300) || !plain(f.Namespace, 253) || !slices.Contains(siemSrc, f.Source) ||
+			!slices.Contains(categories, f.Category) || !slices.Contains(outcomes, f.Outcome) || !slices.Contains(severities, f.Severity) {
+			return nil, access.ErrInvalid
+		}
+		if v := q.Get("before"); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n <= 0 {
+				return nil, access.ErrInvalid
+			}
+			f.Before = n
+		}
+		for name, at := range map[string]*time.Time{"from": &f.From, "to": &f.To} {
+			if v := q.Get(name); v != "" {
+				t, err := time.Parse(time.RFC3339, v)
+				if err != nil {
+					return nil, access.ErrInvalid
+				}
+				*at = t
+			}
+		}
+		items, err := c.SecurityEvents(r.Context(), f)
+		if err != nil {
+			return nil, err
+		}
+		var next int64
+		if len(items) > siemPage {
+			items = items[:siemPage]
+			next = items[siemPage-1].Seq
+		}
+		return map[string]any{"items": items, "next": next}, nil
+	}))
+	mux.Handle("GET /api/v1/siem/rules", root(func(r *http.Request, _ store.Actor) (any, error) {
+		rules, err := c.SIEMRules(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"items": rules}, nil
+	}))
+	mux.Handle("POST /api/v1/siem/rules/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
+		var in struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if err := decode(r, &in); err != nil || in.Enabled == nil {
+			return nil, access.ErrInvalid
+		}
+		if err := c.SetSIEMRule(r.Context(), who, r.PathValue("id"), *in.Enabled); err != nil {
+			return nil, notFound(err)
+		}
+		return map[string]any{"id": r.PathValue("id"), "enabled": *in.Enabled}, nil
+	}))
+}

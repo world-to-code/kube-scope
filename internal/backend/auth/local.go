@@ -30,6 +30,8 @@ type Accounts interface {
 	InviteUsable(ctx context.Context, token string) (bool, error)
 	SetupLocal(ctx context.Context, token, login, passwordHash string) (store.LocalAccount, error)
 	ChangePassword(ctx context.Context, a store.LocalAccount, newHash string) error
+	// AuditLoginFailure 는 실패한 로그인을 감사 기록에 남긴다. user 는 있는 계정일 때만 채운다.
+	AuditLoginFailure(ctx context.Context, user, login, reason string) error
 }
 
 type local struct {
@@ -160,10 +162,21 @@ func (a *Auth) localLogin(w http.ResponseWriter, r *http.Request, in localInput)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	if err := a.check(r.Context(), login, password, acc, err == nil); err != nil {
+	found := err == nil
+	if err := a.check(r.Context(), login, password, acc, found); err != nil {
 		if errors.Is(err, errBadLogin) || errors.Is(err, errBlocked) {
-			// 아이디 칸에 비밀번호를 잘못 넣는 일이 있어 입력값은 남기지 않는다.
+			// 아이디 칸에 비밀번호를 잘못 넣는 일이 있어 입력값은 남기지 않는다. 있는 계정이면 그 계정으로 남긴다.
 			a.log.Warn("자체 로그인 실패", "reason", err.Error())
+			user, name, reason := "", "", "bad_login"
+			if found {
+				user, name = acc.User, acc.Login
+			}
+			if errors.Is(err, errBlocked) {
+				reason = "blocked"
+			}
+			if aerr := a.local.accounts.AuditLoginFailure(r.Context(), user, name, reason); aerr != nil {
+				a.log.Error("로그인 실패 기록", "error", aerr)
+			}
 		}
 		return err
 	}

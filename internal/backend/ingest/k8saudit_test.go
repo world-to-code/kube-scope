@@ -35,6 +35,9 @@ const auditBody = `{"kind":"EventList","apiVersion":"audit.k8s.io/v1","items":[
   "objectRef":{"resource":"secrets","namespace":"shop","name":"db"},"responseStatus":{"code":200},"requestObject":{"data":{"password":"aHVudGVyMg=="}},"stageTimestamp":"2026-12-22T10:01:00Z"},
  {"auditID":"a7","stage":"ResponseComplete","verb":"patch","requestURI":"/api/v1/namespaces/shop/configmaps/cfg?fieldManager=kubectl-edit","user":{"username":"lee"},
   "objectRef":{"resource":"configmaps","namespace":"shop","name":"cfg"},"responseStatus":{"code":200},"requestObject":{"data":{"DB_HOST":"ledger-db"}},"stageTimestamp":"2026-12-22T10:02:00Z"},
+ {"auditID":"a9","stage":"ResponseComplete","verb":"get","user":{"username":"lee"},"objectRef":{"resource":"secrets","namespace":"shop","name":"db"},"responseStatus":{"code":200}},
+ {"auditID":"a10","stage":"ResponseComplete","verb":"create","user":{"username":"lee"},"objectRef":{"resource":"pods","subresource":"exec","namespace":"shop","name":"web-1"},"responseStatus":{"code":101}},
+ {"auditID":"a11","stage":"ResponseComplete","verb":"patch","user":{"username":"lee"},"objectRef":{"resource":"deployments","name":"web"},"responseStatus":{"code":422}},
  {"auditID":"a8","stage":"ResponseComplete","verb":"patch","requestURI":"/apis/apps/v1/namespaces/shop/deployments/web?fieldManager=kubescope","user":{"username":"system:serviceaccount:kubescope:kubescope-user-kim"},
   "objectRef":{"resource":"deployments","namespace":"shop","name":"web"},"responseStatus":{"code":200}}
 ]}`
@@ -61,8 +64,9 @@ func TestK8sAuditWebhook(t *testing.T) {
 	for _, e := range sink.items {
 		ids = append(ids, e.AuditID)
 	}
-	// 끝나지 않은 단계, 컨트롤러, 실패, 읽기, KubeScope 자신의 변경은 버린다
-	if !slices.Equal(ids, []string{"a1", "a6", "a7"}) || sink.cluster != "default" {
+	// 끝나지 않은 단계, 컨트롤러, 막힌 것이 아닌 실패, Secret 이 아닌 읽기, KubeScope 자신의 변경은 버린다.
+	// 막힌 변경(403), Secret 읽기, exec(101)는 보안 관제를 위해 남긴다.
+	if !slices.Equal(ids, []string{"a1", "a4", "a6", "a7", "a9", "a10"}) || sink.cluster != "default" {
 		t.Fatalf("남긴 것: %v (%s)", ids, sink.cluster)
 	}
 	web := sink.items[0]
@@ -72,10 +76,10 @@ func TestK8sAuditWebhook(t *testing.T) {
 	if !slices.Equal(web.Changes, []string{"spec.template.spec.containers[app].env[DB_PASSWORD].value", "spec.template.spec.containers[app].image=web:1.5"}) {
 		t.Errorf("바꾼 칸 (env 값은 남기지 않음): %v", web.Changes)
 	}
-	if len(sink.items[1].Changes) != 0 {
-		t.Errorf("Secret 은 키 이름도 남기지 않는다: %v", sink.items[1].Changes)
+	if len(sink.items[2].Changes) != 0 {
+		t.Errorf("Secret 은 키 이름도 남기지 않는다: %v", sink.items[2].Changes)
 	}
-	if !slices.Equal(sink.items[2].Changes, []string{"data.DB_HOST"}) {
-		t.Errorf("ConfigMap 은 키 이름만: %v", sink.items[2].Changes)
+	if !slices.Equal(sink.items[3].Changes, []string{"data.DB_HOST"}) {
+		t.Errorf("ConfigMap 은 키 이름만: %v", sink.items[3].Changes)
 	}
 }
