@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../test/utils";
 import SIEMPage from "./SIEMPage";
@@ -150,6 +150,16 @@ describe("SIEMPage", () => {
     expect(asked.some((u) => u === "/api/v1/siem/alerts?status=active")).toBe(
       true,
     );
+  });
+
+  it("경보: 상태와 심각도는 알약 단추로 고르고 바로 다시 묻는다", async () => {
+    const { asked } = setup("/siem");
+    await screen.findByRole("table");
+    const status = screen.getByRole("radiogroup", { name: "경보 상태" });
+    expect(within(status).getByRole("radio", { name: "처리 중" })).toHaveAttribute("aria-checked", "true");
+    await userEvent.setup().click(within(status).getByRole("radio", { name: "닫음" }));
+    await userEvent.setup().click(within(screen.getByRole("radiogroup", { name: "경보 심각도" })).getByRole("radio", { name: /높음 이상/ }));
+    await waitFor(() => expect(asked.some((u) => u.startsWith("/api/v1/siem/alerts?") && u.includes("status=closed") && u.includes("severity=high"))).toBe(true));
   });
 
   it("이벤트: 조건을 그대로 보내고 명령을 보인다", async () => {

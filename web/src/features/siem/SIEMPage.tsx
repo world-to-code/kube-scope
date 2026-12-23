@@ -159,6 +159,26 @@ function SeveritySelect({
   );
 }
 
+/** 고르는 값이 몇 개뿐인 조건은 알약 단추로 늘어놓는다 (한 번에 하나) */
+function Chips({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: ReadonlyArray<readonly [string, string]> }) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+      {options.map(([v, text]) => (
+        <button
+          key={v || "all"}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          onClick={() => onChange(v)}
+          className={`h-8 rounded-full border px-3 text-sm font-semibold ${value === v ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink"}`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function target(e: SIEMEvent): string {
   if (e.node && !e.name) return `노드 ${e.node}`;
   const where = [e.namespace, e.kind, e.name].filter(Boolean).join(" / ");
@@ -318,23 +338,24 @@ function Alerts() {
   };
   return (
     <>
-      <div className="grid gap-2 border-b border-line p-4 sm:grid-cols-[180px_180px]">
-        <select
-          aria-label="경보 상태"
-          className={FIELD}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line p-4">
+        <Chips
+          label="경보 상태"
           value={f.status}
-          onChange={(e) => setF({ ...f, status: e.target.value })}
-        >
-          <option value="active">처리 중 (열림·확인함)</option>
-          <option value="open">열림</option>
-          <option value="ack">확인함</option>
-          <option value="closed">닫음</option>
-          <option value="">전체</option>
-        </select>
-        <SeveritySelect
+          onChange={(v) => setF({ ...f, status: v })}
+          options={[
+            ["active", "처리 중"],
+            ["open", "열림"],
+            ["ack", "확인함"],
+            ["closed", "닫음"],
+            ["", "전체"],
+          ]}
+        />
+        <Chips
           label="경보 심각도"
           value={f.severity}
           onChange={(v) => setF({ ...f, severity: v })}
+          options={[["", "모든 심각도"], ...(["low", "medium", "high", "critical"] as const).map((v): [string, string] => [v, `${SEVERITY_TEXT[v]} 이상`])]}
         />
       </div>
       {alerts.isPending ? (
