@@ -252,10 +252,11 @@ export function PreviewPane({ initial, policy }: { initial?: string; policy?: { 
         <p className="text-sm text-ink-2">지금 정책에서 시작합니다. 고친 뒤 통신 영향을 봅니다.</p>
       )}
         <YamlEditor label="네트워크 정책 YAML" value={text} onChange={setText} complete={(doc, pos) => suggestManifest(doc, pos, hints)} className="h-[360px]" />
-        {initial !== undefined && policy ? <PolicyFixRequest policy={policy} initial={initial} text={text} /> : null}
       </div>
+      {/* 고치기 → 통신 영향 → 수정안 순서. 넓은 화면에서는 오른쪽 칸에 영향과 수정안 */}
       <div className="flex max-w-[1100px] min-w-0 flex-col gap-4">
         <PolicyPreview text={text} />
+        {initial !== undefined && policy ? <PolicyFixRequest policy={policy} initial={initial} text={text} /> : null}
       </div>
     </div>
   );
