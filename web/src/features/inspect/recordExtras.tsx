@@ -10,7 +10,7 @@ import { IncidentIcon, PullRequestIcon, RolloutIcon } from "../../components/ico
 import { headline } from "../../lib/incidents";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { changesText, rolloutId } from "../../lib/rollouts";
-import { formatDuration, parseTime } from "../../lib/time";
+import { formatLasted, parseTime } from "../../lib/time";
 import type { TimelineExtra } from "../explorer/Timeline";
 
 const DAY = 24 * 3_600_000;
@@ -38,7 +38,7 @@ export function useRecordExtras(workload: Target, self: ResourceRef, on: boolean
     const commit = d.origin?.commit;
     const sha = d.origin?.revision?.slice(0, 7);
     const took = d.finishedAt ? (parseTime(d.finishedAt) ?? 0) - (parseTime(d.startedAt) ?? 0) : null;
-    const sub = [commit?.title, d.origin ? (d.origin.automated ? "Argo CD 자동 동기화" : "Argo CD 동기화") : null, changesText(d.changes) || null, took !== null && took > 0 ? formatDuration(took) : d.finishedAt ? null : "진행 중"].filter(Boolean).join(" · ");
+    const sub = [commit?.title, d.origin ? (d.origin.automated ? "Argo CD 자동 동기화" : "Argo CD 동기화") : null, changesText(d.changes) || null, took !== null && took > 0 ? formatLasted(took) : d.finishedAt ? null : "진행 중"].filter(Boolean).join(" · ");
     out.push({
       key: `d-${rolloutId(d)}`,
       iso: d.startedAt,
@@ -78,7 +78,7 @@ export function useRecordExtras(workload: Target, self: ResourceRef, on: boolean
             장애 끝
           </Link>
         ),
-        sub: formatDuration((parseTime(i.end) ?? 0) - (parseTime(i.start) ?? 0)),
+        sub: `${formatLasted((parseTime(i.end) ?? 0) - (parseTime(i.start) ?? 0))} 동안`,
       });
     }
   }

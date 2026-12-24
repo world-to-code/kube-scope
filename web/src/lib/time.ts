@@ -188,6 +188,17 @@ export function formatDuration(ms: number): string {
   return h % 24 === 0 ? `${d}일째` : `${d}일 ${h % 24}시간째`;
 }
 
+/** 끝난 일의 길이: "35분", "1시간 35분", "2일 3시간". 1분이 안 되면 "1분 안". */
+export function formatLasted(ms: number): string {
+  const m = Math.max(0, Math.floor(ms / MIN));
+  if (m < 1) return "1분 안";
+  if (m < 60) return `${m}분`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return m % 60 === 0 ? `${h}시간` : `${h}시간 ${m % 60}분`;
+  const d = Math.floor(h / 24);
+  return h % 24 === 0 ? `${d}일` : `${d}일 ${h % 24}시간`;
+}
+
 /** 구간 길이를 말로: 15초, 1분, 6분, 2.8시간. */
 export function formatSpan(seconds: number): string {
   if (seconds < 60) return `${Math.round(seconds)}초`;
