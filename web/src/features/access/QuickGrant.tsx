@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { catalogMatchQuery, metaQuery } from "../../api/queries";
 import type { AccessPermission } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { Toggle } from "../../components/States";
 import { ANY, fitsResource } from "../../lib/access";
-import { MAX_CHANGE_MS, PROTECTED } from "../../lib/policy";
+import { PROTECTED } from "../../lib/policy";
 import { ACTION_BUNDLES, KIND_BUNDLES, QUICK_MAX } from "../../lib/quickGrant";
 import {
   APP_WORKLOADS,
@@ -13,57 +13,11 @@ import {
   type QuickDerived,
   type QuickState,
 } from "../../lib/useQuickGrant";
-import { FIELD } from "./parts";
+import { EXPIRY, localTime, pill } from "./form";
+import { FIELD, Row } from "./parts";
 
 const CHIP =
   "inline-flex h-7 items-center gap-1 rounded-md border border-line bg-sunken pl-2.5 pr-1 text-xs font-semibold text-ink";
-const PILL =
-  "inline-flex h-8 items-center rounded-full border px-3 text-xs font-bold";
-const pill = (on: boolean) =>
-  `${PILL} ${on ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink disabled:opacity-50"}`;
-
-const EXPIRY = [
-  ["1시간", 3600_000],
-  ["하루", 86_400_000],
-  ["7일", 7 * 86_400_000],
-  ["30일", MAX_CHANGE_MS],
-] as const;
-
-/** 내 시간대의 datetime-local 값. */
-function localTime(iso: string): string {
-  if (!iso) return "";
-  const at = new Date(iso);
-  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 16);
-}
-
-/** 한 줄: 왼쪽에 무엇을 고르는지, 오른쪽에 고르는 칸. */
-function Row({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={title}
-      className="grid gap-x-6 gap-y-2 border-b border-line py-5 first:pt-1 last:border-b-0 md:grid-cols-[148px_minmax(0,1fr)]"
-    >
-      <div className="min-w-0">
-        <h4 className="text-sm font-bold text-ink">{title}</h4>
-        {hint ? (
-          <p className="mt-0.5 text-xs leading-5 text-ink-3">{hint}</p>
-        ) : null}
-      </div>
-      <div className="flex min-w-0 flex-col gap-3">{children}</div>
-    </section>
-  );
-}
-
 /** 여러 개를 고르는 칸. 고른 것은 칩으로 보이고 ×로 뺀다. */
 function Chips({
   label,
@@ -541,7 +495,7 @@ export function QuickGrant({
               type="button"
               disabled={change}
               onClick={() => set({ expires: "" })}
-              className={pill(!state.expires)}
+              className={pill(!state.expires && !change)}
             >
               만료 없음
             </button>

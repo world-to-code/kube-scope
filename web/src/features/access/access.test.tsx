@@ -356,7 +356,7 @@ describe("AccessPage", () => {
     expect(within(action).queryByRole("option", { name: "사용자 만들기" })).toBeNull(); // 관리 권한은 요청하지 않는다
     expect(within(action).queryByRole("option", { name: "ConfigMap 키 이름 보기" })).toBeNull(); // Pod 에 쓸 수 없다
     await user.selectOptions(action, "변경 이력 보기");
-    await user.selectOptions(form.getByLabelText("쓸 시간"), "2시간");
+    await user.click(within(form.getByRole("group", { name: "쓸 시간" })).getByRole("button", { name: "2시간" }));
     await user.type(form.getByLabelText("이유 (승인하는 사람이 봅니다)"), "  장애 확인 ");
     await user.click(form.getByRole("button", { name: "요청하기" }));
     expect(await form.findByRole("status")).toHaveTextContent("요청했습니다");
@@ -370,7 +370,7 @@ describe("AccessPage", () => {
     await choose(user, form, "요청할 대상 리소스 종류", "no", /^Node/);
     await user.click(form.getByRole("radio", { name: "전부" }));
     await user.selectOptions(form.getByLabelText("할 일"), "긴급 노드 셸 (root)");
-    expect(within(form.getByLabelText("쓸 시간")).getAllByRole("option").map((o) => o.textContent)).toEqual(["15분", "30분"]);
+    expect(within(form.getByRole("group", { name: "쓸 시간" })).getAllByRole("button").map((o) => o.textContent)).toEqual(["15분", "30분"]);
     await user.type(form.getByLabelText("이유 (승인하는 사람이 봅니다)"), "디스크가 찼다");
     await user.click(form.getByRole("button", { name: "요청하기" }));
     expect(await form.findByRole("status")).toHaveTextContent("요청했습니다");

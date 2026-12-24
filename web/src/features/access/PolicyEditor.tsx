@@ -13,7 +13,7 @@ import { ASSIGN_NS, clusterScope, emptyCluster, formatPolicy, inUnit, target, is
 import { QUICK_MAX } from "../../lib/quickGrant";
 import { useChange } from "../../lib/useChange";
 import { emptyQuick, useQuickGrant, type QuickState } from "../../lib/useQuickGrant";
-import { BUTTON, Failure, FIELD, PRIMARY } from "./parts";
+import { BUTTON, Failure, FIELD, PRIMARY, SheetFooter } from "./parts";
 import { QuickGrant } from "./QuickGrant";
 import { TargetFields } from "./TargetFields";
 
@@ -611,7 +611,10 @@ export function PolicyEditor({ me, units, target: to, who, existing = [], canRev
           {problem}
         </p>
       ) : null}
-      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
+      <SheetFooter note={<Failure error={change.error} />}>
+        <button type="button" onClick={onDone} className={BUTTON}>
+          닫기
+        </button>
         {allowed ? (
           <button type="button" disabled={busy} onClick={give} className={PRIMARY}>
             {summary(checked.items.length, checked.drops.length)}
@@ -621,11 +624,7 @@ export function PolicyEditor({ me, units, target: to, who, existing = [], canRev
             {checking ? "확인하는 중" : "확인하기"}
           </button>
         )}
-        <button type="button" onClick={onDone} className={BUTTON}>
-          닫기
-        </button>
-        <Failure error={change.error} />
-      </div>
+      </SheetFooter>
     </form>
   );
 }

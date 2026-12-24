@@ -8,7 +8,8 @@ import { fitsResource, grantScopeText } from "../../lib/access";
 import { UNSET } from "../../lib/policy";
 import { formatFull, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
-import { BUTTON, Failure, FIELD, PRIMARY } from "./parts";
+import { pill } from "./form";
+import { BUTTON, Failure, FIELD, PRIMARY, Row, SheetFooter } from "./parts";
 import { TargetFields } from "./TargetFields";
 import { EditorSheet } from "./EditorSheet";
 
@@ -36,7 +37,7 @@ const minutesText = (m: number) => DURATIONS.find(([v]) => v === m)?.[1] ?? `${m
 const requestable = (me: AccessMe) => me.catalog.filter((p) => !p.management && p.ready && !p.cluster);
 
 /** 나에게 줄 권한을 요청한다. 승인한 사람의 권한에서 나오고, 정한 시간이 지나면 사라진다. */
-function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
+function RequestForm({ me, ttlHours, onDone }: { me: AccessMe; ttlHours: number; onDone: () => void }) {
   const [scope, setScope] = useState<AccessScope>({ namespace: UNSET, group: "", resource: "", name: "" });
   const [permission, setPermission] = useState("");
   const [minutes, setMinutes] = useState(60);
@@ -54,7 +55,7 @@ function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
   return (
     <form
       aria-label="권한 요청하기"
-      className="flex flex-col gap-3 px-5 py-4"
+      className="flex min-h-full flex-col px-4 pt-2 sm:px-6"
       onSubmit={(e) => {
         e.preventDefault();
         if (!ready) return;
@@ -73,14 +74,15 @@ function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
         );
       }}
     >
-      <p className="text-sm text-ink-2">
-        {`필요한 동안만 쓸 권한을 요청합니다. 그 권한을 줄 수 있는 다른 관리자가 승인하면 바로 생기고, 정한 시간이 지나면 저절로 사라집니다. ${ttlHours}시간 안에 결정되지 않으면 요청이 만료됩니다.`}
+      <p className="border-b border-line py-3 text-xs leading-5 text-ink-3">
+        {`그 권한을 줄 수 있는 다른 관리자가 승인하면 바로 생기고, 정한 시간이 지나면 저절로 사라집니다. ${ttlHours}시간 안에 결정되지 않으면 요청이 만료됩니다.`}
       </p>
-      <TargetFields scope={scope} keyed={chosen?.keyed ?? false} label="요청할 대상" onChange={setScope} />
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px]">
-        <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
-          할 일
-          <select value={permission} onChange={(e) => setPermission(e.target.value)} className={`${FIELD} font-normal`}>
+      <Row title="무엇에" hint="종류를 먼저 고르면 그 종류에 쓸 수 있는 할 일만 나옵니다.">
+        <TargetFields scope={scope} keyed={chosen?.keyed ?? false} label="요청할 대상" onChange={setScope} />
+      </Row>
+      <Row title="무엇을 할 수 있게">
+        <label className="flex max-w-md flex-col gap-1 text-sm font-semibold text-ink-2">
+          <select aria-label="할 일" value={permission} onChange={(e) => setPermission(e.target.value)} className={`${FIELD} font-normal`}>
             <option value="">{resource ? "고르세요" : "먼저 종류를 고르세요"}</option>
             {options.map((p) => (
               <option key={p.id} value={p.id}>
@@ -89,32 +91,45 @@ function RequestForm({ me, ttlHours }: { me: AccessMe; ttlHours: number }) {
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
-          쓸 시간
-          <select value={span} onChange={(e) => setMinutes(Number(e.target.value))} className={`${FIELD} font-normal`}>
-            {durations.map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
-            ))}
-          </select>
+      </Row>
+      <Row title="얼마 동안" hint={chosen?.maxMinutes ? `이 할 일은 ${minutesText(chosen.maxMinutes)}까지만 요청할 수 있습니다.` : "승인된 때부터 셉니다."}>
+        <div role="group" aria-label="쓸 시간" className="flex flex-wrap gap-1.5">
+          {durations.map(([v, label]) => (
+            <button key={v} type="button" aria-pressed={span === v} onClick={() => setMinutes(v)} className={pill(span === v)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row title="이유" hint="승인하는 사람이 봅니다.">
+        <label className="flex flex-col gap-1">
+          <span className="sr-only">이유 (승인하는 사람이 봅니다)</span>
+          <textarea value={reason} maxLength={500} rows={3} placeholder="예: checkout 장애 원인을 보려고" onChange={(e) => setReason(e.target.value)} className="rounded-md border border-line-strong bg-surface px-2.5 py-2 text-sm font-normal text-ink" />
         </label>
-      </div>
-      <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
-        이유 (승인하는 사람이 봅니다)
-        <textarea value={reason} maxLength={500} rows={2} onChange={(e) => setReason(e.target.value)} className="rounded-md border border-line-strong bg-surface px-2.5 py-2 text-sm font-normal text-ink" />
-      </label>
-      <div className="flex flex-wrap items-center gap-3">
+      </Row>
+      <section aria-label="고른 것 요약" className="mb-4 rounded-lg border border-line bg-surface p-4 text-sm leading-7 text-ink-2">
+        나에게 <b className="font-semibold text-ink">{scope.namespace === UNSET || scope.namespace === "" ? (resource === "/nodes" ? "클러스터" : "(네임스페이스를 고르세요)") : scope.namespace}</b>의{" "}
+        <b className="font-semibold text-ink">{scope.resource ? `${scope.resource}${scope.name && scope.name !== "*" ? ` › ${scope.name}` : ""}` : "(종류를 고르세요)"}</b>에 대한 <b className="font-semibold text-ink">{chosen?.label ?? "(할 일을 고르세요)"}</b> 권한을{" "}
+        <b className="font-semibold text-ink">{minutesText(span)}</b> 동안 요청합니다.
+      </section>
+      <SheetFooter
+        note={
+          sent ? (
+            <p role="status" className="font-semibold text-st-healthy">
+              요청했습니다. 승인되면 내 요청에 표시됩니다.
+            </p>
+          ) : (
+            <Failure error={change.error} />
+          )
+        }
+      >
+        <button type="button" onClick={onDone} className={BUTTON}>
+          닫기
+        </button>
         <button type="submit" disabled={!ready || change.isPending} className={PRIMARY}>
           요청하기
         </button>
-        {sent ? (
-          <p role="status" className="text-sm font-semibold text-st-healthy">
-            요청했습니다. 승인되면 내 요청에 표시됩니다.
-          </p>
-        ) : null}
-        <Failure error={change.error} />
-      </div>
+      </SheetFooter>
     </form>
   );
 }
@@ -229,7 +244,7 @@ export function Requests({ me, units }: { me: AccessMe; units: readonly AccessUn
       </div>
       {asking ? (
         <EditorSheet title="권한 요청하기" size="md" onClose={() => setAsking(false)}>
-          <RequestForm me={me} ttlHours={requests.data.ttlHours} />
+          <RequestForm me={me} ttlHours={requests.data.ttlHours} onDone={() => setAsking(false)} />
         </EditorSheet>
       ) : null}
       {seg === "decide" ? <List title="결정할 요청" items={toDecide} me={me} units={units} mine={false} empty="기다리는 요청이 없습니다." /> : null}

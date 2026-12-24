@@ -102,3 +102,39 @@ export function GrantRow({ grant, catalog, units, children }: { grant: AccessGra
     </li>
   );
 }
+
+/** 한 줄: 왼쪽에 무엇을 고르는지, 오른쪽에 고르는 칸. */
+export function Row({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      aria-label={title}
+      className="grid gap-x-6 gap-y-2 border-b border-line py-5 first:pt-1 last:border-b-0 md:grid-cols-[148px_minmax(0,1fr)]"
+    >
+      <div className="min-w-0">
+        <h4 className="text-sm font-bold text-ink">{title}</h4>
+        {hint ? (
+          <p className="mt-0.5 text-xs leading-5 text-ink-3">{hint}</p>
+        ) : null}
+      </div>
+      <div className="flex min-w-0 flex-col gap-3">{children}</div>
+    </section>
+  );
+}
+
+/** 서랍 아래에 붙는 단추 줄. 오른쪽 끝이 주 단추다 (확인 창과 같은 차례: 닫기 → 주 단추). */
+export function SheetFooter({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  return (
+    <div className="sticky bottom-0 -mx-4 mt-auto flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
+      {note ? <div className="mr-auto min-w-0 text-sm">{note}</div> : null}
+      {children}
+    </div>
+  );
+}
