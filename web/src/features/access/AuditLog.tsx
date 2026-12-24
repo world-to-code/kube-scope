@@ -21,7 +21,7 @@ import {
   resolveName,
   type Named,
 } from "../../lib/audit";
-import { formatDuration, formatFull, parseTime } from "../../lib/time";
+import { formatFull, formatLasted, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "./parts";
 
 const TYPES = [
@@ -119,7 +119,7 @@ function SessionCard({ items }: { items: readonly AuditEntry[] }) {
     ["대상", <span className="font-mono text-xs">{where}</span>],
     ["열림", from === null ? "기록 밖" : formatFull(from)],
     ["닫힘", to === null ? "아직 열림" : `${formatFull(to)}${closed?.reason ? ` · ${closed.reason}` : ""}`],
-    ["길이", from !== null && to !== null ? formatDuration(to - from) : "—"],
+    ["길이", from !== null && to !== null ? formatLasted(to - from) : "—"],
     ["명령", String(commands)],
     ["막힘", <span className={denied > 0 ? "font-bold text-st-error" : ""}>{denied}</span>],
   ];

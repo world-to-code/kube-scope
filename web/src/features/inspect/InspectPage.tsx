@@ -321,8 +321,8 @@ export default function InspectPage() {
         </div>
       </header>
       {view === "history" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-2 sm:px-6">
-          <div className="max-w-4xl">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+          <div className="max-w-4xl rounded-lg border border-line bg-surface px-4 py-2">
             <Records workload={workload} self={r} history={data.history} events={data.events} onJump={(iso) => void navigate({ pathname: "/explore", search: carrySearch(url, { at: iso, uid: r.uid, tab: "changes" }) })} />
           </div>
         </div>
