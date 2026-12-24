@@ -33,7 +33,7 @@ function Unregistered({ name }: { name: string }) {
     }
   };
   return (
-    <Screen text={token ? `'${name}' 계정을 초대받은 사용자에 연결합니다. 다른 계정으로 연결하려면 먼저 로그아웃하세요.` : `'${name}' 계정은 아직 등록되지 않았습니다. 관리자에게 초대 링크를 요청하세요.`}>
+    <Screen title="계정 연결" text={token ? `'${name}' 계정을 초대받은 사용자에 연결합니다. 다른 계정으로 연결하려면 먼저 로그아웃하세요.` : `'${name}' 계정은 아직 등록되지 않았습니다. 관리자에게 초대 링크를 요청하세요.`}>
       {error ? (
         <p role="alert" className="mt-4 text-sm font-semibold text-st-error">
           {error}
@@ -89,8 +89,9 @@ export function LoginGate({ children }: { children: ReactNode }) {
         </p>
       ) : null}
       <a href={loginHref(pathname, search)} className={`${MAIN} mt-6`}>
-        로그인
+        SSO 로 로그인
       </a>
+      <p className="mt-4 text-sm text-ink-3">조직 계정 로그인 화면으로 넘어갔다가, 로그인하면 보던 화면으로 돌아옵니다.</p>
     </Screen>
   );
 }
