@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { ApiError, api } from "../../api/client";
 import { schedulingQuery } from "../../api/queries";
+import { DialogActions } from "../../components/CenterDialog";
 import type { DrainPod, DrainResponse, DrainResult, ResourceRef, SchedulingResponse } from "../../api/types";
 
 type State =
@@ -103,14 +104,16 @@ export function DrainPanel({ target, onClose }: { target: ResourceRef; onClose: 
   if (state.at === "checking") return <p className="text-sm">노드의 Pod 마다 옮길 수 있는지 확인하는 중입니다. 아직 바꾸지 않았습니다.</p>;
   if (state.at === "failed")
     return (
-      <div className="flex flex-wrap items-center gap-2">
+      <>
         <p role="alert" className="font-semibold break-words text-st-error">
           {state.message}
         </p>
-        <button type="button" onClick={onClose} className={BUTTON}>
-          닫기
-        </button>
-      </div>
+        <DialogActions>
+          <button type="button" onClick={onClose} className={BUTTON}>
+            닫기
+          </button>
+        </DialogActions>
+      </>
     );
 
   const { data } = state;
@@ -186,7 +189,7 @@ export function DrainPanel({ target, onClose }: { target: ResourceRef; onClose: 
           로컬 데이터(emptyDir)가 있는 Pod 도 옮기기 (데이터가 사라집니다)
         </label>
       ) : null}
-      <div className="flex flex-wrap gap-2">
+      <DialogActions>
         {done ? null : (
           <button type="button" disabled={state.at === "running"} onClick={() => void run(data)} className={PRIMARY}>
             {state.at === "running" ? "옮기는 중" : willMove > 0 ? `${willMove}개 옮기고 비우기` : "새 배치만 멈추기"}
@@ -195,7 +198,7 @@ export function DrainPanel({ target, onClose }: { target: ResourceRef; onClose: 
         <button type="button" disabled={state.at === "running"} onClick={onClose} className={BUTTON}>
           {done ? "닫기" : "취소"}
         </button>
-      </div>
+      </DialogActions>
     </div>
   );
 }

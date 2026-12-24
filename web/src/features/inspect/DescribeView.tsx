@@ -89,8 +89,8 @@ function Rows({ s, side, onSelect }: { s: DescribeSection; side: boolean; onSele
                 </div>
               ) : (
                 <div key={`${r.key}-${i}`} className="contents">
-                  <dt className="break-all text-ink-3">{r.key}</dt>
-                  <dd className={`min-w-0 break-words whitespace-pre-wrap ${r.tone === "warn" ? "font-bold text-st-degraded" : "text-ink"}`}>
+                  {r.key ? <dt className="break-all text-ink-3">{r.key}</dt> : null}
+                  <dd className={`min-w-0 break-words whitespace-pre-wrap ${r.key ? "" : "sm:col-span-2 "}${r.tone === "warn" ? "font-bold text-st-degraded" : r.key ? "text-ink" : "text-ink-3"}`}>
                     <Value row={r} onSelect={onSelect} />
                   </dd>
                 </div>

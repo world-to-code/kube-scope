@@ -92,9 +92,14 @@ function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: Chan
     <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
       <button type="button" tabIndex={-1} aria-label="닫기" className="absolute inset-0 cursor-default" onClick={onClose} />
       <div ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="pop-in relative flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-surface p-5 shadow-pop outline-none">
-        <div>
-          <h3 className="text-base font-bold break-all text-ink">{title}</h3>
-          <p className="mt-0.5 text-sm text-ink-2">챗봇이 {me ? `${me} 님의` : "내"} 승인으로 실행합니다. 감사 기록과 Slack 스레드에 승인한 사람 이름으로 남습니다.</p>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-base font-bold break-all text-ink">{title}</h3>
+            <p className="mt-0.5 text-sm text-ink-2">챗봇이 {me ? `${me} 님의` : "내"} 승인으로 실행합니다. 감사 기록과 Slack 스레드에 승인한 사람 이름으로 남습니다.</p>
+          </div>
+          <button type="button" aria-label="창 닫기" onClick={onClose} className="-mr-2 -mt-1 grid size-8 shrink-0 place-items-center rounded-md text-lg text-ink-3 hover:bg-raised hover:text-ink">
+            ×
+          </button>
         </div>
         <dl className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-line bg-raised/60 px-4 py-3 text-sm">
           {target ? (
@@ -112,7 +117,7 @@ function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: Chan
         </dl>
         <p className="text-xs text-ink-3">{`‘${m.title}’ 글의 버튼입니다. Slack 에서 누른 것과 같은 규칙(제안 확인, 허용 대상, 승인 정책)으로 처리하고, 다른 사람이 먼저 승인했으면 실행하지 않습니다.`}</p>
         <Failure error={change.error} />
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <button type="button" className={BUTTON} onClick={onClose}>
             {c ? "취소" : "닫기"}
           </button>
