@@ -14,6 +14,7 @@ import { parseSearch, SEARCH_HINT } from "../../lib/search";
 import { SearchNote } from "../../components/SearchNote";
 import { CREATE_KINDS } from "../../lib/changeKinds";
 import { useDebouncedCallback, useMediaQuery, usePanelWidth } from "../../lib/hooks";
+import { KindGlyph } from "../../components/KindGlyph";
 import { CLUSTER_NAMESPACE_PARAM, kindLabel, namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState, withKind } from "../../lib/params";
 import { HIDE_WHEN_EMPTY, columnsFor, filterRows, findGroup, groupCountScopes, groupOfKind, isClusterScoped, nextSort, sortResources, type ResourceGroup } from "../../lib/resourceTable";
@@ -166,6 +167,7 @@ function KindTabs({
               selected ? "border-ink bg-surface font-bold text-ink ring-1 ring-ink" : "border-line-strong bg-surface font-semibold text-ink-2 hover:bg-raised hover:text-ink"
             }`}
           >
+            <KindGlyph kind={k} size={15} className={selected ? "text-ink" : "text-ink-3"} />
             {kindLabel(k)}
             {c ? <span className="tnum font-medium text-ink-3">{c.total.toLocaleString("ko-KR")}</span> : null}
             {c && c.problems > 0 ? (
