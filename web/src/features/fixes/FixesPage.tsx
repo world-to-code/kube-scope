@@ -777,11 +777,7 @@ function FixDetail({ id }: { id: string }) {
             </div>
           </div>
           <aside aria-label="수정안 정보" className="flex w-full shrink-0 flex-col gap-4 lg:sticky lg:top-0 lg:w-[320px]">
-            {f.repo ? (
-              <div className={SIDE_CARD}>
-                <GitHubViewer repo={f.repo} />
-              </div>
-            ) : null}
+            {f.repo ? <GitHubViewer repo={f.repo} className={SIDE_CARD} /> : null}
             {talk && (talk.open || talk.members.length) ? (
               <Side title="함께 보는 사람">
                 <Members fix={f} talk={talk} />

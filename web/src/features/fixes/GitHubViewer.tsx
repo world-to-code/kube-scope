@@ -8,7 +8,8 @@ import { appForRepo } from "./fixFlow";
 /**
  * 수정안 PR 에 내 이름으로 리뷰를 달 GitHub 계정. 저장소 주인의 앱으로 이은 계정을 보이고, 없으면 잇는 버튼을 둔다.
  */
-export function GitHubViewer({ repo }: { repo: string }) {
+/** 보일 것이 없으면 상자도 그리지 않는다 (className 은 감싸는 상자) */
+export function GitHubViewer({ repo, className = "" }: { repo: string; className?: string }) {
   const me = useQuery(githubMeQuery());
   const change = useChange();
   const app = appForRepo(me.data?.apps ?? [], repo);
@@ -25,7 +26,7 @@ export function GitHubViewer({ repo }: { repo: string }) {
         : null;
   if (blocked) {
     return (
-      <p className="text-sm text-ink-3">
+      <p className={`text-sm text-ink-3 ${className}`}>
         {blocked}{" "}
         {root ? (
           <Link to="/access?view=github" className="font-bold text-accent hover:underline">
@@ -40,7 +41,7 @@ export function GitHubViewer({ repo }: { repo: string }) {
   if (!app) return null;
   if (app.login) {
     return (
-      <p className="text-sm text-ink-2">
+      <p className={`text-sm text-ink-2 ${className}`}>
         {"리뷰는 "}
         <span className="font-semibold text-ink">{`@${app.login}`}</span>
         {" 로 답니다 · "}
@@ -51,7 +52,7 @@ export function GitHubViewer({ repo }: { repo: string }) {
     );
   }
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className={`flex flex-col gap-1.5 ${className}`}>
       <p className="text-sm text-ink-2">GitHub 계정을 이으면 이 화면에서 내 이름으로 줄 댓글과 리뷰를 답니다.</p>
       <button
         type="button"
