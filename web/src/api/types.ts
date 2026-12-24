@@ -2635,6 +2635,8 @@ export interface CostPrice {
 /** 비용 화면. 금액은 모두 한 달 기준, CPU 는 코어, 메모리·저장소는 바이트 */
 export interface CostReport {
   price: CostPrice;
+  /** 추천의 기준: peak 는 since 부터(14일까지)의 가장 큰 사용량, p95 는 24시간 p95 (Prometheus 가 없을 때) */
+  basis?: { kind: "peak" | "p95"; since?: string };
   rates: { cpuHour: number; memoryGbHour: number; storageGbMonth: number };
   summary: {
     monthly: number;
@@ -2704,6 +2706,8 @@ export interface FixRequestBody {
   memoryWant?: number;
   cpuUsed?: number;
   memoryUsed?: number;
+  /** 비용: 사용량이 며칠 최대인지 (없거나 0 이면 24시간 p95) */
+  peakDays?: number;
   summary?: string;
   lines?: string[];
   ingress?: [number, number];

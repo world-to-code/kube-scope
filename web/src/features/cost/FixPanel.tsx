@@ -11,21 +11,23 @@ import { money } from "./format";
 import { useUidOf } from "./uidOf";
 import { RequestFix } from "../fixes/RequestFix";
 import { ApplyRequests } from "./ApplyRequests";
-import { coresQuantity, memoryQuantity, workloadDelta } from "./recommend";
+import { basisOf, coresQuantity, memoryQuantity, workloadDelta } from "./recommend";
 
 type Workload = CostReport["workloads"][number];
 
 const SHORT: Record<string, string> = { Deployment: "deploy", StatefulSet: "statefulset", DaemonSet: "daemonset", ReplicaSet: "replicaset" };
 
 /**
- * 줄일 곳 한 줄의 옆 상자: 24시간 사용 그래프와 추천 선, 바뀌는 줄, 영향, 그리고 고치는 길.
+ * 줄일 곳 한 줄의 옆 상자: 추천의 기준 기간(며칠 최대 또는 24시간) 사용 그래프와 추천 선, 바뀌는 줄, 영향, 그리고 고치는 길.
  * 고치는 길은 넷이다. 챗봇에 수정안(PR) 요청, 바로 적용(확인 창, Git 이 관리하지 않는 것만), 화면의 YAML 편집, kubectl 명령 복사.
  * Argo CD 가 관리하는 워크로드는 Git 을 고쳐야 되돌아가지 않는다고 알린다.
  */
 export function FixPanel({ w, r, onClose }: { w: Workload; r: CostReport; onClose: () => void }) {
   const c = r.price.currency;
   const uid = useUidOf(w.kind, w.namespace, w.name).data ?? null;
-  const usage = useQuery({ ...resourceUsageQuery(uid ?? "", null, 1440), enabled: uid !== null });
+  const basis = basisOf(r);
+  const span = basis.days === null ? "24시간" : `${basis.days}일`;
+  const usage = useQuery({ ...resourceUsageQuery(uid ?? "", null, (basis.days ?? 1) * 1440), enabled: uid !== null });
   const index = indexUsage(usage.data);
   // 추천은 Pod 하나 기준이라 가장 많이 쓴 Pod 를 그린다
   const busiest = (m: UsageMetric) => [...(index?.pods.values() ?? [])].map((p) => pointsOf(p, m)).sort((a, b) => Math.max(0, ...b.map((x) => x.v)) - Math.max(0, ...a.map((x) => x.v)))[0] ?? [];
@@ -49,7 +51,7 @@ export function FixPanel({ w, r, onClose }: { w: Workload; r: CostReport; onClos
           (["memory", "cpu"] as const).map((m) => (
             <figure key={m} className="flex flex-col gap-1">
               <UsageChart metric={m} points={busiest(m)} from={index.from} to={index.to} step={index.step} request={m === "cpu" ? w.cpuWant : w.memoryWant} requestLabel="추천" live />
-              <figcaption className="text-xs text-ink-3">{m === "cpu" ? `CPU 24시간 · 선은 추천 ${cpuTo} (요청 ${cpuFrom})` : `메모리 24시간 · 선은 추천 ${memTo} (요청 ${memFrom})`}</figcaption>
+              <figcaption className="text-xs text-ink-3">{m === "cpu" ? `CPU ${span} · 선은 추천 ${cpuTo} (요청 ${cpuFrom})` : `메모리 ${span} · 선은 추천 ${memTo} (요청 ${memFrom})`}</figcaption>
             </figure>
           ))
         ) : (
@@ -95,6 +97,7 @@ export function FixPanel({ w, r, onClose }: { w: Workload; r: CostReport; onClos
             memoryWant: w.memoryWant,
             cpuUsed: w.cpuUsed,
             memoryUsed: w.memoryUsed,
+            ...(basis.days !== null ? { peakDays: basis.days } : {}),
           }}
         />
       </div>

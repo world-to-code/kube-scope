@@ -149,3 +149,34 @@ func TestVolumeUsage(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
+
+func TestPodPeaks(t *testing.T) {
+	at := time.Unix(2_000_000, 0)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		q := r.Form.Get("query")
+		if !strings.Contains(q, "[1209600s:") {
+			t.Errorf("기간: %s", q)
+		}
+		switch {
+		case strings.Contains(q, "timestamp"): // 기록은 7일 전부터
+			_ = json.NewEncoder(w).Encode(matrix(map[string]any{"metric": map[string]string{}, "values": [][2]any{{2_000_000.0, "1395200"}}}))
+		case strings.Contains(q, "cpu"):
+			_ = json.NewEncoder(w).Encode(matrix(map[string]any{"metric": map[string]string{"namespace": "shop", "pod": "web-1"}, "values": [][2]any{{2_000_000.0, "0.5"}}}))
+		default:
+			_ = json.NewEncoder(w).Encode(matrix(
+				map[string]any{"metric": map[string]string{"namespace": "shop", "pod": "web-1"}, "values": [][2]any{{2_000_000.0, "1048576"}}},
+				map[string]any{"metric": map[string]string{"namespace": "shop", "pod": "web-0"}, "values": [][2]any{{2_000_000.0, "2048"}}},
+			))
+		}
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL)
+	got, since, err := c.PodPeaks(context.Background(), at, 14*24*time.Hour)
+	if err != nil || got["shop/web-1"] != (Peak{CPU: 0.5, Memory: 1048576}) || got["shop/web-0"] != (Peak{Memory: 2048}) || len(got) != 2 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if !since.Equal(time.Unix(1_395_200, 0)) {
+		t.Errorf("기록 시작 %v", since)
+	}
+}

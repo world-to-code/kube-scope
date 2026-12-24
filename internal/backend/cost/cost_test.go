@@ -3,6 +3,7 @@ package cost
 import (
 	"math"
 	"testing"
+	"time"
 )
 
 const mi = 1 << 20
@@ -139,4 +140,32 @@ func TestWant(t *testing.T) {
 	near(t, "CPU 최소", WantCPU(0.001), 0.01)
 	near(t, "CPU 올림", WantCPU(0.101), 0.13) // 121.2m → 130m
 	near(t, "메모리 최소 MiB", WantMemory(1)/mi, 16)
+}
+
+func TestPeaks(t *testing.T) {
+	web := Ref{Kind: "Deployment", Name: "web"}
+	pods := []Pod{
+		{Namespace: "shop", Name: "web-1", Workload: web, CPU: 1, Memory: gib, Usage: &Usage{CPU: 0.1, Memory: 200 * mi}},
+		// pg 는 24시간 기록이 없지만 Prometheus 에는 최대가 있다
+		{Namespace: "db", Name: "pg-0", Workload: Ref{Kind: "StatefulSet", Name: "pg"}, CPU: 2, Memory: 4 * gib},
+	}
+	since := time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC)
+	rep := Compute(Input{Price: price, Pods: pods, PeakSince: since, Peaks: map[string]Usage{
+		"shop/Deployment/web": {CPU: 0.4, Memory: 300 * mi},
+		"db/StatefulSet/pg":   {CPU: 0.5, Memory: gib},
+	}})
+	if rep.Basis.Kind != "peak" || rep.Basis.Since == nil || !rep.Basis.Since.Equal(since) {
+		t.Fatalf("기준 %+v", rep.Basis)
+	}
+	by := map[string]Workload{}
+	for _, w := range rep.Workloads {
+		by[w.Name] = w
+	}
+	// 추천은 최대 × 1.2 (p95 0.1 이 아니라 최대 0.4 에서)
+	near(t, "web CPU 추천", by["web"].CPUWant, 0.48)
+	near(t, "web 메모리 사용", by["web"].MemoryUsed/mi, 300)
+	near(t, "pg CPU 추천", by["pg"].CPUWant, 0.6)
+	if p95 := Compute(Input{Price: price, Pods: pods}); p95.Basis.Kind != "p95" || p95.Basis.Since != nil {
+		t.Errorf("Prometheus 가 없으면 p95: %+v", p95.Basis)
+	}
 }

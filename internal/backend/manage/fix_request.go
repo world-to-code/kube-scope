@@ -46,6 +46,8 @@ type fixRequestIn struct {
 	MemoryWant float64 `json:"memoryWant"`
 	CPUUsed    float64 `json:"cpuUsed"`
 	MemoryUsed float64 `json:"memoryUsed"`
+	// PeakDays 는 사용량이 며칠 최대인지다 (0 이면 24시간 p95)
+	PeakDays int `json:"peakDays"`
 
 	Summary string   `json:"summary"`
 	Lines   []string `json:"lines"`
@@ -167,10 +169,17 @@ func buildPageHandoff(in fixRequestIn, now time.Time) (pageHandoff, access.Scope
 		if !ok || in.Pods < 1 || in.Pods > 1000 || !positive(in.CPU, in.CPUWant, in.Memory, in.MemoryWant) || (in.CPU == in.CPUWant && in.Memory == in.MemoryWant) {
 			return pageHandoff{}, access.Scope{}, access.ErrInvalid
 		}
-		h.Hypothesis = fmt.Sprintf("%s %s/%s 의 컨테이너 요청을 CPU %s → %s, 메모리 %s → %s 로 (24시간 사용 p95 에 20%% 여유)",
-			t.Kind, t.Namespace, t.Name, cores(in.CPU), cores(in.CPUWant), bytesQ(in.Memory), bytesQ(in.MemoryWant))
+		if in.PeakDays < 0 || in.PeakDays > 14 {
+			return pageHandoff{}, access.Scope{}, access.ErrInvalid
+		}
+		basis := "24시간 사용 p95"
+		if in.PeakDays > 0 {
+			basis = fmt.Sprintf("최근 %d일 최대 사용", in.PeakDays)
+		}
+		h.Hypothesis = fmt.Sprintf("%s %s/%s 의 컨테이너 요청을 CPU %s → %s, 메모리 %s → %s 로 (%s에 20%% 여유)",
+			t.Kind, t.Namespace, t.Name, cores(in.CPU), cores(in.CPUWant), bytesQ(in.Memory), bytesQ(in.MemoryWant), basis)
 		h.Evidence = []handoffEvidence{{Source: "kubescope-cost", At: at,
-			Summary: fmt.Sprintf("Pod %d개, 24시간 사용 p95 CPU %s · 메모리 %s (요청 CPU %s · 메모리 %s)", in.Pods, cores(in.CPUUsed), bytesQ(in.MemoryUsed), cores(in.CPU), bytesQ(in.Memory))}}
+			Summary: fmt.Sprintf("Pod %d개, %s CPU %s · 메모리 %s (요청 CPU %s · 메모리 %s)", in.Pods, basis, cores(in.CPUUsed), bytesQ(in.MemoryUsed), cores(in.CPU), bytesQ(in.Memory))}}
 		// 반영 확인: 더 크게 바뀌는 자원의 요청 합이 추천 × Pod 수 근처에 왔는지
 		res, cur, want := "cpu", in.CPU, in.CPUWant
 		if math.Abs(in.Memory-in.MemoryWant)/in.Memory > math.Abs(in.CPU-in.CPUWant)/in.CPU {

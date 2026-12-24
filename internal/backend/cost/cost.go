@@ -105,6 +105,17 @@ type Input struct {
 	Volumes   []Volume
 	Nodes     []Node
 	Full      bool
+	// Peaks 는 워크로드마다("네임스페이스/종류/이름") Pod 하나의 가장 큰 사용량이다 (Prometheus 에 남은 기간, 14일까지).
+	// 있으면 추천을 이 값에서 낸다. 없으면 Pod 마다의 24시간 p95 를 쓴다.
+	Peaks map[string]Usage
+	// PeakSince 는 Peaks 가 본 가장 이른 시각이다.
+	PeakSince time.Time
+}
+
+// Basis 는 추천이 무엇에서 나왔는지다. peak 는 Since 부터의 가장 큰 사용량, p95 는 24시간 p95 다.
+type Basis struct {
+	Kind  string     `json:"kind"`
+	Since *time.Time `json:"since,omitempty"`
 }
 
 // Rates 는 실제로 쓴 시간당·월 단가다 (node 방식이면 노드 비용에서 나눈 값).
@@ -182,6 +193,7 @@ type Report struct {
 	Rates      Rates       `json:"rates"`
 	Summary    Summary     `json:"summary"`
 	Workloads  []Workload  `json:"workloads"`
+	Basis      Basis       `json:"basis"`
 	Namespaces []Namespace `json:"namespaces"`
 	Orphans    []Orphan    `json:"orphans"`
 	// Nodes 는 범위가 없는 사람에게만 준다 (그 밖에는 null).
@@ -220,7 +232,7 @@ func (r Rates) cpu(cores float64) float64  { return cores * r.CPUHour * HoursPer
 func (r Rates) mem(bytes float64) float64  { return bytes / gib * r.MemoryGBHour * HoursPerMonth }
 func (r Rates) disk(bytes float64) float64 { return bytes / gib * r.StorageGBMonth }
 
-// WantCPU 와 WantMemory 는 추천 요청량이다: p95 에 20% 여유, CPU 는 10m, 메모리는 16Mi 단위로 올림 (YAML 편집의 추천과 같다).
+// WantCPU 와 WantMemory 는 추천 요청량이다: 사용량(최대 또는 p95)에 20% 여유, CPU 는 10m, 메모리는 16Mi 단위로 올림 (YAML 편집의 추천과 같다).
 func WantCPU(p95 float64) float64 {
 	return math.Max(10, math.Ceil(p95*1000*1.2/10)*10) / 1000
 }
@@ -305,8 +317,18 @@ func Compute(in Input) Report {
 		rep.Summary.Efficiency = &e
 	}
 
-	for _, w := range wls {
+	rep.Basis = Basis{Kind: "p95"}
+	if in.Peaks != nil {
+		since := in.PeakSince.UTC()
+		rep.Basis = Basis{Kind: "peak", Since: &since}
+	}
+	for key, w := range wls {
 		w.CPU, w.Memory = w.cpuReq/float64(w.Pods), w.memReq/float64(w.Pods)
+		if pk, ok := in.Peaks[key]; ok && (pk.CPU > 0 || pk.Memory > 0) {
+			// 최대는 지난 24시간도 품지만, 수집 간격이 달라 p95 가 더 클 수도 있어 둘 중 큰 값
+			w.CPUUsed, w.MemoryUsed = math.Max(w.CPUUsed, pk.CPU), math.Max(w.MemoryUsed, pk.Memory)
+			w.measured = max(w.measured, 1)
+		}
 		if w.measured == 0 {
 			continue
 		}

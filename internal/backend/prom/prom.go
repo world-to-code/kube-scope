@@ -364,3 +364,55 @@ func (c *Client) VolumeUsage(ctx context.Context, at time.Time) ([]Volume, error
 	})
 	return out, nil
 }
+
+// Peak 는 한 Pod 의 구간 안 가장 큰 사용량이다 (컨테이너를 더한 값). CPU 는 코어, 메모리는 바이트다.
+type Peak struct {
+	CPU    float64
+	Memory float64
+}
+
+// peakStep 은 최대값을 찾을 때 훑는 간격이다. rate 창과 같아 짧은 튐도 5분 평균으로는 잡힌다.
+const peakStep = 5 * time.Minute
+
+// PodPeaks 는 at 까지 span 동안 Pod 마다(열쇠 "네임스페이스/이름") 가장 큰 CPU·메모리 사용량과,
+// Prometheus 에 남은 가장 이른 기록 시각을 준다 (span 보다 기록이 짧으면 그만큼만 본 것이다).
+// 이름으로 묶으므로 지금은 없는 옛 Pod 도 들어 있다. 거르기와 워크로드 묶기는 부르는 쪽이 한다.
+func (c *Client) PodPeaks(ctx context.Context, at time.Time, span time.Duration) (map[string]Peak, time.Time, error) {
+	rng := fmt.Sprintf("[%ds:%ds]", int(span.Seconds()), int(peakStep.Seconds()))
+	sel := `container!="",container!="POD"`
+	queries := []string{
+		fmt.Sprintf(`max by (namespace, pod) (max_over_time(sum by (namespace, pod) (rate(container_cpu_usage_seconds_total{%s}[%ds]))%s))`, sel, int(peakStep.Seconds()), rng),
+		fmt.Sprintf(`max by (namespace, pod) (max_over_time(sum by (namespace, pod) (container_memory_working_set_bytes{%s})%s))`, sel, rng),
+	}
+	out := map[string]Peak{}
+	for i, q := range queries {
+		series, err := c.Range(ctx, q, at, at, time.Minute)
+		if err != nil {
+			return nil, time.Time{}, err
+		}
+		for _, s := range series {
+			ns, pod := s.Labels["namespace"], s.Labels["pod"]
+			if ns == "" || pod == "" || len(s.Points) == 0 {
+				continue
+			}
+			p := out[ns+"/"+pod]
+			if i == 0 {
+				p.CPU = s.Points[len(s.Points)-1].Value
+			} else {
+				p.Memory = s.Points[len(s.Points)-1].Value
+			}
+			out[ns+"/"+pod] = p
+		}
+	}
+	first, err := c.Range(ctx, fmt.Sprintf(`min(min_over_time(timestamp(sum(container_memory_working_set_bytes{%s}))[%ds:1h]))`, sel, int(span.Seconds())), at, at, time.Minute)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	since := at.Add(-span)
+	if len(first) > 0 && len(first[0].Points) > 0 {
+		if t := time.Unix(int64(first[0].Points[0].Value), 0); t.After(since) {
+			since = t
+		}
+	}
+	return out, since, nil
+}

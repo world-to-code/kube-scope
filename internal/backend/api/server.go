@@ -83,6 +83,10 @@ type Server struct {
 	usageMu sync.Mutex
 	usage   map[nodeKey]NodeUsage // 클러스터와 노드 이름 → 가장 최근 사용량
 
+	// peaks 는 비용 추천에 쓰는 Pod 마다의 최대 사용량이다 (Prometheus 질의가 무거워 잠깐 둔다)
+	peakMu sync.Mutex
+	peaks  *podPeaks
+
 	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.
 	prom       *prom.Client
 	tetragon   *tetragon.Client
