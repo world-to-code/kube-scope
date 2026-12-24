@@ -1,3 +1,4 @@
+import { parseQuantity } from "./resourceTable";
 import type { ResourceRef } from "../api/types";
 import { isKind } from "./kinds";
 import { lensOf } from "./lens";
@@ -14,6 +15,8 @@ export interface DetailRow {
   tone?: "warn";
   /** 누르면 이 리소스의 상세로 간다 */
   ref?: ResourceRef;
+  /** 한도 가운데 쓴 몫 (0~1 넘을 수 있음). 있으면 막대로 그린다 */
+  share?: number;
 }
 
 export interface DetailGroup {
@@ -491,7 +494,14 @@ function platformBlocks(kind: string, spec: Obj, status: Obj): Array<DetailBlock
   }
   if (kind === "ResourceQuota") {
     const used = obj(status.used);
-    return [block("quota", "할당량 (사용 / 한도)", [{ rows: pairs(status.hard).map((r) => ({ key: r.key, value: `${str(used[r.key]) || "0"} / ${r.value}` })) }, { title: "적용 범위", rows: rowsOf(["scopes", names(spec.scopes)]) }], true)];
+    const rows = pairs(status.hard).map((r): DetailRow => {
+      const u = str(used[r.key]) || "0";
+      const hard = parseQuantity(r.value);
+      const now = parseQuantity(u);
+      const share = hard !== null && now !== null && hard > 0 ? now / hard : undefined;
+      return { key: r.key, value: `${u} / ${r.value}`, ...(share !== undefined ? { share } : {}), ...(share !== undefined && share >= 0.9 ? { tone: "warn" as const } : {}) };
+    });
+    return [block("quota", "할당량 (사용 / 한도)", [{ rows }, { title: "적용 범위", rows: rowsOf(["scopes", names(spec.scopes)]) }], true)];
   }
   if (kind === "LimitRange") {
     const parts = [["min", "최소"], ["max", "최대"], ["defaultRequest", "기본 요청"], ["default", "기본 제한"], ["maxLimitRequestRatio", "제한/요청 최대 비율"]] as const;

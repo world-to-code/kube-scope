@@ -5,6 +5,16 @@ const find = (bs: DetailBlock[], id: string) => bs.find((b) => b.id === id);
 const rows = (b: DetailBlock | undefined) => (b?.groups ?? []).flatMap((g) => g.rows.map((r) => [r.key, r.value]));
 
 describe("상세 묶음", () => {
+  it("ResourceQuota: 항목마다 쓴 몫, 90% 넘으면 주의", () => {
+    const q = find(detailBlocks("ResourceQuota", { status: { hard: { pods: "40", "requests.memory": "16Gi", "count/jobs": "x" }, used: { pods: "10", "requests.memory": "15Gi" } } }), "quota");
+    const rs = q?.groups[0]?.rows ?? [];
+    const by = (k: string) => rs.find((r) => r.key === k);
+    expect(by("pods")).toMatchObject({ value: "10 / 40", share: 0.25 });
+    expect(by("pods")?.tone).toBeUndefined();
+    expect(by("requests.memory")).toMatchObject({ value: "15Gi / 16Gi", tone: "warn" });
+    expect(by("count/jobs")?.share).toBeUndefined();
+  });
+
   it("Pod: 컨테이너 상태와 요청/제한, 라벨, 스케줄링 조건", () => {
     const bs = detailBlocks("Pod", {
       meta: { labels: { b: "2", a: "1" }, annotations: { note: "x" } },
