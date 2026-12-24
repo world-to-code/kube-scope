@@ -8,7 +8,7 @@ import {
 } from "react-router";
 import { AppShell } from "./components/AppShell";
 import { LeaveGuard } from "./components/LeaveGuard";
-import { ErrorState } from "./components/States";
+import { EmptyState, ErrorState } from "./components/States";
 import { isStaleChunk, reloadOnce } from "./lib/staleBuild";
 
 function RouteError() {
@@ -36,11 +36,16 @@ function ClusterRedirect() {
 
 function NotFound() {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-2">
-      <p className="text-lg font-semibold">없는 주소입니다</p>
-      <Link to="/" className="text-sm text-accent underline underline-offset-2">
-        개요로 가기
-      </Link>
+    <div className="flex h-full items-center justify-center">
+      <EmptyState
+        title="없는 주소입니다"
+        hint="주소가 바뀌었거나 잘못 적혔습니다. 위 찾기(⌘K)로 화면이나 리소스를 찾을 수 있습니다."
+        action={
+          <Link to="/" className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised">
+            개요로 가기
+          </Link>
+        }
+      />
     </div>
   );
 }

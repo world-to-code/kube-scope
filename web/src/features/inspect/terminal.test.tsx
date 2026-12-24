@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import type { TerminalScreenProps } from "../../components/TerminalScreen";
 import { changeText } from "../../lib/audit";
-import { confirmLeave } from "../../lib/unsaved";
+import { hasUnsaved } from "../../lib/unsaved";
 import { renderGuarded, stubFetch } from "../../test/utils";
 import InspectPage from "./InspectPage";
 
@@ -47,12 +47,11 @@ const page = (entry: string, live = true, deleted = false, kind = "Pod") => {
 
 it("누를 때만 열고, 열린 동안에는 떠나기 전에 묻고, 다시 열면 새로 연결한다", async () => {
   const user = userEvent.setup();
-  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
   page("/inspect/p1?view=terminal");
   await user.selectOptions(await screen.findByRole("combobox", { name: "컨테이너" }), "side");
   expect(opened).toHaveLength(0);
   expect(screen.getByText(/노드까지 바꿀 수 있습니다/)).toBeInTheDocument();
-  expect(confirmLeave()).toBe(true);
+  expect(hasUnsaved()).toBe(false);
 
   await user.click(screen.getByRole("button", { name: "터미널 열기" }));
   expect(await screen.findByTestId("screen")).toHaveTextContent("side");
@@ -64,13 +63,15 @@ it("누를 때만 열고, 열린 동안에는 떠나기 전에 묻고, 다시 �
   expect(opened).toHaveLength(1);
 
   await user.click(screen.getByRole("button", { name: "로그" }));
-  await waitFor(() => expect(ask).toHaveBeenCalledWith("열려 있는 터미널이 닫힙니다. 이동할까요?"));
+  const dialog = await screen.findByRole("dialog", { name: "이동 확인" });
+  expect(dialog).toHaveTextContent("열려 있는 터미널이 닫힙니다.");
+  await user.click(within(dialog).getByRole("button", { name: "머무르기" }));
   expect(screen.getByTestId("screen")).toBeInTheDocument();
 
   act(() => opened[0]?.onEnd("idle"));
   expect(screen.getByText("15분 동안 입력이 없어 닫았습니다.")).toBeInTheDocument();
   expect(screen.getByTestId("screen")).toBeInTheDocument(); // 끝난 화면은 남긴다
-  expect(confirmLeave()).toBe(true);
+  expect(hasUnsaved()).toBe(false);
 
   await user.click(screen.getByRole("button", { name: "다시 열기" }));
   expect(opened).toHaveLength(2);

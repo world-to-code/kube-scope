@@ -647,7 +647,7 @@ export default function ReplayPage() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-surface">
         <ErrorState title="재연할 기록을 불러오지 못했습니다" error={query.error} onRetry={() => void query.refetch()} />
-        <Link to="/rollouts" className="text-sm font-semibold text-accent underline underline-offset-2">
+        <Link to="/rollouts" className="inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised">
           배포 기록으로 가기
         </Link>
       </div>
