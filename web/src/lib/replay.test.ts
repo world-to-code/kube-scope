@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StoryMember, StoryResponse, StoryStep } from "../api/types";
 import {
+  storyPods,
   activityDomain,
   actorLabel,
   commitUrl,
@@ -388,6 +389,17 @@ describe("재생", () => {
     expect(after).toMatchObject({ ready: 1, stepIndex: steps.length - 1 });
     expect(stateAt(story, win, win.to).pods[0]?.kind).toBe("ready");
     expect(summarizePods([])).toBe("Pod 없음");
+  });
+
+  it("Pod 하나를 재연하면 그 Pod 자신이 이 시각의 상태와 생애 줄에 나온다", () => {
+    const self = { ...freshPod, owner: "web-new" };
+    const one = { ...story, workload: self, members: [] };
+    expect(storyPods(one).map((p) => p.name)).toEqual(["web-new-aaa"]);
+    expect(stateAt(one, win, T0 + 123_000).pods.map((p) => [p.name, p.kind])).toEqual([["web-new-aaa", "pulling"]]);
+    expect(stateAt(one, win, T0 + 60_000).pods).toEqual([]);
+    const lanes = laneGroups(one, win).groups;
+    expect(lanes.map((g) => [g.owner.uid, g.pods.map((p) => p.name)])).toEqual([["web-new-aaa", ["web-new-aaa"]]]);
+    expect(storyPods(story).some((p) => p.kind !== "Pod")).toBe(false);
   });
 
   it("이 시각의 상태 패널: 그때 있는 Pod 를 소유자별로, Pod 줄과 같은 순서로 묶는다", () => {

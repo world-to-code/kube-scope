@@ -401,7 +401,7 @@ export function StatePanel({ mode }: { mode: PanelMode }) {
           <span className="tnum display text-xl text-ink">{formatClock(cursor, refTime)}</span>
           {state.status ? <StatusPill status={state.status} reason={state.reason} /> : null}
         </div>
-        {counts.length > 0 ? (
+        {story.workload.kind === "Pod" ? null : counts.length > 0 ? (
           <dl className="grid grid-cols-[repeat(auto-fit,minmax(76px,1fr))] border-y border-line">
             {counts.map((c) => (
               <div key={c.label} className="border-l border-line px-4 py-2 first:border-l-0">
@@ -415,7 +415,11 @@ export function StatePanel({ mode }: { mode: PanelMode }) {
         )}
         <p className="px-4 pt-3 pb-2 text-sm text-ink-2">
           <span className="font-bold text-ink">Pod {state.pods.length}개</span>
-          {state.pods.length > 0 ? ` · ${summarizePods(state.pods)}` : " — 이 시각에는 이 워크로드 아래에 Pod 가 없습니다."}
+          {state.pods.length > 0
+            ? ` · ${summarizePods(state.pods)}`
+            : story.workload.kind === "Pod"
+              ? " — 이 시각에는 이 Pod 가 없었습니다."
+              : " — 이 시각에는 이 워크로드 아래에 Pod 가 없습니다."}
         </p>
         {groups.map((g) => (
           <section key={g.owner.uid} aria-label={`이 시각의 ${g.owner.kind} ${g.owner.name}`}>

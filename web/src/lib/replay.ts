@@ -233,12 +233,17 @@ function firstSeen(m: StoryMember, win: Win): number {
   return parseTime(m.createdAt) ?? win.from;
 }
 
+/** 재연의 Pod 들. 재연 대상이 Pod 이면 그 자신도 넣는다 (백엔드는 대상의 단계를 workload 에 담는다). */
+export function storyPods(story: Pick<StoryResponse, "workload" | "members">): StoryMember[] {
+  const pods = story.members.filter((m) => m.kind === "Pod" && m.uid !== story.workload.uid);
+  return story.workload.kind === "Pod" ? [story.workload, ...pods] : pods;
+}
+
 /** Pod 를 소유자별로 묶는다. 새로 만들어진 소유자가 먼저(최근 것부터), 그다음 예전 것. Pod 없는 소유자는 뺀다. */
 export function laneGroups(story: Pick<StoryResponse, "workload" | "members">, win: Win): { groups: LaneGroup[]; emptyOwners: number } {
   const byUid = new Map<string, StoryMember>([[story.workload.uid, story.workload], ...story.members.map((m): [string, StoryMember] => [m.uid, m])]);
   const groups = new Map<string, LaneGroup>();
-  for (const m of story.members) {
-    if (m.kind !== "Pod") continue;
+  for (const m of storyPods(story)) {
     const owner = byUid.get(m.owner) ?? story.workload;
     let g = groups.get(owner.uid);
     if (!g) {
@@ -703,8 +708,7 @@ export interface StateAt {
 export function stateAt(story: StoryResponse, win: Win, t: number): StateAt {
   const p = pointAt(story.workload.points, t);
   const pods: PodAt[] = [];
-  for (const m of story.members) {
-    if (m.kind !== "Pod") continue;
+  for (const m of storyPods(story)) {
     const created = parseTime(m.createdAt);
     const deleted = parseTime(m.deletedAt);
     if ((created !== null && created > t) || (deleted !== null && deleted <= t)) continue;
