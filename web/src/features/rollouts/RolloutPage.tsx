@@ -256,7 +256,7 @@ function CommitCard({ commit, label }: { commit: GitCommit; label: string }) {
       </p>
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
         <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden className="grid h-5 w-5 place-items-center rounded-full bg-accent text-[10px] font-bold text-white">{(commit.author[0] ?? "?").toUpperCase()}</span>
+          <span aria-hidden className="grid h-5 w-5 place-items-center rounded-full bg-primary text-[10px] font-bold text-primary-ink">{(commit.author[0] ?? "?").toUpperCase()}</span>
           {commit.author}
         </span>
         <span className="font-mono">{commit.repo}</span>
@@ -485,7 +485,7 @@ function Detail({ rollout: r, all, now }: { rollout: Rollout; all: readonly Roll
             <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => go(t.key)} className={`-mb-px inline-flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-semibold ${tab === t.key ? "border-ink font-bold text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}>
               {t.label}
               {t.count === null || (t.count === 0 && !t.alert && t.key !== "changes") ? null : (
-                <span className={`tnum rounded-full px-1.5 text-xs font-bold ${t.alert ? "bg-st-error text-white" : "bg-raised text-ink-2"}`}>{t.count}</span>
+                <span className={`tnum rounded-full px-1.5 text-xs font-bold ${t.alert ? "bg-st-error-soft text-st-error" : "bg-raised text-ink-2"}`}>{t.count}</span>
               )}
             </button>
           ))}
