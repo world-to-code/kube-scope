@@ -160,7 +160,7 @@ function Palette({ onClose }: { onClose: () => void }) {
 
   let group = "";
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink/20 px-3 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-scrim/50 px-3 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="찾기" className="pop-in flex max-h-[70vh] w-full max-w-[620px] flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop">
         <label className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line px-4">
           <SearchIcon width={16} height={16} className="shrink-0 text-ink-3" />

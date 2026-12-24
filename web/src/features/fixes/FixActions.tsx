@@ -130,7 +130,7 @@ export function ConfirmFix({ fix, action, onClose, run }: { fix: Fix; action: Ch
   const c = action.confirm;
   const title = c?.title || action.label;
   return createPortal(
-    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
       <button type="button" tabIndex={-1} aria-label="닫기" className="absolute inset-0 cursor-default" onClick={onClose} />
       <div ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="pop-in relative flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-surface p-5 shadow-pop outline-none">
         <div className="flex items-start justify-between gap-3">

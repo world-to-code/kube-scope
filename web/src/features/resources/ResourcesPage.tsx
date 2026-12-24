@@ -392,7 +392,7 @@ function Table({ group, kind }: { group: ResourceGroup; kind: Kind }) {
       ) : null}
       {showDetail && !wide ? (
         <div className="absolute inset-0 z-30 flex justify-end">
-          <button type="button" aria-label="상세 닫기" className="absolute inset-0 cursor-default bg-ink/30" onClick={() => update({ uid: null }, { replace: false })} />
+          <button type="button" aria-label="상세 닫기" className="absolute inset-0 cursor-default bg-scrim" onClick={() => update({ uid: null }, { replace: false })} />
           <aside role="dialog" aria-label="리소스 상세" className="slide-in relative h-full w-[min(460px,94vw)] border-l border-line shadow-pop">
             <DetailPanel onNavigate={onNavigate} graphLink />
           </aside>

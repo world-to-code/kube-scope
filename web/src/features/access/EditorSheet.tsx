@@ -23,7 +23,7 @@ export function EditorSheet({ title, onClose, children, size = "lg" }: { title: 
     };
   }, [onClose]);
   return createPortal(
-    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-2 sm:p-6">
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 sm:p-6">
       <button type="button" tabIndex={-1} aria-label={`${title} 닫기`} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div
         ref={panel}
