@@ -32,7 +32,22 @@ function Value({ row, onSelect }: { row: DetailRow; onSelect: (r: ResourceRef) =
         {row.value || row.ref.name}
       </button>
     );
+  if (row.share !== undefined) return <Share row={row} share={row.share} />;
   return <>{row.value || <span className="text-ink-3">(빈 값)</span>}</>;
+}
+
+/** 한도 가운데 쓴 몫: 값, 막대, 비율. 90% 넘으면 주의 색 */
+function Share({ row, share }: { row: DetailRow; share: number }) {
+  const full = share >= 0.9;
+  return (
+    <span className="inline-flex w-full max-w-md items-center gap-3">
+      <span className="tnum w-32 shrink-0">{row.value}</span>
+      <span className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-raised" aria-hidden>
+        <span className={`block h-full rounded-full ${full ? "bg-st-degraded" : "bg-accent"}`} style={{ width: `${Math.min(100, share * 100)}%` }} />
+      </span>
+      <span className="tnum w-10 shrink-0 text-right text-xs">{`${Math.round(share * 100)}%`}</span>
+    </span>
+  );
 }
 
 function Card({ title, note, label, children }: { title: string; note?: string; label?: string; children: ReactNode }) {
