@@ -15,6 +15,8 @@ import { PolicyPreview } from "../security/ReachImpact";
 import { AdvicePanel } from "./AdvicePanel";
 import { useAdviceUsage } from "./adviceUsage";
 import { CheckIcon, ErrorIcon, WarnIcon } from "../../components/icons";
+import { RequestFix } from "../fixes/RequestFix";
+import { editFixBody } from "../../lib/editFix";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: EditResult } | { at: "running" } | { at: "done"; rolls: boolean };
 
@@ -138,6 +140,9 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
   }
   const busy = state.at === "running";
   const result = state.at === "ready" ? state.result : null;
+  // Argo CD 가 관리하면 저장소를 고치는 수정안이 기본이다. 바로 고치면 자동 복구가 되돌릴 수 있다
+  const gitops = result?.argocd === true && result.changes.length > 0;
+  const fixBody = result && gitops ? editFixBody(target, result) : null;
   const warns = result ? [result.rolls ? "Pod 템플릿이 바뀝니다. 업데이트 방식에 따라 Pod가 새로 만들어질 수 있습니다." : null, NETWORK.has(kind) ? "연결되던 통신이 끊기거나 막던 통신이 열릴 수 있습니다." : null, result.argocd ? "Argo CD가 관리합니다. 자동 복구(selfHeal)가 켜져 있으면 Git의 내용으로 되돌아갈 수 있습니다." : null].filter((w): w is string => w !== null) : [];
   return (
     <section aria-label="YAML 수정" className="grid min-h-0 flex-1 items-start gap-4 text-sm text-ink lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]">
@@ -245,6 +250,12 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
           )}
         </section>
         {result?.impact ? <ImpactList impact={result.impact} creating={false} /> : null}
+        {gitops ? (
+          <p className="text-xs text-ink-3">
+            Argo CD 가 관리하는 리소스라 저장소를 고쳐야 남습니다. 수정안으로 만들면 챗봇이 저장소의 파일에 같은 변경을 넣은 PR 을 만듭니다.
+            {fixBody ? "" : " 바뀌는 곳이 모두 보이지 않거나 이 종류는 수정안으로 만들 수 없어 바로 수정만 됩니다."}
+          </p>
+        ) : null}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {busy ? <span className="text-ink-2">수정하는 중입니다.</span> : null}
           {!busy ? (
@@ -252,7 +263,14 @@ export function YamlEdit({ target, base, text: initial, masked, onClose }: { tar
               취소
             </button>
           ) : null}
-          {state.at === "ready" ? (
+          {state.at === "ready" && gitops && fixBody ? (
+            <>
+              <button type="button" onClick={() => void run(state.object)} className={BUTTON}>
+                바로 수정
+              </button>
+              <RequestFix body={fixBody} label="수정안으로 만들기" why="저장소의 파일에 이 변경을 넣는 PR 을 챗봇이 만듭니다. 병합 전에는 아무것도 바뀌지 않습니다." />
+            </>
+          ) : state.at === "ready" ? (
             <button type="button" onClick={() => void run(state.object)} className={PRIMARY}>
               수정하기
             </button>

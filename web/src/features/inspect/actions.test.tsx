@@ -126,11 +126,11 @@ describe("DeleteAction", () => {
 describe("YamlEdit", () => {
   const base = { kind: "Deployment", metadata: { name: "web" }, spec: { replicas: 1, args: ["<가림>"] } };
   const yaml = "kind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  args:\n    - <가림>\n";
-  const answer = (patch = {}) => ({ changes: [{ path: "spec.replicas", before: 1, after: 2 }], more: 0, rolls: true, argocd: true, applied: false, at: "", ...patch });
+  const answer = (patch = {}) => ({ changes: [{ path: "spec.replicas", before: 1, after: 2 }], more: 0, rolls: true, argocd: false, applied: false, at: "", ...patch });
   const box = () => screen.getByLabelText<HTMLTextAreaElement>("web YAML 수정");
 
   it("바뀌는 곳을 보여 준 뒤 한 번 더 눌러야 고치고, 확인한 내용을 그대로 보낸다", async () => {
-    const sent = server({ body: answer() }, { body: answer({ applied: true }) });
+    const sent = server({ body: answer({ argocd: true }) }, { body: answer({ applied: true }) });
     const user = userEvent.setup();
     const onClose = vi.fn();
     renderApp(<YamlEdit target={ref("Deployment")} base={base} text={yaml} masked={1} onClose={onClose} />);
@@ -143,11 +143,35 @@ describe("YamlEdit", () => {
     expect(screen.getByText(/Argo CD가 관리합니다/)).toBeInTheDocument();
     const body = { ...target, base, object: { ...base, spec: { ...base.spec, replicas: 2 } } };
     expect(sent).toEqual([{ ...body, preview: true }]);
-    await user.click(screen.getByRole("button", { name: "수정하기" }));
+    // Argo CD 가 관리하면 수정안이 기본, 바로 고치는 것은 옆 단추
+    expect(screen.getByRole("button", { name: "수정안으로 만들기" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "바로 수정" }));
     expect(await screen.findByText(/수정했습니다/)).toBeInTheDocument();
     expect(sent[1]).toEqual(body);
     await user.click(screen.getByRole("button", { name: "닫기" }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("Argo CD 가 관리하면 확인한 바뀌는 곳을 수정안 요청으로 보낸다", async () => {
+    const sent = server({ body: answer({ argocd: true }) }, { body: { id: 7, hypothesis: "" } });
+    const user = userEvent.setup();
+    renderApp(<YamlEdit target={ref("Deployment")} base={base} text={yaml} masked={0} onClose={() => undefined} />);
+    fireEvent.change(box(), { target: { value: yaml.replace("replicas: 1", "replicas: 2") } });
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    await user.click(await screen.findByRole("button", { name: "수정안으로 만들기" }));
+    expect(await screen.findByText(/요청했습니다/)).toBeInTheDocument();
+    expect(sent[1]).toEqual({ kind: "edit", target: { kind: "Deployment", namespace: "shop", name: "web" }, lines: ["spec.replicas: 1 → 2"] });
+  });
+
+  it("바뀌는 곳이 다 보이지 않으면 수정안 없이 바로 수정만", async () => {
+    server({ body: answer({ argocd: true, more: 3 }) });
+    const user = userEvent.setup();
+    renderApp(<YamlEdit target={ref("Deployment")} base={base} text={yaml} masked={0} onClose={() => undefined} />);
+    fireEvent.change(box(), { target: { value: yaml.replace("replicas: 1", "replicas: 2") } });
+    await user.click(screen.getByRole("button", { name: "확인하기" }));
+    expect(await screen.findByRole("button", { name: "수정하기" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "수정안으로 만들기" })).toBeNull();
+    expect(screen.getByText(/바로 수정만 됩니다/)).toBeInTheDocument();
   });
 
   it("고치다 멈추면 누르지 않아도 확인하고, 같은 내용은 다시 묻지 않는다", async () => {

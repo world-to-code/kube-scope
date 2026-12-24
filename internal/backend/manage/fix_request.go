@@ -31,9 +31,9 @@ const (
 	summaryMax  = 300 // agent 가 자르는 길이
 )
 
-// fixRequestIn 은 화면이 보내는 요청이다. 비용은 지금 요청과 추천, 정책은 바뀌는 줄과 규칙 수, 만들기는 쓴 YAML.
+// fixRequestIn 은 화면이 보내는 요청이다. 비용은 지금 요청과 추천, 정책·수정은 바뀌는 줄(정책은 규칙 수도), 만들기는 쓴 YAML.
 type fixRequestIn struct {
-	Kind   string `json:"kind"` // cost | policy | create
+	Kind   string `json:"kind"` // cost | policy | edit | create
 	Target struct {
 		Kind      string `json:"kind"`
 		Namespace string `json:"namespace"`
@@ -189,24 +189,7 @@ func buildPageHandoff(in fixRequestIn, now time.Time) (pageHandoff, access.Scope
 		}
 		h.Hypothesis = clipText(fmt.Sprintf("NetworkPolicy %s/%s 를 KubeScope 에서 미리 본 대로 바꾼다: %s", t.Namespace, t.Name, strings.TrimSpace(in.Summary)), summaryMax)
 		// 바뀌는 줄을 근거 몇 줄로 (원문 YAML 은 보내지 않는다. 수정 모드가 저장소의 파일을 보고 다시 쓴다)
-		var chunk strings.Builder
-		flush := func() {
-			if chunk.Len() > 0 && len(h.Evidence) < evidenceMax {
-				h.Evidence = append(h.Evidence, handoffEvidence{Source: "kubescope-preview", Summary: chunk.String(), At: at})
-			}
-			chunk.Reset()
-		}
-		for _, l := range in.Lines {
-			l = clipText(strings.TrimRight(l, " "), summaryMax-10)
-			if chunk.Len()+len(l)+3 > summaryMax {
-				flush()
-			}
-			if chunk.Len() > 0 {
-				chunk.WriteString(" ⏎ ")
-			}
-			chunk.WriteString(l)
-		}
-		flush()
+		h.Evidence = lineEvidence(in.Lines, at)
 		sel := fmt.Sprintf(`{namespace=%q,networkpolicy=%q}`, t.Namespace, t.Name)
 		switch {
 		case in.HasIngress && in.Ingress[0] != in.Ingress[1]:
@@ -217,6 +200,20 @@ func buildPageHandoff(in fixRequestIn, now time.Time) (pageHandoff, access.Scope
 			h.DoneWhen = handoffDone{"promql", "count(kube_networkpolicy_created" + sel + ")", ">=", 1, "30m"}
 		}
 		return h, access.Scope{Namespace: t.Namespace, Group: "networking.k8s.io", Resource: "networkpolicies", Name: t.Name}, nil
+	case "edit":
+		// YAML 수정에서 미리 본 바뀌는 곳 (경로: 전 → 후). Argo CD 가 관리해 클러스터를 바로 고치면 되돌아가는 리소스.
+		k, ok := createKinds[t.Kind]
+		if !ok || len(in.Lines) == 0 || len(in.Lines) > editLinesMax {
+			return pageHandoff{}, access.Scope{}, access.ErrInvalid
+		}
+		h.Hypothesis = fmt.Sprintf("%s %s/%s 를 KubeScope YAML 수정에서 미리 본 대로 바꾼다", t.Kind, t.Namespace, t.Name)
+		if why := strings.TrimSpace(in.Summary); why != "" {
+			h.Hypothesis = clipText(h.Hypothesis+": "+why, summaryMax)
+		}
+		h.Evidence = lineEvidence(in.Lines, at)
+		q := fmt.Sprintf("count(%s{namespace=%q,%s=%q})", k.metric, t.Namespace, k.label, t.Name)
+		h.DoneWhen = handoffDone{"promql", q, ">=", 1, "30m"}
+		return h, access.Scope{Namespace: t.Namespace, Group: k.group, Resource: k.resource, Name: t.Name}, nil
 	case "create":
 		k, ok := createKinds[t.Kind]
 		if !ok || len(in.Manifest) == 0 || len(in.Manifest) > createManifestMax || !oneManifest(in.Manifest, h.Targets[0]) {
@@ -234,6 +231,33 @@ func buildPageHandoff(in fixRequestIn, now time.Time) (pageHandoff, access.Scope
 		return h, access.Scope{Namespace: t.Namespace, Group: k.group, Resource: k.resource, Name: t.Name}, nil
 	}
 	return pageHandoff{}, access.Scope{}, access.ErrInvalid
+}
+
+// editLinesMax 는 수정 요청이 받는 바뀌는 곳의 수다. 근거는 다섯 칸까지라 더 많으면 잘린다.
+const editLinesMax = 60
+
+// lineEvidence 는 바뀌는 줄을 근거 몇 칸으로 묶는다 (칸마다 summaryMax 까지, evidenceMax 칸까지).
+func lineEvidence(lines []string, at string) []handoffEvidence {
+	var out []handoffEvidence
+	var chunk strings.Builder
+	flush := func() {
+		if chunk.Len() > 0 && len(out) < evidenceMax {
+			out = append(out, handoffEvidence{Source: "kubescope-preview", Summary: chunk.String(), At: at})
+		}
+		chunk.Reset()
+	}
+	for _, l := range lines {
+		l = clipText(strings.TrimRight(l, " "), summaryMax-10)
+		if chunk.Len()+len(l)+3 > summaryMax {
+			flush()
+		}
+		if chunk.Len() > 0 {
+			chunk.WriteString(" ⏎ ")
+		}
+		chunk.WriteString(l)
+	}
+	flush()
+	return out
 }
 
 func countDone(metric string, n [2]int) handoffDone {

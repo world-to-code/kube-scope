@@ -159,3 +159,31 @@ func TestBuildPageHandoffCreate(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildPageHandoffEdit(t *testing.T) {
+	in := fixRequestIn{Kind: "edit", Lines: []string{"spec.replicas: 2 → 4", "spec.template.spec.containers[0].image: web:1.2 → web:1.3"}}
+	in.Target.Kind, in.Target.Namespace, in.Target.Name = "Deployment", "shop", "web"
+	h, scope, err := buildPageHandoff(in, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope.Resource != "deployments" || scope.Group != "apps" || scope.Name != "web" {
+		t.Errorf("권한 대상 %+v", scope)
+	}
+	if h.Create != nil || len(h.Evidence) != 1 || !strings.Contains(h.Evidence[0].Summary, "spec.replicas: 2 → 4 ⏎ ") || !strings.Contains(h.Hypothesis, "Deployment shop/web") {
+		t.Errorf("인계서 %+v", h)
+	}
+	if h.DoneWhen.Query != `count(kube_deployment_created{namespace="shop",deployment="web"})` {
+		t.Errorf("반영 확인 %+v", h.DoneWhen)
+	}
+	// 바뀌는 곳이 없거나, 받지 않는 종류(Secret)면 거절
+	empty := in
+	empty.Lines = nil
+	secret := in
+	secret.Target.Kind = "Secret"
+	for _, bad := range []fixRequestIn{empty, secret} {
+		if _, _, err := buildPageHandoff(bad, time.Now()); err == nil {
+			t.Errorf("받으면 안 됨: %+v", bad)
+		}
+	}
+}
