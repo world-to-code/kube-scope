@@ -148,7 +148,7 @@ export function TargetFields({ scope, keyed, label, assign = false, onChange }: 
         )}
       </div>
 
-      <div role="radiogroup" aria-label={`${label} 고르는 방법`} className="flex flex-wrap gap-1">
+      <div role="radiogroup" aria-label={`${label} 고르는 방법`} className="inline-flex w-fit flex-wrap rounded-md border border-line-strong p-0.5">
         {HOW.filter((h) => h.how !== "owner" || (!clusterOnly && !keyed)).map((h) => (
           <button
             key={h.how}
@@ -156,7 +156,7 @@ export function TargetFields({ scope, keyed, label, assign = false, onChange }: 
             role="radio"
             aria-checked={how === h.how}
             onClick={() => setHow(h.how)}
-            className={`h-9 rounded-md px-3 text-sm font-bold ${how === h.how ? "bg-ink text-surface" : "border border-line-strong bg-surface text-ink-2 hover:bg-raised"}`}
+            className={`h-8 rounded px-3 text-sm font-semibold ${how === h.how ? "bg-raised text-ink ring-1 ring-line-strong" : "text-ink-2 hover:bg-raised"}`}
           >
             {h.label}
           </button>
