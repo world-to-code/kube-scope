@@ -1,4 +1,4 @@
-/** 금액. KRW 는 원 단위, USD 는 10달러 아래만 센트까지 (단가는 자리 수를 정해 부른다). */
+/** 금액. KRW 는 원 단위, USD 는 10달러 아래만 센트까지. 단가는 자리 수를 정해 부르고, 끝의 0 은 뺀다 (₩19.2, $0.0316). */
 export function money(
   v: number,
   currency: "USD" | "KRW",
@@ -8,7 +8,7 @@ export function money(
   return new Intl.NumberFormat("ko-KR", {
     style: "currency",
     currency,
-    minimumFractionDigits: frac,
+    minimumFractionDigits: digits === undefined ? frac : 0,
     maximumFractionDigits: frac,
   }).format(v);
 }

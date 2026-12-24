@@ -24,7 +24,7 @@ function Body({ item }: { item: SummaryItem }) {
       <span className="text-xs font-semibold text-ink-2">{item.label}</span>
       <span className={`tnum text-2xl font-bold ${item.tone ? TONE[item.tone] : "text-ink"}`}>{item.value}</span>
       {item.detail ? (
-        <span className="truncate text-xs text-ink-3" title={item.detail}>
+        <span className="line-clamp-2 text-xs text-ink-3" title={item.detail}>
           {item.detail}
         </span>
       ) : null}
