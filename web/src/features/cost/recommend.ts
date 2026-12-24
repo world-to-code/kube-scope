@@ -35,3 +35,20 @@ export function priceDelta(r: CostReport, next: Pick<CostPrice, "mode" | "cpuHou
   const storage = ratio(next.storageGbMonth, r.rates.storageGbMonth);
   return sum("cpu") * (cpu - 1) + sum("memory") * (memory - 1) + sum("storage") * (storage - 1);
 }
+
+type Container = { name?: unknown; resources?: { requests?: Record<string, unknown>; limits?: unknown } };
+
+/**
+ * 읽은 워크로드에 추천 요청을 넣은 사본. 컨테이너가 하나일 때만 (추천은 Pod 하나 기준이라 여럿이면 나눌 수 없다).
+ * 나눌 수 없거나 모양이 다르면 이유 글.
+ */
+export function withRequests(object: Record<string, unknown>, cpu: string, memory: string): object | string {
+  const copy = structuredClone(object) as { spec?: { template?: { spec?: { containers?: Container[] } } } };
+  const containers = copy.spec?.template?.spec?.containers;
+  if (!Array.isArray(containers)) return "컨테이너를 찾지 못했습니다.";
+  if (containers.length > 1) return `컨테이너가 ${containers.length}개라 나눌 수 없습니다. YAML 편집에서 컨테이너마다 고치세요.`;
+  const [c] = containers;
+  if (!c) return "컨테이너를 찾지 못했습니다.";
+  c.resources = { ...(c.resources ?? {}), requests: { ...(c.resources?.requests ?? {}), cpu, memory } };
+  return copy;
+}
