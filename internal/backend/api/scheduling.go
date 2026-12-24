@@ -121,36 +121,7 @@ func explainScheduling(st *State, row store.ResourceRow, allPods bool) schedResp
 	if readable {
 		out.NotChecked = notChecked(pod)
 	}
-	load := map[string]*nodeLoad{}
-	unplaced := false // 어느 노드에 있는지 모르는 Pod 가 있다
-	for _, r := range st.Rows {
-		if r.Kind != "Pod" || r.UID == row.UID { // 자기 자신은 빼고 계산한다
-			continue
-		}
-		p, ok := readSched(r)
-		if !ok {
-			unplaced = true
-			continue
-		}
-		if p.Spec.NodeName == "" || p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
-			continue
-		}
-		l := load[p.Spec.NodeName]
-		if l == nil {
-			l = &nodeLoad{used: map[corev1.ResourceName]resource.Quantity{}}
-			load[p.Spec.NodeName] = l
-		}
-		l.pods++
-		if p.Spec.Scheduling.Requests == nil {
-			l.unknown = true
-			continue
-		}
-		for name, q := range *p.Spec.Scheduling.Requests {
-			sum := l.used[name]
-			sum.Add(q)
-			l.used[name] = sum
-		}
-	}
+	load, unplaced := nodeLoads(st, row.UID) // 자기 자신은 빼고 계산한다
 	for _, r := range st.Rows {
 		if r.Kind != "Node" {
 			continue
@@ -180,6 +151,41 @@ func explainScheduling(st *State, row store.ResourceRow, allPods bool) schedResp
 	}
 	slices.SortFunc(out.Nodes, func(a, b schedNode) int { return strings.Compare(a.Node.Name, b.Node.Name) })
 	return out
+}
+
+// nodeLoads 는 노드마다 배정된 Pod 의 요청 합이다 (skip 인 Pod 는 뺀다). 끝난 Pod 는 세지 않는다.
+// unplaced 는 내용을 읽지 못해 어느 노드에 있는지 모르는 Pod 가 있다는 뜻이다.
+func nodeLoads(st *State, skip string) (load map[string]*nodeLoad, unplaced bool) {
+	load = map[string]*nodeLoad{}
+	for _, r := range st.Rows {
+		if r.Kind != "Pod" || r.UID == skip {
+			continue
+		}
+		p, ok := readSched(r)
+		if !ok {
+			unplaced = true
+			continue
+		}
+		if p.Spec.NodeName == "" || p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
+			continue
+		}
+		l := load[p.Spec.NodeName]
+		if l == nil {
+			l = &nodeLoad{used: map[corev1.ResourceName]resource.Quantity{}}
+			load[p.Spec.NodeName] = l
+		}
+		l.pods++
+		if p.Spec.Scheduling.Requests == nil {
+			l.unknown = true
+			continue
+		}
+		for name, q := range *p.Spec.Scheduling.Requests {
+			sum := l.used[name]
+			sum.Add(q)
+			l.used[name] = sum
+		}
+	}
+	return load, unplaced
 }
 
 func notChecked(p schedSpec) []string {

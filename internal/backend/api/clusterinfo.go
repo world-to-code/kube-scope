@@ -9,6 +9,10 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
 // 클러스터 정보: 노드와 기본 구성 요소의 버전, Helm 차트. 이미 수집한 것만 모은다.
@@ -22,6 +26,37 @@ type NodeVersion struct {
 	OS      string      `json:"os"`
 	Kernel  string      `json:"kernel"`
 	Arch    string      `json:"arch"`
+	// Reserved 는 노드에 배정된 Pod 의 요청 합과 할당 가능량이다. 할당 가능량을 모르면 없다.
+	Reserved *NodeReserved `json:"reserved,omitempty"`
+}
+
+// NodeReserved 는 노드의 예약(요청 합) 대 할당 가능량이다. CPU 는 코어, 메모리는 바이트.
+// Partial 이면 볼 수 없거나 요청을 모르는 Pod 가 있어 실제보다 작을 수 있다.
+type NodeReserved struct {
+	CPU       float64 `json:"cpu"`
+	CPUMax    float64 `json:"cpuMax"`
+	Memory    int64   `json:"memory"`
+	MemoryMax int64   `json:"memoryMax"`
+	Pods      int64   `json:"pods"`
+	PodsMax   int64   `json:"podsMax"`
+	Partial   bool    `json:"partial"`
+}
+
+// reservedOf 는 노드 하나의 예약이다. allPods 는 보는 사람이 모든 Pod 를 볼 수 있는지다.
+func reservedOf(r store.ResourceRow, load map[string]*nodeLoad, unplaced, allPods bool) *NodeReserved {
+	node, ok := readSched(r)
+	if !ok || len(node.Status.Allocatable) == 0 {
+		return nil
+	}
+	a := node.Status.Allocatable
+	cpu, mem, pods := a[corev1.ResourceCPU], a[corev1.ResourceMemory], a[corev1.ResourcePods]
+	out := &NodeReserved{CPUMax: cpu.AsApproximateFloat64(), MemoryMax: mem.Value(), PodsMax: pods.Value(), Partial: unplaced || !allPods}
+	if l := load[r.Name]; l != nil {
+		c, m := l.used[corev1.ResourceCPU], l.used[corev1.ResourceMemory]
+		out.CPU, out.Memory, out.Pods = c.AsApproximateFloat64(), m.Value(), l.pods
+		out.Partial = out.Partial || l.unknown
+	}
+	return out
 }
 
 // Component 는 실행 중인 Pod 의 이미지로 알아낸 구성 요소다. 버전은 이미지의 태그다.
@@ -167,7 +202,8 @@ type infoFacts struct {
 }
 
 // ClusterInfo 는 이 상태에서 보이는 것만으로 클러스터 정보를 만든다.
-func (st *State) ClusterInfo() ClusterInfo {
+func (st *State) ClusterInfo(allPods bool) ClusterInfo {
+	load, unplaced := nodeLoads(st, "")
 	out := ClusterInfo{At: st.At, Nodes: []NodeVersion{}, Components: []Component{}, Charts: []Chart{}, Installs: []Install{}}
 	pods := make([]int, len(components))
 	versions := make([]map[string]bool, len(components))
@@ -192,7 +228,7 @@ func (st *State) ClusterInfo() ClusterInfo {
 		switch r.Kind {
 		case "Node":
 			n := f.Status.NodeInfo
-			out.Nodes = append(out.Nodes, NodeVersion{Node: ref, Kubelet: n.Kubelet, Runtime: n.Runtime, OS: n.OS, Kernel: n.Kernel, Arch: n.Arch})
+			out.Nodes = append(out.Nodes, NodeVersion{Node: ref, Kubelet: n.Kubelet, Runtime: n.Runtime, OS: n.OS, Kernel: n.Kernel, Arch: n.Arch, Reserved: reservedOf(r, load, unplaced, allPods)})
 		case "Pod":
 			if f.Status.Phase != "Running" {
 				continue
@@ -311,5 +347,6 @@ func (s *Server) clusterInfo(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return st.ClusterInfo(), nil
+	scope := store.ScopeFrom(r.Context())
+	return st.ClusterInfo(scope.SeesAll(store.StateAction(at), "Pod")), nil
 }
