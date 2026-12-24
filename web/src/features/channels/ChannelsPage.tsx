@@ -211,7 +211,7 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
             if (label.trim() && value.trim())
               await api.updateChannel(made.id, { name: name.trim(), description: description.trim(), routes: [{ source, matchers: [{ label: label.trim(), op, value: value.trim() }] }] });
             await client.invalidateQueries({ queryKey: ["channels"] });
-            void navigate(`/channels/${encodeURIComponent(made.id)}?tab=settings&focus=hooks`);
+            void navigate(`/channels/${encodeURIComponent(made.id)}?tab=settings&view=hooks`);
           });
         }}
       >

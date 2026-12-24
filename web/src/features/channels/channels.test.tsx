@@ -243,6 +243,11 @@ describe("채널", () => {
     );
     expect(await screen.findByText(/저장했습니다/)).toBeTruthy();
 
+    // 설정은 탭 셋: 이름과 연결 조건 · 받는 토큰 · 지우기
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(expect.arrayContaining(["이름과 연결 조건", "받는 토큰", "지우기"]));
+    expect(screen.queryByRole("button", { name: "토큰 만들기" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "받는 토큰" }));
+    expect(screen.getByTestId("location")).toHaveTextContent("view=hooks");
     expect(await screen.findByText("n8n")).toBeTruthy();
     await user.type(screen.getByLabelText("이름 (어디서 쓰는지)"), "am");
     await user.click(screen.getByRole("button", { name: "토큰 만들기" }));

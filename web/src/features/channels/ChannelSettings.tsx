@@ -64,14 +64,60 @@ export function ChannelSettings({ channel }: { channel: Channel }) {
       </>
     );
   }
+  return <SettingsTabs channel={channel} />;
+}
+
+type SettingsView = "general" | "hooks" | "delete";
+const VIEWS: { key: SettingsView; label: string }[] = [
+  { key: "general", label: "이름과 연결 조건" },
+  { key: "hooks", label: "받는 토큰" },
+  { key: "delete", label: "지우기" },
+];
+
+/** 채널 설정 탭 셋. 고른 탭은 주소의 view 에 남는다 (예전 링크의 focus=hooks 도 받는 토큰으로). */
+function SettingsTabs({ channel }: { channel: Channel }) {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("view") ?? (params.get("focus") === "hooks" ? "hooks" : "general");
+  const view: SettingsView = VIEWS.some((v) => v.key === asked) ? (asked as SettingsView) : "general";
+  const go = (v: SettingsView) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        n.delete("focus");
+        if (v === "general") n.delete("view");
+        else n.set("view", v);
+        return n;
+      },
+      { replace: true },
+    );
   return (
     <>
-      <General channel={channel} />
-      <Hooks channel={channel.id} />
-      <section className="rounded-lg border border-line bg-surface px-5 py-4">
-        <h2 className="mb-2 text-base font-bold text-ink">채널 지우기</h2>
-        <DeleteChannel channel={channel} />
-      </section>
+      <div role="tablist" aria-label="채널 설정" className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
+        {VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            role="tab"
+            aria-selected={view === v.key}
+            onClick={() => go(v.key)}
+            className={`-mb-px inline-flex h-11 shrink-0 items-center border-b-2 px-3 text-sm font-semibold ${view === v.key ? "border-ink font-bold text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" aria-label={VIEWS.find((v) => v.key === view)?.label} className="flex flex-col gap-5">
+        {view === "general" ? (
+          <General channel={channel} />
+        ) : view === "hooks" ? (
+          <Hooks channel={channel.id} />
+        ) : (
+          <section className="rounded-lg border border-line bg-surface px-5 py-4">
+            <h2 className="mb-2 text-base font-bold text-ink">채널 지우기</h2>
+            <DeleteChannel channel={channel} />
+          </section>
+        )}
+      </div>
     </>
   );
 }
