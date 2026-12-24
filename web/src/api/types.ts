@@ -1168,6 +1168,8 @@ export interface ClusterInfo {
     os: string;
     kernel: string;
     arch: string;
+    /** 배정된 Pod 의 요청 합과 할당 가능량 (CPU 코어, 메모리 바이트). partial 이면 볼 수 없는 Pod 가 있어 더 클 수 있다 */
+    reserved?: { cpu: number; cpuMax: number; memory: number; memoryMax: number; pods: number; podsMax: number; partial: boolean };
   }>;
   components: ClusterComponent[];
   charts: ClusterChart[];

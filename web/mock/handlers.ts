@@ -1037,7 +1037,10 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       const node = (name: string, kubelet: string, runtime: string) => ({ node: { uid: w.list.find((r) => r.ref.kind === "Node" && r.ref.name === name)?.ref.uid ?? `node-${name}`, kind: "Node", namespace: "", name }, kubelet, runtime, os: "Rocky Linux 10.1 (Red Quartz)", kernel: "6.12.0-124.56.1.el10_1.x86_64", arch: "amd64" });
       return {
         at: new Date(clock()).toISOString(),
-        nodes: [node("worker-1", "v1.35.5", "containerd://2.2.2"), node("worker-2", "v1.35.2", "containerd://2.2.4")],
+        nodes: [
+          { ...node("worker-1", "v1.35.5", "containerd://2.2.2"), reserved: { cpu: 3.4, cpuMax: 4, memory: 9.1 * 2 ** 30, memoryMax: 15.4 * 2 ** 30, pods: 38, podsMax: 110, partial: false } },
+          { ...node("worker-2", "v1.35.2", "containerd://2.2.4"), reserved: { cpu: 1.2, cpuMax: 4, memory: 5.6 * 2 ** 30, memoryMax: 15.4 * 2 ** 30, pods: 21, podsMax: 110, partial: false } },
+        ],
         components: [
           { role: "control", name: "API 서버", versions: ["v1.35.2"], pods: 1 },
           { role: "control", name: "etcd", versions: ["3.6.6-0"], pods: 1 },

@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 const node = (name: string, kubelet: string) => ({ node: { uid: name, kind: "Node" as const, namespace: "", name }, kubelet, runtime: "containerd://2.2.2", os: "", kernel: "", arch: "" });
 const INFO: ClusterInfo = {
   at: "2026-12-02T00:00:00Z",
-  nodes: [node("a", "v1.35.5"), node("b", "v1.35.2")],
+  nodes: [{ ...node("a", "v1.35.5"), reserved: { cpu: 7, cpuMax: 8, memory: 2 * 2 ** 30, memoryMax: 8 * 2 ** 30, pods: 30, podsMax: 110, partial: true } }, node("b", "v1.35.2")],
   components: [{ role: "network", name: "Cilium (CNI)", versions: ["v1.19.4"], pods: 2 }],
   charts: [],
   installs: [],
@@ -30,6 +30,10 @@ it("개요: 노드 버전이 섞인 것을 알리고, 지금 사용률을 원형
   const a = within(nodes).getByRole("region", { name: "노드 a" });
   expect(await within(a).findByRole("img", { name: /^CPU 사용 2\.00코어 \/ 할당 가능 8\.00코어, 25%$/ })).toBeInTheDocument();
   expect(within(a).getByRole("img", { name: /^메모리 사용 7\.0Gi \/ 할당 가능 8\.0Gi, 88%, 높음$/ })).toBeInTheDocument();
+  // 예약(요청 합): CPU · 메모리 · Pod 자리. 볼 수 없는 Pod 가 있으면 더 클 수 있다고
+  const reserved = within(a).getByRole("group", { name: "a 예약" });
+  expect(within(reserved).getByRole("img", { name: /^CPU 예약 7\.00코어 \/ 할당 가능 8\.00코어, 88%, 높음 \(볼 수 없는 Pod 가 있어 더 클 수 있음\)$/ })).toBeInTheDocument();
+  expect(within(reserved).getByRole("img", { name: /^Pod 자리 예약 30개 \/ 할당 가능 110개, 27%/ })).toBeInTheDocument();
   expect(within(nodes).getByRole("region", { name: "노드 b" })).toHaveTextContent("값 없음"); // 측정값이 없는 노드
   expect(screen.queryByRole("group", { name: "사용률 보기" })).toBeNull(); // Prometheus 가 없으면 추이로 바꿀 수 없다
 });

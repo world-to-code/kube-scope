@@ -53,7 +53,7 @@ func TestClusterInfo(t *testing.T) {
 		infoRow("Application", "team-a", "same", app("redis", "1.0.0")),
 		infoRow("Application", "team-b", "same", app("redis", "2.0.0")),
 		infoRow("Deployment", "x", "broken", `{"meta":`),
-	}).ClusterInfo()
+	}).ClusterInfo(true)
 
 	if len(info.Nodes) != 2 || info.Nodes[0].Node.Name != "a" || info.Nodes[1].Runtime != "containerd://2.2.4" {
 		t.Errorf("노드: %+v", info.Nodes)
@@ -110,5 +110,29 @@ func TestClusterInfoEndpoint(t *testing.T) {
 	s.Authz = &fixedScope{}
 	if code := get(t, h, "/api/v1/cluster/info", nil); code != 503 {
 		t.Errorf("권한을 모르는데 %d", code)
+	}
+}
+
+func TestClusterInfoReserved(t *testing.T) {
+	pod := func(node, cpu, mem, phase string) string {
+		return `{"spec":{"nodeName":"` + node + `","scheduling":{"requests":{"cpu":"` + cpu + `","memory":"` + mem + `"}}},"status":{"phase":"` + phase + `"}}`
+	}
+	rows := []store.ResourceRow{
+		infoRow("Node", "", "n1", `{"status":{"allocatable":{"cpu":"4","memory":"8Gi","pods":"110"}}}`),
+		infoRow("Node", "", "n2", `{"status":{}}`),
+		infoRow("Pod", "a", "p1", pod("n1", "500m", "1Gi", "Running")),
+		infoRow("Pod", "a", "p2", pod("n1", "1500m", "3Gi", "Running")),
+		infoRow("Pod", "a", "done", pod("n1", "4", "8Gi", "Succeeded")),
+	}
+	info := NewState(t0, rows).ClusterInfo(true)
+	r := info.Nodes[0].Reserved
+	if r == nil || r.CPU != 2 || r.CPUMax != 4 || r.Memory != 4<<30 || r.MemoryMax != 8<<30 || r.Pods != 2 || r.PodsMax != 110 || r.Partial {
+		t.Errorf("n1 예약: %+v", r)
+	}
+	if info.Nodes[1].Reserved != nil {
+		t.Errorf("할당 가능량을 모르면 없다: %+v", info.Nodes[1].Reserved)
+	}
+	if r := NewState(t0, rows).ClusterInfo(false).Nodes[0].Reserved; r == nil || !r.Partial {
+		t.Errorf("모든 Pod 를 못 보면 일부: %+v", r)
 	}
 }

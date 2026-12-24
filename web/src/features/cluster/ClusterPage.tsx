@@ -182,12 +182,26 @@ export function ClusterOverview() {
                           ))}
                         </div>
                       )
-                    ) : url.at !== null ? (
-                      <p className="text-sm text-ink-3">과거 시점에서는 지금 사용률을 보여 주지 않습니다.</p>
                     ) : (
-                      <div className="flex flex-col gap-2">
-                        <UsageBar metric="cpu" used={u ? u.cpuMilli / 1000 : undefined} capacity={parseQuantity(res?.summary?.cpu)} />
-                        <UsageBar metric="memory" used={u?.memoryBytes} capacity={parseQuantity(res?.summary?.memory)} />
+                      <div className="flex flex-col gap-3">
+                        {/* 예약(요청 합): 새 Pod 가 더 들어갈 수 있는지는 이것으로 정해진다 */}
+                        {n.reserved ? (
+                          <div role="group" aria-label={`${n.node.name} 예약`} className="flex flex-col gap-2">
+                            <p className="text-xs font-semibold text-ink-3">예약 (요청 합)</p>
+                            <UsageBar verb="예약" metric="cpu" used={n.reserved.cpu} capacity={n.reserved.cpuMax} partial={n.reserved.partial} />
+                            <UsageBar verb="예약" metric="memory" used={n.reserved.memory} capacity={n.reserved.memoryMax} partial={n.reserved.partial} />
+                            <UsageBar verb="예약" metric="pods" used={n.reserved.pods} capacity={n.reserved.podsMax} partial={n.reserved.partial} />
+                          </div>
+                        ) : null}
+                        {url.at !== null ? (
+                          <p className="text-sm text-ink-3">과거 시점에서는 지금 사용률을 보여 주지 않습니다.</p>
+                        ) : (
+                          <div role="group" aria-label={`${n.node.name} 지금 사용`} className="flex flex-col gap-2">
+                            <p className="text-xs font-semibold text-ink-3">지금 사용</p>
+                            <UsageBar metric="cpu" used={u ? u.cpuMilli / 1000 : undefined} capacity={parseQuantity(res?.summary?.cpu)} />
+                            <UsageBar metric="memory" used={u?.memoryBytes} capacity={parseQuantity(res?.summary?.memory)} />
+                          </div>
+                        )}
                       </div>
                     )}
                   </section>
@@ -197,7 +211,7 @@ export function ClusterOverview() {
             <p className="text-xs text-ink-3">
               {trend && history.data
                 ? `Prometheus(node-exporter)에서 읽었습니다. 점 하나는 ${formatSpan(history.data.stepSeconds)} 간격이고, CPU 는 그 동안의 평균(idle·iowait·steal 제외), 메모리는 전체에서 쓸 수 있는 양을 뺀 가장 큰 값입니다. 추이는 과거 시점을 골라도 지금까지를 보여 줍니다.`
-                : "지금 사용량(metrics-server)을 노드의 할당 가능 양과 비교합니다. 85% 이상이면 '높음' 으로 표시합니다."}{" "}
+                : "예약은 노드에 배정된 Pod 의 요청 합, 사용은 지금 사용량(metrics-server)을 노드의 할당 가능 양과 비교합니다. 새 Pod 가 들어갈 수 있는지는 예약으로 정해집니다. 85% 이상이면 '높음' 으로 표시합니다."}{" "}
               runc 같은 OCI 런타임의 버전은 쿠버네티스 API 에 없어 나오지 않습니다.
             </p>
           </>
