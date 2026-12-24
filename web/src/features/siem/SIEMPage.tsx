@@ -27,6 +27,7 @@ import type {
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { formatFull, parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
+import { Breakable } from "../../components/Breakable";
 import { SummaryCards, type SummaryItem } from "../../components/SummaryCards";
 import { AlertsIcon, EventsIcon, RulesIcon } from "../../components/icons";
 import {
@@ -338,6 +339,7 @@ function Alerts() {
             ["", "전체"],
           ]}
         />
+        <span aria-hidden className="h-6 w-px bg-line-strong max-sm:hidden" />
         <Chips
           label="경보 심각도"
           value={f.severity}
@@ -684,15 +686,17 @@ function Events() {
                     </span>
                   </td>
                   <td className={TD}>
-                    <span className="font-semibold break-all text-ink">
-                      {e.actor || "—"}
+                    <span className="font-semibold text-ink">
+                      <Breakable text={e.actor || "—"} />
                     </span>
                     <span className="block text-xs text-ink-3">
                       {ACTOR_KIND_TEXT[e.actorKind] ?? e.actorKind}
                       {e.sourceIp ? ` · ${e.sourceIp}` : ""}
                     </span>
                   </td>
-                  <td className={`${TD} break-all`}>{target(e)}</td>
+                  <td className={TD}>
+                    <Breakable text={target(e)} />
+                  </td>
                   <td className={`${TD} break-all`}>
                     {e.summary}
                     {command(e) ? (
