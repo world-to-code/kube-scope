@@ -106,9 +106,9 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
         </section>
       ) : null}
       {draining ? (
-        <section aria-label="비우기 (drain)" className="flex max-w-2xl flex-col gap-3 rounded-lg border border-line bg-raised p-3 text-sm text-ink">
+        <CenterDialog label="비우기 (drain)" title={`${name} 비우기`} onClose={() => setDraining(false)} wide>
           <DrainPanel target={target} onClose={() => setDraining(false)} />
-        </section>
+        </CenterDialog>
       ) : null}
       {state.at === "closed" ? null : (
         <CenterDialog label={LABEL[action]} title={`${target.name} ${LABEL[action]}`} onClose={close}>
