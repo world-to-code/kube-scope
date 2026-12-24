@@ -28,7 +28,7 @@ export default function ChannelsPage() {
   if (channel) return <ChannelView key={channel.id} channel={channel} />;
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1100px] flex-col gap-5 p-4 sm:p-6">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
         {id ? <EmptyState title="찾을 수 없는 채널입니다" hint="지워졌거나 볼 권한이 없습니다." action={<Link to="/channels" className={BUTTON}>채널 목록</Link>} /> : <ChannelList channels={list.data.items} />}
       </div>
     </div>
@@ -43,11 +43,8 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
   const [creating, setCreating] = useState(false);
   return (
     <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-ink">채널</h1>
-          <p className="mt-1 text-sm text-ink-2">Alertmanager 와 챗봇의 알림이 모이는 곳입니다. 관리자가 채널마다 어떤 알림을 받을지 라벨 조건으로 정합니다.</p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 text-sm text-ink-2">Alertmanager 와 챗봇의 알림이 모이는 곳입니다. 관리자가 채널마다 어떤 알림을 받을지 라벨 조건으로 정합니다.</p>
         {units.length > 0 ? (
           <button type="button" onClick={() => setCreating(true)} className={PRIMARY}>
             채널 만들기
@@ -330,7 +327,7 @@ function ChannelView({ channel }: { channel: Channel }) {
       </header>
       {tab === "settings" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex max-w-[1100px] flex-col gap-5 p-4 sm:p-6">
+          <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
             <ChannelSettings channel={channel} />
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { PageHead } from "../../components/PageHead";
 import { Fragment, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
@@ -937,16 +938,11 @@ export default function AuditPage() {
   const spanLabel = `지난 ${SPANS.find(([v]) => v === span)?.[1] ?? ""}`;
 
   return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
-        <header className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1 max-sm:basis-full">
-            <h1 className="text-xl font-bold text-ink">감사 기록</h1>
-            <p className="text-sm text-ink-2">
-              KubeScope 에서 누가 무엇을 했는지 남긴 기록입니다. 왼쪽 숫자는{" "}
-              {spanLabel} 동안의 기록 수입니다.
-            </p>
-          </div>
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHead
+        title="감사 기록"
+        note={`KubeScope 에서 누가 무엇을 했는지 · 왼쪽 숫자는 ${spanLabel}`}
+        actions={
           <div role="radiogroup" aria-label="기간" className="flex gap-1">
             {SPANS.map(([v, text]) => (
               <button
@@ -967,7 +963,10 @@ export default function AuditPage() {
               </button>
             ))}
           </div>
-        </header>
+        }
+      />
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
           <nav aria-label="감사 기록 분류" className="lg:sticky lg:top-0 lg:self-start">
@@ -1046,6 +1045,7 @@ export default function AuditPage() {
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }

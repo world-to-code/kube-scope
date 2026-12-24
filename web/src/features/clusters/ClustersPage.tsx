@@ -167,8 +167,7 @@ export default function ClustersPage() {
   return (
     <div className="flex flex-col gap-4 p-4 sm:p-6">
       <div>
-        <h1 className="text-xl font-bold text-ink">클러스터 한눈에</h1>
-        <p className="mt-1 text-sm text-ink-2">
+        <p className="text-sm text-ink-2">
           {shown.length > 1
             ? `${shown.length}개 클러스터를 나란히 봅니다. `
             : ""}
