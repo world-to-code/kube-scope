@@ -4,10 +4,13 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError, api } from "../../api/client";
 import { accessDirectoryQuery, channelsQuery } from "../../api/queries";
 import type { Channel, ChannelMatcher, ChannelRoute } from "../../api/types";
+import { CenterDialog, DialogActions } from "../../components/CenterDialog";
 import { BotIcon, ShieldIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useChange } from "../../lib/useChange";
-import { BUTTON, FIELD, Failure, PRIMARY } from "../access/parts";
+import { EditorSheet } from "../access/EditorSheet";
+import { pill } from "../access/form";
+import { BUTTON, DANGER, FIELD, Failure, PRIMARY, Row, SheetFooter } from "../access/parts";
 
 import { ChannelChat } from "./ChannelChat";
 import { ChannelSettings } from "./ChannelSettings";
@@ -103,11 +106,9 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
         </section>
       ) : null}
       {units.length > 0 && creating ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink/40 p-4 pt-[12vh]" onClick={(e) => e.target === e.currentTarget && setCreating(false)}>
-          <div role="dialog" aria-modal="true" aria-label="채널 만들기" className="pop-in w-full max-w-2xl" onKeyDown={(e) => e.key === "Escape" && setCreating(false)}>
-            <CreateChannel units={units} onClose={() => setCreating(false)} />
-          </div>
-        </div>
+        <EditorSheet title="채널 만들기" size="md" onClose={() => setCreating(false)}>
+          <CreateChannel units={units} onClose={() => setCreating(false)} />
+        </EditorSheet>
       ) : null}
     </>
   );
@@ -119,6 +120,7 @@ function RoomHeader({ channel }: { channel: Channel }) {
   const change = useChange();
   const client = useQueryClient();
   const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
   if (!room) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-5">
@@ -145,18 +147,36 @@ function RoomHeader({ channel }: { channel: Channel }) {
       <button
         type="button"
         disabled={change.isPending}
-        onClick={() => {
-          if (!window.confirm(`질문방 '${channel.name}' 의 질문과 답을 모두 지웁니다. 감사 기록은 남습니다.`)) return;
-          change.mutate(async () => {
-            await api.deleteChannel(channel.id);
-            await client.invalidateQueries({ queryKey: ["channels"] });
-            void navigate("/channels");
-          });
-        }}
+        onClick={() => setAsking(true)}
         className="h-8 rounded-md border border-line-strong px-3 text-sm text-ink-2 hover:border-st-error hover:text-st-error"
       >
         질문방 지우기
       </button>
+      {asking ? (
+        <CenterDialog label="질문방 지우기" title={`질문방 ${channel.name} 지우기`} onClose={() => setAsking(false)}>
+          <p className="text-sm text-ink-2">이 방의 질문과 답을 모두 지웁니다. 되돌릴 수 없고, 감사 기록은 남습니다.</p>
+          <Failure error={change.error} />
+          <DialogActions>
+            <button
+              type="button"
+              disabled={change.isPending}
+              onClick={() =>
+                change.mutate(async () => {
+                  await api.deleteChannel(channel.id);
+                  await client.invalidateQueries({ queryKey: ["channels"] });
+                  void navigate("/channels");
+                })
+              }
+              className={DANGER}
+            >
+              {change.isPending ? "지우는 중" : "지우기"}
+            </button>
+            <button type="button" onClick={() => setAsking(false)} className={BUTTON}>
+              취소
+            </button>
+          </DialogActions>
+        </CenterDialog>
+      ) : null}
       <Failure error={change.error} />
     </div>
   );
@@ -194,30 +214,35 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
   const client = useQueryClient();
   const navigate = useNavigate();
   return (
-    <section className="rounded-lg border border-line bg-surface shadow-pop">
-      <div className="flex items-center justify-between border-b border-line px-5 py-3">
-        <h2 className="text-base font-bold text-ink">채널 만들기</h2>
-        <button type="button" onClick={onClose} aria-label="닫기" className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-3 hover:bg-raised hover:text-ink">
-          ×
-        </button>
-      </div>
-      <form
-        className="flex flex-wrap items-end gap-3 px-5 py-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          change.mutate(async () => {
-            const made = await api.createChannel({ unit, name: name.trim(), description: description.trim() });
-            // 첫 조건까지 받았으면 바로 저장한다 (조건이 없는 연결은 서버가 받지 않는다)
-            if (label.trim() && value.trim())
-              await api.updateChannel(made.id, { name: name.trim(), description: description.trim(), routes: [{ source, matchers: [{ label: label.trim(), op, value: value.trim() }] }] });
-            await client.invalidateQueries({ queryKey: ["channels"] });
-            void navigate(`/channels/${encodeURIComponent(made.id)}?tab=settings&view=hooks`);
-          });
-        }}
-      >
-        <label className="flex flex-col gap-1 text-sm text-ink-2">
-          관리 영역 (이 영역의 채널 권한으로 봅니다)
-          <select value={unit} onChange={(e) => setUnit(e.target.value)} className={FIELD}>
+    <form
+      aria-label="채널 만들기"
+      className="flex min-h-full flex-col px-4 pt-2 sm:px-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        change.mutate(async () => {
+          const made = await api.createChannel({ unit, name: name.trim(), description: description.trim() });
+          // 첫 조건까지 받았으면 바로 저장한다 (조건이 없는 연결은 서버가 받지 않는다)
+          if (label.trim() && value.trim())
+            await api.updateChannel(made.id, { name: name.trim(), description: description.trim(), routes: [{ source, matchers: [{ label: label.trim(), op, value: value.trim() }] }] });
+          await client.invalidateQueries({ queryKey: ["channels"] });
+          void navigate(`/channels/${encodeURIComponent(made.id)}?tab=settings&view=hooks`);
+        });
+      }}
+    >
+      <Row title="이름과 설명" hint="채널 목록과 왼쪽 메뉴에 이 이름으로 보입니다.">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+          이름
+          <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="예: demo 알림" className={FIELD} autoFocus />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+          설명 (선택)
+          <input value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} placeholder="무엇을 받는 채널인지" className={FIELD} />
+        </label>
+      </Row>
+      <Row title="관리 영역" hint="이 영역에서 채널 권한을 받은 사람이 채널을 보고 고칩니다.">
+        <label className="flex max-w-xs flex-col gap-1 text-xs font-semibold text-ink-2">
+          <span className="sr-only">관리 영역</span>
+          <select aria-label="관리 영역" value={unit} onChange={(e) => setUnit(e.target.value)} className={FIELD}>
             {units.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.name}
@@ -225,60 +250,44 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
             ))}
           </select>
         </label>
-        <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm text-ink-2">
-          이름
-          <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="예: demo 알림" className={FIELD} autoFocus />
-        </label>
-        <label className="flex min-w-[240px] flex-[2] flex-col gap-1 text-sm text-ink-2">
-          설명 (선택)
-          <input value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} placeholder="무엇을 받는 채널인지" className={FIELD} />
-        </label>
-        <fieldset className="flex w-full flex-col gap-2">
-          <legend className="mb-1 text-sm text-ink-2">받을 것</legend>
-          <div role="radiogroup" aria-label="받을 것" className="flex flex-wrap gap-1.5">
-            {(
-              [
-                ["any", "모든 알림"],
-                ["alertmanager", "Alertmanager 만"],
-                ["chatops", "챗봇 글만"],
-                ["siem", "보안 관제만"],
-              ] as const
-            ).map(([k, text]) => (
-              <button
-                key={k}
-                type="button"
-                role="radio"
-                aria-checked={source === k}
-                onClick={() => setSource(k)}
-                className={`h-8 rounded-full border px-3 text-sm font-semibold ${source === k ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink"}`}
-              >
-                {text}
-              </button>
+      </Row>
+      <Row title="받을 것" hint="첫 조건 하나만 여기서 정하고, 나머지는 만든 뒤 설정에서 더합니다.">
+        <div role="radiogroup" aria-label="받을 것" className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["any", "모든 알림"],
+              ["alertmanager", "Alertmanager 만"],
+              ["chatops", "챗봇 글만"],
+              ["siem", "보안 관제만"],
+            ] as const
+          ).map(([k, text]) => (
+            <button key={k} type="button" role="radio" aria-checked={source === k} onClick={() => setSource(k)} className={pill(source === k)}>
+              {text}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-[minmax(0,9rem)_4.5rem_minmax(0,1fr)] items-center gap-2" aria-label="첫 조건">
+          <input aria-label="라벨" value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} className={`${FIELD} font-mono`} />
+          <select aria-label="비교" value={op} onChange={(e) => setOp(e.target.value as ChannelMatcher["op"])} className={`${FIELD} font-mono`}>
+            {(["=", "!=", "=~", "!~"] as const).map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
             ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-2" aria-label="첫 조건">
-            <input aria-label="라벨" value={label} maxLength={100} onChange={(e) => setLabel(e.target.value)} className={`${FIELD} w-40 font-mono`} />
-            <select aria-label="비교" value={op} onChange={(e) => setOp(e.target.value as ChannelMatcher["op"])} className={`${FIELD} w-20 font-mono`}>
-              {(["=", "!=", "=~", "!~"] as const).map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-            <input aria-label="값" value={value} maxLength={200} onChange={(e) => setValue(e.target.value)} placeholder="예: shop" className={`${FIELD} min-w-[160px] flex-1 font-mono`} />
-          </div>
-          <p className="text-xs text-ink-3">
-            {value.trim() ? "조건은 만든 뒤 설정에서 더 넣을 수 있습니다." : "값을 비우면 조건 없이 만들고, 설정에서 정합니다."} 만든 뒤 받는 토큰 자리로 갑니다.
-          </p>
-        </fieldset>
-        <button type="submit" disabled={!name.trim() || !unit || change.isPending} className={`${PRIMARY} ml-auto`}>
+          </select>
+          <input aria-label="값" value={value} maxLength={200} onChange={(e) => setValue(e.target.value)} placeholder="예: shop" className={`${FIELD} font-mono`} />
+        </div>
+        <p className="text-xs text-ink-3">{value.trim() ? `${label.trim() || "라벨"} ${op} ${value.trim()} 인 알림을 받습니다.` : "값을 비우면 조건 없이 만들고, 설정에서 정합니다."}</p>
+      </Row>
+      <SheetFooter note={change.error ? <Failure error={change.error} /> : <span className="text-xs text-ink-3">만든 뒤 받는 토큰 자리로 갑니다.</span>}>
+        <button type="button" onClick={onClose} className={BUTTON}>
+          취소
+        </button>
+        <button type="submit" disabled={!name.trim() || !unit || change.isPending} className={PRIMARY}>
           만들기
         </button>
-      </form>
-      <div className="px-5 pb-4">
-        <Failure error={change.error} />
-      </div>
-    </section>
+      </SheetFooter>
+    </form>
   );
 }
 
