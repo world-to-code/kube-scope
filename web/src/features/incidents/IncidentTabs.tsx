@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
-import { momentsQuery, resourceDetailQuery } from "../../api/queries";
-import type { Incident, IncidentEvidence, Kind } from "../../api/types";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { clusterInfoQuery, momentsQuery, nodeWarningsQuery, resourceDetailQuery } from "../../api/queries";
+import type { Incident, IncidentEvidence, KubeEvent, Kind } from "../../api/types";
 import { ChangesIcon, ShieldIcon, WarnIcon } from "../../components/icons";
 import { KindGlyph } from "../../components/KindGlyph";
 import { StatusPill } from "../../components/StatusIcon";
@@ -10,7 +10,7 @@ import { Tag } from "../../components/Tag";
 import { TimeText } from "../../components/TimeText";
 import { reasonLine } from "../../lib/feedText";
 import type { Cause } from "../../lib/incidentDetail";
-import { LEVEL_LABEL, durationText, warningTitle } from "../../lib/incidents";
+import { LEVEL_LABEL, durationText, nodeWarningRows, warningReplay, warningTitle } from "../../lib/incidents";
 import { carrySearch, useUrlState, withView } from "../../lib/params";
 import { formatElapsed } from "../../lib/replay";
 import { bytesText, parseQuantity } from "../../lib/resourceTable";
@@ -104,12 +104,33 @@ export function CourseSide({ it, ev, changeAt, now }: { it: Incident; ev: Incide
   );
 }
 
-/** 같은 네임스페이스에서 장애 30분 전부터 시작까지 다른 리소스에 있었던 일 */
+/** 장애 Pod 이 있던 노드 (Pod 상세의 노드 이름 → 클러스터 정보의 노드). 재시작 많은 Pod 5개까지만 본다. */
+function useIncidentNodes(it: Incident): { name: string; uid: string }[] {
+  const pods = it.members.filter((m) => m.resource.kind === "Pod").slice(0, 5);
+  const details = useQueries({ queries: pods.map((m) => resourceDetailQuery(m.resource.uid, it.start)) });
+  const cluster = useQuery({ ...clusterInfoQuery(null), enabled: pods.length > 0 });
+  const names = [...new Set(details.map((d) => d.data?.resource?.summary?.node).filter((n): n is string => Boolean(n)))].sort();
+  return names.flatMap((name) => {
+    const uid = cluster.data?.nodes?.find((n) => n.node.name === name)?.node.uid;
+    return uid ? [{ name, uid }] : [];
+  });
+}
+
+/** 장애 Pod 이 있던 노드의 경고 이벤트 */
+function useNodeWarnings(it: Incident, from: number, to: number): { nodes: { name: string; uid: string }[]; events: KubeEvent[] } {
+  const nodes = useIncidentNodes(it);
+  const q = useQuery(nodeWarningsQuery(nodes.map((n) => n.uid), toIso(from), toIso(to)));
+  return { nodes, events: q.data ?? [] };
+}
+
+/** 장애 30분 전부터 시작까지: 같은 네임스페이스의 다른 리소스, 장애 Pod 이 있던 노드에 있었던 일 */
 function Elsewhere({ it, start }: { it: Incident; start: number }) {
   const ns = it.root.namespace || null;
   const q = useQuery(momentsQuery(ns, toIso(start - 30 * 60_000), toIso(start + 60_000)));
+  const node = useNodeWarnings(it, start - 30 * 60_000, start + 60_000);
   const mine = new Set([it.root.uid, ...it.members.map((m) => m.resource.uid)]);
   const rows = [
+    ...node.events.map((e) => ({ key: `n${e.id}`, at: e.ts, kind: "Node", text: `노드 ${e.object.name} ${e.reason}`, warn: true })),
     ...(q.data?.changes ?? [])
       .filter((c) => !mine.has(c.resource.uid) && !(c.root && mine.has(c.root.uid)) && c.status !== "healthy")
       .map((c) => ({ key: `c${c.id}`, at: c.observedAt, kind: c.resource.kind, text: `${c.resource.kind} ${c.resource.name} ${c.reason || "바뀜"}`, warn: false })),
@@ -136,7 +157,9 @@ function Elsewhere({ it, start }: { it: Incident; start: number }) {
           ))}
         </ul>
       )}
-      <p className="mt-3 text-xs text-ink-3">같은 네임스페이스에서 장애 30분 전부터 있었던 일</p>
+      <p className="mt-3 text-xs text-ink-3">
+        {node.nodes.length > 0 ? `같은 네임스페이스와 노드 ${node.nodes.map((n) => n.name).join(", ")} 에서` : "같은 네임스페이스에서"} 장애 30분 전부터 있었던 일
+      </p>
     </Card>
   );
 }
@@ -413,9 +436,11 @@ export function WarningsTab({ it, now }: { it: Incident; now: number }) {
   const end = it.end === null ? now : (parseTime(it.end) ?? now);
   const ns = it.root.namespace || null;
   const q = useQuery(momentsQuery(ns, toIso(start - 5 * 60_000), toIso(end)));
+  const node = useNodeWarnings(it, start - 5 * 60_000, end);
   const mine = new Set([it.root.uid, ...it.members.map((m) => m.resource.uid)]);
-  const events = (q.data?.events ?? []).filter((e) => mine.has(e.object.uid) || (e.root && mine.has(e.root.uid)));
-  const warnings = it.warnings ?? [];
+  // 노드 경고도 함께: 장애 Pod 이 있던 노드의 것
+  const events = [...(q.data?.events ?? []).filter((e) => mine.has(e.object.uid) || (e.root && mine.has(e.root.uid))), ...node.events];
+  const warnings = useMemo(() => [...(it.warnings ?? []), ...nodeWarningRows(node.events)], [it.warnings, node.events]);
   const reasons = [...new Map(warnings.map((w) => [w.reason, 0])).keys()].map((r) => ({ r, n: warnings.filter((w) => w.reason === r).reduce((s, w) => s + w.count, 0) })).sort((a, b) => b.n - a.n);
   const color = (r: string) => REASON_COLOR[Math.max(0, reasons.findIndex((x) => x.r === r)) % REASON_COLOR.length] ?? "bg-ink-3";
   const b = bins(start - 5 * 60_000, end, 24);
@@ -503,10 +528,20 @@ export function WarningsTab({ it, now }: { it: Incident; now: number }) {
                   </td>
                   <td className="tnum px-4 py-2.5 font-bold text-ink">{w.count}</td>
                   <td className="px-4 py-2.5 break-words text-ink-2">{w.message}</td>
-                  <td className="px-4 py-2.5 text-ink-2">{w.resource.name}</td>
+                  <td className="px-4 py-2.5 text-ink-2">{w.resource.kind === "Node" ? `노드 ${w.resource.name}` : w.resource.name}</td>
                   <td className="tnum px-4 py-2.5 whitespace-nowrap text-ink-2">
-                    {first !== null && last !== null && first < last ? `${formatClock(first, now)} ~ ` : ""}
-                    {last !== null ? formatClock(last, now) : "—"}
+                    {(() => {
+                      const span = `${first !== null && last !== null && first < last ? `${formatClock(first, now)} ~ ` : ""}${last !== null ? formatClock(last, now) : "—"}`;
+                      // 줄의 시각을 누르면 그 경고 앞뒤를 재연으로
+                      const to = last !== null ? warningReplay(it.root, first ?? last, now, ns) : null;
+                      return to ? (
+                        <Link to={to} title="이 경고 앞뒤 5분을 재연으로 봅니다" className="underline decoration-line-strong underline-offset-4 hover:text-ink">
+                          {span}
+                        </Link>
+                      ) : (
+                        span
+                      );
+                    })()}
                   </td>
                 </tr>
               );

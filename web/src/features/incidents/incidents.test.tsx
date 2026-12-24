@@ -52,12 +52,14 @@ const EVIDENCE: IncidentEvidence = {
 };
 
 let asked: URL[] = [];
-function setup(body: IncidentsResponse, path = "/incidents", evidence: IncidentEvidence = EVIDENCE) {
+function setup(body: IncidentsResponse, path = "/incidents", evidence: IncidentEvidence = EVIDENCE, extra: (u: URL) => unknown = () => undefined) {
   asked = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const u = new URL(String(input), "http://x");
+      const more = extra(u);
+      if (more !== undefined) return new Response(JSON.stringify(more));
       if (u.pathname.endsWith("/incidents/evidence")) {
         return new Response(JSON.stringify(evidence));
       }
@@ -120,6 +122,22 @@ describe("장애", () => {
     expect(screen.queryByRole("list", { name: "경과" })).toBeNull();
     await user.click(screen.getByRole("link", { name: "장애 목록" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/incidents?q=api&span=7d");
+  });
+
+  it("경고 탭에 장애 Pod 이 있던 노드의 경고도 함께, 시각은 그 앞뒤 재연으로", async () => {
+    const node = { uid: "n1", kind: "Node" as const, namespace: "", name: "worker-1" };
+    const user = setup({ from: "", to: "", items: [OOM], more: false }, `/incidents/${encodeURIComponent(OOM.id)}`, EVIDENCE, (u) => {
+      if (u.pathname.endsWith(`/resources/${pod.uid}`)) return { resource: { ...pod, status: "error", reason: "", observedAt: OOM.start, firstSeenAt: OOM.start, owner: null, summary: { node: "worker-1" } } };
+      if (u.pathname.endsWith("/cluster/info")) return { at: "", nodes: [{ node, kubelet: "", runtime: "", os: "", kernel: "", arch: "" }], components: [], charts: [], installs: [] };
+      if (u.pathname.endsWith("/events") && u.searchParams.get("uid") === "n1")
+        return { items: [{ id: "e1", ts: new Date().toISOString(), firstTs: null, count: 2, severity: "WARN", reason: "MemoryPressure", message: "노드 메모리 부족", component: "kubelet", object: node }], nextCursor: null };
+      return undefined;
+    });
+    await user.click(await screen.findByRole("tab", { name: /경고/ }));
+    const table = await screen.findByRole("table", { name: "장애 동안의 경고" });
+    expect(await within(table).findByText("노드 메모리 부족")).toBeTruthy();
+    expect(within(table).getByText("노드 worker-1")).toBeTruthy();
+    expect(within(table).getAllByRole("link", { name: /\d/ })[0]?.getAttribute("href")).toMatch(/^\/replay\/d\?.*via=incidents/);
   });
 
   it("링크로 열어 고른 구간에 없으면 7일에서 찾고, 그래도 없으면 목록으로 보낸다", async () => {

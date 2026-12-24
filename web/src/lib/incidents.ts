@@ -1,6 +1,6 @@
 // 장애 화면의 계산: 한 줄 결론, 걸린 시간, 재연 주소. 화면과 떼어 두어 따로 시험한다.
-import type { Fix, GitCommit, Incident, IncidentFinding, IncidentWarning } from "../api/types";
-import { formatElapsed, replaySearch, canReplay } from "./replay";
+import type { Fix, GitCommit, Incident, IncidentFinding, IncidentWarning, KubeEvent } from "../api/types";
+import { aroundWindow, formatElapsed, replaySearch, canReplay } from "./replay";
 import { formatUsage } from "./usage";
 import { parseTime } from "./time";
 
@@ -388,3 +388,30 @@ export const INCIDENT_STATES = [
 ] as const;
 export type IncidentStateKey = (typeof INCIDENT_STATES)[number]["key"];
 export const incidentStateOf = (sp: URLSearchParams): IncidentStateKey => (sp.get("state") === "open" ? "open" : sp.get("state") === "ended" ? "ended" : "all");
+
+/** 노드 경고 이벤트를 장애 경고 줄 모양으로: 노드·이유마다 하나, 횟수는 더하고 마지막 시각과 내용은 가장 늦은 것. */
+export function nodeWarningRows(events: readonly KubeEvent[]): IncidentWarning[] {
+  const by = new Map<string, IncidentWarning>();
+  for (const e of events) {
+    const key = `${e.object.uid}\u0000${e.reason}`;
+    const w = by.get(key);
+    const n = Math.max(1, e.count);
+    if (!w) {
+      by.set(key, { resource: e.object, reason: e.reason, message: e.message, count: n, last: e.ts });
+      continue;
+    }
+    w.count += n;
+    if ((parseTime(e.ts) ?? 0) > (parseTime(w.last) ?? 0)) {
+      w.last = e.ts;
+      w.message = e.message;
+    }
+  }
+  return [...by.values()].sort((a, b) => b.count - a.count);
+}
+
+/** 경고 한 줄의 앞뒤를 재연하는 주소: 장애 워크로드를 그 시각 앞뒤 5분으로. 재연할 수 없는 종류면 null. */
+export function warningReplay(root: Incident["root"], at: number, now: number, namespace: string | null): { pathname: string; search: string } | null {
+  if (!canReplay(root.kind) || !root.uid) return null;
+  const win = aroundWindow(at, now, 5 * 60_000);
+  return { pathname: `/replay/${encodeURIComponent(root.uid)}`, search: replaySearch({ namespace, from: win.from, to: win.to, t: new Date(Math.floor(at / 1000) * 1000).toISOString().replace(".000Z", "Z"), via: "incidents" }) };
+}

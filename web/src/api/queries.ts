@@ -1070,6 +1070,18 @@ export const momentsQuery = (
     staleTime: 30_000,
   });
 
+/** 노드들의 경고 이벤트 (장애 Pod 이 있던 노드). 노드마다 한 번씩 묻고 합친다. */
+export const nodeWarningsQuery = (uids: readonly string[], from: string, to: string) =>
+  queryOptions({
+    queryKey: ["nodeWarnings", uids, from, to] as const,
+    queryFn: async ({ signal }) => {
+      const pages = await Promise.all(uids.map((uid) => api.events({ uid, from, to, severity: "WARN", limit: 50 }, signal)));
+      return pages.flatMap((p) => p.items);
+    },
+    enabled: uids.length > 0,
+    staleTime: 30_000,
+  });
+
 export const timelineQuery = (
   namespace: string | null,
   from: string,

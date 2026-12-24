@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Fix, Incident } from "../api/types";
-import { averageDuration, averageText, durationText, findingText, headline, incidentFixes, incidentReplay, repeatedIds } from "./incidents";
+import type { Fix, Incident, KubeEvent } from "../api/types";
+import { averageDuration, averageText, durationText, findingText, headline, incidentFixes, incidentReplay, nodeWarningRows, repeatedIds, warningReplay } from "./incidents";
 
 const base: Incident = {
   id: "d@t",
@@ -66,6 +66,24 @@ describe("걸린 시간과 재연", () => {
     const done = new URLSearchParams(incidentReplay({ ...base, end: "2026-12-04T10:20:00Z" }, now, null)?.search);
     expect(done.get("to")).toBe("2026-12-04T10:25:00Z");
     expect(incidentReplay({ ...base, root: { ...base.root, kind: "Node" } }, now, null)).toBeNull();
+  });
+  it("경고 한 줄은 그 시각 앞뒤 5분을 재연한다", () => {
+    const sp = new URLSearchParams(warningReplay(base.root, Date.parse("2026-12-04T10:12:30Z"), now, "demo")?.search);
+    expect([sp.get("from"), sp.get("to"), sp.get("t"), sp.get("via")]).toEqual(["2026-12-04T10:07:30Z", "2026-12-04T10:17:30Z", "2026-12-04T10:12:30Z", "incidents"]);
+    expect(warningReplay({ ...base.root, kind: "Pod" }, now, now, null)).toBeNull();
+  });
+});
+
+describe("노드 경고", () => {
+  const ev = (id: string, reason: string, ts: string, count: number, message = reason): KubeEvent => ({
+    id, ts, firstTs: null, count, severity: "WARN", reason, message, component: "kubelet", object: { uid: "n1", kind: "Node", namespace: "", name: "worker-1" },
+  });
+  it("노드·이유마다 한 줄, 횟수는 더하고 내용은 가장 늦은 것", () => {
+    const rows = nodeWarningRows([ev("1", "MemoryPressure", "2026-12-04T10:01:00Z", 2, "옛"), ev("2", "MemoryPressure", "2026-12-04T10:05:00Z", 3, "새"), ev("3", "EvictionThresholdMet", "2026-12-04T10:02:00Z", 0)]);
+    expect(rows.map((r) => [r.reason, r.count, r.message, r.last])).toEqual([
+      ["MemoryPressure", 5, "새", "2026-12-04T10:05:00Z"],
+      ["EvictionThresholdMet", 1, "EvictionThresholdMet", "2026-12-04T10:02:00Z"],
+    ]);
   });
 });
 
