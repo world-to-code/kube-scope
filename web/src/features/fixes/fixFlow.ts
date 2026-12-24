@@ -357,3 +357,9 @@ export function windowText(w: string): string {
   if (!/^(\d+[smhd])+$/.test(w)) return w;
   return w.replace(/(\d+)([smhd])/g, (_, n: string, u: string) => `${n}${UNIT[u] ?? u} `).trim();
 }
+
+/** "준비됨 · PR 을 올릴지 정해 주세요" 를 상태와 할 일로 나눈다 */
+export function splitLabel(label: string): [string, string] {
+  const i = label.indexOf(" · ");
+  return i < 0 ? [label, ""] : [label.slice(0, i), label.slice(i + 3)];
+}

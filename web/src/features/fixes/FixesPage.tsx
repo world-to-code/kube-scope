@@ -28,6 +28,7 @@ import { FixButtons, FixTurn } from "./FixActions";
 import { FixChain, FixRetroBox } from "./FixRetro";
 import {
   filesBadge,
+  splitLabel,
   HUMAN_TURN,
   progressOf,
   STAGES,
@@ -137,7 +138,7 @@ function Stat({ label, value, tone = "text-ink", sub }: { label: string; value: 
     <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-line bg-surface px-5 py-4">
       <span className="text-xs font-semibold text-ink-2">{label}</span>
       <span className={`tnum text-2xl font-bold ${value > 0 ? tone : "text-ink"}`}>{value}</span>
-      <span className="truncate text-xs text-ink-3">{sub}</span>
+      <span className="line-clamp-2 text-xs text-ink-3" title={sub}>{sub}</span>
     </div>
   );
 }
@@ -145,7 +146,10 @@ function Stat({ label, value, tone = "text-ink", sub }: { label: string; value: 
 /** "준비됨 1 · PR 올림 1" 처럼 상태별로 센다 */
 function byState(fs: readonly Fix[]): string {
   const n = new Map<string, number>();
-  for (const f of fs) n.set(f.label || f.state, (n.get(f.label || f.state) ?? 0) + 1);
+  for (const f of fs) {
+    const k = splitLabel(f.label || f.state)[0];
+    n.set(k, (n.get(k) ?? 0) + 1);
+  }
   return [...n].map(([k, v]) => `${k} ${v}`).join(" · ") || "없음";
 }
 
@@ -199,7 +203,10 @@ function Row({ fix, now }: { fix: Fix; now: number }) {
         </span>
         <span className="flex min-w-0 items-center gap-2 text-sm text-ink-2">
           <Avatar fix={fix} />
-          <span className="truncate">{by(fix)}</span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate" title={by(fix)}>{fix.createdBy || "만든 사람 기록 없음"}</span>
+            {fix.createdBy && fix.createdVia === "kubescope" ? <span className="text-xs text-ink-3">KubeScope 에서</span> : null}
+          </span>
         </span>
         <span className="tnum text-sm text-ink-2" title={formatFull(at)}>
           {formatRelative(at, now)}
