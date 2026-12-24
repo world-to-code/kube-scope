@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Incident, IncidentEvidence } from "../../api/types";
 import { KindGlyph } from "../../components/KindGlyph";
 import { TimeText } from "../../components/TimeText";
@@ -73,14 +74,18 @@ export function Restarts({ restarts }: { restarts: Restart[] }) {
   );
 }
 
-/** 사용량을 그릴 Pod: 장애에 든 파드(재시작한 것 먼저), 많아야 둘. 장애와 상관없는 파드로 채우지 않는다. */
+/** 사용량을 그릴 Pod: 장애에 든 파드, 재시작이 많은 것 먼저. 장애와 상관없는 파드로 채우지 않는다. 처음에는 둘만 보인다. */
 function chartPods(ev: IncidentEvidence, it: Incident): string[] {
   const items = new Set((ev.usage?.items ?? []).map((p) => p.uid));
   const members = it.members.filter((m) => m.resource.kind === "Pod").map((m) => m.resource.uid);
-  const restarted = [...new Set(ev.restarts.map((r) => r.pod.uid))];
+  const count = new Map<string, number>();
+  for (const r of ev.restarts) count.set(r.pod.uid, (count.get(r.pod.uid) ?? 0) + 1);
+  const restarted = [...count.keys()].sort((a, b) => (count.get(b) ?? 0) - (count.get(a) ?? 0));
   const wanted = [...new Set([...restarted.filter((u) => members.includes(u)), ...members, ...restarted])];
-  return wanted.filter((uid) => items.has(uid)).slice(0, 2);
+  return wanted.filter((uid) => items.has(uid));
 }
+
+const FIRST_PODS = 2;
 
 /** Pod 의 컨테이너 한도 합. 하나라도 한도가 없으면 null (합이 한도가 아니다). */
 function podLimit(ev: IncidentEvidence, pod: string, metric: "cpu" | "memory"): number | null {
@@ -104,7 +109,10 @@ export function usageOf(ev: IncidentEvidence, it: Incident) {
 }
 
 export function UsageView({ ev, it, shown }: { ev: IncidentEvidence; it: Incident; shown: NonNullable<ReturnType<typeof usageOf>> }) {
-  const { usage, pods } = shown;
+  const { usage } = shown;
+  const [all, setAll] = useState(false);
+  const pods = all ? shown.pods : shown.pods.slice(0, FIRST_PODS);
+  const more = shown.pods.length - pods.length;
   const start = parseTime(it.start) ?? 0;
   return (
     <div className="flex flex-col gap-4">
@@ -131,6 +139,11 @@ export function UsageView({ ev, it, shown }: { ev: IncidentEvidence; it: Inciden
           </section>
         );
       })}
+      {more > 0 ? (
+        <button type="button" onClick={() => setAll(true)} className="self-start rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-semibold text-ink hover:bg-raised">
+          Pod {more}개 더 보기
+        </button>
+      ) : null}
     </div>
   );
 }

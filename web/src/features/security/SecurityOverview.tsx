@@ -96,8 +96,9 @@ export function SecurityOverview() {
   const failed = sources.filter((s) => s.query.isError && !s.query.data).map((s) => s.name);
   const pending = sources.some((s) => s.query.isLoading);
   const size = { width: 17, height: 17 };
-  const none = held.length + critical.length + waiting.length + violations.length === 0;
   const refusedTotal = rows.reduce((n, r) => n + r.refused, 0);
+  // 먼저 볼 것: 격리 → 판단 → 위반(Kyverno, Pod 보안 기준) → 제안
+  const none = held.length + critical.length + waiting.length + violations.length + refusedTotal === 0;
   const targets = new Set(violations.map((v) => v.target.uid || `${v.target.namespace}/${v.target.name}`)).size;
   return (
     <div className="mx-auto flex max-w-[1160px] flex-col gap-6 p-5">
@@ -120,8 +121,9 @@ export function SecurityOverview() {
           <ul>
             {held.length > 0 ? <Todo view="quarantine" icon={<ShieldIcon {...size} />} tone={HOT} title={`격리된 채 남은 파드 ${held.length}개`} detail={held.map((q) => `${q.pod.namespace}/${q.pod.name}${q.reason ? `, ${q.reason}` : ""}`).join(" · ")} /> : null}
             {critical.length > 0 ? <Todo view="runtime" icon={<WarnIcon {...size} />} tone={HOT} title={`심각으로 판단한 세션 ${critical.length}건`} detail={critical.map((j) => `${j.namespace}/${j.pod}${j.reasons[0] ? `, ${j.reasons[0].text}` : ""}`).join(" · ")} /> : null}
-            {waiting.length > 0 ? <Todo view="proposals" icon={<PullRequestIcon {...size} />} tone={WARM} title={`결정을 기다리는 정책 제안 ${waiting.length}개`} detail={waiting.map((p) => p.title).join(" · ")} /> : null}
             {violations.length > 0 ? <Todo view="kyverno" icon={<WarnIcon {...size} />} tone={WARM} title={`Kyverno 검사를 통과하지 못한 워크로드 ${targets}개`} detail={[...new Set(violations.map((v) => v.policy))].map((policy) => `${policy}: ${[...new Set(violations.filter((v) => v.policy === policy).map((v) => v.target.name))].join(", ")}`).join(" · ")} /> : null}
+            {refusedTotal > 0 ? <Todo view="pods" icon={<WarnIcon {...size} />} tone={WARM} title={`Pod 보안 기준(baseline)을 지키지 않는 앱 ${refusedTotal}개`} detail={rows.filter((r) => r.refused > 0).map((r) => `${namespaceLabel(r.namespace)} ${r.refused}개`).join(" · ")} /> : null}
+            {waiting.length > 0 ? <Todo view="proposals" icon={<PullRequestIcon {...size} />} tone={WARM} title={`결정을 기다리는 정책 제안 ${waiting.length}개`} detail={waiting.map((p) => p.title).join(" · ")} /> : null}
           </ul>
           {failed.length > 0 ? <p className={`px-5 py-3 text-sm text-ink-3 ${none ? "" : "border-t border-line"}`}>{`읽지 못했거나 볼 권한이 없는 것: ${failed.join(", ")}`}</p> : null}
         </div>
