@@ -172,6 +172,16 @@ export default function TerminalPage() {
                     </button>
                   </span>
                 ))}
+                {/* 브라우저 탭처럼: + 는 지금 고른 네임스페이스로 kubectl 터미널을 하나 더 */}
+                <button
+                  type="button"
+                  aria-label={`kubectl 터미널 하나 더 (${namespace})`}
+                  title={`kubectl · ${namespace} 새 탭`}
+                  onClick={() => add({ kind: "kubectl", namespace })}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-lg text-ink-2 hover:bg-raised hover:text-ink"
+                >
+                  +
+                </button>
               </div>
               {tabs.map((t) => (
                 <div

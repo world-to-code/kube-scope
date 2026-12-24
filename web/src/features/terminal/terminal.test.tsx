@@ -153,6 +153,10 @@ it("kubectl 터미널을 고른 네임스페이스로 열고, 탭으로 오가�
   expect(within(log).getByText("Ctrl-C 로 버림")).toBeInTheDocument();
   expect(within(log).getByText("DELETE /api/v1/namespaces/demo/pods/web")).toBeInTheDocument();
   expect(within(log).getByText("Secret")).toBeInTheDocument();
+
+  // + 는 같은 네임스페이스로 탭을 하나 더 연다
+  await user.click(screen.getByRole("button", { name: "kubectl 터미널 하나 더 (demo)" }));
+  expect(await screen.findAllByRole("tab", { name: "kubectl · demo" })).toHaveLength(2);
 });
 
 it("권한이 없으면 권한 요청으로, 꺼져 있으면 켜는 방법을 알린다", async () => {
