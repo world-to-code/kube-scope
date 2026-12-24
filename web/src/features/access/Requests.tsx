@@ -126,32 +126,38 @@ function RequestRow({ r, me, units, mine }: { r: AccessRequest; me: AccessMe; un
   const decided = parseTime(r.decidedAt);
   const label = me.catalog.find((p) => p.id === r.permission)?.label ?? r.permission;
   return (
-    <li className="flex flex-col gap-2 px-5 py-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className={`rounded-full px-2 py-px text-xs font-bold ${STATUS[r.status].color}`}>{STATUS[r.status].text}</span>
-        <strong className="text-ink">{mine ? label : `${r.userName}: ${label}`}</strong>
-        <span className="text-sm text-ink-3">{`${minutesText(r.minutes)} 동안`}</span>
-      </div>
-      <p className="text-sm break-all text-ink-2">{grantScopeText(r.permission, r.scope, me.catalog, units)}</p>
-      <p className="text-sm break-all text-ink">{`이유: ${r.reason}`}</p>
-      <p className="tnum text-xs text-ink-3">
-        {created === null ? r.createdAt : `${formatFull(created)} 요청`}
-        {decided === null ? "" : ` · ${formatFull(decided)} 결정`}
-        {r.note ? ` · 메모: ${r.note}` : ""}
-      </p>
-      {r.canDecide ? (
+    <li className="grid gap-x-6 gap-y-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(240px,320px)]">
+      <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
-          <input aria-label={`${r.userName}의 요청에 남길 메모`} placeholder="메모 (선택)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={`${FIELD} max-w-[320px]`} />
-          <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessRequestDecide(r.id, true, note.trim()))} className={PRIMARY}>
-            {`승인 (${minutesText(r.minutes)})`}
-          </button>
-          <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessRequestDecide(r.id, false, note.trim()))} className={`${BUTTON} hover:border-st-error hover:text-st-error`}>
-            거절
-          </button>
+          <span className={`rounded-full px-2 py-px text-xs font-bold ${STATUS[r.status].color}`}>{STATUS[r.status].text}</span>
+          <strong className="text-ink">{mine ? label : `${r.userName}: ${label}`}</strong>
+          <span className="text-sm text-ink-3">{`${minutesText(r.minutes)} 동안`}</span>
         </div>
-      ) : null}
-      {mine && r.status === "pending" ? (
-        <div>
+        <p className="font-mono text-xs break-all text-ink-2">{grantScopeText(r.permission, r.scope, me.catalog, units)}</p>
+        <p className="mt-1 rounded-md bg-sunken px-3 py-2 text-sm break-all text-ink">
+          <span className="sr-only">이유: </span>
+          {r.reason}
+        </p>
+        <p className="tnum text-xs text-ink-3">
+          {created === null ? r.createdAt : `${formatFull(created)} 요청`}
+          {decided === null ? "" : ` · ${formatFull(decided)} 결정`}
+          {r.note ? ` · 메모: ${r.note}` : ""}
+        </p>
+      </div>
+      {r.canDecide ? (
+        <div className="flex flex-col gap-2 md:self-center">
+          <input aria-label={`${r.userName}의 요청에 남길 메모`} placeholder="메모 (선택, 요청한 사람이 봅니다)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={FIELD} />
+          <div className="flex gap-2">
+            <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessRequestDecide(r.id, true, note.trim()))} className={`${PRIMARY} flex-1 justify-center`}>
+              {`승인 (${minutesText(r.minutes)})`}
+            </button>
+            <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessRequestDecide(r.id, false, note.trim()))} className={`${BUTTON} hover:border-st-error hover:text-st-error`}>
+              거절
+            </button>
+          </div>
+        </div>
+      ) : mine && r.status === "pending" ? (
+        <div className="md:self-center md:justify-self-end">
           <button type="button" disabled={change.isPending} onClick={() => change.mutate(() => api.accessChange("DELETE", `/requests/${encodeURIComponent(r.id)}`))} className={BUTTON}>
             요청 거두기
           </button>
@@ -222,7 +228,7 @@ export function Requests({ me, units }: { me: AccessMe; units: readonly AccessUn
         )}
       </div>
       {asking ? (
-        <EditorSheet title="권한 요청하기" onClose={() => setAsking(false)}>
+        <EditorSheet title="권한 요청하기" size="md" onClose={() => setAsking(false)}>
           <RequestForm me={me} ttlHours={requests.data.ttlHours} />
         </EditorSheet>
       ) : null}

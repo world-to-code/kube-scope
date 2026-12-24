@@ -16,11 +16,11 @@ import {
 import { FIELD } from "./parts";
 
 const CHIP =
-  "inline-flex h-7 items-center gap-1 rounded-full bg-accent-soft pl-2.5 pr-1 text-xs font-bold text-accent";
+  "inline-flex h-7 items-center gap-1 rounded-md border border-line bg-sunken pl-2.5 pr-1 text-xs font-semibold text-ink";
 const PILL =
   "inline-flex h-8 items-center rounded-full border px-3 text-xs font-bold";
 const pill = (on: boolean) =>
-  `${PILL} ${on ? "border-accent bg-accent text-accent-ink" : "border-line-strong bg-surface text-ink-2 hover:bg-raised"}`;
+  `${PILL} ${on ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink disabled:opacity-50"}`;
 
 const EXPIRY = [
   ["1시간", 3600_000],
@@ -38,13 +38,12 @@ function localTime(iso: string): string {
     .slice(0, 16);
 }
 
-function Step({
-  n,
+/** 한 줄: 왼쪽에 무엇을 고르는지, 오른쪽에 고르는 칸. */
+function Row({
   title,
   hint,
   children,
 }: {
-  n: number;
   title: string;
   hint?: string;
   children: ReactNode;
@@ -52,21 +51,15 @@ function Step({
   return (
     <section
       aria-label={title}
-      className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4"
+      className="grid gap-x-6 gap-y-2 border-b border-line py-5 first:pt-1 last:border-b-0 md:grid-cols-[148px_minmax(0,1fr)]"
     >
-      <div className="flex items-baseline gap-2">
-        <span
-          aria-hidden
-          className="grid size-6 shrink-0 place-items-center rounded-full bg-ink text-xs font-bold text-surface"
-        >
-          {n}
-        </span>
-        <div className="min-w-0">
-          <h4 className="text-sm font-bold text-ink">{title}</h4>
-          {hint ? <p className="text-xs text-ink-3">{hint}</p> : null}
-        </div>
+      <div className="min-w-0">
+        <h4 className="text-sm font-bold text-ink">{title}</h4>
+        {hint ? (
+          <p className="mt-0.5 text-xs leading-5 text-ink-3">{hint}</p>
+        ) : null}
       </div>
-      {children}
+      <div className="flex min-w-0 flex-col gap-3">{children}</div>
     </section>
   );
 }
@@ -93,7 +86,7 @@ function Chips({
             type="button"
             aria-label={`${text(v)} 빼기`}
             onClick={() => onRemove(v)}
-            className="grid size-5 place-items-center rounded-full hover:bg-accent hover:text-accent-ink"
+            className="grid size-5 place-items-center rounded text-ink-3 hover:bg-raised hover:text-ink"
           >
             ×
           </button>
@@ -115,11 +108,13 @@ const toggleIn = (list: readonly string[], v: string, on: boolean) =>
  * 대상은 종류(묶음)로 고르거나, 앱 하나를 고르면 그 앱이 만든 것과 이어진 Service, ConfigMap 등을 함께 고른다.
  */
 export function QuickGrant({
+  who,
   state,
   derived,
   offered,
   onChange,
 }: {
+  who: string;
   state: QuickState;
   derived: QuickDerived;
   offered: readonly AccessPermission[];
@@ -150,6 +145,19 @@ export function QuickGrant({
     ),
   );
   // 고른 대상 가운데 이 동작을 쓸 수 있는 것의 수. "모든 종류" 는 그 동작의 종류로 나뉘므로 언제나 맞는다.
+  const where =
+    state.how === "app"
+      ? (single ?? "(네임스페이스 하나를 고르세요)")
+      : state.namespaces.length === 0
+        ? "(네임스페이스를 고르세요)"
+        : state.namespaces.map((v) => (v === ANY ? "모든 네임스페이스" : v)).join(", ");
+  const names = [...new Set(targets.map((t) => t.label))];
+  const what =
+    names.length === 0
+      ? "(대상을 고르세요)"
+      : names.length > 4
+        ? `${names.slice(0, 4).join(", ")} 외 ${names.length - 4}개`
+        : names.join(", ");
   const fits = (p: AccessPermission) =>
     targets.filter(
       (t) =>
@@ -158,12 +166,11 @@ export function QuickGrant({
     ).length;
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <div className="flex min-w-0 flex-col gap-4">
-        <Step
-          n={1}
+    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="flex min-w-0 flex-col">
+        <Row
           title="어디에"
-          hint="여러 곳을 고를 수 있습니다. team-* 처럼 입력하면 나중에 생기는 것도 들어갑니다."
+          hint="여러 곳을 고를 수 있습니다. team-* 처럼 쓰면 나중에 생기는 곳도 들어갑니다."
         >
           <Combobox
             label="네임스페이스 추가"
@@ -199,13 +206,13 @@ export function QuickGrant({
               set({ namespaces: toggleIn(state.namespaces, v, false) })
             }
           />
-        </Step>
+        </Row>
 
-        <Step n={2} title="무엇에">
+        <Row title="무엇에">
           <div
             role="radiogroup"
             aria-label="대상 고르는 방법"
-            className="flex flex-wrap gap-1"
+            className="inline-flex w-fit rounded-md border border-line-strong p-0.5"
           >
             {(
               [
@@ -219,7 +226,7 @@ export function QuickGrant({
                 role="radio"
                 aria-checked={state.how === how}
                 onClick={() => set({ how })}
-                className={pill(state.how === how)}
+                className={`h-8 rounded px-3 text-sm font-semibold ${state.how === how ? "bg-raised text-ink ring-1 ring-line-strong" : "text-ink-2 hover:bg-raised"}`}
               >
                 {label}
               </button>
@@ -409,12 +416,11 @@ export function QuickGrant({
               ) : null}
             </>
           )}
-        </Step>
+        </Row>
 
-        <Step
-          n={3}
+        <Row
           title="무엇을 할 수 있게"
-          hint="묶음을 누르면 그 동작들이 골라지고, 아래에서 하나씩 더하거나 뺄 수 있습니다."
+          hint="묶음을 누르면 그 동작들이 골라집니다. 아래에서 하나씩 더하거나 뺍니다."
         >
           <div
             className="flex flex-wrap gap-1.5"
@@ -466,7 +472,7 @@ export function QuickGrant({
                   return (
                     <label
                       key={p.id}
-                      className="flex min-h-8 items-center gap-2 text-sm text-ink"
+                      className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm text-ink"
                     >
                       <input
                         type="checkbox"
@@ -481,9 +487,9 @@ export function QuickGrant({
                           })
                         }
                       />
-                      <span>{p.label}</span>
+                      <span className="whitespace-nowrap">{p.label}</span>
                       {p.change ? (
-                        <span className="rounded-full bg-st-degraded-soft px-1.5 py-px text-2xs font-bold text-st-degraded">
+                        <span className="whitespace-nowrap rounded-full bg-st-degraded-soft px-1.5 py-px text-2xs font-bold text-st-degraded">
                           바꿈
                         </span>
                       ) : null}
@@ -500,11 +506,10 @@ export function QuickGrant({
               </fieldset>
             ))}
           </div>
-        </Step>
+        </Row>
 
-        <Step
-          n={4}
-          title="얼마나"
+        <Row
+          title="언제까지"
           hint={
             change
               ? "바뀜 표시가 있는 동작은 만료를 꼭 정해야 하고, 30일을 넘길 수 없습니다."
@@ -565,41 +570,38 @@ export function QuickGrant({
               다른 사람에게 나눠 줄 수 있게
             </Toggle>
           </div>
-        </Step>
+        </Row>
       </div>
       <section
         aria-label="고른 것 요약"
-        className={`rounded-lg border p-4 text-sm lg:sticky lg:top-2 ${result.count > QUICK_MAX ? "border-st-error" : "border-accent"} bg-surface`}
+        className={`rounded-lg border bg-surface p-4 text-sm lg:sticky lg:top-0 ${result.count > QUICK_MAX ? "border-st-error" : "border-line"}`}
       >
         <p className="text-base font-bold text-ink">{`권한 ${result.count}개를 줍니다`}</p>
-        {/* 문장으로: 어디서 · 무엇을 · 언제까지, 그리고 할 수 없는 것 */}
-        <dl className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-1">
-          <dt className="text-ink-3">어디서</dt>
-          <dd className="break-words text-ink">
-            {state.how === "app" ? (single ?? "네임스페이스 하나를 고르세요") : state.namespaces.length === 0 ? "고르지 않음" : state.namespaces.join(", ")}
-          </dd>
-          <dt className="text-ink-3">무엇을</dt>
-          <dd className="break-words text-ink">{chosen.length === 0 ? "고르지 않음" : chosen.map((p) => p.label).join(", ")}</dd>
-          <dt className="text-ink-3">언제까지</dt>
-          <dd className="text-ink">{state.expires ? new Date(state.expires).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" }) : "기한 없음"}</dd>
-        </dl>
+        {/* 문장으로: 누구에게 · 어디서 · 무엇에 · 무엇을 · 언제까지 */}
+        <p className="mt-2 leading-7 text-ink-2">
+          <b className="font-semibold text-ink">{who}</b>에게{" "}
+          <b className="font-semibold text-ink">{where}</b>에서{" "}
+          <b className="font-semibold text-ink">{what}</b>에 대한{" "}
+          <b className="font-semibold text-ink">{chosen.length === 0 ? "(동작을 고르세요)" : chosen.map((p) => p.label).join(", ")}</b> 권한을{" "}
+          <b className="font-semibold text-ink">{state.expires ? `${new Date(state.expires).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })}까지` : "기한 없이"}</b> 줍니다.
+        </p>
         {chosen.length > 0 && left.length > 0 ? (
-          <p className="mt-1 text-ink-3">{`할 수 없는 것: ${left.slice(0, 4).map((p) => p.label).join(", ")}${left.length > 4 ? ` 외 ${left.length - 4}개` : ""}`}</p>
+          <p className="mt-2 text-ink-2">{`할 수 없는 것: ${left.slice(0, 4).map((p) => p.label).join(", ")}${left.length > 4 ? ` 외 ${left.length - 4}개` : ""}`}</p>
         ) : null}
-        <p className="mt-1 text-ink-2">
+        <p className="mt-3 border-t border-line pt-3 text-xs text-ink-3">
           {`네임스페이스 ${state.how === "app" ? (single ? 1 : 0) : state.namespaces.length}곳 × 대상 ${targets.length}개 × 동작 ${state.actions.length}개`}
         </p>
         {result.skipped > 0 ? (
-          <p className="mt-1 text-ink-3">{`동작이 맞지 않는 조합 ${result.skipped}개는 뺐습니다. 예: 로그 보기는 Pod에만, 재시작은 워크로드에만 씁니다.`}</p>
+          <p className="mt-1 text-xs text-ink-3">{`동작이 맞지 않는 조합 ${result.skipped}개는 뺐습니다. 예: 로그 보기는 Pod에만, 재시작은 워크로드에만 씁니다.`}</p>
         ) : null}
         {result.held > 0 ? (
-          <p className="mt-1 text-ink-3">{`이미 받은 권한 ${result.held}개는 다시 주지 않습니다.`}</p>
+          <p className="mt-1 text-xs text-ink-3">{`이미 받은 권한 ${result.held}개는 다시 주지 않습니다.`}</p>
         ) : null}
         {result.count > QUICK_MAX ? (
           <p className="mt-1 font-semibold text-st-error">{`한 번에 ${QUICK_MAX}개까지 줄 수 있습니다. 모든 종류나 * 패턴으로 묶으면 수가 줄어듭니다.`}</p>
         ) : null}
         {targets.length > 0 && state.how === "app" ? (
-          <p className="mt-1 break-words text-ink-3">{`대상: ${targets.map((t) => t.label).join(", ")}`}</p>
+          <p className="mt-1 break-words text-xs text-ink-3">{`대상: ${targets.map((t) => t.label).join(", ")}`}</p>
         ) : null}
       </section>
     </div>

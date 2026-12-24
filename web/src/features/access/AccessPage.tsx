@@ -157,7 +157,10 @@ function Members({ d, kind, id, unitOf }: { d: AccessDirectory; kind: Kind; id: 
   );
 }
 
+type Part = "grants" | "check" | "login" | "members";
+
 function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; now: number; kind: Kind; id: string }) {
+  const [params, setParams] = useSearchParams();
   const [renaming, setRenaming] = useState(false);
   const [giving, setGiving] = useState(false);
   const [assigning, setAssigning] = useState(false);
@@ -172,15 +175,34 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
   // 역할로 받은 권한은 할당 아래에 보이고 따로 거두지 않는다
   const grants = grantsOf(d, kind, id).filter((g) => !g.assignment);
   const assignments = (d.assignments ?? []).filter((a) => a[kind] === id);
+  const membersOf = kind === "group" ? d.members.filter((m) => m.group === id).length : d.members.filter((m) => m.user === id).length;
+  const parts: { key: Part; label: string }[] = [
+    { key: "grants", label: "권한" },
+    ...(user && !user.root ? [{ key: "check" as const, label: "할 수 있는지 확인" }] : []),
+    ...(user && (can("user.invite") || me.root || can("user.disable")) ? [{ key: "login" as const, label: "로그인과 토큰" }] : []),
+    { key: "members", label: `${kind === "group" ? "구성원" : "들어 있는 그룹"} ${membersOf}` },
+  ];
+  const asked = params.get("part");
+  const part: Part = parts.find((t) => t.key === asked)?.key ?? "grants";
+  const go = (v: Part) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        if (v === "grants") n.delete("part");
+        else n.set("part", v);
+        return n;
+      },
+      { replace: true },
+    );
   const revokeWarning = (g: AccessGrant) => {
     const n = dependents(d.grants, g.id ?? "");
     return n > 0 ? `여기서 나온 권한도 사라집니다 (보이는 것만 ${n}개).` : "여기서 나온 권한이 있으면 함께 사라집니다.";
   };
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface px-5 py-4">
-        <div>
-          <p className="text-sm text-ink-3">{`${KIND_TEXT[kind]} · ${unitOf(item.unit)?.name ?? ""}`}</p>
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 rounded-lg border border-line bg-surface px-5 py-4">
+        <div className="min-w-0">
+          <p className="text-xs text-ink-3">{`${KIND_TEXT[kind]} · ${unitOf(item.unit)?.name ?? ""}`}</p>
           <h2 className="flex flex-wrap items-center gap-2 text-xl font-bold break-all text-ink">
             {item.name}
             {user?.root ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">최고 관리자</span> : null}
@@ -207,7 +229,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
                 <summary aria-label="더 보기" title="더 보기" className={`${BUTTON} w-9 cursor-pointer list-none justify-center px-0 [&::-webkit-details-marker]:hidden`}>
                   <MoreIcon />
                 </summary>
-                <div className="absolute left-0 z-20 mt-1 flex w-80 flex-col items-start gap-2 rounded-lg border border-line bg-surface p-2.5 shadow-pop">
+                <div className="absolute right-0 z-20 mt-1 flex w-80 flex-col items-start gap-2 rounded-lg border border-line bg-surface p-2.5 shadow-pop">
                   {user && (user.sessions ?? 0) > 0 && (can("user.disable") || user.id === me.id) ? (
                     <Confirm
                       label="강제 로그아웃"
@@ -238,10 +260,23 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
 
       {!user?.root ? <Abilities d={d} me={me} kind={kind} id={id} /> : null}
 
-      {user && (me.root || can("user.disable")) ? (
-        <Tokens user={user.id} name={item.name} canCreate={me.root} canRevoke now={now} />
-      ) : null}
+      <div role="tablist" aria-label={`${item.name} 자세히`} className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
+        {parts.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={part === t.key}
+            onClick={() => go(t.key)}
+            className={`-mb-px inline-flex h-10 shrink-0 items-center border-b-2 px-3 text-sm font-semibold ${part === t.key ? "border-ink font-bold text-ink" : "border-transparent text-ink-2 hover:text-ink"}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
+      {part === "grants" ? (
+        <>
       {!user?.root && (assignments.length > 0 || (can("grant.create") && (d.roles ?? []).length > 0)) ? (
         <Section
           title={`역할 ${assignments.length}개`}
@@ -254,7 +289,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
           }
         >
           {assigning ? (
-            <EditorSheet title={`${item.name}에게 역할 할당`} onClose={() => setAssigning(false)}>
+            <EditorSheet title={`${item.name}에게 역할 할당`} size="md" onClose={() => setAssigning(false)}>
               <AssignForm me={me} d={d} subject={kind === "user" ? { user: id } : { group: id }} onDone={() => setAssigning(false)} />
             </EditorSheet>
           ) : null}
@@ -290,7 +325,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
       >
         {giving ? (
           <EditorSheet title={`${item.name}에게 권한 주기·고치기`} onClose={() => setGiving(false)}>
-            <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} existing={grants} canRevoke={can("grant.revoke")} onDone={() => setGiving(false)} />
+            <PolicyEditor me={me} units={d.units} who={item.name} target={kind === "user" ? { user: id } : { group: id }} existing={grants} canRevoke={can("grant.revoke")} onDone={() => setGiving(false)} />
           </EditorSheet>
         ) : null}
         {user?.root ? (
@@ -327,13 +362,21 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
           </ul>
         )}
       </Section>
-      {user && !user.root ? (
-        <Section title="할 수 있는 일 확인 (dry-run)">
+        </>
+      ) : part === "check" && user ? (
+        <Section title="할 수 있는지 확인 (dry-run)">
           <CheckPanel me={me} units={d.units} user={user.id} />
         </Section>
-      ) : null}
-      {user && can("user.invite") ? <Identity user={user} /> : null}
-      <Members key={`${kind}-${id}`} d={d} kind={kind} id={id} unitOf={unitOf} />
+      ) : part === "login" && user ? (
+        <>
+          {can("user.invite") ? <Identity user={user} /> : null}
+      {user && (me.root || can("user.disable")) ? (
+            <Tokens user={user.id} name={item.name} canCreate={me.root} canRevoke now={now} />
+          ) : null}
+        </>
+      ) : (
+        <Members key={`${kind}-${id}`} d={d} kind={kind} id={id} unitOf={unitOf} />
+      )}
     </div>
   );
 }
@@ -372,7 +415,7 @@ function PresenceText({ user, now }: { user: AccessUser; now: number }) {
     p === "online" ? `접속 중 · 세션 ${user.sessions}개 · 마지막 활동 ${seen}` : p === "idle" ? `로그인 유지 중 · 세션 ${user.sessions}개 · 마지막 활동 ${seen}` : "로그인한 세션 없음";
   return (
     <p className="mt-1 flex items-center gap-2 text-sm text-ink-2">
-      <PresenceDot user={user} now={now} />
+      {p === "offline" ? null : <PresenceDot user={user} now={now} />}
       {text}
     </p>
   );

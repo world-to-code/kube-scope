@@ -199,7 +199,7 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
   return (
     <form
       aria-label={role ? "역할 고치기" : "역할 만들기"}
-      className="flex flex-col gap-4 bg-raised px-4 py-4 sm:px-5"
+      className="flex flex-col gap-4 px-4 pt-5 sm:px-6"
       onSubmit={(e) => {
         e.preventDefault();
         void check();
@@ -234,12 +234,12 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
           </label>
         </div>
 
-        <p className="rounded-md bg-surface px-3 py-2 text-sm text-ink-2">
+        <p className="rounded-md bg-sunken px-3 py-2 text-sm text-ink-2">
           대상의 네임스페이스를 <b className="text-ink">할당할 때 정함</b>으로 두면 같은 역할을 네임스페이스마다 줄 수 있습니다. 만료는 할당할 때 정하고, 바꾸는 동작이 들어 있으면 꼭 정해야 합니다. 역할에는 내가 나눠 줄 수 있는 권한만 담을 수 있습니다.
         </p>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div role="group" aria-label="입력 방법" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="입력 방법" className="inline-flex w-fit flex-wrap rounded-md border border-line-strong p-0.5">
             {(
               [
                 ["form", "하나씩 고르기"],
@@ -247,7 +247,7 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
                 ["json", "JSON"],
               ] as const
             ).map(([m, label]) => (
-              <button key={m} type="button" aria-pressed={mode === m} onClick={() => void switchTo(m)} className={`h-9 rounded-md px-3 text-sm font-bold ${mode === m ? "bg-ink text-surface" : "text-ink-2 hover:bg-surface"}`}>
+              <button key={m} type="button" aria-pressed={mode === m} onClick={() => void switchTo(m)} className={`h-8 rounded px-3 text-sm font-semibold ${mode === m ? "bg-raised text-ink ring-1 ring-line-strong" : "text-ink-2 hover:bg-raised"}`}>
                 {label}
               </button>
             ))}
@@ -350,7 +350,7 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
           {problem}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
         {allowed ? (
           <button type="button" disabled={busy} onClick={save} className={PRIMARY}>
             {role ? "역할 저장" : "역할 만들기"}
@@ -549,7 +549,7 @@ export function AssignForm({ me, d, subject, onDone }: { me: AccessMe; d: Access
   return (
     <form
       aria-label="역할 할당"
-      className="flex flex-col gap-4 bg-raised px-4 py-4 sm:px-5"
+      className="flex flex-col gap-4 px-4 pt-5 sm:px-6"
       onSubmit={(e) => {
         e.preventDefault();
         void check();
@@ -668,7 +668,7 @@ export function AssignForm({ me, d, subject, onDone }: { me: AccessMe; d: Access
           {problem}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
         {allowed ? (
           <button type="button" disabled={busy} onClick={assign} className={PRIMARY}>
             역할 할당

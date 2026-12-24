@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { catalogKindsQuery, metaQuery } from "../../api/queries";
@@ -115,6 +115,7 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
   onChange: (next: AccessStatement) => void;
   onRemove: (() => void) | null;
 }) {
+  const actionsId = useId();
   const management = isManagement(value);
   const cluster = isCluster(value, offered);
   const shown = offered.filter(
@@ -150,8 +151,19 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
           값, 로그, YAML 을 읽거나 워크로드를 바꾸려면 KubeScope 권한과 이 권한이 모두 있어야 합니다. 이 권한만으로는 KubeScope 에 아무것도 보이지 않습니다. 받은 사람의 신원에 고른 동작의 권한이 네임스페이스 전체에 생기고, 이름이나 키로 좁히는 일은 KubeScope 권한이 합니다.
         </p>
       ) : null}
+      <div className="grid gap-x-6 gap-y-2 border-t border-line pt-4 md:grid-cols-[148px_minmax(0,1fr)]">
+        <h5 className="text-sm font-bold text-ink">{management ? "관리 영역" : cluster ? "네임스페이스" : "대상"}</h5>
+        <div className="flex min-w-0 flex-col gap-2">
       {value.resources.map((r, i) => (
-        <div key={i} className="flex flex-col gap-2 border-l-2 border-line-strong pl-3">
+        <div key={i} className={value.resources.length > 1 ? "flex flex-col gap-2 rounded-md border border-line p-3" : "flex flex-col gap-2"}>
+          {value.resources.length > 1 ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-ink-3">{`대상 ${i + 1}`}</span>
+              <button type="button" aria-label={`대상 ${i + 1} 빼기`} onClick={() => setResources(value.resources.filter((_, j) => j !== i))} className="h-7 rounded px-2 text-xs font-semibold text-ink-2 hover:bg-raised hover:text-ink">
+                빼기
+              </button>
+            </div>
+          ) : null}
           {management ? (
             <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
               관리 영역
@@ -169,19 +181,17 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
           ) : (
             <TargetFields scope={r} keyed={keyed} label={`대상 ${i + 1}`} assign={forRole} onChange={(next) => setResources(value.resources.map((v, j) => (j === i ? next : v)))} />
           )}
-          {value.resources.length > 1 ? (
-            <button type="button" aria-label={`대상 ${i + 1} 빼기`} onClick={() => setResources(value.resources.filter((_, j) => j !== i))} className={`${BUTTON} self-start`}>
-              이 대상 빼기
-            </button>
-          ) : null}
         </div>
       ))}
       <button type="button" onClick={() => setResources([...value.resources, management ? inUnit() : cluster ? clusterScope(UNSET) : target()])} className={`${BUTTON} self-start`}>
         대상 추가
       </button>
+        </div>
+      </div>
 
-      <fieldset>
-        <legend className="mb-1.5 text-sm font-semibold text-ink-2">허용할 동작</legend>
+      <div role="group" aria-labelledby={actionsId} className="grid gap-x-6 gap-y-2 border-t border-line pt-4 md:grid-cols-[148px_minmax(0,1fr)]">
+        <h5 id={actionsId} className="text-sm font-bold text-ink">허용할 동작</h5>
+        <div className="min-w-0">
         {held.size > 0 ? (
           <p className="mb-2 text-xs text-ink-3">
             {canRevoke ? "이 대상에 이미 받은 권한은 체크된 채로 나옵니다. 체크를 풀면 저장할 때 거둡니다." : "이 대상에 이미 받은 권한은 체크된 채로 나옵니다. 거둘 권한은 없습니다."}
@@ -210,8 +220,11 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
             );
           })}
         </div>
-      </fieldset>
+        </div>
+      </div>
 
+      <div className="grid gap-x-6 gap-y-2 border-t border-line pt-4 md:grid-cols-[148px_minmax(0,1fr)]">
+        <h5 className="text-sm font-bold text-ink">{forRole ? "나눠 주기" : "언제까지"}</h5>
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         {forRole ? null : (
         <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
@@ -231,6 +244,7 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
           다른 사람에게 나눠 줄 수 있게
         </Toggle>
       </div>
+      </div>
     </section>
   );
 }
@@ -239,8 +253,10 @@ export function StatementFields({ value, index, offered, units, held, dropped, c
  * 권한을 화면이나 글(YAML, JSON)로 정하고, 서버에서 확인한 뒤 한 번에 준다.
  * 화면과 글은 같은 정책(statements)을 보여 준다. 확인한 뒤 고치면 다시 확인해야 줄 수 있다.
  */
-export function PolicyEditor({ me, units, target: to, existing = [], canRevoke = false, onDone }: {
+export function PolicyEditor({ me, units, target: to, who, existing = [], canRevoke = false, onDone }: {
   me: AccessMe;
+  /** 받는 사람이나 그룹의 보이는 이름. 요약 문장에 쓴다. */
+  who?: string;
   units: readonly AccessUnit[];
   target: { user: string } | { group: string };
   /** 받는 사람이 이미 가진 권한. 같은 대상을 고르면 체크된 채로 나오고, 풀면 거둔다. */
@@ -396,7 +412,7 @@ export function PolicyEditor({ me, units, target: to, existing = [], canRevoke =
   return (
     <form
       aria-label="권한 주기"
-      className="flex flex-col gap-4 bg-raised px-4 py-4 sm:px-5"
+      className="flex flex-col gap-4 px-4 pt-4 sm:px-6"
       onSubmit={(e) => {
         e.preventDefault();
         void check();
@@ -405,7 +421,7 @@ export function PolicyEditor({ me, units, target: to, existing = [], canRevoke =
       {/* 확인하거나 저장하는 동안 고치면 확인한 것과 보이는 것이 달라진다. */}
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div role="group" aria-label="입력 방법" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="입력 방법" className="inline-flex flex-wrap rounded-md border border-line-strong p-0.5">
             {MODES.map((m) => (
               <button
                 key={m.mode}
@@ -413,7 +429,7 @@ export function PolicyEditor({ me, units, target: to, existing = [], canRevoke =
                 aria-pressed={mode === m.mode}
                 title={m.hint}
                 onClick={() => void switchTo(m.mode)}
-                className={`h-9 rounded-md px-3 text-sm font-bold ${mode === m.mode ? "bg-ink text-surface" : "text-ink-2 hover:bg-surface"}`}
+                className={`h-8 rounded px-3 text-sm font-semibold ${mode === m.mode ? "bg-raised text-ink ring-1 ring-line-strong" : "text-ink-2 hover:bg-raised"}`}
               >
                 {m.label}
               </button>
@@ -440,6 +456,7 @@ export function PolicyEditor({ me, units, target: to, existing = [], canRevoke =
 
         {mode === "quick" ? (
           <QuickGrant
+            who={who ?? ("user" in to ? to.user : to.group)}
             state={quick}
             derived={derived}
             offered={offered}
@@ -594,7 +611,7 @@ export function PolicyEditor({ me, units, target: to, existing = [], canRevoke =
           {problem}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
         {allowed ? (
           <button type="button" disabled={busy} onClick={give} className={PRIMARY}>
             {summary(checked.items.length, checked.drops.length)}

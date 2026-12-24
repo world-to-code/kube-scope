@@ -219,7 +219,7 @@ describe("AccessPage", () => {
     expect(total.getByText("권한 17개를 줍니다")).toBeInTheDocument();
     expect(total.getByText("이미 받은 권한 1개는 다시 주지 않습니다.")).toBeInTheDocument();
     expect(total.getByText("shop, team-*")).toBeInTheDocument();
-    expect(total.getByText("기한 없음")).toBeInTheDocument();
+    expect(total.getByText("기한 없이")).toBeInTheDocument();
     expect(total.getByText(/^할 수 없는 것: /)).toBeInTheDocument();
     await user.click(form.getByRole("checkbox", { name: /ConfigMap 키 이름 보기/ }));
     expect(form.getByText("고른 대상에 쓸 수 없음")).toBeInTheDocument();
@@ -312,7 +312,7 @@ describe("AccessPage", () => {
   });
 
   it("할 수 있는 일을 실행하지 않고 확인하고, 근거와 쿠버네티스 권한을 보여 준다", async () => {
-    const user = setup(ME, "/access?subject=user:dev");
+    const user = setup(ME, "/access?subject=user:dev&part=check");
     const form = within(await screen.findByRole("form", { name: "할 수 있는 일 확인" }));
     expect(form.getByRole("button", { name: "확인" })).toBeDisabled();
     await user.type(form.getByRole("combobox", { name: "확인할 네임스페이스" }), "sh");
@@ -332,7 +332,7 @@ describe("AccessPage", () => {
     expect(await screen.findByRole("button", { name: "권한 요청 (1)" })).toBeInTheDocument();
     const decide = within(await screen.findByRole("region", { name: "결정할 요청" }));
     expect(decide.getByText("dev: 변경 이력 보기")).toBeInTheDocument();
-    expect(decide.getByText("이유: 장애 확인")).toBeInTheDocument();
+    expect(decide.getByText("장애 확인")).toBeInTheDocument();
     await user.type(decide.getByLabelText("dev의 요청에 남길 메모"), "30분 안에");
     await user.click(decide.getByRole("button", { name: "승인 (1시간)" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/requests/r1/approve", body: { note: "30분 안에" } }]));
@@ -505,7 +505,7 @@ describe("AccessPage", () => {
   });
 
   it("끌지 않고도 그룹에서 사람을 찾아 넣고, 사람에서 그룹을 옮긴다", async () => {
-    const user = setup(ME, "/access?subject=group:devs");
+    const user = setup(ME, "/access?subject=group:devs&part=members");
     const pick = await screen.findByRole("combobox", { name: "추가할 사용자" });
     await user.type(pick, "de{ArrowDown}{Enter}");
     expect(sent).toEqual([]); // 고르는 Enter 로 바로 넣지 않는다
@@ -580,7 +580,7 @@ describe("AccessPage", () => {
   });
 
   it("관리자는 다른 사람의 토큰을 지울 수 있지만 만들지는 못한다 (그 사람의 권한을 얻게 된다)", async () => {
-    setup(ME, "/access?subject=user:dev");
+    setup(ME, "/access?subject=user:dev&part=login");
     expect(await screen.findByRole("heading", { name: "API 토큰 0개" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "토큰 만들기" })).toBeNull();
   });
@@ -647,7 +647,7 @@ describe("AccessPage", () => {
   });
 
   it("초대 링크의 값은 서버로 보내지지 않는 # 뒤에 둔다", async () => {
-    const user = setup(ME, "/access?subject=user:dev");
+    const user = setup(ME, "/access?subject=user:dev&part=login");
     await user.click(await screen.findByRole("button", { name: "초대 링크 만들기" }));
     expect(await screen.findByLabelText("초대 링크")).toHaveValue(`${window.location.origin}/invite#tok`);
     expect(sent).toEqual([{ method: "POST", path: "/access/users/dev/invite", body: undefined }]);

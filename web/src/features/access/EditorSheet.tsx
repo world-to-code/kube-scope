@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
  * 창의 높이는 화면에 맞추고 안쪽만 스크롤한다 (요약 칸이 따라 내려온다).
  * Escape 나 바깥을 누르면 닫고, 닫으면 연 단추로 초점을 돌려준다.
  */
-export function EditorSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function EditorSheet({ title, onClose, children, size = "lg" }: { title: string; onClose: () => void; children: ReactNode; size?: "md" | "lg" }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -31,9 +31,9 @@ export function EditorSheet({ title, onClose, children }: { title: string; onClo
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className="pop-in relative flex max-h-full w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-line bg-raised shadow-pop outline-none"
+        className={`pop-in relative flex max-h-full w-full ${size === "md" ? "max-w-2xl" : "max-w-6xl"} flex-col overflow-hidden rounded-xl border border-line bg-surface shadow-pop outline-none`}
       >
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-5 py-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface px-6 py-3.5">
           <h3 className="text-base font-bold text-ink">{title}</h3>
           <button type="button" onClick={onClose} aria-label="닫기" className="grid size-8 place-items-center rounded-md text-lg text-ink-2 hover:bg-raised">
             ×
