@@ -62,6 +62,7 @@ type Summary struct {
 	Routes   *int64   `json:"routes,omitempty"`
 	Hosts    []string `json:"hosts,omitempty"`
 	Gateways []string `json:"gateways,omitempty"` // "네임스페이스/이름"
+	Backends []string `json:"backends,omitempty"` // HTTPRoute 가 보내는 Service: "이름:포트 비율%"
 
 	// Extra 는 한 종류에만 쓰는 값이다 (키는 docs/api.md).
 	Extra map[string]string `json:"extra,omitempty"`

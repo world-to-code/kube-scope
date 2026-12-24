@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -75,6 +77,8 @@ type routeRef struct {
 	Kind      string  `json:"kind"`
 	Namespace string  `json:"namespace"`
 	Name      string  `json:"name"`
+	Port      *int64  `json:"port"`
+	Weight    *int64  `json:"weight"`
 }
 
 // key 는 참조가 group/kind 인 리소스를 가리킬 때 그 (종류, 네임스페이스, 이름)이다.
@@ -207,5 +211,45 @@ func summarizePlatform(s *Summary, r store.ResourceRow) {
 				s.Gateways = append(s.Gateways, k[1]+"/"+k[2])
 			}
 		}
+		s.Backends = routeBackends(d, r.Namespace)
 	}
+}
+
+// routeBackends 는 경로가 보내는 Service 를 "이름:포트 비율%" 로 적는다. 다른 네임스페이스면 앞에 붙이고,
+// 한 규칙에 백엔드가 여럿일 때만 weight 로 비율을 붙인다 (weight 를 안 적으면 1). 같은 글은 한 번만.
+func routeBackends(d httpRouteDetail, home string) []string {
+	var out []string
+	for _, rule := range d.Spec.Rules {
+		var total int64
+		for _, b := range rule.Backends {
+			total += b.weight()
+		}
+		for _, b := range rule.Backends {
+			k, ok := b.key("", "Service", home)
+			if !ok {
+				continue
+			}
+			text := k[2]
+			if k[1] != home {
+				text = k[1] + "/" + text
+			}
+			if b.Port != nil {
+				text += ":" + strconv.FormatInt(*b.Port, 10)
+			}
+			if len(rule.Backends) > 1 && total > 0 {
+				text += " " + strconv.FormatInt((b.weight()*100+total/2)/total, 10) + "%"
+			}
+			if !slices.Contains(out, text) {
+				out = append(out, text)
+			}
+		}
+	}
+	return out
+}
+
+func (r routeRef) weight() int64 {
+	if r.Weight == nil {
+		return 1
+	}
+	return *r.Weight
 }
