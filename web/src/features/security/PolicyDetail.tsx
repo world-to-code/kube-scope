@@ -40,6 +40,8 @@ function useYaml(policy: NetworkPolicyInfo | undefined): string | null | undefin
 }
 
 /** 정책 상세: 규칙 · 변경 기록 · 적용 전 미리 보기. 오른쪽에 적용된 파드와 함께 걸린 정책 */
+const HEAD_BUTTON = "inline-flex h-9 items-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised";
+
 export default function PolicyDetail() {
   const { ns = "", name = "" } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -92,10 +94,23 @@ export default function PolicyDetail() {
     <div className="h-full overflow-y-auto bg-bg">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-5">
         {crumbs}
-        <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-2xl font-bold break-all text-ink">{policy.name}</h1>
-          <span className="rounded-full bg-raised px-2 py-px text-xs font-semibold text-ink-2">{policy.kind}</span>
-          <span className="tnum text-sm text-ink-2">{`파드 ${policy.pods.length}개에 적용`}</span>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="text-2xl font-bold break-all text-ink">{policy.name}</h1>
+            <span className="rounded-full bg-raised px-2 py-px text-xs font-semibold text-ink-2">{policy.kind}</span>
+            <span className="tnum text-sm text-ink-2">{`파드 ${policy.pods.length}개에 적용`}</span>
+          </div>
+          {/* 머리 동작: 자세히 보기(YAML·기록), 고치기(적용 전 미리 보기에서 시작해 수정안으로) */}
+          <div className="flex shrink-0 gap-2">
+            <Link to={`/inspect/${encodeURIComponent(policy.uid)}`} className={HEAD_BUTTON}>
+              자세히 보기
+            </Link>
+            {tab.id === "preview" ? null : (
+              <button type="button" onClick={() => pick("preview")} className={HEAD_BUTTON}>
+                고치기
+              </button>
+            )}
+          </div>
         </header>
         <div role="group" aria-label="정책 상세" className="flex gap-x-5 border-b border-line">
           {TABS.map((t) => (
