@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { clustersQuery } from "../../api/queries";
 import { CopyTextButton } from "../../components/CopyTextButton";
 import { useCluster } from "../../lib/cluster";
+import { connection } from "../../lib/clusterGlance";
 import { switchCluster } from "../../lib/switchCluster";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
@@ -49,22 +50,25 @@ export function Clusters() {
             const seen = parseTime(c.lastSeen);
             const createdAt = parseTime(c.createdAt);
             const viewing = c.local ? cluster === "" : cluster === c.id;
+            const link = connection(c, now);
+            const tone = link.live ? "bg-st-healthy" : seen === null ? "border border-ink-3" : "bg-st-degraded";
             return (
               <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
                 <div className="min-w-0 flex-1">
-                  <p className="font-bold break-all text-ink">
+                  <p className="flex flex-wrap items-center gap-x-2 font-bold break-all text-ink">
+                    <span role="img" aria-label={link.live ? "연결됨" : seen === null ? "연결 안 됨" : "끊김"} className={`size-2 shrink-0 rounded-full ${tone}`} />
                     {c.id}
-                    {c.local ? <span className="ml-2 text-xs font-semibold text-ink-3">이 KubeScope 가 설치된 클러스터</span> : null}
+                    {c.local ? <span className="text-xs font-semibold text-ink-3">이 KubeScope 가 설치된 클러스터</span> : null}
                   </p>
                   {c.local ? null : (
-                    <p className="text-sm text-ink-3">
-                      {seen === null ? "아직 연결한 적 없음" : <span title={formatFull(seen)}>{`마지막 연결 ${formatRelative(seen, now)}`}</span>}
+                    <p className="pl-4 text-sm text-ink-3">
+                      {seen === null ? "아직 연결한 적 없음" : <span title={formatFull(seen)} className={link.live ? "" : "font-semibold text-st-degraded"}>{link.live ? `연결됨 · 마지막 수신 ${formatRelative(seen, now)}` : `끊김 · 마지막 수신 ${formatRelative(seen, now)}`}</span>}
                       {createdAt !== null ? ` · ${c.createdBy ?? ""} 등록 ${formatFull(createdAt).slice(0, 10)}` : ""}
                     </p>
                   )}
                 </div>
                 {viewing ? (
-                  <span className="text-sm font-semibold text-accent">보는 중</span>
+                  <span className="inline-flex h-8 items-center rounded-full bg-accent-soft px-3 text-xs font-bold text-accent">보는 중</span>
                 ) : (
                   <button type="button" className={BUTTON} onClick={() => switchCluster(c.local ? "" : c.id)}>
                     보기
