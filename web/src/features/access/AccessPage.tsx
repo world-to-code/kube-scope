@@ -434,22 +434,32 @@ function Identity({ user }: { user: AccessUser }) {
     setLink(`${window.location.origin}/invite#${token}`);
   };
   return (
-    <Section title={local ? (user.linked ? "로그인할 수 있음" : "아직 로그인할 수 없음") : user.linked ? "로그인 계정 연결됨" : "로그인 계정이 아직 연결되지 않음"}>
-      <div className="flex flex-col items-start gap-3 px-5 py-4 text-sm text-ink-2">
-        {user.linked ? (
-          user.root ? (
-            <p>최고 관리자의 로그인은 여기서 없앨 수 없습니다. 클러스터에서 명령으로만 새로 만듭니다.</p>
+    <Section title="로그인">
+      <div className="flex flex-col gap-3 px-5 py-4 text-sm text-ink-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-2 font-semibold text-ink">
+              <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${user.linked ? "bg-st-healthy" : "border border-line-strong"}`} />
+              {local ? (user.linked ? "비밀번호로 로그인할 수 있습니다" : "아직 로그인할 수 없습니다") : user.linked ? "SSO 계정이 연결되어 있습니다" : "SSO 계정이 아직 연결되지 않았습니다"}
+            </p>
+            <p className="mt-0.5 text-xs text-ink-3">
+              {user.linked && user.root
+                ? "최고 관리자의 로그인은 여기서 없앨 수 없습니다. 클러스터에서 명령으로만 새로 만듭니다."
+                : user.linked
+                  ? "없애면 바로 로그아웃되고, 새 초대 링크로 다시 만들 때까지 로그인할 수 없습니다."
+                  : "초대 링크를 이 사람에게만 보내세요. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 링크는 쓸 수 없습니다."}
+            </p>
+          </div>
+          {user.linked ? (
+            user.root ? null : (
+              <Confirm label={local ? "비밀번호 없애기" : "연결 끊기"} name={user.name} warning="바로 로그아웃되고, 새 초대 링크로 다시 만들 때까지 로그인할 수 없습니다." run={() => api.accessChange("DELETE", `/users/${encodeURIComponent(user.id)}/identity`)} />
+            )
           ) : (
-            <Confirm label={local ? "비밀번호 없애기" : "연결 끊기"} name={user.name} warning="바로 로그아웃되고, 새 초대 링크로 다시 만들 때까지 로그인할 수 없습니다." run={() => api.accessChange("DELETE", `/users/${encodeURIComponent(user.id)}/identity`)} />
-          )
-        ) : (
-          <>
-            <p>초대 링크를 이 사람에게만 보내세요. 링크를 가진 사람이 이 사용자로 로그인하게 됩니다. 24시간 동안 한 번만 쓸 수 있고, 새로 만들면 전의 링크는 쓸 수 없습니다.</p>
             <button type="button" disabled={change.isPending || user.disabled} onClick={() => change.mutate(create)} className={BUTTON}>
               {link ? "새 초대 링크 만들기" : "초대 링크 만들기"}
             </button>
-          </>
-        )}
+          )}
+        </div>
         {link && !user.linked ? (
           <div className="flex w-full flex-wrap gap-2">
             <input readOnly aria-label="초대 링크" value={link} onFocus={(e) => e.target.select()} className={`${FIELD} flex-1 font-mono`} />

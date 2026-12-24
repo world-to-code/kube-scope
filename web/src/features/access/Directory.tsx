@@ -25,11 +25,17 @@ function UnitTools({ unit }: { unit: AccessUnit }) {
   const making = MAKE.find((m) => m.what === open);
   const path = `/units/${encodeURIComponent(unit.id)}`;
   const any = makes.length > 0 || rename || remove;
+  // 할 수 있는 것이 만들기 하나뿐이면 메뉴를 거치지 않고 바로 연다
+  const only = makes.length === 1 && !rename && !remove ? makes[0] : undefined;
   return (
     <>
       <div className="flex min-h-11 items-center justify-between gap-2 px-4 py-1.5">
         <h3 className="min-w-0 truncate text-sm font-bold text-ink">{unit.name}</h3>
-        {any ? (
+        {only ? (
+          <button type="button" aria-expanded={open !== "closed"} aria-label={`${unit.name}에 ${only.label} 만들기`} onClick={() => setOpen(open === "closed" ? only.what : "closed")} className={`${BUTTON} h-8`}>
+            {`+ ${only.label}`}
+          </button>
+        ) : any ? (
           <button type="button" aria-expanded={open !== "closed"} aria-label={`${unit.name} 영역 관리`} onClick={() => setOpen(open === "closed" ? "menu" : "closed")} className={`${BUTTON} h-8`}>
             관리
           </button>
