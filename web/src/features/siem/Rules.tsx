@@ -12,7 +12,8 @@ import type {
 } from "../../api/types";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { formatFull, parseTime } from "../../lib/time";
-import { BUTTON, FIELD, PRIMARY } from "../access/parts";
+import { EditorSheet } from "../access/EditorSheet";
+import { BUTTON, FIELD, PRIMARY, Row, SheetFooter } from "../access/parts";
 import {
   ACTOR_KIND_TEXT,
   CATEGORY_TEXT,
@@ -167,9 +168,9 @@ export function Rules() {
         </button>
       </div>
       {editing?.id === "new" ? (
-        <div className="border-b border-line bg-raised/40 px-4 py-4">
+        <EditorSheet title="새 규칙 만들기" onClose={close}>
           <RuleEditor onDone={() => (done(), close())} onCancel={close} />
-        </div>
+        </EditorSheet>
       ) : null}
       {toggle.isError ? (
         <p role="alert" className="border-b border-line px-4 py-2 text-sm text-st-error">
@@ -241,24 +242,21 @@ export function Rules() {
                       <button
                         type="button"
                         className="text-xs font-semibold text-accent hover:underline"
-                        aria-expanded={open}
                         aria-label={`${r.title} 고치기`}
-                        onClick={() => setEditing(open ? null : { id: r.id })}
+                        onClick={() => setEditing({ id: r.id })}
                       >
-                        {open ? "닫기" : "고치기"}
+                        고치기
                       </button>
                     </td>
                   </tr>
                   {open ? (
-                    <tr className="border-b border-line bg-raised/40">
-                      <td colSpan={6} className="px-4 py-4">
-                        {r.custom ? (
-                          <RuleEditor rule={r} onDone={() => (done(), close())} onCancel={close} />
-                        ) : (
-                          <LimitsEditor rule={r} onDone={() => (done(), close())} onCancel={close} />
-                        )}
-                      </td>
-                    </tr>
+                    <EditorSheet title={`${r.title} ${r.custom ? "고치기" : "기준 고치기"}`} size={r.custom ? "lg" : "md"} onClose={close}>
+                      {r.custom ? (
+                        <RuleEditor rule={r} onDone={() => (done(), close())} onCancel={close} />
+                      ) : (
+                        <LimitsEditor rule={r} onDone={() => (done(), close())} onCancel={close} />
+                      )}
+                    </EditorSheet>
                   ) : null}
                 </Fragment>
               );
@@ -355,30 +353,38 @@ function LimitsEditor({ rule, onDone, onCancel }: { rule: SIEMRule; onDone: () =
   return (
     <form
       aria-label={`${rule.title} 기준`}
-      className="flex flex-col gap-3"
+      className="flex min-h-full flex-col px-4 pt-2 sm:px-6"
       onSubmit={(e) => {
         e.preventDefault();
         if (limitsOk(limits)) save.mutate({ limits });
       }}
     >
-      <p className="text-sm text-ink-2">
-        기본 규칙은 조건은 그대로 두고 기준만 바꿉니다. 바꾼 기준은 다음 검사부터 씁니다.
-      </p>
-      <LimitFields value={limits} onChange={setLimits} judged={judged} />
-      <Failure error={save.error} />
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className={PRIMARY} disabled={save.isPending || !limitsOk(limits)}>
-          기준 저장
-        </button>
-        {rule.changed ? (
-          <button type="button" className={BUTTON} disabled={save.isPending} onClick={() => save.mutate({ reset: true })}>
-            처음 기준으로
-          </button>
-        ) : null}
+      <Row title="조건" hint="기본 규칙은 조건을 그대로 두고 기준만 바꿉니다.">
+        <p className="text-sm text-ink-2">{rule.description || rule.title}</p>
+        {rule.changed && rule.base ? <p className="text-xs text-ink-3">{`처음 기준: ${limitsText(rule.base)}`}</p> : null}
+      </Row>
+      <Row title="언제 경보" hint="바꾼 기준은 다음 검사부터 씁니다.">
+        <LimitFields value={limits} onChange={setLimits} judged={judged} />
+      </Row>
+      <SheetFooter
+        note={
+          <div className="flex flex-wrap items-center gap-2">
+            {rule.changed ? (
+              <button type="button" className={BUTTON} disabled={save.isPending} onClick={() => save.mutate({ reset: true })}>
+                처음 기준으로
+              </button>
+            ) : null}
+            <Failure error={save.error} />
+          </div>
+        }
+      >
         <button type="button" className={BUTTON} onClick={onCancel}>
           취소
         </button>
-      </div>
+        <button type="submit" className={PRIMARY} disabled={save.isPending || !limitsOk(limits)}>
+          기준 저장
+        </button>
+      </SheetFooter>
     </form>
   );
 }
@@ -560,25 +566,26 @@ function RuleEditor({ rule, onDone, onCancel }: { rule?: SIEMRule; onDone: () =>
   return (
     <form
       aria-label={rule ? `${rule.title} 조건` : "새 규칙"}
-      className="flex flex-col gap-4"
+      className="flex min-h-full flex-col px-4 pt-2 sm:px-6"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) save.mutate();
       }}
     >
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-          이름
-          <input className={FIELD} value={d.title} maxLength={80} onChange={(e) => set("title")(e.target.value)} placeholder="예: 운영 네임스페이스 터미널" />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-          설명
-          <input className={FIELD} value={d.description} maxLength={200} onChange={(e) => set("description")(e.target.value)} placeholder="경보를 받은 사람이 읽을 한 줄" />
-        </label>
-      </div>
+      <Row title="이름과 설명" hint="경보와 채널 알림에 그대로 붙습니다.">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+          <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+            이름
+            <input className={FIELD} value={d.title} maxLength={80} onChange={(e) => set("title")(e.target.value)} placeholder="예: 운영 네임스페이스 터미널" />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
+            설명
+            <input className={FIELD} value={d.description} maxLength={200} onChange={(e) => set("description")(e.target.value)} placeholder="경보를 받은 사람이 읽을 한 줄" />
+          </label>
+        </div>
+      </Row>
 
-      <section aria-label="조건" className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-3">
-        <p className="text-xs text-ink-3">고른 칸을 모두 만족하는 이벤트를 셉니다. 한 칸 안의 값은 그 가운데 하나면 됩니다.</p>
+      <Row title="무엇을 셀지" hint="고른 칸을 모두 만족하는 이벤트를 셉니다. 한 칸 안의 값은 그 가운데 하나면 됩니다.">
         <div className="grid gap-3 lg:grid-cols-2">
           <Toggles label="원천" options={SOURCE_TEXT} value={d.sources} onChange={set("sources")} />
           <Toggles label="분류" options={CATEGORY_TEXT} value={d.categories} onChange={set("categories")} />
@@ -591,68 +598,77 @@ function RuleEditor({ rule, onDone, onCancel }: { rule?: SIEMRule; onDone: () =>
           <Tokens label="리소스 종류" hint="secrets, Pod 처럼 이벤트에 적힌 그대로" value={d.kinds} onChange={set("kinds")} suggest={fields.data?.kinds} />
           <Tokens label="계정" hint="로그인 아이디나 쿠버네티스 사용자 이름" value={d.actors} onChange={set("actors")} />
         </div>
-        <div className="flex flex-wrap gap-3">
-          <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-            이벤트 심각도
-            <select className={FIELD} value={d.minSeverity} onChange={(e) => set("minSeverity")(e.target.value as SIEMSeverity | "")}>
-              <option value="">상관없음</option>
-              {SEVERITIES.filter((s) => s !== "info").map((s) => (
-                <option key={s} value={s}>{`${SEVERITY_TEXT[s]} 이상`}</option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-            묶는 기준
-            <select className={FIELD} value={d.groupBy} onChange={(e) => set("groupBy")(e.target.value as SIEMGroupBy)}>
-              {Object.entries(GROUP_TEXT).map(([v, t]) => (
-                <option key={v} value={v}>{t}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-      </section>
+        <label className="flex w-48 flex-col gap-1 text-xs font-semibold text-ink-2">
+          이벤트 심각도
+          <select className={FIELD} value={d.minSeverity} onChange={(e) => set("minSeverity")(e.target.value as SIEMSeverity | "")}>
+            <option value="">상관없음</option>
+            {SEVERITIES.filter((s) => s !== "info").map((s) => (
+              <option key={s} value={s}>{`${SEVERITY_TEXT[s]} 이상`}</option>
+            ))}
+          </select>
+        </label>
+      </Row>
 
-      <LimitFields value={limits} onChange={setLimits} judged={false} />
+      <Row title="어떻게 묶을지" hint="같은 값끼리 따로 셉니다. 사람별로 묶으면 한 사람이 기준을 넘을 때 경보가 납니다.">
+        <label className="flex w-48 flex-col gap-1 text-xs font-semibold text-ink-2">
+          묶는 기준
+          <select className={FIELD} value={d.groupBy} onChange={(e) => set("groupBy")(e.target.value as SIEMGroupBy)}>
+            {Object.entries(GROUP_TEXT).map(([v, t]) => (
+              <option key={v} value={v}>{t}</option>
+            ))}
+          </select>
+        </label>
+      </Row>
 
-      <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-ink-2">
+      <Row title="언제 경보" hint="시간 창 안에서 횟수에 닿으면 경보를 냅니다.">
+        <LimitFields value={limits} onChange={setLimits} judged={false} />
+      </Row>
+
+      <section aria-label="지난 7일에 대 보기" className="mb-4 flex flex-col gap-2 rounded-lg border border-line bg-surface p-4 text-sm text-ink-2">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={BUTTON} disabled={!ready || preview.isPending} onClick={() => preview.mutate()}>
             지난 7일에 대 보기
           </button>
           {preview.isPending ? <span>세는 중</span> : null}
+          {!preview.data && !preview.isPending ? <span className="text-xs text-ink-3">저장하기 전에 이 조건이면 경보가 몇 개 났을지 셉니다.</span> : null}
         </div>
         {preview.data ? <p role="status">{previewText(preview.data, limits)}</p> : null}
         {preview.isError ? <Failure error={preview.error} /> : null}
-      </div>
+        {reason ? <p className="text-ink-3">{reason}</p> : null}
+        {rule ? <p className="text-xs text-ink-3">조건을 바꾸면 저장한 때부터 새로 봅니다.</p> : null}
+      </section>
 
-      {reason ? <p className="text-sm text-ink-3">{reason}</p> : null}
-      <Failure error={save.error ?? remove.error} />
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" className={PRIMARY} disabled={!ready || busy}>
-          {rule ? "조건 저장" : "규칙 만들기"}
-        </button>
+      <SheetFooter
+        note={
+          <div className="flex flex-wrap items-center gap-2">
+            {rule ? (
+              confirmDelete ? (
+                <span className="flex flex-wrap items-center gap-2">
+                  이 규칙을 지울까요? 만든 경보는 남습니다.
+                  <button type="button" className={`${BUTTON} text-st-error`} disabled={busy} onClick={() => remove.mutate()}>
+                    지우기
+                  </button>
+                  <button type="button" className={BUTTON} onClick={() => setConfirmDelete(false)}>
+                    두기
+                  </button>
+                </span>
+              ) : (
+                <button type="button" className={`${BUTTON} hover:border-st-error hover:text-st-error`} onClick={() => setConfirmDelete(true)}>
+                  규칙 지우기
+                </button>
+              )
+            ) : null}
+            <Failure error={save.error ?? remove.error} />
+          </div>
+        }
+      >
         <button type="button" className={BUTTON} onClick={onCancel}>
           취소
         </button>
-        {rule ? (
-          confirmDelete ? (
-            <span className="ml-auto flex items-center gap-2 text-sm">
-              이 규칙을 지울까요? 만든 경보는 남습니다.
-              <button type="button" className={BUTTON} disabled={busy} onClick={() => remove.mutate()}>
-                지우기
-              </button>
-              <button type="button" className={BUTTON} onClick={() => setConfirmDelete(false)}>
-                두기
-              </button>
-            </span>
-          ) : (
-            <button type="button" className={`${BUTTON} ml-auto`} onClick={() => setConfirmDelete(true)}>
-              규칙 지우기
-            </button>
-          )
-        ) : null}
-      </div>
-      {rule ? <p className="text-xs text-ink-3">조건을 바꾸면 저장한 때부터 새로 봅니다.</p> : null}
+        <button type="submit" className={PRIMARY} disabled={!ready || busy}>
+          {rule ? "조건 저장" : "규칙 만들기"}
+        </button>
+      </SheetFooter>
     </form>
   );
 }
