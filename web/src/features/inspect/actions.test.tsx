@@ -255,8 +255,15 @@ describe("DrainPanel", () => {
 
   it("미리 보기로 Pod 마다 옮길 수 있는지 보이고, 고른 뒤 한 번 더 눌러야 비운다", async () => {
     const sent: Record<string, unknown>[] = [];
-    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      // 갈 곳: web-1 은 n2 로, db-0 은 갈 곳 없음, debug 는 n3 를 모름
+      const sched = /\/resources\/(\d)\/scheduling/.exec(String(url));
+      if (sched) {
+        const node = (n: string, result: string, current = false) => ({ node: { uid: n, kind: "Node", namespace: "", name: n }, current, result, checks: [] });
+        const nodes = { "1": [node("n1", "passed", true), node("n2", "passed")], "2": [node("n1", "passed", true), node("n2", "excluded")], "3": [node("n3", "unknown")] }[sched[1] ?? ""] ?? [];
+        return new Response(JSON.stringify({ at: "", nodes, partial: false, notChecked: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       sent.push(body);
       const done = { ...preview, applied: true, pods: preview.pods.map((p) => (p.name === "debug" && body.unmanaged ? { ...p, result: "ok" } : p)) };
       return new Response(JSON.stringify(body.preview ? preview : done), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -266,13 +273,19 @@ describe("DrainPanel", () => {
     const list = await screen.findByRole("list", { name: "옮길 Pod" });
     expect(list).toHaveTextContent("PDB 가 막음");
     expect(list).toHaveTextContent("고르지 않음");
+    // 가운데 창에서, Pod 마다 갈 곳을 미리 계산해 보인다
+    expect(screen.getByRole("dialog", { name: "비우기 (drain)" })).toContainElement(list);
+    expect(await within(list).findByText("n2")).toBeInTheDocument();
+    expect(await within(list).findByText("갈 곳 없음")).toBeInTheDocument();
+    expect(await within(list).findByText("n3 (확인 필요)")).toBeInTheDocument();
     expect(screen.getByText("볼 권한이 없는 Pod 2개도 옮깁니다.")).toBeInTheDocument();
     expect(screen.getByText("DaemonSet 1개는 노드에 남습니다.")).toBeInTheDocument();
     expect(sent).toEqual([{ name: "n1", uid: "n-1", preview: true, unmanaged: false, localData: false }]);
     await userEvent.click(screen.getByRole("checkbox", { name: /관리자 없는 Pod 도 옮기기/ }));
     await screen.findByRole("list", { name: "옮길 Pod" });
     expect(sent.at(-1)).toMatchObject({ preview: true, unmanaged: true });
-    await userEvent.click(screen.getByRole("button", { name: "비우기" }));
+    // 단추에 실제로 옮길 수 (옮길 수 있음 1 + 볼 권한 없는 2)
+    await userEvent.click(screen.getByRole("button", { name: "3개 옮기고 비우기" }));
     expect(await screen.findByText(/에서 4개를 옮겼습니다/)).toBeInTheDocument();
     expect(sent.at(-1)).toEqual({ name: "n1", uid: "n-1", unmanaged: true, localData: false });
   });
