@@ -133,7 +133,8 @@ describe("수정안", () => {
     const user = setup("/fixes");
     const list = await screen.findByRole("list", { name: "수정안 목록" });
     expect(within(list).getByText(FIX.title)).toBeInTheDocument();
-    expect(within(list).getByText("dev (KubeScope 에서)")).toBeInTheDocument();
+    expect(within(list).getByTitle("dev (KubeScope 에서)")).toHaveTextContent("dev");
+    expect(within(list).getAllByText("KubeScope 에서").length).toBeGreaterThan(0);
     expect(within(list).getByText("내 차례")).toBeInTheDocument();
     expect(within(list).getByRole("img", { name: "6단계 중 3단계 결정" })).toBeInTheDocument();
     expect(within(list).queryByText(DONE.title)).not.toBeInTheDocument();
