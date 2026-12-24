@@ -2,13 +2,17 @@ package manage
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -27,9 +31,9 @@ const (
 	summaryMax  = 300 // agent 가 자르는 길이
 )
 
-// fixRequestIn 은 화면이 보내는 요청이다. 비용은 지금 요청과 추천, 정책은 바뀌는 줄과 규칙 수.
+// fixRequestIn 은 화면이 보내는 요청이다. 비용은 지금 요청과 추천, 정책은 바뀌는 줄과 규칙 수, 만들기는 쓴 YAML.
 type fixRequestIn struct {
-	Kind   string `json:"kind"` // cost | policy
+	Kind   string `json:"kind"` // cost | policy | create
 	Target struct {
 		Kind      string `json:"kind"`
 		Namespace string `json:"namespace"`
@@ -50,6 +54,66 @@ type fixRequestIn struct {
 	Egress     [2]int `json:"egress"`
 	HasIngress bool   `json:"hasIngress"`
 	HasEgress  bool   `json:"hasEgress"`
+	// 만들기 화면에서 쓴 YAML (리소스 하나)
+	Manifest string `json:"manifest"`
+}
+
+// handoffCreate 는 새 리소스 수정안의 내용이다. agent 가 이 YAML 을 그대로 새 파일로 넣는다 (모델이 쓰지 않는다).
+type handoffCreate struct {
+	Manifest string `json:"manifest"`
+}
+
+// createKind 는 새 리소스 수정안이 받는 종류의 권한 대상과, 생김을 볼 kube-state-metrics 지표·이름 라벨이다.
+// agent 의 newfile.KINDS 와 같다. Secret 은 값이 저장소에 들어가 받지 않는다.
+type createKind struct{ group, resource, metric, label string }
+
+var createKinds = map[string]createKind{
+	"Deployment":              {"apps", "deployments", "kube_deployment_created", "deployment"},
+	"StatefulSet":             {"apps", "statefulsets", "kube_statefulset_created", "statefulset"},
+	"DaemonSet":               {"apps", "daemonsets", "kube_daemonset_created", "daemonset"},
+	"Job":                     {"batch", "jobs", "kube_job_created", "job_name"},
+	"CronJob":                 {"batch", "cronjobs", "kube_cronjob_created", "cronjob"},
+	"Service":                 {"", "services", "kube_service_created", "service"},
+	"Ingress":                 {"networking.k8s.io", "ingresses", "kube_ingress_created", "ingress"},
+	"ConfigMap":               {"", "configmaps", "kube_configmap_created", "configmap"},
+	"NetworkPolicy":           {"networking.k8s.io", "networkpolicies", "kube_networkpolicy_created", "networkpolicy"},
+	"HorizontalPodAutoscaler": {"autoscaling", "horizontalpodautoscalers", "kube_horizontalpodautoscaler_info", "horizontalpodautoscaler"},
+	"PodDisruptionBudget":     {"policy", "poddisruptionbudgets", "kube_poddisruptionbudget_created", "poddisruptionbudget"},
+	"PersistentVolumeClaim":   {"", "persistentvolumeclaims", "kube_persistentvolumeclaim_info", "persistentvolumeclaim"},
+	"ServiceAccount":          {"", "serviceaccounts", "kube_serviceaccount_info", "serviceaccount"},
+}
+
+// createManifestMax 는 YAML 의 상한이다. 인계서 전체(JSON)가 8KB 버튼 값에 들어가야 한다.
+const createManifestMax = 5000
+
+// oneManifest 는 YAML 이 리소스 하나이고 종류·이름이 같으며 네임스페이스가 비었거나 같은지 본다.
+func oneManifest(text string, t handoffTarget) bool {
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	var docs []map[string]any
+	for {
+		var d map[string]any
+		err := dec.Decode(&d)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return false
+		}
+		if d != nil {
+			docs = append(docs, d)
+		}
+	}
+	if len(docs) != 1 {
+		return false
+	}
+	d := docs[0]
+	md, _ := d["metadata"].(map[string]any)
+	api, _ := d["apiVersion"].(string)
+	kind, _ := d["kind"].(string)
+	name, _ := md["name"].(string)
+	ns, hasNS := md["namespace"]
+	nsText, _ := ns.(string)
+	return api != "" && kind == t.Kind && name == t.Name && (!hasNS || nsText == t.Namespace)
 }
 
 type handoffTarget struct {
@@ -79,6 +143,7 @@ type pageHandoff struct {
 	Evidence   []handoffEvidence `json:"evidence"`
 	Frames     []any             `json:"frames"`
 	DoneWhen   handoffDone       `json:"done_when"`
+	Create     *handoffCreate    `json:"create,omitempty"`
 }
 
 // workloadResource 는 비용이 고치는 워크로드 종류와 그 Pod 이름 모양이다.
@@ -152,6 +217,21 @@ func buildPageHandoff(in fixRequestIn, now time.Time) (pageHandoff, access.Scope
 			h.DoneWhen = handoffDone{"promql", "count(kube_networkpolicy_created" + sel + ")", ">=", 1, "30m"}
 		}
 		return h, access.Scope{Namespace: t.Namespace, Group: "networking.k8s.io", Resource: "networkpolicies", Name: t.Name}, nil
+	case "create":
+		k, ok := createKinds[t.Kind]
+		if !ok || len(in.Manifest) == 0 || len(in.Manifest) > createManifestMax || !oneManifest(in.Manifest, h.Targets[0]) {
+			return pageHandoff{}, access.Scope{}, access.ErrInvalid
+		}
+		h.Hypothesis = fmt.Sprintf("새 %s %s/%s 를 저장소에 더한다 (KubeScope 만들기 화면에서 쓴 YAML)", t.Kind, t.Namespace, t.Name)
+		summary := fmt.Sprintf("YAML %d줄, 만들기 화면에서 권한·정책 확인(dry-run)을 지남", strings.Count(strings.TrimRight(in.Manifest, "\n"), "\n")+1)
+		if why := strings.TrimSpace(in.Summary); why != "" {
+			summary = clipText(why, summaryMax-len(summary)-3) + " · " + summary
+		}
+		h.Evidence = []handoffEvidence{{Source: "kubescope-create", Summary: summary, At: at}}
+		h.Create = &handoffCreate{Manifest: in.Manifest}
+		q := fmt.Sprintf("count(%s{namespace=%q,%s=%q})", k.metric, t.Namespace, k.label, t.Name)
+		h.DoneWhen = handoffDone{"promql", q, ">=", 1, "30m"}
+		return h, access.Scope{Namespace: t.Namespace, Group: k.group, Resource: k.resource, Name: t.Name}, nil
 	}
 	return pageHandoff{}, access.Scope{}, access.ErrInvalid
 }

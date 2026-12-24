@@ -16,6 +16,10 @@ function stub(answers: Array<{ status: number; body: unknown }>, live = true) {
       const a = answers.shift();
       return json(a?.body, a?.status);
     }
+    if (pathname.endsWith("/fixes/request")) {
+      sent.push({ fix: JSON.parse(String(init?.body)) });
+      return json({ id: 7, hypothesis: "새 Service" });
+    }
     if (pathname.endsWith("/namespaces")) return json({ at: "2026-12-02T00:00:00Z", items: ["shop", "kube-system"].map((namespace) => ({ namespace, total: 1, byStatus: {}, worst: "healthy", warnings: 0 })) });
     if (pathname.endsWith("/access/me")) return json({ live, permissions: [] });
     return json({ user: { name: "u" } });
@@ -110,4 +114,16 @@ it("추천: 예시는 추천할 것이 없고, 빠진 보안 설정은 골라서
   await user.click(within(panel).getByRole("button", { name: "막기" }));
   await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("만들 YAML").value).toContain("allowPrivilegeEscalation: false"));
   await waitFor(() => expect(within(panel).getByText("추천할 것이 없습니다.")).toBeInTheDocument(), { timeout: 3000 });
+});
+
+it("확인한 YAML 을 수정안(PR)으로 보낼 수 있다", async () => {
+  const sent = stub([made(false)]);
+  const user = userEvent.setup();
+  renderApp(<CreatePage />, "/create?namespace=shop&kind=Service");
+  const text = (await editor()).value;
+  expect(screen.queryByRole("button", { name: "수정안으로 만들기" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "확인하기" }));
+  await user.click(await screen.findByRole("button", { name: "수정안으로 만들기" }));
+  expect(await screen.findByText(/요청했습니다/)).toBeInTheDocument();
+  expect(sent.at(-1)).toEqual({ fix: { kind: "create", target: { kind: "Service", namespace: "shop", name: "my-app" }, manifest: text } });
 });

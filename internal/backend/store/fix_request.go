@@ -25,7 +25,11 @@ func (s *Store) RequestFix(ctx context.Context, who Actor, target access.Scope, 
 	c := change{action: "fix.request", target: target.Namespace + "/" + target.Name,
 		detail: map[string]any{"kind": kind, "resource": target.Resource, "namespace": target.Namespace, "name": target.Name}}
 	id, err := s.changeAccess(ctx, who, c, func(tx pgx.Tx, st *access.State) (string, error) {
-		if !access.Catalog[access.ChannelAct].Ready || !st.Can(who.ID, access.ResourcePatch, target) {
+		perm := access.ResourcePatch // 있는 리소스를 고친다
+		if kind == "create" {
+			perm = access.ResourceCreate // 새 리소스를 저장소에 더한다
+		}
+		if !access.Catalog[access.ChannelAct].Ready || !st.Can(who.ID, perm, target) {
 			return "", access.ErrDenied
 		}
 		var recent bool

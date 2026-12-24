@@ -21,6 +21,7 @@ import { lintManifest } from "../../lib/manifestLint";
 import { isNetworkPolicyText } from "../../lib/reach";
 import { PolicyPreview } from "../security/ReachImpact";
 import { AdvicePanel } from "./AdvicePanel";
+import { CreateAsFix } from "./CreateAsFix";
 
 type State = { at: "edit"; message?: string } | { at: "checking" } | { at: "ready"; object: object; result: CreateResult } | { at: "running" } | { at: "done"; result: CreateResult };
 
@@ -226,6 +227,7 @@ export default function CreatePage() {
               <ImpactList impact={state.result.impact} creating />
             </section>
           ) : null}
+          {state.at === "ready" ? <CreateAsFix result={state.result} text={text} /> : null}
           {editing && isNetworkPolicyText(text) ? <PolicyPreview text={text} /> : null}
           <div className="mt-auto flex flex-wrap items-center justify-end gap-2">
             {state.at === "edit" ? (
