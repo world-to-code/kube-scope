@@ -303,7 +303,7 @@ export default function InspectPage() {
         </div>
         {live && !r.deleted && url.at === null && r.kind === "Node" ? (
           <div className="mt-3">
-            <NodeActions key={r.uid} target={r} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
+            <NodeActions key={r.uid} target={r} cordoned={r.summary?.unschedulable ?? false} open={opened === "cordon" || opened === "uncordon" || opened === "drain" ? opened : undefined} />
           </div>
         ) : null}
         <Glance r={r} cards={cards} since={since} at={url.at} />

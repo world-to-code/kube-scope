@@ -22,7 +22,7 @@ func platformState() *State {
 		rawRow("sa", "ServiceAccount", "shop", "runner", `{}`),
 		rawRow("pod", "Pod", "shop", "web-1", `{"spec":{"serviceAccountName":"runner"}}`),
 		rawRow("ns", "Namespace", "", "shop", `{"status":{"phase":"Active"}}`),
-		rawRow("node", "Node", "", "n1", `{"status":{"addresses":{"InternalIP":"10.0.0.2"},"allocatable":{"cpu":"8"}}}`),
+		rawRow("node", "Node", "", "n1", `{"spec":{"unschedulable":true},"status":{"addresses":{"InternalIP":"10.0.0.2"},"allocatable":{"cpu":"8"}}}`),
 	})
 }
 
@@ -78,7 +78,7 @@ func TestPlatformSummaries(t *testing.T) {
 		!slices.Equal(r.Backends, []string{"web", "web 33%", "gone 33%"}) {
 		t.Errorf("HTTPRoute: %+v", r)
 	}
-	if sum("ns").Phase != "Active" || sum("node").CPU != "8" {
+	if sum("ns").Phase != "Active" || sum("node").CPU != "8" || !sum("node").Unschedulable {
 		t.Errorf("Namespace %+v, Node %+v", sum("ns"), sum("node"))
 	}
 }

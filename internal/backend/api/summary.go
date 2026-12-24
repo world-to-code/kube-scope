@@ -46,8 +46,9 @@ type Summary struct {
 	Pods         *int64 `json:"pods,omitempty"`   // PVC 를 쓰는 Pod 수 (0 이면 아무도 쓰지 않음)
 
 	// Node
-	CPU    string `json:"cpu,omitempty"`
-	Memory string `json:"memory,omitempty"`
+	CPU           string `json:"cpu,omitempty"`
+	Memory        string `json:"memory,omitempty"`
+	Unschedulable bool   `json:"unschedulable,omitempty"` // 배치 멈춤 (cordon)
 
 	// ConfigMap
 	Keys *int64 `json:"keys,omitempty"`
@@ -91,6 +92,7 @@ type detail struct {
 		ClusterIP        string `json:"clusterIP"`
 		VolumeName       string `json:"volumeName"`
 		StorageClassName string `json:"storageClassName"`
+		Unschedulable    bool   `json:"unschedulable"`
 		ClaimRef         *struct {
 			Namespace string `json:"namespace"`
 			Name      string `json:"name"`
@@ -226,6 +228,7 @@ func summarize(r store.ResourceRow) *Summary {
 		}
 	case "Node":
 		s.CPU, s.Memory = d.Status.Allocatable["cpu"], d.Status.Allocatable["memory"]
+		s.Unschedulable = d.Spec.Unschedulable
 	case "ConfigMap":
 		if !d.KeysHidden { // 보이는 것만 세면 실제 개수로 잘못 읽힌다
 			n := int64(len(d.DataKeys))

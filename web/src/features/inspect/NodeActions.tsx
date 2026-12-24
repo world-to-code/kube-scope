@@ -20,7 +20,7 @@ const messageOf = (e: unknown, fallback: string) => (e instanceof ApiError ? e.m
  * 서버가 로그인한 사용자의 권한으로 먼저 확인하고(dry-run), 한 번 더 눌러야 바꾼다.
  */
 /** open 은 kubectl 입력이 연 작업이다. 미리 보기까지만 하고 실행은 사람이 누른다. */
-export function NodeActions({ target, open }: { target: ResourceRef; open?: Action | "drain" | undefined }) {
+export function NodeActions({ target, open, cordoned }: { target: ResourceRef; open?: Action | "drain" | undefined; /** 지금 배치가 멈춰 있나. 모르면 두 단추를 다 보인다 */ cordoned?: boolean | undefined }) {
   const [action, setAction] = useState<Action>(open === "uncordon" ? "uncordon" : "cordon");
   const [state, setState] = useState<State>(open === "cordon" || open === "uncordon" ? { at: "checking" } : { at: "closed" });
   const request = useRef<AbortController | null>(null);
@@ -70,8 +70,9 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
   const busy = state.at === "checking" || state.at === "running";
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2">
-        {(["cordon", "uncordon"] as const).map((a) => (
+      <div className="flex flex-wrap items-center gap-2">
+        {cordoned ? <span className="inline-flex h-7 items-center rounded-full bg-st-degraded-soft px-2.5 text-xs font-bold text-st-degraded">배치 멈춤 중</span> : null}
+        {(cordoned === undefined ? (["cordon", "uncordon"] as const) : cordoned ? (["uncordon"] as const) : (["cordon"] as const)).map((a) => (
           <button key={a} type="button" disabled={busy || draining} aria-expanded={state.at !== "closed" && action === a} onClick={() => void start(a)} className={BUTTON}>
             {LABEL[a]}
           </button>

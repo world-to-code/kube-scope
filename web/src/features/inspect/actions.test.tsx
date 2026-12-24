@@ -236,6 +236,18 @@ describe("NodeActions", () => {
     await userEvent.click(screen.getByRole("button", { name: "배치 멈춤 (cordon)" }));
     expect(await screen.findByText("이미 배치가 멈춰 있습니다")).toBeInTheDocument();
   });
+
+  it("지금 상태에 맞는 단추만: 멈춘 노드는 다시 배치, 아닌 노드는 배치 멈춤", () => {
+    const n = { uid: "n-1", kind: "Node" as const, namespace: "", name: "n1" };
+    const { unmount } = renderApp(<NodeActions target={n} cordoned />);
+    expect(screen.getByText("배치 멈춤 중")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "다시 배치 (uncordon)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "배치 멈춤 (cordon)" })).toBeNull();
+    unmount();
+    renderApp(<NodeActions target={n} cordoned={false} />);
+    expect(screen.getByRole("button", { name: "배치 멈춤 (cordon)" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "다시 배치 (uncordon)" })).toBeNull();
+  });
 });
 
 describe("DrainPanel", () => {
