@@ -99,7 +99,7 @@ function SecretKeysDialog({ namespace, name, onClose }: { namespace: string; nam
     };
   }, [onClose]);
   return createPortal(
-    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
       <button type="button" tabIndex={-1} aria-label="닫기" className="absolute inset-0 cursor-default" onClick={onClose} />
       <div
         ref={panel}

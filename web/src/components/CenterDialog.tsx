@@ -27,7 +27,7 @@ export function CenterDialog({ label, title, onClose, children, wide = false }: 
     };
   }, []);
   return createPortal(
-    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
+    <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
       <button type="button" tabIndex={-1} aria-hidden="true" className="absolute inset-0 cursor-default" onClick={() => closing.current()} />
       <div ref={panel} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className={`pop-in relative flex max-h-[90vh] w-full ${wide ? "max-w-2xl" : "max-w-lg"} flex-col gap-3 overflow-y-auto rounded-xl border border-line bg-surface p-5 text-sm text-ink shadow-pop outline-none`}>
         <div className="-mt-1 flex items-start justify-between gap-3">

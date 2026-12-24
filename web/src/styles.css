@@ -59,6 +59,8 @@
 
   --shadow-card: 0 1px 2px rgb(24 24 27 / 0.05);
   --shadow-pop: 0 10px 30px rgb(24 24 27 / 0.16), 0 1px 3px rgb(24 24 27 / 0.1);
+  /* 창 뒤 덮개. 글자색(ink)을 쓰면 어두운 화면에서 덮개가 하얘진다 */
+  --scrim: rgb(24 24 27 / 0.4);
 }
 
 :root[data-theme="dark"] {
@@ -106,6 +108,7 @@
 
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 12px 34px rgb(0 0 0 / 0.55), 0 1px 3px rgb(0 0 0 / 0.4);
+  --scrim: rgb(0 0 0 / 0.6);
 }
 
 @theme inline {
@@ -119,6 +122,7 @@
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
+  --color-scrim: var(--scrim);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-accent: var(--accent);
