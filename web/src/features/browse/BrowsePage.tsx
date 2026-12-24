@@ -3,8 +3,9 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { catalogKindsQuery } from "../../api/queries";
-import type { CatalogKind } from "../../api/types";
+import type { CatalogKind, Kind } from "../../api/types";
 import { ArrowRightIcon, ChevronLeftIcon, SearchIcon } from "../../components/icons";
+import { KindGlyph } from "../../components/KindGlyph";
 import { SidePanel } from "../../components/SidePanel";
 import { EmptyState, ErrorState, SkeletonRows, Toggle } from "../../components/States";
 import { useNow } from "../../lib/clock";
@@ -111,8 +112,9 @@ function Summary({ groups, onPick }: { groups: readonly CategoryGroup[]; onPick:
               g.kinds.map((k) => (
                 <tr key={kindKey(k)} className="border-t border-line hover:bg-raised">
                   <td className="px-4 py-1.5">
-                    <button type="button" onClick={() => onPick(k)} title={`${k.resource}.${groupName(k.group)}`} className={`max-w-full truncate text-left font-semibold hover:text-accent hover:underline ${k.access === "allowed" ? "text-ink" : "text-ink-3"}`}>
-                      {k.kind}
+                    <button type="button" onClick={() => onPick(k)} title={`${k.resource}.${groupName(k.group)}`} className={`flex max-w-full items-center gap-2 text-left font-semibold hover:text-accent hover:underline ${k.access === "allowed" ? "text-ink" : "text-ink-3"}`}>
+                      <KindGlyph kind={detailedKind(k)?.kind ?? ("CustomResource" as Kind)} size={15} className="text-ink-3" />
+                      <span className="truncate">{k.kind}</span>
                     </button>
                   </td>
                   <td className="truncate px-4 py-1.5 text-ink-2 max-md:hidden">{g.label}</td>

@@ -6,12 +6,14 @@ import { kindResourcesQuery, problemsQuery, resourceDetailQuery } from "../../ap
 import type { Kind } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { KindGlyph } from "../../components/KindGlyph";
-import { StatusIcon, StatusPill } from "../../components/StatusIcon";
+import { StatusIcon } from "../../components/StatusIcon";
+import { STATUS_TEXT } from "../../components/statusClasses";
+import { explainReason } from "../../lib/problems";
 import { useCluster } from "../../lib/cluster";
 import { recentInspected } from "../../lib/recentInspect";
 import { formatFull, formatRelative } from "../../lib/time";
 import { useRefTime } from "../../lib/useRefTime";
-import { isCompleted, isProblem } from "../../lib/status";
+import { STATUS_LABEL, isCompleted, isProblem } from "../../lib/status";
 import { kindLabel, namespaceLabel } from "../../lib/kinds";
 import { carrySearch, useUrlState } from "../../lib/params";
 import { RESOURCE_GROUPS, groupOfKind, isClusterScoped } from "../../lib/resourceTable";
@@ -164,7 +166,7 @@ function Problems({ search }: { search: string }) {
         <table className="w-full table-fixed border-separate border-spacing-0 overflow-hidden rounded-lg border border-line text-sm">
           <colgroup>
             <col />
-            <col className="w-[34%]" />
+            <col className="w-[38%]" />
             <col className="w-24" />
           </colgroup>
           <thead className="bg-raised">
@@ -185,7 +187,17 @@ function Problems({ search }: { search: string }) {
                   </Link>
                 </td>
                 <td className="border-t border-line px-4 py-2.5">
-                  <StatusPill status={r.status} reason={r.reason} className="max-w-full truncate" />
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className={`inline-flex items-center gap-1.5 text-sm font-semibold ${STATUS_TEXT[r.status]}`}>
+                      <StatusIcon status={r.status} size={15} decorative />
+                      {STATUS_LABEL[r.status]}
+                    </span>
+                    {r.reason ? (
+                      <span className="text-xs break-words text-ink-2" title={r.reason}>
+                        {explainReason(r.reason) ?? r.reason}
+                      </span>
+                    ) : null}
+                  </div>
                 </td>
                 <td className="border-t border-line px-4 py-2.5 text-xs text-ink-3">
                   <Ago ms={Date.parse(r.observedAt)} />
