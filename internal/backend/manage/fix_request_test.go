@@ -105,3 +105,57 @@ func TestBuildPageHandoffPolicy(t *testing.T) {
 		t.Errorf("바뀌는 줄 없음: %v", err)
 	}
 }
+
+func TestBuildPageHandoffCreate(t *testing.T) {
+	svc := "apiVersion: v1\nkind: Service\nmetadata:\n  name: cart-api\nspec:\n  ports: [{port: 80}]\n"
+	in := fixRequestIn{Kind: "create", Manifest: svc, Summary: "장바구니 API 를 밖에 연다"}
+	in.Target.Kind, in.Target.Namespace, in.Target.Name = "Service", "shop", "cart-api"
+	h, scope, err := buildPageHandoff(in, time.Date(2026, 12, 24, 5, 30, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scope != (access.Scope{Namespace: "shop", Resource: "services", Name: "cart-api"}) {
+		t.Errorf("권한 대상 %+v", scope)
+	}
+	if h.Create == nil || h.Create.Manifest != svc || !strings.Contains(h.Hypothesis, "새 Service shop/cart-api") {
+		t.Errorf("인계서 %+v", h)
+	}
+	if !strings.HasPrefix(h.Evidence[0].Summary, "장바구니 API 를 밖에 연다 · YAML 6줄") {
+		t.Errorf("근거 %+v", h.Evidence)
+	}
+	want := handoffDone{"promql", `count(kube_service_created{namespace="shop",service="cart-api"})`, ">=", 1, "30m"}
+	if h.DoneWhen != want {
+		t.Errorf("반영 확인 %+v", h.DoneWhen)
+	}
+	b, _ := json.Marshal(h)
+	if !strings.Contains(string(b), `"create":{"manifest":`) {
+		t.Errorf("create 칸 없음: %s", b)
+	}
+	// 다른 요청에는 create 칸이 없다
+	if b, _ := json.Marshal(pageHandoff{}); strings.Contains(string(b), "create") {
+		t.Errorf("빈 create: %s", b)
+	}
+	withNS := strings.Replace(svc, "name: cart-api", "name: cart-api\n  namespace: shop", 1)
+	if _, _, err := buildPageHandoff(fixRequestIn{Kind: "create", Manifest: withNS, Target: in.Target}, time.Now()); err != nil {
+		t.Errorf("같은 네임스페이스: %v", err)
+	}
+	for name, bad := range map[string]func(*fixRequestIn){
+		"Secret": func(r *fixRequestIn) {
+			r.Target.Kind = "Secret"
+			r.Manifest = strings.Replace(svc, "Service", "Secret", 1)
+		},
+		"이름 다름":      func(r *fixRequestIn) { r.Target.Name = "other" },
+		"네임스페이스 다름":  func(r *fixRequestIn) { r.Manifest = strings.Replace(withNS, "namespace: shop", "namespace: x", 1) },
+		"둘":          func(r *fixRequestIn) { r.Manifest = svc + "---\n" + svc },
+		"비었음":        func(r *fixRequestIn) { r.Manifest = "" },
+		"너무 김":       func(r *fixRequestIn) { r.Manifest = svc + "#" + strings.Repeat("x", createManifestMax) },
+		"YAML 아님":    func(r *fixRequestIn) { r.Manifest = "a: [" },
+		"apiVersion": func(r *fixRequestIn) { r.Manifest = strings.Replace(svc, "apiVersion: v1\n", "", 1) },
+	} {
+		r := in
+		bad(&r)
+		if _, _, err := buildPageHandoff(r, time.Now()); !errors.Is(err, access.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
