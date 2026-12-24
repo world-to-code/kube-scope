@@ -1,39 +1,64 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type SVGProps } from "react";
 import { useNavigate } from "react-router";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { api } from "../api/client";
 import type { Resource } from "../api/types";
 import { useDebouncedCallback } from "../lib/hooks";
 import { carrySearch, useUrlState } from "../lib/params";
-import { SearchIcon } from "./icons";
+import {
+  AccessIcon,
+  AuditIcon,
+  ChangesIcon,
+  ChatsIcon,
+  ClusterIcon,
+  CoinIcon,
+  ConfigIcon,
+  FileIcon,
+  GearIcon,
+  GearsIcon,
+  GraphIcon,
+  IncidentIcon,
+  NetworkIcon,
+  OverviewIcon,
+  PlusIcon,
+  PullRequestIcon,
+  ReachIcon,
+  RolloutIcon,
+  SearchIcon,
+  ShieldAlertIcon,
+  ShieldIcon,
+  StorageIcon,
+  TerminalIcon,
+  WorkloadIcon,
+} from "./icons";
 import { STATUS_TEXT } from "./statusClasses";
 
 /** 찾기에 나오는 화면. 왼쪽 메뉴와 같은 이름 */
-const SCREENS: readonly { label: string; path: string; words?: string }[] = [
-  { label: "개요", path: "/" },
-  { label: "장애", path: "/incidents", words: "incident" },
-  { label: "배포 기록", path: "/rollouts", words: "rollout deploy" },
-  { label: "기록", path: "/explore?tab=changes", words: "변화 이벤트 events changes" },
-  { label: "관계 그래프", path: "/explore", words: "graph" },
-  { label: "통신", path: "/network", words: "network policy 정책" },
-  { label: "자세히 보기", path: "/inspect", words: "inspect" },
-  { label: "보안", path: "/security", words: "security" },
-  { label: "비용", path: "/cost", words: "cost" },
-  { label: "워크로드", path: "/resources/workloads", words: "pod deployment" },
-  { label: "네트워크", path: "/resources/network", words: "service ingress" },
-  { label: "구성", path: "/resources/config", words: "configmap secret hpa" },
-  { label: "저장소", path: "/resources/storage", words: "pvc pv" },
-  { label: "애드온", path: "/resources/operators", words: "crd operator" },
-  { label: "클러스터", path: "/clusters", words: "cluster" },
-  { label: "전체 종류", path: "/browse", words: "kinds" },
-  { label: "리소스 만들기", path: "/create", words: "create yaml" },
-  { label: "채널", path: "/channels", words: "slack chat 대화" },
-  { label: "수정안", path: "/fixes", words: "fix pr" },
-  { label: "권한", path: "/access", words: "access rbac" },
-  { label: "감사 기록", path: "/audit", words: "audit" },
-  { label: "보안 관제", path: "/siem", words: "siem" },
-  { label: "터미널", path: "/terminal", words: "terminal shell" },
-  { label: "설정", path: "/settings", words: "settings theme 테마" },
+const SCREENS: readonly { label: string; icon: (p: SVGProps<SVGSVGElement>) => ReactNode; path: string; words?: string }[] = [
+  { label: "개요", icon: OverviewIcon, path: "/" },
+  { label: "장애", icon: IncidentIcon, path: "/incidents", words: "incident" },
+  { label: "배포 기록", icon: RolloutIcon, path: "/rollouts", words: "rollout deploy" },
+  { label: "기록", icon: ChangesIcon, path: "/explore?tab=changes", words: "변화 이벤트 events changes" },
+  { label: "관계 그래프", icon: GraphIcon, path: "/explore", words: "graph" },
+  { label: "통신", icon: ReachIcon, path: "/network", words: "network policy 정책" },
+  { label: "자세히 보기", icon: FileIcon, path: "/inspect", words: "inspect" },
+  { label: "보안", icon: ShieldIcon, path: "/security", words: "security" },
+  { label: "비용", icon: CoinIcon, path: "/cost", words: "cost" },
+  { label: "워크로드", icon: WorkloadIcon, path: "/resources/workloads", words: "pod deployment" },
+  { label: "네트워크", icon: NetworkIcon, path: "/resources/network", words: "service ingress" },
+  { label: "구성", icon: ConfigIcon, path: "/resources/config", words: "configmap secret hpa" },
+  { label: "저장소", icon: StorageIcon, path: "/resources/storage", words: "pvc pv" },
+  { label: "애드온", icon: GearsIcon, path: "/resources/operators", words: "crd operator" },
+  { label: "클러스터", icon: ClusterIcon, path: "/clusters", words: "cluster" },
+  { label: "전체 종류", icon: SearchIcon, path: "/browse", words: "kinds" },
+  { label: "리소스 만들기", icon: PlusIcon, path: "/create", words: "create yaml" },
+  { label: "채널", icon: ChatsIcon, path: "/channels", words: "slack chat 대화" },
+  { label: "수정안", icon: PullRequestIcon, path: "/fixes", words: "fix pr" },
+  { label: "권한", icon: AccessIcon, path: "/access", words: "access rbac" },
+  { label: "감사 기록", icon: AuditIcon, path: "/audit", words: "audit" },
+  { label: "보안 관제", icon: ShieldAlertIcon, path: "/siem", words: "siem" },
+  { label: "터미널", icon: TerminalIcon, path: "/terminal", words: "terminal shell" },
+  { label: "설정", icon: GearIcon, path: "/settings", words: "settings theme 테마" },
 ];
 
 type Hit = { key: string; group: "리소스" | "화면"; go: string; render: React.ReactNode };
@@ -113,7 +138,13 @@ function Palette({ onClose }: { onClose: () => void }) {
         const sp = new URLSearchParams(carry);
         for (const [k, v] of new URLSearchParams(search)) sp.set(k, v);
         const qs = sp.toString();
-        return { key: s.path, group: "화면", go: `${path}${qs ? `?${qs}` : ""}`, render: <span className="font-semibold text-ink">{s.label}</span> };
+        return { key: s.path, group: "화면", go: `${path}${qs ? `?${qs}` : ""}`, render: (
+            <span className="flex items-center gap-2.5 font-semibold text-ink">
+              <s.icon width={16} height={16} className="shrink-0 text-ink-3" aria-hidden />
+              {s.label}
+            </span>
+          ),
+        };
       });
     return [...res, ...screens];
   }, [q, resources.data, carry]);
