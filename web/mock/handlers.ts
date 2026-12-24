@@ -991,6 +991,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/siem/rules/fields") return { actions: ["pod.exec", "pod.exec.command", "configmap.value.view", "secrets.get", "node.shell", "login.failed"], namespaces: ["shop", "payments", "kube-system"], kinds: ["Pod", "secrets", "ConfigMap"] };
     if (path === "/siem/summary") return { open: 2, acked: 1, high: 1, events: 148, denied: 5 };
     if (path === "/siem/alerts") return { items: siemAlerts(clock()), next: 0 };
+    if (path === "/siem/events") return { items: siemEvents(clock()), next: 0 };
     const sa = /^\/siem\/alerts\/(\d+)$/.exec(path);
     if (sa) {
       const alert = siemAlerts(clock()).find((x) => x.id === Number(sa[1]));
@@ -1186,6 +1187,18 @@ function siemAlerts(now: number) {
   ];
 }
 
+function siemEvents(now: number) {
+  const at = (min: number) => new Date(now - min * 60_000).toISOString();
+  const ev = (seq: number, min: number, p: Record<string, unknown>) => ({ seq, at: at(min), source: "kubescope", ref: `audit:${seq}`, category: "access", action: "", actor: "admin", actorKind: "user", outcome: "allowed", severity: "info", summary: "", detail: {}, ...p });
+  return [
+    ev(5012, 14, { source: "k8s-event", ref: "event:1", category: "runtime", action: "runtime.exec", actor: "system:serviceaccount:shop/web", actorKind: "serviceaccount", namespace: "shop", kind: "Pod", name: "web-7d9f-k8q", severity: "high", summary: "/tmp/.x 실행 (셸에서 낯선 바이너리)" }),
+    ev(5011, 20, { category: "access", action: "pod.exec", actor: "guest", namespace: "data", kind: "Pod", name: "etl-0", outcome: "denied", severity: "medium", sourceIp: "10.0.4.21", summary: "터미널 열기 거부 (권한 없음)" }),
+    ev(5010, 31, { category: "exec", action: "pod.exec.command", actor: "dev", namespace: "shop", kind: "Pod", name: "cart-7c9f8d6b5-x2k4q", summary: "env | grep DB" }),
+    ev(5009, 48, { source: "k8s-audit", ref: "k8s-audit:88", category: "read", action: "secrets.get", actor: "system:serviceaccount:argocd/argocd-server", actorKind: "serviceaccount", namespace: "argocd", kind: "secrets", name: "repo-creds", severity: "low", summary: "Secret 읽기" }),
+    ev(5008, 75, { category: "change", action: "rbac.binding.create", actor: "admin", namespace: "payments", kind: "RoleBinding", name: "dev-edit", severity: "medium", summary: "dev 에 payments 편집 권한" }),
+    ev(5007, 1500, { category: "auth", action: "login", actor: "mkim", sourceIp: "203.0.113.7", severity: "low", summary: "처음 보는 IP 에서 로그인" }),
+  ];
+}
 
 function auditSummary(now: number, fromText: string) {
   const from = Date.parse(fromText) || now - 7 * 86_400_000;

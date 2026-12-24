@@ -545,7 +545,7 @@ function Events() {
           />
           <select
             aria-label="기간"
-            className={`${FIELD} w-auto`}
+            className={`${FIELD.replace("w-full", "w-auto")} shrink-0`}
             value={form.days}
             onChange={(e) => apply({ ...form, days: e.target.value })}
           >
