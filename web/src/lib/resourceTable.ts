@@ -282,6 +282,18 @@ const isDefault: Column = { id: "default", label: "기본", track: "72px", cell:
 const typeColumn = (label: string): Column => ({ id: "type", label, track: "minmax(180px, 1.4fr)", cell: (r) => text(r.summary?.type) });
 const hosts: Column = { id: "hosts", label: "호스트", track: "minmax(180px, 1.6fr)", cell: (r) => text(r.summary?.hosts?.join(", ")) };
 const gateways: Column = { id: "gateways", label: "Gateway", track: "minmax(160px, 1.2fr)", cell: (r) => text(r.summary?.gateways?.join(", ")) };
+/** 경로가 보내는 Service. 비어 있으면 받을 곳이 없다는 뜻이라 경고로. */
+const backends: Column = {
+  id: "backends",
+  label: "가는 곳",
+  track: "minmax(180px, 1.4fr)",
+  cell: (r) =>
+    !r.summary
+      ? text(undefined)
+      : r.summary.backends?.length
+        ? text(r.summary.backends.join(", "))
+        : { text: "Service 없음", sort: null, tone: "warn", title: "규칙에 Service 백엔드가 없어 요청을 보낼 곳이 없습니다" },
+};
 
 /** 인증서 만료: 앞으로 남은 날. 두 주가 안 남았으면 강조한다. */
 export function expiryCell(iso: string | undefined, refTime: number): Cell {
@@ -461,15 +473,8 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
     { id: "routes", label: "경로 수", track: "80px", align: "right", cell: (r) => count(r.summary?.routes) },
     COL.age,
   ],
-  HTTPRoute: [
-    COL.status,
-    COL.name,
-    COL.namespace,
-    hosts,
-    gateways,
-    COL.age,
-  ],
-  GRPCRoute: [COL.status, COL.name, COL.namespace, hosts, gateways, COL.age],
+  HTTPRoute: [COL.status, COL.name, COL.namespace, hosts, backends, gateways, COL.age],
+  GRPCRoute: [COL.status, COL.name, COL.namespace, hosts, backends, gateways, COL.age],
   IngressClass: [COL.name, typeColumn("컨트롤러"), isDefault, COL.age],
   GatewayClass: [COL.status, COL.name, typeColumn("컨트롤러"), COL.age],
   PodDisruptionBudget: [

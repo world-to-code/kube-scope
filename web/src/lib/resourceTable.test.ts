@@ -113,6 +113,11 @@ describe("열 표기", () => {
     expect(cellOf(res("d", "Deployment", { images: ["ghcr.io/acme/shop/web:a3f9c21", "envoy:1.30"] }), "image").text).toBe("shop/web:a3f9c21 외 1");
     expect(shortImage("docker.io/library/nginx@sha256:abcdef0123")).toBe("library/nginx@abcdef0");
     expect(labels("Service")).toEqual(["이름", "네임스페이스", "엔드포인트", "종류", "ClusterIP", "포트", "나이"]);
+    // HTTPRoute 가는 곳: Service 와 비율, 없으면 경고
+    expect(labels("HTTPRoute")).toEqual(["상태", "이름", "네임스페이스", "호스트", "가는 곳", "Gateway", "나이"]);
+    expect(cellOf(res("r", "HTTPRoute", { backends: ["web:80 90%", "web-canary:80 10%"] }), "backends").text).toBe("web:80 90%, web-canary:80 10%");
+    expect([cellOf(res("r", "HTTPRoute", { hosts: ["a"] }), "backends").text, cellOf(res("r", "HTTPRoute", { hosts: ["a"] }), "backends").tone]).toEqual(["Service 없음", "warn"]);
+    expect(cellOf(res("r", "HTTPRoute", undefined), "backends").text).toBe("—");
     expect(labels("HorizontalPodAutoscaler")).toEqual(["상태", "이름", "네임스페이스", "대상", "개수 (최소~최대)", "목표"]);
     const ep = (ready: number, desired: number) => cellOf(res("s", "Service", { ready, desired }), "endpoints");
     expect([ep(0, 0).text, ep(0, 0).tone]).toEqual(["0 · 맞는 Pod 없음", "error"]);

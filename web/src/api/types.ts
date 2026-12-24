@@ -154,6 +154,8 @@ export interface Summary {
   hosts?: string[];
   /** HTTPRoute 가 붙은 Gateway: "네임스페이스/이름" */
   gateways?: string[];
+  /** HTTPRoute·GRPCRoute 가 보내는 Service: "이름:포트 비율%" */
+  backends?: string[];
   /** 한 종류에만 쓰는 값 (키는 docs/api.md) */
   extra?: Record<string, string>;
 }

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -73,10 +74,22 @@ func TestPlatformSummaries(t *testing.T) {
 	if g := sum("gw"); g.Type != "cilium" || g.IP != "10.0.0.1" || *g.Routes != 3 {
 		t.Errorf("Gateway: %+v", g)
 	}
-	if r := sum("rt"); !slices.Equal(r.Hosts, []string{"shop.example"}) || !slices.Equal(r.Gateways, []string{"ingress/public"}) {
+	if r := sum("rt"); !slices.Equal(r.Hosts, []string{"shop.example"}) || !slices.Equal(r.Gateways, []string{"ingress/public"}) ||
+		!slices.Equal(r.Backends, []string{"web", "web 33%", "gone 33%"}) {
 		t.Errorf("HTTPRoute: %+v", r)
 	}
 	if sum("ns").Phase != "Active" || sum("node").CPU != "8" {
 		t.Errorf("Namespace %+v, Node %+v", sum("ns"), sum("node"))
+	}
+}
+
+func TestRouteBackends(t *testing.T) {
+	var d httpRouteDetail
+	raw := `{"spec":{"rules":[{"backendRefs":[{"name":"web","port":80,"weight":90},{"name":"web-canary","port":80,"weight":10}]},{"backendRefs":[{"name":"api","namespace":"other","port":8080}]}]}}`
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		t.Fatal(err)
+	}
+	if got := routeBackends(d, "shop"); !slices.Equal(got, []string{"web:80 90%", "web-canary:80 10%", "other/api:8080"}) {
+		t.Errorf("가는 곳: %v", got)
 	}
 }

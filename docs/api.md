@@ -63,7 +63,7 @@ interface Summary {
   min?: number; max?: number; target?: string;  // HorizontalPodAutoscaler (target = "종류/이름", ready = 지금 개수, desired = 원하는 개수)
   metric?: string;                              // HorizontalPodAutoscaler 첫 목표 ("cpu 70%"). 지금 측정값은 자주 바뀌어 저장하지 않는다
   routes?: number;                              // Gateway 에 붙은 경로 수 (type = GatewayClass, ip = 첫 주소)
-  hosts?: string[]; gateways?: string[];        // HTTPRoute (gateways = "네임스페이스/이름"). phase 는 Namespace, Workflow 에도 온다
+  hosts?: string[]; gateways?: string[]; backends?: string[]; // HTTPRoute·GRPCRoute (gateways = "네임스페이스/이름", backends = "이름:포트 비율%", 비율은 한 규칙에 백엔드가 여럿일 때만). phase 는 Namespace, Workflow 에도 온다
   // type 은 StorageClass(프로비저너), IngressClass·GatewayClass(컨트롤러), Ingress(IngressClass)에도, hosts 는 Ingress·GRPCRoute 에도,
   // node·volume 은 VolumeAttachment 에도, ready·desired 는 PodDisruptionBudget(정상/필요)·Cluster(인스턴스)에도 온다.
   // 한 종류에만 쓰는 값. PodDisruptionBudget: allowed, minAvailable, maxUnavailable. ResourceQuota: tightest, percent(한도에 가장
