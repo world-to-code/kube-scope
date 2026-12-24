@@ -249,13 +249,13 @@ function Conditions({ s }: { s: DescribeSection }) {
               <span className="truncate text-xs text-ink-3" title={r.key}>
                 {r.key}
               </span>
-              <span className="flex min-w-0 items-center gap-2">
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                 <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-bold ${bad ? "border-st-error/30 text-st-error" : "border-line text-ink-2"}`}>
                   <span aria-hidden className={`size-1.5 rounded-full ${bad ? "bg-st-error" : status === "True" ? "bg-st-healthy" : "bg-line-strong"}`} />
                   {status}
                 </span>
                 {reason ? (
-                  <span className="truncate text-xs text-ink-3" title={reason}>
+                  <span className="text-xs break-all text-ink-3" title={reason}>
                     {reason}
                   </span>
                 ) : null}
