@@ -14,12 +14,15 @@ export function CenterDialog({ label, title, onClose, children, wide = false }: 
   useEffect(() => {
     const before = document.activeElement;
     panel.current?.focus();
+    // 먼저 받아(capture) 막는다. 서랍 위에 뜬 창이면 Escape 한 번에 창만 닫힌다
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closing.current();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      closing.current();
     };
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       if (before instanceof HTMLElement && before.isConnected) before.focus();
     };
   }, []);

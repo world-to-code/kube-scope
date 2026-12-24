@@ -10,6 +10,7 @@ import { indexUsage, pointsOf, type UsageMetric } from "../../lib/usage";
 import { money } from "./format";
 import { useUidOf } from "./uidOf";
 import { RequestFix } from "../fixes/RequestFix";
+import { ApplyRequests } from "./ApplyRequests";
 import { coresQuantity, memoryQuantity, workloadDelta } from "./recommend";
 
 type Workload = CostReport["workloads"][number];
@@ -18,7 +19,7 @@ const SHORT: Record<string, string> = { Deployment: "deploy", StatefulSet: "stat
 
 /**
  * 줄일 곳 한 줄의 옆 상자: 24시간 사용 그래프와 추천 선, 바뀌는 줄, 영향, 그리고 고치는 길.
- * 고치는 길은 셋이다. 챗봇에 수정안(PR) 요청, 화면의 YAML 편집(dry-run 검사 뒤 적용), kubectl 명령 복사.
+ * 고치는 길은 넷이다. 챗봇에 수정안(PR) 요청, 바로 적용(확인 창, Git 이 관리하지 않는 것만), 화면의 YAML 편집, kubectl 명령 복사.
  * Argo CD 가 관리하는 워크로드는 Git 을 고쳐야 되돌아가지 않는다고 알린다.
  */
 export function FixPanel({ w, r, onClose }: { w: Workload; r: CostReport; onClose: () => void }) {
@@ -82,6 +83,7 @@ export function FixPanel({ w, r, onClose }: { w: Workload; r: CostReport; onClos
             YAML 편집에서 고치기
           </Link>
         ) : null}
+        {uid ? <ApplyRequests target={{ kind: w.kind, namespace: w.namespace, name: w.name, uid }} cpu={cpuTo} memory={memTo} pods={w.pods} /> : null}
         <RequestFix
           body={{
             kind: "cost",
