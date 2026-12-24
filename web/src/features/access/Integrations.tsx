@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { githubQuery, integrationsQuery } from "../../api/queries";
 import type { Integration } from "../../api/types";
+import { CopyTextButton } from "../../components/CopyTextButton";
 import { ErrorState, SkeletonRows } from "../../components/States";
 import { useNow } from "../../lib/clock";
 import { formatRelative, parseTime } from "../../lib/time";
@@ -23,22 +24,15 @@ export function Integrations() {
   if (q.isPending) return <SkeletonRows rows={5} height={64} />;
   if (!q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const items = [...q.data.items].sort((a, b) => order(a) - order(b));
+  const on = items.filter((i) => i.state === "on").length;
   return (
-    <div className="flex flex-col gap-5">
-      <section aria-label="늘 되는 것" className="rounded-lg border border-line bg-surface p-4">
-        <h2 className="mb-1 text-sm font-bold text-ink">도구 없이 늘 되는 것</h2>
-        <p className="mb-2 text-sm text-ink-2">쿠버네티스 API 만으로 보입니다.</p>
-        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-ink">
-          {q.data.builtin.map((b) => (
-            <li key={b}>{b}</li>
-          ))}
-        </ul>
-      </section>
-      <OutsideLinks />
-      <section aria-label="선택 연동" className="flex flex-col gap-2">
-        <h2 className="text-sm font-bold text-ink">선택 연동</h2>
-        <p className="text-sm text-ink-2">클러스터에 있는 도구를 설치 값(Helm 의 integrations)으로 골라 켭니다. ‘설치됨 · 꺼짐’ 은 클러스터에서 그 도구의 CRD 를 봤지만 KubeScope 에서 켜지 않은 것입니다.</p>
-        <ul aria-label="연동 목록" className={GRID}>
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-ink-2">
+        {`도구 연동 ${items.length}개 가운데 ${on}개가 켜져 있습니다. 도구 연동은 설치 값(Helm 의 integrations)으로 켜고, 챗봇과 GitHub App 은 화면에서 잇습니다. ‘설치됨 · 꺼짐’ 은 클러스터에 그 도구가 있지만 KubeScope 에서 켜지 않은 것입니다.`}
+      </p>
+      <div className={GRID}>
+        <OutsideLinks />
+        <ul aria-label="연동 목록" className="contents">
           {items.map((i) => {
             const st = STATE[i.state] ?? STATE.off;
             return (
@@ -50,15 +44,23 @@ export function Integrations() {
                 <p className="text-sm text-ink">{i.adds}</p>
                 {i.detail ? <p className="font-mono text-xs break-all text-ink-3">{i.detail}</p> : null}
                 {i.state !== "on" && i.setup ? (
-                  <p className="mt-auto text-xs text-ink-3">
-                    켜는 값: <code className="rounded bg-raised px-1 font-mono break-all text-ink-2">{i.setup}</code>
-                  </p>
+                  <div className={FOOT}>
+                    <p className="min-w-0 flex-1 text-xs text-ink-3">
+                      켜는 값 <code className="rounded bg-sunken px-1 font-mono break-all text-ink-2">{i.setup}</code>
+                    </p>
+                    <CopyTextButton text={i.setup.split(" (")[0] ?? i.setup} label="복사" />
+                  </div>
                 ) : null}
               </li>
             );
           })}
         </ul>
-      </section>
+      </div>
+      {q.data.builtin.length > 0 ? (
+        <p aria-label="늘 되는 것" className="text-xs text-ink-3">
+          {`도구 없이 늘 되는 것: ${q.data.builtin.join(" · ")}`}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -74,6 +76,8 @@ const TONE = {
 /** 카드 셋씩: 이름과 상태 알약, 켜면 좋아지는 화면, 연결된 곳, 할 일 */
 const GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-3";
 const CARD = "flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface p-4";
+/** 카드 아래 할 일 줄 */
+const FOOT = "mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3";
 
 function Pill({ tone, children }: { tone: string; children: ReactNode }) {
   return (
@@ -93,7 +97,7 @@ function Row({ name, label, tone, detail, adds, todo }: { name: string; label: s
       </div>
       <p className="text-sm text-ink">{adds}</p>
       {detail ? <p className="text-xs text-ink-3">{detail}</p> : null}
-      {todo ? <p className="mt-auto text-xs text-ink-3">{todo}</p> : null}
+      {todo ? <div className={FOOT}><p className="min-w-0 flex-1 text-xs text-ink-3">{todo}</p></div> : null}
     </li>
   );
 }
@@ -108,10 +112,7 @@ function OutsideLinks() {
   const broken = apps.filter((a) => a.problem || a.missing.length > 0).length;
   const repos = new Set(apps.flatMap((a) => a.installations.flatMap((i) => i.repos))).size;
   return (
-    <section aria-label="바깥 연결" className="flex flex-col gap-2">
-      <h2 className="text-sm font-bold text-ink">바깥 연결</h2>
-      <p className="text-sm text-ink-2">설치 값이 아니라 이 화면들에서 잇습니다.</p>
-      <ul aria-label="바깥 연결 목록" className={GRID}>
+      <ul aria-label="바깥 연결 목록" className="contents">
         <Row
           name="챗봇 (chatops)"
           {...(bot == null
@@ -154,6 +155,5 @@ function OutsideLinks() {
           }
         />
       </ul>
-    </section>
   );
 }

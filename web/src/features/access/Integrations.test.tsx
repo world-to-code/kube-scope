@@ -20,7 +20,7 @@ describe("연동", () => {
       }),
     });
     renderApp(<Integrations />);
-    expect(await screen.findByText("파드 로그·이벤트·변경 이력")).toBeInTheDocument();
+    expect(await screen.findByText("도구 없이 늘 되는 것: 파드 로그·이벤트·변경 이력")).toBeInTheDocument();
     const rows = within(screen.getByRole("list", { name: "연동 목록" })).getAllByRole("listitem");
     expect(rows.map((r) => r.querySelector("span")?.textContent)).toEqual(["Tetragon", "Hubble (Cilium)", "Istio"]);
     expect(rows[0]).toHaveTextContent("켜짐");
