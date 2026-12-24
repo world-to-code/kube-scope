@@ -290,7 +290,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
         >
           {assigning ? (
             <EditorSheet title={`${item.name}에게 역할 할당`} size="md" onClose={() => setAssigning(false)}>
-              <AssignForm me={me} d={d} subject={kind === "user" ? { user: id } : { group: id }} onDone={() => setAssigning(false)} />
+              <AssignForm me={me} d={d} who={item.name} subject={kind === "user" ? { user: id } : { group: id }} onDone={() => setAssigning(false)} />
             </EditorSheet>
           ) : null}
           {assignments.length === 0 ? <p className="px-5 py-4 text-sm text-ink-3">받은 역할이 없습니다. 역할 할당으로 미리 만든 권한 묶음을 한 번에 줄 수 있습니다.</p> : <Assignments me={me} d={d} items={assignments} canRevoke={can("grant.revoke")} />}

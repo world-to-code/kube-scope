@@ -15,7 +15,8 @@ import { YamlEditor } from "../../components/YamlEditor";
 import { EditorSheet } from "./EditorSheet";
 import { GrantGroups } from "./GrantGroups";
 import { StatementFields } from "./PolicyEditor";
-import { BUTTON, Confirm, Failure, FIELD, PRIMARY } from "./parts";
+import { EXPIRY, localTime, pill } from "./form";
+import { BUTTON, Confirm, Failure, FIELD, PRIMARY, Row, SheetFooter } from "./parts";
 
 const RESULT: Record<AccessPreview["result"], string> = { ok: "담을 수 있음", forbidden: "내가 나눠 줄 수 없음", invalid: "올바르지 않음" };
 const GIVE: Record<AccessPreview["result"], string> = { ok: "줄 수 있음", forbidden: "줄 권한이 없음", invalid: "올바르지 않음" };
@@ -350,7 +351,10 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
           {problem}
         </p>
       ) : null}
-      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
+      <SheetFooter note={<Failure error={change.error} />}>
+        <button type="button" onClick={onDone} className={BUTTON}>
+          닫기
+        </button>
         {allowed ? (
           <button type="button" disabled={busy} onClick={save} className={PRIMARY}>
             {role ? "역할 저장" : "역할 만들기"}
@@ -360,11 +364,7 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
             {checking ? "확인하는 중" : "확인하기"}
           </button>
         )}
-        <button type="button" onClick={onDone} className={BUTTON}>
-          닫기
-        </button>
-        <Failure error={change.error} />
-      </div>
+      </SheetFooter>
     </form>
   );
 }
@@ -484,22 +484,8 @@ export function Roles({ me, d }: { me: AccessMe; d: AccessDirectory }) {
   );
 }
 
-const EXPIRY = [
-  ["1시간", 3600_000],
-  ["하루", 86_400_000],
-  ["7일", 7 * 86_400_000],
-  ["30일", MAX_CHANGE_MS],
-] as const;
-
-/** 내 시간대의 datetime-local 값. */
-function localTime(iso: string): string {
-  if (!iso) return "";
-  const at = new Date(iso);
-  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
-
 /** 사용자나 그룹에 역할을 할당한다. 풀리는 권한마다 내가 줄 수 있는지 먼저 확인한다. */
-export function AssignForm({ me, d, subject, onDone }: { me: AccessMe; d: AccessDirectory; subject: { user: string } | { group: string }; onDone: () => void }) {
+export function AssignForm({ me, d, subject, who, onDone }: { me: AccessMe; d: AccessDirectory; subject: { user: string } | { group: string }; who?: string; onDone: () => void }) {
   const roles = d.roles ?? [];
   const meta = useQuery(metaQuery(null));
   const [roleId, setRoleId] = useState(roles[0]?.id ?? "");
@@ -544,130 +530,133 @@ export function AssignForm({ me, d, subject, onDone }: { me: AccessMe; d: Access
   const allowed = checked !== null && checked.items.every((i) => i.result === "ok");
   const busy = checking || change.isPending;
   const options = (meta.data?.namespaces ?? []).filter((ns) => ns && !namespaces.includes(ns) && !PROTECTED.includes(ns)).map((ns) => ({ value: ns, label: ns }));
+  const pick = (next: Partial<{ roleId: string; namespaces: string[]; expires: string }>) => {
+    if (next.roleId !== undefined) setRoleId(next.roleId);
+    if (next.namespaces !== undefined) setNamespaces(next.namespaces);
+    if (next.expires !== undefined) setExpires(next.expires);
+    reset();
+  };
+  const where = !role?.placeholder ? "역할에 정해진 범위" : namespaces.length === 0 ? "(네임스페이스를 고르세요)" : nsText(namespaces);
+  const until = expires ? `${new Date(expires).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })}까지` : needsExpiry ? "(만료를 고르세요)" : "기한 없이";
 
   return (
     <form
       aria-label="역할 할당"
-      className="flex flex-col gap-4 px-4 pt-5 sm:px-6"
+      className="flex min-h-full flex-col px-4 pt-2 sm:px-6"
       onSubmit={(e) => {
         e.preventDefault();
         void check();
       }}
     >
-      <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
-        <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
-          역할
-          <select
-            value={roleId}
-            onChange={(e) => {
-              setRoleId(e.target.value);
-              reset();
-            }}
-            className={`${FIELD} font-normal`}
-          >
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {role ? (
-          <div className="rounded-lg border border-line bg-surface p-3">
-            {role.description ? <p className="mb-2 text-sm text-ink-2">{role.description}</p> : null}
-            <RoleItems role={role} me={me} units={d.units} />
+      <fieldset disabled={busy} className="min-w-0">
+        <Row title="역할" hint="미리 만든 권한 묶음입니다. 고르면 담긴 권한이 아래에 나옵니다.">
+          <div role="radiogroup" aria-label="역할" className="flex flex-col gap-1.5">
+            {roles.map((r) => {
+              const on = r.id === roleId;
+              return (
+                <label key={r.id} className={`flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 ${on ? "border-ink bg-raised" : "border-line hover:bg-raised"}`}>
+                  <input type="radio" name="role" checked={on} onChange={() => pick({ roleId: r.id, namespaces: [] })} className="mt-1 accent-ink" />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm font-semibold text-ink">{r.name}</span>
+                      {changes(r.statements, me.catalog) ? <span className="rounded bg-st-degraded-soft px-1.5 py-0.5 text-[11px] font-bold text-st-degraded">바뀜 포함</span> : null}
+                      {r.placeholder && !r.description ? <span className="text-xs text-ink-3">할당할 때 네임스페이스를 정함</span> : null}
+                    </span>
+                    {r.description ? <span className="mt-0.5 block text-xs text-ink-3">{r.description}</span> : null}
+                  </span>
+                </label>
+              );
+            })}
           </div>
-        ) : null}
-        {role?.placeholder ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-ink-2">
-              네임스페이스 (여러 개, team-* 같은 패턴 가능)
-              <Combobox
-                label="할당할 네임스페이스"
-                placeholder="고르거나 입력하고 Enter"
-                free
-                adder
-                value=""
-                options={[{ value: ANY, label: "모든 네임스페이스", note: "나중에 생기는 것도" }, ...options]}
-                onChange={(v) => {
-                  const ns = v.trim();
-                  if (ns && !namespaces.includes(ns) && namespaces.length < 20) setNamespaces([...namespaces, ns]);
-                  reset();
-                }}
-              />
+          {role ? (
+            <div aria-label="담긴 권한" className="rounded-lg bg-sunken px-3 py-2.5">
+              <p className="mb-1.5 text-xs font-bold text-ink-3">담긴 권한</p>
+              <RoleItems role={role} me={me} units={d.units} />
             </div>
+          ) : null}
+        </Row>
+
+        {role?.placeholder ? (
+          <Row title="어디에" hint="이 역할은 할당할 때 네임스페이스를 정합니다. team-* 처럼 쓰면 나중에 생기는 곳도 들어갑니다.">
+            <Combobox
+              label="할당할 네임스페이스"
+              placeholder="고르거나 입력하고 Enter"
+              free
+              adder
+              value=""
+              options={[{ value: ANY, label: "모든 네임스페이스", note: "나중에 생기는 것도" }, ...options]}
+              onChange={(v) => {
+                const ns = v.trim();
+                if (ns && !namespaces.includes(ns) && namespaces.length < 20) pick({ namespaces: [...namespaces, ns] });
+              }}
+            />
             {namespaces.length > 0 ? (
               <ul aria-label="고른 네임스페이스" className="flex flex-wrap gap-1.5">
                 {namespaces.map((ns) => (
-                  <li key={ns} className="inline-flex h-7 items-center gap-1 rounded-full bg-accent-soft pl-2.5 pr-1 text-xs font-bold text-accent">
+                  <li key={ns} className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-sunken pl-2.5 pr-1 text-xs font-semibold text-ink">
                     {ns === ANY ? "모든 네임스페이스" : ns}
-                    <button
-                      type="button"
-                      aria-label={`${ns} 빼기`}
-                      onClick={() => {
-                        setNamespaces(namespaces.filter((v) => v !== ns));
-                        reset();
-                      }}
-                      className="grid size-5 place-items-center rounded-full hover:bg-accent hover:text-accent-ink"
-                    >
+                    <button type="button" aria-label={`${ns} 빼기`} onClick={() => pick({ namespaces: namespaces.filter((v) => v !== ns) })} className="grid size-5 place-items-center rounded text-ink-3 hover:bg-raised hover:text-ink">
                       ×
                     </button>
                   </li>
                 ))}
               </ul>
             ) : null}
-          </div>
+          </Row>
         ) : null}
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="flex flex-col gap-1 text-sm font-semibold text-ink-2">
-            {needsExpiry ? "만료 (꼭 정하세요, 최대 30일)" : "만료 (비우면 계속)"}
-            <input
-              type="datetime-local"
-              value={localTime(expires)}
-              onChange={(e) => {
-                setExpires(e.target.value ? new Date(e.target.value).toISOString() : "");
-                reset();
-              }}
-              className={`${FIELD} font-normal`}
-            />
-          </label>
-          {EXPIRY.map(([label, ms]) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => {
-                setExpires(new Date(Date.now() + ms - 60_000).toISOString());
-                reset();
-              }}
-              className={BUTTON}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      {checked ? (
-        <section aria-label="확인한 내용" className="rounded-lg border border-line bg-surface">
-          <h4 className="border-b border-line px-4 py-2.5 text-sm font-bold text-ink">{allowed ? `권한 ${checked.items.length}개가 이 할당으로 생깁니다` : "줄 수 없는 권한이 있어 할당하지 않습니다"}</h4>
-          <ul className="divide-y divide-line">
-            {checked.items.map((item, i) => (
-              <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 text-sm">
-                <div className="min-w-0">
-                  <p className="font-semibold text-ink">{me.catalog.find((p) => p.id === item.permission)?.label ?? item.permission}</p>
-                  <p className="break-all text-ink-2">{grantScopeText(item.permission, item.scope, me.catalog, d.units)}</p>
-                </div>
-                <span className={`text-xs font-bold ${item.result === "ok" ? "text-st-healthy" : "text-st-error"}`}>{GIVE[item.result]}</span>
-              </li>
+
+        <Row title="언제까지" hint={needsExpiry ? "바뀌는 동작이 든 역할은 만료를 꼭 정해야 하고, 30일을 넘길 수 없습니다." : "비우면 거둘 때까지 계속 씁니다."}>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="만료 빨리 고르기">
+            {EXPIRY.map(([label, ms]) => (
+              <button key={label} type="button" onClick={() => pick({ expires: new Date(Math.floor((Date.now() + ms - 60_000) / 60_000) * 60_000).toISOString() })} className={pill(false)}>
+                {label}
+              </button>
             ))}
-          </ul>
-        </section>
-      ) : null}
-      {problem ? (
-        <p role="alert" className="text-sm font-semibold break-words text-st-error">
-          {problem}
+            <button type="button" disabled={needsExpiry} onClick={() => pick({ expires: "" })} className={pill(!expires && !needsExpiry)}>
+              만료 없음
+            </button>
+          </div>
+          <label className="flex max-w-xs flex-col gap-1 text-sm font-semibold text-ink-2">
+            만료
+            <input type="datetime-local" value={localTime(expires)} onChange={(e) => pick({ expires: e.target.value ? new Date(e.target.value).toISOString() : "" })} className={`${FIELD} font-normal`} />
+          </label>
+        </Row>
+      </fieldset>
+
+      <section aria-label="고른 것 요약" className="mb-4 rounded-lg border border-line bg-surface p-4 text-sm">
+        <p className="leading-7 text-ink-2">
+          <b className="font-semibold text-ink">{who ?? "이 대상"}</b>에게 <b className="font-semibold text-ink">{role?.name ?? "(역할을 고르세요)"}</b> 역할을 <b className="font-semibold text-ink">{where}</b>에서{" "}
+          <b className="font-semibold text-ink">{until}</b> 할당합니다.
         </p>
-      ) : null}
-      <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3 sm:-mx-6 sm:px-6">
+        {checked ? (
+          <div aria-label="확인한 내용" className="mt-3 border-t border-line pt-3">
+            <p className={`font-bold ${allowed ? "text-ink" : "text-st-error"}`}>{allowed ? `권한 ${checked.items.length}개가 이 할당으로 생깁니다` : "줄 수 없는 권한이 있어 할당하지 않습니다"}</p>
+            <ul className="mt-1.5 divide-y divide-line">
+              {checked.items.map((item, i) => (
+                <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-ink">{me.catalog.find((p) => p.id === item.permission)?.label ?? item.permission}</p>
+                    <p className="break-all text-xs text-ink-3">{grantScopeText(item.permission, item.scope, me.catalog, d.units)}</p>
+                  </div>
+                  <span className={`text-xs font-bold ${item.result === "ok" ? "text-st-healthy" : "text-st-error"}`}>{GIVE[item.result]}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="mt-2 text-xs text-ink-3">확인하기를 누르면 이 할당으로 생길 권한을 하나씩, 내가 줄 수 있는지와 함께 보여 줍니다.</p>
+        )}
+        {problem ? (
+          <p role="alert" className="mt-2 font-semibold break-words text-st-error">
+            {problem}
+          </p>
+        ) : null}
+      </section>
+
+      <SheetFooter note={<Failure error={change.error} />}>
+        <button type="button" onClick={onDone} className={BUTTON}>
+          닫기
+        </button>
         {allowed ? (
           <button type="button" disabled={busy} onClick={assign} className={PRIMARY}>
             역할 할당
@@ -677,11 +666,7 @@ export function AssignForm({ me, d, subject, onDone }: { me: AccessMe; d: Access
             {checking ? "확인하는 중" : "확인하기"}
           </button>
         )}
-        <button type="button" onClick={onDone} className={BUTTON}>
-          닫기
-        </button>
-        <Failure error={change.error} />
-      </div>
+      </SheetFooter>
     </form>
   );
 }
