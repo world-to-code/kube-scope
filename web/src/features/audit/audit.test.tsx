@@ -194,6 +194,13 @@ describe("AuditPage", () => {
           command: "crictl ps",
         },
       },
+      {
+        ...base,
+        seq: 2,
+        action: "node.shell",
+        target: "kube-worker",
+        detail: { kind: "Node", name: "kube-worker", session: "s2", phase: "started", request: "r1", approvedBy: "lead" },
+      },
     ];
     const asked: string[] = [];
     vi.stubGlobal(
@@ -230,6 +237,8 @@ describe("AuditPage", () => {
     // 세션마다 머리 줄: 친 명령과 바꾼 요청(DELETE) 수, 세션 기록으로 가는 링크
     expect(table.textContent).toContain("친 명령 1");
     expect(table.textContent).toContain("바꾼 요청 1");
+    // 노드 셸 세션은 열게 한 승인을 함께
+    expect(table.textContent).toContain("승인 lead");
     expect(within(table).getAllByRole("link", { name: "세션 기록 전체" })[0]).toHaveAttribute("href", "/audit?kind=all&session=s1");
     expect(
       asked.some(

@@ -663,9 +663,12 @@ function SessionHead({ items }: { items: readonly AuditEntry[] }) {
   const commands = items.filter((e) => e.action !== "terminal.api" && typeof e.detail.command === "string").length;
   const writes = items.filter((e) => e.action === "terminal.api" && !READ_VERBS.has(String(e.detail.verb ?? "get"))).length;
   const session = String(first.detail.session ?? "");
+  // 노드 셸: 열게 한 승인 (요청을 승인한 사람)
+  const approver = items.map((e) => e.detail.approvedBy).find((v): v is string => typeof v === "string" && v !== "");
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
       <strong className="text-ink">{`${first.actorNow || first.actor} · ${terminalWhere(first)}`}</strong>
+      {approver ? <span className="text-ink-2">{`승인 ${approver}`}</span> : null}
       <span className="tnum text-ink-2">
         {from === null || to === null ? "—" : `${formatFull(from)} ~ ${formatFull(to).slice(-8)} · ${span(to - from)}`}
       </span>

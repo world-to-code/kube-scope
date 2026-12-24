@@ -8,6 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/world-to-code/kube-scope/internal/backend/access"
 )
 
 // ErrUsed 는 이미 노드 셸을 연 승인이다. 승인 하나로 한 번만 연다.
@@ -69,6 +71,19 @@ func (s *Store) AuditNodeShell(ctx context.Context, who Actor, node, session, po
 	}
 	if pod != "" {
 		detail["pod"] = pod
+	}
+	if phase == ChangeStarted {
+		// 열게 한 승인: 이 노드에 대해 승인되어 아직 기한 안인 요청 (최고 관리자는 요청 없이 열어 없다)
+		var request, approver string
+		err := s.pool.QueryRow(ctx, `select r.id::text, coalesce(u.name, '') from access_request r left join access_user u on u.id = r.decided_by
+where r.user_id::text = $1 and r.permission = $2 and r.status = $3 and r.name = $4 and r.decided_at + make_interval(mins => r.minutes) > now()
+order by r.decided_at desc limit 1`, who.ID, string(access.NodeShell), RequestApproved, node).Scan(&request, &approver)
+		switch {
+		case err == nil:
+			detail["request"], detail["approvedBy"] = request, approver
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("노드 셸 승인 조회: %w", err)
+		}
 	}
 	return audit(ctx, s.pool, who, change{action: "node.shell", target: node, detail: detail, reason: reason}, outcome)
 }
