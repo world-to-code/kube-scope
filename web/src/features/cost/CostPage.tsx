@@ -1,3 +1,4 @@
+import { PageHead } from "../../components/PageHead";
 import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -510,28 +511,21 @@ export default function CostPage() {
   ];
   return (
     <div className="relative h-full">
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="flex flex-wrap items-baseline gap-x-3 text-xl font-bold text-ink">
-              비용
-              <span className="text-sm font-normal text-ink-2">
-                {`요청량 기준 한 달(730시간) 추정${namespace ? ` · ${namespaceLabel(namespace)}` : ""}`}
-              </span>
-            </h1>
-            <p className="mt-1 text-xs text-ink-3" title="할인과 예약 인스턴스는 반영하지 않습니다">{`단가: ${priceText(r)}`}</p>
-          </div>
-          {me.data?.root && !editing ? (
-            <button
-              type="button"
-              className={BUTTON}
-              onClick={() => setEditing(true)}
-            >
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHead
+        title="비용"
+        note={`요청량 기준 한 달(730시간) 추정${namespace ? ` · ${namespaceLabel(namespace)}` : ""}`}
+        actions={
+          me.data?.root && !editing ? (
+            <button type="button" className={BUTTON} onClick={() => setEditing(true)}>
               단가 바꾸기
             </button>
-          ) : null}
-        </header>
+          ) : null
+        }
+      />
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+        <p className="-mb-1 text-xs text-ink-3" title="할인과 예약 인스턴스는 반영하지 않습니다">{`단가: ${priceText(r)}`}</p>
         <SummaryCards label="비용 요약" items={cards} />
         {s.unknownSize > 0 ? (
           <p className="text-xs text-ink-3">
@@ -588,6 +582,7 @@ export default function CostPage() {
           )}
         </section>
       </div>
+    </div>
     </div>
       {editing ? (
         <Drawer label="단가 바꾸기" side="right" className="w-full max-w-[420px] bg-surface" onClose={() => setEditing(false)}>

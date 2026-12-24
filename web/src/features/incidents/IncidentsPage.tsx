@@ -1,3 +1,4 @@
+import { PageHead } from "../../components/PageHead";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { fixesQuery, incidentsQuery } from "../../api/queries";
@@ -196,29 +197,25 @@ export default function IncidentsPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-bg">
-      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-4 pb-3">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h1 className="text-xl font-bold text-ink">장애</h1>
-          <p className="min-w-0 truncate text-sm text-ink-3">
-            {scope}
-            {until}
-            {span.label} · {found ? `‘${found}’ ` : ""}장애{query.data ? ` ${named.length}건` : ""} · 배포 중 잠깐 생겼다 회복한 것은 제외
-          </p>
-        </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <input
-            type="search"
-            aria-label="장애 찾기"
-            placeholder="리소스 이름으로 찾기"
-            maxLength={120}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="h-8 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 sm:w-56"
-          />
-          <Seg label="상태" items={INCIDENT_STATES} value={state} onPick={(k) => setParam("state", k === "all" ? null : k)} />
-          <Seg label="구간" items={SPANS} value={span.key} onPick={setSpan} />
-        </div>
-      </div>
+      <PageHead
+        title="장애"
+        note={`${scope}${until}${span.label} · ${found ? `‘${found}’ ` : ""}장애${query.data ? ` ${named.length}건` : ""} · 배포 중 잠깐 생겼다 회복한 것은 제외`}
+        actions={
+          <>
+              <input
+                type="search"
+                aria-label="장애 찾기"
+                placeholder="리소스 이름으로 찾기"
+                maxLength={120}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                className="h-8 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-ink placeholder:text-ink-3 sm:w-56"
+              />
+              <Seg label="상태" items={INCIDENT_STATES} value={state} onPick={(k) => setParam("state", k === "all" ? null : k)} />
+              <Seg label="구간" items={SPANS} value={span.key} onPick={setSpan} />
+          </>
+        }
+      />
       {query.isPending ? (
         <SkeletonRows rows={6} height={68} />
       ) : query.isError && !query.data ? (
@@ -246,7 +243,7 @@ export default function IncidentsPage() {
           }
         />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-5 pb-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto p-5">
           <SummaryCards
             label="장애 요약"
             items={[

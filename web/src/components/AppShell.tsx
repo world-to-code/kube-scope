@@ -1,3 +1,4 @@
+import { PageHead } from "./PageHead";
 import { BrandMark } from "./BrandMark";
 import { readInspectFrom } from "../lib/inspectFrom";
 import { readVia } from "../lib/replay";
@@ -678,7 +679,7 @@ function usePageTitle(): string {
 }
 
 /** 자기 제목 줄을 가진 화면: 본문 첫 줄의 화면 이름을 두지 않는다 */
-const OWN_TITLE = /^\/(clusters|channels|incidents|rollouts\/|fixes\/|cost|siem|terminal|audit|inspect|replay|network\/policies\/)/;
+const OWN_TITLE = /^\/(channels\/|incidents|rollouts\/|fixes\/|cost|siem|terminal|audit|inspect|replay|network\/policies\/)/;
 
 /** 본문 첫 줄: 화면 이름과 지금 보는 범위 */
 function PageTitle() {
@@ -696,13 +697,7 @@ function PageTitle() {
     .filter(Boolean)
     .join(" ");
   return (
-    <div className="flex shrink-0 items-baseline gap-2.5 border-b border-line bg-surface px-5 py-2.5">
-      <h1 className="display text-lg text-ink">{title}</h1>
-      <span className="truncate text-sm text-ink-3">
-        {scope}
-        {timeless(location.pathname) ? "" : ` · ${past === null ? "지금" : formatClock(past, now)}`}
-      </span>
-    </div>
+    <PageHead title={title} note={`${scope}${timeless(location.pathname) ? "" : ` · ${past === null ? "지금" : formatClock(past, now)}`}`} />
   );
 }
 

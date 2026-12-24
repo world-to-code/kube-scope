@@ -1,3 +1,4 @@
+import { PageHead } from "../../components/PageHead";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
@@ -58,15 +59,13 @@ export default function TerminalPage() {
   const nodes = (cluster.data?.nodes ?? []).map((n) => n.node.name).sort();
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-4 md:p-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold text-ink">터미널</h1>
-        <p className="text-ink-2">
-          클러스터 안에서 kubectl 을 칩니다. kubeconfig 나 토큰은 필요 없고,
-          당신의 쿠버네티스 신원과 KubeScope 권한으로 실행합니다. 친 줄과 바꾸는
-          요청은 감사 기록에 남고, 내 세션은 아래 최근 세션에서 다시 봅니다.
-        </p>
-      </header>
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHead title="터미널" note="내 쿠버네티스 신원으로 kubectl · 친 줄은 감사 기록에 남음" />
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
+      <p className="text-sm text-ink-2">
+        kubeconfig 나 토큰 없이 클러스터 안에서 kubectl 을 칩니다. 당신의 쿠버네티스 신원과 KubeScope 권한으로 실행하고,
+        친 줄과 바꾸는 요청은 감사 기록에 남습니다. 내 세션은 아래 최근 세션에서 다시 봅니다.
+      </p>
 
       {/* 연 터미널이 있으면 화면 높이만큼, 없으면 낮게 두어 아래 최근 세션이 바로 보이게 */}
       <div
@@ -203,6 +202,7 @@ export default function TerminalPage() {
       </div>
 
       <RecentSessions live={tabs.length > 0} />
+    </div>
     </div>
   );
 }
