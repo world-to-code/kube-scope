@@ -178,8 +178,10 @@ describe("AccessPage", () => {
 
   it("사용자를 고른 영역에 만든다", async () => {
     const user = setup(ME);
-    await user.click(await screen.findByRole("button", { name: "팀 영역 관리" }));
-    await user.click(screen.getByRole("button", { name: "사용자 만들기" }));
+    // 할 수 있는 것이 사용자 만들기 하나라 메뉴 없이 바로 연다
+    const make = await screen.findByRole("button", { name: "팀에 사용자 만들기" });
+    expect(screen.queryByRole("button", { name: "팀 영역 관리" })).toBeNull();
+    await user.click(make);
     await user.type(screen.getByLabelText("새 사용자 이름"), " kim ");
     await user.click(screen.getByRole("button", { name: "만들기" }));
     await waitFor(() => expect(sent).toEqual([{ method: "POST", path: "/access/users", body: { unit: "team", name: "kim" } }]));
