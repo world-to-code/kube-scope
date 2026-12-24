@@ -141,6 +141,8 @@ export interface Summary {
   /** Node allocatable. 쿠버네티스 수량 표기 그대로 ("8", "29336340Ki") */
   cpu?: string;
   memory?: string;
+  /** Node: 새 Pod 배치를 멈췄나 (cordon) */
+  unschedulable?: boolean;
   keys?: number;
   /** HorizontalPodAutoscaler (ready = 지금 개수, desired = 원하는 개수) */
   min?: number;
