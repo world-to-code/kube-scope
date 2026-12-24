@@ -295,7 +295,7 @@ export function FeedTabs({ value, onChange }: { value: "changes" | "events"; onC
           <button key={t.id} type="button" role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={`-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm ${value === t.id ? "border-ink font-bold text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
             {t.label}
             {t.count ? (
-              <span title={t.title} className={`tnum rounded-full px-1.5 text-xs font-bold ${t.warn ? "bg-st-degraded text-white" : "bg-raised text-ink-2"}`}>
+              <span title={t.title} className={`tnum rounded-full px-1.5 text-xs font-bold ${t.warn ? "bg-st-degraded-soft text-st-degraded" : "bg-raised text-ink-2"}`}>
                 {t.count > 999 ? "999+" : t.count}
               </span>
             ) : null}
