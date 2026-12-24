@@ -17,7 +17,7 @@ interface FieldProps {
 
 function Field({ label, hint, type = "password", autoComplete, value, onChange }: FieldProps) {
   return (
-    <label className="block text-sm font-semibold text-ink">
+    <label className="block text-sm font-medium text-ink">
       {label}
       <input
         type={type}
@@ -27,9 +27,9 @@ function Field({ label, hint, type = "password", autoComplete, value, onChange }
         required
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 block h-11 w-full rounded-md border border-line-strong bg-surface px-3 text-base font-normal text-ink"
+        className="mt-1.5 block h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm font-normal text-ink shadow-xs focus-visible:border-ink-3 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/10"
       />
-      {hint ? <span className="mt-1 block font-normal text-ink-3">{hint}</span> : null}
+      {hint ? <span className="mt-1.5 block text-xs font-normal text-ink-3">{hint}</span> : null}
     </label>
   );
 }
@@ -115,7 +115,7 @@ function Setup({ token, onCancel }: { token: string; onCancel: () => void }) {
     },
   );
   return (
-    <Screen text="초대를 받았습니다. 로그인할 때 쓸 아이디와 비밀번호를 정하세요.">
+    <Screen title="계정 만들기" text="초대를 받았습니다. 로그인할 때 쓸 아이디와 비밀번호를 정하세요.">
       <form onSubmit={form.submit} className="mt-6 flex flex-col gap-4">
         <Field label="아이디" type="text" hint="3~64자. 영문 소문자, 숫자, . _ - @" autoComplete="username" value={login} onChange={setLogin} />
         {next.fields}

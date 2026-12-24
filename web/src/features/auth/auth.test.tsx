@@ -24,7 +24,7 @@ describe("LoginGate", () => {
   it("로그인하지 않았으면 로그인 화면만 보이고, 실패한 이유를 알려 준다", async () => {
     window.history.replaceState(null, "", "/?login=denied");
     show({ enabled: true, user: null });
-    expect(await screen.findByRole("link", { name: "로그인" })).toHaveAttribute("href", "/api/v1/auth/login?next=%2F");
+    expect(await screen.findByRole("link", { name: "SSO 로 로그인" })).toHaveAttribute("href", "/api/v1/auth/login?next=%2F");
     expect(screen.getByRole("alert")).toHaveTextContent("볼 수 있는 그룹이 아닙니다");
     expect(screen.queryByText("클러스터 화면")).toBeNull();
   });

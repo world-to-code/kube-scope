@@ -934,7 +934,11 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
   /** 경로와 질의를 받아 JSON 으로 내보낼 값을 돌려준다. 없는 경로는 404. */
   return function handle(pathname: string, q: URLSearchParams): unknown {
     const path = pathname.replace(/^\/api\/v1/, "").replace(/\/$/, "");
-    if (path === "/auth/me") return { enabled: false, method: "", user: null };
+    // KUBESCOPE_MOCK_LOGIN=local|oidc 면 로그인 화면을 본다
+    if (path === "/auth/me") {
+      const login = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.KUBESCOPE_MOCK_LOGIN; // 데모는 브라우저라 process 가 없다
+      return login === "local" || login === "oidc" ? { enabled: true, method: login, user: null } : { enabled: false, method: "", user: null };
+    }
     if (path === "/meta") return meta();
     if (path === "/security/rbac/usage") {
       return { collected: true, since: new Date(Date.now() - 30 * 86400_000).toISOString(), days: 30, last: { "ServiceAccount:cicd/argocd-application-controller": new Date(Date.now() - 12 * 60_000).toISOString(), "ServiceAccount:cicd/runner": new Date(Date.now() - 3 * 86400_000).toISOString() } };
