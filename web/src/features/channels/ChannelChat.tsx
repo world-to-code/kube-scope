@@ -328,7 +328,7 @@ export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?
       </div>
       {thread ? (
         // 채널 칸이 좁으면 스레드가 목록을 덮고, 넓으면 옆에 선다
-        <div className="slide-in absolute inset-0 z-20 border-line-strong @min-[960px]:static @min-[960px]:w-[46%] @min-[960px]:max-w-[680px] @min-[960px]:shrink-0 @min-[960px]:border-l">
+        <div className="slide-in absolute inset-0 z-20 border-line-strong @min-[960px]:static @min-[960px]:w-[560px] @min-[960px]:shrink-0 @min-[960px]:border-l">
           <ThreadPanel key={thread.card.id} incident={thread} channel={channel} now={now} targets={targets} jailed={jailed} target={holder === thread ? (hit?.id ?? 0) : 0} onClose={close} />
         </div>
       ) : null}
