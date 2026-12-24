@@ -27,6 +27,16 @@ func TestBuildPageHandoffCost(t *testing.T) {
 	if h.Evidence[0].At != "14:30" || !strings.Contains(h.Evidence[0].Summary, "p95 CPU 600m · 메모리 3.9Gi") {
 		t.Errorf("근거 %+v", h.Evidence)
 	}
+	// 며칠 최대에서 낸 추천이면 그 기준을 적는다
+	peak := in
+	peak.PeakDays = 7
+	if h, _, _ := buildPageHandoff(peak, time.Now()); !strings.Contains(h.Hypothesis, "최근 7일 최대 사용에 20% 여유") || !strings.Contains(h.Evidence[0].Summary, "최근 7일 최대 사용 CPU 600m") {
+		t.Errorf("최대 기준 %+v", h)
+	}
+	peak.PeakDays = 30
+	if _, _, err := buildPageHandoff(peak, time.Now()); err == nil {
+		t.Error("14일보다 긴 기준은 받지 않는다")
+	}
 	// CPU 가 더 크게 줄어(60%) CPU 요청 합을 본다. StatefulSet 의 Pod 이름은 이름-번호
 	want := handoffDone{"promql", `sum(kube_pod_container_resource_requests{namespace="monitoring",pod=~"prometheus-[0-9]+",resource="cpu"})`, "<=", 1.68, "30m"}
 	if h.DoneWhen != want {

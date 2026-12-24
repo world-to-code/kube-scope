@@ -13,7 +13,7 @@ import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 import { money, percent } from "./format";
 import { FixPanel } from "./FixPanel";
 import { useUidOf } from "./uidOf";
-import { coresQuantity, memoryQuantity, priceDelta, workloadDelta } from "./recommend";
+import { basisOf, coresQuantity, memoryQuantity, priceDelta, workloadDelta } from "./recommend";
 import { Drawer } from "../../components/Drawer";
 import { IdleIcon, NamespacesIcon, OrphanIcon, SavingsIcon } from "../../components/icons";
 
@@ -21,8 +21,7 @@ type View = "savings" | "namespaces" | "storage" | "nodes";
 const VIEW_ICON: Record<View, typeof SavingsIcon> = { savings: SavingsIcon, namespaces: NamespacesIcon, storage: OrphanIcon, nodes: IdleIcon };
 
 const HINT: Record<View, string> = {
-  savings:
-    "요청이 최근 24시간 사용량 p95 의 1.5배를 넘는 워크로드입니다. 추천은 p95 에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 수정안(PR), 바로 적용, YAML 편집, kubectl 가운데 골라 바꿉니다.",
+  savings: "",
   namespaces:
     "네임스페이스마다 요청한 CPU·메모리와 PVC 크기로 센 한 달 비용입니다.",
   storage:
@@ -85,7 +84,7 @@ function Savings({ r, onFix }: { r: CostReport; onFix: (key: string) => void }) 
         "워크로드",
         "CPU 요청 → 추천",
         "메모리 요청 → 추천",
-        "24시간 사용 (p95)",
+        basisOf(r).head,
         "줄일 금액",
         "",
       ]}
@@ -569,7 +568,11 @@ export default function CostPage() {
             </button>
           ))}
         </div>
-        <p className="text-sm text-ink-2">{HINT[view]}</p>
+        <p className="text-sm text-ink-2">
+          {view === "savings"
+            ? `요청이 추천보다 1.5배 넘게 크거나 사용보다 작은 워크로드입니다. 추천은 ${basisOf(r).used}에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 수정안(PR), 바로 적용, YAML 편집, kubectl 가운데 골라 바꿉니다.`
+            : HINT[view]}
+        </p>
         <section
           aria-label={views.find((v) => v.key === view)?.label}
           className="overflow-hidden rounded-lg border border-line bg-surface"

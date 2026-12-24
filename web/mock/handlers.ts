@@ -1165,6 +1165,7 @@ const GI_ = 1024 ** 3;
 const COST_MOCK = {
   price: { mode: "node", currency: "KRW", cpuHour: 0, memoryGbHour: 0, storageGbMonth: 120, nodeMonth: 420000, default: false },
   rates: { cpuHour: 19.2, memoryGbHour: 5.2, storageGbMonth: 120 },
+  basis: { kind: "peak", since: new Date(Date.now() - 7 * 86_400_000).toISOString() },
   summary: { monthly: 1284000, compute: 1240000, storage: 44000, savings: 318000, idle: 526000, efficiency: 0.59, measured: 104, unmeasured: 6, unknownSize: 0 },
   workloads: [
     { namespace: "monitoring", kind: "StatefulSet", name: "prometheus", pods: 1, cpu: 2, memory: 8 * GI_, cpuUsed: 0.6, memoryUsed: 3.9 * GI_, cpuWant: 0.8, memoryWant: 4.5 * GI_, monthly: 61000, savings: 47000, under: false },

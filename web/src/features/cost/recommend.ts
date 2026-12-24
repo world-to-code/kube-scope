@@ -52,3 +52,19 @@ export function withRequests(object: Record<string, unknown>, cpu: string, memor
   c.resources = { ...(c.resources ?? {}), requests: { ...(c.resources?.requests ?? {}), cpu, memory } };
   return copy;
 }
+
+/** 추천이 기댄 사용량. days 는 며칠 최대인지 (24시간 p95 면 null) */
+export interface Basis {
+  days: number | null;
+  /** 문장에 넣는 말: "최근 7일 최대 사용", "24시간 사용 p95" */
+  used: string;
+  /** 표 머리: "7일 최대 사용", "24시간 사용 (p95)" */
+  head: string;
+}
+
+export function basisOf(r: { basis?: { kind: "peak" | "p95"; since?: string } | undefined }, now = Date.now()): Basis {
+  const since = r.basis?.kind === "peak" && r.basis.since ? Date.parse(r.basis.since) : NaN;
+  if (Number.isNaN(since)) return { days: null, used: "24시간 사용 p95", head: "24시간 사용 (p95)" };
+  const days = Math.min(14, Math.max(1, Math.round((now - since) / 86_400_000)));
+  return { days, used: `최근 ${days}일 최대 사용`, head: `${days}일 최대 사용` };
+}

@@ -117,6 +117,22 @@ describe("비용 화면", () => {
     expect(put).toEqual([{ kind: "cost", target: { kind: "Deployment", namespace: "shop", name: "web" }, pods: 3, cpu: 1, cpuWant: 0.12, memory: GI, memoryWant: 240 * 2 ** 20, cpuUsed: 0.1, memoryUsed: 200 * 2 ** 20 }]);
   });
 
+  it("Prometheus 최대에서 낸 추천이면 표 머리·안내·수정안 요청이 그 기간을 쓴다", async () => {
+    const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const { put, user } = setup("/cost?fix=shop/Deployment/web", true, { ...REPORT, basis: { kind: "peak", since } });
+    expect(await screen.findByRole("columnheader", { name: "7일 최대 사용" })).toBeInTheDocument();
+    expect(screen.getByText(/추천은 최근 7일 최대 사용에 20% 여유/)).toBeInTheDocument();
+    const panel = await screen.findByRole("dialog", { name: "고치기" });
+    await user.click(within(panel).getByRole("button", { name: "수정안 만들기" }));
+    await vi.waitFor(() => expect(put).toEqual([expect.objectContaining({ kind: "cost", peakDays: 7 })]));
+  });
+
+  it("기준이 없으면(옛 서버, Prometheus 없음) 24시간 p95", async () => {
+    setup("/cost");
+    expect(await screen.findByRole("columnheader", { name: "24시간 사용 (p95)" })).toBeInTheDocument();
+    expect(screen.getByText(/추천은 24시간 사용 p95에 20% 여유/)).toBeInTheDocument();
+  });
+
   it("단가 바꾸기: 저장 전에 월 비용이 어떻게 바뀌는지, 남는 노드는 비우기 미리 보기로", async () => {
     const { user } = setup("/cost");
     await user.click(await screen.findByRole("button", { name: "단가 바꾸기" }));
