@@ -103,7 +103,7 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
         </section>
       ) : null}
       {units.length > 0 && creating ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]" onClick={(e) => e.target === e.currentTarget && setCreating(false)}>
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink/40 p-4 pt-[12vh]" onClick={(e) => e.target === e.currentTarget && setCreating(false)}>
           <div role="dialog" aria-modal="true" aria-label="채널 만들기" className="pop-in w-full max-w-2xl" onKeyDown={(e) => e.key === "Escape" && setCreating(false)}>
             <CreateChannel units={units} onClose={() => setCreating(false)} />
           </div>

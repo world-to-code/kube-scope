@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ApiError, api } from "../../api/client";
 import type { ResourceRef, WorkloadChange, WorkloadChangeResult } from "../../api/types";
 import { CHANGE_KINDS as KINDS, canChange } from "../../lib/changeKinds";
-import { CenterDialog } from "../../components/CenterDialog";
+import { CenterDialog, DialogActions } from "../../components/CenterDialog";
 
 type Action = WorkloadChange["action"];
 type State =
@@ -104,7 +104,7 @@ export function WorkloadActions({ target, open }: { target: ResourceRef; open?: 
       {state.at === "closed" ? null : (
         <CenterDialog label={LABEL[action]} title={`${name} ${LABEL[action]}`} onClose={close}>
           {state.at === "edit" ? (
-            <form noValidate onSubmit={submit} className="flex flex-wrap items-end gap-2">
+            <form noValidate onSubmit={submit} className="flex flex-col gap-3">
               <label className="flex flex-col gap-1 font-semibold text-ink-2">
                 새 복제본 수
                 <input
@@ -115,25 +115,29 @@ export function WorkloadActions({ target, open }: { target: ResourceRef; open?: 
                   className="h-9 w-28 rounded-md border border-line-strong bg-surface px-2.5 font-normal text-ink"
                 />
               </label>
-              <button type="submit" className={PRIMARY}>
-                확인하기
-              </button>
-              <button type="button" onClick={close} className={BUTTON}>
-                취소
-              </button>
               {state.message ? (
-                <p role="alert" className="w-full font-semibold text-st-error">
+                <p role="alert" className="font-semibold text-st-error">
                   {state.message}
                 </p>
               ) : null}
+              <DialogActions>
+                <button type="submit" className={PRIMARY}>
+                  확인하기
+                </button>
+                <button type="button" onClick={close} className={BUTTON}>
+                  취소
+                </button>
+              </DialogActions>
             </form>
           ) : state.at === "checking" ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               <p>권한과 정책을 확인하는 중입니다. 아직 바꾸지 않았습니다.</p>
-              <button type="button" onClick={close} className={BUTTON}>
-                취소
-              </button>
-            </div>
+              <DialogActions>
+                <button type="button" onClick={close} className={BUTTON}>
+                  취소
+                </button>
+              </DialogActions>
+            </>
           ) : state.at === "ready" ? (
             <>
               <p className="break-all">
@@ -149,19 +153,19 @@ export function WorkloadActions({ target, open }: { target: ResourceRef; open?: 
                 {state.result.argocd ? <li>Argo CD가 관리합니다. 자동 복구(selfHeal)가 켜져 있으면 Git의 값과 다른 변경은 되돌아갈 수 있습니다.</li> : null}
                 {action === "scale" ? <li>HPA가 관리하면 HPA가 크기를 다시 바꿀 수 있습니다.</li> : <li>복제본이 하나이거나 업데이트 방식에 따라 잠시 끊길 수 있습니다.</li>}
               </ul>
-              <div className="flex flex-wrap gap-2">
+              <DialogActions>
                 <button type="button" onClick={() => void run(state.result)} className={PRIMARY}>
                   {action === "scale" ? `${replicas}개로 바꾸기` : "재시작하기"}
                 </button>
                 <button type="button" onClick={close} className={BUTTON}>
                   취소
                 </button>
-              </div>
+              </DialogActions>
             </>
           ) : state.at === "running" ? (
             <p>바꾸는 중입니다.</p>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               {state.at === "done" ? (
                 <p role="status" className="font-semibold text-st-healthy">
                   API 서버가 변경을 받았습니다. Pod가 바뀌는 과정은 상태와 변경 이력에서 볼 수 있습니다.
@@ -171,10 +175,12 @@ export function WorkloadActions({ target, open }: { target: ResourceRef; open?: 
                   {state.message}
                 </p>
               )}
-              <button type="button" onClick={close} className={BUTTON}>
-                닫기
-              </button>
-            </div>
+              <DialogActions>
+                <button type="button" onClick={close} className={BUTTON}>
+                  닫기
+                </button>
+              </DialogActions>
+            </>
           )}
         </CenterDialog>
       )}

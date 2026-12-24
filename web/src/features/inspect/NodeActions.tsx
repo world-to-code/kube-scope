@@ -4,7 +4,7 @@ import type { NodeChange, ResourceRef } from "../../api/types";
 import { DrainPanel } from "./DrainPanel";
 import { NodeLogsPanel } from "./NodeLogsPanel";
 import { NodeShellPanel } from "./NodeShellPanel";
-import { CenterDialog } from "../../components/CenterDialog";
+import { CenterDialog, DialogActions } from "../../components/CenterDialog";
 
 type Action = NodeChange["action"];
 type State = { at: "closed" } | { at: "checking" } | { at: "ready" } | { at: "running" } | { at: "done" } | { at: "failed"; message: string };
@@ -113,12 +113,14 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
       {state.at === "closed" ? null : (
         <CenterDialog label={LABEL[action]} title={`${target.name} ${LABEL[action]}`} onClose={close}>
           {state.at === "checking" ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               <p>권한과 정책을 확인하는 중입니다. 아직 바꾸지 않았습니다.</p>
-              <button type="button" onClick={close} className={BUTTON}>
-                취소
-              </button>
-            </div>
+              <DialogActions>
+                <button type="button" onClick={close} className={BUTTON}>
+                  취소
+                </button>
+              </DialogActions>
+            </>
           ) : state.at === "ready" ? (
             <>
               <p className="break-all">
@@ -131,19 +133,19 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
                   <li>노드를 비우려면 멈춘 뒤 Pod 를 다른 노드로 옮깁니다(drain).</li>
                 </ul>
               ) : null}
-              <div className="flex flex-wrap gap-2">
+              <DialogActions>
                 <button type="button" onClick={() => void run()} className={PRIMARY}>
                   {action === "cordon" ? "배치 멈추기" : "다시 배치하기"}
                 </button>
                 <button type="button" onClick={close} className={BUTTON}>
                   취소
                 </button>
-              </div>
+              </DialogActions>
             </>
           ) : state.at === "running" ? (
             <p>바꾸는 중입니다.</p>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               {state.at === "done" ? (
                 <p role="status" className="font-semibold text-st-healthy">
                   API 서버가 변경을 받았습니다. 노드 상태에 곧 반영됩니다.
@@ -153,10 +155,12 @@ export function NodeActions({ target, open }: { target: ResourceRef; open?: Acti
                   {state.message}
                 </p>
               )}
-              <button type="button" onClick={close} className={BUTTON}>
-                닫기
-              </button>
-            </div>
+              <DialogActions>
+                <button type="button" onClick={close} className={BUTTON}>
+                  닫기
+                </button>
+              </DialogActions>
+            </>
           )}
         </CenterDialog>
       )}

@@ -133,7 +133,12 @@ export function ConfirmFix({ fix, action, onClose, run }: { fix: Fix; action: Ch
     <div className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4">
       <button type="button" tabIndex={-1} aria-label="닫기" className="absolute inset-0 cursor-default" onClick={onClose} />
       <div ref={panel} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="pop-in relative flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-surface p-5 shadow-pop outline-none">
-        <h3 className="text-base font-bold break-all text-ink">{title}</h3>
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="text-base font-bold break-all text-ink">{title}</h3>
+          <button type="button" aria-label="창 닫기" onClick={onClose} className="-mr-2 -mt-1 grid size-8 shrink-0 place-items-center rounded-md text-lg text-ink-3 hover:bg-raised hover:text-ink">
+            ×
+          </button>
+        </div>
         <p className="text-sm font-semibold text-ink-2">{fix.title || `수정안 ${fix.id.slice(0, 8)}`}</p>
         <p className="text-sm whitespace-pre-wrap text-ink">{(c?.text || "챗봇이 이 조치를 실행합니다.").replace(/`/g, "")}</p>
         <ul className="list-disc pl-5 text-xs text-ink-2">
@@ -141,7 +146,7 @@ export function ConfirmFix({ fix, action, onClose, run }: { fix: Fix; action: Ch
           <li>누른 사람으로 감사 기록과 수정안 기록에 남습니다.</li>
         </ul>
         <Failure error={change.error} />
-        <div className="flex justify-end gap-2">
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
           <button type="button" className={BUTTON} onClick={onClose}>
             취소
           </button>

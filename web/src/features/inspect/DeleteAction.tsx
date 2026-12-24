@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { DeleteResult, ResourceRef } from "../../api/types";
 import { DELETE_KINDS } from "../../lib/changeKinds";
-import { CenterDialog } from "../../components/CenterDialog";
+import { CenterDialog, DialogActions } from "../../components/CenterDialog";
 
 type State = { at: "closed" } | { at: "checking" } | { at: "ready"; result: DeleteResult } | { at: "running" } | { at: "done" } | { at: "failed"; message: string };
 
@@ -75,12 +75,14 @@ export function DeleteAction({ target, open = false, menu = false }: { target: R
       ) : (
         <CenterDialog label="삭제" title={`${kind} ${name} 지우기`} onClose={close}>
           {state.at === "checking" ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               <p>권한과 정책을 확인하는 중입니다. 아직 지우지 않았습니다.</p>
-              <button type="button" onClick={close} className={BUTTON}>
-                취소
-              </button>
-            </div>
+              <DialogActions>
+                <button type="button" onClick={close} className={BUTTON}>
+                  취소
+                </button>
+              </DialogActions>
+            </>
           ) : state.at === "ready" ? (
             <form
               className="flex flex-col gap-3"
@@ -120,19 +122,19 @@ export function DeleteAction({ target, open = false, menu = false }: { target: R
                   />
                 </label>
               ) : null}
-              <div className="flex flex-wrap gap-2">
+              <DialogActions>
                 <button type="submit" disabled={needsName && typed !== name} className={DANGER}>
                   지우기
                 </button>
                 <button type="button" onClick={close} className={BUTTON}>
                   취소
                 </button>
-              </div>
+              </DialogActions>
             </form>
           ) : state.at === "running" ? (
             <p>지우는 중입니다.</p>
           ) : (
-            <div className="flex flex-wrap items-center gap-2">
+            <>
               {state.at === "done" ? (
                 <p role="status" className="font-semibold text-st-healthy">
                   API 서버가 삭제를 받았습니다. 종료 대기나 finalizer 때문에 바로 사라지지 않을 수 있습니다.
@@ -142,10 +144,12 @@ export function DeleteAction({ target, open = false, menu = false }: { target: R
                   {state.message}
                 </p>
               )}
-              <button type="button" onClick={close} className={BUTTON}>
-                닫기
-              </button>
-            </div>
+              <DialogActions>
+                <button type="button" onClick={close} className={BUTTON}>
+                  닫기
+                </button>
+              </DialogActions>
+            </>
           )}
         </CenterDialog>
       )}
