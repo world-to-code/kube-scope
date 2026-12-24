@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { meQuery, metaQuery } from "../../api/queries";
@@ -162,6 +162,34 @@ export default function SettingsPage() {
   const [allMoments, setAllMoments] = useStoredFlag("kubescope.moments.all", false);
   const meta = useQuery(metaQuery(null));
   const [confirming, setConfirming] = useState(false);
+  // 왼쪽 목록: 화면에 있는 칸만, 지금 보는 칸은 표시한다
+  const scroller = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState<string[]>(SECTIONS.map((x) => x.id));
+  const [active, setActive] = useState("");
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    const find = () => SECTIONS.map((x) => document.getElementById(`settings-${x.id}`)).filter((e): e is HTMLElement => e !== null);
+    const pick = () => {
+      const els = find();
+      setShown(els.map((e) => e.id.replace("settings-", "")));
+      const top = root.getBoundingClientRect().top;
+      // 위에서 1/3 안에 머리가 들어온 마지막 칸. 맨 아래까지 내렸으면 마지막 칸
+      const atEnd = root.scrollTop + root.clientHeight >= root.scrollHeight - 4;
+      const passed = els.filter((e) => e.getBoundingClientRect().top - top <= root.clientHeight / 3);
+      const cur = atEnd ? els.at(-1) : (passed.at(-1) ?? els[0]);
+      setActive(cur ? cur.id.replace("settings-", "") : "");
+    };
+    pick();
+    root.addEventListener("scroll", pick, { passive: true });
+    // 계정 칸은 불러온 뒤에 생긴다: 내용의 높이가 바뀌면 다시 본다
+    const grow = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(pick);
+    if (root.firstElementChild) grow?.observe(root.firstElementChild);
+    return () => {
+      root.removeEventListener("scroll", pick);
+      grow?.disconnect();
+    };
+  }, []);
   const [message, setMessage] = useState("");
   const newest = parseTime(meta.data?.newest);
 
@@ -188,14 +216,18 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div ref={scroller} className="h-full overflow-y-auto">
       <div className="mx-auto grid max-w-[1100px] gap-6 p-6 lg:grid-cols-[180px_minmax(0,1fr)]">
         {/* 왼쪽 목록: 계정 · 화면 · 되돌리기 · 연결 정보 */}
         <nav aria-label="설정 목록" className="hidden lg:block">
           <ul className="sticky top-0 flex flex-col gap-0.5">
-            {SECTIONS.map((x) => (
+            {SECTIONS.filter((x) => shown.includes(x.id)).map((x) => (
               <li key={x.id}>
-                <a href={`#settings-${x.id}`} className="flex h-9 items-center rounded-md px-3 text-sm font-semibold text-ink-2 hover:bg-raised hover:text-ink">
+                <a
+                  href={`#settings-${x.id}`}
+                  aria-current={active === x.id ? "location" : undefined}
+                  className={`flex h-9 items-center rounded-md px-3 text-sm font-semibold ${active === x.id ? "bg-raised text-ink" : "text-ink-2 hover:bg-raised hover:text-ink"}`}
+                >
                   {x.title}
                 </a>
               </li>
