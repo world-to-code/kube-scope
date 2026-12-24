@@ -17,7 +17,7 @@ export function TerminalView({ pod, containers }: { pod: { namespace: string; na
   // run 은 열 때마다 다르다. end 가 있으면 끝난 것이고, 화면은 남겨 둔다.
   const [session, setSession] = useState<{ run: number; ready: boolean; end: string | null } | null>(null);
   const active = session !== null && session.end === null;
-  useUnsaved(active, "열려 있는 터미널이 닫힙니다. 이동할까요?");
+  useUnsaved(active, "열려 있는 터미널이 닫힙니다.");
 
   const update = (run: number, change: { ready?: boolean; end?: string }) => setSession((s) => (s?.run === run ? { ...s, ...change } : s));
   const run = session?.run ?? 0;

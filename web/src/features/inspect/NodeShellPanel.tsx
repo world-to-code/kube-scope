@@ -18,7 +18,7 @@ type State = { at: "idle" } | { at: "opening" } | { at: "open"; shell: NodeShell
 /** fill 이면 부모 높이를 채운다 (터미널 화면). 아니면 고정 높이 (노드 상세). */
 export function NodeShellPanel({ name, onClose, fill = false }: { name: string; onClose: () => void; fill?: boolean }) {
   const [state, setState] = useState<State>({ at: "idle" });
-  useUnsaved(state.at === "open", "열려 있는 노드 셸이 닫힙니다. 닫으면 다시 요청해야 합니다. 이동할까요?");
+  useUnsaved(state.at === "open", "열려 있는 노드 셸이 닫힙니다. 닫으면 다시 요청해야 합니다.");
 
   const open = async () => {
     setState({ at: "opening" });

@@ -7,7 +7,7 @@ import { describeResource, describeText } from "../../lib/describe";
 import { renderApp, renderGuarded, stubFetch } from "../../test/utils";
 import { DetailPanel } from "../explorer/DetailPanel";
 import InspectPage from "./InspectPage";
-import { confirmLeave, useUnsaved } from "../../lib/unsaved";
+import { hasUnsaved, useUnsaved } from "../../lib/unsaved";
 import Workspace, { LogsRedirect } from "./Workspace";
 
 afterEach(() => {
@@ -187,10 +187,8 @@ describe("자세히 보기", () => {
     expect(calls.some((c) => c.startsWith("/api/v1/resources?") && c.includes("kind=Pod"))).toBe(false);
   });
 
-  it("고치던 글이 있으면 묻고, 취소하면 옮기지 않는다", async () => {
+  it("고치던 글이 있으면 묻고, 머무르면 옮기지 않는다", async () => {
     stub(true);
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
     function Dirty() {
       useUnsaved(true);
       return null;
@@ -208,28 +206,33 @@ describe("자세히 보기", () => {
       ["/access", "/inspect/p1"],
     );
     const at = () => screen.getByTestId("location").textContent;
+    const stay = async () => {
+      const dialog = await screen.findByRole("dialog", { name: "이동 확인" });
+      expect(dialog).toHaveTextContent("고치던 YAML이 사라집니다.");
+      await user.click(within(dialog).getByRole("button", { name: "머무르기" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "이동 확인" })).toBeNull());
+    };
     await user.click(await screen.findByRole("tab", { name: "YAML" }));
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await stay();
     await user.click(within(screen.getByRole("navigation", { name: "위치" })).getAllByRole("link")[0] as HTMLElement);
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    await stay();
     // 왼쪽 메뉴, 브라우저의 뒤로 가기, 과거 시점으로 옮기기도 묻는다.
-    for (const [i, go] of [() => router.navigate("/settings"), () => router.navigate(-1), () => router.navigate("/inspect/p1?at=2026-12-01T00:00:00Z")].entries()) {
+    for (const go of [() => router.navigate("/settings"), () => router.navigate(-1), () => router.navigate("/inspect/p1?at=2026-12-01T00:00:00Z")]) {
       await act(async () => void (await go()));
-      await waitFor(() => expect(confirm).toHaveBeenCalledTimes(3 + i));
+      await stay();
       await waitFor(() => expect(router.state.blockers.values().next().value?.state).toBe("unblocked"));
       expect(at()).toBe("/inspect/p1");
     }
     // 쓰던 것이 그대로인 이동은 묻지 않는다.
     await act(async () => void (await router.navigate("/inspect/p1?kind=Node")));
     expect(at()).toBe("/inspect/p1?kind=Node");
-    expect(confirm).toHaveBeenCalledTimes(5);
-    // 버리기로 하면 한 번만 묻고 옮긴다.
-    confirm.mockReturnValue(true);
+    expect(screen.queryByRole("dialog", { name: "이동 확인" })).toBeNull();
+    // 버리기로 하면 옮긴다.
     await act(async () => void (await router.navigate("/settings")));
+    await user.click(await screen.findByRole("button", { name: "버리고 이동" }));
     await waitFor(() => expect(at()).toBe("/settings"));
-    expect(confirm).toHaveBeenCalledTimes(6);
     unmount();
-    expect(confirmLeave()).toBe(true);
+    expect(hasUnsaved()).toBe(false);
   });
 });
 

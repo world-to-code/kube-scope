@@ -40,7 +40,7 @@ export default function TerminalPage() {
   const [namespace, setNamespace] = useState(start);
   const namespaces = useQuery(namespacesQuery(null));
   const cluster = useQuery(clusterInfoQuery(null));
-  useUnsaved(tabs.length > 0, "열린 터미널이 모두 닫힙니다. 이동할까요?");
+  useUnsaved(tabs.length > 0, "열린 터미널이 모두 닫힙니다.");
 
   const add = (tab: Target) => {
     const t: Tab = { ...tab, id: next };
