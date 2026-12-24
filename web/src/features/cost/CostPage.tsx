@@ -22,7 +22,7 @@ const VIEW_ICON: Record<View, typeof SavingsIcon> = { savings: SavingsIcon, name
 
 const HINT: Record<View, string> = {
   savings:
-    "요청이 최근 24시간 사용량 p95 의 1.5배를 넘는 워크로드입니다. 추천은 p95 에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 YAML 편집이나 kubectl 로 바꿉니다.",
+    "요청이 최근 24시간 사용량 p95 의 1.5배를 넘는 워크로드입니다. 추천은 p95 에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 수정안(PR), 바로 적용, YAML 편집, kubectl 가운데 골라 바꿉니다.",
   namespaces:
     "네임스페이스마다 요청한 CPU·메모리와 PVC 크기로 센 한 달 비용입니다.",
   storage:
