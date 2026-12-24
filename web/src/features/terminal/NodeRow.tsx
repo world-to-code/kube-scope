@@ -6,6 +6,7 @@ import type { AccessRequest } from "../../api/types";
 import { useNow } from "../../lib/clock";
 import { parseTime } from "../../lib/time";
 import { BUTTON, FIELD, PRIMARY } from "../access/parts";
+import { pill } from "../access/form";
 
 const SPANS = [15, 30, 60] as const;
 
@@ -73,7 +74,7 @@ export function NodeRow({ node, onOpen }: { node: string; onOpen: () => void }) 
         >
           <div role="radiogroup" aria-label="기간" className="flex gap-1.5">
             {SPANS.map((m) => (
-              <button key={m} type="button" role="radio" aria-checked={minutes === m} onClick={() => setMinutes(m)} className={`h-8 rounded-md border px-2.5 text-xs font-semibold ${minutes === m ? "border-accent bg-accent-soft text-accent" : "border-line-strong bg-surface text-ink-2"}`}>
+              <button key={m} type="button" role="radio" aria-checked={minutes === m} onClick={() => setMinutes(m)} className={pill(minutes === m)}>
                 {`${m}분`}
               </button>
             ))}

@@ -6,6 +6,10 @@ import { MAIN, PLAIN, Screen } from "./Screen";
 
 const MIN_PASSWORD = 15;
 
+/** 설정 화면 안에서 쓰는 작은 단추 (로그인 화면의 넓은 단추와 다르다). */
+const SMALL = "inline-flex h-9 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:opacity-50";
+const SMALL_MAIN = "inline-flex h-9 shrink-0 items-center justify-center rounded-md bg-primary px-3.5 text-sm font-bold text-primary-ink hover:opacity-90 disabled:opacity-50";
+
 interface FieldProps {
   label: string;
   hint?: string;
@@ -152,19 +156,28 @@ export function PasswordForm({ login, onDone, onCancel }: { login: string; onDon
   const next = usePassword();
   const form = useSubmit(next.problem, () => api.localAuth("password", { current, password: next.password }), onDone);
   return (
-    <form onSubmit={form.submit} className="flex max-w-[400px] flex-col gap-4 px-5 py-4">
+    <form onSubmit={form.submit} aria-label="비밀번호 바꾸기">
       {/* 비밀번호 관리자가 어느 계정의 비밀번호인지 알 수 있게 한다. */}
       <input type="text" name="username" autoComplete="username" value={login} readOnly hidden />
-      <Field label="현재 비밀번호" autoComplete="current-password" value={current} onChange={setCurrent} />
-      {next.fields}
-      <p className="text-sm text-ink-3">바꾸면 다른 브라우저에서는 모두 로그아웃됩니다.</p>
-      <Failure text={form.error} />
-      <div className="flex gap-2">
-        <button type="submit" disabled={form.busy} className={MAIN}>
-          바꾸기
-        </button>
-        <button type="button" onClick={onCancel} className={PLAIN}>
+      <div className="grid gap-x-6 gap-y-3 px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,360px)]">
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-ink">비밀번호 바꾸기</p>
+          <p className="mt-0.5 text-xs leading-5 text-ink-3">바꾸면 다른 브라우저에서는 모두 로그아웃됩니다.</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4">
+          <Field label="현재 비밀번호" autoComplete="current-password" value={current} onChange={setCurrent} />
+          {next.fields}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
+        <div className="mr-auto min-w-0">
+          <Failure text={form.error} />
+        </div>
+        <button type="button" onClick={onCancel} className={SMALL}>
           취소
+        </button>
+        <button type="submit" disabled={form.busy} className={SMALL_MAIN}>
+          바꾸기
         </button>
       </div>
     </form>
