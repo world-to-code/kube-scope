@@ -20,7 +20,7 @@ const WARN_AT = 0.85;
 
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 px-4 first:pl-0">
+    <div className="flex min-w-0 flex-col gap-0.5 sm:px-4 sm:first:pl-0">
       <dt className="truncate text-xs text-ink-3">{label}</dt>
       <dd className="truncate text-base font-bold text-ink">{children}</dd>
     </div>
@@ -45,11 +45,11 @@ export function ClusterStrip() {
   const notReady = nodes?.filter((n) => n.status !== "healthy").length ?? 0;
   return (
     <section aria-label="클러스터" className={`${CARD} flex flex-wrap items-center gap-y-3 px-5 py-3.5`}>
-      <div className="mr-6 flex min-w-0 items-center gap-2.5">
+      <div className="mr-6 flex min-w-0 items-center gap-2.5 max-sm:w-full">
         <KindGlyph kind="Node" size={20} className="text-accent" />
         <span className="text-base font-bold text-ink">{cluster || clusterId || "클러스터"}</span>
       </div>
-      <dl className="flex min-w-0 flex-1 flex-wrap items-center divide-x divide-line gap-y-2">
+      <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-0 sm:gap-y-2 sm:divide-x sm:divide-line">
         {version ? <Cell label="Kubernetes">{version}</Cell> : null}
         {nodes ? (
           <Cell label="노드">

@@ -937,7 +937,7 @@ export default function AuditPage() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
         <header className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 max-sm:basis-full">
             <h1 className="text-xl font-bold text-ink">감사 기록</h1>
             <p className="text-sm text-ink-2">
               KubeScope 에서 누가 무엇을 했는지 남긴 기록입니다. 왼쪽 숫자는{" "}
@@ -966,7 +966,7 @@ export default function AuditPage() {
           </div>
         </header>
 
-        <div className="grid gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
           <nav aria-label="감사 기록 분류" className="lg:sticky lg:top-0 lg:self-start">
             <div
               role="tablist"
