@@ -41,6 +41,9 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
   const channels = all.filter((c) => !c.room);
   const rooms = all.filter((c) => c.room);
   const [creating, setCreating] = useState(false);
+  // 조건을 볼 수 있는 채널이 하나도 없으면 그 칸을 두지 않는다
+  const routed = channels.some((c) => c.routes !== null);
+  const grid = routed ? LIST_GRID : LIST_GRID_PLAIN;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -55,23 +58,23 @@ function ChannelList({ channels: all }: { channels: Channel[] }) {
         <EmptyState title="볼 수 있는 채널이 없습니다" hint={units.length > 0 ? "아래에서 채널을 만드세요." : "채널을 볼 권한(채널 보기)을 관리자에게 요청하세요."} />
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
-          <div aria-hidden className={`${LIST_GRID} hidden border-b border-line bg-raised px-5 py-2 text-xs font-semibold text-ink-3 md:grid`}>
+          <div aria-hidden className={`${grid} hidden border-b border-line bg-raised px-5 py-2 text-xs font-semibold text-ink-3 md:grid`}>
             <span>채널</span>
-            <span>받는 것</span>
+            {routed ? <span>받는 것</span> : null}
             <span>발생 중</span>
             <span>새 글</span>
           </div>
           <ul className="flex flex-col divide-y divide-line">
             {channels.map((c) => (
               <li key={c.id}>
-                <Link to={`/channels/${encodeURIComponent(c.id)}`} className={`${LIST_GRID} grid items-center gap-y-1.5 px-5 py-3 hover:bg-raised`}>
+                <Link to={`/channels/${encodeURIComponent(c.id)}`} className={`${grid} grid items-center gap-y-1.5 px-5 py-3 hover:bg-raised`}>
                   <span className="min-w-0">
                     <span className="block font-bold break-all text-ink">{c.name}</span>
                     {c.description ? <span className="block text-sm text-ink-3">{c.description}</span> : null}
                   </span>
-                  <RouteChips routes={c.routes} />
-                  <span className="text-sm">{c.firing > 0 ? <span className="tnum rounded-full bg-st-error-soft px-2 py-px font-bold text-st-error">{`발생 중 ${c.firing}`}</span> : <span className="text-ink-3">—</span>}</span>
-                  <span className="text-sm">{c.unread > 0 ? <span className="tnum rounded-full bg-accent-soft px-2 py-px font-bold text-accent">{`새 글 ${c.unread}`}</span> : <span className="text-ink-3">새 글 없음</span>}</span>
+                  {routed ? <RouteChips routes={c.routes} /> : null}
+                  <span className="text-sm">{c.firing > 0 ? <span className="tnum rounded-full bg-st-error-soft px-2 py-px font-bold text-st-error">{`발생 중 ${c.firing}`}</span> : <span className="text-ink-3 max-md:hidden">—</span>}</span>
+                  <span className="text-sm">{c.unread > 0 ? <span className="tnum rounded-full bg-accent-soft px-2 py-px font-bold text-accent">{`새 글 ${c.unread}`}</span> : <span className="text-ink-3 max-md:hidden">새 글 없음</span>}</span>
                 </Link>
               </li>
             ))}
@@ -180,11 +183,12 @@ function RoomHeader({ channel }: { channel: Channel }) {
 }
 
 const LIST_GRID = "grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_96px_96px]";
+const LIST_GRID_PLAIN = "grid-cols-1 gap-x-4 md:grid-cols-[minmax(0,1fr)_96px_96px]";
 const SOURCE_SHORT: Record<string, string> = { any: "모든 알림", alertmanager: "Alertmanager", chatops: "챗봇", siem: "보안 관제" };
 
 /** 채널이 받는 것: 조건마다 칩. 관리할 수 없으면 조건을 받지 못해 비워 둔다. 조건이 없으면 글이 들어올 길이 없다. */
 function RouteChips({ routes }: { routes: Channel["routes"] }) {
-  if (routes === null) return <span className="text-xs text-ink-3">조건은 채널 관리자가 봅니다</span>;
+  if (routes === null) return <span className="text-xs text-ink-3">볼 수 없음</span>;
   if (routes.length === 0)
     return <span className="inline-flex w-fit rounded-full bg-st-degraded-soft px-2 py-px text-xs font-bold text-st-degraded">글이 들어올 길이 없음</span>;
   return (

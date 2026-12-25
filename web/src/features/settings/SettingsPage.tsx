@@ -36,6 +36,7 @@ const RESETS: readonly ResetItem[] = [
 const SECTIONS = [
   { id: "account", title: "계정" },
   { id: "screen", title: "화면" },
+  { id: "layout", title: "저장된 배치" },
   { id: "connection", title: "연결 정보" },
 ] as const;
 const sectionId = (title: string) => SECTIONS.find((x) => x.title === title)?.id;
@@ -52,7 +53,7 @@ function Card({ title, action, children }: { title: string; action?: ReactNode; 
   );
 }
 
-/** 설정 한 줄. changed 면 오른쪽에 "바꿈 · 날짜" 와 되돌리기 */
+/** 설정 한 줄. 고르는 것은 늘 오른쪽 끝에 맞추고, changed 면 그 앞에 "바꿈 · 날짜" 와 되돌리기 */
 function Row({ title, hint, children, changed, onReset }: { title: string; hint?: string; children?: ReactNode; changed?: boolean; onReset?: () => void }) {
   const at = changed ? changedAt(title) : null;
   return (
@@ -61,21 +62,15 @@ function Row({ title, hint, children, changed, onReset }: { title: string; hint?
         <p className="text-base font-semibold text-ink">{title}</p>
         {hint ? <p className="mt-0.5 text-sm text-ink-3">{hint}</p> : null}
       </div>
-      {children ? <div className="shrink-0">{children}</div> : null}
-      {onReset ? (
-        <div className="flex w-[180px] shrink-0 items-center justify-end gap-2">
-          {changed ? (
-            <>
-              <span className="text-xs font-semibold text-ink-2">{at ? `바꿈 · ${at}` : "바꿈"}</span>
-              <button type="button" onClick={onReset} aria-label={`${title} 되돌리기`} className={BUTTON}>
-                되돌리기
-              </button>
-            </>
-          ) : (
-            <span className="text-xs text-ink-3">기본값</span>
-          )}
+      {onReset && changed ? (
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-xs font-semibold text-ink-2">{at ? `바꿈 · ${at}` : "바꿈"}</span>
+          <button type="button" onClick={onReset} aria-label={`${title} 되돌리기`} className={BUTTON}>
+            되돌리기
+          </button>
         </div>
       ) : null}
+      {children ? <div className="shrink-0">{children}</div> : onReset && !changed ? <span className="shrink-0 text-sm text-ink-3">바꾼 것 없음</span> : null}
     </div>
   );
 }
@@ -218,7 +213,7 @@ export default function SettingsPage() {
   return (
     <div ref={scroller} className="h-full overflow-y-auto">
       <div className="grid max-w-[1100px] gap-6 p-6 lg:grid-cols-[180px_minmax(0,1fr)]">
-        {/* 왼쪽 목록: 계정 · 화면 · 되돌리기 · 연결 정보 */}
+        {/* 왼쪽 목록: 계정 · 화면 · 저장된 배치 · 연결 정보 */}
         <nav aria-label="설정 목록" className="hidden lg:block">
           <ul className="sticky top-0 flex flex-col gap-0.5">
             {SECTIONS.filter((x) => shown.includes(x.id)).map((x) => (
@@ -288,19 +283,22 @@ export default function SettingsPage() {
           </Row>
           <Row title="그래프에서 네임스페이스와 Node 를 상자로 그리기" hint="끄면 리소스 사이의 관계만으로 배치합니다." changed={!byNode} onReset={undo("그래프에서 네임스페이스와 Node 를 상자로 그리기", () => setByNode(true))}>
             <Toggle checked={byNode} onChange={change("그래프에서 네임스페이스와 Node 를 상자로 그리기", setByNode)}>
-              상자로 그리기
+              <span className="sr-only">상자로 그리기</span>
             </Toggle>
           </Row>
           <Row title="이전 버전의 ReplicaSet 보기" hint="지난 배포가 남긴, Pod 이 없는 ReplicaSet 입니다. 그래프, 목록, 표, 상세에 함께 적용됩니다. 문제가 있으면 꺼도 보입니다." changed={showOld} onReset={undo("이전 버전의 ReplicaSet 보기", () => setShowOld(false))}>
             <Toggle checked={showOld} onChange={change("이전 버전의 ReplicaSet 보기", setShowOld)}>
-              이전 버전도 보기
+              <span className="sr-only">이전 버전도 보기</span>
             </Toggle>
           </Row>
           <Row title="과거 시점 목록에 생성과 삭제도 넣기" hint="끄면 경고, 나빠짐, 회복만 보여 줍니다." changed={allMoments} onReset={undo("과거 시점 목록에 생성과 삭제도 넣기", () => setAllMoments(false))}>
             <Toggle checked={allMoments} onChange={change("과거 시점 목록에 생성과 삭제도 넣기", setAllMoments)}>
-              생성·삭제도 보기
+              <span className="sr-only">생성·삭제도 보기</span>
             </Toggle>
           </Row>
+        </Card>
+
+        <Card title="저장된 배치">
           {RESETS.map((item) => {
             const n = resetCount(item);
             return <Row key={item.id} title={item.id === "dismissed" && n > 0 ? `${item.title} ${n}개` : item.title} hint={item.hint} changed={n > 0} onReset={() => reset(item)} />;

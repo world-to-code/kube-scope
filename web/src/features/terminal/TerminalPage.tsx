@@ -135,7 +135,7 @@ export default function TerminalPage() {
             <div className="p-6">
               <EmptyState
                 title="열린 터미널이 없습니다"
-                hint="왼쪽에서 kubectl 터미널을 열거나 노드를 고르세요. 여러 개를 열어 탭으로 오갈 수 있습니다."
+                hint="kubectl 터미널을 열거나 노드를 고르세요. 여러 개를 열어 탭으로 오갈 수 있습니다."
               />
             </div>
           ) : (

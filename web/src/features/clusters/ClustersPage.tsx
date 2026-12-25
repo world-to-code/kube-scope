@@ -16,7 +16,7 @@ import { useNow } from "../../lib/clock";
 import { formatRelative, parseTime } from "../../lib/time";
 import { switchCluster } from "../../lib/switchCluster";
 
-const ROW_GRID = "grid grid-cols-1 gap-x-5 gap-y-2 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_auto] md:items-center";
+const ROW_GRID = "grid grid-cols-1 gap-x-5 gap-y-2 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_9.5rem] md:items-center";
 
 /** 리소스 막대: 정상 · 주의 · 오류를 한 막대에 */
 function StatusBar({ healthy, degraded, error, total }: { healthy: number; degraded: number; error: number; total: number }) {
@@ -90,7 +90,7 @@ function Row({
                 <button
                   type="button"
                   onClick={() => open(`?namespace=${encodeURIComponent(n.namespace)}`)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-0.5 text-left hover:bg-raised"
+                  className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded px-2 py-0.5 text-left hover:bg-raised"
                 >
                   <span className="truncate font-semibold text-ink">{n.namespace}</span>
                   <span className="tnum ml-auto text-xs text-ink-2">{`오류 ${n.byStatus.error ?? 0} · 주의 ${n.byStatus.degraded ?? 0}`}</span>
@@ -169,10 +169,9 @@ export default function ClustersPage() {
       <div>
         <p className="text-sm text-ink-2">
           {shown.length > 1
-            ? `${shown.length}개 클러스터를 나란히 봅니다. `
+            ? `${shown.length}개 클러스터를 문제 많은 순서로 봅니다. `
             : ""}
-          "이 클러스터 보기" 를 누르면 그 클러스터로 바꿉니다. 상단 클러스터 메뉴에서 여러 개를
-          골라 함께 볼 수 있습니다.
+          나란히 볼 클러스터는 상단 클러스터 메뉴에서 고릅니다.
         </p>
         {!root ? (
           <p className="mt-1 text-sm text-ink-3">

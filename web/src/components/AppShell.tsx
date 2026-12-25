@@ -108,6 +108,7 @@ const NO_SCOPE: ReadonlySet<string> = new Set([
   "/audit",
   "/siem",
   "/clusters",
+  "/link/chat",
 ]);
 
 /** 지금의 기록만 있는 화면(채널·수정안): 과거 시점을 보다가 와도 시간 막대와 과거 표시를 두지 않는다. 시점은 주소에 남아 돌아가면 이어진다. */
@@ -674,7 +675,7 @@ function usePageTitle(): string {
                                       ? "설정"
                                       : location.pathname === "/audit"
                                         ? "감사 기록"
-                                        : (group?.label ?? "KubeScope");
+                                        : (group?.label ?? (location.pathname === "/link/chat" ? "대화 도구 연결" : "없는 화면"));
   return title;
 }
 
