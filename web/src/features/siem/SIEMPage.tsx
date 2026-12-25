@@ -796,7 +796,7 @@ export default function SIEMPage() {
     <div className="flex h-full min-h-0 flex-col">
       <PageHead title="보안 관제" note="흩어진 보안 기록을 모아 규칙에 걸린 것을 경보로 · 경보는 채널로도 알림" />
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
         <SIEMSummaryCards />
         <div
           role="tablist"

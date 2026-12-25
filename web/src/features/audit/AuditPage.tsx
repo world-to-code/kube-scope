@@ -966,7 +966,7 @@ export default function AuditPage() {
         }
       />
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
           <nav aria-label="감사 기록 분류" className="lg:sticky lg:top-0 lg:self-start">

@@ -92,7 +92,7 @@ export default function PolicyDetail() {
 
   return (
     <div className="h-full overflow-y-auto bg-bg">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-5">
+      <div className="flex flex-col gap-4 p-5">
         {crumbs}
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">

@@ -11,7 +11,7 @@ import { WarningChart } from "./WarningChart";
 export default function OverviewPage() {
   return (
     <div className="h-full overflow-y-auto">
-      <div className="stagger mx-auto flex max-w-[1560px] flex-col gap-4 px-4 py-5 sm:px-6">
+      <div className="stagger flex flex-col gap-4 px-4 py-5 sm:px-6">
         <ClusterStrip />
         <Summary />
         <Attention />

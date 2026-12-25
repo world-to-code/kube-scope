@@ -78,7 +78,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
   const ask = <AskAbout resource={it.root} at={ongoing ? url.at : it.start} />;
 
   return (
-    <article aria-label={it.root.name} className="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-4 pt-4 pb-12 sm:px-6">
+    <article aria-label={it.root.name} className="flex w-full flex-col gap-5 px-4 pt-4 pb-12 sm:px-6">
       <header className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">

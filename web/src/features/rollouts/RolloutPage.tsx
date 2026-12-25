@@ -411,7 +411,7 @@ function Detail({ rollout: r, all, now }: { rollout: Rollout; all: readonly Roll
   const first = result.incidents[0];
 
   return (
-    <article aria-label={r.workload.name} className="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-4 pt-1 pb-12 sm:px-6">
+    <article aria-label={r.workload.name} className="flex w-full flex-col gap-5 px-4 pt-1 pb-12 sm:px-6">
       <header className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -536,7 +536,7 @@ const CHANGE_TEXT = { Created: "생성", Updated: "변경" } as const;
 function SyncDetail({ sync }: { sync: RolloutSync }) {
   const [url] = useUrlState();
   return (
-    <article aria-label={sync.application.name} className="mx-auto flex w-full max-w-[960px] flex-col gap-6 px-4 pt-5 pb-12 sm:px-6">
+    <article aria-label={sync.application.name} className="flex w-full flex-col gap-6 px-4 pt-5 pb-12 sm:px-6">
       <header className="flex flex-col gap-2">
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 truncate text-base font-bold text-ink">{sync.application.name}</span>

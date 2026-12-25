@@ -531,7 +531,7 @@ export default function CostPage() {
         }
       />
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
         <p className="-mb-1 text-xs text-ink-3" title="할인과 예약 인스턴스는 반영하지 않습니다">{`단가: ${priceText(r)}`}</p>
         <SummaryCards label="비용 요약" items={cards} />
         {s.unknownSize > 0 ? (
