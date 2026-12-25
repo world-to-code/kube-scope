@@ -89,10 +89,10 @@ describe("비용 화면", () => {
   it("최고 관리자는 노드 방식 단가를 저장한다", async () => {
     const { put, user } = setup("/cost");
     await user.click(await screen.findByRole("button", { name: "단가 바꾸기" }));
-    await user.selectOptions(screen.getByLabelText("정하는 방식"), "node");
+    await user.click(screen.getByRole("radio", { name: /^노드 한 대 월 비용/ }));
     await user.selectOptions(screen.getByLabelText("통화"), "KRW");
-    await user.clear(screen.getByLabelText("노드 한 대 월 비용"));
-    await user.type(screen.getByLabelText("노드 한 대 월 비용"), "150000");
+    await user.clear(screen.getByRole("spinbutton", { name: "노드 한 대 월 비용" }));
+    await user.type(screen.getByRole("spinbutton", { name: "노드 한 대 월 비용" }), "150000");
     await user.click(screen.getByRole("button", { name: "저장" }));
     await vi.waitFor(() => expect(put).toEqual([{ mode: "node", currency: "KRW", cpuHour: 0.04048, memoryGbHour: 0.00543, storageGbMonth: 0.08, nodeMonth: 150000 }]));
   });
