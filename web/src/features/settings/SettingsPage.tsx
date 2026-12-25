@@ -217,7 +217,7 @@ export default function SettingsPage() {
 
   return (
     <div ref={scroller} className="h-full overflow-y-auto">
-      <div className="mx-auto grid max-w-[1100px] gap-6 p-6 lg:grid-cols-[180px_minmax(0,1fr)]">
+      <div className="grid max-w-[1100px] gap-6 p-6 lg:grid-cols-[180px_minmax(0,1fr)]">
         {/* 왼쪽 목록: 계정 · 화면 · 되돌리기 · 연결 정보 */}
         <nav aria-label="설정 목록" className="hidden lg:block">
           <ul className="sticky top-0 flex flex-col gap-0.5">

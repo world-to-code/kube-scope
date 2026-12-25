@@ -551,7 +551,7 @@ export default function AccessPage() {
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1280px] flex-col gap-5 p-4 sm:p-6">
+      <div className="flex flex-col gap-5 p-4 sm:p-6">
         <div className="flex flex-wrap gap-x-5 border-b border-line" role="group" aria-label="보기">
           {tabs.map((t) => (
             <button

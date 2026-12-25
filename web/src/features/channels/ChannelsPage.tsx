@@ -28,7 +28,7 @@ export default function ChannelsPage() {
   if (channel) return <ChannelView key={channel.id} channel={channel} />;
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
         {id ? <EmptyState title="찾을 수 없는 채널입니다" hint="지워졌거나 볼 권한이 없습니다." action={<Link to="/channels" className={BUTTON}>채널 목록</Link>} /> : <ChannelList channels={list.data.items} />}
       </div>
     </div>
@@ -327,7 +327,7 @@ function ChannelView({ channel }: { channel: Channel }) {
       </header>
       {tab === "settings" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex max-w-[1400px] flex-col gap-4 p-4 sm:p-6">
+          <div className="flex flex-col gap-4 p-4 sm:p-6">
             <ChannelSettings channel={channel} />
           </div>
         </div>

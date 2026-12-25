@@ -101,7 +101,7 @@ export function SecurityOverview() {
   const none = held.length + critical.length + waiting.length + violations.length + refusedTotal === 0;
   const targets = new Set(violations.map((v) => v.target.uid || `${v.target.namespace}/${v.target.name}`)).size;
   return (
-    <div className="mx-auto flex max-w-[1160px] flex-col gap-6 p-5">
+    <div className="flex flex-col gap-6 p-5">
       <dl aria-label="한눈에" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="격리 중" value={quarantine.data ? held.length : null} tone="text-st-error" sub={held.length > 0 ? [...new Set(held.map((q) => namespaceLabel(q.pod.namespace)))].join(", ") : "격리된 파드 없음"} to={link("quarantine")} />
         <Stat label="런타임 판단" value={runtime.data ? (runtime.data.items ?? []).length : null} sub={`심각 ${critical.length}`} tone={critical.length > 0 ? "text-st-error" : undefined} to={link("runtime")} />
