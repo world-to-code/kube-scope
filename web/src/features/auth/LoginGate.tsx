@@ -40,7 +40,7 @@ function Unregistered({ name }: { name: string }) {
         </p>
       ) : null}
       {token ? (
-        <button type="button" disabled={busy} onClick={() => void run(() => api.accessChange("POST", "/accept", { token }))} className={`${MAIN} mt-6`}>
+        <button type="button" disabled={busy} onClick={() => void run(() => api.accessChange("POST", "/accept", { token }))} className={`${MAIN} mt-8`}>
           이 계정 연결하기
         </button>
       ) : null}
@@ -88,10 +88,10 @@ export function LoginGate({ children }: { children: ReactNode }) {
           {REASONS[reason] ?? REASONS.failed}
         </p>
       ) : null}
-      <a href={loginHref(pathname, search)} className={`${MAIN} mt-6`}>
+      <a href={loginHref(pathname, search)} className={`${MAIN} mt-8`}>
         SSO 로 로그인
       </a>
-      <p className="mt-4 text-sm text-ink-3">조직 계정 로그인 화면으로 넘어갔다가, 로그인하면 보던 화면으로 돌아옵니다.</p>
+      <p className="mt-5 text-sm leading-relaxed text-balance text-ink-3">조직 계정 로그인 화면으로 넘어갔다가, 로그인하면 보던 화면으로 돌아옵니다.</p>
     </Screen>
   );
 }

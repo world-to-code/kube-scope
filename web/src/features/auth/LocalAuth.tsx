@@ -20,21 +20,31 @@ interface FieldProps {
 }
 
 function Field({ label, hint, type = "password", autoComplete, value, onChange }: FieldProps) {
+  const [shown, setShown] = useState(false);
+  const secret = type === "password";
   return (
-    <label className="block text-sm font-medium text-ink">
-      {label}
-      <input
-        type={type}
-        autoComplete={autoComplete}
-        autoCapitalize="none"
-        spellCheck={false}
-        required
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-1.5 block h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm font-normal text-ink shadow-xs focus-visible:border-ink-3 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/10"
-      />
-      {hint ? <span className="mt-1.5 block text-xs font-normal text-ink-3">{hint}</span> : null}
-    </label>
+    <div className="relative">
+      <label className="block text-sm font-medium text-ink">
+        {label}
+        <input
+          type={secret && shown ? "text" : type}
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          spellCheck={false}
+          required
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="mt-1.5 block h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm font-normal text-ink shadow-xs focus-visible:border-ink-3 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/10 in-data-stage:mt-2 in-data-stage:h-12 in-data-stage:rounded-lg in-data-stage:border-white/30 in-data-stage:bg-black/30 in-data-stage:px-4 in-data-stage:text-base in-data-stage:hover:border-white/45 in-data-stage:focus-visible:border-white/70 in-data-stage:2xl:h-14"
+        />
+        {hint ? <span className="mt-1.5 block text-xs font-normal text-ink-3">{hint}</span> : null}
+      </label>
+      {/* Tab 순서가 입력 칸 다음이 되게 뒤에 적는다 */}
+      {secret ? (
+        <button type="button" aria-label={`${label} ${shown ? "숨기기" : "보기"}`} onClick={() => setShown(!shown)} className="absolute top-0 right-0 z-10 rounded-sm text-xs font-medium text-ink-3 hover:text-ink">
+          {shown ? "숨기기" : "보기"}
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -87,15 +97,15 @@ function Login() {
   const form = useSubmit(() => "", () => api.localAuth("login", { login, password }), () => window.location.reload());
   return (
     <Screen text="클러스터를 보려면 로그인하세요.">
-      <form onSubmit={form.submit} className="mt-6 flex flex-col gap-4">
+      <form onSubmit={form.submit} className="mt-8 flex flex-col gap-5">
         <Field label="아이디" type="text" autoComplete="username" value={login} onChange={setLogin} />
         <Field label="비밀번호" autoComplete="current-password" value={password} onChange={setPassword} />
         <Failure text={form.error} />
-        <button type="submit" disabled={form.busy} className={MAIN}>
+        <button type="submit" disabled={form.busy} className={`${MAIN} mt-1`}>
           로그인
         </button>
       </form>
-      <p className="mt-4 text-sm text-ink-3">비밀번호를 잊었으면 관리자에게 새 초대 링크를 요청하세요.</p>
+      <p className="mt-5 text-sm leading-relaxed text-balance text-ink-3">비밀번호를 잊었으면 관리자에게 새 초대 링크를 요청하세요.</p>
     </Screen>
   );
 }
@@ -120,11 +130,11 @@ function Setup({ token, onCancel }: { token: string; onCancel: () => void }) {
   );
   return (
     <Screen title="계정 만들기" text="초대를 받았습니다. 로그인할 때 쓸 아이디와 비밀번호를 정하세요.">
-      <form onSubmit={form.submit} className="mt-6 flex flex-col gap-4">
+      <form onSubmit={form.submit} className="mt-8 flex flex-col gap-5">
         <Field label="아이디" type="text" hint="3~64자. 영문 소문자, 숫자, . _ - @" autoComplete="username" value={login} onChange={setLogin} />
         {next.fields}
         <Failure text={form.error} />
-        <button type="submit" disabled={form.busy} className={MAIN}>
+        <button type="submit" disabled={form.busy} className={`${MAIN} mt-1`}>
           시작하기
         </button>
       </form>
