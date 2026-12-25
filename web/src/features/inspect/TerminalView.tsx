@@ -46,9 +46,23 @@ export function TerminalView({ pod, containers }: { pod: { namespace: string; na
         </p>
       </div>
       {session === null ? (
-        <div className="max-w-2xl text-sm leading-relaxed text-ink-2">
-          <p>터미널에서는 이 컨테이너가 할 수 있는 모든 일을 할 수 있습니다. 컨테이너의 Secret, 환경 변수, ServiceAccount 권한을 쓸 수 있고, 호스트에 접근하는 Pod라면 노드까지 바꿀 수 있습니다.</p>
-          <p className="mt-2">누가 언제 어느 컨테이너에 접속했는지와 Enter로 보낸 명령은 줄 단위로 감사 기록에 남고, 감사 기록을 볼 수 있는 관리자가 봅니다. 그래서 비밀번호나 비밀 값은 직접 입력하지 마세요. 출력은 저장하지 않습니다. 기록하지 못하면 그 명령은 보내지 않고 터미널을 닫습니다. 15분 동안 입력이 없거나 1시간이 지나면 닫힙니다. 터미널을 닫아도 실행한 프로그램은 컨테이너에 남을 수 있습니다.</p>
+        <div className="grid max-w-4xl gap-3 md:grid-cols-2">
+          <section aria-label="열면 할 수 있는 것" className="rounded-lg border border-line bg-surface p-4">
+            <h3 className="text-sm font-bold text-ink">열면 할 수 있는 것</h3>
+            <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-4 text-sm leading-relaxed text-ink-2">
+              <li>이 컨테이너가 할 수 있는 모든 일. 컨테이너의 Secret, 환경 변수, ServiceAccount 권한을 쓸 수 있습니다.</li>
+              <li>호스트에 접근하는 Pod라면 노드까지 바꿀 수 있습니다.</li>
+              <li>터미널을 닫아도 실행한 프로그램은 컨테이너에 남을 수 있습니다.</li>
+            </ul>
+          </section>
+          <section aria-label="남는 것과 지킬 것" className="rounded-lg border border-line bg-surface p-4">
+            <h3 className="text-sm font-bold text-ink">남는 것과 지킬 것</h3>
+            <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-4 text-sm leading-relaxed text-ink-2">
+              <li>누가 언제 어느 컨테이너에 접속했는지와 Enter로 보낸 명령이 줄 단위로 감사 기록에 남습니다. 출력은 저장하지 않습니다.</li>
+              <li>감사 기록을 볼 수 있는 관리자가 보므로 비밀번호나 비밀 값은 직접 입력하지 마세요.</li>
+              <li>기록하지 못하면 그 명령은 보내지 않고 닫습니다. 15분 동안 입력이 없거나 1시간이 지나도 닫힙니다.</li>
+            </ul>
+          </section>
         </div>
       ) : session.end !== null && mustClear(session.end) ? null : (
         <div className="min-h-64 flex-1 overflow-hidden rounded-md bg-[#12151c] p-2">
