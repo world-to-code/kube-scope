@@ -674,7 +674,7 @@ function FixDetail({ id }: { id: string }) {
   };
   return (
     <div className="flex h-full min-h-0 flex-col overflow-auto bg-surface">
-      <div className="mx-auto flex w-full max-w-[1240px] flex-col gap-5 px-4 pt-4 pb-12 sm:px-6">
+      <div className="flex w-full flex-col gap-5 px-4 pt-4 pb-12 sm:px-6">
         <header className="flex flex-col gap-3">
           {back}
           <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
