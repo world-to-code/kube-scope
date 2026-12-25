@@ -108,7 +108,7 @@ function RuntimeCard({ j, url }: { j: RuntimeJudgement; url: UrlState }) {
   const entry = ENTRY[j.entry] ?? { label: j.entry, hint: "" };
   const podLink = j.ref ? { pathname: "/explore", search: carrySearch(url, { namespace: namespaceParam(j.namespace), uid: j.ref.uid }) } : null;
   return (
-    <li className={`rounded-lg border bg-surface ${j.level === "critical" ? "border-st-error/50" : "border-line"}`}>
+    <li className="rounded-lg border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
         <span className={`rounded px-1.5 py-px text-xs font-bold ${lv.tone}`}>{`${lv.label} ${j.score.toFixed(2)}`}</span>
         <KindBadge kind="Pod" />

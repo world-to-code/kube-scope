@@ -83,7 +83,7 @@ function QuarantineCard({ q, url }: { q: Quarantine; url: UrlState }) {
     </dl>
   );
   return (
-    <li className={`rounded-xl border bg-surface ${q.state === "held" ? "border-st-error/50" : "border-line"}`}>
+    <li className="rounded-xl border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
         <span className={`rounded px-1.5 py-px text-xs font-bold ${st.tone}`} title={st.hint}>
           {st.label}
