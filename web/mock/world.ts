@@ -153,12 +153,28 @@ export function buildWorld(now: number): World {
   const nodes = ["worker-1", "worker-2"].map((name, i) =>
     add("Node", "", name, {
       detail: {
+        meta: {
+          labels: {
+            "kubernetes.io/hostname": name,
+            "kubernetes.io/os": "linux",
+            "kubernetes.io/arch": "amd64",
+            ...(i === 0 ? { "node-role.kubernetes.io/control-plane": "" } : {}),
+          },
+        },
+        spec: { podCIDR: `10.244.${i}.0/24`, taints: i === 0 ? [{ key: "node-role.kubernetes.io/control-plane", effect: "PreferNoSchedule" }] : [] },
+        status: {
+          capacity: { cpu: "12", memory: "64Gi", pods: "110", "ephemeral-storage": "480Gi" },
+          allocatable: { cpu: "11800m", memory: "62.6Gi", pods: "110", "ephemeral-storage": "442Gi" },
+          conditions: [
+            { type: "Ready", status: "True", reason: "KubeletReady" },
+            { type: "MemoryPressure", status: "False", reason: "KubeletHasSufficientMemory" },
+            { type: "DiskPressure", status: "False", reason: "KubeletHasNoDiskPressure" },
+            { type: "PIDPressure", status: "False", reason: "KubeletHasSufficientPID" },
+          ],
+          nodeInfo: { kubeletVersion: "v1.35.2", containerRuntimeVersion: "containerd://2.2.2", osImage: "Rocky Linux 10.1 (Red Quartz)", kernelVersion: "6.12.0-124.56.1.el10_1.x86_64", architecture: "amd64" },
+          addresses: [{ type: "InternalIP", address: `10.10.10.${11 + i}` }, { type: "Hostname", address: name }],
+        },
         roles: i === 0 ? ["control-plane", "worker"] : ["worker"],
-        kubeletVersion: "v1.34.2",
-        osImage: "Rocky Linux 10.1",
-        capacity: { cpu: "12", memory: "64Gi", pods: "110" },
-        conditions: [{ type: "Ready", status: "True" }],
-        internalIP: `10.10.10.${11 + i}`,
       },
     }),
   );
