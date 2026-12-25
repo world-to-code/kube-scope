@@ -24,8 +24,8 @@ export function Restarts({ restarts }: { restarts: Restart[] }) {
   }
   return (
     <div className="overflow-x-auto rounded-lg border border-line bg-surface">
-      <table className="w-full min-w-[560px] text-sm">
-        <caption className="px-4 pt-3 pb-1 text-left text-base font-bold text-ink">재시작 {restarts.reduce((n, r) => n + r.count, 0)}번</caption>
+      <table className="phone-stack w-full min-w-[560px] text-sm">
+        <caption className="px-4 max-sm:block pt-3 pb-1 text-left text-base font-bold text-ink">재시작 {restarts.reduce((n, r) => n + r.count, 0)}번</caption>
         <thead className="text-xs text-ink-2">
           <tr>
             <th scope="col" className="px-3 py-1.5 text-left font-semibold">Pod / 컨테이너</th>
@@ -37,10 +37,10 @@ export function Restarts({ restarts }: { restarts: Restart[] }) {
         <tbody>
           {[...groups.entries()].map(([key, g]) => (
             <tr key={key} className="border-t border-line">
-              <td className="truncate px-3 py-1.5 text-ink">
+              <td className="stack-main truncate px-3 py-1.5 text-ink">
                 {g.pod} / {g.container}
               </td>
-              <td className="tnum px-3 py-1.5 text-right font-semibold text-ink">{g.count}</td>
+              <td data-label="횟수" className="tnum px-3 py-1.5 text-right font-semibold text-ink">{g.count}</td>
               <td className="px-3 py-1.5 text-ink-2">
                 <TimeText iso={g.first} relative={false} dated />
                 {g.last !== g.first ? (
@@ -131,7 +131,7 @@ export function UsageView({ ev, it, shown }: { ev: IncidentEvidence; it: Inciden
               <span className="truncate">{pod?.name ?? uid}</span>
               {pod?.deleted ? <span className="text-xs font-normal text-ink-3">(지금은 지워짐)</span> : null}
             </p>
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
               <UsageChart metric="memory" points={pointsOf(pod, "memory")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "memory")} marks={marks} />
               <UsageChart metric="cpu" points={pointsOf(pod, "cpu")} from={usage.from} to={usage.to} step={usage.step} request={null} live={false} limit={podLimit(ev, uid, "cpu")} marks={marks} />
             </div>

@@ -196,8 +196,9 @@ export default function InspectPage() {
   const replayTo = replayUid ? { pathname: `/replay/${encodeURIComponent(replayUid)}`, search: replaySearch({ namespace: url.namespace, from: url.atMs === null ? null : toIso(url.atMs - 3_600_000), to: url.at }) } : null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
-      <header className="shrink-0 border-b border-line px-4 pt-3 sm:px-6">
+    // 휴대폰에서는 머리까지 함께 밀려 올라가고 탭 줄만 남는다. 머리가 화면의 반을 넘기 때문이다
+    <div className="flex h-full min-h-0 flex-col bg-surface max-md:overflow-y-auto">
+      <header className="shrink-0 px-4 pt-3 sm:px-6">
         <nav aria-label="위치" className="flex w-full min-w-0 items-center gap-1.5 text-sm text-ink-3">
           {trail.map((t, i) => (
             <span key={`${t}-${i}`} className="flex items-center gap-1.5">
@@ -308,26 +309,26 @@ export default function InspectPage() {
         ) : null}
         <Glance r={r} cards={cards} since={since} at={url.at} />
         {fixesVisible ? <TargetFixes {...workload} /> : null}
-        <div role="tablist" aria-label="보기" className="mt-3 -mb-px flex gap-1 overflow-x-auto [scrollbar-width:none]">
-          {views.map((v) => {
-            const on = v === view;
-            return (
-              <button key={v} type="button" role="tab" aria-selected={on} onClick={() => show(v)} className={`${TAB} ${on ? "border-ink text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
-                {VIEW_LABEL[v]}
-                {v === "history" && count > 0 ? <span className="tnum rounded-full bg-raised px-1.5 text-xs font-semibold text-ink-2">{count}</span> : null}
-              </button>
-            );
-          })}
-        </div>
       </header>
+      <div role="tablist" aria-label="보기" className="mt-3 flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-surface px-4 [scrollbar-width:none] max-md:sticky max-md:top-0 max-md:z-10 sm:px-6">
+        {views.map((v) => {
+          const on = v === view;
+          return (
+            <button key={v} type="button" role="tab" aria-selected={on} onClick={() => show(v)} className={`${TAB} ${on ? "border-ink text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
+              {VIEW_LABEL[v]}
+              {v === "history" && count > 0 ? <span className="tnum rounded-full bg-raised px-1.5 text-xs font-semibold text-ink-2">{count}</span> : null}
+            </button>
+          );
+        })}
+      </div>
       {view === "history" ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+        <div className="px-4 py-4 sm:px-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
           <div className="max-w-4xl rounded-lg border border-line bg-surface px-4 py-2">
             <Records workload={workload} self={r} history={data.history} events={data.events} onJump={(iso) => void navigate({ pathname: "/explore", search: carrySearch(url, { at: iso, uid: r.uid, tab: "changes" }) })} />
           </div>
         </div>
       ) : view !== "describe" ? (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6">
+        <div className="flex min-h-0 flex-col overflow-y-auto px-4 py-3 max-md:h-[calc(100dvh-13rem)] max-md:shrink-0 sm:px-6 md:flex-1">
           {url.at ? <p className="mb-2 text-sm text-ink-2">과거 시점을 보는 중이지만, 여기서는 지금의 {view === "logs" ? "로그" : "YAML"}를 읽습니다.</p> : null}
           {view === "logs" ? <PodLogsView key={r.uid} pod={r} containers={containers} restarts={r.summary?.restarts ?? 0} wide /> : view === "terminal" ? <TerminalView key={r.uid} pod={r} containers={containers} /> : <YamlView key={r.uid} target={r} canEdit={url.at === null && !r.deleted} />}
         </div>

@@ -174,7 +174,7 @@ export function CauseCard({ c, usageTab, ask }: { c: Cause; usageTab: (() => voi
     <li className={`${CARD} flex flex-col gap-2.5 px-5 py-4`}>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
         <Tag tone={LEVEL_TONE[c.level]}>{LEVEL_LABEL[c.level]}</Tag>
-        <span className="min-w-0 flex-1 text-base font-bold break-words text-ink">{c.title}</span>
+        <span className="min-w-0 flex-1 text-base font-bold break-words text-ink max-sm:basis-full">{c.title}</span>
         {c.where[0] ? (
           <span className="text-xs text-ink-3" title={c.where.join("\n")}>
             {c.where[0]}
@@ -186,8 +186,8 @@ export function CauseCard({ c, usageTab, ask }: { c: Cause; usageTab: (() => voi
       {c.proof.some((p) => p.at) ? (
         <ul aria-label="근거" className="flex flex-col gap-1 rounded-md bg-raised px-3 py-2 text-sm">
           {proof.map((p, i) => (
-            <li key={i} className="flex min-w-0 items-center gap-3">
-              <span className="min-w-0 flex-1 truncate text-ink-2">{p.text}</span>
+            <li key={i} className="flex min-w-0 items-center gap-3 max-sm:items-baseline">
+              <span className="min-w-0 flex-1 break-words text-ink-2 sm:truncate">{p.text}</span>
               {p.at ? <TimeText iso={p.at} relative={false} className="shrink-0 font-mono [&>span]:text-xs [&>span]:font-normal [&>span]:text-ink-3" /> : null}
             </li>
           ))}
@@ -227,11 +227,11 @@ export function MembersTab({ it, ev, restarts }: { it: Incident; ev: IncidentEvi
   const [picked, setPicked] = useState<string | null>(null);
   const chosen = members.find((m) => m.resource.uid === picked) ?? fallback;
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-4">
         <h3 className="text-base font-bold text-ink">나빠진 리소스 {it.memberCount}</h3>
         <div className={`${CARD} overflow-x-auto`}>
-          <table className="w-full min-w-[620px] text-sm">
+          <table className="phone-stack w-full min-w-[620px] text-sm">
             <caption className="sr-only">장애에 든 리소스</caption>
             <thead className="bg-raised text-xs text-ink-2">
               <tr>
@@ -248,7 +248,7 @@ export function MembersTab({ it, ev, restarts }: { it: Incident; ev: IncidentEvi
                 const on = chosen?.resource.uid === m.resource.uid;
                 return (
                   <tr key={m.resource.uid} aria-selected={on} onClick={() => setPicked(m.resource.uid)} className="cursor-pointer border-t border-line align-middle hover:bg-raised aria-selected:bg-accent-soft">
-                    <td className="px-4 py-2.5">
+                    <td className="stack-main px-4 py-2.5">
                       <button type="button" onClick={() => setPicked(m.resource.uid)} className="flex min-w-0 items-center gap-2 text-left" title={`${m.resource.name} 고르기`}>
                         <KindGlyph kind={m.resource.kind} size={15} className="text-ink-3" />
                         <span className="truncate font-bold text-ink">{m.resource.name}</span>
@@ -268,7 +268,7 @@ export function MembersTab({ it, ev, restarts }: { it: Incident; ev: IncidentEvi
                       <TimeText iso={m.start} relative={false} className="[&>span]:font-normal" />
                       {end === null ? " 부터 지금까지" : end === start ? " 순간" : ` 부터 ${formatElapsed(end - start)}`}
                     </td>
-                    <td className="tnum px-4 py-2.5">
+                    <td data-label="재시작" className="tnum px-4 py-2.5">
                       {m.restarts > 0 ? <b className="text-ink">{m.restarts}회</b> : <span className="text-ink-3">—</span>}
                       {m.oomKills > 0 ? <span className="ml-1.5 text-xs text-ink-3">OOM {m.oomKills}</span> : null}
                     </td>
@@ -504,7 +504,7 @@ export function WarningsTab({ it, now }: { it: Incident; now: number }) {
         ))}
       </div>
       <div className={`${CARD} overflow-x-auto`}>
-        <table aria-label="장애 동안의 경고" className="w-full min-w-[720px] text-sm">
+        <table aria-label="장애 동안의 경고" className="phone-stack w-full min-w-[720px] text-sm">
           <thead className="bg-raised text-xs text-ink-2">
             <tr>
               <th scope="col" className="px-4 py-2.5 text-left font-semibold">이유</th>
@@ -520,13 +520,13 @@ export function WarningsTab({ it, now }: { it: Incident; now: number }) {
               const last = parseTime(w.last);
               return (
                 <tr key={`${w.resource.uid}-${w.reason}-${i}`} className="border-t border-line align-top">
-                  <td className="px-4 py-2.5">
+                  <td className="stack-main px-4 py-2.5">
                     <span className="flex items-center gap-2 font-bold text-ink" title={warningTitle(w.reason, w.probe)}>
                       <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${color(w.reason)}`} />
                       {w.reason}
                     </span>
                   </td>
-                  <td className="tnum px-4 py-2.5 font-bold text-ink">{w.count}</td>
+                  <td data-label="횟수" className="tnum px-4 py-2.5 font-bold text-ink">{w.count}</td>
                   <td className="px-4 py-2.5 break-words text-ink-2">{w.message}</td>
                   <td className="px-4 py-2.5 text-ink-2">{w.resource.kind === "Node" ? `노드 ${w.resource.name}` : w.resource.name}</td>
                   <td className="tnum px-4 py-2.5 whitespace-nowrap text-ink-2">

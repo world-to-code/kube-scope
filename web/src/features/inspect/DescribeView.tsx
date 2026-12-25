@@ -152,7 +152,7 @@ function Containers({ lines, title }: { lines: readonly ContainerLine[]; title: 
   return (
     <Card title={title} label="컨테이너">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] table-fixed border-separate border-spacing-0 overflow-hidden rounded-lg border border-line text-sm">
+        <table className="phone-stack max-sm:[&_tr:not(:first-child):not(:has([colspan]))]:border-t max-sm:[&_tr]:border-line w-full min-w-[520px] table-fixed border-separate border-spacing-0 overflow-hidden rounded-lg border border-line text-sm">
           <colgroup>
             <col className={live ? "w-[20%]" : "w-[25%]"} />
             <col className={live ? "w-[26%]" : "w-[39%]"} />
@@ -190,7 +190,7 @@ function ContainerRows({ l, live }: { l: ContainerLine; live: boolean }) {
   return (
     <>
       <tr>
-        <td className={`${TD} font-bold text-ink`}>
+        <td className={`${TD} stack-main font-bold text-ink`}>
           <span className="flex min-w-0 items-center gap-1.5" title={l.name}>
             <span aria-hidden className={`size-2 shrink-0 rounded-full ${l.ready === true ? "bg-st-healthy" : l.ready === false ? "bg-st-error" : "bg-line-strong"}`} />
             <span className="truncate">{l.name}</span>
@@ -214,13 +214,13 @@ function ContainerRows({ l, live }: { l: ContainerLine; live: boolean }) {
             )}
           </td>
         ) : null}
-        <td className={`${TD} tnum text-ink`}>
+        <td data-label="요청" className={`${TD} tnum text-ink`}>
           <Amount memory={l.memory.request} cpu={l.cpu.request} mark={mark("request", "memory") || mark("request", "cpu")} />
         </td>
-        <td className={`${TD} tnum font-semibold text-ink`}>
+        <td data-label="한도" className={`${TD} tnum font-semibold text-ink`}>
           <Amount memory={l.memory.limit} cpu={l.cpu.limit} mark={mark("limit", "memory") || mark("limit", "cpu")} />
         </td>
-        {live ? <td className={`${TD} tnum text-right font-bold ${l.restarts ? "text-st-error" : "text-ink-3"}`}>{l.restarts ?? "—"}</td> : null}
+        {live ? <td data-label="재시작" className={`${TD} tnum text-right font-bold ${l.restarts ? "text-st-error" : "text-ink-3"}`}>{l.restarts ?? "—"}</td> : null}
       </tr>
       {l.last || l.setup.length > 0 ? (
         <tr>
@@ -412,9 +412,9 @@ export function DescribeView({ data, onSelect, shown = [] }: { data: ResourceDet
       </Card>
     );
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+    <div className="px-4 py-4 sm:px-6 md:min-h-0 md:flex-1 md:overflow-y-auto">
       <HpaLine data={data} onSelect={onSelect} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           <Basic rows={basicRows} copy={describeText(sections)} onSelect={onSelect} />
           {lines.length > 0 ? <Containers lines={lines} title={byId("containers")?.title ?? "컨테이너"} /> : null}

@@ -456,7 +456,7 @@ export function Details({
               : ""}
           </h4>
           <div className="overflow-x-auto rounded-md border border-line bg-surface">
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="phone-stack w-full min-w-[560px] text-left text-sm">
               <thead className="bg-raised text-ink-2">
                 <tr>
                   {["동작", "범위", "나눠 주기", "만료"].map((h) => (
@@ -478,7 +478,7 @@ export function Details({
                       key={i}
                       className="border-t border-line align-top text-ink"
                     >
-                      <td className="px-3 py-1.5">
+                      <td className="stack-main px-3 py-1.5">
                         {me.catalog.find((p) => p.id === g.permission)?.label ??
                           g.permission}
                       </td>
@@ -490,10 +490,10 @@ export function Details({
                           units,
                         )}
                       </td>
-                      <td className="px-3 py-1.5">
+                      <td data-label="나눠 주기" className="px-3 py-1.5">
                         {g.delegable ? "가능" : "불가"}
                       </td>
-                      <td className="tnum px-3 py-1.5">
+                      <td data-label="만료" className="tnum px-3 py-1.5">
                         {until === null ? "없음" : formatFull(until)}
                       </td>
                     </tr>

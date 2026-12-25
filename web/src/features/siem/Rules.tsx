@@ -177,8 +177,8 @@ export function Rules() {
           {toggle.error instanceof Error ? toggle.error.message : "바꾸지 못했습니다"}
         </p>
       ) : null}
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-sm">
+      <div className="relative overflow-x-auto">
+        <table className="phone-stack w-full min-w-[860px] text-sm">
           <thead className="border-b border-line bg-raised">
             <tr>
               <th scope="col" className={TH}>규칙</th>
@@ -198,7 +198,7 @@ export function Rules() {
               return (
                 <Fragment key={r.id}>
                   <tr className={`border-b border-line ${r.enabled ? "" : "text-ink-3"}`}>
-                    <td className={TD}>
+                    <td className={`${TD} stack-main`}>
                       <span className="flex flex-wrap items-center gap-1.5">
                         <span className={`font-semibold ${r.enabled ? "text-ink" : ""}`}>{r.title}</span>
                         {r.custom ? <Pill tone="border border-line-strong text-ink-2">직접 만듦</Pill> : null}
@@ -229,7 +229,7 @@ export function Rules() {
                         <span className="text-ink-2" title="근거 이벤트 가운데 가장 높은 심각도">판단대로</span>
                       )}
                     </td>
-                    <td className={`${TD} tnum text-right`}>{r.recent}</td>
+                    <td data-label="최근 7일 경보" className={`${TD} tnum text-right`}>{r.recent}</td>
                     <td className={TD}>
                       <Switch
                         on={r.enabled}

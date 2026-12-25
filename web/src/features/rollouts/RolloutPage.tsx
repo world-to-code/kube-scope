@@ -117,7 +117,7 @@ function ChangeTable({ rollout }: { rollout: Rollout }) {
   }
   return (
     <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-      <table aria-label="바뀐 이미지와 한도" className="w-full min-w-[520px] text-sm">
+      <table aria-label="바뀐 이미지와 한도" className="phone-stack w-full min-w-[520px] text-sm">
         <thead className="bg-raised text-xs text-ink-3">
           <tr>
             <th className="px-4 py-2.5 text-left font-semibold">항목</th>
@@ -132,13 +132,13 @@ function ChangeTable({ rollout }: { rollout: Rollout }) {
             const same = p.from === p.to;
             return (
               <tr key={i} title={`${c.from || "없음"} → ${c.to || "없음"}`}>
-                <td className="px-4 py-3 font-bold text-ink">
+                <td className="stack-main px-4 py-3 font-bold text-ink">
                   {p.label}
                   {p.name && p.name !== c.container ? <span className="ml-1.5 font-normal text-ink-2">{p.name}</span> : null}
                 </td>
                 <td className="px-4 py-3 font-mono text-xs text-ink-2">{c.container ?? ""}</td>
-                <td className="px-4 py-3 font-mono text-xs break-all text-ink-2">{p.from}</td>
-                <td className="px-4 py-3 font-mono text-xs break-all">
+                <td data-label="이전" className="px-4 py-3 font-mono text-xs break-all text-ink-2">{p.from}</td>
+                <td data-label="이후" className="px-4 py-3 font-mono text-xs break-all">
                   <b className="text-ink">{p.to}</b>
                   {same ? <span className="ml-1.5 font-sans text-ink-3">그대로</span> : null}
                 </td>
@@ -492,7 +492,7 @@ function Detail({ rollout: r, all, now }: { rollout: Rollout; all: readonly Roll
         </div>
         <div role="tabpanel" aria-label={tabs.find((t) => t.key === tab)?.label}>
           {tab === "changes" ? (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
               <section aria-label="바뀐 것" className="flex min-w-0 flex-col gap-2">
                 <h3 className="text-base font-bold text-ink">{r.changes && r.changes.length > 0 ? `값 변경 ${r.changes.length}` : "값 변경"}</h3>
                 <ChangeTable rollout={r} />
@@ -500,12 +500,12 @@ function Detail({ rollout: r, all, now }: { rollout: Rollout; all: readonly Roll
               <OriginCard rollout={r} previous={previous} />
             </div>
           ) : tab === "commits" ? (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
               {r.origin ? <CommitCards deploy={r.origin} /> : <p className={`${PANEL} text-sm text-ink-2`}>Argo CD·Flux 가 적용한 배포가 아니라 커밋을 알 수 없습니다.</p>}
               {r.origin ? <Flow deploy={r.origin} /> : null}
             </div>
           ) : tab === "course" ? (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
               <section aria-label="경과" className={PANEL}>
                 {story.isPending ? <SkeletonRows rows={3} height={44} /> : <Course moments={rolloutMoments(r, result, story.data)} ongoing={result.outcome === "running" ? "진행 중" : null} tone="accent" />}
                 {story.isError ? <p className="text-sm text-ink-3">Pod 의 기록을 읽지 못해 시작과 끝만 보입니다.</p> : null}
@@ -513,7 +513,7 @@ function Detail({ rollout: r, all, now }: { rollout: Rollout; all: readonly Roll
               <Durations rollout={r} result={result} all={all} />
             </div>
           ) : (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
               {result.incidents.length > 0 ? <IncidentCards rollout={r} incidents={result.incidents} now={now} /> : <p className={`${PANEL} text-sm text-ink-2`}>이 배포 뒤 한 시간 안에 시작한 장애가 없습니다.</p>}
               <div className="flex flex-col gap-4">
                 <section aria-label="이어 붙이는 기준" className={PANEL}>

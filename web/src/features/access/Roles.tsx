@@ -398,7 +398,7 @@ export function Roles({ me, d }: { me: AccessMe; d: AccessDirectory }) {
         <EmptyState title="역할이 없습니다" hint={canCreate ? "새 역할로 보기 전용, 개발자 같은 묶음을 만들어 두면 사람마다 하나씩 고르지 않고 한 번에 줄 수 있습니다." : "역할을 만들려면 역할 만들기 권한이 필요합니다."} />
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="phone-stack w-full min-w-[760px] text-sm">
             <thead className="border-b border-line bg-raised">
               <tr>
                 {["역할", "할 수 있는 것", "받은 대상", "네임스페이스"].map((h) => (
@@ -415,7 +415,7 @@ export function Roles({ me, d }: { me: AccessMe; d: AccessDirectory }) {
                 return (
                   <Fragment key={r.id}>
                     <tr className={`cursor-pointer border-t border-line align-top ${expanded ? "bg-raised" : "hover:bg-raised"}`} onClick={() => setOpen(expanded ? null : r.id)}>
-                      <td className="px-5 py-3">
+                      <td className="stack-main px-5 py-3">
                         <button type="button" aria-expanded={expanded} onClick={(e) => (e.stopPropagation(), setOpen(expanded ? null : r.id))} className="flex items-center gap-2 text-left">
                           <span aria-hidden className="text-ink-3">
                             {expanded ? "▾" : "▸"}
@@ -431,8 +431,8 @@ export function Roles({ me, d }: { me: AccessMe; d: AccessDirectory }) {
                         </span>
                         {r.description ? <span className="mt-0.5 block text-xs text-ink-2">{r.description}</span> : null}
                       </td>
-                      <td className="px-5 py-3 whitespace-nowrap text-ink-2">{holders(assignments)}</td>
-                      <td className="px-5 py-3 text-ink-2">{r.placeholder ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">할당할 때</span> : roleWhere(r, d.units)}</td>
+                      <td data-label="받은 대상" className="px-5 py-3 whitespace-nowrap text-ink-2">{holders(assignments)}</td>
+                      <td data-label="네임스페이스" className="px-5 py-3 text-ink-2">{r.placeholder ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">할당할 때</span> : roleWhere(r, d.units)}</td>
                     </tr>
                     {expanded ? (
                       <tr>
