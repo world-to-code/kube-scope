@@ -524,8 +524,8 @@ const COLUMNS: Record<Kind, readonly Column[]> = {
       track: "minmax(220px,1.2fr)",
       cell: (r, ctx) => usageCell(ctx.nodeUsage?.get(r.name)?.memoryBytes, parseQuantity(r.summary?.memory), bytesText),
     },
-    { id: "cpu", label: "CPU (코어)", track: "104px", align: "right", cell: (r) => ({ text: formatCpu(r.summary?.cpu), sort: parseQuantity(r.summary?.cpu), title: r.summary?.cpu ? `할당 가능: ${r.summary.cpu}` : undefined }) },
-    { id: "memory", label: "메모리", track: "104px", align: "right", cell: (r) => ({ text: formatMemory(r.summary?.memory), sort: parseQuantity(r.summary?.memory), title: r.summary?.memory ? `할당 가능: ${r.summary.memory}` : undefined }) },
+    { id: "cpu", label: "CPU (코어)", track: "104px", align: "right", cell: (r) => ({ text: formatCpu(r.summary?.cpu), sort: parseQuantity(r.summary?.cpu), title: r.summary?.cpu ? `할당 가능 · 쿠버네티스 표기 ${r.summary.cpu}` : undefined }) },
+    { id: "memory", label: "메모리", track: "104px", align: "right", cell: (r) => ({ text: formatMemory(r.summary?.memory), sort: parseQuantity(r.summary?.memory), title: r.summary?.memory ? `할당 가능 · 쿠버네티스 표기 ${r.summary.memory}` : undefined }) },
     COL.age,
   ],
 };
