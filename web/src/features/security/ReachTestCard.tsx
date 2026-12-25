@@ -281,6 +281,23 @@ export function ReachTestCard({ initial, workloads, cilium }: { /** 출발지를
           </div>
         ) : null}
       </section>
+      {targets.length === 0 || from.length === 0 ? (
+        <section aria-label="시험 안내" className="grid gap-3 sm:grid-cols-3">
+          {[
+            ["출발지", "보내는 쪽 네임스페이스나 워크로드를 고릅니다. 여럿 고르면 한 표로 비교합니다."],
+            ["도착지", "도메인·IP·포트나 클러스터 안의 워크로드를 넣습니다. 최대 " + MAX + "개."],
+            ["결과", "지금 걸린 정책으로 보낼 수 있는지와 막은 정책을 보여 줍니다. 실제로 요청을 보내지는 않습니다."],
+          ].map(([title, text], i) => (
+            <div key={title} className="flex gap-3 rounded-xl border border-line bg-surface p-4">
+              <span className="tnum grid size-7 shrink-0 place-items-center rounded-full border border-line-strong text-sm font-bold text-ink-2">{i + 1}</span>
+              <span>
+                <span className="block text-sm font-bold text-ink">{title}</span>
+                <span className="mt-0.5 block text-sm text-ink-2">{text}</span>
+              </span>
+            </div>
+          ))}
+        </section>
+      ) : null}
       {cell ? (
         <div className="rounded-xl border border-line bg-surface shadow-card p-4">
           <ReachPath
