@@ -171,7 +171,7 @@ function KindTabs({
             {kindLabel(k)}
             {c ? <span className="tnum font-medium text-ink-3">{c.total.toLocaleString("ko-KR")}</span> : null}
             {c && c.problems > 0 ? (
-              <span className={`tnum inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-xs font-bold bg-st-error-soft text-st-error`} title={`문제 상태 ${c.problems}개`}>
+              <span className="tnum relative inline-flex h-5 items-center gap-1 rounded-full bg-st-error-soft px-1.5 text-xs font-bold text-st-error" title={`문제 상태 ${c.problems}개`}>
                 <WarnIcon width={12} height={12} />
                 <span className="sr-only">문제</span>
                 {c.problems}

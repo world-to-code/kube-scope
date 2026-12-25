@@ -75,8 +75,8 @@ export default function Workspace() {
   return (
     <div className="h-full min-h-0 overflow-y-auto bg-surface">
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
-        <div className="flex items-baseline gap-3">
-          <h1 className="text-xl font-bold text-ink">자세히 보기</h1>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="shrink-0 text-xl font-bold text-ink">자세히 보기</h1>
           <p className="text-sm text-ink-3">리소스 하나를 넓게: 정보, 로그, YAML, 터미널, 기록</p>
         </div>
         <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 sm:flex-row">
@@ -104,7 +104,7 @@ export default function Workspace() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             autoFocus
-            className="h-11 flex-1 rounded-lg border border-line-strong bg-surface px-4 text-base text-ink placeholder:text-ink-3"
+            className="h-11 rounded-lg border border-line-strong bg-surface px-4 sm:flex-1 text-base text-ink placeholder:text-ink-3"
           />
         </div>
         {listing ? (
