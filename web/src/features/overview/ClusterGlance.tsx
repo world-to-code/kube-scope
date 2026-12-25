@@ -200,7 +200,7 @@ export function NodeTable() {
         </Link>
       </div>
       <div className="overflow-x-auto px-5 pb-4">
-        <table className="w-full min-w-[520px] text-sm">
+        <table className="phone-stack w-full min-w-[520px] max-sm:[&_tbody_tr]:px-0! text-sm">
           <thead className="text-left text-xs text-ink-3">
             <tr className="border-b border-line">
               <th className="py-2 font-semibold">이름</th>
@@ -217,7 +217,7 @@ export function NodeTable() {
               const m = parseQuantity(n.summary?.memory);
               return (
                 <tr key={n.uid}>
-                  <td className="py-2.5">
+                  <td className="stack-main py-2.5">
                     <Link to={{ pathname: `/inspect/${encodeURIComponent(n.uid)}`, search: carrySearch(url) }} className="inline-flex items-center gap-2 font-bold text-ink hover:text-accent hover:underline">
                       <KindGlyph kind="Node" size={14} className="text-ink-3" />
                       {n.name}
@@ -229,10 +229,10 @@ export function NodeTable() {
                       {n.status === "healthy" ? "준비" : n.reason || STATUS_LABEL[n.status]}
                     </span>
                   </td>
-                  <td className="py-2.5">
+                  <td data-label="CPU" className="py-2.5">
                     <Bar ratio={u && c ? u.cpuMilli / 1000 / c : null} />
                   </td>
-                  <td className="py-2.5">
+                  <td data-label="메모리" className="py-2.5">
                     <Bar ratio={u && m ? u.memoryBytes / m : null} />
                   </td>
                   <td className="tnum py-2.5 text-xs text-ink-2">{kubelet.get(n.name) ?? ""}</td>

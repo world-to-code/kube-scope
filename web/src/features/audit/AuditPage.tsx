@@ -139,6 +139,10 @@ type Col = {
   className?: string;
 };
 
+/** 휴대폰에서 줄의 제목이 되는 칸과, 이름을 붙이지 않아도 알아보는 칸 */
+const MAIN_HEADS: ReadonlySet<string> = new Set(["한 일", "버튼", "도구"]);
+const PLAIN_HEADS: ReadonlySet<string> = new Set([...MAIN_HEADS, "시각", "결과", "사람", "누가", "누른 사람", "부른 주체", "바꾼 사람"]);
+
 function Filters({
   onSubmit,
   outcome = true,
@@ -273,7 +277,7 @@ function KindTable({
         />
       ) : (
         <div className="overflow-x-auto" aria-busy={audit.isPlaceholderData}>
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="phone-stack w-full min-w-[760px] text-sm">
             <thead className="border-b border-line bg-raised">
               <tr>
                 <th scope="col" className={`${TH} w-8`}>
@@ -314,7 +318,7 @@ function KindTable({
                       className="cursor-pointer border-t border-line hover:bg-raised"
                       onClick={toggle}
                     >
-                      <td className={TD}>
+                      <td className={`${TD} stack-toggle`}>
                         <button
                           type="button"
                           aria-expanded={shown}
@@ -333,7 +337,8 @@ function KindTable({
                       {cols.map((c) => (
                         <td
                           key={c.head}
-                          className={`${TD} ${c.className ?? ""}`}
+                          data-label={PLAIN_HEADS.has(c.head) ? undefined : c.head}
+                          className={`${TD} ${MAIN_HEADS.has(c.head) ? "stack-main" : ""} ${c.className ?? ""}`}
                         >
                           {c.cell(e)}
                         </td>
@@ -435,7 +440,7 @@ function QuestionDetails({ q }: { q: QuestionAudit }) {
         <h4 className="mb-1.5 text-sm font-bold text-ink">{`챗봇이 부른 도구 ${r?.tools.length ?? 0}개 (부른 순서)`}</h4>
         {r && r.tools.length > 0 ? (
           <div className="overflow-x-auto rounded-md border border-line bg-surface">
-            <table className="w-full min-w-[620px] text-sm">
+            <table className="phone-stack w-full min-w-[620px] text-sm">
               <thead className="bg-raised">
                 <tr>
                   {["순서", "도구", "인자", "결과", "걸린 시간"].map((h) => (
@@ -448,9 +453,9 @@ function QuestionDetails({ q }: { q: QuestionAudit }) {
               <tbody>
                 {r.tools.map((t, i) => (
                   <tr key={i} className="border-t border-line">
-                    <td className={`${TD} tnum text-ink-3`}>{i + 1}</td>
+                    <td data-label="순서" className={`${TD} tnum text-ink-3`}>{i + 1}</td>
                     <td
-                      className={`${TD} font-mono text-xs font-semibold text-ink`}
+                      className={`${TD} stack-main font-mono text-xs font-semibold text-ink`}
                     >
                       {t.tool}
                     </td>
@@ -529,7 +534,7 @@ function Questions() {
         />
       ) : (
         <div className="overflow-x-auto" aria-busy={audit.isPlaceholderData}>
-          <table className="w-full min-w-[760px] text-sm">
+          <table className="phone-stack w-full min-w-[760px] text-sm">
             <thead className="border-b border-line bg-raised">
               <tr>
                 <th scope="col" className={`${TH} w-8`}>
@@ -563,7 +568,7 @@ function Questions() {
                       className="cursor-pointer border-t border-line hover:bg-raised"
                       onClick={toggle}
                     >
-                      <td className={TD}>
+                      <td className={`${TD} stack-toggle`}>
                         <button
                           type="button"
                           aria-expanded={shown}
@@ -585,7 +590,7 @@ function Questions() {
                       <td className={TD}>
                         <Who e={q} />
                       </td>
-                      <td className={`${TD} max-w-[560px]`}>
+                      <td className={`${TD} stack-main max-w-[560px]`}>
                         <span className="line-clamp-2 text-ink">{q.text}</span>
                         <span className="mt-0.5 block text-xs break-all text-ink-2">
                           {q.channel === "" ? "기타 알림" : q.channelName ? (q.room ? `${q.channelName} 질문방` : q.channelName) : <span className="text-ink-3">지워진 채널</span>}

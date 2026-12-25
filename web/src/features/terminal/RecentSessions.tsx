@@ -85,7 +85,7 @@ export function RecentSessions({ live }: { live: boolean }) {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+            <table className="phone-stack w-full min-w-[760px] text-sm">
               <thead className="border-b border-line bg-raised">
                 <tr>
                   <th scope="col" className={`${TH} w-8`}>
@@ -114,7 +114,7 @@ export function RecentSessions({ live }: { live: boolean }) {
                         className="cursor-pointer border-t border-line first:border-t-0 hover:bg-raised"
                         onClick={toggle}
                       >
-                        <td className={TD}>
+                        <td className={`${TD} stack-toggle`}>
                           <button
                             type="button"
                             aria-expanded={shown}
@@ -130,7 +130,7 @@ export function RecentSessions({ live }: { live: boolean }) {
                             </span>
                           </button>
                         </td>
-                        <td className={`${TD} font-semibold whitespace-nowrap`}>
+                        <td className={`${TD} stack-main font-semibold whitespace-nowrap`}>
                           {KIND[s.kind] ?? s.kind}
                         </td>
                         <td className={`${TD} font-mono text-xs break-all`}>
@@ -146,7 +146,7 @@ export function RecentSessions({ live }: { live: boolean }) {
                         >
                           {formatDated(started, now).slice(0, -3)}
                         </td>
-                        <td className={`${TD} tnum whitespace-nowrap text-ink-2`}>
+                        <td data-label="길이" className={`${TD} tnum whitespace-nowrap text-ink-2`}>
                           {length(until - started)}
                         </td>
                         <td className={`${TD} whitespace-nowrap`}>
@@ -165,8 +165,8 @@ export function RecentSessions({ live }: { live: boolean }) {
                             </span>
                           )}
                         </td>
-                        <td className={`${TD} tnum text-right`}>{s.commands}</td>
-                        <td className={`${TD} tnum text-right whitespace-nowrap`}>
+                        <td data-label="친 명령" className={`${TD} tnum text-right`}>{s.commands}</td>
+                        <td data-label="바꾼 요청" className={`${TD} tnum text-right whitespace-nowrap`}>
                           {s.kind !== "kubectl" ? (
                             <span className="text-ink-3">—</span>
                           ) : (

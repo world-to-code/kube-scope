@@ -362,7 +362,7 @@ function Alerts() {
         />
       ) : (
         <div className="overflow-x-auto" aria-busy={alerts.isPlaceholderData}>
-          <table className="w-full min-w-[860px] text-sm">
+          <table className="phone-stack w-full min-w-[860px] text-sm">
             <thead className="border-b border-line bg-raised">
               <tr>
                 <th scope="col" className={`${TH} w-8`}>
@@ -389,7 +389,7 @@ function Alerts() {
                     <tr
                       className={`border-b border-line ${shown ? "bg-raised" : "hover:bg-raised"}`}
                     >
-                      <td className={TD}>
+                      <td className={`${TD} stack-toggle`}>
                         <button
                           type="button"
                           aria-expanded={shown}
@@ -409,7 +409,7 @@ function Alerts() {
                         <SeverityBadge s={a.severity} />
                       </td>
                       <td
-                        className={`${TD} cursor-pointer`}
+                        className={`${TD} stack-main cursor-pointer`}
                         onClick={() => toggle(a.id)}
                       >
                         <span className="font-semibold break-all text-ink">
@@ -422,7 +422,7 @@ function Alerts() {
                       <td className={TD}>
                         <When at={a.lastAt} />
                       </td>
-                      <td className={`${TD} tnum text-right`}>{a.count}</td>
+                      <td data-label="횟수" className={`${TD} tnum text-right`}>{a.count}</td>
                       <td className={TD}>
                         <Pill
                           tone={
@@ -650,7 +650,7 @@ function Events() {
               )}
             />
           </div>
-          <table className="w-full min-w-[1000px] text-sm">
+          <table className="phone-stack w-full min-w-[1000px] text-sm">
             <thead className="border-b border-line bg-raised">
               <tr>
                 {[
@@ -695,10 +695,10 @@ function Events() {
                       {e.sourceIp ? ` · ${e.sourceIp}` : ""}
                     </span>
                   </td>
-                  <td className={TD}>
+                  <td data-label="대상" className={TD}>
                     <Breakable text={target(e)} />
                   </td>
-                  <td className={`${TD} break-all`}>
+                  <td className={`${TD} stack-main break-all`}>
                     {e.summary}
                     {command(e) ? (
                       <code className="mt-0.5 block font-mono text-xs text-ink-2">

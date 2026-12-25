@@ -735,6 +735,23 @@
   .th-zoom, .th-fade, .th-type, .th-caret, .th-flash, .th-shield, .th-packet, .th-light, .th-strike, .th-cut { animation: none; }
 }
 
+/* ---------- 휴대폰의 표 ----------
+   옆으로 밀어야 읽히던 표를 줄마다 접어 보여 준다. 머리 줄은 화면 낭독기에만 남긴다.
+   stack-main 은 줄의 제목(맨 위 한 줄), stack-toggle 은 펼치기(오른쪽 위), data-label 은 머리 줄이 없으면 뜻을 모르는 칸의 이름. */
+@media (max-width: 39.99rem) {
+  .phone-stack { display: block; min-width: 0; position: relative; }
+  .phone-stack > tbody { display: block; }
+  .phone-stack > thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .phone-stack > tbody > tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; }
+  .phone-stack > tbody > tr > td:not([colspan]) { display: block; width: auto; max-width: 100%; min-width: 0; padding: 0; border: 0; text-align: left; white-space: normal; }
+  .phone-stack > tbody > tr > td.stack-main { order: -1; flex: 1 0 100%; padding-right: 28px; }
+  .phone-stack > tbody > tr > td.stack-toggle { position: absolute; top: 4px; right: 4px; }
+  .phone-stack > tbody > tr > td.stack-toggle > button { width: 40px; height: 40px; }
+  .phone-stack > tbody > tr > td[data-label]::before { content: attr(data-label) " "; font-family: var(--font-sans); font-size: 12px; font-weight: 400; color: var(--ink-3); }
+  .phone-stack > tbody > tr:has(> td[colspan]) { padding: 0; }
+  .phone-stack > tbody > tr > td[colspan] { display: block; flex: 1 0 100%; min-width: 0; max-width: 100%; }
+}
+
 /* ---------- 로그인 화면의 소개 장면 ---------- */
 .stage-grid {
   background-image: radial-gradient(rgb(255 255 255 / 0.11) 1px, transparent 1px);

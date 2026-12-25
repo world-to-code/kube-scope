@@ -199,7 +199,7 @@ export function AuditOverview({
           <p className="px-4 py-3 text-sm text-ink-2">이 기간에는 없습니다.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="phone-stack w-full min-w-[720px] text-sm">
               <thead className="border-b border-line bg-raised">
                 <tr>
                   <th scope="col" className={`${TH} w-8`}><span className="sr-only">펼치기</span></th>
@@ -217,7 +217,7 @@ export function AuditOverview({
                   return (
                     <Fragment key={e.seq}>
                       <tr className="cursor-pointer border-t border-line first:border-t-0 hover:bg-raised" onClick={toggle}>
-                        <td className={TD}>
+                        <td className={`${TD} stack-toggle`}>
                           <button
                             type="button"
                             aria-expanded={shown}
@@ -230,8 +230,8 @@ export function AuditOverview({
                         </td>
                         <td className={TD}><When at={e.at} /></td>
                         <td className={TD}><Who e={e} /></td>
-                        <td className={TD}>{actionText(e.action, me.catalog)}</td>
-                        <td className={`${TD} break-all`}>{e.target || "—"}</td>
+                        <td className={`${TD} stack-main`}>{actionText(e.action, me.catalog)}</td>
+                        <td data-label="대상" className={`${TD} break-all`}>{e.target || "—"}</td>
                         <td className={TD}><Outcome e={e} /></td>
                       </tr>
                       {shown ? (

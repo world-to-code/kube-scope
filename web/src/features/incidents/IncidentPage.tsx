@@ -141,7 +141,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
         </div>
       </header>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-2">
         {cause ? (
           <CauseChange f={cause} start={it.start} now={now} />
         ) : (
@@ -186,7 +186,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
           {tab === "jail" ? (
             <SecurityTab it={it} ev={ev} jailed={jailed.length} now={now} stories={jailed.length > 0 ? <JailStories namespace={it.root.namespace} pods={jailed} /> : null} />
           ) : tab === "cause" ? (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
               <section aria-label="원인" className="flex min-w-0 flex-col gap-3">
                 {evidence.isPending ? (
                   <SkeletonRows rows={2} height={32} />
@@ -229,7 +229,7 @@ function Detail({ it, now }: { it: Incident; now: number }) {
           ) : evidence.isPending ? (
             <SkeletonRows rows={3} height={44} />
           ) : (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
               <div className="min-w-0 self-start rounded-lg border border-line bg-surface px-5 py-4">
                 <Course moments={momentsOf(it, ev ?? { findings: [], restarts: [] }, fixes)} ongoing={ongoing ? "이어지는 중" : null} />
                 {ev?.truncated ? <p className="mt-1 text-xs text-ink-3">관측이 많아 최근 것만 살폈습니다.</p> : null}
