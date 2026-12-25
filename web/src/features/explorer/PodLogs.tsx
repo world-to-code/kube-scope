@@ -1,3 +1,4 @@
+import { IdleNote } from "../../components/States";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { FollowEnd } from "../../api/types";
@@ -347,6 +348,11 @@ export function PodLogsView({ pod, containers, wide = false, restarts = 0 }: { p
           </span>
         ) : null}
       </div>
+      {state.at === "closed" ? (
+        <IdleNote title="로그는 누를 때 읽습니다">
+          "로그 보기"는 지금 컨테이너의 최근 {lines}줄을 내 권한으로 한 번 읽고, "이어보기"는 새 줄을 10분까지 계속 받습니다.
+        </IdleNote>
+      ) : null}
       {state.at === "failed" ? (
         <p role="alert" className="text-sm text-st-error">
           {state.message}

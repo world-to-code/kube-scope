@@ -131,3 +131,13 @@ export function Toggle({
     </label>
   );
 }
+
+/** 눌러야 읽는 칸이 아직 비어 있을 때: 무엇을 읽는지와 어떻게 읽는지. */
+export function IdleNote({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="flex min-h-40 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong px-6 py-8 text-center">
+      <p className="text-sm font-bold text-ink">{title}</p>
+      {children ? <p className="max-w-lg text-sm text-balance text-ink-2">{children}</p> : null}
+    </div>
+  );
+}

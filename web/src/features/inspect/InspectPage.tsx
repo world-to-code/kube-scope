@@ -103,7 +103,7 @@ function Glance({ r, cards, since, at }: { r: ResourceDetail; cards: readonly Gl
     <dl aria-label="한눈에" className={`mt-4 grid grid-cols-2 gap-3 ${CARD_COLS[shown.length + 1] ?? ""}`}>
       <div className="rounded-xl border border-line bg-surface px-4 py-3.5">
         <dt className="text-xs font-semibold text-ink-2">상태</dt>
-        <dd className={`mt-1 truncate font-bold ${(r.reason || "").length > 18 ? "text-lg leading-8" : "text-2xl"} ${STATUS_TEXT[r.status]}`} title={r.reason || STATUS_LABEL[r.status]}>{r.reason || STATUS_LABEL[r.status]}</dd>
+        <dd className={`mt-1 truncate font-bold ${(r.reason || "").length > 12 ? "text-lg leading-8" : "text-2xl"} ${STATUS_TEXT[r.status]}`} title={r.reason || STATUS_LABEL[r.status]}>{r.reason || STATUS_LABEL[r.status]}</dd>
         <dd className="mt-0.5 text-xs text-ink-3">
           <TimeText iso={since} relative={false} className="[&>span]:font-normal [&>span]:text-ink-3" /> 부터
           {ready ? ` · 준비 ${ready.value}` : ""}

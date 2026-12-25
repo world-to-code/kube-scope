@@ -1,3 +1,4 @@
+import { IdleNote } from "../../components/States";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../../api/client";
 import type { ResourceRef } from "../../api/types";
@@ -85,6 +86,11 @@ export function YamlView({ target, canEdit }: { target: ResourceRef; canEdit: bo
         ) : null}
         {readAt === null ? null : <span className="text-xs text-ink-3">{formatClock(readAt)}에 읽음</span>}
       </div>
+      {state.at === "closed" ? (
+        <IdleNote title="YAML은 누를 때 읽습니다">
+          API 서버에서 지금 값을 읽어 보여 줍니다. 비밀일 수 있는 값은 가리고 보여 줍니다.{canEdit && EDIT_KINDS.has(target.kind) ? " 읽은 뒤 \"수정\"으로 고칠 수 있고, 바꾼 것은 감사 기록에 남습니다." : ""}
+        </IdleNote>
+      ) : null}
       {state.at === "failed" ? (
         <p role="alert" className="text-sm text-st-error">
           {state.message}
