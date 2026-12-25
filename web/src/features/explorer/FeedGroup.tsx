@@ -185,7 +185,7 @@ export function FeedBar({ label, text, onText, toggles, stale, chips, bars, lege
         </section>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="min-w-0 flex-1">{chips}</div>
+        <div className="w-full min-w-0 @2xl:w-auto @2xl:flex-1">{chips}</div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           {stale ? <span className="text-xs font-semibold text-st-error">갱신 실패, 이전 결과 표시 중</span> : null}
           {toggles.map((t) => (
