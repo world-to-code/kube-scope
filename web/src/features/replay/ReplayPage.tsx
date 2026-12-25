@@ -533,7 +533,7 @@ function Replay({ story, from, live }: { story: StoryResponse; from: string; liv
                 <span key={p.label} className={`absolute -top-2 h-5 w-px ${p.tone === "error" ? "bg-st-error" : "bg-accent"}`} style={{ left: `${pctOf(p.at)}%` }} />
               ))}
               <span className="absolute -top-2.5 h-6 w-0.5 -translate-x-1/2 rounded-full bg-ink" style={{ left: `${pctOf(cursor)}%` }}>
-                <span className="absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 rounded-full border-2 border-ink bg-surface" />
+                <span className="absolute top-1/2 left-1/2 size-3.5 -translate-1/2 rounded-full border-[3px] border-ink bg-surface" />
               </span>
             </span>
             <input
