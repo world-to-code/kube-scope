@@ -15,6 +15,7 @@ import { money, percent } from "./format";
 import { FixPanel } from "./FixPanel";
 import { useUidOf } from "./uidOf";
 import { basisOf, coresQuantity, memoryQuantity, priceDelta, workloadDelta } from "./recommend";
+import { CenterDialog, DialogActions } from "../../components/CenterDialog";
 import { Drawer } from "../../components/Drawer";
 import { IdleIcon, NamespacesIcon, OrphanIcon, SavingsIcon } from "../../components/icons";
 
@@ -289,6 +290,11 @@ type PriceForm = {
   nodeMonth: string;
 };
 
+const MODES: { value: PriceForm["mode"]; label: string; note: string }[] = [
+  { value: "rate", label: "자원 단가", note: "클라우드처럼 CPU·메모리 시간당 값으로" },
+  { value: "node", label: "노드 한 대 월 비용", note: "직접 산 서버를 CPU·메모리 몫으로 나눠서" },
+];
+
 function PriceEditor({
   price,
   report,
@@ -340,64 +346,65 @@ function PriceEditor({
   return (
     <form
       aria-label="단가"
-      className="flex h-full flex-col gap-3 overflow-y-auto p-5"
+      className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();
       }}
     >
-      <label className="flex flex-col gap-1 text-xs text-ink-2">
-        정하는 방식
-        <select
-          aria-label="정하는 방식"
-          className={FIELD}
-          value={f.mode}
-          onChange={(e) =>
-            setF({ ...f, mode: e.target.value as PriceForm["mode"] })
-          }
-        >
-          <option value="rate">자원 단가 (클라우드)</option>
-          <option value="node">노드 한 대 월 비용 (온프레미스)</option>
-        </select>
-      </label>
-      <label className="flex flex-col gap-1 text-xs text-ink-2">
-        통화
-        <select
-          aria-label="통화"
-          className={FIELD}
-          value={f.currency}
-          onChange={(e) =>
-            setF({ ...f, currency: e.target.value as PriceForm["currency"] })
-          }
-        >
-          <option value="USD">USD</option>
-          <option value="KRW">KRW</option>
-        </select>
-      </label>
-      {f.mode === "node" ? (
-        num("nodeMonth", "노드 한 대 월 비용")
-      ) : (
-        <>
-          {num("cpuHour", "vCPU 시간당")}
-          {num("memoryGbHour", "메모리 GiB 시간당")}
-        </>
-      )}
-      {num("storageGbMonth", "저장소 GiB 월")}
+      <fieldset>
+        <legend className="mb-1.5 text-xs font-semibold text-ink-2">정하는 방식</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {MODES.map((m) => (
+            <label key={m.value} className="flex cursor-pointer gap-2.5 rounded-lg border border-line px-3 py-2.5 hover:border-line-strong has-checked:border-ink">
+              <input type="radio" name="mode" value={m.value} checked={f.mode === m.value} onChange={() => setF({ ...f, mode: m.value })} className="mt-0.5 size-4 shrink-0 accent-ink" />
+              <span className="min-w-0">
+                <span className="block font-semibold text-ink">{m.label}</span>
+                <span className="mt-0.5 block text-xs text-ink-3">{m.note}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-xs text-ink-2">
+          통화
+          <select
+            aria-label="통화"
+            className={FIELD}
+            value={f.currency}
+            onChange={(e) =>
+              setF({ ...f, currency: e.target.value as PriceForm["currency"] })
+            }
+          >
+            <option value="USD">USD</option>
+            <option value="KRW">KRW</option>
+          </select>
+        </label>
+        {f.mode === "node" ? (
+          num("nodeMonth", "노드 한 대 월 비용")
+        ) : (
+          <>
+            {num("cpuHour", "vCPU 시간당")}
+            {num("memoryGbHour", "메모리 GiB 시간당")}
+          </>
+        )}
+        {num("storageGbMonth", "저장소 GiB 월")}
+      </div>
       <PricePreview report={report} f={f} />
-      <div className="mt-auto flex items-end justify-end gap-2 border-t border-line pt-3">
-        <button type="button" className={BUTTON} onClick={onDone}>
-          닫기
-        </button>
+      {save.isError ? (
+        <p role="alert" className="text-sm text-st-error">
+          저장하지 못했습니다. 값을 확인하세요 (노드 방식은 노드 비용이, 자원 방식은 CPU 나 메모리 단가가 있어야 합니다).
+        </p>
+      ) : null}
+      <DialogActions>
         <button type="submit" className={PRIMARY} disabled={save.isPending}>
           저장
         </button>
-        {save.isError ? (
-          <p role="alert" className="text-sm text-st-error">
-            저장하지 못했습니다. 값을 확인하세요 (노드 방식은 노드 비용이, 자원
-            방식은 CPU 나 메모리 단가가 있어야 합니다).
-          </p>
-        ) : null}
-      </div>
+        <button type="button" className={BUTTON} onClick={onDone}>
+          닫기
+        </button>
+      </DialogActions>
     </form>
   );
 }
@@ -585,9 +592,9 @@ export default function CostPage() {
     </div>
     </div>
       {editing ? (
-        <Drawer label="단가 바꾸기" side="right" className="w-full max-w-[420px] bg-surface" onClose={() => setEditing(false)}>
+        <CenterDialog label="단가 바꾸기" title="단가 바꾸기" onClose={() => setEditing(false)}>
           <PriceEditor price={r.price} report={r} onDone={() => setEditing(false)} />
-        </Drawer>
+        </CenterDialog>
       ) : null}
       {fixing ? (
         <Drawer label="고치기" side="right" className="w-full max-w-[560px] bg-surface" onClose={() => setFix(null)}>

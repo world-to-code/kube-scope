@@ -76,7 +76,7 @@ export function FixPanel({ w, r, onClose }: { w: Workload; r: CostReport; onClos
           <code className="rounded-md bg-sunken px-3 py-2 font-mono text-xs break-all text-ink">{command}</code>
         </section>
       </div>
-      <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
+      <div className="flex flex-wrap items-center justify-end gap-2 whitespace-nowrap border-t border-line px-5 py-3">
         <button type="button" onClick={onClose} className="h-9 rounded-md px-3 text-sm font-semibold text-ink-2 hover:bg-raised">
           취소
         </button>
