@@ -43,14 +43,14 @@ function Table({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table aria-label={label} className="w-full text-sm">
+      <table aria-label={label} className="w-full text-sm [&_td:first-child]:min-w-44">
         <thead>
           <tr className="border-b border-line text-left text-xs text-ink-3">
             {head.map((h, i) => (
               <th
                 key={h}
                 scope="col"
-                className={`px-4 py-2 font-semibold ${i > 0 ? "text-right" : ""}`}
+                className={`px-4 py-2 font-semibold whitespace-nowrap ${i > 0 ? "text-right" : ""}`}
               >
                 {h}
               </th>
@@ -63,7 +63,7 @@ function Table({
   );
 }
 
-const TD = "px-4 py-2 text-right tnum";
+const TD = "px-4 py-2 text-right tnum whitespace-nowrap";
 
 function Savings({ r, onFix }: { r: CostReport; onFix: (key: string) => void }) {
   const [url] = useUrlState();
