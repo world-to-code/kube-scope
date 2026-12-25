@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import { kindResourcesQuery, problemsQuery, resourceDetailQuery } from "../../api/queries";
 import type { Kind } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
+import { PageHead } from "../../components/PageHead";
 import { KindGlyph } from "../../components/KindGlyph";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -73,18 +74,15 @@ export default function Workspace() {
   // 문제 있는 것을 위로 (안정 정렬이라 나머지 순서는 그대로)
   const shown = [...found].sort((a, b) => Number(isProblem(b.status) && !isCompleted(b.status, b.reason)) - Number(isProblem(a.status) && !isCompleted(a.status, a.reason)));
   return (
-    <div className="h-full min-h-0 overflow-y-auto bg-surface">
-      <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:px-6">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="shrink-0 text-xl font-bold text-ink">자세히 보기</h1>
-          <p className="text-sm text-ink-3">리소스 하나를 넓게: 정보, 로그, YAML, 터미널, 기록</p>
-        </div>
-        <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3 sm:flex-row">
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHead title="자세히 보기" note="리소스 하나를 넓게: 정보, 로그, YAML, 터미널, 기록" />
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
           <select
             aria-label="종류"
             value={kind ?? ""}
             onChange={(e) => update({ kinds: e.target.value ? [e.target.value as Kind] : [] }, { replace: true })}
-            className="h-11 rounded-lg border sm:w-44 border-line-strong bg-surface px-3 text-sm font-semibold text-ink"
+            className="h-11 rounded-lg border border-line-strong sm:w-44 bg-surface px-3 text-sm font-semibold text-ink"
           >
             <option value="">종류: 모두</option>
             {RESOURCE_GROUPS.map((g) => (
@@ -104,11 +102,11 @@ export default function Workspace() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             autoFocus
-            className="h-11 rounded-lg border border-line-strong bg-surface px-4 sm:flex-1 text-base text-ink placeholder:text-ink-3"
+            className="h-11 rounded-lg border border-line-strong bg-surface px-4 text-base sm:max-w-2xl sm:flex-1 text-ink placeholder:text-ink-3"
           />
         </div>
         {listing ? (
-          <div className="overflow-hidden rounded-xl border border-line">
+          <div className="shrink-0 overflow-hidden rounded-lg border border-line bg-surface">
             {active.isError && !items ? <ErrorState error={active.error} onRetry={() => void active.refetch()} /> : null}
             {active.isPending ? <SkeletonRows rows={8} /> : null}
             {items && shown.length === 0 ? <EmptyState title={kind ? `맞는 ${kindLabel(kind)}이(가) 없습니다` : "맞는 리소스가 없습니다"} hint="찾는 말이나 네임스페이스를 바꿔 보세요." /> : null}
@@ -133,7 +131,7 @@ export default function Workspace() {
             {shown.length > MAX ? <p className="px-4 py-3 text-sm text-ink-3">{shown.length - MAX}개가 더 있습니다. 이름으로 찾아 보세요.</p> : null}
           </div>
         ) : (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Problems search={search} />
             <Recent search={search} />
           </div>
@@ -149,7 +147,7 @@ function Ago({ ms }: { ms: number }) {
   return Number.isFinite(ms) ? <time title={formatFull(ms)}>{formatRelative(ms, ref)}</time> : null;
 }
 
-const TH = "px-4 py-2 text-left text-xs font-semibold text-ink-3";
+const TH = "px-3 sm:px-4 py-2 text-left text-xs font-semibold text-ink-3";
 
 /** 지금 문제 있는 것 (끝난 Job 의 Pod 는 빼고), 최근에 나빠진 것부터 */
 function Problems({ search }: { search: string }) {
@@ -157,17 +155,17 @@ function Problems({ search }: { search: string }) {
   const query = useQuery(problemsQuery(url.namespace, url.at));
   const items = (query.data?.items ?? []).filter((r) => !isCompleted(r.status, r.reason)).sort((a, b) => b.observedAt.localeCompare(a.observedAt));
   return (
-    <section aria-label="문제 있는 것" className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-5">
+    <section aria-label="문제 있는 것" className="flex min-w-0 flex-col gap-3">
       <h2 className="text-base font-bold text-ink">{query.data ? `문제 있는 것 ${items.length}` : "문제 있는 것"}</h2>
       {query.isPending ? <SkeletonRows rows={4} /> : null}
       {query.isError && !query.data ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : null}
       {query.data && items.length === 0 ? <p className="text-sm text-ink-3">지금 문제 있는 리소스가 없습니다.</p> : null}
       {items.length > 0 ? (
-        <table className="w-full table-fixed border-separate border-spacing-0 overflow-hidden rounded-lg border border-line text-sm">
+        <table className="w-full table-fixed border-separate border-spacing-0 overflow-hidden rounded-lg border border-line bg-surface text-sm">
           <colgroup>
             <col />
-            <col className="w-[38%]" />
-            <col className="w-24" />
+            <col className="w-[34%] sm:w-[38%]" />
+            <col className="w-20 sm:w-24" />
           </colgroup>
           <thead className="bg-raised">
             <tr>
@@ -179,14 +177,16 @@ function Problems({ search }: { search: string }) {
           <tbody>
             {items.slice(0, 10).map((r) => (
               <tr key={r.uid} className="hover:bg-raised">
-                <td className="border-t border-line px-4 py-2.5">
+                <td className="border-t border-line px-3 py-2.5 sm:px-4">
                   <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search }} className="flex min-w-0 items-center gap-2" title={`${r.kind} ${r.namespace}/${r.name}`}>
                     <KindGlyph kind={r.kind} size={15} className="shrink-0 text-ink-3" />
-                    <span className="truncate font-bold text-ink">{r.name}</span>
-                    {r.namespace ? <span className="shrink-0 text-xs text-ink-3">{namespaceLabel(r.namespace)}</span> : null}
+                    <span className="flex min-w-0 flex-col sm:flex-row sm:items-center sm:gap-2">
+                      <span className="font-bold break-all text-ink sm:truncate">{r.name}</span>
+                      {r.namespace ? <span className="text-xs text-ink-3 sm:shrink-0">{namespaceLabel(r.namespace)}</span> : null}
+                    </span>
                   </Link>
                 </td>
-                <td className="border-t border-line px-4 py-2.5">
+                <td className="border-t border-line px-3 py-2.5 sm:px-4">
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className={`inline-flex items-center gap-1.5 text-sm font-semibold ${STATUS_TEXT[r.status]}`}>
                       <StatusIcon status={r.status} size={15} decorative />
@@ -199,7 +199,7 @@ function Problems({ search }: { search: string }) {
                     ) : null}
                   </div>
                 </td>
-                <td className="border-t border-line px-4 py-2.5 text-xs text-ink-3">
+                <td className="border-t border-line px-3 py-2.5 sm:px-4 text-xs text-ink-3">
                   <Ago ms={Date.parse(r.observedAt)} />
                 </td>
               </tr>
@@ -221,13 +221,13 @@ function Recent({ search }: { search: string }) {
   const cluster = useCluster();
   const items = recentInspected(cluster);
   return (
-    <section aria-label="최근 본 것" className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-5">
+    <section aria-label="최근 본 것" className="flex min-w-0 flex-col gap-3">
       <h2 className="text-base font-bold text-ink">최근 본 것</h2>
-      {items.length === 0 ? <p className="text-sm text-ink-3">아직 연 리소스가 없습니다. 찾기 칸이나 문제 목록에서 고르면 여기 남습니다.</p> : null}
-      <ul className="flex flex-col gap-1">
+      {items.length === 0 ? <p className="rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink-3">아직 연 리소스가 없습니다. 찾기 칸이나 문제 목록에서 고르면 여기 남습니다.</p> : null}
+      <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface empty:hidden">
         {items.map((r) => (
           <li key={r.uid}>
-            <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search }} className="-mx-2 flex min-h-9 min-w-0 items-center gap-2 rounded-md px-2 text-sm hover:bg-raised">
+            <Link to={{ pathname: `/inspect/${encodeURIComponent(r.uid)}`, search }} className="flex min-h-11 min-w-0 items-center gap-2 px-4 text-sm hover:bg-raised focus-visible:outline-offset-[-2px]">
               <KindGlyph kind={r.kind} size={15} className="shrink-0 text-ink-3" />
               <span className="truncate font-bold text-ink">{r.namespace ? `${r.namespace}/${r.name}` : r.name}</span>
               <span className="shrink-0 text-xs text-ink-3">{r.kind}</span>
