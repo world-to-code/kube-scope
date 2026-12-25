@@ -163,7 +163,7 @@ function Track({ scene }: { scene: Scene }) {
  * 로그인 화면의 소개 장면: 배포 → 장애 → 되감기 → 수정안이 이어서 돈다.
  * 눌러서 고를 수 있고 멈출 수 있다. 움직임 줄이기 설정이면 저절로 넘어가지 않는다.
  */
-export function Stage() {
+export function Stage({ onTone }: { onTone: (color: string) => void }) {
   const reduced = useMediaQuery("(prefers-reduced-motion: reduce)");
   const wide = useMediaQuery("(min-width: 1280px)");
   const [index, setIndex] = useState(0);
@@ -175,11 +175,13 @@ export function Stage() {
     return () => window.clearTimeout(timer);
   }, [playing, index]);
   const scene = SCENES[index] ?? SCENES[0];
+  const color = COLOR[scene?.tone ?? "ok"];
+  useEffect(() => onTone(color), [onTone, color]);
   if (!scene) return null;
   return (
     <div className="relative">
       {/* 뒤의 빛은 장면을 따라간다: 장애면 붉게, 되감으면 푸르게 */}
-      <div aria-hidden className="stage-glow absolute -inset-x-[12%] -top-[45%] -bottom-[25%] -z-10" style={{ backgroundColor: COLOR[scene.tone] }} />
+      <div aria-hidden className="stage-glow absolute -inset-x-[12%] -top-[45%] -bottom-[25%] -z-10" style={{ backgroundColor: color }} />
       <div aria-hidden>
         <Topology scene={scene} moving={playing} wide={wide} />
         <div className="mt-5">
