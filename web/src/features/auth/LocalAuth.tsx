@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError } from "../../api/client";
 import { errorMessage } from "../../lib/errors";
 import { clearInvite, pendingInvite } from "../../lib/invite";
@@ -19,14 +19,31 @@ interface FieldProps {
   onChange: (v: string) => void;
 }
 
+/** 비밀번호가 보이면 뜬 눈, 가려지면 감은 눈. 윗눈꺼풀을 뒤집어 아랫눈꺼풀에 포갠다(styles.css 의 eye-*). */
+function Eye({ open }: { open: boolean }) {
+  return (
+    <svg data-open={open} viewBox="0 0 24 24" aria-hidden className="eye size-5" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+      <path className="eye-lid" d="M2.5 12Q12 2 21.5 12" />
+      <path d="M2.5 12Q12 22 21.5 12" />
+      <circle className="eye-pupil" cx={12} cy={12} r={2.8} />
+      <path className="eye-lash" d="M5.6 15.2L4 17.4M12 17.4V20M18.4 15.2L20 17.4" />
+    </svg>
+  );
+}
+
 function Field({ label, hint, type = "password", autoComplete, value, onChange }: FieldProps) {
   const [shown, setShown] = useState(false);
+  const id = useId();
   const secret = type === "password";
   return (
-    <div className="relative">
-      <label className="block text-sm font-medium text-ink">
+    <div>
+      <label htmlFor={id} className="block text-sm font-medium text-ink">
         {label}
+      </label>
+      <div className="relative mt-1.5 in-data-stage:mt-2">
         <input
+          id={id}
+          aria-describedby={hint ? `${id}-hint` : undefined}
           type={secret && shown ? "text" : type}
           autoComplete={autoComplete}
           autoCapitalize="none"
@@ -34,15 +51,24 @@ function Field({ label, hint, type = "password", autoComplete, value, onChange }
           required
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="mt-1.5 block h-10 w-full rounded-md border border-line-strong bg-surface px-3 text-sm font-normal text-ink shadow-xs focus-visible:border-ink-3 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/10 in-data-stage:mt-2 in-data-stage:h-12 in-data-stage:rounded-lg in-data-stage:border-white/30 in-data-stage:bg-black/30 in-data-stage:px-4 in-data-stage:text-base in-data-stage:hover:border-white/45 in-data-stage:focus-visible:border-white/70 in-data-stage:2xl:h-14"
+          className={`block h-10 w-full rounded-md border border-line-strong bg-surface pl-3 text-sm font-normal text-ink shadow-xs focus-visible:border-ink-3 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ink/10 in-data-stage:h-12 in-data-stage:rounded-lg in-data-stage:border-white/30 in-data-stage:bg-black/30 in-data-stage:pl-4 in-data-stage:text-base in-data-stage:hover:border-white/45 in-data-stage:focus-visible:border-white/70 in-data-stage:2xl:h-14 ${secret ? "pr-12 in-data-stage:pr-14" : "pr-3 in-data-stage:pr-4"}`}
         />
-        {hint ? <span className="mt-1.5 block text-xs font-normal text-ink-3">{hint}</span> : null}
-      </label>
-      {/* Tab 순서가 입력 칸 다음이 되게 뒤에 적는다 */}
-      {secret ? (
-        <button type="button" aria-label={`${label} ${shown ? "숨기기" : "보기"}`} onClick={() => setShown(!shown)} className="absolute top-0 right-0 z-10 rounded-sm text-xs font-medium text-ink-3 hover:text-ink">
-          {shown ? "숨기기" : "보기"}
-        </button>
+        {secret ? (
+          <button
+            type="button"
+            aria-label={`${label} ${shown ? "숨기기" : "보기"}`}
+            title={shown ? "숨기기" : "보기"}
+            onClick={() => setShown(!shown)}
+            className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-ink-3 transition-colors hover:text-ink focus-visible:text-ink focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-current in-data-stage:w-13"
+          >
+            <Eye open={shown} />
+          </button>
+        ) : null}
+      </div>
+      {hint ? (
+        <p id={`${id}-hint`} className="mt-1.5 text-xs text-ink-3">
+          {hint}
+        </p>
       ) : null}
     </div>
   );
