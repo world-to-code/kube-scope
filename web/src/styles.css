@@ -752,6 +752,22 @@
   .phone-stack > tbody > tr > td[colspan] { display: block; flex: 1 0 100%; min-width: 0; max-width: 100%; }
 }
 
+/* ---------- 비밀번호 보기의 눈 ---------- */
+.eye-lid, .eye-pupil {
+  transform-origin: 12px 12px;
+  transition: transform 260ms cubic-bezier(0.5, 0, 0.2, 1);
+}
+.eye-lash {
+  transform-origin: 12px 14px;
+  transition: opacity 140ms ease, transform 260ms cubic-bezier(0.5, 0, 0.2, 1);
+}
+.eye[data-open="false"] .eye-lid { transform: scaleY(-1); }
+.eye[data-open="false"] .eye-pupil { transform: translateY(4px) scaleY(0); }
+.eye[data-open="true"] .eye-lash { opacity: 0; transform: translateY(-3px); }
+@media (prefers-reduced-motion: reduce) {
+  .eye-lid, .eye-pupil, .eye-lash { transition: none; }
+}
+
 /* ---------- 로그인 화면 ---------- */
 /* 브라우저가 채운 칸도 같은 어두운 바탕으로 */
 [data-stage] input:autofill {
@@ -767,17 +783,48 @@
 .stage-rise {
   animation: stage-rise 600ms var(--ease) backwards;
 }
-/* 눈금 고리를 덮는 바탕색(zinc-950) 판. 걷힌 자리만 밝게 보인다 */
-.dial-shade {
-  background: conic-gradient(rgb(9 9 11 / 0) 0deg, rgb(9 9 11 / 0.82) 150deg, rgb(9 9 11 / 0.82) 354deg, rgb(9 9 11 / 0) 360deg);
-  mask-image: radial-gradient(closest-side, transparent 85%, #000 86%);
-  animation: dial-rewind 40s linear infinite;
+/* 로고의 렌즈 색으로 채운 방. --light-x/y(고리 가운데가 0, 상자 한 변이 100), --heat, --jolt 는 Dial 이 매 프레임 넣는다 */
+.lens-room {
+  background:
+    radial-gradient(ellipse 60% 75% at 38% 50%, #1c2054, transparent 70%),
+    radial-gradient(ellipse 70% 60% at 100% 100%, #161a40, transparent 70%),
+    #08091a;
 }
-@keyframes dial-rewind {
-  to {
-    transform: rotate(-360deg);
+.lens-glass {
+  background:
+    radial-gradient(circle at 30% 18%, rgb(150 160 255 / 0.2), transparent 38%),
+    radial-gradient(circle at 60% 108%, rgb(92 104 226 / 0.42), transparent 55%),
+    radial-gradient(circle, #0d0f2a 30%, #151942);
+  box-shadow: inset 0 0 0 1px rgb(150 160 255 / 0.16), inset 0 1px 40px rgb(120 132 255 / 0.18), 0 0 120px rgb(70 80 200 / 0.25);
+}
+/* 문구는 고리를 도는 빛을 받는다. 장애 자리에서는 붉게 물들고, 부딪힌 순간 렌즈처럼 색이 갈라진다 */
+.lens-text {
+  --lit: color-mix(in srgb, #ff6a5f calc(var(--heat, 0) * 100%), #ffffff);
+  color: transparent;
+  background:
+    radial-gradient(circle 52cqw at calc(50% + var(--light-x, 0) * 1cqw) calc(50% + var(--light-y, 0) * 1cqw), var(--lit) 25%, transparent),
+    linear-gradient(#d3d8fb, #a3abee);
+  background-clip: text;
+  filter: drop-shadow(calc(var(--jolt, 0) * 7px) 0 0 rgb(255 70 60 / calc(var(--jolt, 0) * 0.9))) drop-shadow(calc(var(--jolt, 0) * -7px) 0 0 rgb(90 110 255 / calc(var(--jolt, 0) * 0.9)));
+  animation: lens-focus 1100ms var(--ease) backwards;
+}
+@keyframes lens-focus {
+  from {
+    opacity: 0;
+    filter: blur(18px);
+    transform: scale(1.06);
   }
 }
+.lens-clock {
+  color: color-mix(in srgb, #ff7d73 calc(var(--heat, 0) * 100%), #a9b1f5);
+}
+.lens-button {
+  background: linear-gradient(#5661d8, #434db8);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 8px 30px rgb(67 77 184 / 0.4);
+}
+.lens-button:hover {
+  background: linear-gradient(#626de6, #4d58c8);
+}
 @media (prefers-reduced-motion: reduce) {
-  .stage-rise, .dial-shade { animation: none; }
+  .stage-rise, .lens-text { animation: none; }
 }

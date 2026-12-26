@@ -49,6 +49,18 @@ describe("자체 로그인", () => {
     expect(screen.getByRole("button", { name: "로그인" })).toBeEnabled();
   });
 
+  it("눈 단추로 비밀번호를 보고 가린다", async () => {
+    stub();
+    gate();
+    const user = userEvent.setup();
+    const field = await screen.findByLabelText("비밀번호");
+    expect(field).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "비밀번호 보기" }));
+    expect(field).toHaveAttribute("type", "text");
+    await user.click(screen.getByRole("button", { name: "비밀번호 숨기기" }));
+    expect(field).toHaveAttribute("type", "password");
+  });
+
   it("초대받았으면 계정을 만들고, 잘못 적은 비밀번호는 보내지 않는다", async () => {
     window.history.replaceState(null, "", "/invite#tok");
     captureInvite();
@@ -56,7 +68,7 @@ describe("자체 로그인", () => {
     gate();
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText(/^아이디/), "kim");
-    await user.type(screen.getByLabelText(/^새 비밀번호\d/), PASSWORD);
+    await user.type(screen.getByLabelText("새 비밀번호"), PASSWORD);
     await user.type(screen.getByLabelText("새 비밀번호 확인"), "x");
     await user.click(screen.getByRole("button", { name: "시작하기" }));
     expect(screen.getByRole("alert")).toHaveTextContent("두 비밀번호가 다릅니다");
@@ -76,7 +88,7 @@ describe("자체 로그인", () => {
     renderApp(<PasswordForm login="kim" onDone={done} onCancel={vi.fn()} />);
     const user = userEvent.setup();
     await user.type(screen.getByLabelText("현재 비밀번호"), "old");
-    await user.type(screen.getByLabelText(/^새 비밀번호\d/), PASSWORD);
+    await user.type(screen.getByLabelText("새 비밀번호"), PASSWORD);
     await user.type(screen.getByLabelText("새 비밀번호 확인"), PASSWORD);
     await user.click(screen.getByRole("button", { name: "바꾸기" }));
     await vi.waitFor(() => expect(done).toHaveBeenCalled());
