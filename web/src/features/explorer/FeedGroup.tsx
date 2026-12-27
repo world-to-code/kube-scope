@@ -278,19 +278,19 @@ export function HourBars({ buckets, refTime, label, onPick }: { buckets: readonl
   );
 }
 
-/** 기록의 두 탭: 변화 · 이벤트 */
+/** 변경·이벤트의 두 탭 */
 export function FeedTabs({ value, onChange }: { value: "changes" | "events"; onChange: (v: "changes" | "events") => void }) {
   // 탭 옆 수는 시간 막대와 같은 질의(같은 창)의 합: 변화 수, 경고 이벤트 수
   const buckets = useTimeline().timeline.data?.buckets;
   const total = (k: "changes" | "warnings") => (buckets ? buckets.reduce((n, b) => n + b[k], 0) : null);
   // 탭 줄 모양은 장애 상세와 같다
   const tabs = [
-    { id: "changes", label: "변화", count: total("changes"), warn: false, title: "시간 막대 구간의 변화 수" },
+    { id: "changes", label: "변경", count: total("changes"), warn: false, title: "시간 막대 구간의 변화 수" },
     { id: "events", label: "이벤트", count: total("warnings"), warn: true, title: "시간 막대 구간의 경고 이벤트 수" },
   ] as const;
   return (
     <div className="mx-4 flex shrink-0 items-end gap-1 border-b border-line pt-1.5 @2xl:mx-5">
-      <div role="tablist" aria-label="기록" className="flex gap-1">
+      <div role="tablist" aria-label="변경·이벤트" className="flex gap-1">
         {tabs.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={value === t.id} onClick={() => onChange(t.id)} className={`-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm ${value === t.id ? "border-ink font-bold text-ink" : "border-transparent font-semibold text-ink-2 hover:text-ink"}`}>
             {t.label}

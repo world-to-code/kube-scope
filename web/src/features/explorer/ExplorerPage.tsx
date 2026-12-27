@@ -50,7 +50,7 @@ export default function ExplorerPage() {
 
   return (
     <div className="relative flex h-full min-h-0 min-w-0">
-      {graph ? <h2 className="sr-only">살펴보기, {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h2> : null}
+      {graph ? <h2 className="sr-only">관계 그래프, {url.namespace ? namespaceLabel(url.namespace) : "전체 네임스페이스"}</h2> : null}
       {graph && beside ? (
         <>
           <aside aria-label="리소스" className="h-full shrink-0" style={{ width: wide ? leftW : 280 }}>

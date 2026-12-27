@@ -26,8 +26,8 @@ export const RESOURCE_GROUPS: readonly ResourceGroup[] = [
   { key: "config", label: "구성", kinds: ["ConfigMap", "HorizontalPodAutoscaler", "PodDisruptionBudget", "ResourceQuota", "LimitRange", "PriorityClass", ...lensIn("config")] },
   { key: "storage", label: "저장소", kinds: ["PersistentVolumeClaim", "PersistentVolume", "StorageClass", "VolumeAttachment", ...lensIn("storage")] },
   // 설치한 프로그램과 그것이 더한 종류. kinds 는 상태까지 수집해 표가 따로 있는 종류다.
-  { key: "operators", label: "애드온", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate", ...lensIn("operators")] },
   { key: "cluster", label: "클러스터", kinds: ["Node", "Namespace", "ServiceAccount", "Application", ...lensIn("cluster")] },
+  { key: "operators", label: "애드온", kinds: ["Cluster", "InferenceService", "Workflow", "Certificate", ...lensIn("operators")] },
 ];
 
 /** 하나도 없으면 탭을 숨기는 종류. */
