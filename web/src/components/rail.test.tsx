@@ -38,6 +38,8 @@ describe("왼쪽 메뉴", () => {
     const all = within(nav).getAllByRole("link").map((a) => a.textContent);
     expect(all.slice(0, 2)).toEqual(["개요", "비용"]);
     expect(names("운영")).toEqual(["장애", "배포 기록", "변경·이벤트", "보안", "수정안"]);
+    // 볼 수 있는 채널이 없으면 묶음 제목도 없다
+    expect(screen.queryByRole("group", { name: "채널" })).toBeNull();
     expect(names("도구")).toEqual(["관계 그래프", "통신", "터미널", "자세히 보기"]);
     expect(names("관리")).toEqual(["보안 관제", "감사 기록", "권한", "연결"]);
   });

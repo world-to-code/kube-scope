@@ -209,6 +209,15 @@ function RailLink({
   );
 }
 
+/** 채널이나 권한을 늦게 받아 메뉴가 길어지면, 지금 보는 메뉴를 다시 보이는 자리로 옮긴다. */
+function useKeepActive(loaded: unknown) {
+  useEffect(() => {
+    document
+      .querySelector('nav[aria-label="주 메뉴"] [aria-current="page"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [loaded]);
+}
+
 /**
  * 메뉴 묶음. 제목을 누르면 접히고 브라우저에 기억한다. 접어도 지금 보는 메뉴는 남는다.
  * 아이콘만 보이는 좁은 메뉴에서는 가는 선으로만 나눈다.
@@ -273,6 +282,7 @@ function RailChannels({
   // 채널 다음에 내 질문방 (리소스에서 물을 때 저절로 생긴 것)
   const all = channels.data?.items ?? [];
   const items = [...all.filter((c) => !c.room), ...all.filter((c) => c.room)];
+  useKeepActive(items.length);
   if (items.length === 0) return null;
   const small = compact ? iconSize : { width: 16, height: 16 };
   // 채널을 접었거나 메뉴를 좁혔으면 채널 항목을 숨기고, 새 글 수 합계를 "채널 목록" 에 붙인다. 지금 보고 있는 채널은 그래도 보인다.
@@ -285,7 +295,7 @@ function RailChannels({
   const unread = items.reduce((n, c) => n + c.unread, 0);
   const firing = items.some((c) => c.firing > 0);
   return (
-    <>
+    <RailGroup id="channels" label="채널" compact={compact}>
       <div className="relative flex shrink-0 flex-col">
         <RailLink
           to={{ pathname: "/channels", search: "" }}
@@ -319,7 +329,7 @@ function RailChannels({
       <div
         id="rail-channels"
         role="group"
-        aria-label="채널"
+        aria-label="볼 수 있는 채널"
         hidden={shown.length === 0}
         className={
           compact
@@ -365,7 +375,7 @@ function RailChannels({
           );
         })}
       </div>
-    </>
+    </RailGroup>
   );
 }
 
@@ -385,6 +395,7 @@ function RailAdmin({
 }) {
   const location = useLocation();
   const access = useQuery({ ...accessMeQuery(), retry: false });
+  useKeepActive(access.data);
   const can = (permission: string) => hasFeature(access.data, permission);
   // 클러스터와 저장소 연결은 권한이 아니라 바깥과 잇는 일이라 메뉴를 따로 둔다 (화면은 같은 경로의 다른 보기)
   const onLinks =
@@ -584,9 +595,7 @@ function Rail({
           </RailLink>
         </RailGroup>
         {me.data?.user || DEMO ? (
-          <RailGroup id="channels" label="채널" compact={compact}>
-            <RailChannels compact={compact} iconSize={iconSize} />
-          </RailGroup>
+          <RailChannels compact={compact} iconSize={iconSize} />
         ) : null}
         <RailGroup id="tools" label="도구" compact={compact}>
           <RailLink
