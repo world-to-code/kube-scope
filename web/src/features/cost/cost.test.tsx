@@ -20,7 +20,7 @@ const REPORT: CostReport = {
   nodes: [{ name: "kube-worker", cpuShare: 0.05, memoryShare: 0.1, pods: 2, monthly: 150 }],
 };
 
-function setup(path: string, root = true, report: CostReport = REPORT) {
+function setup(path: string, root = true, report: CostReport = REPORT, hold?: Promise<unknown>) {
   const asked: string[] = [];
   const put: unknown[] = [];
   vi.stubGlobal(
@@ -36,6 +36,11 @@ function setup(path: string, root = true, report: CostReport = REPORT) {
         return new Response(JSON.stringify({ ...report.price, default: false }), { status: 200 });
       }
       asked.push(u.pathname + u.search);
+      if (u.pathname === "/api/v1/cost") {
+        if (u.searchParams.get("part") === "requests")
+          return new Response(JSON.stringify({ ...report, partial: true, workloads: [], summary: { ...report.summary, savings: 0, idle: 0, efficiency: null } }), { status: 200 });
+        await hold;
+      }
       const body: Record<string, unknown> = {
         "/api/v1/access/me": { root, user: "boss", catalog: [], live: true },
         "/api/v1/cost": report,
@@ -54,8 +59,8 @@ describe("비용 화면", () => {
   it("첫 줄 숫자와 줄일 곳을 보여 주고, 요청이 작은 워크로드는 절감액 대신 표시한다", async () => {
     setup("/cost");
     const cards = within(await screen.findByRole("list", { name: "비용 요약" }));
+    expect(await cards.findByText("31%")).toBeInTheDocument();
     expect(cards.getByText(money(1234.5, "USD"))).toBeInTheDocument();
-    expect(cards.getByText("31%")).toBeInTheDocument();
     expect(cards.getByText("사용량 모르는 Pod 2개 빼고")).toBeInTheDocument();
     expect(screen.getByText(/기본 단가\(AWS 일반\)/)).toBeInTheDocument();
     expect(screen.getByText(/크기를 모르는 PVC 1개/)).toBeInTheDocument();
@@ -65,6 +70,19 @@ describe("비용 화면", () => {
     expect(rows[1]).toHaveTextContent(money(80, "USD"));
     expect(within(rows[2] as HTMLElement).getByTitle(/요청이 사용보다 작음/)).toHaveTextContent(/^\+/);
     expect(within(rows[1] as HTMLElement).getByRole("link", { name: "shop/web" })).toHaveAttribute("href", "/resources?namespace=shop&q=web");
+  });
+
+  it("사용량을 세는 동안에도 틀과 월 비용이 보이고, 모르는 숫자는 0 으로 적지 않는다", async () => {
+    let release = () => {};
+    setup("/cost", true, REPORT, new Promise<void>((done) => (release = done)));
+    expect(screen.getByRole("tab", { name: /^줄일 곳/ })).toBeInTheDocument();
+    expect(await screen.findByText(money(1234.5, "USD"))).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "줄일 수 있는 금액 불러오는 중" })).toBeInTheDocument();
+    expect(screen.queryByText("효율 모름")).toBeNull();
+    expect(screen.queryByRole("table", { name: "줄일 곳" })).toBeNull();
+    release();
+    expect(await screen.findByRole("table", { name: "줄일 곳" })).toHaveTextContent("web");
+    expect(screen.getByText(money(410, "USD"))).toBeInTheDocument();
   });
 
   it("탭: 네임스페이스, 버려진 저장소, 남는 노드", async () => {

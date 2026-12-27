@@ -1,3 +1,4 @@
+import { CardSkeleton } from "../../components/LazyCard";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router";
 import {
@@ -144,7 +145,12 @@ export default function ClustersPage() {
     meta.isPending ||
     (loggedIn && access.isPending)
   )
-    return <SkeletonRows />;
+    return (
+      <div className="flex flex-col gap-4 p-4 sm:p-6">
+        <p className="text-sm text-ink-2">나란히 볼 클러스터는 상단 클러스터 메뉴에서 고릅니다.</p>
+        <CardSkeleton title="클러스터" rows={5} />
+      </div>
+    );
   const own =
     list.data?.items.find((c) => c.local)?.id ??
     (viewing ? "" : (meta.data?.clusterId ?? ""));

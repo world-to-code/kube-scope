@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
-import { accessMeQuery, costQuery } from "../../api/queries";
+import { accessMeQuery, costHeadQuery, costQuery } from "../../api/queries";
 import type { CostPrice, CostReport } from "../../api/types";
 import { SummaryCards, type SummaryItem } from "../../components/SummaryCards";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
@@ -180,7 +180,7 @@ function Namespaces({ r }: { r: CostReport }) {
           <td className={TD}>{money(n.storage, c)}</td>
           <td className={`${TD} font-bold`}>{money(n.total, c)}</td>
           <td className={TD}>
-            {n.efficiency === null ? "모름" : percent(n.efficiency)}
+            {r.partial ? "계산 중" : n.efficiency === null ? "모름" : percent(n.efficiency)}
           </td>
         </tr>
       ))}
@@ -456,27 +456,25 @@ export default function CostPage() {
     url.namespace && url.namespace !== CLUSTER_NAMESPACE_PARAM
       ? url.namespace
       : null;
-  const q = useQuery(costQuery(namespace));
+  const full = useQuery(costQuery(namespace));
+  // 전부 올 때까지 요청량만으로 아는 것을 먼저 보인다
+  const waiting = !full.data || full.isPlaceholderData;
+  const head = useQuery({ ...costHeadQuery(namespace), enabled: waiting });
   const me = useQuery({ ...accessMeQuery(), retry: false });
   const [editing, setEditing] = useState(false);
-  if (q.isError)
-    return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  if (!q.data)
-    return (
-      <div className="p-6">
-        <SkeletonRows />
-      </div>
-    );
-  const r = q.data;
-  const c = r.price.currency;
-  const s = r.summary;
+  const r = waiting ? (head.data ?? full.data) : full.data;
+  const c = r?.price.currency ?? "USD";
+  const s = r?.summary;
+  // 사용량으로 세는 숫자는 전부 온 뒤에 안다
+  const used = r && !r.partial ? r.summary : null;
+  const workloads = r?.workloads ?? [];
   const views: { key: View; label: string; count?: number }[] = [
-    { key: "savings", label: "줄일 곳", count: r.workloads.length },
+    { key: "savings", label: "줄일 곳", count: workloads.length },
     { key: "namespaces", label: "네임스페이스" },
-    { key: "storage", label: "버려진 저장소", count: r.orphans.length },
-    ...(r.nodes ? [{ key: "nodes" as const, label: "남는 노드", count: r.nodes.length }] : []),
+    { key: "storage", label: "버려진 저장소", count: r?.orphans.length },
+    ...(r?.nodes ? [{ key: "nodes" as const, label: "남는 노드", count: r.nodes.length }] : []),
   ];
-  const fixing = r.workloads.find((w) => `${w.namespace}/${w.kind}/${w.name}` === params.get("fix"));
+  const fixing = workloads.find((w) => `${w.namespace}/${w.kind}/${w.name}` === params.get("fix"));
   const setFix = (key: string | null) =>
     setParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -486,35 +484,37 @@ export default function CostPage() {
     });
   const asked = params.get("view");
   const view = views.find((v) => v.key === asked)?.key ?? "savings";
-  const savers = r.workloads.filter((w) => !w.under).length;
+  // 전부를 받지 못했으면, 먼저 온 것으로 볼 수 있는 탭만 남기고 나머지 자리에 까닭을 적는다
+  const failed = full.isError && (!r || (view === "savings" && r.partial === true));
+  const savers = workloads.filter((w) => !w.under).length;
   const cards: SummaryItem[] = [
     {
       label: "월 비용",
-      value: money(s.monthly, c),
-      detail: `계산 ${money(s.compute, c)} · 저장소 ${money(s.storage, c)} · 요청량 기준`,
+      value: s ? money(s.monthly, c) : null,
+      detail: s && `계산 ${money(s.compute, c)} · 저장소 ${money(s.storage, c)} · 요청량 기준`,
     },
     {
       label: "줄일 수 있는 금액",
-      value: money(s.savings, c),
+      value: used ? money(used.savings, c) : null,
       detail: savers > 0 ? `워크로드 ${savers}곳` : "없음",
-      tone: s.savings > 0 ? "healthy" : undefined,
+      tone: used && used.savings > 0 ? "healthy" : undefined,
       to: { search: "?view=savings" },
     },
     {
       label: "놀고 있는 몫",
-      value: money(s.idle, c),
+      value: used ? money(used.idle, c) : null,
       detail:
-        s.unmeasured > 0
-          ? `사용량 모르는 Pod ${s.unmeasured}개 빼고`
+        used && used.unmeasured > 0
+          ? `사용량 모르는 Pod ${used.unmeasured}개 빼고`
           : "요청 − 사용량 p95",
-      tone: s.idle > s.monthly * 0.3 ? "degraded" : undefined,
+      tone: used && used.idle > used.monthly * 0.3 ? "degraded" : undefined,
     },
     {
       label: "효율",
-      value: s.efficiency === null ? "모름" : percent(s.efficiency),
+      value: !used ? null : used.efficiency === null ? "모름" : percent(used.efficiency),
       detail: "사용량 p95 ÷ 요청",
       tone:
-        s.efficiency !== null && s.efficiency < 0.4 ? "degraded" : undefined,
+        used && used.efficiency !== null && used.efficiency < 0.4 ? "degraded" : undefined,
     },
   ];
   return (
@@ -524,7 +524,7 @@ export default function CostPage() {
         title="비용"
         note={`요청량 기준 한 달(730시간) 추정${namespace ? ` · ${namespaceLabel(namespace)}` : ""}`}
         actions={
-          hasFeature(me.data, "setting.cost") && !editing ? (
+          r && hasFeature(me.data, "setting.cost") && !editing ? (
             <button type="button" className={BUTTON} onClick={() => setEditing(true)}>
               단가 바꾸기
             </button>
@@ -533,9 +533,9 @@ export default function CostPage() {
       />
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex flex-col gap-4 p-4 sm:p-6">
-        <p className="-mb-1 text-xs text-ink-3" title="할인과 예약 인스턴스는 반영하지 않습니다">{`단가: ${priceText(r)}`}</p>
-        <SummaryCards label="비용 요약" items={cards} />
-        {s.unknownSize > 0 ? (
+        <p className="-mb-1 text-xs text-ink-3" title="할인과 예약 인스턴스는 반영하지 않습니다">{r ? `단가: ${priceText(r)}` : "단가를 불러오는 중"}</p>
+        {full.isError && !used ? null : <SummaryCards label="비용 요약" items={cards} />}
+        {s && s.unknownSize > 0 ? (
           <p className="text-xs text-ink-3">
             크기를 모르는 PVC {s.unknownSize}개는 금액에서 뺐습니다 (agent 를
             새로 올리면 크기를 받습니다).
@@ -572,14 +572,18 @@ export default function CostPage() {
         </div>
         <p className="text-sm text-ink-2">
           {view === "savings"
-            ? `요청이 추천보다 1.5배 넘게 크거나 사용보다 작은 워크로드입니다. 추천은 ${basisOf(r).used}에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 수정안(PR), 바로 적용, YAML 편집, kubectl 가운데 골라 바꿉니다.`
+            ? `요청이 추천보다 1.5배 넘게 크거나 사용보다 작은 워크로드입니다. 추천은 ${r && !r.partial ? basisOf(r).used : "사용량"}에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 수정안(PR), 바로 적용, YAML 편집, kubectl 가운데 골라 바꿉니다.`
             : HINT[view]}
         </p>
         <section
           aria-label={views.find((v) => v.key === view)?.label}
           className="overflow-hidden rounded-lg border border-line bg-surface"
         >
-          {view === "savings" ? (
+          {failed ? (
+            <ErrorState error={full.error} onRetry={() => void full.refetch()} />
+          ) : !r || (view === "savings" && r.partial) ? (
+            <SkeletonRows />
+          ) : view === "savings" ? (
             <Savings r={r} onFix={setFix} />
           ) : view === "namespaces" ? (
             <Namespaces r={r} />
@@ -592,12 +596,12 @@ export default function CostPage() {
       </div>
     </div>
     </div>
-      {editing ? (
+      {editing && r ? (
         <CenterDialog label="단가 바꾸기" title="단가 바꾸기" onClose={() => setEditing(false)}>
           <PriceEditor price={r.price} report={r} onDone={() => setEditing(false)} />
         </CenterDialog>
       ) : null}
-      {fixing ? (
+      {fixing && r ? (
         <Drawer label="고치기" side="right" className="w-full max-w-[560px] bg-surface" onClose={() => setFix(null)}>
           <FixPanel w={fixing} r={r} onClose={() => setFix(null)} />
         </Drawer>

@@ -1,10 +1,12 @@
+import { SkeletonBlock } from "./States";
 import { Link, type To } from "react-router";
 
 export type SummaryTone = "error" | "degraded" | "healthy";
 
 export interface SummaryItem {
   label: string;
-  value: string;
+  /** null 이면 아직 받는 중 */
+  value: string | null;
   /** 숫자 밑 한 줄 */
   detail?: string;
   tone?: SummaryTone;
@@ -22,8 +24,15 @@ function Body({ item }: { item: SummaryItem }) {
   return (
     <>
       <span className="text-xs font-semibold text-ink-2">{item.label}</span>
+      {item.value === null ? (
+        <>
+          <SkeletonBlock className="my-1 h-6 w-20" />
+          <SkeletonBlock className="h-3.5 w-28 max-w-full" />
+        </>
+      ) : (
       <span className={`tnum text-xl font-bold whitespace-nowrap sm:text-2xl ${item.tone ? TONE[item.tone] : "text-ink"}`}>{item.value}</span>
-      {item.detail ? (
+      )}
+      {item.value !== null && item.detail ? (
         <span className="line-clamp-2 text-xs text-ink-3" title={item.detail}>
           {item.detail}
         </span>
@@ -41,7 +50,7 @@ export function SummaryCards({ label, items }: { label: string; items: readonly 
       {items.map((item) => (
         <li key={item.label} className="min-w-0">
           {item.to ? (
-            <Link to={item.to} aria-label={`${item.label} ${item.value}${item.detail ? `, ${item.detail}` : ""}`} className={`${BOX} hover:border-accent`}>
+            <Link to={item.to} aria-label={item.value === null ? `${item.label} 불러오는 중` : `${item.label} ${item.value}${item.detail ? `, ${item.detail}` : ""}`} className={`${BOX} hover:border-accent`}>
               <Body item={item} />
             </Link>
           ) : (

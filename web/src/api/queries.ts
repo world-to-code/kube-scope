@@ -15,7 +15,6 @@ import type {
   ResourceRef,
   Severity,
 } from "./types";
-import { unresolvedOwners } from "../lib/problems";
 import { getRefresh, pollInterval } from "../lib/refresh";
 import { hasMatch, type SearchMatch } from "../lib/search";
 import { PROBLEM_STATUSES } from "../lib/status";
@@ -285,6 +284,15 @@ export const costQuery = (namespace: string | null) =>
     queryFn: ({ signal }) => api.cost({ namespace: opt(namespace) }, signal),
     refetchInterval: 60_000,
     placeholderData: keepPreviousData,
+  });
+
+/** 비용 가운데 요청량만으로 아는 것. 사용량을 읽지 않아 전부(costQuery)보다 먼저 온다. */
+export const costHeadQuery = (namespace: string | null) =>
+  queryOptions({
+    queryKey: ["cost", "head", namespace] as const,
+    queryFn: ({ signal }) => api.cost({ namespace: opt(namespace), part: "requests" }, signal),
+    staleTime: 60_000,
+    retry: false,
   });
 
 export const siemSummaryQuery = () =>
@@ -803,8 +811,7 @@ export interface KindCount {
 }
 
 /**
- * 리소스 표의 종류 탭에 쓰는 개수. 종류마다 limit=1 로 total 만 읽고,
- * 문제 개수는 묶음 전체를 문제 상태로 한 번 물어 종류별로 센다.
+ * 종류마다의 수와 문제 수. 범위마다 한 번만 묻는다.
  * scopes: 네임스페이스 필터를 받는 종류와 받지 않는(클러스터 범위) 종류를 나눠서 넘긴다.
  */
 export const kindCountsQuery = (
@@ -819,49 +826,15 @@ export const kindCountsQuery = (
       at,
     ] as const,
     queryFn: async ({ signal }): Promise<Array<[Kind, KindCount]>> => {
-      const out = new Map<Kind, KindCount>();
-      // 범위마다 따로 기다리지 않고 한꺼번에 묻는다. LIVE 면 각 요청이 거의 같은 순간을 본다.
-      const pinned = opt(at);
       const parts = await Promise.all(
-        scopes.filter((scope) => scope.kinds.length > 0).map(async (scope) => {
-        const [bad, totals] = await Promise.all([
-          api.resources(
-            {
-              namespace: opt(scope.namespace),
-              kind: scope.kinds,
-              status: PROBLEM_STATUSES,
-              at: pinned,
-              limit: RESOURCE_PAGE_SIZE,
-            },
-            signal,
-          ),
-          Promise.all(
-          scope.kinds.map((kind) =>
-            api.resources(
-              {
-                namespace: opt(scope.namespace),
-                kind: [kind],
-                at: pinned,
-                limit: 1,
-              },
-              signal,
-            ),
-          ),
-          ),
-        ]);
-        return { scope, bad, totals };
-        }),
+        scopes
+          .filter((scope) => scope.kinds.length > 0)
+          .map(async ({ kinds, namespace }) => {
+            const { items } = await api.resourceCounts({ namespace: opt(namespace), kind: kinds, at: opt(at) }, signal);
+            return kinds.map((kind): [Kind, KindCount] => [kind, items[kind] ?? { total: 0, problems: 0 }]);
+          }),
       );
-      for (const { scope, bad, totals } of parts) {
-        scope.kinds.forEach((kind, i) =>
-          out.set(kind, { total: totals[i]?.total ?? 0, problems: 0 }),
-        );
-        for (const r of bad.items) {
-          const c = out.get(r.kind);
-          if (c) c.problems += 1;
-        }
-      }
-      return [...out.entries()];
+      return parts.flat();
     },
     refetchInterval: slow(at),
     staleTime: stale(at),
@@ -876,13 +849,10 @@ export interface ProblemResources {
   ancestors: Array<[string, ResourceRef[]]>;
 }
 
-/** 조상을 따로 묻는 소유자 수의 상한. 넘으면 나머지는 직속 소유자 기준으로 묶인다. */
-const OWNER_LOOKUP_LIMIT = 24;
-
 /**
  * 지금(또는 at 시점에) 문제 상태인 리소스 전부와, 그것들을 최상위 워크로드로 묶는 데 필요한 조상.
  * Pod 만 아프고 ReplicaSet/Deployment 는 멀쩡한 경우, 목록에는 Pod 의 직속 소유자만 있으므로
- * 그 소유자의 상세(/resources/{uid})에서 조상을 얻는다.
+ * 그 소유자의 조상을 함께 받는다 (ancestors).
  */
 export const problemsQuery = (namespace: string | null, at: string | null) =>
   queryOptions({
@@ -894,36 +864,15 @@ export const problemsQuery = (namespace: string | null, at: string | null) =>
           at: opt(at),
           status: PROBLEM_STATUSES,
           limit: RESOURCE_PAGE_SIZE,
+          ancestors: true,
         },
         signal,
       );
-      const pinned = first.at;
-      const owners = unresolvedOwners(first.items).slice(0, OWNER_LOOKUP_LIMIT);
-      const ancestors: Array<[string, ResourceRef[]]> = [];
-      // 한꺼번에 묻는다 (상한 OWNER_LOOKUP_LIMIT). 차례로 기다리면 개요의 첫 카드가 그만큼 늦게 뜬다.
-      {
-        const batch = owners;
-        const results = await Promise.all(
-          batch.map((uid) =>
-            api.resource(uid, { at: pinned }, signal).then(
-              (d) =>
-                d.owners.map((o): ResourceRef => ({
-                  uid: o.uid,
-                  kind: o.kind,
-                  namespace: o.namespace,
-                  name: o.name,
-                })),
-              () => [] as ResourceRef[], // 수집하지 않는 종류의 소유자면 404 — 직속 소유자로 묶는다
-            ),
-          ),
-        );
-        batch.forEach((uid, j) => ancestors.push([uid, results[j] ?? []]));
-      }
       return {
         at: first.at,
         items: first.items,
         total: first.total,
-        ancestors,
+        ancestors: Object.entries(first.ancestors ?? {}),
       };
     },
     refetchInterval: slow(at),

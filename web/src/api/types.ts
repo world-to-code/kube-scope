@@ -291,6 +291,8 @@ export interface ResourcesResponse {
   items: Resource[];
   nextCursor: string | null;
   total: number;
+  /** ancestors 를 물었을 때: 목록에 없는 직속 소유자 uid 마다 그 위의 소유자들 (직속부터) */
+  ancestors?: Record<string, ResourceRef[]>;
 }
 
 export interface ResourceDetail extends Resource {
@@ -436,6 +438,8 @@ export interface TimelineResponse {
 // ---- 질의 파라미터 ----
 
 export interface ResourcesParams {
+  /** 목록에 없는 직속 소유자들의 조상도 함께 */
+  ancestors?: boolean;
   namespace?: string;
   kind?: readonly Kind[];
   status?: readonly Status[];
@@ -2661,6 +2665,8 @@ export interface CostPrice {
 
 /** 비용 화면. 금액은 모두 한 달 기준, CPU 는 코어, 메모리·저장소는 바이트 */
 export interface CostReport {
+  /** 요청량만으로 만든 것: 줄일 곳, 놀고 있는 몫, 효율은 아직 모른다 */
+  partial?: boolean;
   price: CostPrice;
   /** 추천의 기준: peak 는 since 부터(14일까지)의 가장 큰 사용량, p95 는 24시간 p95 (Prometheus 가 없을 때) */
   basis?: { kind: "peak" | "p95"; since?: string };

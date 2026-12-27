@@ -21,16 +21,7 @@ function stub(problems: Resource[], shared: SharedProblem[] = [], changed: Chang
     ...extra,
     "/api/v1/problems/context": () => ({ at: iso(0), since: Object.fromEntries(problems.map((p) => [p.uid, iso(35.5)])), shared, changed }),
     "/api/v1/meta": () => ({ clusterId: "test", oldest: iso(600), newest: iso(0), retentionDays: 14, kinds: [], namespaces: ["shop"] }),
-    "/api/v1/resources": () => ({ at: iso(0), items: problems, nextCursor: null, total: problems.length }),
-    "/api/v1/resources/rs-cart": () => ({
-      at: iso(0),
-      resource: { ...rs, status: "healthy", reason: "", observedAt: iso(90), firstSeenAt: iso(90), owner: deploy, resourceVersion: "1", deleted: false, truncated: false, detail: null },
-      owners: [{ ...deploy, status: "healthy", reason: "", observedAt: iso(90), firstSeenAt: iso(90), owner: null }],
-      children: [],
-      related: [],
-      history: [],
-      events: [],
-    }),
+    "/api/v1/resources": () => ({ at: iso(0), items: problems, nextCursor: null, total: problems.length, ancestors: { "rs-cart": [deploy] } }),
     "/api/v1/events": () => ({
       items: problems.length
         ? [{ id: "e1", ts: iso(2), firstTs: null, count: 8, severity: "WARN", reason: "BackOff", message: "Back-off restarting failed container cart", component: "kubelet", object: problems[0] }]
@@ -80,8 +71,9 @@ describe("OverviewPage", () => {
     const { calls } = stub([pod("cart-7d9-a"), pod("cart-7d9-b")]);
     renderApp(page, "/");
     expect(await screen.findByRole("heading", { name: /지금 문제 1건/ })).toBeInTheDocument();
-    // 멀쩡한 ReplicaSet 의 조상을 물어서 Deployment 이름으로 보여 준다
-    expect(calls.some((c) => c.startsWith("/api/v1/resources/rs-cart"))).toBe(true);
+    // 멀쩡한 ReplicaSet 의 조상은 목록과 함께 받아 Deployment 이름으로 보여 준다 (소유자마다 따로 묻지 않는다)
+    expect(calls.some((c) => c.includes("ancestors=1"))).toBe(true);
+    expect(calls.some((c) => c.startsWith("/api/v1/resources/rs-cart"))).toBe(false);
     // 문제 목록은 문제 상태만 묻는다 (클러스터 칸이 따로 노드·종류 수를 묻는다)
     expect(calls.some((c) => c.startsWith("/api/v1/resources?") && c.includes("status=error%2Cdegraded%2Cpending") && !c.includes("kind="))).toBe(true);
     const list = screen.getByRole("list", { name: "문제" });
@@ -119,7 +111,7 @@ describe("OverviewPage", () => {
             { namespace: "shop", total: 12, byStatus: { ...zero, healthy: 12 }, worst: "healthy", warnings: 3 },
           ],
         });
-      if (url.pathname === "/api/v1/resources" && !url.searchParams.has("status")) return json({ at: iso(0), items: [], nextCursor: null, total: url.searchParams.get("kind") === "Node" ? 2 : 26 });
+      if (url.pathname === "/api/v1/resources/counts") return json({ at: iso(0), items: { Node: { total: 2, problems: 0 }, PersistentVolume: { total: 26, problems: 0 } } });
       return inner ? inner(input) : json({});
     });
     renderApp(page, "/");

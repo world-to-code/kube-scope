@@ -37,10 +37,11 @@ describe("왼쪽 메뉴", () => {
     const nav = screen.getByRole("navigation", { name: "주 메뉴" });
     const all = within(nav).getAllByRole("link").map((a) => a.textContent);
     expect(all.slice(0, 2)).toEqual(["개요", "비용"]);
-    expect(names("운영")).toEqual(["장애", "배포 기록", "변경·이벤트", "보안", "수정안"]);
+    expect(names("운영")).toEqual(["장애", "배포 기록", "변경·이벤트", "수정안", "터미널"]);
     // 볼 수 있는 채널이 없으면 묶음 제목도 없다
     expect(screen.queryByRole("group", { name: "채널" })).toBeNull();
-    expect(names("도구")).toEqual(["관계 그래프", "통신", "터미널", "자세히 보기"]);
+    expect(names("리소스").slice(0, 3)).toEqual(["관계 그래프", "워크로드", "네트워크"]);
+    expect(names("보안")).toEqual(["워크로드 보안", "네트워크 정책"]);
     expect(names("관리")).toEqual(["보안 관제", "감사 기록", "권한", "연결"]);
   });
 
@@ -53,10 +54,10 @@ describe("왼쪽 메뉴", () => {
   it("묶음을 접고, 접은 것을 기억한다", async () => {
     const user = setup("/", { root: true });
     await screen.findByRole("link", { name: "보안 관제" });
-    const head = screen.getByRole("button", { name: "도구" });
+    const head = screen.getByRole("button", { name: "보안" });
     expect(head).toHaveAttribute("aria-expanded", "true");
     await user.click(head);
     expect(head).toHaveAttribute("aria-expanded", "false");
-    expect(localStorage.getItem("kubescope.rail.tools")).toBe("0");
+    expect(localStorage.getItem("kubescope.rail.security")).toBe("0");
   });
 });

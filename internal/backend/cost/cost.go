@@ -198,6 +198,8 @@ type Report struct {
 	Orphans    []Orphan    `json:"orphans"`
 	// Nodes 는 범위가 없는 사람에게만 준다 (그 밖에는 null).
 	Nodes []NodeCost `json:"nodes"`
+	// Partial 이면 사용량을 읽지 않고 만든 것이다. 줄일 곳, 놀고 있는 몫, 효율은 아직 모른다.
+	Partial bool `json:"partial,omitempty"`
 }
 
 // 남는 노드의 기준: 요청 합이 할당 가능량의 이 비율 아래 (CPU·메모리 둘 다)

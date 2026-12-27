@@ -60,15 +60,15 @@ on conflict (cluster_id) do update set mode = excluded.mode, currency = excluded
 // costUsageMin 은 사용량을 믿을 만한 최소 기록 길이다 (하루 가까이).
 const costUsageMin = 20 * time.Hour
 
-// CostInput 은 비용 계산의 재료다. Pod·PVC 는 볼 수 있는 것만, 사용량은 사용량 권한이 있는 Pod 만 넣는다.
+// CostInput 은 비용 계산의 재료다. usage 가 false 면 무거운 사용량 집계를 건너뛴다. Pod·PVC 는 볼 수 있는 것만, 사용량은 사용량 권한이 있는 Pod 만 넣는다.
 // 노드는 node 방식 단가를 나누는 데 늘 쓰지만, 목록(Full)과 PV 는 범위가 없는 사람에게만 준다.
-func (s *Store) CostInput(ctx context.Context, cluster string, now time.Time) (cost.Input, error) {
+func (s *Store) CostInput(ctx context.Context, cluster string, now time.Time, usage bool) (cost.Input, error) {
 	in := cost.Input{Full: ScopeFrom(ctx) == nil}
 	var err error
 	if in.Price, err = s.CostPrice(ctx, cluster); err != nil {
 		return in, err
 	}
-	if in.Pods, err = s.costPods(ctx, cluster, now); err != nil {
+	if in.Pods, err = s.costPods(ctx, cluster, now, usage); err != nil {
 		return in, err
 	}
 	if in.Claims, err = s.costClaims(ctx, cluster); err != nil {
@@ -101,7 +101,7 @@ func quantity(v string) float64 {
 	return q.AsApproximateFloat64()
 }
 
-func (s *Store) costPods(ctx context.Context, cluster string, now time.Time) ([]cost.Pod, error) {
+func (s *Store) costPods(ctx context.Context, cluster string, now time.Time, withUsage bool) ([]cost.Pod, error) {
 	args := []any{cluster, "Pod"}
 	where := scopeKinds(ctx, View, &args)
 	rows, err := s.pool.Query(ctx, costLatest+`
@@ -146,7 +146,7 @@ select l.uid, l.namespace, l.name, coalesce(l.status_json #>> '{spec,nodeName}',
 	if err != nil {
 		return nil, fmt.Errorf("비용: Pod 읽기: %w", err)
 	}
-	if len(out) == 0 {
+	if len(out) == 0 || !withUsage {
 		return out, nil
 	}
 	usage, err := s.costUsage(ctx, cluster, uids, now)
@@ -167,9 +167,9 @@ func (s *Store) costUsage(ctx context.Context, cluster string, uids []string, no
 	where := scopeKinds(ctx, Metrics, &args)
 	rows, err := s.pool.Query(ctx, `
 with l as (
-  select distinct on (uid) uid, kind, namespace, name from resource_observation
-   where cluster_id = $1 and uid = any($2)
-   order by uid, observed_at desc, seq desc)
+  select o.uid, o.kind, o.namespace, o.name from resource_latest c join resource_observation o
+      on o.cluster_id = c.cluster_id and o.uid = c.uid and o.observed_at = c.observed_at and o.seq = c.seq
+   where c.cluster_id = $1 and c.uid = any($2))
 select m.uid,
   percentile_cont(0.95) within group (order by m.cpu_micro),
   percentile_cont(0.95) within group (order by m.memory_bytes)

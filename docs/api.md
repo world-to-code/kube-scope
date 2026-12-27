@@ -9,6 +9,18 @@
 - 오류는 HTTP 상태 코드와 `{"error": {"code": "bad_request", "message": "..."}}`.
 - 클러스터 범위 리소스(Node, PersistentVolume, Namespace)의 `namespace` 는 빈 문자열이다. 질의에서 빈 네임스페이스만 고르려면 `namespace=_cluster`.
 
+## 묶어서 묻기 GET /api/v1/batch?q=&q=
+
+조회 여러 개를 요청 하나로 보낸다. `q` 는 `/api/v1` 아래의 경로와 질의(`/resources?kind=Pod`)이고 32개까지다. 저장된 기록을 읽는 조회만 된다. 권한 관리, 채널, `live` 는 묶지 않는다(404).
+
+응답은 `application/x-ndjson` 이고 끝난 것부터 한 줄씩 온다. 느린 조회가 다른 답을 붙잡지 않는다.
+
+```ts
+{ i: number; status: number; body: unknown }   // i 는 q 의 순서, body 는 따로 물었을 때와 같다 (오류 모양도)
+```
+
+볼 수 있는 범위는 묶음마다 한 번 정해 안의 조회가 함께 쓴다. 로그인이 없거나 등록되지 않은 사람이면 묶음 전체가 401, 403 이다. `q` 가 없거나 너무 많으면 400.
+
 ## 공통 타입
 
 ```ts
@@ -132,6 +144,16 @@ interface KubeEvent {
 
 ```ts
 { at: string; items: Resource[]; nextCursor: string | null; total: number }
+```
+
+`ancestors=1` 이면 `ancestors: Record<uid, ResourceRef[]>` 가 붙는다: 이 쪽에 없는 직속 소유자마다 그 위의 소유자들(직속부터). 문제인 Pod 를 최상위 워크로드로 묶을 때 쓴다.
+
+## GET /api/v1/resources/counts?namespace=&kind=&at=
+
+종류마다의 수. `/resources` 와 같은 조건으로 거른다. `kind` 로 고른 종류는 하나도 없어도 0 으로 나온다. `problems` 는 `error`, `degraded`, `pending` 의 수.
+
+```ts
+{ at: string; items: Record<Kind, { total: number; problems: number }> }
 ```
 
 ## GET /api/v1/resources/{uid}?at=
@@ -1190,6 +1212,7 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 | 요청 | 응답 |
 |---|---|
 | `GET /cost?namespace=` | `{price, rates, summary, workloads, namespaces, orphans, nodes}`. 보는 사람이 볼 수 있는 Pod·PVC 만 세고, 사용량은 사용량 권한이 있는 Pod 만 쓴다. `nodes` 와 PV 는 범위가 없는 사람(최고 관리자)에게만, 그 밖에는 `null` |
+| `GET /cost?namespace=&part=requests` | 사용량을 읽지 않고 먼저 주는 것. 모양은 같고 `partial: true` 이며, 줄일 곳(`workloads`), 절감액, 놀고 있는 몫, 효율은 비어 있다 |
 | `GET /cost/price?cluster=` | 단가. 정하지 않았으면 기본 단가(AWS 일반)와 `default: true`. 권한 `setting.cost` |
 | `PUT /cost/price?cluster=` `{mode, currency, cpuHour, memoryGbHour, storageGbMonth, nodeMonth}` | 단가를 바꾼다. `mode` 는 `rate`(자원 단가)나 `node`(노드 한 대 월 비용), `currency` 는 `USD`·`KRW`. 맞지 않으면 400. 감사 기록 `cost.price.update`. 권한 `setting.cost` |
 

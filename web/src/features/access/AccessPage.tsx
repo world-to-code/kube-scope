@@ -519,7 +519,10 @@ export default function AccessPage() {
       />
     );
   }
-  if (!me.data || !directory.data) return <SkeletonRows />;
+  if (!me.data) return <SkeletonRows />;
+  // 사람과 권한 목록이 늦어도 탭은 바로 보인다
+  const d = directory.data;
+  const manages = d ? d.units.length > 0 : me.data.root;
 
   // 메뉴의 "연결" 로 들어오면 바깥과 잇는 것만, "권한" 으로 들어오면 사람과 권한만 보인다.
   const linkTabs: ReadonlyArray<{ key: Tab; label: string }> = [
@@ -532,7 +535,7 @@ export default function AccessPage() {
     ? linkTabs
     : [
         { key: "manage", label: "사용자와 그룹" },
-        ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
+        ...(manages ? [{ key: "roles" as const, label: "역할" }] : []),
         { key: "requests", label: "권한 요청" },
         { key: "mine", label: "내 권한" },
       ];
@@ -541,7 +544,7 @@ export default function AccessPage() {
     const actor = params.get("actor");
     return <Navigate replace to={`/audit?kind=all${actor ? `&actor=${encodeURIComponent(actor)}` : ""}`} />;
   }
-  const fallback: Tab = links ? (linkTabs[0]?.key ?? "mine") : directory.data.units.length > 0 ? "manage" : "mine";
+  const fallback: Tab = links ? (linkTabs[0]?.key ?? "mine") : manages ? "manage" : "mine";
   const tab = tabs.find((t) => t.key === params.get("view"))?.key ?? fallback;
   const patch = (name: string, value: string) =>
     setParams((prev) => {
@@ -570,10 +573,11 @@ export default function AccessPage() {
           ))}
         </div>
         {me.data.root && !LINK_TABS.has(tab) ? <BinderStatus live={me.data.live ?? false} /> : null}
-        {tab === "manage" ? <Manage me={me.data} d={directory.data} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
-        {tab === "roles" ? <Roles me={me.data} d={directory.data} /> : null}
-        {tab === "mine" ? <Mine me={me.data} units={directory.data.units} /> : null}
-        {tab === "requests" ? <Requests me={me.data} units={directory.data.units} /> : null}
+        {!d && !LINK_TABS.has(tab) ? <SkeletonRows /> : null}
+        {d && tab === "manage" ? <Manage me={me.data} d={d} now={directory.dataUpdatedAt} selected={params.get("subject") ?? ""} onSelect={(kind, id) => patch("subject", `${kind}:${id}`)} /> : null}
+        {d && tab === "roles" ? <Roles me={me.data} d={d} /> : null}
+        {d && tab === "mine" ? <Mine me={me.data} units={d.units} /> : null}
+        {d && tab === "requests" ? <Requests me={me.data} units={d.units} /> : null}
         {tab === "clusters" ? <Clusters /> : null}
         {tab === "github" ? <GitHubLink /> : null}
         {tab === "integrations" ? <Integrations /> : null}

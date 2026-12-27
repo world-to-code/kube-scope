@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { clusterInfoQuery, costQuery, kindCountsQuery, kindResourcesQuery, metaQuery, namespacesQuery, nodeHistoryQuery, nodeUsageQuery, quarantineQuery, siemSummaryQuery } from "../../api/queries";
+import { clusterInfoQuery, costHeadQuery, kindCountsQuery, kindResourcesQuery, metaQuery, namespacesQuery, nodeHistoryQuery, nodeUsageQuery, quarantineQuery, siemSummaryQuery } from "../../api/queries";
 import type { ClusterComponent, Kind, NodeHistory, NodeUsage, Resource } from "../../api/types";
+import { CardSkeleton } from "../../components/LazyCard";
+import { SkeletonBlock } from "../../components/States";
 import { KindGlyph } from "../../components/KindGlyph";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
@@ -18,11 +20,12 @@ const TITLE = "text-base font-bold text-ink";
 const MORE = "text-sm font-semibold text-link hover:underline";
 const WARN_AT = 0.85;
 
+/** 맨 위 줄의 한 칸. 값이 없으면(null) 아직 받는 중 */
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 sm:px-4 sm:first:pl-0">
       <dt className="truncate text-xs text-ink-3">{label}</dt>
-      <dd className="truncate text-base font-bold text-ink">{children}</dd>
+      <dd className="truncate text-base font-bold text-ink">{children ?? <SkeletonBlock className="mt-1 h-5 w-20" />}</dd>
     </div>
   );
 }
@@ -32,12 +35,17 @@ export function ClusterStrip() {
   const [url] = useUrlState();
   const cluster = useCluster();
   const clusterId = useQuery(metaQuery(url.at)).data?.clusterId;
-  const info = useQuery(clusterInfoQuery(url.at)).data;
-  const nodes = useQuery(kindResourcesQuery("Node", null, url.at)).data?.items;
-  const ns = useQuery(namespacesQuery(url.at)).data?.items;
-  const pods = useQuery(kindCountsQuery([{ kinds: ["Pod"], namespace: null }], url.at)).data?.find(([k]) => k === "Pod")?.[1];
-  const cost = useQuery({ ...costQuery(null), retry: false, enabled: url.at === null }).data;
-  if (!info && !nodes) return null;
+  const infoQuery = useQuery(clusterInfoQuery(url.at));
+  const nodesQuery = useQuery(kindResourcesQuery("Node", null, url.at));
+  const nsQuery = useQuery(namespacesQuery(url.at));
+  const podsQuery = useQuery(kindCountsQuery([{ kinds: ["Pod"], namespace: null }], url.at));
+  const costHead = useQuery({ ...costHeadQuery(null), enabled: url.at === null });
+  const info = infoQuery.data;
+  const nodes = nodesQuery.data?.items;
+  const ns = nsQuery.data?.items;
+  const pods = podsQuery.data?.find(([k]) => k === "Pod")?.[1];
+  const cost = costHead.data;
+  if (infoQuery.isError && nodesQuery.isError && !info && !nodes) return null;
   const control = info?.components.find((c) => c.role === "control" && /apiserver/.test(c.name)) ?? info?.components.find((c) => c.role === "control");
   const version = control?.versions[0] ?? info?.nodes[0]?.kubelet ?? "";
   const network = info?.components.find((c) => c.role === "network");
@@ -50,23 +58,27 @@ export function ClusterStrip() {
         <span className="text-base font-bold text-ink">{cluster || clusterId || "클러스터"}</span>
       </div>
       <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-0 sm:gap-y-2 sm:divide-x sm:divide-line">
-        {version ? <Cell label="Kubernetes">{version}</Cell> : null}
+        {version || infoQuery.isPending ? <Cell label="Kubernetes">{version || null}</Cell> : null}
         {nodes ? (
           <Cell label="노드">
             {nodes.length}{" "}
             <span className={`text-sm ${notReady > 0 ? "text-st-degraded" : "text-st-healthy"}`}>{notReady > 0 ? `${notReady}개 준비 안 됨` : "모두 준비"}</span>
           </Cell>
+        ) : nodesQuery.isPending ? (
+          <Cell label="노드">{null}</Cell>
         ) : null}
-        {ns ? <Cell label="네임스페이스">{ns.length}</Cell> : null}
-        {pods ? <Cell label="Pod">{pods.total}</Cell> : null}
-        {runtime ? <Cell label="런타임">{runtime.replace("://", " ")}</Cell> : null}
-        {network ? <Cell label="네트워크">{`${network.name}${network.versions[0] ? ` ${network.versions[0].replace(/^v/, "")}` : ""}`}</Cell> : null}
+        {ns || nsQuery.isPending ? <Cell label="네임스페이스">{ns?.length}</Cell> : null}
+        {pods || podsQuery.isPending ? <Cell label="Pod">{pods?.total}</Cell> : null}
+        {runtime || infoQuery.isPending ? <Cell label="런타임">{runtime ? runtime.replace("://", " ") : null}</Cell> : null}
+        {network ? <Cell label="네트워크">{`${network.name}${network.versions[0] ? ` ${network.versions[0].replace(/^v/, "")}` : ""}`}</Cell> : infoQuery.isPending ? <Cell label="네트워크">{null}</Cell> : null}
         {cost?.summary.monthly ? (
           <Cell label="월 비용 추정">
             <Link to={{ pathname: "/cost", search: carrySearch(url) }} className="hover:underline">
               {`${cost.price.currency === "KRW" ? "₩" : cost.price.currency === "USD" ? "$" : ""}${Math.round(cost.summary.monthly).toLocaleString()}`}
             </Link>
           </Cell>
+        ) : costHead.isLoading ? (
+          <Cell label="월 비용 추정">{null}</Cell>
         ) : null}
       </dl>
     </section>
@@ -138,18 +150,21 @@ function sumUsage(nodes: readonly Resource[], usage: ReadonlyMap<string, NodeUsa
 
 function useNodes() {
   const [url] = useUrlState();
-  const nodes = useQuery(kindResourcesQuery("Node", null, url.at)).data?.items;
-  const usage = useQuery({ ...nodeUsageQuery(url.at, true), retry: false }).data;
+  const list = useQuery(kindResourcesQuery("Node", null, url.at));
+  const used = useQuery({ ...nodeUsageQuery(url.at, true), retry: false });
+  const nodes = list.data?.items;
+  const usage = used.data;
   const byName = new Map((usage?.items ?? []).map((u) => [u.node, u]));
-  return { nodes, byName, has: (usage?.items.length ?? 0) > 0 };
+  return { nodes, byName, has: (usage?.items.length ?? 0) > 0, listing: list.isPending, loading: list.isPending || used.isLoading };
 }
 
 /** 자원: 클러스터 전체의 CPU·메모리 사용 (노드 할당 가능 대비). 지금 사용량을 읽을 수 있을 때만 */
 export function ResourceUse() {
   const [url] = useUrlState();
-  const { nodes, byName, has } = useNodes();
+  const { nodes, byName, has, loading } = useNodes();
   const canTrend = useQuery(metaQuery(url.at)).data?.nodeHistory === true && url.at === null;
   const history = useQuery({ ...nodeHistoryQuery(24 * 60, canTrend), retry: false }).data;
+  if (loading) return <CardSkeleton title="자원" />;
   if (!nodes || !has) return null;
   const s = sumUsage(nodes, byName);
   if (s.cpuCap === 0 && s.memCap === 0) return null;
@@ -184,8 +199,9 @@ function Bar({ ratio }: { ratio: number | null }) {
 /** 노드 표: 상태, CPU·메모리 사용률, kubelet */
 export function NodeTable() {
   const [url] = useUrlState();
-  const { nodes, byName } = useNodes();
+  const { nodes, byName, listing } = useNodes();
   const info = useQuery(clusterInfoQuery(url.at)).data;
+  if (listing) return <CardSkeleton title="노드" />;
   if (!nodes || nodes.length === 0) return null;
   const kubelet = new Map((info?.nodes ?? []).map((n) => [n.node.name, n.kubelet]));
   const shown = [...nodes].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
@@ -254,9 +270,10 @@ const SHORT: Partial<Record<Kind, string>> = { PersistentVolumeClaim: "PVC" };
 /** 워크로드: 종류마다 수와 문제 수. 아래 줄은 다른 흔한 종류의 수 */
 export function Workloads() {
   const [url] = useUrlState();
-  const counts = useQuery(kindCountsQuery([{ kinds: [...WORKLOADS, ...OTHERS], namespace: url.namespace }], url.at)).data;
-  if (!counts) return null;
-  const of = new Map(counts);
+  const counts = useQuery(kindCountsQuery([{ kinds: [...WORKLOADS, ...OTHERS], namespace: url.namespace }], url.at));
+  if (counts.isPending) return <CardSkeleton title="워크로드" />;
+  if (!counts.data) return null;
+  const of = new Map(counts.data);
   const main = WORKLOADS.filter((k) => (of.get(k)?.total ?? 0) > 0);
   const rest = OTHERS.filter((k) => (of.get(k)?.total ?? 0) > 0);
   if (main.length === 0) return null;
@@ -302,7 +319,9 @@ const ROLE_DOT: Record<ClusterComponent["role"], string> = { control: "bg-accent
 /** 구성 요소: 컨트롤 플레인·네트워크·저장소·애드온과 버전 */
 export function Components() {
   const [url] = useUrlState();
-  const info = useQuery(clusterInfoQuery(url.at)).data;
+  const query = useQuery(clusterInfoQuery(url.at));
+  const info = query.data;
+  if (query.isPending) return <CardSkeleton title="구성 요소" rows={5} height={28} />;
   // 이름 없는 칸(이미지에서 이름을 못 읽은 것)은 빼고, 긴 빌드 꼬리표는 앞부분만
   const items = (info?.components ?? []).filter((c) => c.name.trim() !== "");
   if (items.length === 0) return null;

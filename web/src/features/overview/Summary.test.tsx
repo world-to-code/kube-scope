@@ -28,17 +28,17 @@ describe("개요 첫 줄 요약", () => {
     stub();
     renderApp(<Summary />, "/");
     const list = within(await screen.findByRole("list", { name: "요약" }));
-    expect(list.getByRole("link", { name: "리소스 12, 정상 9 · 주의 1 · 오류 2" })).toHaveAttribute("href", "/resources");
+    expect(await list.findByRole("link", { name: "리소스 12, 정상 9 · 주의 1 · 오류 2" })).toHaveAttribute("href", "/resources");
     expect(list.getByRole("link", { name: "문제 3, 가장 많은 곳 shop" })).toHaveAttribute("href", "/resources?status=error%2Cdegraded");
     expect(list.getByText("네임스페이스 1곳")).toBeInTheDocument();
-    expect(list.getByRole("link", { name: "배포 · 6시간 2, 진행 중 1" })).toHaveAttribute("href", "/rollouts");
+    expect(await list.findByRole("link", { name: "배포 · 6시간 2, 진행 중 1" })).toHaveAttribute("href", "/rollouts");
   });
 
   it("네임스페이스를 고르면 그 안만 센다", async () => {
     stub();
     renderApp(<Summary />, "/?namespace=db");
     const list = within(await screen.findByRole("list", { name: "요약" }));
-    expect(list.getByRole("link", { name: "리소스 4, 정상 4 · 주의 0 · 오류 0" })).toBeInTheDocument();
+    expect(await list.findByRole("link", { name: "리소스 4, 정상 4 · 주의 0 · 오류 0" })).toBeInTheDocument();
     expect(list.getByRole("link", { name: "문제 0, 모두 정상" })).toBeInTheDocument();
   });
 });

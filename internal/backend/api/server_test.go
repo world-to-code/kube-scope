@@ -477,3 +477,39 @@ func TestNodeUsage(t *testing.T) {
 		t.Fatalf("%+v", out.Items)
 	}
 }
+
+func TestResourceCountsAndAncestors(t *testing.T) {
+	f := &fakeReader{rows: sample().Rows}
+	_, h := newTestServer(f)
+	var counts struct {
+		Items map[string]kindCount `json:"items"`
+	}
+	if code := get(t, h, "/api/v1/resources/counts?namespace=demo&kind=Pod,CronJob", &counts); code != 200 {
+		t.Fatalf("code %d", code)
+	}
+	var pods, bad struct {
+		Items     []Resource               `json:"items"`
+		Total     int                      `json:"total"`
+		Ancestors map[string][]ResourceRef `json:"ancestors"`
+	}
+	get(t, h, "/api/v1/resources?namespace=demo&kind=Pod", &pods)
+	get(t, h, "/api/v1/resources?namespace=demo&kind=Pod&status=error,degraded,pending&ancestors=1", &bad)
+	if len(counts.Items) != 2 || counts.Items["Pod"] != (kindCount{Total: pods.Total, Problems: bad.Total}) || counts.Items["CronJob"].Total != 0 {
+		t.Errorf("목록과 수가 다르다: %+v (Pod %d, 문제 %d)", counts.Items, pods.Total, bad.Total)
+	}
+	if pods.Ancestors != nil {
+		t.Error("묻지 않은 조상을 줬다")
+	}
+	for _, p := range bad.Items {
+		if p.Owner == nil {
+			continue
+		}
+		up, ok := bad.Ancestors[p.Owner.UID]
+		if !ok {
+			t.Errorf("%s 의 소유자 %s 의 조상이 없다", p.Name, p.Owner.Name)
+		}
+		if p.Owner.Kind == "ReplicaSet" && (len(up) != 1 || up[0].Kind != "Deployment") {
+			t.Errorf("%s 의 조상: %+v", p.Owner.Name, up)
+		}
+	}
+}

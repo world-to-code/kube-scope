@@ -108,14 +108,6 @@ export function groupProblems(problems: readonly Resource[], ancestors: Readonly
   return out;
 }
 
-/** 문제 목록에 없어서 조상을 따로 물어봐야 하는 소유자 uid 들. */
-export function unresolvedOwners(problems: readonly Resource[]): string[] {
-  const known = new Set(problems.map((r) => r.uid));
-  const out = new Set<string>();
-  for (const r of problems) if (r.owner && !known.has(r.owner.uid)) out.add(r.owner.uid);
-  return [...out];
-}
-
 /** 묶음과 관련된 가장 최근 WARN 이벤트 (events 는 최신순). */
 export function latestEventFor(group: ProblemGroup, events: readonly KubeEvent[]): KubeEvent | null {
   const uids = new Set(group.members.map((m) => m.uid));

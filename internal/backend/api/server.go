@@ -84,8 +84,9 @@ type Server struct {
 	usage   map[nodeKey]NodeUsage // 클러스터와 노드 이름 → 가장 최근 사용량
 
 	// peaks 는 비용 추천에 쓰는 Pod 마다의 최대 사용량이다 (Prometheus 질의가 무거워 잠깐 둔다)
-	peakMu sync.Mutex
-	peaks  *podPeaks
+	peakMu     sync.Mutex
+	peaks      *podPeaks
+	peakFlight singleflight.Group
 
 	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.
 	prom       *prom.Client
@@ -180,52 +181,63 @@ func New(r Reader, cluster string, retentionDays int, log *slog.Logger) *Server 
 // Routes 는 mux 에 엔드포인트를 단다.
 func (s *Server) Routes(mux *http.ServeMux) {
 	h := func(f func(*http.Request) (any, error)) http.Handler { return s.wrap(f) }
-	mux.Handle("GET /api/v1/meta", h(s.meta))
-	mux.Handle("GET /api/v1/namespaces", h(s.namespaces))
-	mux.Handle("GET /api/v1/resources", h(s.resources))
-	mux.Handle("GET /api/v1/resources/{uid}", h(s.resource))
-	mux.Handle("GET /api/v1/resources/{uid}/story", h(s.story))
-	mux.Handle("GET /api/v1/resources/{uid}/scheduling", h(s.scheduling))
-	mux.Handle("GET /api/v1/resources/{uid}/paths", h(s.paths))
-	mux.Handle("GET /api/v1/manifest-hints", h(s.manifestHints))
-	mux.Handle("GET /api/v1/resources/{uid}/usage", h(s.resourceUsage))
-	mux.Handle("GET /api/v1/usage/pods", h(s.podUsageList))
-	mux.Handle("GET /api/v1/rollouts", h(s.rollouts))
-	mux.Handle("GET /api/v1/graph", h(s.graph))
-	mux.Handle("GET /api/v1/problems/context", h(s.problemContext))
-	mux.Handle("GET /api/v1/events", h(s.events))
-	mux.Handle("GET /api/v1/changes", h(s.changes))
-	mux.Handle("GET /api/v1/incidents", h(s.incidents))
-	mux.Handle("GET /api/v1/incidents/evidence", h(s.incidentEvidence))
-	mux.Handle("GET /api/v1/timeline", h(s.timeline))
-	mux.Handle("GET /api/v1/security", h(s.security))
-	mux.Handle("GET /api/v1/security/reach", h(s.reach))
-	mux.Handle("GET /api/v1/security/reach/check", h(s.reachCheck))
-	mux.Handle("GET /api/v1/security/reach/matrix", h(s.reachMatrix))
+	// 조회는 묶음(batch) 안에서도 부를 수 있다
+	read := http.NewServeMux()
+	get := func(path string, f func(*http.Request) (any, error)) {
+		mux.Handle("GET "+path, h(f))
+		read.Handle("GET "+path, h(f))
+	}
+	get("/api/v1/meta", s.meta)
+	get("/api/v1/namespaces", s.namespaces)
+	get("/api/v1/resources", s.resources)
+	get("/api/v1/resources/counts", s.resourceCounts)
+	get("/api/v1/resources/{uid}", s.resource)
+	get("/api/v1/resources/{uid}/story", s.story)
+	get("/api/v1/resources/{uid}/scheduling", s.scheduling)
+	get("/api/v1/resources/{uid}/paths", s.paths)
+	get("/api/v1/manifest-hints", s.manifestHints)
+	get("/api/v1/resources/{uid}/usage", s.resourceUsage)
+	get("/api/v1/usage/pods", s.podUsageList)
+	get("/api/v1/rollouts", s.rollouts)
+	get("/api/v1/graph", s.graph)
+	get("/api/v1/problems/context", s.problemContext)
+	get("/api/v1/events", s.events)
+	get("/api/v1/changes", s.changes)
+	get("/api/v1/incidents", s.incidents)
+	get("/api/v1/incidents/evidence", s.incidentEvidence)
+	get("/api/v1/timeline", s.timeline)
+	get("/api/v1/security", s.security)
+	get("/api/v1/security/reach", s.reach)
+	get("/api/v1/security/reach/check", s.reachCheck)
+	get("/api/v1/security/reach/matrix", s.reachMatrix)
 	mux.Handle("POST /api/v1/security/reach/test", h(s.reachTest))       // 계산만 한다
 	mux.Handle("POST /api/v1/security/reach/preview", h(s.reachPreview)) // 계산만 한다. 저장하거나 클러스터에 보내지 않는다
-	mux.Handle("GET /api/v1/security/policy-changes", h(s.policyChangeList))
-	mux.Handle("GET /api/v1/security/policy-changes/impact", h(s.policyChangeImpact))
-	mux.Handle("GET /api/v1/quarantine", h(s.quarantines))
-	mux.Handle("GET /api/v1/quarantine/{uid}", h(s.quarantineStory))
-	mux.Handle("GET /api/v1/security/rbac", h(s.rbac))
-	mux.Handle("GET /api/v1/security/rbac/usage", h(s.rbacUsage))
-	mux.Handle("GET /api/v1/security/runtime", h(s.runtimeJudged))
-	mux.Handle("GET /api/v1/network/flows", h(s.networkFlows))
-	mux.Handle("GET /api/v1/integrations", h(s.integrations))
-	mux.Handle("GET /api/v1/cluster/info", h(s.clusterInfo))
-	mux.Handle("GET /api/v1/cost", h(s.costReport))
-	mux.Handle("GET /api/v1/usage/nodes", h(s.nodeUsage))
-	mux.Handle("GET /api/v1/usage/volumes", h(s.volumeUsage))
-	mux.Handle("GET /api/v1/usage/nodes/history", h(s.nodeHistory))
-	mux.Handle("GET /api/v1/catalog/kinds", h(s.catalogKinds))
-	mux.Handle("GET /api/v1/catalog/objects", h(s.catalogObjects))
+	get("/api/v1/security/policy-changes", s.policyChangeList)
+	get("/api/v1/security/policy-changes/impact", s.policyChangeImpact)
+	get("/api/v1/quarantine", s.quarantines)
+	get("/api/v1/quarantine/{uid}", s.quarantineStory)
+	get("/api/v1/security/rbac", s.rbac)
+	get("/api/v1/security/rbac/usage", s.rbacUsage)
+	get("/api/v1/security/runtime", s.runtimeJudged)
+	get("/api/v1/network/flows", s.networkFlows)
+	get("/api/v1/integrations", s.integrations)
+	get("/api/v1/cluster/info", s.clusterInfo)
+	get("/api/v1/cost", s.costReport)
+	get("/api/v1/usage/nodes", s.nodeUsage)
+	get("/api/v1/usage/volumes", s.volumeUsage)
+	get("/api/v1/usage/nodes/history", s.nodeHistory)
+	get("/api/v1/catalog/kinds", s.catalogKinds)
+	get("/api/v1/catalog/objects", s.catalogObjects)
+	read.HandleFunc("/", notFound)
+	mux.Handle("GET "+batchPath, s.batch(read))
 	if s.Tools != nil {
 		mux.HandleFunc(auth.MCPPath, s.mcp)
 	}
-	mux.Handle("/api/", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not_found", "없는 경로다")
-	}))
+	mux.HandleFunc("/api/", notFound)
+}
+
+func notFound(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not_found", "없는 경로다")
 }
 
 type apiError struct {
@@ -274,16 +286,9 @@ func (s *Server) wrap(f func(*http.Request) (any, error)) http.Handler {
 
 // prepare 는 요청한 사람이 볼 수 있는 범위와 클러스터를 ctx 에 넣는다. 못 하면 응답할 오류를 준다.
 func (s *Server) prepare(ctx context.Context, r *http.Request) (context.Context, *apiError) {
-	if s.Authz != nil {
-		scope, err := s.Authz.Scope(ctx)
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, &apiError{http.StatusForbidden, "not_registered", "KubeScope 사용자로 등록되지 않은 계정입니다"}
-		}
-		if err != nil || scope == nil {
-			s.log.Error("권한 확인 실패", "path", r.URL.Path, "error", err)
-			return nil, &apiError{http.StatusServiceUnavailable, "authz_unavailable", "볼 수 있는 범위를 확인하지 못했습니다"}
-		}
-		ctx = store.WithScope(ctx, scope)
+	ctx, ae := s.scoped(ctx, r.URL.Path)
+	if ae != nil {
+		return nil, ae
 	}
 	cluster, err := s.pickCluster(ctx, r.URL.Query().Get("cluster"))
 	if err != nil {
@@ -295,6 +300,22 @@ func (s *Server) prepare(ctx context.Context, r *http.Request) (context.Context,
 		return nil, &apiError{http.StatusServiceUnavailable, "unavailable", "클러스터를 확인하지 못했습니다"}
 	}
 	return context.WithValue(ctx, clusterKey{}, cluster), nil
+}
+
+// scoped 는 요청한 사람이 볼 수 있는 범위를 ctx 에 넣는다. 묶음 안의 조회는 묶음이 정한 범위를 쓴다.
+func (s *Server) scoped(ctx context.Context, path string) (context.Context, *apiError) {
+	if s.Authz != nil && !isScoped(ctx) {
+		scope, err := s.Authz.Scope(ctx)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, &apiError{http.StatusForbidden, "not_registered", "KubeScope 사용자로 등록되지 않은 계정입니다"}
+		}
+		if err != nil || scope == nil {
+			s.log.Error("권한 확인 실패", "path", path, "error", err)
+			return nil, &apiError{http.StatusServiceUnavailable, "authz_unavailable", "볼 수 있는 범위를 확인하지 못했습니다"}
+		}
+		ctx = store.WithScope(ctx, scope)
+	}
+	return ctx, nil
 }
 
 // publicError 는 밖으로 내보낼 오류다. 내부 오류의 내용(SQL, 주소)은 내보내지 않고 로그에만 남긴다.
@@ -577,7 +598,70 @@ func (s *Server) resources(r *http.Request) (any, error) {
 		c := encodeCursor(at, strconv.Itoa(offset+limit))
 		next = &c
 	}
-	return map[string]any{"at": at, "items": page, "nextCursor": next, "total": total}, nil
+	out := map[string]any{"at": at, "items": page, "nextCursor": next, "total": total}
+	if r.URL.Query().Get("ancestors") == "1" {
+		out["ancestors"] = st.ancestors(page)
+	}
+	return out, nil
+}
+
+// ancestors 는 목록에 없는 직속 소유자마다 그 위의 소유자들이다 (직속부터 최상위까지).
+// 화면이 문제를 워크로드로 묶을 때 소유자마다 따로 묻지 않게 한다.
+func (s *State) ancestors(items []Resource) map[string][]ResourceRef {
+	listed := make(map[string]bool, len(items))
+	for _, r := range items {
+		listed[r.UID] = true
+	}
+	out := map[string][]ResourceRef{}
+	for _, r := range items {
+		if r.Owner == nil || listed[r.Owner.UID] || out[r.Owner.UID] != nil {
+			continue
+		}
+		refs := []ResourceRef{}
+		for _, o := range s.Owners(r.Owner.UID) {
+			refs = append(refs, o.ResourceRef)
+		}
+		out[r.Owner.UID] = refs
+	}
+	return out
+}
+
+// kindCount 는 종류 하나의 수와 그 가운데 문제인 수다.
+type kindCount struct {
+	Total    int `json:"total"`
+	Problems int `json:"problems"`
+}
+
+// resourceCounts 는 종류마다의 수다. 종류를 골랐으면 하나도 없는 종류도 0 으로 넣는다.
+func (s *Server) resourceCounts(r *http.Request) (any, error) {
+	at, err := s.parseAt(r)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.filter(r)
+	if err != nil {
+		return nil, err
+	}
+	st, err := s.state(r.Context(), at)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]kindCount{}
+	for k := range f.Kinds {
+		out[k] = kindCount{}
+	}
+	for _, row := range st.Rows {
+		if !f.match(row) {
+			continue
+		}
+		c := out[row.Kind]
+		c.Total++
+		if isProblem(row) {
+			c.Problems++
+		}
+		out[row.Kind] = c
+	}
+	return map[string]any{"at": at, "items": out}, nil
 }
 
 type resourceDetail struct {

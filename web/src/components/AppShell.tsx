@@ -3,6 +3,7 @@ import { BrandMark } from "./BrandMark";
 import { readInspectFrom } from "../lib/inspectFrom";
 import { readVia } from "../lib/replay";
 import { KubectlBar } from "./KubectlBar";
+import { preloadPage } from "../pages";
 import { ScopeBar } from "./ScopeBar";
 import { SearchPalette } from "./SearchPalette";
 import {
@@ -64,7 +65,6 @@ import {
   ReachIcon,
   StorageIcon,
   ChevronRightIcon,
-  FileIcon,
   GearsIcon,
   GraphIcon,
   MenuIcon,
@@ -170,6 +170,10 @@ function RailLink({
   nested?: boolean;
 }) {
   const ref = useRef<HTMLAnchorElement>(null);
+  const intent = () => {
+    preloadPage(to.pathname);
+    onIntent?.();
+  };
   // 화면이 낮으면 메뉴가 스크롤된다. 지금 있는 메뉴는 보이게 한다.
   useEffect(() => {
     if (active) ref.current?.scrollIntoView?.({ block: "nearest" });
@@ -178,8 +182,8 @@ function RailLink({
     <Link
       ref={ref}
       to={to}
-      onMouseEnter={onIntent}
-      onFocus={onIntent}
+      onMouseEnter={intent}
+      onFocus={intent}
       aria-current={active ? "page" : undefined}
       className={`relative flex shrink-0 rounded-md font-semibold outline-offset-[-2px] focus-visible:outline-rail-accent ${
         compact
@@ -544,17 +548,6 @@ function Rail({
           >
             변경·이벤트
           </RailLink>
-          <RailLink
-            to={{ pathname: "/security", search: carry }}
-            active={
-              location.pathname === "/security" ||
-              (onReplay && via === "security")
-            }
-            compact={compact}
-            icon={<ShieldIcon {...iconSize} />}
-          >
-            보안
-          </RailLink>
           {me.data?.user || DEMO ? (
             <RailLink
               to={{ pathname: "/fixes", search: carry }}
@@ -567,8 +560,31 @@ function Rail({
               수정안
             </RailLink>
           ) : null}
+          {me.data?.user || DEMO ? (
+            <RailLink
+              to={{ pathname: "/terminal", search: carry }}
+              active={location.pathname === "/terminal"}
+              compact={compact}
+              icon={<TerminalIcon {...iconSize} />}
+            >
+              터미널
+            </RailLink>
+          ) : null}
         </RailGroup>
+        {me.data?.user || DEMO ? (
+          <RailChannels compact={compact} iconSize={iconSize} />
+        ) : null}
         <RailGroup id="resources" label="리소스" compact={compact}>
+          <RailLink
+            to={exploreTo("graph")}
+            active={
+              (onExplore && url.tab === "graph") || (onReplay && via === "graph") || inspectFrom === "graph"
+            }
+            compact={compact}
+            icon={<GraphIcon {...iconSize} />}
+          >
+            관계 그래프
+          </RailLink>
           {RESOURCE_GROUPS.map((g) => (
             <RailLink
               key={g.key}
@@ -594,19 +610,17 @@ function Rail({
             전체 종류
           </RailLink>
         </RailGroup>
-        {me.data?.user || DEMO ? (
-          <RailChannels compact={compact} iconSize={iconSize} />
-        ) : null}
-        <RailGroup id="tools" label="도구" compact={compact}>
+        <RailGroup id="security" label="보안" compact={compact}>
           <RailLink
-            to={exploreTo("graph")}
+            to={{ pathname: "/security", search: carry }}
             active={
-              (onExplore && url.tab === "graph") || (onReplay && via === "graph") || inspectFrom === "graph"
+              location.pathname === "/security" ||
+              (onReplay && via === "security")
             }
             compact={compact}
-            icon={<GraphIcon {...iconSize} />}
+            icon={<ShieldIcon {...iconSize} />}
           >
-            관계 그래프
+            워크로드 보안
           </RailLink>
           <RailLink
             to={{ pathname: "/network", search: carry }}
@@ -614,25 +628,7 @@ function Rail({
             compact={compact}
             icon={<ReachIcon {...iconSize} />}
           >
-            통신
-          </RailLink>
-          {me.data?.user || DEMO ? (
-            <RailLink
-              to={{ pathname: "/terminal", search: carry }}
-              active={location.pathname === "/terminal"}
-              compact={compact}
-              icon={<TerminalIcon {...iconSize} />}
-            >
-              터미널
-            </RailLink>
-          ) : null}
-          <RailLink
-            to={{ pathname: "/inspect", search: carry }}
-            active={onInspect && inspectFrom === null}
-            compact={compact}
-            icon={<FileIcon {...iconSize} />}
-          >
-            자세히 보기
+            네트워크 정책
           </RailLink>
         </RailGroup>
         {me.data?.user || DEMO ? (
@@ -686,7 +682,7 @@ function usePageTitle(): string {
             : location.pathname.startsWith("/replay/")
               ? "재연"
               : location.pathname === "/security"
-                ? "보안"
+                ? "워크로드 보안"
                 : location.pathname === "/siem"
                   ? "보안 관제"
                   : location.pathname === "/cost"
@@ -694,7 +690,7 @@ function usePageTitle(): string {
                     : location.pathname === "/clusters"
                       ? "클러스터"
                       : location.pathname === "/network" || location.pathname.startsWith("/network/")
-                        ? "통신"
+                        ? "네트워크 정책"
                         : location.pathname === "/browse"
                           ? "전체 종류"
                           : location.pathname === "/access"

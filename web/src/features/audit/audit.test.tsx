@@ -308,7 +308,7 @@ describe("AuditPage", () => {
       me.features = ["audit.questions.view"];
       setup("/audit");
       await screen.findByRole("tablist", { name: "감사 기록 종류" });
-      expect(within(screen.getByRole("tablist", { name: "감사 기록 종류" })).getAllByRole("tab")).toHaveLength(1);
+      expect(await within(screen.getByRole("tablist", { name: "감사 기록 종류" })).findAllByRole("tab")).toHaveLength(1);
     } finally {
       me.root = true;
       delete me.features;

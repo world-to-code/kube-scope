@@ -4,7 +4,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { eventsQuery, fixesQuery, incidentsQuery, metaQuery, problemContextQuery, problemsQuery } from "../../api/queries";
 import type { Fix, KubeEvent, ProblemContext, ResourceRef } from "../../api/types";
 import { ChevronDownIcon } from "../../components/icons";
-import { ErrorState, SkeletonRows } from "../../components/States";
+import { ErrorState } from "../../components/States";
+import { CardSkeleton } from "../../components/LazyCard";
 import { StatusIcon } from "../../components/StatusIcon";
 import { STATUS_TEXT } from "../../components/statusClasses";
 import { CLUSTER_NAMESPACE_PARAM, namespaceLabel, namespaceParam } from "../../lib/kinds";
@@ -207,9 +208,7 @@ export function Problems() {
 
   if (q.isPending)
     return (
-      <section aria-busy="true" className={CARD}>
-        <SkeletonRows rows={5} height={64} />
-      </section>
+      <CardSkeleton title="문제" rows={5} height={64} />
     );
   if (q.isError && !q.data)
     return (

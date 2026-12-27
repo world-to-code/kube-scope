@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { GraphEdge, GraphNode, Kind, KubeEvent, Resource, ResourceRef, Status, TimelineBucket } from "../api/types";
 import { NODE_H, NODE_W, focusViewport } from "../features/explorer/layout";
 import { problemChains, problemOrder } from "./graph";
-import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize, unresolvedOwners } from "./problems";
+import { explainReason, groupProblems, latestEventFor, sinceIsKnown, summarize } from "./problems";
 import { adjacentBadTime, formatDuration, formatSpan } from "./time";
 import { groupSize, niceMax, warnBars, warningTakeaway } from "./warnings";
 
@@ -26,7 +26,6 @@ describe("groupProblems", () => {
       res("Pod", "cart-7d9-a", "error", "CrashLoopBackOff", rs, "2026-11-30T10:05:00Z"),
       res("Pod", "cart-7d9-b", "error", "CrashLoopBackOff", rs, "2026-11-30T10:02:00Z"),
     ];
-    expect(unresolvedOwners(pods)).toEqual([rs.uid]);
     const groups = groupProblems(pods, new Map([[rs.uid, [deploy]]]), startsOf(pods));
     expect(groups).toHaveLength(1);
     const g = groups[0];
@@ -43,12 +42,11 @@ describe("groupProblems", () => {
     expect(g?.focusUid).toBe("Pod-cart-7d9-a");
   });
 
-  it("소유자도 문제 목록에 있으면 따로 묻지 않고 그 사슬로 묶는다. 조상을 모르면 직속 소유자가 묶음의 이름이 된다", () => {
+  it("소유자도 문제 목록에 있으면 그 사슬로 묶는다. 조상을 모르면 직속 소유자가 묶음의 이름이 된다", () => {
     const d = res("Deployment", "cart", "degraded", "MinimumReplicasUnavailable");
     const r = res("ReplicaSet", "cart-7d9", "degraded", "ReplicasNotReady", deploy);
     const p = res("Pod", "cart-7d9-a", "pending", "Unschedulable", rs);
     const orphan = res("Pod", "job-x-1", "error", "Error", ref("Job", "job-x"));
-    expect(unresolvedOwners([d, r, p, orphan])).toEqual(["Job-job-x"]);
     const groups = groupProblems([d, r, p, orphan], new Map(), {});
     expect(groups.map((g) => g.root.name)).toEqual(["job-x", "cart"]); // 오류가 저하보다 먼저
     const cart = groups[1];
