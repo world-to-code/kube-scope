@@ -60,7 +60,9 @@ func (s *Server) batch(read http.Handler) http.Handler {
 		next := make(chan int)
 		var wg sync.WaitGroup
 		for range min(batchWorkers, len(urls)) {
-			wg.Go(func() {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
 				for i := range next {
 					out := s.batchOne(ctx, read, r, urls[i])
 					mu.Lock()
@@ -78,7 +80,7 @@ func (s *Server) batch(read http.Handler) http.Handler {
 					}
 					mu.Unlock()
 				}
-			})
+			}()
 		}
 		for i := range urls {
 			select {
