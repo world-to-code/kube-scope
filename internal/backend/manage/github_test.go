@@ -137,7 +137,12 @@ func TestGitHubConnect(t *testing.T) {
 		t.Fatalf("풀기: %v", err)
 	}
 
+	// 처음에는 GitHub 를 기다리지 않고 앱만 준다. 새로 물으면 설치 목록까지 준다.
 	st = c.want(200, "root", "GET", "/github", "")
+	if first := st["apps"].([]any)[0].(map[string]any); first["checking"] != true || len(first["installations"].([]any)) != 0 {
+		t.Errorf("기다리지 않는 첫 답: %v", first)
+	}
+	st = c.want(200, "root", "GET", "/github?fresh=1", "")
 	raw, _ := json.Marshal(st)
 	if strings.Contains(string(raw), "PRIVATE KEY") || strings.Contains(string(raw), "privateKey") {
 		t.Fatal("상태에 키가 나온다")

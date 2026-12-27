@@ -302,9 +302,9 @@ export const api = {
   clusters: (signal?: AbortSignal) =>
     getJson<{ items: ClusterEntry[] }>("/access/clusters", {}, signal),
 
-  /** GitHub App 연결 상태 (최고 관리자만). */
-  github: (signal?: AbortSignal) =>
-    getJson<GitHubStatus>("/access/github", {}, signal),
+  /** GitHub App 연결 상태 (최고 관리자만). fresh 면 GitHub 의 새 답을 기다린다. */
+  github: (signal?: AbortSignal, fresh?: boolean) =>
+    getJson<GitHubStatus>("/access/github", fresh ? { fresh: "1" } : {}, signal),
 
   /** 앱 만들기를 시작한다. 받은 action 으로 manifest 를 폼 제출하면 GitHub 가 이어받는다. */
   githubManifest: async (name: string, org: string) => {

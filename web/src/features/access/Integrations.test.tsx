@@ -46,4 +46,20 @@ describe("연동", () => {
     expect(within(bot as HTMLElement).getByRole("link", { name: "받는 토큰" })).toHaveAttribute("href", "/channels/unsorted?tab=settings");
     expect(await within(gh as HTMLElement).findByText("확인 필요")).toBeInTheDocument();
   });
+
+  it("연동 목록과 GitHub 답을 기다리는 동안에도 바깥 연결은 보인다", async () => {
+    stubFetch({
+      "/api/v1/integrations": () => new Promise(() => {}),
+      "/api/v1/channels": () => ({ items: [], bot: { configured: true, seenAt: null, online: true } }),
+      "/api/v1/access/github": () => ({
+        available: true, reason: "", permissions: {},
+        apps: [{ id: 1, slug: "a", name: "a", owner: "me", url: "", installUrl: "", createdAt: "", createdBy: "", installations: [], missing: [], userLink: true, checking: true }],
+      }),
+    });
+    renderApp(<Integrations />);
+    const [bot, gh] = within(screen.getByRole("list", { name: "바깥 연결 목록" })).getAllByRole("listitem");
+    expect(await within(bot as HTMLElement).findByText("연결됨")).toBeInTheDocument();
+    expect(await within(gh as HTMLElement).findByText("앱 1개")).toBeInTheDocument();
+    expect(gh).toHaveTextContent("확인 중");
+  });
 });

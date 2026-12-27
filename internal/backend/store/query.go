@@ -90,6 +90,62 @@ select `+stateColumns+` from l cross join lateral (select l.first_seen) f where 
 	return out, nil
 }
 
+// StateHead 는 지금 상태가 어디까지 왔는지다. 상태를 읽기 전에 읽어 둔다.
+type StateHead struct {
+	Seq    int64
+	Count  int
+	Newest time.Time
+}
+
+// StateHead 는 클러스터의 지금 위치다.
+func (s *Store) StateHead(ctx context.Context, cluster string) (StateHead, error) {
+	var h StateHead
+	err := s.pool.QueryRow(ctx, `select coalesce(max(seq), 0), count(*)::int, coalesce(max(observed_at), 'epoch') from resource_latest where cluster_id = $1`, cluster).
+		Scan(&h.Seq, &h.Count, &h.Newest)
+	if err != nil {
+		return h, fmt.Errorf("상태 위치 조회: %w", err)
+	}
+	return h, nil
+}
+
+// stateOverlap 만큼 앞의 번호부터 다시 읽는다: 먼저 번호를 받은 쓰기가 나중에 끝나기도 한다.
+const stateOverlap = 200
+
+// StateSince 는 seq 뒤로 바뀐 리소스다. uids 는 바뀐 것 모두(지워졌거나 볼 수 없는 것 포함, 화면에 내보내지 않는다),
+// rows 는 그 가운데 살아 있고 볼 수 있는 것의 지금 모습이다. 앞의 상태에서 uids 를 빼고 rows 를 더하면 지금 상태가 된다.
+func (s *Store) StateSince(ctx context.Context, cluster string, at time.Time, seq int64) (uids []string, rows []ResourceRow, err error) {
+	found, err := s.pool.Query(ctx, `select uid from resource_latest where cluster_id = $1 and seq > $2`, cluster, seq-stateOverlap)
+	if err != nil {
+		return nil, nil, fmt.Errorf("바뀐 상태 조회: %w", err)
+	}
+	if uids, err = pgx.CollectRows(found, pgx.RowTo[string]); err != nil {
+		return nil, nil, fmt.Errorf("바뀐 상태 조회: %w", err)
+	}
+	if len(uids) == 0 {
+		return nil, nil, nil
+	}
+	args := []any{cluster, uids}
+	scope := scopeKinds(ctx, StateAction(at), &args)
+	live, err := s.pool.Query(ctx, `
+with l as (
+  select o.*, c.first_seen from resource_latest c join resource_observation o
+      on o.cluster_id = c.cluster_id and o.uid = c.uid and o.observed_at = c.observed_at and o.seq = c.seq
+   where c.cluster_id = $1 and c.uid = any($2) and not c.deleted)
+select `+stateColumns+` from l cross join lateral (select l.first_seen) f where not l.deleted`+scope, args...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("바뀐 상태 조회: %w", err)
+	}
+	rows, err = pgx.CollectRows(live, func(row pgx.CollectableRow) (ResourceRow, error) {
+		r, err := scanResource(row)
+		hideKeys(ctx, &r)
+		return r, err
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("바뀐 상태 조회: %w", err)
+	}
+	return uids, rows, nil
+}
+
 // ErrNotFound 는 찾는 것이 없을 때다.
 var ErrNotFound = errors.New("not found")
 
@@ -186,8 +242,38 @@ type EventFilter struct {
 	Limit    int
 }
 
+// recentSpan 은 최신순 목록이 먼저 읽어 보는 구간이다.
+const recentSpan = 3 * time.Hour
+
+// recentFirst 는 최신순 목록을 최근 구간에서 먼저 읽고, 한 쪽이 차지 않을 때만 전부에서 읽는다.
+// 볼 수 있는 범위의 조건은 계획기가 결과를 한 줄로 어림하게 만들어, limit 이 있어도 보존 기간 전체를 거르고 정렬한다.
+func recentFirst[T any](from, to, before time.Time, limit int, read func(from time.Time) ([]T, error)) ([]T, error) {
+	end := time.Now()
+	for _, t := range []time.Time{to, before} {
+		if !t.IsZero() && t.Before(end) {
+			end = t
+		}
+	}
+	if start := end.Add(-recentSpan); from.Before(start) {
+		if out, err := read(start); err != nil || len(out) >= limit {
+			return out, err
+		}
+	}
+	return read(from)
+}
+
 // Events 는 조건에 맞는 Event 를 최신순으로 돌려준다.
 func (s *Store) Events(ctx context.Context, cluster string, f EventFilter) ([]EventRow, error) {
+	if f.UID != "" { // 리소스 하나는 색인으로 바로 찾는다
+		return s.eventsIn(ctx, cluster, f)
+	}
+	return recentFirst(f.From, f.To, f.BeforeTS, f.Limit, func(from time.Time) ([]EventRow, error) {
+		f.From = from
+		return s.eventsIn(ctx, cluster, f)
+	})
+}
+
+func (s *Store) eventsIn(ctx context.Context, cluster string, f EventFilter) ([]EventRow, error) {
 	q := newQuery(`select id, ts, first_ts, count, `+eventSeverity+`, reason, message, reporting_component, uid, object_kind, namespace, object_name, observed_at, snapshot,
  case when severity = 'WARN' then `+eventExpected+` else '' end
  from runtime_event where cluster_id = `, cluster)
@@ -278,7 +364,17 @@ type ChangeFilter struct {
 // 에이전트가 뜰 때 보내는 현재 상태(스냅샷)는 변화가 아니므로 뺀다. 다만 에이전트가 꺼져 있는 동안 상태가 바뀐 것은
 // 변경(Updated)으로 남긴다.
 func (s *Store) Changes(ctx context.Context, cluster string, f ChangeFilter) ([]ChangeRow, error) {
-	// 직전 상태는 줄마다 색인으로 하나만 찾는다. 최신순으로 훑다가 limit 에서 멈추므로 7일치를 모두 정렬하지 않는다.
+	if f.UID != "" {
+		return s.changesIn(ctx, cluster, f)
+	}
+	return recentFirst(f.From, f.To, f.BeforeTS, f.Limit, func(from time.Time) ([]ChangeRow, error) {
+		f.From = from
+		return s.changesIn(ctx, cluster, f)
+	})
+}
+
+func (s *Store) changesIn(ctx context.Context, cluster string, f ChangeFilter) ([]ChangeRow, error) {
+	// 직전 상태는 줄마다 색인으로 하나만 찾는다.
 	q := newQuery(`select seq, observed_at, case when snapshot and prev is not null then 'Updated' else event_type end, uid, kind, namespace, name, derived_status, status_reason, prev
   from resource_observation o left join lateral (
     select p.derived_status as prev from resource_observation p

@@ -9,11 +9,13 @@ import (
 
 	"github.com/world-to-code/kube-scope/internal/backend/cost"
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
+	"github.com/world-to-code/kube-scope/internal/backend/store"
 )
 
 // CostReader 는 비용 계산의 재료를 읽는다 (store.Store). usage 가 false 면 사용량은 읽지 않는다. 저장소가 이것을 갖지 않으면 /api/v1/cost 는 404 다.
 type CostReader interface {
-	CostInput(ctx context.Context, cluster string, now time.Time, usage bool) (cost.Input, error)
+	CostInput(ctx context.Context, cluster string) (cost.Input, error)
+	CostUsage(ctx context.Context, cluster string, uids []string, now time.Time) (map[string]cost.Usage, error)
 }
 
 // costReport 는 비용 화면의 전체다. 보는 사람의 범위 안의 Pod·PVC 만 세고, 노드·PV 는 범위가 없는 사람에게만 준다.
@@ -31,7 +33,7 @@ func (s *Server) costReport(r *http.Request) (any, error) {
 	default:
 		return nil, badRequest("part 에 쓸 수 없는 값: %q", part)
 	}
-	in, err := c.CostInput(r.Context(), s.cl(r.Context()), s.now(), !partial)
+	in, err := c.CostInput(r.Context(), s.cl(r.Context()))
 	if err != nil {
 		return nil, err
 	}
@@ -42,6 +44,15 @@ func (s *Server) costReport(r *http.Request) (any, error) {
 		rep := cost.Compute(in)
 		rep.Partial = true
 		return rep, nil
+	}
+	use, err := s.podUse(r.Context(), c, in.Pods)
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range in.Pods {
+		if u, ok := use[p.UID]; ok {
+			in.Pods[i].Usage = &u
+		}
 	}
 	if p := s.promFor(r.Context()); p != nil {
 		// 추천은 Prometheus 에 남은 기간(14일까지)의 최대에서 낸다. 읽지 못하면 24시간 p95 로 (로그에만 남긴다)
@@ -104,6 +115,73 @@ func (s *Server) podPeaks(ctx context.Context, p *prom.Client) (*podPeaks, error
 			return nil, r.Err
 		}
 		return r.Val.(*podPeaks), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// podUse 는 한 범위의 Pod 마다 24시간 사용량(p95)이다.
+type podUse struct {
+	at    time.Time
+	byUID map[string]cost.Usage
+}
+
+const (
+	// 하루치의 p95 라 몇 분 사이에는 거의 같다. useStale 까지는 앞서 읽은 값을 주고 뒤에서 새로 읽는다.
+	useKeep  = 5 * time.Minute
+	useStale = time.Hour
+	useWait  = 30 * time.Second
+	useMax   = 16
+)
+
+// podUse 는 Pod 마다의 사용량이다. 사용량 권한이 사람마다 달라 범위마다 따로 둔다. 새로 생긴 Pod 는 어차피 기록이 짧아 빠진다.
+func (s *Server) podUse(ctx context.Context, c CostReader, pods []cost.Pod) (map[string]cost.Usage, error) {
+	if len(pods) == 0 {
+		return nil, nil
+	}
+	key := liveKey{store.ScopeFrom(ctx).Key(), s.cl(ctx)}
+	now := s.now()
+	s.costUseMu.Lock()
+	cur := s.costUse[key]
+	s.costUseMu.Unlock()
+	if cur != nil && now.Sub(cur.at) < useKeep {
+		return cur.byUID, nil
+	}
+	uids := make([]string, len(pods))
+	for i, p := range pods {
+		uids[i] = p.UID
+	}
+	shared := context.WithoutCancel(ctx)
+	done := s.costFlight.DoChan(key.scope+"|"+key.cluster, func() (any, error) {
+		ctx, cancel := context.WithTimeout(shared, useWait)
+		defer cancel()
+		byUID, err := c.CostUsage(ctx, key.cluster, uids, now)
+		if err != nil {
+			s.log.Warn("비용: 사용량을 새로 읽지 못했다", "error", err)
+			return nil, err
+		}
+		s.costUseMu.Lock()
+		defer s.costUseMu.Unlock()
+		for k, v := range s.costUse {
+			if now.Sub(v.at) > useStale {
+				delete(s.costUse, k)
+			}
+		}
+		if s.costUse == nil || len(s.costUse) >= useMax {
+			s.costUse = map[liveKey]*podUse{}
+		}
+		s.costUse[key] = &podUse{at: now, byUID: byUID}
+		return byUID, nil
+	})
+	if cur != nil && now.Sub(cur.at) < useStale {
+		return cur.byUID, nil
+	}
+	select {
+	case r := <-done:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(map[string]cost.Usage), nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

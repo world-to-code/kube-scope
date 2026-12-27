@@ -230,6 +230,8 @@ export interface GitHubApp {
   }>;
   /** 설치가 아직 받지 못한 권한 이름 (예전에 만든 앱에는 나중에 더해진 issues 가 없다) */
   missing: string[];
+  /** GitHub 에 묻는 중이다. 설치 목록은 앞서 받은 것이거나 아직 비어 있다 */
+  checking?: boolean;
   /** 사람마다 GitHub 계정을 이을 수 있는가 (client secret 이 있다) */
   userLink: boolean;
 }

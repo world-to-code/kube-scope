@@ -352,3 +352,69 @@ func TestPodsOnNode(t *testing.T) {
 		t.Fatalf("%+v %v", rows, err)
 	}
 }
+
+// 앞의 상태에 바뀐 것을 더하면 전부 읽은 것과 같다.
+func TestStateSince(t *testing.T) {
+	s, ctx := open(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	at := func(m int) time.Time { return now.Add(time.Duration(m-30) * time.Minute) }
+	H, E := normalizer.DerivedStatusHealthy, normalizer.DerivedStatus("error")
+	write := func(o ...normalizer.ResourceObservation) {
+		t.Helper()
+		if _, err := s.Write(ctx, nil, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(obsWith("a", "1", normalizer.EventTypeCreated, at(0), H, true), obsWith("b", "1", normalizer.EventTypeCreated, at(1), H, false), obsWith("c", "1", normalizer.EventTypeCreated, at(1), H, false))
+	head, err := s.StateHead(ctx, "default")
+	if err != nil || head.Count != 3 || head.Seq == 0 || !head.Newest.Equal(at(1)) {
+		t.Fatalf("위치: %+v %v", head, err)
+	}
+	write(obsWith("a", "2", normalizer.EventTypeUpdated, at(5), E, false), obsWith("b", "2", normalizer.EventTypeDeleted, at(6), H, false), obsWith("d", "1", normalizer.EventTypeCreated, at(7), H, false))
+	uids, rows, err := s.StateSince(ctx, "default", now, head.Seq+stateOverlap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range rows {
+		got[r.UID] = r.Status
+	}
+	if len(uids) != 3 || len(got) != 2 || got["a"] != "error" || got["d"] != "healthy" {
+		t.Errorf("바뀐 것: %v %v", uids, got)
+	}
+	// 볼 수 없는 것은 rows 에 없다
+	sc, err := NamespaceScope("nowhere")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, rows, err = s.StateSince(WithScope(ctx, sc), "default", now, 0); err != nil || len(rows) != 0 {
+		t.Errorf("범위 밖: %v %v", rows, err)
+	}
+}
+
+func TestRecentFirst(t *testing.T) {
+	var asked []time.Time
+	read := func(n int) func(time.Time) ([]int, error) {
+		return func(from time.Time) ([]int, error) {
+			asked = append(asked, from)
+			if from.IsZero() {
+				return make([]int, 9), nil
+			}
+			return make([]int, n), nil
+		}
+	}
+	// 최근 구간에서 한 쪽이 차면 거기서 멈춘다. 끝은 to 와 커서 가운데 앞선 것이다
+	if out, _ := recentFirst(time.Time{}, t0, t0.Add(-time.Hour), 5, read(5)); len(out) != 5 || len(asked) != 1 || !asked[0].Equal(t0.Add(-time.Hour-recentSpan)) {
+		t.Errorf("최근만: %d %v", len(out), asked)
+	}
+	// 모자라면 전부에서 다시 읽는다
+	asked = nil
+	if out, _ := recentFirst(time.Time{}, t0, time.Time{}, 5, read(4)); len(out) != 9 || len(asked) != 2 {
+		t.Errorf("모자람: %d %v", len(out), asked)
+	}
+	// 묻는 구간이 이미 짧으면 한 번만
+	asked = nil
+	if _, err := recentFirst(t0.Add(-time.Hour), t0, time.Time{}, 5, read(1)); err != nil || len(asked) != 1 {
+		t.Errorf("짧은 구간: %v", asked)
+	}
+}

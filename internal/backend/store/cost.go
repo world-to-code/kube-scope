@@ -60,15 +60,15 @@ on conflict (cluster_id) do update set mode = excluded.mode, currency = excluded
 // costUsageMin 은 사용량을 믿을 만한 최소 기록 길이다 (하루 가까이).
 const costUsageMin = 20 * time.Hour
 
-// CostInput 은 비용 계산의 재료다. usage 가 false 면 무거운 사용량 집계를 건너뛴다. Pod·PVC 는 볼 수 있는 것만, 사용량은 사용량 권한이 있는 Pod 만 넣는다.
+// CostInput 은 비용 계산의 재료다. Pod·PVC 는 볼 수 있는 것만 넣는다. 사용량은 무거워서 CostUsage 로 따로 읽는다.
 // 노드는 node 방식 단가를 나누는 데 늘 쓰지만, 목록(Full)과 PV 는 범위가 없는 사람에게만 준다.
-func (s *Store) CostInput(ctx context.Context, cluster string, now time.Time, usage bool) (cost.Input, error) {
+func (s *Store) CostInput(ctx context.Context, cluster string) (cost.Input, error) {
 	in := cost.Input{Full: ScopeFrom(ctx) == nil}
 	var err error
 	if in.Price, err = s.CostPrice(ctx, cluster); err != nil {
 		return in, err
 	}
-	if in.Pods, err = s.costPods(ctx, cluster, now, usage); err != nil {
+	if in.Pods, err = s.costPods(ctx, cluster); err != nil {
 		return in, err
 	}
 	if in.Claims, err = s.costClaims(ctx, cluster); err != nil {
@@ -101,7 +101,7 @@ func quantity(v string) float64 {
 	return q.AsApproximateFloat64()
 }
 
-func (s *Store) costPods(ctx context.Context, cluster string, now time.Time, withUsage bool) ([]cost.Pod, error) {
+func (s *Store) costPods(ctx context.Context, cluster string) ([]cost.Pod, error) {
 	args := []any{cluster, "Pod"}
 	where := scopeKinds(ctx, View, &args)
 	rows, err := s.pool.Query(ctx, costLatest+`
@@ -123,11 +123,10 @@ select l.uid, l.namespace, l.name, coalesce(l.status_json #>> '{spec,nodeName}',
 		} `json:"resources"`
 	}
 	var out []cost.Pod
-	uids := []string{}
 	var uid, ns, name, node, kind, owner string
 	var cs, claims []byte
 	_, err = pgx.ForEachRow(rows, []any{&uid, &ns, &name, &node, &cs, &claims, &kind, &owner}, func() error {
-		p := cost.Pod{Namespace: ns, Name: name, Node: node, Workload: cost.Ref{Kind: kind, Name: owner}}
+		p := cost.Pod{UID: uid, Namespace: ns, Name: name, Node: node, Workload: cost.Ref{Kind: kind, Name: owner}}
 		if kind == "" {
 			p.Workload = cost.Ref{Kind: "Pod", Name: name}
 		}
@@ -140,31 +139,18 @@ select l.uid, l.namespace, l.name, coalesce(l.status_json #>> '{spec,nodeName}',
 		}
 		_ = json.Unmarshal(claims, &p.Claims)
 		out = append(out, p)
-		uids = append(uids, uid)
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("비용: Pod 읽기: %w", err)
 	}
-	if len(out) == 0 || !withUsage {
-		return out, nil
-	}
-	usage, err := s.costUsage(ctx, cluster, uids, now)
-	if err != nil {
-		return nil, err
-	}
-	for i, id := range uids {
-		if u, ok := usage[id]; ok {
-			out[i].Usage = &u
-		}
-	}
 	return out, nil
 }
 
-// costUsage 는 Pod 마다 최근 24시간 사용량의 p95 다. 기록이 costUsageMin 보다 짧거나 사용량 권한이 없는 Pod 는 빠진다.
+// CostUsage 는 Pod 마다 최근 24시간 사용량의 p95 다. 기록이 costUsageMin 보다 짧거나 사용량 권한이 없는 Pod 는 빠진다.
 // l 을 resource_latest 로 읽게 바꿨더니 운영에서 2초이던 조회가 15초를 넘겼다 (2026-12-27, 시험 DB 에서는 재현하지 못함).
 // 바꾸려면 운영의 실행 계획부터 본다.
-func (s *Store) costUsage(ctx context.Context, cluster string, uids []string, now time.Time) (map[string]cost.Usage, error) {
+func (s *Store) CostUsage(ctx context.Context, cluster string, uids []string, now time.Time) (map[string]cost.Usage, error) {
 	args := []any{cluster, uids, now.Add(-24 * time.Hour), now, now.Add(-costUsageMin)}
 	where := scopeKinds(ctx, Metrics, &args)
 	rows, err := s.pool.Query(ctx, `

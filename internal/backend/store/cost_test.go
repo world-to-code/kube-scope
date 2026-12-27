@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -56,7 +57,7 @@ func TestCost(t *testing.T) {
 	if err := s.WritePodUsage(ctx, "default", u); err != nil {
 		t.Fatal(err)
 	}
-	in, err := s.CostInput(ctx, "default", now, true)
+	in, err := costWithUsage(ctx, s, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err = s.CostInput(WithScope(ctx, sc), "default", now, true)
+	in, err = costWithUsage(WithScope(ctx, sc), s, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,4 +118,23 @@ func TestCost(t *testing.T) {
 	if p, _ := s.CostPrice(ctx, "east"); !p.Default {
 		t.Errorf("다른 클러스터는 기본 단가: %+v", p)
 	}
+}
+
+// costWithUsage 는 재료에 사용량을 이은 것이다 (api 의 비용 보고서와 같은 순서).
+func costWithUsage(ctx context.Context, s *Store, now time.Time) (cost.Input, error) {
+	in, err := s.CostInput(ctx, "default")
+	if err != nil {
+		return in, err
+	}
+	var uids []string
+	for _, p := range in.Pods {
+		uids = append(uids, p.UID)
+	}
+	use, err := s.CostUsage(ctx, "default", uids, now)
+	for i, p := range in.Pods {
+		if u, ok := use[p.UID]; ok {
+			in.Pods[i].Usage = &u
+		}
+	}
+	return in, err
 }

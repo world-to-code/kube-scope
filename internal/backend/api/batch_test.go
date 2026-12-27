@@ -24,12 +24,16 @@ type slowCost struct {
 	release chan struct{}
 }
 
-func (c *slowCost) CostInput(ctx context.Context, _ string, _ time.Time, _ bool) (cost.Input, error) {
+func (c *slowCost) CostInput(ctx context.Context, _ string) (cost.Input, error) {
 	select {
 	case <-c.release:
 	case <-ctx.Done():
 	}
 	return cost.Input{Price: cost.DefaultPrice()}, nil
+}
+
+func (c *slowCost) CostUsage(context.Context, string, []string, time.Time) (map[string]cost.Usage, error) {
+	return nil, nil
 }
 
 type countAuthz struct{ n atomic.Int32 }

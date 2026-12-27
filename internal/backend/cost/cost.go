@@ -62,6 +62,7 @@ type Usage struct {
 
 // Pod 는 지금 있는 Pod 하나다.
 type Pod struct {
+	UID       string // 사용량을 잇는 데만 쓴다
 	Namespace string
 	Name      string
 	Node      string
