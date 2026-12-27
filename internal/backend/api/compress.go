@@ -22,7 +22,7 @@ func compressible(h http.Header) bool {
 		return false
 	}
 	ct := h.Get("Content-Type")
-	return strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "text/") || strings.HasPrefix(ct, "application/yaml") || ct == "application/x-ndjson"
+	return strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "text/") || strings.HasPrefix(ct, "application/yaml")
 }
 
 func (w *gzWriter) decide() {

@@ -30,16 +30,17 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 describe("조회 묶기", () => {
   it("같은 순간의 조회는 요청 하나로 나가고, 먼저 끝난 것부터 받는다", async () => {
     const s = server();
-    const slow = fetchGet("/api/v1", "/cost");
+    const slow = fetchGet("/api/v1", "/graph");
     const fast = fetchGet("/api/v1", "/resources?kind=Pod&limit=1");
     const other = fetchGet("/api/v1", "/access/me"); // 다른 서버가 맡는 경로
+    void fetchGet("/api/v1", "/cost?namespace=shop"); // 오래 걸리는 집계
     await tick();
-    expect(s.calls.map((u) => u.pathname)).toEqual(["/api/v1/access/me", "/api/v1/batch"]);
-    expect(s.calls[1]?.searchParams.getAll("q")).toEqual(["/cost", "/resources?kind=Pod&limit=1"]);
-    s.push('{"i":1,"status":200,"body":{"na');
+    expect(s.calls.map((u) => u.pathname)).toEqual(["/api/v1/access/me", "/api/v1/cost", "/api/v1/batch"]);
+    expect(s.calls[2]?.searchParams.getAll("q")).toEqual(["/graph", "/resources?kind=Pod&limit=1"]);
+    s.push('data: {"i":1,"status":200,"body":{"na');
     s.push('me":"가"}}\n');
     expect(await (await fast).json()).toEqual({ name: "가" });
-    s.push('{"i":0,"status":404,"body":{"error":{}}}\n');
+    s.push('data: {"i":0,"status":404,"body":{"error":{}}}\n');
     s.close();
     const r = await slow;
     expect([r.ok, r.status]).toEqual([false, 404]);
@@ -63,7 +64,7 @@ describe("조회 묶기", () => {
     const b = fetchGet("/api/v1", "/events");
     const failed = expect(b).rejects.toThrow();
     await tick();
-    s.push('{"i":0,"status":200,"body":{}}\n');
+    s.push('data: {"i":0,"status":200,"body":{}}\n');
     s.close();
     expect((await a).ok).toBe(true);
     await failed;
@@ -78,7 +79,7 @@ describe("조회 묶기", () => {
     await tick();
     ctl.abort();
     await gone;
-    s.push('{"i":1,"status":200,"body":{}}\n');
+    s.push('data: {"i":1,"status":200,"body":{}}\n');
     s.close();
     expect((await b).ok).toBe(true);
   });

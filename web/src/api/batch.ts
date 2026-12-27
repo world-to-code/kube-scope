@@ -3,8 +3,8 @@
  * 느린 조회가 다른 카드를 붙잡지 않는다. 부르는 쪽은 묶였는지 모른다.
  */
 
-/** 묶음이 받는 조회 (백엔드 api.Server.Routes 의 GET). 다른 서버가 맡는 경로는 그대로 따로 보낸다. */
-const BATCHED = /^\/(meta|namespaces|resources|usage|rollouts|graph|problems|events|changes|incidents|timeline|security|quarantine|network\/flows|cluster\/info|catalog)([/?]|$)|^\/cost(\?|$)/;
+/** 묶음이 받는 조회 (백엔드 api.Server.Routes 의 GET). 다른 서버가 맡는 경로와, 몇 초씩 걸리는 비용 전체 집계는 따로 보낸다. */
+const BATCHED = /^\/(meta|namespaces|resources|usage|rollouts|graph|problems|events|changes|incidents|timeline|security|quarantine|network\/flows|cluster\/info|catalog)([/?]|$)|^\/cost\?(.*&)?part=requests(&|$)/;
 const MAX = 32;
 /** 주소가 이보다 길면 나눈다 (앞단 서버의 주소 길이 제한) */
 const MAX_URL = 6000;
@@ -77,8 +77,8 @@ async function send(items: Item[]): Promise<void> {
     return drop;
   });
   const take = (line: string) => {
-    if (line.trim() === "") return;
-    const { i, status, body } = JSON.parse(line) as { i: number; status: number; body: unknown };
+    if (!line.startsWith("data: ")) return;
+    const { i, status, body } = JSON.parse(line.slice(6)) as { i: number; status: number; body: unknown };
     const it = left.get(i);
     if (!it) return;
     left.delete(i);

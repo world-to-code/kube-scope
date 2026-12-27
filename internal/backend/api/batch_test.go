@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -68,11 +69,16 @@ func TestBatch(t *testing.T) {
 	got := map[int]batchLine{}
 	read := func() {
 		t.Helper()
-		if !sc.Scan() {
-			t.Fatalf("줄이 모자란다: %v", sc.Err())
+		for {
+			if !sc.Scan() {
+				t.Fatalf("줄이 모자란다: %v", sc.Err())
+			}
+			if len(sc.Bytes()) > 0 {
+				break
+			}
 		}
 		var l batchLine
-		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
+		if err := json.Unmarshal(bytes.TrimPrefix(sc.Bytes(), []byte("data: ")), &l); err != nil {
 			t.Fatalf("%q: %v", sc.Text(), err)
 		}
 		got[l.I] = l

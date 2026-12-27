@@ -20,7 +20,7 @@ const REPORT: CostReport = {
   nodes: [{ name: "kube-worker", cpuShare: 0.05, memoryShare: 0.1, pods: 2, monthly: 150 }],
 };
 
-function setup(path: string, root = true, report: CostReport = REPORT, hold?: Promise<unknown>) {
+function setup(path: string, root = true, report: CostReport = REPORT, hold?: Promise<unknown>, broken = false) {
   const asked: string[] = [];
   const put: unknown[] = [];
   vi.stubGlobal(
@@ -40,6 +40,7 @@ function setup(path: string, root = true, report: CostReport = REPORT, hold?: Pr
         if (u.searchParams.get("part") === "requests")
           return new Response(JSON.stringify({ ...report, partial: true, workloads: [], summary: { ...report.summary, savings: 0, idle: 0, efficiency: null } }), { status: 200 });
         await hold;
+        if (broken) return new Response(JSON.stringify({ error: { code: "internal", message: "서버 오류" } }), { status: 500 });
       }
       const body: Record<string, unknown> = {
         "/api/v1/access/me": { root, user: "boss", catalog: [], live: true },
@@ -83,6 +84,15 @@ describe("비용 화면", () => {
     release();
     expect(await screen.findByRole("table", { name: "줄일 곳" })).toHaveTextContent("web");
     expect(screen.getByText(money(410, "USD"))).toBeInTheDocument();
+  });
+
+  it("사용량을 읽지 못해도 월 비용과 다른 탭은 보인다", async () => {
+    const { user } = setup("/cost", true, REPORT, undefined, true);
+    expect(await screen.findByText(money(1234.5, "USD"))).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /다시 시도/ })).toBeInTheDocument();
+    expect(screen.getAllByText("사용량을 읽지 못함")).toHaveLength(3);
+    await user.click(screen.getByRole("tab", { name: /^네임스페이스/ }));
+    expect(screen.getByRole("table", { name: "네임스페이스별 비용" })).toHaveTextContent("shop");
   });
 
   it("탭: 네임스페이스, 버려진 저장소, 남는 노드", async () => {

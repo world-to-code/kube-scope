@@ -38,11 +38,11 @@ export function kubescopeMock(): Plugin {
         const url = new URL(req.url, "http://mock.local");
         res.setHeader("Cache-Control", "no-store");
         if (url.pathname === "/api/v1/batch") {
-          res.setHeader("Content-Type", "application/x-ndjson");
+          res.setHeader("Content-Type", "text/event-stream");
           const parts = url.searchParams.getAll("q").map(async (q, i) => {
             const one = new URL(`/api/v1${q}`, "http://mock.local");
             await wait(one);
-            res.write(`${JSON.stringify({ i, ...answer("GET", one) })}\n`);
+            res.write(`data: ${JSON.stringify({ i, ...answer("GET", one) })}\n\n`);
           });
           void Promise.all(parts).then(() => res.end());
           return;
