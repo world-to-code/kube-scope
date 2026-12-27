@@ -22,7 +22,7 @@ const (
 // scopedKey 가 있으면 이 요청의 범위를 이미 정했다 (store.ScopeFrom).
 type scopedKey struct{}
 
-// batch 는 조회 여러 개를 요청 하나로 받아, 끝난 것부터 한 줄씩 보낸다 (NDJSON: {"i":순서,"status":200,"body":{…}}).
+// batch 는 조회 여러 개를 요청 하나로 받아, 끝난 것부터 한 줄씩 보낸다 (text/event-stream: data: {"i":순서,"status":200,"body":{…}}).
 // 화면 하나가 여는 조회들이 로그인과 권한을 저마다 다시 읽지 않게 한다. 범위는 이 요청에서 한 번 정하고, 요청을 넘겨 기억하지 않는다.
 // 하나가 느리거나 실패해도 다른 것은 먼저 간다.
 func (s *Server) batch(read http.Handler) http.Handler {
@@ -50,8 +50,8 @@ func (s *Server) batch(read http.Handler) http.Handler {
 		ctx = context.WithValue(ctx, scopedKey{}, true)
 
 		h := w.Header()
-		h.Set("Content-Type", "application/x-ndjson")
-		h.Set("Cache-Control", "no-store")
+		h.Set("Content-Type", "text/event-stream") // 앞단의 프록시가 모으지 않고 바로 넘기는 종류
+		h.Set("Cache-Control", "no-store, no-transform")
 		h.Set("X-Accel-Buffering", "no") // 앞단이 모았다가 보내지 않게
 		w.WriteHeader(http.StatusOK)
 		rc := http.NewResponseController(w)
@@ -66,14 +66,14 @@ func (s *Server) batch(read http.Handler) http.Handler {
 				for i := range next {
 					out := s.batchOne(ctx, read, r, urls[i])
 					mu.Lock()
-					line := append(strconv.AppendInt([]byte(`{"i":`), int64(i), 10), `,"status":`...)
+					line := append(strconv.AppendInt([]byte(`data: {"i":`), int64(i), 10), `,"status":`...)
 					line = append(strconv.AppendInt(line, int64(out.status), 10), `,"body":`...)
 					_, err := w.Write(line)
 					if err == nil {
 						_, err = w.Write(bytes.TrimSpace(out.body.Bytes()))
 					}
 					if err == nil {
-						_, err = w.Write([]byte("}\n"))
+						_, err = w.Write([]byte("}\n\n"))
 					}
 					if err == nil {
 						_ = rc.Flush()

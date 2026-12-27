@@ -13,7 +13,7 @@
 
 조회 여러 개를 요청 하나로 보낸다. `q` 는 `/api/v1` 아래의 경로와 질의(`/resources?kind=Pod`)이고 32개까지다. 저장된 기록을 읽는 조회만 된다. 권한 관리, 채널, `live` 는 묶지 않는다(404).
 
-응답은 `application/x-ndjson` 이고 끝난 것부터 한 줄씩 온다. 느린 조회가 다른 답을 붙잡지 않는다.
+응답은 `text/event-stream` 이고 끝난 것부터 `data: {…}` 로 하나씩 온다. 느린 조회가 다른 답을 붙잡지 않는다.
 
 ```ts
 { i: number; status: number; body: unknown }   // i 는 q 의 순서, body 는 따로 물었을 때와 같다 (오류 모양도)

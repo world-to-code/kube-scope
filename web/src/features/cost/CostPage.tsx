@@ -20,6 +20,8 @@ import { Drawer } from "../../components/Drawer";
 import { IdleIcon, NamespacesIcon, OrphanIcon, SavingsIcon } from "../../components/icons";
 import { hasFeature } from "../../lib/access";
 
+const NO_USAGE = "사용량을 읽지 못함";
+
 type View = "savings" | "namespaces" | "storage" | "nodes";
 const VIEW_ICON: Record<View, typeof SavingsIcon> = { savings: SavingsIcon, namespaces: NamespacesIcon, storage: OrphanIcon, nodes: IdleIcon };
 
@@ -180,7 +182,7 @@ function Namespaces({ r }: { r: CostReport }) {
           <td className={TD}>{money(n.storage, c)}</td>
           <td className={`${TD} font-bold`}>{money(n.total, c)}</td>
           <td className={TD}>
-            {r.partial ? "계산 중" : n.efficiency === null ? "모름" : percent(n.efficiency)}
+            {r.partial ? "—" : n.efficiency === null ? "모름" : percent(n.efficiency)}
           </td>
         </tr>
       ))}
@@ -486,6 +488,8 @@ export default function CostPage() {
   const view = views.find((v) => v.key === asked)?.key ?? "savings";
   // 전부를 받지 못했으면, 먼저 온 것으로 볼 수 있는 탭만 남기고 나머지 자리에 까닭을 적는다
   const failed = full.isError && (!r || (view === "savings" && r.partial === true));
+  // 사용량만 못 읽었으면 월 비용은 그대로 보이고, 사용량으로 세는 숫자는 모른다고 적는다
+  const unread = full.isError ? "모름" : null;
   const savers = workloads.filter((w) => !w.under).length;
   const cards: SummaryItem[] = [
     {
@@ -495,24 +499,24 @@ export default function CostPage() {
     },
     {
       label: "줄일 수 있는 금액",
-      value: used ? money(used.savings, c) : null,
-      detail: savers > 0 ? `워크로드 ${savers}곳` : "없음",
+      value: used ? money(used.savings, c) : unread,
+      detail: unread && !used ? NO_USAGE : savers > 0 ? `워크로드 ${savers}곳` : "없음",
       tone: used && used.savings > 0 ? "healthy" : undefined,
       to: { search: "?view=savings" },
     },
     {
       label: "놀고 있는 몫",
-      value: used ? money(used.idle, c) : null,
+      value: used ? money(used.idle, c) : unread,
       detail:
-        used && used.unmeasured > 0
+        unread && !used ? NO_USAGE : used && used.unmeasured > 0
           ? `사용량 모르는 Pod ${used.unmeasured}개 빼고`
           : "요청 − 사용량 p95",
       tone: used && used.idle > used.monthly * 0.3 ? "degraded" : undefined,
     },
     {
       label: "효율",
-      value: !used ? null : used.efficiency === null ? "모름" : percent(used.efficiency),
-      detail: "사용량 p95 ÷ 요청",
+      value: !used ? unread : used.efficiency === null ? "모름" : percent(used.efficiency),
+      detail: unread && !used ? NO_USAGE : "사용량 p95 ÷ 요청",
       tone:
         used && used.efficiency !== null && used.efficiency < 0.4 ? "degraded" : undefined,
     },
@@ -534,7 +538,7 @@ export default function CostPage() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex flex-col gap-4 p-4 sm:p-6">
         <p className="-mb-1 text-xs text-ink-3" title="할인과 예약 인스턴스는 반영하지 않습니다">{r ? `단가: ${priceText(r)}` : "단가를 불러오는 중"}</p>
-        {full.isError && !used ? null : <SummaryCards label="비용 요약" items={cards} />}
+        {full.isError && !r ? null : <SummaryCards label="비용 요약" items={cards} />}
         {s && s.unknownSize > 0 ? (
           <p className="text-xs text-ink-3">
             크기를 모르는 PVC {s.unknownSize}개는 금액에서 뺐습니다 (agent 를

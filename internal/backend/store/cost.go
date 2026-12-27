@@ -162,14 +162,16 @@ select l.uid, l.namespace, l.name, coalesce(l.status_json #>> '{spec,nodeName}',
 }
 
 // costUsage 는 Pod 마다 최근 24시간 사용량의 p95 다. 기록이 costUsageMin 보다 짧거나 사용량 권한이 없는 Pod 는 빠진다.
+// l 을 resource_latest 로 읽게 바꿨더니 운영에서 2초이던 조회가 15초를 넘겼다 (2026-12-27, 시험 DB 에서는 재현하지 못함).
+// 바꾸려면 운영의 실행 계획부터 본다.
 func (s *Store) costUsage(ctx context.Context, cluster string, uids []string, now time.Time) (map[string]cost.Usage, error) {
 	args := []any{cluster, uids, now.Add(-24 * time.Hour), now, now.Add(-costUsageMin)}
 	where := scopeKinds(ctx, Metrics, &args)
 	rows, err := s.pool.Query(ctx, `
 with l as (
-  select o.uid, o.kind, o.namespace, o.name from resource_latest c join resource_observation o
-      on o.cluster_id = c.cluster_id and o.uid = c.uid and o.observed_at = c.observed_at and o.seq = c.seq
-   where c.cluster_id = $1 and c.uid = any($2))
+  select distinct on (uid) uid, kind, namespace, name from resource_observation
+   where cluster_id = $1 and uid = any($2)
+   order by uid, observed_at desc, seq desc)
 select m.uid,
   percentile_cont(0.95) within group (order by m.cpu_micro),
   percentile_cont(0.95) within group (order by m.memory_bytes)

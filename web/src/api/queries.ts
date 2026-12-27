@@ -283,6 +283,8 @@ export const costQuery = (namespace: string | null) =>
     queryKey: ["cost", namespace] as const,
     queryFn: ({ signal }) => api.cost({ namespace: opt(namespace) }, signal),
     refetchInterval: 60_000,
+    // 오래 걸려 실패했으면 바로 다시 물어도 같다. 1분 뒤 갱신이나 다시 시도로 받는다.
+    retry: false,
     placeholderData: keepPreviousData,
   });
 
