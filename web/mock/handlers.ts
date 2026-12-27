@@ -391,7 +391,26 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
       all.push(toResource(w, res, o, at));
     }
     all.sort(compareResources);
-    return { at: iso(at), ...page(all, q), total: all.length };
+    const out: ResourcesResponse = { at: iso(at), ...page(all, q), total: all.length };
+    if (q.get("ancestors") === "1") {
+      const listed = new Set(out.items.map((r) => r.uid));
+      out.ancestors = {};
+      for (const { owner } of out.items) if (owner && !listed.has(owner.uid)) out.ancestors[owner.uid] ??= resource(owner.uid, new URLSearchParams({ at: iso(at) })).owners;
+    }
+    return out;
+  }
+
+  /** 종류마다의 수와 문제 수 */
+  function resourceCounts(q: URLSearchParams) {
+    const items: Record<string, { total: number; problems: number }> = {};
+    for (const k of csv(q, "kind") ?? []) items[k] = { total: 0, problems: 0 };
+    const all = new URLSearchParams([...q, ["limit", "5000"]]);
+    for (const r of resources(all).items) {
+      const c = (items[r.kind] ??= { total: 0, problems: 0 });
+      c.total += 1;
+      if (["error", "degraded", "pending"].includes(r.status)) c.problems += 1;
+    }
+    return { at: iso(resolveAt(q)), items };
   }
 
   function resource(uid: string, q: URLSearchParams): ResourceDetailResponse {
@@ -981,7 +1000,10 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/manifest-hints") return manifestHints(reachWorkloads(clock()), q.get("namespace") ?? "");
     if (path === "/security/reach/matrix") return reachMatrix(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q.get("namespace"));
     if (path === "/security/reach/test") return reachTest(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), JSON.parse(q.get("body") ?? "{}") as Parameters<typeof reachTest>[2]);
-    if (path === "/cost") return COST_MOCK;
+    if (path === "/cost") {
+      if (q.get("part") !== "requests") return COST_MOCK;
+      return { ...COST_MOCK, partial: true, workloads: [], summary: { ...COST_MOCK.summary, savings: 0, idle: 0, efficiency: null, measured: 0 } };
+    }
     if (path === "/fixes/request") return { id: 1, hypothesis: "요청" };
     if (path === "/security/reach/check") {
       const r = reachCheck(reachWorkloads(resolveAt(q)), iso(resolveAt(q)), q);
@@ -1144,6 +1166,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     }
     if (path === "/namespaces") return namespaces(q);
     if (path === "/resources") return resources(q);
+    if (path === "/resources/counts") return resourceCounts(q);
     if (path === "/rollouts") return rollouts(q);
     if (path.startsWith("/resources/") && path.endsWith("/paths")) {
       const found = pathsOf(w, decodeURIComponent(path.slice("/resources/".length, -"/paths".length)), new Date(resolveAt(q)).toISOString());

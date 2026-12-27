@@ -14,30 +14,45 @@ export function kubescopeMock(): Plugin {
       const handle = createHandlers(buildWorld(Date.now()));
       server.config.logger.info("  ➜  KubeScope 목 API 사용 중 (/api/v1)");
 
+      // KUBESCOPE_MOCK_DELAY=300 이면 그만큼 늦게 답한다 (비용은 다섯 배). 불러오는 모습을 볼 때 쓴다.
+      const delay = Number(process.env.KUBESCOPE_MOCK_DELAY ?? 0);
+      const wait = (url: URL) => {
+        const full = url.pathname === "/api/v1/cost" && !url.searchParams.has("part");
+        return new Promise((done) => setTimeout(done, full ? delay * 5 : delay * (0.5 + Math.random())));
+      };
+      const answer = (method: string | undefined, url: URL): { status: number; body: unknown } => {
+        try {
+          if (method !== "GET") throw new MockHttpError(405, "method_not_allowed", "읽기 전용 API 입니다");
+          return { status: 200, body: handle(url.pathname, url.searchParams) };
+        } catch (err) {
+          if (err instanceof MockHttpError) return { status: err.status, body: { error: { code: err.code, message: err.message } } };
+          return { status: 500, body: { error: { code: "internal", message: err instanceof Error ? err.message : "알 수 없는 오류" } } };
+        }
+      };
+
       server.middlewares.use((req, res, next) => {
         if (!req.url || !req.url.startsWith("/api/")) {
           next();
           return;
         }
         const url = new URL(req.url, "http://mock.local");
-        let status = 200;
-        let body: unknown;
-        try {
-          if (req.method !== "GET") throw new MockHttpError(405, "method_not_allowed", "읽기 전용 API 입니다");
-          body = handle(url.pathname, url.searchParams);
-        } catch (err) {
-          if (err instanceof MockHttpError) {
-            status = err.status;
-            body = { error: { code: err.code, message: err.message } };
-          } else {
-            status = 500;
-            body = { error: { code: "internal", message: err instanceof Error ? err.message : "알 수 없는 오류" } };
-          }
-        }
-        res.statusCode = status;
-        res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.setHeader("Cache-Control", "no-store");
-        res.end(JSON.stringify(body));
+        if (url.pathname === "/api/v1/batch") {
+          res.setHeader("Content-Type", "application/x-ndjson");
+          const parts = url.searchParams.getAll("q").map(async (q, i) => {
+            const one = new URL(`/api/v1${q}`, "http://mock.local");
+            await wait(one);
+            res.write(`${JSON.stringify({ i, ...answer("GET", one) })}\n`);
+          });
+          void Promise.all(parts).then(() => res.end());
+          return;
+        }
+        void wait(url).then(() => {
+          const { status, body } = answer(req.method, url);
+          res.statusCode = status;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.end(JSON.stringify(body));
+        });
       });
     },
   };

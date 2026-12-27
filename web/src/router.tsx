@@ -10,6 +10,7 @@ import { AppShell } from "./components/AppShell";
 import { LeaveGuard } from "./components/LeaveGuard";
 import { EmptyState, ErrorState } from "./components/States";
 import { isStaleChunk, reloadOnce } from "./lib/staleBuild";
+import { PAGES } from "./pages";
 
 function RouteError() {
   const error = useRouteError();
@@ -52,36 +53,36 @@ function NotFound() {
 
 // 화면 단위로 코드를 나눈다. 그래프 라이브러리는 탐색기 안에서 한 번 더 늦게 불러온다.
 // (AppShell 의 Suspense 가 받으므로, 화면 코드를 받는 동안에도 상단 바와 시간 막대는 보인다.)
-const OverviewPage = lazy(() => import("./features/overview/OverviewPage"));
-const ExplorerPage = lazy(() => import("./features/explorer/ExplorerPage"));
-const ResourcesPage = lazy(() => import("./features/resources/ResourcesPage"));
-const BrowsePage = lazy(() => import("./features/browse/BrowsePage"));
+const OverviewPage = lazy(PAGES.overview);
+const ExplorerPage = lazy(PAGES.explore);
+const ResourcesPage = lazy(PAGES.resources);
+const BrowsePage = lazy(PAGES.browse);
 const RolloutPage = lazy(() => import("./features/rollouts/RolloutPage"));
-const RolloutsPage = lazy(() => import("./features/rollouts/RolloutsPage"));
+const RolloutsPage = lazy(PAGES.rollouts);
 const IncidentPage = lazy(() => import("./features/incidents/IncidentPage"));
-const IncidentsPage = lazy(() => import("./features/incidents/IncidentsPage"));
-const SecurityPage = lazy(() => import("./features/security/SecurityPage"));
-const NetworkPage = lazy(() => import("./features/security/NetworkPage"));
+const IncidentsPage = lazy(PAGES.incidents);
+const SecurityPage = lazy(PAGES.security);
+const NetworkPage = lazy(PAGES.network);
 const PolicyDetailPage = lazy(() => import("./features/security/PolicyDetail"));
-const AccessPage = lazy(() => import("./features/access/AccessPage"));
-const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
-const AuditPage = lazy(() => import("./features/audit/AuditPage"));
+const AccessPage = lazy(PAGES.access);
+const SettingsPage = lazy(PAGES.settings);
+const AuditPage = lazy(PAGES.audit);
 const InspectPage = lazy(() => import("./features/inspect/InspectPage"));
 const CreatePage = lazy(() => import("./features/inspect/CreatePage"));
-const Workspace = lazy(() => import("./features/inspect/Workspace"));
+const Workspace = lazy(PAGES.inspect);
 const LogsRedirect = lazy(() =>
   import("./features/inspect/Workspace").then((m) => ({
     default: m.LogsRedirect,
   })),
 );
 const ReplayPage = lazy(() => import("./features/replay/ReplayPage"));
-const ChannelsPage = lazy(() => import("./features/channels/ChannelsPage"));
-const FixesPage = lazy(() => import("./features/fixes/FixesPage"));
+const ChannelsPage = lazy(PAGES.channels);
+const FixesPage = lazy(PAGES.fixes);
 const FindPage = lazy(() => import("./features/links/FindPage"));
-const TerminalPage = lazy(() => import("./features/terminal/TerminalPage"));
-const CostPage = lazy(() => import("./features/cost/CostPage"));
-const SIEMPage = lazy(() => import("./features/siem/SIEMPage"));
-const ClustersPage = lazy(() => import("./features/clusters/ClustersPage"));
+const TerminalPage = lazy(PAGES.terminal);
+const CostPage = lazy(PAGES.cost);
+const SIEMPage = lazy(PAGES.siem);
+const ClustersPage = lazy(PAGES.clusters);
 const ChatLinkPage = lazy(() => import("./features/access/ChatLinkPage"));
 
 // 하위 경로에 올릴 때(예: 데모의 /kube-scope/demo/) 빌드의 base 를 그대로 따른다. 보통은 "/".

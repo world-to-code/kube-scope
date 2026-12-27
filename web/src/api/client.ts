@@ -1,5 +1,7 @@
 import { getCluster } from "../lib/cluster";
+import { fetchGet } from "./batch";
 import type {
+  Kind,
   BotState,
   FixReview,
   ResourceSchema,
@@ -196,10 +198,7 @@ async function getJson<T>(
       cluster && !path.startsWith("/access/") && params.cluster === undefined
         ? { ...params, cluster }
         : params;
-    res = await fetch(`${API_BASE}${path}${buildQuery(all)}`, {
-      signal,
-      headers: { Accept: "application/json" },
-    });
+    res = await fetchGet(API_BASE, `${path}${buildQuery(all)}`, signal);
   } catch (err) {
     // 질의가 취소된 것은 오류가 아니다 (TanStack Query 가 처리한다).
     if (isRecord(err) && err.name === "AbortError") throw err;
@@ -394,7 +393,7 @@ export const api = {
       },
       signal,
     ),
-  cost: (params: { namespace?: string }, signal?: AbortSignal) =>
+  cost: (params: { namespace?: string; part?: "requests" }, signal?: AbortSignal) =>
     getJson<CostReport>("/cost", params, signal),
   setCostPrice: async (
     p: Omit<CostPrice, "default" | "updatedBy" | "updatedAt">,
@@ -1215,10 +1214,13 @@ export const api = {
   namespaces: (p: { at?: string }, signal?: AbortSignal) =>
     getJson<NamespacesResponse>("/namespaces", { at: p.at }, signal),
 
+  resourceCounts: (p: { namespace?: string; kind: readonly Kind[]; at?: string }, signal?: AbortSignal) =>
+    getJson<{ at: string; items: Partial<Record<Kind, { total: number; problems: number }>> }>("/resources/counts", p, signal),
   resources: (p: ResourcesParams, signal?: AbortSignal) =>
     getJson<ResourcesResponse>(
       "/resources",
       {
+        ancestors: p.ancestors ? "1" : undefined,
         namespace: p.namespace,
         kind: p.kind,
         status: p.status,

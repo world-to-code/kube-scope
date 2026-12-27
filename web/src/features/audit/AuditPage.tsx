@@ -920,8 +920,7 @@ export default function AuditPage() {
   const summary = useQuery({ ...auditSummaryQuery(from), enabled: logs });
   if (me.isError)
     return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
-  if (!me.data || !directory.data) return <SkeletonRows />;
-  if (kinds.length === 0)
+  if (me.data && kinds.length === 0)
     return (
       <EmptyState
         title="감사 기록을 볼 권한이 없습니다"
@@ -1018,7 +1017,11 @@ export default function AuditPage() {
 
           <div className="flex min-w-0 flex-col gap-3">
             <p className="text-sm text-ink-2">{info.hint}</p>
-            {kind === "summary" ? (
+            {directory.isError && !directory.data ? (
+              <ErrorState error={directory.error} onRetry={() => void directory.refetch()} />
+            ) : !me.data || !directory.data ? (
+              <SkeletonRows />
+            ) : kind === "summary" ? (
               summary.isError && !summary.data ? (
                 <ErrorState error={summary.error} onRetry={() => void summary.refetch()} />
               ) : !summary.data ? (

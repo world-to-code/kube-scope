@@ -790,7 +790,7 @@ export const VIA_LABEL: Record<ReplayVia, { label: string; pathname: string; sea
   graph: { label: "관계 그래프", pathname: "/explore", search: "tab=graph" },
   events: { label: "이벤트", pathname: "/explore", search: "tab=events" },
   changes: { label: "변화 기록", pathname: "/explore", search: "tab=changes" },
-  security: { label: "보안", pathname: "/security" },
+  security: { label: "워크로드 보안", pathname: "/security" },
   overview: { label: "개요", pathname: "/" },
 };
 

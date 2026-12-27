@@ -56,7 +56,7 @@ func TestCost(t *testing.T) {
 	if err := s.WritePodUsage(ctx, "default", u); err != nil {
 		t.Fatal(err)
 	}
-	in, err := s.CostInput(ctx, "default", now)
+	in, err := s.CostInput(ctx, "default", now, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, err = s.CostInput(WithScope(ctx, sc), "default", now)
+	in, err = s.CostInput(WithScope(ctx, sc), "default", now, true)
 	if err != nil {
 		t.Fatal(err)
 	}

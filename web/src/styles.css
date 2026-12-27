@@ -337,7 +337,10 @@
   border-radius: 4px;
   background: linear-gradient(90deg, var(--raised) 0%, var(--sunken) 50%, var(--raised) 100%);
   background-size: 200% 100%;
-  animation: skeleton-slide 1.4s ease-in-out infinite;
+  /* 금방 오는 자료면 뼈대를 보이지 않는다 */
+  animation:
+    skeleton-slide 1.4s ease-in-out infinite,
+    fade-in 200ms ease-out 150ms backwards;
 }
 @keyframes skeleton-slide {
   from {

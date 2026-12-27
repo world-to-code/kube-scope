@@ -789,8 +789,7 @@ export default function SIEMPage() {
   const info = views.find((v) => v.key === asked) ?? views[0] ?? ALERTS;
   if (me.isError)
     return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
-  if (!me.data) return <SkeletonRows />;
-  if (views.length === 0)
+  if (me.data && views.length === 0)
     return (
       <EmptyState
         title="보안 관제를 볼 권한이 없습니다"
@@ -837,7 +836,9 @@ export default function SIEMPage() {
           aria-label={info.label}
           className="overflow-hidden rounded-lg border border-line bg-surface"
         >
-          {info.key === "alerts" ? (
+          {!me.data ? (
+            <SkeletonRows />
+          ) : info.key === "alerts" ? (
             <Alerts key={params.get("severity") ?? ""} />
           ) : info.key === "events" ? (
             <Events key={`${params.get("outcome") ?? ""}/${params.get("days") ?? ""}`} />

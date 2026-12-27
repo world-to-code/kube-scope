@@ -31,6 +31,10 @@ function stub() {
       const limit = Number(url.searchParams.get("limit") ?? "100");
       return { at: iso(0), items: items.slice(0, limit), nextCursor: null, total: items.length };
     },
+    "/api/v1/resources/counts": (url) => {
+      const kinds = (url.searchParams.get("kind") ?? "").split(",");
+      return { at: iso(0), items: Object.fromEntries(kinds.map((k) => [k, k === "Pod" ? { total: PODS.length, problems: 1 } : { total: 0, problems: 0 }])) };
+    },
     "/api/v1/resources/p-cart-7d9-aaa": () => ({
       at: iso(0),
       resource: { ...PODS[1], resourceVersion: "42", deleted: false, truncated: false, detail: null },

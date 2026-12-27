@@ -244,10 +244,10 @@ export function AddonsView() {
       return next;
     });
 
-  if (info.isPending || crds.isPending || kinds.isPending) return <SkeletonRows rows={10} height={56} />;
-  if (!info.data) return <ErrorState error={info.error} onRetry={() => void info.refetch()} />;
+  const loading = info.isPending || crds.isPending || kinds.isPending;
+  if (!loading && !info.data) return <ErrorState error={info.error} onRetry={() => void info.refetch()} />;
   const partial = crds.error ?? kinds.error;
-  if (all.length === 0) return partial ? <ErrorState error={partial} onRetry={() => void Promise.all([crds.refetch(), kinds.refetch()])} /> : <EmptyState title="찾은 프로그램이 없습니다" hint="Helm 차트의 라벨이 있는 워크로드, Argo CD 앱, CRD 를 찾습니다." />;
+  if (!loading && all.length === 0) return partial ? <ErrorState error={partial} onRetry={() => void Promise.all([crds.refetch(), kinds.refetch()])} /> : <EmptyState title="찾은 프로그램이 없습니다" hint="Helm 차트의 라벨이 있는 워크로드, Argo CD 앱, CRD 를 찾습니다." />;
   const known = shown.filter((a) => a.via !== "unknown");
   const loose = shown.filter((a) => a.via === "unknown");
   const list = (items: readonly Addon[], label: string) => (
@@ -267,9 +267,10 @@ export function AddonsView() {
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-          {shown.length === 0 ? <EmptyState title="맞는 프로그램이 없습니다" /> : null}
-          {known.length > 0 ? list(known, "설치된 프로그램") : null}
-          {loose.length > 0 ? (
+          {loading ? <SkeletonRows rows={10} height={56} /> : null}
+          {!loading && shown.length === 0 ? <EmptyState title="맞는 프로그램이 없습니다" /> : null}
+          {!loading && known.length > 0 ? list(known, "설치된 프로그램") : null}
+          {!loading && loose.length > 0 ? (
             <>
               <h3 className="border-b border-line bg-raised px-4 py-2 text-xs font-bold text-ink-2" title="Argo CD 나 Helm 의 표시가 없는 CRD. kubectl 로 넣었거나, 차트의 crds 폴더로 설치된 것입니다.">
                 설치한 곳을 모르는 CRD
@@ -287,7 +288,7 @@ export function AddonsView() {
           </button>
         ) : null}
         {partial ? <p className="mx-5 mt-4 text-sm font-semibold text-st-degraded">CRD 목록을 읽지 못해 프로그램만 보여 줍니다.</p> : null}
-        {current ? <Detail key={current.id} addon={current} /> : null}
+        {loading ? <SkeletonRows /> : current ? <Detail key={current.id} addon={current} /> : null}
       </section>
     </div>
   );

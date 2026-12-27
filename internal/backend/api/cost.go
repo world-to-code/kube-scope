@@ -11,23 +11,37 @@ import (
 	"github.com/world-to-code/kube-scope/internal/backend/prom"
 )
 
-// CostReader 는 비용 계산의 재료를 읽는다 (store.Store). 저장소가 이것을 갖지 않으면 /api/v1/cost 는 404 다.
+// CostReader 는 비용 계산의 재료를 읽는다 (store.Store). usage 가 false 면 사용량은 읽지 않는다. 저장소가 이것을 갖지 않으면 /api/v1/cost 는 404 다.
 type CostReader interface {
-	CostInput(ctx context.Context, cluster string, now time.Time) (cost.Input, error)
+	CostInput(ctx context.Context, cluster string, now time.Time, usage bool) (cost.Input, error)
 }
 
 // costReport 는 비용 화면의 전체다. 보는 사람의 범위 안의 Pod·PVC 만 세고, 노드·PV 는 범위가 없는 사람에게만 준다.
+// part=requests 면 사용량을 읽지 않고 요청량만으로 아는 것을 먼저 준다 (partial). 화면은 이것으로 틀을 채우고 나머지를 이어 받는다.
 func (s *Server) costReport(r *http.Request) (any, error) {
 	c, ok := s.store.(CostReader)
 	if !ok {
 		return nil, &apiError{http.StatusNotFound, "not_found", "비용 화면이 없습니다"}
 	}
-	in, err := c.CostInput(r.Context(), s.cl(r.Context()), s.now())
+	partial := false
+	switch part := r.URL.Query().Get("part"); part {
+	case "":
+	case "requests":
+		partial = true
+	default:
+		return nil, badRequest("part 에 쓸 수 없는 값: %q", part)
+	}
+	in, err := c.CostInput(r.Context(), s.cl(r.Context()), s.now(), !partial)
 	if err != nil {
 		return nil, err
 	}
 	if ns := parseNamespace(r); ns != nil {
 		in.Namespace = *ns
+	}
+	if partial {
+		rep := cost.Compute(in)
+		rep.Partial = true
+		return rep, nil
 	}
 	if p := s.promFor(r.Context()); p != nil {
 		// 추천은 Prometheus 에 남은 기간(14일까지)의 최대에서 낸다. 읽지 못하면 24시간 p95 로 (로그에만 남긴다)
@@ -43,8 +57,13 @@ func (s *Server) costReport(r *http.Request) (any, error) {
 // peakSpan 은 추천이 보는 가장 긴 기간이다 (설계: 14일 최대 × 1.2).
 const peakSpan = 14 * 24 * time.Hour
 
-// peakKeep 은 최대 사용량을 다시 읽지 않고 쓰는 시간이다.
-const peakKeep = 5 * time.Minute
+// peakKeep 은 최대 사용량을 새로 읽지 않는 시간이고, peakStale 은 뒤에서 새로 읽는 동안 앞서 읽은 값을 줘도 되는 나이다.
+// 며칠 동안의 최대라 몇 시간 늦어도 거의 같다.
+const (
+	peakKeep  = 5 * time.Minute
+	peakStale = 6 * time.Hour
+	peakWait  = 30 * time.Second
+)
 
 type podPeaks struct {
 	at    time.Time
@@ -52,19 +71,42 @@ type podPeaks struct {
 	byPod map[string]prom.Peak
 }
 
+// podPeaks 는 Pod 마다의 최대 사용량이다. 앞서 읽은 것이 있으면 기다리지 않고 주고, 낡았으면 뒤에서 새로 읽는다.
 func (s *Server) podPeaks(ctx context.Context, p *prom.Client) (*podPeaks, error) {
 	s.peakMu.Lock()
-	defer s.peakMu.Unlock()
+	cur := s.peaks
+	s.peakMu.Unlock()
 	now := s.now()
-	if s.peaks != nil && now.Sub(s.peaks.at) < peakKeep {
-		return s.peaks, nil
+	if cur != nil && now.Sub(cur.at) < peakKeep {
+		return cur, nil
 	}
-	byPod, since, err := p.PodPeaks(ctx, now, peakSpan)
-	if err != nil {
-		return nil, err
+	// 먼저 온 요청이 끊겨도 끝까지 읽어 다음 요청이 쓴다
+	shared := context.WithoutCancel(ctx)
+	done := s.peakFlight.DoChan("peaks", func() (any, error) {
+		ctx, cancel := context.WithTimeout(shared, peakWait)
+		defer cancel()
+		byPod, since, err := p.PodPeaks(ctx, now, peakSpan)
+		if err != nil {
+			return nil, err
+		}
+		next := &podPeaks{at: now, since: since, byPod: byPod}
+		s.peakMu.Lock()
+		s.peaks = next
+		s.peakMu.Unlock()
+		return next, nil
+	})
+	if cur != nil && now.Sub(cur.at) < peakStale {
+		return cur, nil
 	}
-	s.peaks = &podPeaks{at: now, since: since, byPod: byPod}
-	return s.peaks, nil
+	select {
+	case r := <-done:
+		if r.Err != nil {
+			return nil, r.Err
+		}
+		return r.Val.(*podPeaks), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // podNames 는 워크로드 종류마다 그 Pod 이름의 꼬리다 (이름 뒤). 지금은 없는 옛 Pod 도 이 모양으로 묶는다.

@@ -22,7 +22,7 @@ func compressible(h http.Header) bool {
 		return false
 	}
 	ct := h.Get("Content-Type")
-	return strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "text/") || strings.HasPrefix(ct, "application/yaml")
+	return strings.HasPrefix(ct, "application/json") || strings.HasPrefix(ct, "text/") || strings.HasPrefix(ct, "application/yaml") || ct == "application/x-ndjson"
 }
 
 func (w *gzWriter) decide() {
@@ -62,6 +62,16 @@ func (w *gzWriter) Write(b []byte) (int, error) {
 }
 
 func (w *gzWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// FlushError 는 모아 둔 것까지 바로 보낸다 (http.ResponseController 가 부른다).
+func (w *gzWriter) FlushError() error {
+	if w.gz != nil {
+		if err := w.gz.Flush(); err != nil {
+			return err
+		}
+	}
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
 
 func (w *gzWriter) close() {
 	if w.gz != nil {
