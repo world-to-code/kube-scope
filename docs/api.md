@@ -299,7 +299,7 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
 - **쿠버네티스 권한(RBAC)은 따로 주지 않는다.** 실시간 조회나 변경에 쓰는 KubeScope 권한(`pod.logs`, `workload.restart` 등)을 주면, 관리기가 그 권한에 정해 둔 ClusterRole(`kubescope-user-*`, `internal/backend/access` 의 `Catalog[].Roles`)을 받은 사용자의 쿠버네티스 신원에 네임스페이스마다 RoleBinding 으로 연결한다. 네임스페이스가 없는 노드의 역할(`kubescope-user-node-*`)만 ClusterRoleBinding 으로 연결한다. RBAC 은 이름이나 소유자로 좁힐 수 없어서 바인딩은 권한의 네임스페이스 전체에 걸리고, 이름·키·워크로드의 범위는 KubeScope 가 지킨다. 네임스페이스를 `team-*` 나 `*` 로 줬으면 나중에 생긴 네임스페이스도 따라간다. `kube-system`, `kube-public`, `kube-node-lease`, `kubescope`, `kubescope-users` 에는 일반 사용자의 역할을 연결하지 않고 패턴에서도 뺀다. 최고 관리자에게는 받지 않아도 모든 네임스페이스에 모든 역할을 연결하며, 앞의 다섯 곳에는 표시 역할 `kubescope-user-root` 를 먼저 연결한다 (정책이 이 표시를 확인한다).
   - 예전에는 쿠버네티스 권한(`cluster.configmaps.get`, `cluster.workloads.restart` 등 `cluster.*`)을 따로 줬다. 이제 줄 수 없고(`catalog` 의 `ready: false`), 남아 있던 것은 스키마를 적용할 때 지우고 감사 기록에 남긴다 (2026-12-03).
   - 관리기(`cmd/binder`)가 10초마다 맞춘다. 그래서 KubeScope 권한은 바로 바뀌지만 RBAC 은 조금 늦다. `me` 와 `directory` 의 RBAC 이 따라오는 권한에는 `cluster` 상태가 붙는다: `applied`, `pending`(아직 확인되지 않았거나 2분 넘게 확인하지 못함), `none`(받을 사람이 없음), `denied`(정책이나 RBAC 이 막음), `missing`(네임스페이스가 없음), `conflict`(같은 이름의 다른 바인딩), `error`. 그룹이나 패턴이면 사용자와 네임스페이스의 상태 가운데 가장 나쁜 것이다.
-- `GET /access/clusters` → `{ items: [{ id, local, createdAt?, createdBy?, lastSeen? }] }`. 이 클러스터와 등록한 다른 클러스터. 최고 관리자만.
+- `GET /access/clusters` → `{ items: [{ id, local, createdAt?, createdBy?, lastSeen? }] }`. 이 클러스터와 등록한 다른 클러스터. 권한 `setting.clusters`.
 - `POST /access/clusters {id}` → `{ id, key }`. 다른 클러스터를 등록한다. 키는 이때만 준다 (SHA-256 만 저장). 이름은 소문자·숫자·`-` 40자, 이 클러스터와 다른 이름. 같은 이름이면 `409`.
 - `DELETE /access/clusters/{id}` → 204. 키를 지운다. 그 agent 는 1분 안에 끊기고, 받은 기록은 보존 기간 동안 남는다.
 - `GET /access/binder` → `{ triedAt, okAt, stopped, problem, unrevoked, applied, failed }`. 관리기의 상태이고, 최고 관리자만 본다.
@@ -308,11 +308,11 @@ OIDC 에서는 로그인 계정(`issuer`, `subject`)이 KubeScope 사용자와 �
   - `applied` 와 `failed` 는 최근 2분 안에 확인한 바인딩 가운데 있는 것과 만들지 못한 것의 수다. 최고 관리자에게 자동으로 연결하는 것도 센다.
 - `GET /access/directory` → `{ units, users, groups, members, grants }`. 관리할 수 있는 것만 나온다. 관리 권한이 하나라도 있는 영역은 나오고, `units[].can` 은 그 영역에서 할 수 있는 관리 동작이다 (대상에 따라 거부될 수는 있다).
 - 감사 기록에는 로그인, 로그아웃, 허용 그룹이 아니어서 거부한 로그인도 남는다. 로그인을 기록하지 못하면 들여보내지 않는다.
-- `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=&actor=&session=` → `{ items, next }`. 최고 관리자만. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다. `actor` 는 한 사람(`actorId`)이 한 일만, `session` 은 한 터미널(16진수)의 열고 닫음과 명령만 거른다. `type=terminal` 은 Pod 터미널, kubectl 터미널, 노드 셸의 열고 닫음과 친 명령, kubectl 이 보낸 바꾸는 요청을 함께 준다. 작업 Pod 나 노드 셸 Pod 를 정책이나 RBAC 이 막으면 응답에 막은 곳의 이름(정책, 웹훅, PodSecurity, RBAC)이 붙고, 거절 문구 전체는 live 로그에 남는다.
+- `GET /access/audit?before=<seq>&type=&outcome=&q=&from=&to=&actor=&session=` → `{ items, next }`. 권한 `audit.view`. 받은 관리 영역 사람들의 기록만 나온다. 최근 것부터 100개씩이고, `next` 가 0 이면 끝이다. `actor` 는 한 사람(`actorId`)이 한 일만, `session` 은 한 터미널(16진수)의 열고 닫음과 명령만 거른다. `type=terminal` 은 Pod 터미널, kubectl 터미널, 노드 셸의 열고 닫음과 친 명령, kubectl 이 보낸 바꾸는 요청을 함께 준다. 작업 Pod 나 노드 셸 Pod 를 정책이나 RBAC 이 막으면 응답에 막은 곳의 이름(정책, 웹훅, PodSecurity, RBAC)이 붙고, 거절 문구 전체는 live 로그에 남는다.
   - `type` 은 `login|grant|member|user|group|unit|config|logs|yaml|change|chatbot|button|channel|token|mcp|cluster` 와 화면의 표가 쓰는 묶음 `access|session|resource` (`internal/backend/store` 의 `AuditTypes`), `outcome` 은 `allowed|denied`, `from`/`to` 는 RFC 3339. `q` 는 사람, 대상, 내용, 접속 정보에서 찾는다.
   - `names` 는 그때의 이름(`{ id: { kind, name } }`), `client` 는 `{ id, ip, agent, method, path }`, `reason` 은 거부한 이유(`not_found|forbidden|invalid|kubernetes_forbidden`)다. 예전 기록에는 비어 있다.
   - `ip` 는 `CLIENT_IP_HEADER` 로 정한 헤더의 값이다. 그 프록시를 거치지 않고 들어온 요청은 값을 꾸밀 수 있다. 쿼리 문자열은 남기지 않는다.
-- `GET /access/audit/questions` → 챗봇에게 한 질문의 감사 기록. 최고 관리자만. 질문마다 누가 어느 채널(또는 질문방)에서 무엇을 물었는지, 답이 왔는지(`answeredAt`), 챗봇이 알려 온 실행 내역(`run`: 부른 도구와 걸린 시간, 권한 밖이라 부르지 않은 도구), 그 질문의 토큰으로 KubeScope 의 MCP 도구를 부른 횟수(`mcpCalls`)가 있다.
+- `GET /access/audit/questions` → 챗봇에게 한 질문의 감사 기록. 권한 `audit.questions.view`. 질문마다 누가 어느 채널(또는 질문방)에서 무엇을 물었는지, 답이 왔는지(`answeredAt`), 챗봇이 알려 온 실행 내역(`run`: 부른 도구와 걸린 시간, 권한 밖이라 부르지 않은 도구), 그 질문의 토큰으로 KubeScope 의 MCP 도구를 부른 횟수(`mcpCalls`)가 있다.
 - `GET /access/users/{id}/tokens` → `{ items: [{ id, user, name, createdAt, createdBy, expiresAt, lastUsedAt? }] }`, `POST /access/users/{id}/tokens` `{ name, days }` → 토큰 값은 이때만 준다 (SHA-256 만 저장). 유효 기간은 최대 1년이다. 다른 사람의 토큰은 최고 관리자만 만들고, 자기 토큰은 누구나 만든다. `DELETE /access/tokens/{id}` → 204. 토큰은 `/mcp` 에서만 받는다.
 - **역할**: 미리 만들어 둔 권한 묶음이다. `POST /access/roles`, `PUT /access/roles/{id}`, `DELETE /access/roles/{id}` 로 만들고 고치고 지운다 (`role.manage`, 관리 영역마다). `POST /access/roles/check` 는 바꾸지 않고, 만들거나 고쳤을 때의 결과를 미리 본다. 역할에는 만드는 사람이 나눠 줄 수 있는 권한만 담을 수 있다.
   - `POST /access/assignments` `{ user | group, role, namespaces, expires?, dryRun? }` 로 할당하면 항목마다 권한이 생긴다. 할당하는 사람이 모두 줄 수 있어야 하고, 바꾸는 동작이 든 역할은 만료가 필수다. `DELETE /access/assignments/{id}` 는 그 할당에서 나온 권한을 모두 거둔다.
@@ -1141,7 +1141,7 @@ interface Member extends ResourceRef {
 
 도구는 `find_resources`, `resource_state`, `recent_changes`, `cause_chain`, `current_problems`, `incidents`, `incident_evidence` 이고 모두 읽기만 한다. 토큰 주인의 권한으로 걸러서 주고, 부를 때마다 감사 기록(`mcp.tool`: 도구 이름과 인자)을 남기며, 남기지 못하면 결과도 주지 않는다. 답은 60KiB 에서 자른다.
 
-## 저장소 연결: /api/v1/access/github (최고 관리자만)
+## 저장소 연결: /api/v1/access/github (권한 `setting.github`)
 
 GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에도 나오지 않는다.
 
@@ -1190,15 +1190,17 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 | 요청 | 응답 |
 |---|---|
 | `GET /cost?namespace=` | `{price, rates, summary, workloads, namespaces, orphans, nodes}`. 보는 사람이 볼 수 있는 Pod·PVC 만 세고, 사용량은 사용량 권한이 있는 Pod 만 쓴다. `nodes` 와 PV 는 범위가 없는 사람(최고 관리자)에게만, 그 밖에는 `null` |
-| `GET /cost/price?cluster=` | 단가. 정하지 않았으면 기본 단가(AWS 일반)와 `default: true`. 최고 관리자만 |
-| `PUT /cost/price?cluster=` `{mode, currency, cpuHour, memoryGbHour, storageGbMonth, nodeMonth}` | 단가를 바꾼다. `mode` 는 `rate`(자원 단가)나 `node`(노드 한 대 월 비용), `currency` 는 `USD`·`KRW`. 맞지 않으면 400. 감사 기록 `cost.price.update`. 최고 관리자만 |
+| `GET /cost/price?cluster=` | 단가. 정하지 않았으면 기본 단가(AWS 일반)와 `default: true`. 권한 `setting.cost` |
+| `PUT /cost/price?cluster=` `{mode, currency, cpuHour, memoryGbHour, storageGbMonth, nodeMonth}` | 단가를 바꾼다. `mode` 는 `rate`(자원 단가)나 `node`(노드 한 대 월 비용), `currency` 는 `USD`·`KRW`. 맞지 않으면 400. 감사 기록 `cost.price.update`. 권한 `setting.cost` |
 
 - `summary.efficiency` 는 사용 ÷ 요청이다 (Pod 마다 사용을 요청으로 자른다). 사용량을 아는 Pod 가 없으면 `null`.
 - 줄일 곳은 요청이 추천(p95 + 20%)의 1.5배를 넘는 워크로드다. `under: true` 면 요청이 사용보다 작다.
 - 남는 노드는 요청 합이 할당 가능량의 20% 아래인 노드다 (CPU·메모리 둘 다).
 - PVC 크기는 agent 가 `spec.request`, `status.capacity` 로 보낸다. 그 전에 들어온 PVC 는 크기를 몰라 금액에서 뺀다 (`summary.unknownSize`).
 
-## 보안 관제 /api/v1/siem/* (최고 관리자만)
+## 보안 관제 /api/v1/siem/*
+
+권한은 넷이다. 경보·요약·규칙·설정 조회는 `siem.alert.view`, 경보 상태와 메모는 `siem.alert.manage`, 이벤트 조회는 `siem.event.view`, 규칙과 설정 바꾸기는 `siem.rule.manage`.
 
 KubeScope 감사 기록, API 서버 감사, 보안과 관련된 Warning 이벤트(정책 거절, 이미지 서명 실패, 쫓아냄)를 30초마다 보안 이벤트 한 형식으로 옮기고, 규칙으로 경보를 만든다. 로그인을 켰을 때만 돈다. 백엔드가 여럿이어도 한 곳만 돈다 (advisory lock).
 

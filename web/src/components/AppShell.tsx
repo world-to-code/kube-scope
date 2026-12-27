@@ -123,8 +123,8 @@ const scopeless = (pathname: string) =>
 
 const EXPLORER_TITLE: Record<ExplorerTab, string> = {
   graph: "관계 그래프",
-  changes: "기록",
-  events: "기록",
+  changes: "변경·이벤트",
+  events: "변경·이벤트",
 };
 
 function Logo({ compact }: { compact: boolean }) {
@@ -209,19 +209,59 @@ function RailLink({
   );
 }
 
-function RailSection({
+/** 채널이나 권한을 늦게 받아 메뉴가 길어지면, 지금 보는 메뉴를 다시 보이는 자리로 옮긴다. */
+function useKeepActive(loaded: unknown) {
+  useEffect(() => {
+    document
+      .querySelector('nav[aria-label="주 메뉴"] [aria-current="page"]')
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [loaded]);
+}
+
+/**
+ * 메뉴 묶음. 제목을 누르면 접히고 브라우저에 기억한다. 접어도 지금 보는 메뉴는 남는다.
+ * 아이콘만 보이는 좁은 메뉴에서는 가는 선으로만 나눈다.
+ */
+function RailGroup({
+  id,
+  label,
   compact,
   children,
 }: {
+  id: string;
+  label: string;
   compact: boolean;
-  children: string;
+  children: ReactNode;
 }) {
+  const [open, setOpen] = useStoredFlag(`kubescope.rail.${id}`, true);
   if (compact)
-    return <div className="mx-2 my-2 h-px shrink-0 bg-rail-line" aria-hidden />;
+    return (
+      <div role="group" aria-label={label} className="flex shrink-0 flex-col">
+        <div className="mx-2 my-2 h-px shrink-0 bg-rail-line" aria-hidden />
+        {children}
+      </div>
+    );
   return (
-    <p className="shrink-0 px-3 pt-5 pb-1.5 text-xs font-medium text-rail-ink-2 lg:pointer-fine:pt-3 lg:pointer-fine:pb-1">
-      {children}
-    </p>
+    <div role="group" aria-label={label} className="flex shrink-0 flex-col pt-4 lg:pointer-fine:pt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="group flex h-8 shrink-0 items-center gap-1 rounded-md px-3 text-xs font-semibold text-rail-ink-2 hover:text-rail-ink focus-visible:outline-rail-accent lg:pointer-fine:h-7"
+      >
+        {label}
+        <ChevronRightIcon
+          width={13}
+          height={13}
+          className={`transition-transform ${open ? "rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100" : ""}`}
+        />
+      </button>
+      <div
+        className={`flex flex-col ${open ? "" : "[&_a:not([aria-current])]:hidden [&_button]:hidden"}`}
+      >
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -242,6 +282,7 @@ function RailChannels({
   // 채널 다음에 내 질문방 (리소스에서 물을 때 저절로 생긴 것)
   const all = channels.data?.items ?? [];
   const items = [...all.filter((c) => !c.room), ...all.filter((c) => c.room)];
+  useKeepActive(items.length);
   if (items.length === 0) return null;
   const small = compact ? iconSize : { width: 16, height: 16 };
   // 채널을 접었거나 메뉴를 좁혔으면 채널 항목을 숨기고, 새 글 수 합계를 "채널 목록" 에 붙인다. 지금 보고 있는 채널은 그래도 보인다.
@@ -254,8 +295,7 @@ function RailChannels({
   const unread = items.reduce((n, c) => n + c.unread, 0);
   const firing = items.some((c) => c.firing > 0);
   return (
-    <>
-      <RailSection compact={compact}>채널</RailSection>
+    <RailGroup id="channels" label="채널" compact={compact}>
       <div className="relative flex shrink-0 flex-col">
         <RailLink
           to={{ pathname: "/channels", search: "" }}
@@ -289,7 +329,7 @@ function RailChannels({
       <div
         id="rail-channels"
         role="group"
-        aria-label="채널"
+        aria-label="볼 수 있는 채널"
         hidden={shown.length === 0}
         className={
           compact
@@ -335,7 +375,7 @@ function RailChannels({
           );
         })}
       </div>
-    </>
+    </RailGroup>
   );
 }
 
@@ -345,7 +385,7 @@ const LINK_VIEWS: ReadonlySet<string> = new Set([
   "integrations",
 ]);
 
-/** 관리: 권한, 연결·감사 기록(최고 관리자). 설정은 상단 오른쪽에 있다. */
+/** 관리: 보안 관제와 감사 기록, 권한, 연결. 받은 권한만큼 보인다. 설정은 상단 오른쪽에 있다. */
 function RailAdmin({
   compact,
   iconSize,
@@ -355,6 +395,7 @@ function RailAdmin({
 }) {
   const location = useLocation();
   const access = useQuery({ ...accessMeQuery(), retry: false });
+  useKeepActive(access.data);
   const can = (permission: string) => hasFeature(access.data, permission);
   // 클러스터와 저장소 연결은 권한이 아니라 바깥과 잇는 일이라 메뉴를 따로 둔다 (화면은 같은 경로의 다른 보기)
   const onLinks =
@@ -362,7 +403,26 @@ function RailAdmin({
     LINK_VIEWS.has(new URLSearchParams(location.search).get("view") ?? "");
   return (
     <>
-      <RailSection compact={compact}>관리</RailSection>
+      {can("siem.alert.view") || can("siem.event.view") ? (
+        <RailLink
+          to={{ pathname: "/siem", search: "" }}
+          active={location.pathname === "/siem"}
+          compact={compact}
+          icon={<ShieldAlertIcon {...iconSize} />}
+        >
+          보안 관제
+        </RailLink>
+      ) : null}
+      {can("audit.view") || can("audit.questions.view") ? (
+        <RailLink
+          to={{ pathname: "/audit", search: "" }}
+          active={location.pathname === "/audit"}
+          compact={compact}
+          icon={<AuditIcon {...iconSize} />}
+        >
+          감사 기록
+        </RailLink>
+      ) : null}
       <RailLink
         to={{ pathname: "/access", search: "" }}
         active={location.pathname === "/access" && !onLinks}
@@ -379,26 +439,6 @@ function RailAdmin({
           icon={<PlugIcon {...iconSize} />}
         >
           연결
-        </RailLink>
-      ) : null}
-      {can("audit.view") || can("audit.questions.view") ? (
-        <RailLink
-          to={{ pathname: "/audit", search: "" }}
-          active={location.pathname === "/audit"}
-          compact={compact}
-          icon={<AuditIcon {...iconSize} />}
-        >
-          감사 기록
-        </RailLink>
-      ) : null}
-      {can("siem.alert.view") || can("siem.event.view") ? (
-        <RailLink
-          to={{ pathname: "/siem", search: "" }}
-          active={location.pathname === "/siem"}
-          compact={compact}
-          icon={<ShieldAlertIcon {...iconSize} />}
-        >
-          보안 관제
         </RailLink>
       ) : null}
     </>
@@ -456,95 +496,6 @@ function Rail({
           개요
         </RailLink>
 
-        {/* 무슨 일이 있었나: 문제를 보고 원인을 거슬러 가는 순서 (장애 → 그때의 배포 → 바뀐 것 → 이벤트) */}
-        <RailSection compact={compact}>기록</RailSection>
-        <RailLink
-          to={{ pathname: "/incidents", search: carry }}
-          active={
-            /^\/incidents(\/|$)/.test(location.pathname) ||
-            (onReplay && via === "incidents")
-          }
-          compact={compact}
-          icon={<IncidentIcon {...iconSize} />}
-        >
-          장애
-        </RailLink>
-        <RailLink
-          to={{ pathname: "/rollouts", search: carry }}
-          active={
-            /^\/rollouts(\/|$)/.test(location.pathname) ||
-            (onReplay && via === "rollouts")
-          }
-          compact={compact}
-          icon={<RolloutIcon {...iconSize} />}
-        >
-          배포 기록
-        </RailLink>
-        {me.data?.user || DEMO ? (
-          <RailLink
-            to={{ pathname: "/fixes", search: carry }}
-            active={/^\/fixes(\/|$)/.test(location.pathname)}
-            compact={compact}
-            icon={<PullRequestIcon {...iconSize} />}
-            badge={news}
-            badgeLabel={`새 글이 있는 수정안 ${news}건`}
-          >
-            수정안
-          </RailLink>
-        ) : null}
-        <RailLink
-          to={exploreTo(onExplore && url.tab === "events" ? "events" : "changes")}
-          active={
-            (onExplore && (url.tab === "changes" || url.tab === "events")) ||
-            (onReplay && (via === "changes" || via === "events")) ||
-            inspectFrom === "changes" ||
-            inspectFrom === "events"
-          }
-          compact={compact}
-          icon={<ChangesIcon {...iconSize} />}
-        >
-          기록
-        </RailLink>
-
-        {/* 지금 어떻게 생겼나 */}
-        <RailSection compact={compact}>살펴보기</RailSection>
-        <RailLink
-          to={exploreTo("graph")}
-          active={
-            (onExplore && url.tab === "graph") || (onReplay && via === "graph") || inspectFrom === "graph"
-          }
-          compact={compact}
-          icon={<GraphIcon {...iconSize} />}
-        >
-          관계 그래프
-        </RailLink>
-        <RailLink
-          to={{ pathname: "/network", search: carry }}
-          active={location.pathname === "/network" || location.pathname.startsWith("/network/")}
-          compact={compact}
-          icon={<ReachIcon {...iconSize} />}
-        >
-          통신
-        </RailLink>
-        <RailLink
-          to={{ pathname: "/inspect", search: carry }}
-          active={onInspect && inspectFrom === null}
-          compact={compact}
-          icon={<FileIcon {...iconSize} />}
-        >
-          자세히 보기
-        </RailLink>
-        <RailLink
-          to={{ pathname: "/security", search: carry }}
-          active={
-            location.pathname === "/security" ||
-            (onReplay && via === "security")
-          }
-          compact={compact}
-          icon={<ShieldIcon {...iconSize} />}
-        >
-          보안
-        </RailLink>
         {me.data?.user ? (
           <RailLink
             to={{ pathname: "/cost", search: carry }}
@@ -555,48 +506,139 @@ function Rail({
             비용
           </RailLink>
         ) : null}
-        {me.data?.user || DEMO ? (
-          <RailLink
-            to={{ pathname: "/terminal", search: carry }}
-            active={location.pathname === "/terminal"}
-            compact={compact}
-            icon={<TerminalIcon {...iconSize} />}
-          >
-            터미널
-          </RailLink>
-        ) : null}
 
-        {/* 채널은 날마다 드나드는 곳이라 긴 리소스 목록 아래에 두지 않는다 */}
+        {/* 문제를 보고, 그때의 배포와 바뀐 것으로 거슬러 가고, 고친다 */}
+        <RailGroup id="ops" label="운영" compact={compact}>
+          <RailLink
+            to={{ pathname: "/incidents", search: carry }}
+            active={
+              /^\/incidents(\/|$)/.test(location.pathname) ||
+              (onReplay && via === "incidents")
+            }
+            compact={compact}
+            icon={<IncidentIcon {...iconSize} />}
+          >
+            장애
+          </RailLink>
+          <RailLink
+            to={{ pathname: "/rollouts", search: carry }}
+            active={
+              /^\/rollouts(\/|$)/.test(location.pathname) ||
+              (onReplay && via === "rollouts")
+            }
+            compact={compact}
+            icon={<RolloutIcon {...iconSize} />}
+          >
+            배포 기록
+          </RailLink>
+          <RailLink
+            to={exploreTo(onExplore && url.tab === "events" ? "events" : "changes")}
+            active={
+              (onExplore && (url.tab === "changes" || url.tab === "events")) ||
+              (onReplay && (via === "changes" || via === "events")) ||
+              inspectFrom === "changes" ||
+              inspectFrom === "events"
+            }
+            compact={compact}
+            icon={<ChangesIcon {...iconSize} />}
+          >
+            변경·이벤트
+          </RailLink>
+          <RailLink
+            to={{ pathname: "/security", search: carry }}
+            active={
+              location.pathname === "/security" ||
+              (onReplay && via === "security")
+            }
+            compact={compact}
+            icon={<ShieldIcon {...iconSize} />}
+          >
+            보안
+          </RailLink>
+          {me.data?.user || DEMO ? (
+            <RailLink
+              to={{ pathname: "/fixes", search: carry }}
+              active={/^\/fixes(\/|$)/.test(location.pathname)}
+              compact={compact}
+              icon={<PullRequestIcon {...iconSize} />}
+              badge={news}
+              badgeLabel={`새 글이 있는 수정안 ${news}건`}
+            >
+              수정안
+            </RailLink>
+          ) : null}
+        </RailGroup>
+        <RailGroup id="resources" label="리소스" compact={compact}>
+          {RESOURCE_GROUPS.map((g) => (
+            <RailLink
+              key={g.key}
+              to={{ pathname: `/resources/${g.key}`, search: carry }}
+              active={location.pathname === `/resources/${g.key}`}
+              compact={compact}
+              icon={GROUP_ICON[g.key](iconSize)}
+              onIntent={() =>
+                void queryClient.prefetchQuery(
+                  kindCountsQuery(groupCountScopes(g, url.namespace), url.at),
+                )
+              }
+            >
+              {g.label}
+            </RailLink>
+          ))}
+          <RailLink
+            to={{ pathname: "/browse", search: carry }}
+            active={location.pathname === "/browse"}
+            compact={compact}
+            icon={<SearchIcon {...iconSize} />}
+          >
+            전체 종류
+          </RailLink>
+        </RailGroup>
         {me.data?.user || DEMO ? (
           <RailChannels compact={compact} iconSize={iconSize} />
         ) : null}
-        <RailSection compact={compact}>리소스</RailSection>
-        {RESOURCE_GROUPS.map((g) => (
+        <RailGroup id="tools" label="도구" compact={compact}>
           <RailLink
-            key={g.key}
-            to={{ pathname: `/resources/${g.key}`, search: carry }}
-            active={location.pathname === `/resources/${g.key}`}
-            compact={compact}
-            icon={GROUP_ICON[g.key](iconSize)}
-            onIntent={() =>
-              void queryClient.prefetchQuery(
-                kindCountsQuery(groupCountScopes(g, url.namespace), url.at),
-              )
+            to={exploreTo("graph")}
+            active={
+              (onExplore && url.tab === "graph") || (onReplay && via === "graph") || inspectFrom === "graph"
             }
+            compact={compact}
+            icon={<GraphIcon {...iconSize} />}
           >
-            {g.label}
+            관계 그래프
           </RailLink>
-        ))}
-        <RailLink
-          to={{ pathname: "/browse", search: carry }}
-          active={location.pathname === "/browse"}
-          compact={compact}
-          icon={<SearchIcon {...iconSize} />}
-        >
-          전체 종류
-        </RailLink>
+          <RailLink
+            to={{ pathname: "/network", search: carry }}
+            active={location.pathname === "/network" || location.pathname.startsWith("/network/")}
+            compact={compact}
+            icon={<ReachIcon {...iconSize} />}
+          >
+            통신
+          </RailLink>
+          {me.data?.user || DEMO ? (
+            <RailLink
+              to={{ pathname: "/terminal", search: carry }}
+              active={location.pathname === "/terminal"}
+              compact={compact}
+              icon={<TerminalIcon {...iconSize} />}
+            >
+              터미널
+            </RailLink>
+          ) : null}
+          <RailLink
+            to={{ pathname: "/inspect", search: carry }}
+            active={onInspect && inspectFrom === null}
+            compact={compact}
+            icon={<FileIcon {...iconSize} />}
+          >
+            자세히 보기
+          </RailLink>
+        </RailGroup>
         {me.data?.user || DEMO ? (
-          <RailAdmin compact={compact} iconSize={iconSize} />
+          <RailGroup id="admin" label="관리" compact={compact}>
+            <RailAdmin compact={compact} iconSize={iconSize} />
+          </RailGroup>
         ) : null}
       </div>
 
