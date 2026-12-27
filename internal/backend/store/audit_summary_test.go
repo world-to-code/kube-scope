@@ -20,7 +20,7 @@ func TestAuditSummary(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sum, err := s.AuditSummaryFrom(ctx, time.Now().Add(-24*time.Hour))
+	sum, err := s.AuditSummaryFrom(ctx, time.Now().Add(-24*time.Hour), AuditScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestAuditSummary(t *testing.T) {
 	if len(sum.Notable) != 2 || sum.Notable[0].Action != "grant.create" || sum.Notable[1].Action != "resource.delete" {
 		t.Errorf("눈여겨볼 기록: %+v", sum.Notable)
 	}
-	week, err := s.AuditSummaryFrom(ctx, time.Now().Add(-7*24*time.Hour))
+	week, err := s.AuditSummaryFrom(ctx, time.Now().Add(-7*24*time.Hour), AuditScope{})
 	if err != nil || week.Total != 7 || week.Bucket != 86400 || week.People != 3 {
 		t.Errorf("7일: %+v %v", week, err)
 	}

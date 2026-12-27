@@ -86,7 +86,7 @@ type githubAppJSON struct {
 
 // githubStatus 는 연결 상태다: 앱, 설치된 계정, 읽을 수 있는 저장소. 개인 키는 어떤 모양으로도 내보내지 않는다.
 func (s *Server) githubStatus(r *http.Request, who store.Actor) (any, error) {
-	if err := s.root(r, who); err != nil {
+	if err := s.needTop(r, who, access.SettingGitHub); err != nil {
 		return nil, err
 	}
 	g := s.GitHub
@@ -150,7 +150,7 @@ func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp) githubA
 
 // githubManifest 는 앱 만들기를 시작한다: 화면이 GitHub 로 보낼 주소와 매니페스트를 준다.
 func (s *Server) githubManifest(r *http.Request, who store.Actor) (any, error) {
-	if err := s.root(r, who); err != nil {
+	if err := s.needTop(r, who, access.SettingGitHub); err != nil {
 		return nil, err
 	}
 	g := s.GitHub
@@ -204,7 +204,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who, err := s.store.ActorFor(ctx, session.Issuer, session.Subject)
-	if err != nil || s.root(r.WithContext(ctx), who) != nil {
+	if err != nil || s.needTop(r.WithContext(ctx), who, access.SettingGitHub) != nil {
 		back("forbidden")
 		return
 	}
@@ -248,7 +248,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 
 // githubDisconnect 는 개인 키를 지운다. GitHub 의 앱은 남으므로 화면이 지우는 곳을 알려 준다.
 func (s *Server) githubDisconnect(r *http.Request, who store.Actor) (any, error) {
-	if err := s.root(r, who); err != nil {
+	if err := s.needTop(r, who, access.SettingGitHub); err != nil {
 		return nil, err
 	}
 	if s.GitHub == nil || s.GitHub.Store == nil {

@@ -17,12 +17,13 @@ type clusterJSON struct {
 }
 
 // root 는 최고 관리자만 통과시킨다. 다른 클러스터의 기록은 지금 최고 관리자만 볼 수 있다.
-func (s *Server) root(r *http.Request, who store.Actor) error {
+// needTop 은 맨 위 영역에서 p 를 할 수 있는지 본다.
+func (s *Server) needTop(r *http.Request, who store.Actor, p access.Permission) error {
 	st, err := s.store.LoadAccess(r.Context())
 	if err != nil {
 		return err
 	}
-	if !st.Root(who.ID) {
+	if !st.CanTop(who.ID, p) {
 		return access.ErrDenied
 	}
 	return nil
@@ -30,7 +31,7 @@ func (s *Server) root(r *http.Request, who store.Actor) error {
 
 // clusters 는 자기 클러스터와 등록한 다른 클러스터다.
 func (s *Server) clusters(r *http.Request, who store.Actor) (any, error) {
-	if err := s.root(r, who); err != nil {
+	if err := s.needTop(r, who, access.SettingClusters); err != nil {
 		return nil, err
 	}
 	rows, err := s.store.Clusters(r.Context())
@@ -47,7 +48,7 @@ func (s *Server) clusters(r *http.Request, who store.Actor) (any, error) {
 
 // createCluster 는 다른 클러스터를 등록하고 그 agent 의 키를 한 번만 돌려준다.
 func (s *Server) createCluster(r *http.Request, who store.Actor) (any, error) {
-	if err := s.root(r, who); err != nil {
+	if err := s.needTop(r, who, access.SettingClusters); err != nil {
 		return nil, err
 	}
 	var in struct {
@@ -65,7 +66,7 @@ func (s *Server) createCluster(r *http.Request, who store.Actor) (any, error) {
 
 // deleteCluster 는 키를 지운다. 그 agent 의 연결은 1분 안에 끊기고, 받은 기록은 보존 기간 동안 남는다.
 func (s *Server) deleteCluster(r *http.Request, who store.Actor) (any, error) {
-	if err := s.root(r, who); err != nil {
+	if err := s.needTop(r, who, access.SettingClusters); err != nil {
 		return nil, err
 	}
 	if err := s.store.DeleteCluster(r.Context(), who, r.PathValue("id")); err != nil {

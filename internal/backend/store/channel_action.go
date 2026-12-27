@@ -151,6 +151,11 @@ func (s *Store) Act(ctx context.Context, who Actor, channel string, message int6
 			if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelAct); err != nil {
 				return "", err
 			}
+			if ok, err := mayRead(ctx, tx, st, who.ID, access.ChannelAct, channel, `m.id = $3`, message); err != nil {
+				return "", err
+			} else if !ok {
+				return "", access.ErrNotFound
+			}
 			ch = &channel
 		}
 		var raw []byte

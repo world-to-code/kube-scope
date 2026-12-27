@@ -18,26 +18,17 @@ type PodMessage struct {
 // AboutPod 는 볼 수 있는 채널의 알림·챗봇 글 가운데 namespace/pod 를 가리키는(라벨 namespace, pod) 것이다. 시각 순.
 // 같은 알림이 여러 채널에 들어왔으면 먼저 찾은 채널의 것 하나만 둔다.
 func (s *Store) AboutPod(ctx context.Context, who Actor, namespace, pod string, from, to time.Time, limit int) ([]PodMessage, error) {
-	chans, err := s.Channels(ctx, who)
+	ids, names, unsorted, view, err := s.visibleChannels(ctx, who)
 	if err != nil {
 		return nil, err
 	}
-	ids, names, unsorted := []string{}, map[string]string{}, false
-	for _, c := range chans {
-		names[c.ID] = c.Name
-		if c.ID == UnsortedChannel {
-			unsorted = true
-		} else {
-			ids = append(ids, c.ID)
-		}
-	}
 	rows, err := s.pool.Query(ctx, `
 select `+messageCols+`, coalesce(channel_id::text, '`+UnsortedChannel+`')
-from channel_message
-where (channel_id::text = any($1) or ($2 and channel_id is null))
+from channel_message m
+where (channel_id::text = any($1) or ($2 and channel_id is null)) and `+view.sql("$8", "$9")+`
   and kind in ('alert', 'bot') and labels->>'namespace' = $3 and labels->>'pod' = $4
   and created_at >= $5 and created_at <= $6
-order by created_at, id limit $7`, ids, unsorted, namespace, pod, from, to, limit*3)
+order by created_at, id limit $7`, ids, unsorted, namespace, pod, from, to, limit*3, view.arg(), who.ID)
 	if err != nil {
 		return nil, fmt.Errorf("파드의 채널 글 조회: %w", err)
 	}

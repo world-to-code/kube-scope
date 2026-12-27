@@ -140,8 +140,8 @@ func draftOf(diff string) string {
 func talkOpen(f Fix) bool { return !f.Terminal && f.PR == nil && f.State != "pr_open" }
 
 // mayActFix 는 수정안이 보이는 채널에서 챗봇 조치를 승인할 수 있는지다. 초대만 받은 사람(channel 없음)은 못 한다.
-func mayActFix(ctx context.Context, q querier, st *access.State, who, channel string) error {
-	switch channel {
+func mayActFix(ctx context.Context, q querier, st *access.State, who string, f Fix) error {
+	switch f.Channel {
 	case "":
 		return access.ErrDenied
 	case UnsortedChannel:
@@ -150,7 +150,19 @@ func mayActFix(ctx context.Context, q querier, st *access.State, who, channel st
 		}
 		return nil
 	}
-	_, err := channelUnit(ctx, q, st, who, channel, access.ChannelAct)
+	if _, err := channelUnit(ctx, q, st, who, f.Channel, access.ChannelAct); err != nil {
+		return err
+	}
+	if st.Alerts(who, access.ChannelAct, f.Channel)[0].All() {
+		return nil
+	}
+	if f.Message == nil { // 좁힌 권한인데 어느 글의 수정안인지 모른다
+		return access.ErrDenied
+	}
+	ok, err := mayRead(ctx, q, st, who, access.ChannelAct, f.Channel, `m.id = $3`, f.Message.ID)
+	if err == nil && !ok {
+		return access.ErrDenied
+	}
 	return err
 }
 
@@ -165,7 +177,7 @@ func (s *Store) FixTalk(ctx context.Context, who Actor, id string) (FixTalk, err
 	if err != nil {
 		return FixTalk{}, err
 	}
-	switch err := mayActFix(ctx, s.pool, st, who.ID, f.Channel); {
+	switch err := mayActFix(ctx, s.pool, st, who.ID, f); {
 	case err == nil:
 		out.Manage = true
 	case !errors.Is(err, access.ErrDenied) && !errors.Is(err, access.ErrNotFound):
@@ -257,7 +269,7 @@ func (s *Store) InviteFix(ctx context.Context, who Actor, id, user string) error
 		return err
 	}
 	_, err = s.changeAccess(ctx, who, change{action: "fix.invite", target: user, detail: map[string]any{"fix": id}}, func(tx pgx.Tx, st *access.State) (string, error) {
-		if err := mayActFix(ctx, tx, st, who.ID, f.Channel); err != nil {
+		if err := mayActFix(ctx, tx, st, who.ID, f); err != nil {
 			return "", err
 		}
 		if !talkOpen(f) {
@@ -297,7 +309,7 @@ func (s *Store) UninviteFix(ctx context.Context, who Actor, id, user string) err
 	}
 	_, err = s.changeAccess(ctx, who, change{action: "fix.uninvite", target: user, detail: map[string]any{"fix": id}}, func(tx pgx.Tx, st *access.State) (string, error) {
 		if user != who.ID {
-			if err := mayActFix(ctx, tx, st, who.ID, f.Channel); err != nil {
+			if err := mayActFix(ctx, tx, st, who.ID, f); err != nil {
 				return "", err
 			}
 		}
@@ -331,12 +343,12 @@ left join lateral (
 
 // FixNews 는 초안 논의에 새 글이 있는, 볼 수 있는 수정안 수다.
 func (s *Store) FixNews(ctx context.Context, who Actor) (int, error) {
-	ids, _, unsorted, err := s.visibleChannels(ctx, who)
+	ids, _, unsorted, view, err := s.visibleChannels(ctx, who)
 	if err != nil {
 		return 0, err
 	}
 	var n int
-	if err := s.pool.QueryRow(ctx, `select count(*) `+fixVisible+` where `+fixSeen+` and nw.n > 0`, ids, unsorted, who.ID).Scan(&n); err != nil {
+	if err := s.pool.QueryRow(ctx, `select count(*) `+fixVisible(view.sql("$4", "$3"))+` where `+fixSeen+` and nw.n > 0`, ids, unsorted, who.ID, view.arg()).Scan(&n); err != nil {
 		return 0, fmt.Errorf("초안 논의의 새 글: %w", err)
 	}
 	return n, nil

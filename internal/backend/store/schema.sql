@@ -294,6 +294,12 @@ create unique index if not exists channel_room on channel (owner_id, room_key) w
 do $$ begin
   alter table channel add constraint channel_unit_or_owner check ((unit_id is null) = (owner_id is not null));
 exception when duplicate_object then null; end $$;
+-- 채널 하나에 준 권한 (12-27). unit_id 는 비워 둔다: 이 열을 모르는 버전이 읽으면 아무것도 허용하지 않는다.
+-- namespace, alert_severity, alert_source 는 볼 수 있는 알림의 범위다 (빈 값은 모두).
+alter table access_grant add column if not exists channel_id     uuid references channel (id) on delete cascade;
+alter table access_grant add column if not exists alert_severity text not null default '';
+alter table access_grant add column if not exists alert_source   text not null default '';
+create index if not exists access_grant_channel on access_grant (channel_id) where channel_id is not null;
 -- 연결 조건: 이 출처의 알림 가운데 라벨이 모두 맞는 것을 이 채널로 보낸다. 조건이 하나도 없는 줄은 없다.
 create table if not exists channel_route (
   id         uuid        primary key default gen_random_uuid(),

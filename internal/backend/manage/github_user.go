@@ -263,7 +263,7 @@ func (s *Server) githubUserUnlink(r *http.Request, who store.Actor) (any, error)
 
 // githubSetClient 는 관리자가 앱의 client secret 을 넣는다. client id 는 GitHub 에 물어 받는다 (앱 JWT).
 func (s *Server) githubSetClient(r *http.Request, who store.Actor) (any, error) {
-	if err := s.root(r, who); err != nil {
+	if err := s.needTop(r, who, access.SettingGitHub); err != nil {
 		return nil, err
 	}
 	g := s.GitHub

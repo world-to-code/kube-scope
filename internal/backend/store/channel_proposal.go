@@ -32,25 +32,16 @@ var proposalID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{5,62}$`)
 // 정책 제안처럼 사람이 승인하면 무언가 만들어지는 흐름을 한곳에서 보려고 쓴다. 승인해 만든 오브젝트의 이름에 번호가 들어 있으면
 // (예: runtime-guard-learned-<번호>-block) 수집한 오브젝트(catalog_object)에서 찾아 적용됨으로 보인다.
 func (s *Store) Proposals(ctx context.Context, who Actor, cluster string, since time.Time, limit int) ([]Proposal, error) {
-	chans, err := s.Channels(ctx, who)
+	ids, names, unsorted, view, err := s.visibleChannels(ctx, who)
 	if err != nil {
 		return nil, err
 	}
-	ids, names, unsorted := []string{}, map[string]string{}, false
-	for _, c := range chans {
-		names[c.ID] = c.Name
-		if c.ID == UnsortedChannel {
-			unsorted = true
-		} else {
-			ids = append(ids, c.ID)
-		}
-	}
 	rows, err := s.pool.Query(ctx, `
 select `+messageCols+`, coalesce(channel_id::text, '`+UnsortedChannel+`')
-from channel_message
-where (channel_id::text = any($1) or ($2 and channel_id is null))
+from channel_message m
+where (channel_id::text = any($1) or ($2 and channel_id is null)) and `+view.sql("$5", "$6")+`
   and kind = 'bot' and labels ? 'proposal' and updated_at >= $3
-order by updated_at desc, id desc limit $4`, ids, unsorted, since, limit*3)
+order by updated_at desc, id desc limit $4`, ids, unsorted, since, limit*3, view.arg(), who.ID)
 	if err != nil {
 		return nil, fmt.Errorf("제안 글 조회: %w", err)
 	}

@@ -132,13 +132,13 @@ func (s *Store) RoomFor(ctx context.Context, cluster, uid string) (RoomTarget, e
 	return RoomTarget{UID: cur.UID, Kind: cur.Kind, Namespace: cur.Namespace, Name: cur.Name}, nil
 }
 
-// MayAsk 는 사용자가 챗봇에게 물을 수 있는지다: 어느 영역에서든 channel.ask 를 받았거나 최고 관리자.
+// MayAsk 는 사용자가 챗봇에게 물을 수 있는지다: 어느 영역에서든 channel.ask 를 받았거나 (채널 하나에만 받은 것은 그 채널에서만) 최고 관리자.
 // 질문방은 영역이 없으므로, 챗봇을 쓸 수 있는 사람인지만 본다 (답은 묻는 사람의 권한으로만 만든다).
 func mayAsk(st *access.State, user string) bool {
 	if !access.Catalog[access.ChannelAsk].Ready {
 		return false
 	}
-	return st.Root(user) || slices.ContainsFunc(st.Effective(user), func(g access.Grant) bool { return access.Implies(g.Permission, access.ChannelAsk) })
+	return st.Root(user) || slices.ContainsFunc(st.Effective(user), func(g access.Grant) bool { return g.Scope.Channel == "" && access.Implies(g.Permission, access.ChannelAsk) })
 }
 
 // MayAsk 는 화면이 '챗봇에게 묻기' 를 보일지 정하는 데 쓴다.

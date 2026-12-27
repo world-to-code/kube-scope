@@ -60,18 +60,19 @@ func loadAccess(ctx context.Context, q querier, withRoles bool) (*access.State, 
 	if err != nil {
 		return nil, err
 	}
-	assignment := "''" // live 와 binder 는 할당 열을 읽지 않는다: 백엔드가 열을 만들기 전에 시작해도 된다
+	assignment, channel := "''", "'', '', ''" // live 와 binder 는 할당 열을 읽지 않는다: 백엔드가 열을 만들기 전에 시작해도 된다
 	if withRoles {
-		assignment = "coalesce(assignment_id::text, '')"
+		assignment, channel = "coalesce(assignment_id::text, '')", "coalesce(channel_id::text, ''), alert_severity, alert_source"
 	}
 	grants, err := collect[access.Grant](ctx, q, `
 select id::text, coalesce(user_id::text, ''), coalesce(group_id::text, ''), permission, coalesce(unit_id::text, ''),
   namespace, api_group, resource, name, owner, key, delegable, coalesce(parent_id::text, ''), expires_at,
-  `+assignment+` from access_grant`,
+  `+assignment+`, `+channel+` from access_grant`,
 		func(r pgx.CollectableRow, v *access.Grant) error {
 			var exp *time.Time
 			if err := r.Scan(&v.ID, &v.User, &v.Group, &v.Permission, &v.Scope.Unit, &v.Scope.Namespace, &v.Scope.Group,
-				&v.Scope.Resource, &v.Scope.Name, &v.Scope.Owner, &v.Scope.Key, &v.Delegable, &v.Parent, &exp, &v.Assignment); err != nil {
+				&v.Scope.Resource, &v.Scope.Name, &v.Scope.Owner, &v.Scope.Key, &v.Delegable, &v.Parent, &exp, &v.Assignment,
+				&v.Scope.Channel, &v.Scope.Severity, &v.Scope.Source); err != nil {
 				return err
 			}
 			if exp != nil {
@@ -90,7 +91,20 @@ select id::text, coalesce(user_id::text, ''), coalesce(group_id::text, ''), perm
 	if err != nil {
 		return nil, err
 	}
-	return st.WithRoles(roles, assignments), nil
+	type owned struct {
+		id string
+		access.ChannelRef
+	}
+	list, err := collect[owned](ctx, q, `select id::text, unit_id::text, name from channel where unit_id is not null`,
+		func(r pgx.CollectableRow, v *owned) error { return r.Scan(&v.id, &v.Unit, &v.Name) })
+	if err != nil {
+		return nil, err
+	}
+	channels := make(map[string]access.ChannelRef, len(list))
+	for _, c := range list {
+		channels[c.id] = c.ChannelRef
+	}
+	return st.WithRoles(roles, assignments).WithChannels(channels), nil
 }
 
 func collect[T any](ctx context.Context, q querier, sql string, scan func(pgx.CollectableRow, *T) error) ([]T, error) {
@@ -483,10 +497,13 @@ func (s *Store) CreateGrants(ctx context.Context, who Actor, grants []access.Gra
 func insertGrant(ctx context.Context, tx pgx.Tx, g access.Grant) (string, error) {
 	var id string
 	err := tx.QueryRow(ctx, `
-insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, owner, key, delegable, parent_id, expires_at, assignment_id)
-values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10,$11, nullif($12,'')::uuid, $13, nullif($14,'')::uuid) returning id::text`,
+insert into access_grant (user_id, group_id, permission, unit_id, namespace, api_group, resource, name, owner, key, delegable, parent_id, expires_at, assignment_id,
+  channel_id, alert_severity, alert_source)
+values (nullif($1,'')::uuid, nullif($2,'')::uuid, $3, nullif($4,'')::uuid, $5,$6,$7,$8,$9,$10,$11, nullif($12,'')::uuid, $13, nullif($14,'')::uuid,
+  nullif($15,'')::uuid, $16, $17) returning id::text`,
 		g.User, g.Group, string(g.Permission), g.Scope.Unit, g.Scope.Namespace, g.Scope.Group, g.Scope.Resource, g.Scope.Name,
-		g.Scope.Owner, g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires), g.Assignment).Scan(&id)
+		g.Scope.Owner, g.Scope.Key, g.Delegable, g.Parent, nullTime(g.Expires), g.Assignment,
+		g.Scope.Channel, g.Scope.Severity, g.Scope.Source).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("권한 저장: %w", err)
 	}
@@ -592,6 +609,31 @@ type AuditFilter struct {
 	From    time.Time
 	To      time.Time
 	Limit   int
+	AuditScope
+}
+
+// AuditScope 는 보는 사람에게 허용된 감사 기록이다. 빈 값은 전부다.
+type AuditScope struct {
+	People []string // nil 이 아니면 이 사용자들이 남긴 기록만, 권한을 바꾼 기록은 뺀다
+	NoChat bool     // 챗봇 질문과 답을 뺀다
+}
+
+// args 는 auditScope 에 넣는 두 값이다: 사람과, 뺄 동작.
+func (a AuditScope) args() (people, hidden []string) {
+	hidden = []string{}
+	if a.People != nil {
+		hidden = append(hidden, AuditTypes["access"]...)
+	}
+	if a.NoChat {
+		hidden = append(hidden, AuditTypes["chatbot"]...)
+	}
+	return a.People, hidden
+}
+
+// auditScope 는 AuditScope 의 SQL 조건이다. people, hidden 은 args 의 자리($n)다. 예전 로그인 기록의 "login:" 은 떼고 견준다.
+func auditScope(people, hidden string) string {
+	return ` and (` + people + `::text[] is null or case when actor_id like 'login:%' then substr(actor_id, 7) else actor_id end = any(` + people + `))
+  and not action like any(` + hidden + `::text[]) `
 }
 
 // AuditTypes 는 작업의 종류마다 포함하는 action 이다 (LIKE).
@@ -639,6 +681,9 @@ func (s *Store) Audit(ctx context.Context, f AuditFilter) ([]AuditEntry, error) 
 	q.sql.WriteString(`select seq, ts, actor_id, actor, actor_login,
   coalesce((select u.name from access_user u where u.id::text = case when a.actor_id like 'login:%' then substr(a.actor_id, 7) else a.actor_id end), ''),
   action, target, outcome, detail, names, client, reason from audit_log a where true`)
+	people, hidden := f.args()
+	q.args = append(q.args, people, hidden)
+	q.sql.WriteString(auditScope("$1", "$2"))
 	if f.Before > 0 {
 		q.and("seq < ", f.Before)
 	}
