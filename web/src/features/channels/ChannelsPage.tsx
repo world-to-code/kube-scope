@@ -8,6 +8,7 @@ import { CenterDialog, DialogActions } from "../../components/CenterDialog";
 import { BotIcon, ShieldIcon } from "../../components/icons";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
 import { useChange } from "../../lib/useChange";
+import { alertScopeText, channelRights } from "../../lib/access";
 import { EditorSheet } from "../access/EditorSheet";
 import { pill } from "../access/form";
 import { BUTTON, DANGER, FIELD, Failure, PRIMARY, Row, SheetFooter } from "../access/parts";
@@ -237,7 +238,7 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
         </label>
         <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
           설명 (선택)
-          <input value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} placeholder="무엇을 받는 채널인지" className={FIELD} />
+          <input value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} placeholder="예: shop 팀의 배포와 장애 알림" className={FIELD} />
         </label>
       </Row>
       <Row title="관리 영역" hint="이 영역에서 채널 권한을 받은 사람이 채널을 보고 고칩니다.">
@@ -294,7 +295,7 @@ function CreateChannel({ units, onClose }: { units: { id: string; name: string }
 
 function ChannelView({ channel }: { channel: Channel }) {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "settings" && channel.canManage ? "settings" : "log";
+  const tab = params.get("tab") === "settings" && channelRights(channel).any ? "settings" : "log";
   return (
     <div className="flex h-full flex-col">
       <header className="shrink-0 border-b border-line bg-surface">
@@ -305,8 +306,11 @@ function ChannelView({ channel }: { channel: Channel }) {
               {channel.name}
               {channel.description ? <span className="text-sm font-normal text-ink-2">{channel.description}</span> : null}
             </h1>
+            {channel.alerts && channel.alerts.length > 0 ? (
+              <p className="mt-0.5 text-xs text-ink-3">{`받은 권한에 맞는 알림만 보입니다: ${channel.alerts.map(alertScopeText).join(" / ")}`}</p>
+            ) : null}
           </div>
-          {channel.canManage ? (
+          {channelRights(channel).any ? (
             <div className="flex rounded-md border border-line-strong p-0.5" role="group" aria-label="채널 보기">
               {(
                 [

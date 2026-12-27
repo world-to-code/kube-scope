@@ -1,36 +1,16 @@
-import type { AccessGrant, AccessPermission, AccessScope, AccessStatement, GraphResponse } from "../api/types";
-import { ANY, fitsResource, sameScope } from "./access";
+import type { AccessPermission, AccessScope, GraphResponse } from "../api/types";
+import { ANY, fitsResource } from "./access";
 
 /** 한 번에 줄 수 있는 권한의 수. 서버(policyMax)와 같다. */
 export const QUICK_MAX = 300;
 
-/** 한 번에 고르기의 대상 하나 (네임스페이스는 따로 고른다). name 과 owner 가운데 하나를 쓴다. */
+/** 권한을 줄 대상 하나 (네임스페이스는 따로 고른다). name 과 owner 가운데 하나를 쓴다. */
 export interface QuickTarget {
   group: string;
   resource: string;
   name?: string;
   /** "그룹/리소스/이름": 이 워크로드가 만든 것 */
   owner?: string;
-  /** 화면에 보이는 이름 */
-  label: string;
-}
-
-export interface QuickInput {
-  namespaces: readonly string[];
-  targets: readonly QuickTarget[];
-  actions: readonly string[];
-  expires?: string;
-  delegable: boolean;
-}
-
-export interface QuickResult {
-  statements: AccessStatement[];
-  /** 줄 권한의 수 (이미 받은 것은 빼고) */
-  count: number;
-  /** 동작이 그 종류에 맞지 않아 뺀 조합의 수 */
-  skipped: number;
-  /** 이미 받은 권한이라 뺀 수 */
-  held: number;
 }
 
 /** 종류 묶음. 클러스터에 없는 종류는 화면이 뺀다. */
@@ -81,13 +61,13 @@ const splitKind = (v: string) => {
 };
 
 /** 대상 하나에 동작 하나를 줄 때의 범위들. 맞지 않으면 빈 목록. "모든 종류" 는 그 동작이 쓰는 종류로 나눈다. */
-function scopesFor(p: AccessPermission, t: QuickTarget, namespace: string): AccessScope[] {
+export function scopesFor(p: AccessPermission, t: QuickTarget, namespace: string, key: string = ANY): AccessScope[] {
   const base = (group: string, resource: string): AccessScope => ({
     namespace,
     group,
     resource,
     ...(t.owner ? { owner: t.owner, name: "" } : { name: t.name || ANY }),
-    ...(p.keyed ? { key: ANY } : {}),
+    ...(p.keyed ? { key } : {}),
   });
   if (p.keyed && t.owner) return []; // 키를 나누는 동작은 워크로드로 좁힐 수 없다
   if (t.resource === ANY) {
@@ -98,56 +78,6 @@ function scopesFor(p: AccessPermission, t: QuickTarget, namespace: string): Acce
     });
   }
   return fitsResource(p, `${t.group}/${t.resource}`) ? [base(t.group, t.resource)] : [];
-}
-
-const scopeKey = (s: AccessScope) => JSON.stringify([s.namespace, s.group, s.resource, s.name, s.owner ?? "", s.key ?? ""]);
-
-/**
- * 고른 네임스페이스 × 대상 × 동작을 정책으로 만든다. 같은 동작들을 받는 범위끼리 한 묶음이 된다.
- * 맞지 않는 조합과 이미 받은 권한은 빼고 센다.
- */
-export function buildQuick(input: QuickInput, catalog: readonly AccessPermission[], existing: readonly AccessGrant[] = []): QuickResult {
-  const byScope = new Map<string, { scope: AccessScope; actions: Set<string> }>();
-  let skipped = 0;
-  let held = 0;
-  for (const id of input.actions) {
-    const p = catalog.find((v) => v.id === id);
-    if (!p) continue;
-    for (const t of input.targets) {
-      for (const namespace of input.namespaces) {
-        const scopes = scopesFor(p, t, namespace);
-        if (scopes.length === 0) skipped++;
-        for (const scope of scopes) {
-          if (existing.some((g) => g.permission === id && sameScope(g.scope, scope))) {
-            held++;
-            continue;
-          }
-          const key = scopeKey(scope);
-          const entry = byScope.get(key) ?? { scope, actions: new Set<string>() };
-          entry.actions.add(id);
-          byScope.set(key, entry);
-        }
-      }
-    }
-  }
-  // 같은 동작들을 받는 범위를 한 묶음으로. 키를 나누는 동작은 범위의 모양이 같으므로 함께 있어도 된다.
-  const groups = new Map<string, { actions: string[]; resources: AccessScope[] }>();
-  let count = 0;
-  for (const { scope, actions } of byScope.values()) {
-    const list = [...actions].sort();
-    const key = list.join(",");
-    const g = groups.get(key) ?? { actions: list, resources: [] };
-    g.resources.push(scope);
-    groups.set(key, g);
-    count += list.length;
-  }
-  const statements = [...groups.values()].map((g) => ({
-    actions: g.actions,
-    resources: g.resources,
-    delegable: input.delegable,
-    ...(input.expires ? { expires: input.expires } : {}),
-  }));
-  return { statements, count, skipped, held };
 }
 
 /** 워크로드가 만드는 것의 종류. 만든 것이 다시 만든 것(Pod)도 들어간다. */

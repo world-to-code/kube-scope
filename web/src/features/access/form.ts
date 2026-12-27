@@ -21,3 +21,6 @@ export function localTime(iso: string): string {
     .toISOString()
     .slice(0, 16);
 }
+
+/** 지금부터 ms 뒤 (분 단위). 가장 긴 기간은 확인하는 사이에 넘지 않게 1분을 뺀다. */
+export const endAfter = (ms: number): string => new Date(Math.floor((Date.now() + ms) / 60_000) * 60_000 - (ms === MAX_CHANGE_MS ? 60_000 : 0)).toISOString();

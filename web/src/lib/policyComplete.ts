@@ -2,6 +2,7 @@
  * 정책 글(YAML, JSON)을 쓸 때, 커서가 있는 자리에 맞는 값을 추천한다.
  * 문서 전체를 해석하지 않고 줄과 들여쓰기(YAML), 따옴표와 괄호(JSON)로 자리를 짐작한다. 덜 쓴 글에서도 동작해야 하기 때문이다.
  */
+import { ALERT_SOURCES } from "./access";
 
 export interface Suggestion {
   label: string;
@@ -22,6 +23,7 @@ export interface PolicyHints {
   kinds: ReadonlyArray<{ group: string; resource: string; kind: string }>;
   actions: ReadonlyArray<{ id: string; label: string; change?: boolean; resources?: readonly string[] }>;
   units: ReadonlyArray<{ id: string; name: string }>;
+  channels?: ReadonlyArray<{ id: string; name: string }>;
   /** 네임스페이스와 종류가 정해졌을 때 이름을 찾는다 */
   names?: (namespace: string, group: string, resource: string, prefix: string) => Promise<string[]>;
   /** 지금 시각 (만료 추천에 쓴다) */
@@ -42,6 +44,9 @@ const RESOURCE_KEYS: ReadonlyArray<Suggestion> = [
   { label: "owner", detail: "만든 워크로드: apps/deployments/web" },
   { label: "key", detail: "ConfigMap·Secret 키" },
   { label: "unit", detail: "관리 영역 ID (관리 권한만)" },
+  { label: "channel", detail: "채널 하나 (channel.* 권한만)" },
+  { label: "severity", detail: "이 심각도의 알림만 (channel 과 함께)" },
+  { label: "source", detail: "이 출처의 알림만 (channel 과 함께)" },
 ];
 
 /** 같은 대상(목록의 한 항목)에 이미 적힌 값. 이름 추천에 쓴다. */
@@ -89,6 +94,12 @@ function valueOptions(key: string, siblings: Siblings, prefix: string, hints: Po
       if (picked) return hints.names(ns, picked.group, picked.resource, typed[2] ?? "").then((names) => names.map((n) => ({ label: `${picked.group}/${picked.resource}/${n}`, detail: picked.kind })));
       return workloads.map((k) => ({ label: `${k.group}/${k.resource}/`, detail: `${k.kind}: 이어서 이름을 고릅니다` }));
     }
+    case "channel":
+      return (hints.channels ?? []).map((c) => ({ label: c.id, detail: c.name }));
+    case "severity":
+      return ["critical", "high", "warning", "medium", "low", "info"].map((label) => ({ label }));
+    case "source":
+      return Object.entries(ALERT_SOURCES).map(([label, detail]) => ({ label, detail }));
     case "unit":
       return hints.units.map((u) => ({ label: u.id, detail: u.name }));
     case "expires":

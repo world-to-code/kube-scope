@@ -238,7 +238,7 @@ export function Details({
   return (
     <div className="grid gap-4 border-t border-line bg-raised px-4 py-4 lg:grid-cols-2">
       <Table
-        title="누가"
+        title="사용자"
         rows={[
           ["그때 이름", e.actor],
           ["지금 이름", e.actorNow && e.actorNow !== e.actor ? e.actorNow : ""],
@@ -266,7 +266,7 @@ export function Details({
         ]}
       />
       <Table
-        title="무엇을, 언제"
+        title="작업과 시각"
         rows={[
           ["작업", actionText(e.action, me.catalog)],
           ["작업 코드", <span className="font-mono text-xs">{e.action}</span>],
@@ -395,7 +395,7 @@ export function Details({
         ]}
       />
       <Table
-        title="어떻게"
+        title="접속 방법"
         rows={[
           [
             "IP 주소",

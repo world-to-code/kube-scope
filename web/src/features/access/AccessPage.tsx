@@ -9,7 +9,7 @@ import { accessDirectoryQuery, accessMeQuery, accessRequestsQuery, meQuery } fro
 import type { AccessDirectory, AccessGrant, AccessMe, AccessUnit, AccessUser } from "../../api/types";
 import { Combobox } from "../../components/Combobox";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
-import { abilitiesOf, dependents, grantsOf, KIND_TEXT, presence, type Kind } from "../../lib/access";
+import { abilitiesOf, dependents, grantsOf, hasFeature, KIND_TEXT, presence, type Kind } from "../../lib/access";
 import { MoreIcon } from "../../components/icons";
 import { useNow } from "../../lib/clock";
 import { formatRelative } from "../../lib/time";
@@ -325,7 +325,7 @@ function Detail({ me, d, now, kind, id }: { me: AccessMe; d: AccessDirectory; no
       >
         {giving ? (
           <EditorSheet title={`${item.name}에게 권한 주기·고치기`} onClose={() => setGiving(false)}>
-            <PolicyEditor me={me} units={d.units} who={item.name} target={kind === "user" ? { user: id } : { group: id }} existing={grants} canRevoke={can("grant.revoke")} onDone={() => setGiving(false)} />
+            <PolicyEditor me={me} units={d.units} target={kind === "user" ? { user: id } : { group: id }} existing={grants} canRevoke={can("grant.revoke")} onDone={() => setGiving(false)} />
           </EditorSheet>
         ) : null}
         {user?.root ? (
@@ -522,13 +522,14 @@ export default function AccessPage() {
   if (!me.data || !directory.data) return <SkeletonRows />;
 
   // 메뉴의 "연결" 로 들어오면 바깥과 잇는 것만, "권한" 으로 들어오면 사람과 권한만 보인다.
-  const links = me.data.root && LINK_TABS.has(params.get("view") ?? "");
+  const linkTabs: ReadonlyArray<{ key: Tab; label: string }> = [
+    ...(hasFeature(me.data, "setting.github") ? [{ key: "github" as const, label: "저장소 (GitHub)" }] : []),
+    ...(hasFeature(me.data, "setting.clusters") ? [{ key: "clusters" as const, label: "클러스터" }] : []),
+    ...(me.data.root ? [{ key: "integrations" as const, label: "연동" }] : []),
+  ];
+  const links = linkTabs.length > 0 && LINK_TABS.has(params.get("view") ?? "");
   const tabs: ReadonlyArray<{ key: Tab; label: string }> = links
-    ? [
-        { key: "github", label: "저장소 (GitHub)" },
-        { key: "clusters", label: "클러스터" },
-        { key: "integrations", label: "연동" },
-      ]
+    ? linkTabs
     : [
         { key: "manage", label: "사용자와 그룹" },
         ...(directory.data.units.length > 0 ? [{ key: "roles" as const, label: "역할" }] : []),
@@ -540,7 +541,7 @@ export default function AccessPage() {
     const actor = params.get("actor");
     return <Navigate replace to={`/audit?kind=all${actor ? `&actor=${encodeURIComponent(actor)}` : ""}`} />;
   }
-  const fallback: Tab = directory.data.units.length > 0 ? "manage" : "mine";
+  const fallback: Tab = links ? (linkTabs[0]?.key ?? "mine") : directory.data.units.length > 0 ? "manage" : "mine";
   const tab = tabs.find((t) => t.key === params.get("view"))?.key ?? fallback;
   const patch = (name: string, value: string) =>
     setParams((prev) => {

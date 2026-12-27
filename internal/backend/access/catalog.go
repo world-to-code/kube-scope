@@ -132,27 +132,27 @@ var Catalog = map[Permission]Info{
 	ResourceYAML:    {Label: "YAML 보기", Help: "지금 클러스터에 있는 YAML 원문", Implies: view, Roles: []string{"kubescope-user-yaml-read"}, Ready: true},
 	ResourceCreate:  {Label: "만들기", Help: "YAML 로 새 리소스 만들기", Roles: []string{"kubescope-user-workload-create", "kubescope-user-resource-create"}, Change: true, Ready: true},
 	ResourcePatch:   {Label: "YAML 수정", Help: "이미지, 환경 변수, 리소스 요청량 등 YAML 고치기", Implies: []Permission{ResourceYAML}, Roles: []string{"kubescope-user-workload-edit", "kubescope-user-resource-edit"}, Change: true, Ready: true},
-	ResourceDelete:  {Label: "삭제", Help: "리소스 지우기. Pod 를 지우면 워크로드가 새로 만든다", Implies: view, Roles: []string{"kubescope-user-pod-delete", "kubescope-user-resource-delete"}, Change: true, Ready: true},
+	ResourceDelete:  {Label: "삭제", Help: "리소스 지우기. Pod 를 지우면 워크로드가 새로 만듭니다", Implies: view, Roles: []string{"kubescope-user-pod-delete", "kubescope-user-resource-delete"}, Change: true, Ready: true},
 	WorkloadScale:   {Label: "크기 조정", Help: "레플리카 수 바꾸기", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets"}, Roles: []string{"kubescope-user-workload-scale"}, Change: true, Ready: true},
 	WorkloadRestart: {Label: "재시작", Help: "Pod 를 차례로 새로 띄우기 (rollout restart)", Implies: view, Resources: []string{"apps/deployments", "apps/statefulsets", "apps/daemonsets"}, Roles: []string{"kubescope-user-workload-restart"}, Change: true, Ready: true},
 	PodLogs:         {Label: "로그 보기", Help: "컨테이너 로그를 실시간으로, 재시작 전 것까지", Implies: view, Resources: podOnly, Roles: []string{"kubescope-user-pod-logs"}, Ready: true},
 	PodMetrics:      {Label: "사용량 보기", Help: "CPU, 메모리 사용량 그래프", Implies: view, Resources: podOnly, Ready: true},
-	PodExec:         {Label: "터미널 접속(exec)", Help: "컨테이너 안에서 셸 열기. 친 명령은 감사 기록에 남는다", Implies: view, Resources: podOnly, Roles: []string{"kubescope-user-pod-exec"}, Change: true, Ready: true},
+	PodExec:         {Label: "터미널 접속(exec)", Help: "컨테이너 안에서 셸 열기. 친 명령은 감사 기록에 남습니다", Implies: view, Resources: podOnly, Roles: []string{"kubescope-user-pod-exec"}, Change: true, Ready: true},
 	ConfigKeys:      {Label: "ConfigMap 키 이름 보기", Help: "값은 빼고 키 이름만", Keyed: true, Resources: configs, Implies: view, Ready: true},
 	ConfigValues:    {Label: "ConfigMap 값 보기", Help: "키에 든 값", Keyed: true, Resources: configs, Implies: []Permission{ConfigKeys}, Roles: []string{"kubescope-user-configmap-read"}, Ready: true},
 	ConfigEdit:      {Label: "ConfigMap 값 수정", Help: "키의 값 고치기", Keyed: true, Resources: configs, Implies: []Permission{ConfigValues}, Roles: []string{"kubescope-user-configmap-edit"}, Change: true, Ready: true},
 	// Secret 은 수집하지 않는다. 보는 순간 live 가 사용자의 신원으로 읽고, 보호하는 네임스페이스에는 역할을 연결하지 않는다.
 	// 최고 관리자도 권한을 받아야 본다 (Explicit).
-	SecretView:   {Label: "Secret 목록 보기", Help: "이름, 종류, 키 개수. 값은 보이지 않는다", Resources: secrets, Roles: []string{RoleSecretList}, Ready: true, Explicit: true},
-	SecretValues: {Label: "Secret 값 보기", Help: "키 하나씩 열어 보기. 열 때마다 감사 기록에 남는다", Keyed: true, Resources: secrets, Implies: []Permission{SecretView}, Roles: []string{RoleSecretRead}, Ready: true, Explicit: true},
+	SecretView:   {Label: "Secret 목록 보기", Help: "이름, 종류, 키 개수. 값은 보이지 않습니다", Resources: secrets, Roles: []string{RoleSecretList}, Ready: true, Explicit: true},
+	SecretValues: {Label: "Secret 값 보기", Help: "키 하나씩 열어 보기. 열 때마다 감사 기록에 남습니다", Keyed: true, Resources: secrets, Implies: []Permission{SecretView}, Roles: []string{RoleSecretRead}, Ready: true, Explicit: true},
 	// 노드는 네임스페이스가 없어 ClusterRoleBinding 으로 연결한다 (ClusterWide). RBAC 은 모든 노드에 열리고 이름은 KubeScope 가 좁힌다.
 	NodeCordon: {Label: "노드 배치 멈춤·재개 (cordon)", Help: "새 Pod 가 뜨지 않게 막고 다시 열기", Implies: view, Resources: nodes, Roles: []string{RoleNodeCordon}, Change: true, Ready: true},
 	// nodes/proxy 는 kubelet API 전체로 가는 문이라(Pod exec 포함) 바꾸는 권한처럼 만료를 꼭 정한다. live 는 /logs/ 만 부른다.
 	NodeLogs: {Label: "노드 로그 보기 (kubelet, 런타임)", Help: "kubelet 과 컨테이너 런타임의 로그", Implies: view, Resources: nodes, Roles: []string{RoleNodeLogs}, Change: true, Ready: true},
 	// 노드 root 셸은 사용자 신원에 RBAC 을 주지 않는다. live 의 별도 서비스 계정이 전용 네임스페이스에 Pod 를 띄운다.
-	NodeShell: {Label: "긴급 노드 셸 (root)", Help: "노드의 root 셸. 요청하고 다른 사람이 승인해야 열린다", Implies: view, Resources: nodes, Change: true, Ready: true, RequestOnly: true, MaxMinutes: 30},
+	NodeShell: {Label: "긴급 노드 셸 (root)", Help: "노드의 root 셸. 요청하고 다른 사람이 승인해야 열립니다", Implies: view, Resources: nodes, Change: true, Ready: true, RequestOnly: true, MaxMinutes: 30},
 	// kubectl 이 사용자의 신원으로 그대로 API 를 부르므로, 바꾸는 권한처럼 만료를 꼭 정한다. 받는 네임스페이스 밖의 요청은 live 의 프록시가 막는다.
-	TerminalKubectl: {Label: "kubectl 터미널", Help: "브라우저에서 kubectl 쓰기. 명령마다 해당 권한도 있어야 한다", Resources: spaces, Change: true, Ready: true},
+	TerminalKubectl: {Label: "kubectl 터미널", Help: "브라우저에서 kubectl 쓰기. 명령마다 해당 권한도 있어야 합니다", Resources: spaces, Change: true, Ready: true},
 	NodeDrain:       {Label: "노드 비우기 (drain)", Help: "노드의 Pod 를 다른 노드로 옮기기", Implies: []Permission{NodeCordon}, Resources: nodes, Roles: []string{RoleNodeDrain}, Change: true, Ready: true},
 
 	// 예전의 쿠버네티스 권한. 이제 위의 권한(Roles)에서 저절로 연결하므로 줄 수 없고(Ready 아님), 남은 것은 연결하지 않는다.
@@ -185,7 +185,7 @@ var Catalog = map[Permission]Info{
 	GroupCreate:  {Label: "그룹 만들기", Help: "이 영역에 새 그룹 만들기", Management: true, Implies: []Permission{GroupView}, Ready: true},
 	GroupUpdate:  {Label: "그룹 이름 바꾸기", Help: "그룹 이름 바꾸기", Management: true, Implies: []Permission{GroupView}, Ready: true},
 	GroupDelete:  {Label: "그룹 삭제", Help: "그룹과 받은 권한 지우기", Management: true, Implies: []Permission{GroupView}, Ready: true},
-	MemberAdd:    {Label: "그룹에 사용자 추가", Help: "그룹에 사용자 넣기. 그룹의 권한을 함께 받는다", Management: true, Implies: []Permission{GroupView, UserView}, Ready: true},
+	MemberAdd:    {Label: "그룹에 사용자 추가", Help: "그룹에 사용자 넣기. 그룹의 권한을 함께 받습니다", Management: true, Implies: []Permission{GroupView, UserView}, Ready: true},
 	MemberRemove: {Label: "그룹에서 사용자 빼기", Help: "그룹에서 사용자 빼기", Management: true, Implies: []Permission{GroupView, UserView}, Ready: true},
 	GrantView:    {Label: "준 권한 보기", Help: "누가 어떤 권한을 받았는지", Management: true, Ready: true},
 	GrantCreate:  {Label: "권한 주기", Help: "자기가 나눠 줄 수 있는 권한을 다른 사람에게 주기", Management: true, Implies: []Permission{GrantView}, Ready: true},
@@ -204,7 +204,7 @@ var Catalog = map[Permission]Info{
 	SettingGitHub:   {Label: "GitHub 연결 설정", Help: "GitHub App 연결과 해제", Management: true, Use: true, Top: true, Ready: true},
 
 	ChannelView:   {Label: "채널 글 보기", Help: "채널에 온 알림과 챗봇 글, 대화", Management: true, Use: true, Channel: true, Alerts: true, Ready: true},
-	ChannelAsk:    {Label: "챗봇에게 묻기", Help: "채널에서 질문하기. 답은 묻는 사람의 권한 안에서만 나온다", Management: true, Use: true, Channel: true, Alerts: true, Implies: []Permission{ChannelView}, Ready: true}, // 질문만 (조치 승인은 Slack)
+	ChannelAsk:    {Label: "챗봇에게 묻기", Help: "채널에서 질문하기. 답은 묻는 사람의 권한 안에서만 나옵니다", Management: true, Use: true, Channel: true, Alerts: true, Implies: []Permission{ChannelView}, Ready: true}, // 질문만 (조치 승인은 Slack)
 	ChannelEdit:   {Label: "채널 이름·받는 조건 바꾸기", Help: "이름, 설명, 채널로 보낼 알림의 조건", Management: true, Use: true, Channel: true, Implies: []Permission{ChannelView}, Ready: true},
 	ChannelHook:   {Label: "채널 받는 토큰 관리", Help: "외부에서 이 채널로 글을 보내는 토큰 만들기·지우기", Management: true, Use: true, Channel: true, Implies: []Permission{ChannelView}, Ready: true},
 	ChannelManage: {Label: "채널 만들기·지우기", Help: "새 채널 만들기, 채널과 기록 지우기", Management: true, Use: true, Channel: true, Implies: []Permission{ChannelEdit, ChannelHook}, Ready: true},

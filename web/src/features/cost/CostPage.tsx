@@ -18,6 +18,7 @@ import { basisOf, coresQuantity, memoryQuantity, priceDelta, workloadDelta } fro
 import { CenterDialog, DialogActions } from "../../components/CenterDialog";
 import { Drawer } from "../../components/Drawer";
 import { IdleIcon, NamespacesIcon, OrphanIcon, SavingsIcon } from "../../components/icons";
+import { hasFeature } from "../../lib/access";
 
 type View = "savings" | "namespaces" | "storage" | "nodes";
 const VIEW_ICON: Record<View, typeof SavingsIcon> = { savings: SavingsIcon, namespaces: NamespacesIcon, storage: OrphanIcon, nodes: IdleIcon };
@@ -523,7 +524,7 @@ export default function CostPage() {
         title="비용"
         note={`요청량 기준 한 달(730시간) 추정${namespace ? ` · ${namespaceLabel(namespace)}` : ""}`}
         actions={
-          me.data?.root && !editing ? (
+          hasFeature(me.data, "setting.cost") && !editing ? (
             <button type="button" className={BUTTON} onClick={() => setEditing(true)}>
               단가 바꾸기
             </button>

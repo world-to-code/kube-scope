@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { accessMeQuery, githubMeQuery } from "../../api/queries";
 import { startGitHubLink } from "../../lib/githubLink";
 import { useChange } from "../../lib/useChange";
+import { hasFeature } from "../../lib/access";
 import { appForRepo } from "./fixFlow";
 
 /**
@@ -15,7 +16,7 @@ export function GitHubViewer({ repo, className = "" }: { repo: string; className
   const app = appForRepo(me.data?.apps ?? [], repo);
   const access = useQuery({ ...accessMeQuery(), retry: false });
   if (!me.data) return null;
-  const root = access.data?.root === true;
+  const root = hasFeature(access.data, "setting.github");
   // 이 화면에서 리뷰를 쓸 수 없는 까닭과 할 일 (최고 관리자만 연결 화면을 연다)
   const blocked = !me.data.available
     ? "GitHub App 이 연결되지 않아 PR 리뷰는 GitHub 에서만 쓸 수 있습니다."

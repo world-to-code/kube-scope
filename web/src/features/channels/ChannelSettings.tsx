@@ -14,6 +14,7 @@ import { useNow } from "../../lib/clock";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { useDebouncedCallback } from "../../lib/hooks";
+import { channelRights } from "../../lib/access";
 import { BUTTON, Confirm, FIELD, Failure, PRIMARY } from "../access/parts";
 
 /** 공용 입력 칸에서 w-full 을 뺀 것. 둘 다 두면 w-full 이 이긴다. */
@@ -47,7 +48,6 @@ const LABELS = [
   "node",
 ];
 
-/** 채널 설정 (channel.manage). "기타 알림" 에서는 연결 조건으로 나누는 받는 토큰만 다룬다. */
 /** 받는 토큰이 곧 만료된다고 볼 때 (14일) */
 const SOON_MS = 14 * 86_400_000;
 
@@ -76,9 +76,11 @@ const VIEWS: { key: SettingsView; label: string }[] = [
 
 /** 채널 설정 탭 셋. 고른 탭은 주소의 view 에 남는다 (예전 링크의 focus=hooks 도 받는 토큰으로). */
 function SettingsTabs({ channel }: { channel: Channel }) {
+  const rights = channelRights(channel);
+  const views = VIEWS.filter((v) => ({ general: rights.edit, hooks: rights.hook, delete: rights.remove })[v.key]);
   const [params, setParams] = useSearchParams();
   const asked = params.get("view") ?? (params.get("focus") === "hooks" ? "hooks" : "general");
-  const view: SettingsView = VIEWS.some((v) => v.key === asked) ? (asked as SettingsView) : "general";
+  const view: SettingsView = views.find((v) => v.key === asked)?.key ?? views[0]?.key ?? "general";
   const go = (v: SettingsView) =>
     setParams(
       (p) => {
@@ -93,7 +95,7 @@ function SettingsTabs({ channel }: { channel: Channel }) {
   return (
     <>
       <div role="tablist" aria-label="채널 설정" className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]">
-        {VIEWS.map((v) => (
+        {views.map((v) => (
           <button
             key={v.key}
             type="button"

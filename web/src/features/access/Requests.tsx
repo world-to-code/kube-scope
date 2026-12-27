@@ -77,12 +77,12 @@ function RequestForm({ me, ttlHours, onDone }: { me: AccessMe; ttlHours: number;
       <p className="border-b border-line py-3 text-xs leading-5 text-ink-3">
         {`그 권한을 줄 수 있는 다른 관리자가 승인하면 바로 생기고, 정한 시간이 지나면 저절로 사라집니다. ${ttlHours}시간 안에 결정되지 않으면 요청이 만료됩니다.`}
       </p>
-      <Row title="무엇에" hint="종류를 먼저 고르면 그 종류에 쓸 수 있는 할 일만 나옵니다.">
+      <Row title="대상" hint="종류를 먼저 고르면 그 종류에 쓸 수 있는 권한만 나옵니다.">
         <TargetFields scope={scope} keyed={chosen?.keyed ?? false} label="요청할 대상" onChange={setScope} />
       </Row>
-      <Row title="무엇을 할 수 있게">
+      <Row title="권한">
         <label className="flex max-w-md flex-col gap-1 text-sm font-semibold text-ink-2">
-          <select aria-label="할 일" value={permission} onChange={(e) => setPermission(e.target.value)} className={`${FIELD} font-normal`}>
+          <select aria-label="요청할 권한" value={permission} onChange={(e) => setPermission(e.target.value)} className={`${FIELD} font-normal`}>
             <option value="">{resource ? "고르세요" : "먼저 종류를 고르세요"}</option>
             {options.map((p) => (
               <option key={p.id} value={p.id}>
@@ -90,9 +90,10 @@ function RequestForm({ me, ttlHours, onDone }: { me: AccessMe; ttlHours: number;
               </option>
             ))}
           </select>
+          {chosen?.help ? <span className="text-xs leading-5 font-normal text-ink-3">{chosen.help}</span> : null}
         </label>
       </Row>
-      <Row title="얼마 동안" hint={chosen?.maxMinutes ? `이 할 일은 ${minutesText(chosen.maxMinutes)}까지만 요청할 수 있습니다.` : "승인된 때부터 셉니다."}>
+      <Row title="기간" hint={chosen?.maxMinutes ? `이 권한은 ${minutesText(chosen.maxMinutes)}까지만 요청할 수 있습니다.` : "승인된 때부터 셉니다."}>
         <div role="group" aria-label="쓸 시간" className="flex flex-wrap gap-1.5">
           {durations.map(([v, label]) => (
             <button key={v} type="button" aria-pressed={span === v} onClick={() => setMinutes(v)} className={pill(span === v)}>

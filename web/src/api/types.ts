@@ -1222,6 +1222,10 @@ export interface Me {
 /** 관리 권한이면 unit 만, 리소스 권한이면 나머지를 쓴다. "*" 는 모든 값, namespace 의 "" 는 클러스터 범위 리소스. */
 export interface AccessScope {
   unit?: string;
+  /** 채널 하나 (channel.* 권한). namespace, severity, source 로 볼 수 있는 알림을 좁힌다 (빈 값은 모두) */
+  channel?: string;
+  severity?: string;
+  source?: string;
   namespace: string;
   group: string;
   resource: string;
@@ -1488,6 +1492,16 @@ export interface AccessPermission {
   requestOnly?: boolean;
   /** 요청할 수 있는 가장 긴 시간(분) */
   maxMinutes?: number;
+  /** 이 권한으로 되는 일 */
+  help?: string;
+  /** 사람을 관리하지 않는, 기능을 쓰는 권한 (채널, 감사 기록, 보안 관제, 설정) */
+  use?: boolean;
+  /** 맨 위 관리 영역에만 준다 */
+  top?: boolean;
+  /** 채널 하나에 줄 수 있다 */
+  channel?: boolean;
+  /** 채널에서 볼 수 있는 알림을 좁힐 수 있다 */
+  alerts?: boolean;
 }
 
 /** 쿠버네티스 권한을 실제로 연결한 상태. none 은 받을 사람이 없는 것이다. */
@@ -1506,6 +1520,8 @@ export interface AccessGrant {
   cluster?: ClusterState;
   /** 역할의 할당으로 받았으면 그 할당. 따로 거둘 수 없고 할당을 거둔다 */
   assignment?: string;
+  /** 채널 하나에 준 권한이면 그 채널의 이름 */
+  channelName?: string;
 }
 
 /** 역할: 미리 만든 권한 묶음. 관리 영역 하나에 속한다. 네임스페이스가 "{namespace}" 인 대상은 할당할 때 정한다. */
@@ -1620,6 +1636,8 @@ export interface AccessMe {
   catalog: AccessPermission[];
   /** 실시간 조회를 함께 배포했는지 */
   live?: boolean;
+  /** 지금 쓸 수 있는 기능 권한 (감사 기록, 보안 관제, 설정). 메뉴와 단추를 정하는 데 쓴다 */
+  features?: string[];
 }
 
 /** 누른 순간에 읽은 ConfigMap 키 하나의 값. binary 면 value 는 base64. */
@@ -1685,6 +1703,8 @@ export interface SecretKeys {
 export interface AccessUnit {
   id: string;
   parent: string;
+  /** 맨 위 영역 */
+  top?: boolean;
   name: string;
   can: string[];
 }
@@ -1868,10 +1888,17 @@ export interface Channel {
   routes: ChannelRoute[] | null;
   unread: number;
   firing: number;
+  /** 채널을 지울 수 있다 */
   canManage: boolean;
+  /** 이름과 연결 조건을 바꿀 수 있다 */
+  canEdit?: boolean;
+  /** 받는 토큰을 만들고 지울 수 있다 */
+  canHook?: boolean;
   canAsk: boolean;
   /** 챗봇 글의 버튼(조치 승인)을 누를 수 있다 */
   canAct?: boolean;
+  /** 있으면 이 범위에 맞는 알림만 보인다 (좁힌 권한을 받은 사람) */
+  alerts?: { namespace: string; severity: string; source: string }[];
   /** 있으면 질문방: 나만 보고, 챗봇은 내 권한으로 이 그래프의 네임스페이스 안에서만 답한다 */
   room?: RoomTarget;
 }

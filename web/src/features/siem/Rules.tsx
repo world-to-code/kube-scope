@@ -89,7 +89,7 @@ function Switch({ on, label, busy, onClick }: { on: boolean; label: string; busy
 const NOTIFY_LEVELS: SIEMSeverity[] = ["low", "medium", "high", "critical"];
 
 /** 채널로 알릴 가장 낮은 심각도. 경보는 모두 남고, 이 심각도 이상만 채널 글이 된다. */
-function NotifySetting() {
+function NotifySetting({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
   const settings = useQuery(siemSettingsQuery());
   const save = useMutation({
@@ -109,7 +109,7 @@ function NotifySetting() {
             type="button"
             role="radio"
             aria-checked={current === v}
-            disabled={save.isPending}
+            disabled={save.isPending || !canEdit}
             onClick={() => current !== v && save.mutate(v === def ? "" : v)}
             className={`h-8 rounded-full border px-3 text-sm font-semibold ${current === v ? "border-ink bg-ink text-surface" : "border-line-strong bg-surface text-ink-2 hover:text-ink"}`}
           >
@@ -135,7 +135,7 @@ function NotifySetting() {
 type Editing = { id: string } | { id: "new" } | null;
 
 /** 탐지 규칙: 기본 규칙과 직접 만든 규칙. 켜고 끄기, 기준 고치기, 조건으로 새 규칙 만들기. */
-export function Rules() {
+export function Rules({ canEdit }: { canEdit: boolean }) {
   const qc = useQueryClient();
   const rules = useQuery(siemRulesQuery());
   const [editing, setEditing] = useState<Editing>(null);
@@ -153,19 +153,21 @@ export function Rules() {
 
   return (
     <div>
-      <NotifySetting />
+      <NotifySetting canEdit={canEdit} />
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
         <p className="text-sm text-ink-2">
           {`기본 규칙 ${items.length - custom}개 · 직접 만든 규칙 ${custom}개`}
         </p>
-        <button
-          type="button"
-          className={`${PRIMARY} ml-auto`}
-          onClick={() => setEditing({ id: "new" })}
-          disabled={editing?.id === "new"}
-        >
-          규칙 만들기
-        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            className={`${PRIMARY} ml-auto`}
+            onClick={() => setEditing({ id: "new" })}
+            disabled={editing?.id === "new"}
+          >
+            규칙 만들기
+          </button>
+        ) : null}
       </div>
       {editing?.id === "new" ? (
         <EditorSheet title="새 규칙 만들기" onClose={close}>
@@ -234,19 +236,21 @@ export function Rules() {
                       <Switch
                         on={r.enabled}
                         label={`${r.title} 켜기`}
-                        busy={toggle.isPending}
+                        busy={toggle.isPending || !canEdit}
                         onClick={() => toggle.mutate(r)}
                       />
                     </td>
                     <td className={`${TD} text-right`}>
-                      <button
-                        type="button"
-                        className="text-xs font-semibold text-accent hover:underline"
-                        aria-label={`${r.title} 고치기`}
-                        onClick={() => setEditing({ id: r.id })}
-                      >
-                        고치기
-                      </button>
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-accent hover:underline"
+                          aria-label={`${r.title} 고치기`}
+                          onClick={() => setEditing({ id: r.id })}
+                        >
+                          고치기
+                        </button>
+                      ) : null}
                     </td>
                   </tr>
                   {open ? (
@@ -585,7 +589,7 @@ function RuleEditor({ rule, onDone, onCancel }: { rule?: SIEMRule; onDone: () =>
         </div>
       </Row>
 
-      <Row title="무엇을 셀지" hint="고른 칸을 모두 만족하는 이벤트를 셉니다. 한 칸 안의 값은 그 가운데 하나면 됩니다.">
+      <Row title="셀 이벤트" hint="고른 칸을 모두 만족하는 이벤트를 셉니다. 한 칸 안의 값은 그 가운데 하나면 됩니다.">
         <div className="grid gap-3 lg:grid-cols-2">
           <Toggles label="원천" options={SOURCE_TEXT} value={d.sources} onChange={set("sources")} />
           <Toggles label="분류" options={CATEGORY_TEXT} value={d.categories} onChange={set("categories")} />
@@ -609,7 +613,7 @@ function RuleEditor({ rule, onDone, onCancel }: { rule?: SIEMRule; onDone: () =>
         </label>
       </Row>
 
-      <Row title="어떻게 묶을지" hint="같은 값끼리 따로 셉니다. 사람별로 묶으면 한 사람이 기준을 넘을 때 경보가 납니다.">
+      <Row title="묶는 기준" hint="같은 값끼리 따로 셉니다. 사람별로 묶으면 한 사람이 기준을 넘을 때 경보가 납니다.">
         <label className="flex w-48 flex-col gap-1 text-xs font-semibold text-ink-2">
           묶는 기준
           <select className={FIELD} value={d.groupBy} onChange={(e) => set("groupBy")(e.target.value as SIEMGroupBy)}>
