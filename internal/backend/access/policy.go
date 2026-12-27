@@ -73,7 +73,7 @@ type State struct {
 	grants map[string]Grant
 	now    time.Time
 
-	channels    map[string]string // 채널 → 관리 영역
+	channels    map[string]ChannelRef
 	roles       map[string]RoleDef
 	assignments map[string]Assignment
 }

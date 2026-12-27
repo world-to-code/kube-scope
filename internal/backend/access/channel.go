@@ -5,10 +5,13 @@ import (
 	"strings"
 )
 
+// ChannelRef 는 채널이 속한 관리 영역과 이름이다.
+type ChannelRef struct{ Unit, Name string }
+
 // WithChannels 는 채널이 속한 관리 영역을 더한 State 를 준다. NewState 와 함께 저장된 값으로 한 번만 부른다.
 // 질문방(주인만 보는 채널)은 넣지 않는다: 권한으로 나눠 주지 않는다.
-func (s *State) WithChannels(units map[string]string) *State {
-	s.channels = units
+func (s *State) WithChannels(channels map[string]ChannelRef) *State {
+	s.channels = channels
 	return s
 }
 
@@ -21,6 +24,9 @@ func (s *State) Channels() []string {
 	slices.Sort(out)
 	return out
 }
+
+// ChannelName 은 채널의 이름이다. 권한이 가리키는 채널을 화면에 적을 때만 쓴다.
+func (s *State) ChannelName(id string) string { return s.channels[id].Name }
 
 // AlertScope 는 채널에서 볼 수 있는 알림의 범위다. 모두 비면 채널의 모든 글이다.
 type AlertScope struct {
@@ -54,12 +60,12 @@ func (s *State) validateChannel(info Info, sc Scope) error {
 
 // coversChannel 은 채널 범위 want 를 have 가 전부 포함하는지다. 좁힌 권한은 좁히지 않은 범위를 덮지 못한다.
 func (s *State) coversChannel(have, want Scope) bool {
-	unit, ok := s.channels[want.Channel]
+	ch, ok := s.channels[want.Channel]
 	if !ok {
 		return false
 	}
 	if have.Channel == "" {
-		return s.within(unit, have.Unit)
+		return s.within(ch.Unit, have.Unit)
 	}
 	return have.Channel == want.Channel &&
 		(have.Namespace == "" || want.Namespace != "" && MatchName(have.Namespace, want.Namespace)) &&

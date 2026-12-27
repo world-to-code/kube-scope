@@ -91,15 +91,18 @@ select id::text, coalesce(user_id::text, ''), coalesce(group_id::text, ''), perm
 	if err != nil {
 		return nil, err
 	}
-	type owned struct{ id, unit string }
-	list, err := collect[owned](ctx, q, `select id::text, unit_id::text from channel where unit_id is not null`,
-		func(r pgx.CollectableRow, v *owned) error { return r.Scan(&v.id, &v.unit) })
+	type owned struct {
+		id string
+		access.ChannelRef
+	}
+	list, err := collect[owned](ctx, q, `select id::text, unit_id::text, name from channel where unit_id is not null`,
+		func(r pgx.CollectableRow, v *owned) error { return r.Scan(&v.id, &v.Unit, &v.Name) })
 	if err != nil {
 		return nil, err
 	}
-	channels := make(map[string]string, len(list))
+	channels := make(map[string]access.ChannelRef, len(list))
 	for _, c := range list {
-		channels[c.id] = c.unit
+		channels[c.id] = c.ChannelRef
 	}
 	return st.WithRoles(roles, assignments).WithChannels(channels), nil
 }

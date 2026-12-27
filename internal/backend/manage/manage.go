@@ -396,6 +396,8 @@ type grantJSON struct {
 	Assignment string            `json:"assignment,omitempty"` // 역할의 할당으로 받았으면 그 할당
 	// Cluster 는 쿠버네티스 권한을 실제로 연결한 상태다: none, pending 과 store 의 상태들.
 	Cluster string `json:"cluster,omitempty"`
+	// ChannelName 은 채널 하나에 준 권한이면 그 채널의 이름이다.
+	ChannelName string `json:"channelName,omitempty"`
 }
 
 func toJSON(grants []access.Grant) []grantJSON {
@@ -420,6 +422,9 @@ func (s *Server) withStates(ctx context.Context, st *access.State, grants []acce
 	var states map[access.Binding]string
 	var namespaces []string // 관리기가 확인한 네임스페이스. 패턴은 여기서 맞는 것을 본다
 	for i, g := range grants {
+		if g.Scope.Channel != "" {
+			out[i].ChannelName = st.ChannelName(g.Scope.Channel)
+		}
 		if len(access.RolesFor(g.Permission, g.Scope.Group, g.Scope.Resource)) == 0 {
 			continue
 		}

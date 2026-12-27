@@ -7,7 +7,7 @@ import (
 )
 
 func channelState(extra ...Grant) *State {
-	return state(nil, extra...).WithChannels(map[string]string{"alerts": "part", "far": "other"})
+	return state(nil, extra...).WithChannels(map[string]ChannelRef{"alerts": {Unit: "part"}, "far": {Unit: "other"}})
 }
 
 func TestChannelScope(t *testing.T) {
