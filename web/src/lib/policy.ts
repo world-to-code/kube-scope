@@ -29,6 +29,8 @@ export function toDocument(statements: readonly AccessStatement[]) {
     resources: s.resources.map((r) =>
       r.unit
         ? { unit: r.unit }
+        : r.channel
+        ? { channel: r.channel, ...(r.namespace ? { namespace: r.namespace } : {}), ...(r.severity ? { severity: r.severity } : {}), ...(r.source ? { source: r.source } : {}) }
         : {
             ...(r.namespace === UNSET ? {} : { namespace: r.namespace }),
             ...(r.group ? { group: r.group } : {}),
@@ -107,11 +109,19 @@ function readDocument(raw: unknown): AccessStatement[] {
 }
 
 function readResource(v: unknown, at: string): AccessScope {
-  const r = object(v, at, ["unit", "namespace", "group", "resource", "name", "owner", "key"]);
+  const r = object(v, at, ["unit", "namespace", "group", "resource", "name", "owner", "key", "channel", "severity", "source"]);
   if (r.unit !== undefined) {
     if (Object.keys(r).length > 1) throw new Error(`${at}: unit 은 다른 항목과 함께 쓸 수 없습니다.`);
     return { unit: text(r, "unit", at, true), namespace: "", group: "", resource: "", name: "" };
   }
+  if (r.channel !== undefined) {
+    const other = Object.keys(r).find((k) => !["channel", "namespace", "severity", "source"].includes(k));
+    if (other) throw new Error(`${at}: channel 은 namespace, severity, source 와만 함께 씁니다 (${other}).`);
+    const severity = text(r, "severity", at, false);
+    const source = text(r, "source", at, false);
+    return { channel: text(r, "channel", at, true), namespace: text(r, "namespace", at, false), group: "", resource: "", name: "", ...(severity ? { severity } : {}), ...(source ? { source } : {}) };
+  }
+  if (r.severity !== undefined || r.source !== undefined) throw new Error(`${at}: severity 와 source 는 channel 과 함께 씁니다.`);
   if ((r.name === undefined) === (r.owner === undefined)) throw new Error(`${at}: name 과 owner 가운데 하나만 써야 합니다.`);
   const owner = text(r, "owner", at, false);
   const key = text(r, "key", at, false);
@@ -150,8 +160,8 @@ export function missing(s: AccessStatement, catalog: readonly AccessPermission[]
   const perms = s.actions.map((a) => catalog.find((p) => p.id === a));
   if (perms.some((p) => p?.change)) {
     const until = s.expires ? Date.parse(s.expires) : NaN;
-    if (Number.isNaN(until)) return "바꾸는 권한은 만료를 정해야 합니다.";
-    if (until <= Date.now()) return "만료가 이미 지났습니다.";
+    if (Number.isNaN(until)) return "바꾸는 권한은 기간을 정해야 합니다.";
+    if (until <= Date.now()) return "기간이 이미 지났습니다.";
     if (until > Date.now() + MAX_CHANGE_MS) return "바꾸는 권한은 한 번에 30일까지만 줄 수 있습니다.";
   }
   if (isCluster(s, catalog)) {
@@ -171,6 +181,7 @@ export function missing(s: AccessStatement, catalog: readonly AccessPermission[]
       if (!r.unit) return "관리 영역을 고르세요.";
       continue;
     }
+    if (r.channel) continue;
     if (!r.resource) return "리소스 종류를 고르세요.";
     if (r.namespace === UNSET) return "네임스페이스를 고르세요.";
     if (!r.name && !r.owner) return "이름이나 워크로드를 고르세요.";

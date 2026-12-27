@@ -1,6 +1,6 @@
 // docs/api.md 의 모든 엔드포인트를 목 클러스터 위에서 구현한다.
 import { LENS_KINDS } from "../src/lib/lens.ts";
-import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, ADDON_KINDS, accessRequests, CATALOG_KINDS, addonObjects } from "./access.ts";
+import { ACCESS_BINDER, ACCESS_DIR, ACCESS_ME, graphObjects, ADDON_KINDS, accessRequests, CATALOG_KINDS, addonObjects } from "./access.ts";
 import type {
   Change,
   ChangesResponse,
@@ -1065,6 +1065,10 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path === "/catalog/objects" && q.get("resource") === "customresourcedefinitions")
       return { items: ADDON_KINDS.map(([k, installer]) => ({ group: "apiextensions.k8s.io", resource: "customresourcedefinitions", namespace: "", name: `${k.resource}.${k.group}`, uid: `crd-${k.resource}`, createdAt: null, cells: {}, ...(installer ? { installer } : {}) })), nextCursor: null };
     if (path === "/catalog/kinds") return { items: [...CATALOG_KINDS, ...ADDON_KINDS.map(([k]) => k)], nextCursor: null };
+    if (path === "/catalog/objects" && !ADDON_KINDS.some(([k]) => k.group === q.get("group") && k.resource === q.get("resource"))) {
+      const all = graph(new URLSearchParams(q.get("namespace") ? { namespace: q.get("namespace") ?? "" } : {})) as { nodes: Array<{ uid: string; kind: string; namespace: string; name: string }> };
+      return { items: graphObjects(all.nodes, q.get("group"), q.get("resource"), q.get("q") ?? ""), nextCursor: null };
+    }
     if (path === "/catalog/objects") return { items: addonObjects(q.get("group") ?? "", q.get("resource") ?? "").filter((o) => nsMatcher(q)(o.namespace)), nextCursor: null };
     if (path === "/access/terminal/sessions") {
       const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();

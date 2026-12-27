@@ -104,13 +104,13 @@ function ConfirmAct({ channel, m, action, onClose }: { channel: Channel; m: Chan
         <dl className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-line bg-raised/60 px-4 py-3 text-sm">
           {target ? (
             <>
-              <dt className="text-ink-3">어디에</dt>
+              <dt className="text-ink-3">대상</dt>
               <dd className="font-semibold break-all text-ink">
                 {target} · {action.label}
               </dd>
             </>
           ) : null}
-          <dt className="text-ink-3">무엇을</dt>
+          <dt className="text-ink-3">작업</dt>
           <dd className="whitespace-pre-wrap text-ink">{(c?.text || "챗봇이 이 조치를 실행합니다.").replace(/`/g, "")}</dd>
           <dt className="text-ink-3">권한</dt>
           <dd className="text-ink-2">이 채널의 ‘챗봇 조치 승인’ 권한 있음</dd>

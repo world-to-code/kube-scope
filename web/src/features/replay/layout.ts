@@ -23,7 +23,7 @@ export const PANEL_HINT: Record<PanelId, string> = {
   scene: "생기고 사라지고 고장 나는 모습",
   lanes: "Pod 마다 한 줄, 단계별 막대",
   count: "원하는 수 · 준비됨 · 가용",
-  steps: "누가 · 무엇에 · 무슨 일을",
+  steps: "사용자 · 대상 · 작업",
   state: "커서 시각의 파드 수와 Pod 단계",
   warn: "구간 안의 경고 단계만",
 };

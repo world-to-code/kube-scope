@@ -300,10 +300,18 @@ describe("SIEMPage", () => {
     await vi.waitFor(() => expect(posted).toEqual([{ path: "DELETE /api/v1/siem/rules/custom-abc", body: null }]));
   });
 
-  it("최고 관리자가 아니면 보이지 않는다", async () => {
+  it("권한이 없으면 보이지 않는다", async () => {
     setup("/siem", { ...ME, root: false });
-    expect(
-      await screen.findByText("보안 관제는 최고 관리자만 봅니다"),
-    ).toBeTruthy();
+    expect(await screen.findByText("보안 관제를 볼 권한이 없습니다")).toBeInTheDocument();
+  });
+
+  it("받은 권한만큼만 열린다: 경보를 보기만 하면 처리와 규칙 고치기가 없다", async () => {
+    const { user } = setup("/siem?alert=7", { ...ME, root: false, features: ["siem.alert.view"] } as typeof ME);
+    await screen.findByRole("region", { name: "근거 이벤트" });
+    expect(screen.queryByRole("button", { name: "확인함" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "이벤트" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "규칙" }));
+    expect(await screen.findByRole("switch", { name: "운영 터미널 켜기" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "규칙 만들기" })).toBeNull();
   });
 });

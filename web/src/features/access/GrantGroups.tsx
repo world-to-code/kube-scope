@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AccessGrant, AccessPermission, AccessUnit } from "../../api/types";
-import { ANY, scopeText } from "../../lib/access";
+import { alertScopeText, ANY, scopeText } from "../../lib/access";
+import { AREAS, areaOf } from "../../lib/grantDraft";
 import { formatFull, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, DANGER, Failure } from "./parts";
@@ -21,25 +22,28 @@ const CLUSTER_BAD = new Set(["denied", "missing", "conflict", "error"]);
 function groupGrants(grants: readonly AccessGrant[], catalog: readonly AccessPermission[], units: readonly AccessUnit[]): Group[] {
   const groups = new Map<string, Group>();
   for (const g of grants) {
-    const cluster = catalog.find((p) => p.id === g.permission)?.cluster ?? false;
+    const p = catalog.find((v) => v.id === g.permission);
+    const area = p && areaOf(p);
     const s = g.scope;
-    const key = s.unit ? `unit:${s.unit}` : `ns:${s.namespace}`;
-    const title = s.unit
+    const key = s.channel ? `channel:${s.channel}` : s.unit ? `unit:${s.unit}` : `ns:${s.namespace}`;
+    const title = s.channel
+      ? `# ${g.channelName || "채널"}`
+      : s.unit
       ? `${units.find((u) => u.id === s.unit)?.name ?? "관리 영역"} 영역과 그 아래`
       : s.namespace === ANY
         ? "모든 네임스페이스"
         : s.namespace === ""
           ? "클러스터 범위"
           : s.namespace;
-    const target = s.unit ? "사용자·그룹 관리" : cluster ? "쿠버네티스 권한 (네임스페이스 전체)" : scopeText(s, units).split(" › ").slice(1).join(" › ");
+    const target = s.channel ? alertScopeText(s) : s.unit ? (AREAS.find((a) => a.id === area)?.label ?? "관리") : p?.cluster ? "쿠버네티스 권한 (네임스페이스 전체)" : scopeText(s, units).split(" › ").slice(1).join(" › ");
     const group = groups.get(key) ?? { key, title, rows: [] };
     const row = group.rows.find((r) => r.target === target);
     if (row) row.grants.push(g);
     else group.rows.push({ target, grants: [g] });
     groups.set(key, group);
   }
-  // 모든 네임스페이스, 패턴, 이름 순. 관리 영역은 맨 뒤.
-  const order = (g: Group) => (g.key.startsWith("unit:") ? 3 : g.title === "모든 네임스페이스" ? 0 : g.title.includes(ANY) ? 1 : 2);
+  // 모든 네임스페이스, 패턴, 이름, 채널 순. 관리 영역은 맨 뒤.
+  const order = (g: Group) => (g.key.startsWith("unit:") ? 4 : g.key.startsWith("channel:") ? 3 : g.title === "모든 네임스페이스" ? 0 : g.title.includes(ANY) ? 1 : 2);
   return [...groups.values()].sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
 }
 

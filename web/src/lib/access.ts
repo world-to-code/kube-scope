@@ -1,4 +1,5 @@
 import type {
+  Channel,
   AccessDirectory,
   AccessGrant,
   AccessMe,
@@ -58,11 +59,27 @@ export function fitsResource(p: AccessPermission, resource: string): boolean {
   return p.resources.length === 0 || p.resources.includes(resource);
 }
 
-/** 범위를 사람이 읽는 말로. */
+/** 알림 출처의 이름. 채널의 글과 같은 말을 쓴다. */
+export const ALERT_SOURCES: Record<string, string> = {
+  alertmanager: "Alertmanager",
+  chatops: "챗봇",
+  siem: "보안 관제",
+};
+
+/** 채널에서 볼 수 있는 알림의 범위. 좁히지 않았으면 "모든 알림". */
+export function alertScopeText(a: { namespace?: string; severity?: string; source?: string }): string {
+  const parts = [a.namespace, a.severity, a.source ? (ALERT_SOURCES[a.source] ?? a.source) : ""].filter(Boolean);
+  return parts.length === 0 ? "모든 알림" : `${parts.join(", ")} 알림`;
+}
+
+/** 범위를 사람이 읽는 말로. channelName 은 채널 하나에 준 권한일 때 그 이름이다. */
 export function scopeText(
   scope: AccessScope,
   units: readonly AccessUnit[],
+  channelName?: string,
 ): string {
+  if (scope.channel)
+    return `${channelName || "채널"} › ${alertScopeText(scope)}`;
   if (scope.unit)
     return `${units.find((u) => u.id === scope.unit)?.name ?? "관리 영역"} 영역과 그 아래`;
   const where =
@@ -103,9 +120,10 @@ export function grantScopeText(
   scope: AccessScope,
   catalog: readonly AccessPermission[],
   units: readonly AccessUnit[],
+  channelName?: string,
 ): string {
   if (!catalog.find((p) => p.id === permission)?.cluster)
-    return scopeText(scope, units);
+    return scopeText(scope, units, channelName);
   if (scope.namespace === ANY)
     return "모든 네임스페이스 (시스템 제외, 새로 생기는 것 포함)";
   return scope.namespace.includes(ANY)
@@ -241,6 +259,9 @@ export function presence(
 export function sameScope(a: AccessScope, b: AccessScope): boolean {
   return (
     (a.unit ?? "") === (b.unit ?? "") &&
+    (a.channel ?? "") === (b.channel ?? "") &&
+    (a.severity ?? "") === (b.severity ?? "") &&
+    (a.source ?? "") === (b.source ?? "") &&
     a.namespace === b.namespace &&
     a.group === b.group &&
     a.resource === b.resource &&
@@ -293,4 +314,16 @@ export function abilitiesOf(d: AccessDirectory, kind: "user" | "group", id: stri
   const items = [...by.values()].sort((a, b) => rank(a.where) - rank(b.where) || a.where.localeCompare(b.where));
   const roles = new Set(all.filter((g) => g.assignment).map((g) => g.assignment)).size;
   return { items, roles, direct: grantsOf(d, kind, id).filter((g) => !g.assignment).length, groups: groups.length };
+}
+
+/** 메뉴와 화면을 여는 기능 권한이 있는가. 예전 서버는 features 를 주지 않으므로 최고 관리자인지로 본다. */
+export function hasFeature(me: AccessMe | undefined, permission: string): boolean {
+  return me !== undefined && (me.root || (me.features ?? []).includes(permission));
+}
+
+/** 채널 설정에서 할 수 있는 일. 예전 서버는 canManage 만 준다. */
+export function channelRights(c: Pick<Channel, "canManage" | "canEdit" | "canHook">) {
+  const edit = c.canEdit ?? c.canManage;
+  const hook = c.canHook ?? c.canManage;
+  return { edit, hook, remove: c.canManage, any: edit || hook || c.canManage };
 }

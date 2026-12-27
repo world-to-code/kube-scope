@@ -31,6 +31,7 @@ import { BUTTON, FIELD, PRIMARY } from "../access/parts";
 import { Breakable } from "../../components/Breakable";
 import { SummaryCards, type SummaryItem } from "../../components/SummaryCards";
 import { AlertsIcon, EventsIcon, RulesIcon } from "../../components/icons";
+import { hasFeature } from "../../lib/access";
 import {
   ACTOR_KIND_TEXT,
   CATEGORY_TEXT,
@@ -173,6 +174,7 @@ function AlertLinks({ posts, events }: { posts: SIEMAlertPost[]; events: SIEMEve
 
 function AlertDetail({ id }: { id: number }) {
   const qc = useQueryClient();
+  const me = useQuery(accessMeQuery());
   const detail = useQuery(siemAlertQuery(id));
   const [note, setNote] = useState<string | null>(null);
   const change = useMutation({
@@ -189,6 +191,7 @@ function AlertDetail({ id }: { id: number }) {
       <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
     );
   const { alert, events, posts = [] } = detail.data;
+  const canHandle = hasFeature(me.data, "siem.alert.manage");
   return (
     <div className="flex flex-col gap-3 p-4">
       <AlertLinks posts={posts} events={events} />
@@ -243,7 +246,7 @@ function AlertDetail({ id }: { id: number }) {
           ) : null}
         </p>
       ) : null}
-      {alert.status === "closed" ? (
+      {alert.status === "closed" || !canHandle ? (
         alert.note ? (
           <p className="text-sm whitespace-pre-wrap text-ink">{`처리 메모: ${alert.note}`}</p>
         ) : null
@@ -256,7 +259,7 @@ function AlertDetail({ id }: { id: number }) {
               maxLength={2000}
               value={note ?? alert.note ?? ""}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="무엇을 확인했고 어떻게 처리했는지"
+              placeholder="확인한 내용과 처리한 방법"
             />
           </label>
           <div className="flex flex-wrap gap-2">
@@ -781,15 +784,17 @@ export default function SIEMPage() {
   const me = useQuery(accessMeQuery());
   const [params, setParams] = useSearchParams();
   const asked = params.get("view");
-  const info = VIEWS.find((v) => v.key === asked) ?? ALERTS;
+  const alerts = hasFeature(me.data, "siem.alert.view");
+  const views = VIEWS.filter((v) => (v.key === "events" ? hasFeature(me.data, "siem.event.view") : alerts));
+  const info = views.find((v) => v.key === asked) ?? views[0] ?? ALERTS;
   if (me.isError)
     return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
   if (!me.data) return <SkeletonRows />;
-  if (!me.data.root)
+  if (views.length === 0)
     return (
       <EmptyState
-        title="보안 관제는 최고 관리자만 봅니다"
-        hint="필요하면 최고 관리자에게 요청하세요."
+        title="보안 관제를 볼 권한이 없습니다"
+        hint="권한을 주는 관리자에게 보안 경보 보기 권한을 요청하세요."
       />
     );
   return (
@@ -797,13 +802,13 @@ export default function SIEMPage() {
       <PageHead title="보안 관제" note="흩어진 보안 기록을 모아 규칙에 걸린 것을 경보로 · 경보는 채널로도 알림" />
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="flex flex-col gap-4 p-4 sm:p-6">
-        <SIEMSummaryCards />
+        {alerts ? <SIEMSummaryCards /> : null}
         <div
           role="tablist"
           aria-label="보안 관제 보기"
           className="flex flex-wrap gap-1 border-b border-line"
         >
-          {VIEWS.map((v) => (
+          {views.map((v) => (
             <button
               key={v.key}
               type="button"
@@ -837,7 +842,7 @@ export default function SIEMPage() {
           ) : info.key === "events" ? (
             <Events key={`${params.get("outcome") ?? ""}/${params.get("days") ?? ""}`} />
           ) : (
-            <Rules />
+            <Rules canEdit={hasFeature(me.data, "siem.rule.manage")} />
           )}
         </section>
       </div>

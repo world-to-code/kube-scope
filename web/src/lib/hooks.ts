@@ -108,3 +108,13 @@ export function useChangeCount(value: string): number {
   setState(next);
   return next.count;
 }
+
+/** 입력이 delay 동안 멈춘 뒤의 값. 글자마다 서버에 묻지 않게 한다. */
+export function useDebounced<T>(value: T, delay: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const id = window.setTimeout(() => setSettled(value), delay);
+    return () => window.clearTimeout(id);
+  }, [value, delay]);
+  return settled;
+}

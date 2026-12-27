@@ -24,6 +24,7 @@ import {
   meQuery,
   metaQuery,
 } from "../api/queries";
+import { hasFeature } from "../lib/access";
 import { ClockProvider, useNow } from "../lib/clock";
 import { useMediaQuery } from "../lib/hooks";
 import { namespaceLabel } from "../lib/kinds";
@@ -354,6 +355,7 @@ function RailAdmin({
 }) {
   const location = useLocation();
   const access = useQuery({ ...accessMeQuery(), retry: false });
+  const can = (permission: string) => hasFeature(access.data, permission);
   // 클러스터와 저장소 연결은 권한이 아니라 바깥과 잇는 일이라 메뉴를 따로 둔다 (화면은 같은 경로의 다른 보기)
   const onLinks =
     location.pathname === "/access" &&
@@ -369,9 +371,9 @@ function RailAdmin({
       >
         권한
       </RailLink>
-      {access.data?.root ? (
+      {can("setting.github") || can("setting.clusters") ? (
         <RailLink
-          to={{ pathname: "/access", search: "?view=github" }}
+          to={{ pathname: "/access", search: can("setting.github") ? "?view=github" : "?view=clusters" }}
           active={onLinks}
           compact={compact}
           icon={<PlugIcon {...iconSize} />}
@@ -379,7 +381,7 @@ function RailAdmin({
           연결
         </RailLink>
       ) : null}
-      {access.data?.root ? (
+      {can("audit.view") || can("audit.questions.view") ? (
         <RailLink
           to={{ pathname: "/audit", search: "" }}
           active={location.pathname === "/audit"}
@@ -389,7 +391,7 @@ function RailAdmin({
           감사 기록
         </RailLink>
       ) : null}
-      {access.data?.root ? (
+      {can("siem.alert.view") || can("siem.event.view") ? (
         <RailLink
           to={{ pathname: "/siem", search: "" }}
           active={location.pathname === "/siem"}

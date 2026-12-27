@@ -16,6 +16,7 @@ import { useNow } from "../../lib/clock";
 import { repeatOf } from "../../lib/slackText";
 import { parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
+import { channelRights } from "../../lib/access";
 import { BUTTON, Failure } from "../access/parts";
 import { BotNotice } from "./BotNotice";
 import { IncidentCard, ThreadPanel } from "./Incident";
@@ -58,7 +59,7 @@ export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?
   const targets =
     channel.id === "unsorted"
       ? (all.data?.items ?? []).filter(
-          (c) => c.canManage && c.id !== "unsorted" && c.routes !== null,
+          (c) => channelRights(c).edit && c.id !== "unsorted" && c.routes !== null,
         )
       : [];
   const latest = recent.data?.items[0]?.id ?? 0;
@@ -224,7 +225,7 @@ export function ChannelChat({ channel, target = 0 }: { channel: Channel; target?
               <p className="font-bold text-ink">아직 들어온 글이 없습니다</p>
               <EmptyCause channel={channel} />
               <p className="max-w-md text-sm text-ink-3">
-                {channel.canManage && channel.id !== "unsorted"
+                {channelRights(channel).any && channel.id !== "unsorted"
                   ? "설정에서 연결 조건이나 받는 토큰을 정하면 알림이 여기에 쌓입니다."
                   : "알림과 챗봇의 글이 여기에 시간순으로 쌓입니다."}
                 {channel.canAsk
@@ -501,7 +502,7 @@ function Composer({
 
 /** 빈 채널에서 관리자에게: 연결 조건도 이 채널의 받는 토큰도 없으면 글이 들어올 길이 없다고 알린다. */
 function EmptyCause({ channel }: { channel: Channel }) {
-  const check = channel.canManage && channel.id !== "unsorted" && channel.routes?.length === 0;
+  const check = channelRights(channel).edit && channelRights(channel).hook && channel.id !== "unsorted" && channel.routes?.length === 0;
   const hooks = useQuery({ ...channelHooksQuery(channel.id), enabled: check });
   if (!check || !hooks.data || hooks.data.items.length > 0) return null;
   return (

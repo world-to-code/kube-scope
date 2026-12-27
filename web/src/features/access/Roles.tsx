@@ -14,7 +14,7 @@ import { useChange } from "../../lib/useChange";
 import { YamlEditor } from "../../components/YamlEditor";
 import { EditorSheet } from "./EditorSheet";
 import { GrantGroups } from "./GrantGroups";
-import { StatementFields } from "./PolicyEditor";
+import { StatementFields } from "./StatementFields";
 import { EXPIRY, localTime, pill } from "./form";
 import { BUTTON, Confirm, Failure, FIELD, PRIMARY, Row, SheetFooter } from "./parts";
 
@@ -288,11 +288,6 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
                 index={i}
                 offered={offered}
                 units={d.units}
-                held={new Map()}
-                dropped={new Set()}
-                canRevoke={false}
-                forRole
-                onHeld={() => undefined}
                 onChange={(next) => edit(statements.map((v, j) => (j === i ? next : v)))}
                 onRemove={statements.length > 1 ? () => edit(statements.filter((_, j) => j !== i)) : null}
               />
@@ -310,7 +305,7 @@ export function RoleEditor({ me, d, role, onDone }: { me: AccessMe; d: AccessDir
               ) : null}
               {canManage ? (
                 <button type="button" onClick={() => edit([...statements, { actions: [], resources: [inUnit()], delegable: false }])} className={BUTTON}>
-                  사용자·그룹 관리 권한 더하기
+                  사용자·채널·기록·설정 권한 더하기
                 </button>
               ) : null}
             </div>
@@ -577,7 +572,7 @@ export function AssignForm({ me, d, subject, who, onDone }: { me: AccessMe; d: A
         </Row>
 
         {role?.placeholder ? (
-          <Row title="어디에" hint="이 역할은 할당할 때 네임스페이스를 정합니다. team-* 처럼 쓰면 나중에 생기는 곳도 들어갑니다.">
+          <Row title="네임스페이스" hint="이 역할은 할당할 때 네임스페이스를 정합니다. team-* 처럼 쓰면 나중에 생기는 곳도 들어갑니다.">
             <Combobox
               label="할당할 네임스페이스"
               placeholder="고르거나 입력하고 Enter"
@@ -605,7 +600,7 @@ export function AssignForm({ me, d, subject, who, onDone }: { me: AccessMe; d: A
           </Row>
         ) : null}
 
-        <Row title="언제까지" hint={needsExpiry ? "바뀌는 동작이 든 역할은 만료를 꼭 정해야 하고, 30일을 넘길 수 없습니다." : "비우면 거둘 때까지 계속 씁니다."}>
+        <Row title="기간" hint={needsExpiry ? "바꾸는 권한이 든 역할은 기간을 꼭 정해야 하고, 30일을 넘길 수 없습니다." : "비우면 거둘 때까지 계속 씁니다."}>
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="만료 빨리 고르기">
             {EXPIRY.map(([label, ms]) => (
               <button key={label} type="button" onClick={() => pick({ expires: new Date(Math.floor((Date.now() + ms - 60_000) / 60_000) * 60_000).toISOString() })} className={pill(false)}>

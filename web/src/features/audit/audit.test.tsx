@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderApp } from "../../test/utils";
 import AuditPage from "./AuditPage";
@@ -297,12 +297,21 @@ describe("AuditPage", () => {
     expect(await screen.findByRole("region", { name: "터미널" })).toBeInTheDocument();
   });
 
-  it("최고 관리자가 아니면 보이지 않는다", async () => {
-    ME.root = false;
-    setup("/audit");
-    expect(
-      await screen.findByText("감사 기록은 최고 관리자만 봅니다"),
-    ).toBeTruthy();
-    ME.root = true;
+  it("권한이 없으면 보이지 않고, 챗봇 질문 권한만 있으면 그 분류만 보인다", async () => {
+    const me = ME as typeof ME & { features?: string[] };
+    me.root = false;
+    try {
+      const first = setup("/audit");
+      expect(await screen.findByText("감사 기록을 볼 권한이 없습니다")).toBeInTheDocument();
+      expect(first.asked.some((u) => u.includes("/audit/summary"))).toBe(false);
+      cleanup();
+      me.features = ["audit.questions.view"];
+      setup("/audit");
+      await screen.findByRole("tablist", { name: "감사 기록 종류" });
+      expect(within(screen.getByRole("tablist", { name: "감사 기록 종류" })).getAllByRole("tab")).toHaveLength(1);
+    } finally {
+      me.root = true;
+      delete me.features;
+    }
   });
 });

@@ -94,7 +94,7 @@ export function GrantRow({ grant, catalog, units, children }: { grant: AccessGra
           {grant.delegable ? <span className="rounded-full bg-accent-soft px-2 py-px text-xs font-bold text-accent">나눠 줄 수 있음</span> : null}
           {catalog.find((p) => p.id === grant.permission)?.ready === false ? <span className="rounded-full bg-sunken px-2 py-px text-xs font-bold text-ink-3">예전 권한, 효과 없음</span> : null}
         </p>
-        <p className="mt-0.5 text-sm break-all text-ink-2">{grantScopeText(grant.permission, grant.scope, catalog, units)}</p>
+        <p className="mt-0.5 text-sm break-all text-ink-2">{grantScopeText(grant.permission, grant.scope, catalog, units, grant.channelName)}</p>
         {grant.cluster ? <p className={`mt-0.5 text-sm font-semibold ${CLUSTER_STATE[grant.cluster].color}`}>{CLUSTER_STATE[grant.cluster].text}</p> : null}
         {expires === null ? null : <p className="tnum mt-0.5 text-xs text-ink-3">{formatFull(expires)}까지</p>}
       </div>

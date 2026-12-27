@@ -17,7 +17,7 @@ import type {
   QuestionAudit,
 } from "../../api/types";
 import { EmptyState, ErrorState, SkeletonRows } from "../../components/States";
-import { actionText } from "../../lib/access";
+import { actionText, hasFeature } from "../../lib/access";
 import {
   auditRecipient,
   browserText,
@@ -906,22 +906,26 @@ export default function AuditPage() {
   const me = useQuery(accessMeQuery());
   const directory = useQuery(accessDirectoryQuery());
   const [params, setParams] = useSearchParams();
-  const info = KINDS.find((k) => k.key === params.get("kind")) ?? SUMMARY;
+  // 요약과 분류는 감사 기록 보기, 챗봇 질문은 따로 준 권한으로 연다
+  const logs = hasFeature(me.data, "audit.view");
+  const chats = hasFeature(me.data, "audit.questions.view");
+  const kinds = KINDS.filter((k) => (k.key === "questions" ? chats : logs));
+  const info = kinds.find((k) => k.key === params.get("kind")) ?? kinds[0] ?? SUMMARY;
   const kind = info.key;
   const q = params.get("q") ?? "";
   const span = SPANS.find(([v]) => v === params.get("days"))?.[0] ?? "7";
   // 분 단위로 맞춰 같은 기간이면 같은 요청이 되게
   const [minute] = useState(() => Math.floor(Date.now() / 60_000) * 60_000);
   const from = new Date(minute - Number(span) * 86_400_000).toISOString();
-  const summary = useQuery({ ...auditSummaryQuery(from), enabled: me.data?.root === true });
+  const summary = useQuery({ ...auditSummaryQuery(from), enabled: logs });
   if (me.isError)
     return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
   if (!me.data || !directory.data) return <SkeletonRows />;
-  if (!me.data.root)
+  if (kinds.length === 0)
     return (
       <EmptyState
-        title="감사 기록은 최고 관리자만 봅니다"
-        hint="필요하면 최고 관리자에게 요청하세요."
+        title="감사 기록을 볼 권한이 없습니다"
+        hint="권한을 주는 관리자에게 감사 기록 보기 권한을 요청하세요."
       />
     );
   const go = (next: Kind) =>
@@ -981,12 +985,12 @@ export default function AuditPage() {
               aria-orientation="vertical"
               className="flex gap-1 overflow-x-auto rounded-lg border border-line bg-surface p-1.5 lg:flex-col lg:overflow-visible"
             >
-              {KINDS.map((k, i) => {
+              {kinds.map((k, i) => {
                 const c = countOf(k.key);
                 const on = kind === k.key;
                 return (
                   <Fragment key={k.key}>
-                    {i === 1 || k.key === "all" ? <span aria-hidden className="mx-2 hidden border-t border-line lg:my-1 lg:block" /> : null}
+                    {(i === 1 && logs) || k.key === "all" ? <span aria-hidden className="mx-2 hidden border-t border-line lg:my-1 lg:block" /> : null}
                     <button
                       type="button"
                       role="tab"
@@ -1022,7 +1026,7 @@ export default function AuditPage() {
               ) : (
                 <AuditOverview
                   s={summary.data}
-                  kinds={KINDS.map((k) => ({ key: k.key, label: k.label, type: KIND_TYPE[k.key] }))}
+                  kinds={kinds.map((k) => ({ key: k.key, label: k.label, type: KIND_TYPE[k.key] }))}
                   me={me.data}
                   directory={directory.data}
                   periodLabel={spanLabel}
