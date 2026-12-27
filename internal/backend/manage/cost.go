@@ -17,7 +17,7 @@ type Cost interface {
 	Clusters(ctx context.Context) ([]store.Cluster, error)
 }
 
-// costRoutes 는 단가를 보고 바꾸는 엔드포인트를 단다. 최고 관리자만 쓴다. 비용 보고서 자체는 조회 API(/api/v1/cost)에 있다.
+// costRoutes 는 단가를 보고 바꾸는 엔드포인트를 단다. setting.cost 권한이 있어야 한다. 비용 보고서 자체는 조회 API(/api/v1/cost)에 있다.
 func (s *Server) costRoutes(mux *http.ServeMux, c Cost) {
 	cluster := func(r *http.Request) (string, error) {
 		want := r.URL.Query().Get("cluster")
@@ -33,14 +33,14 @@ func (s *Server) costRoutes(mux *http.ServeMux, c Cost) {
 		}
 		return want, nil
 	}
-	mux.Handle("GET /api/v1/cost/price", s.rootOnly(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/cost/price", s.topOnly(access.SettingCost, func(r *http.Request, _ store.Actor) (any, error) {
 		id, err := cluster(r)
 		if err != nil {
 			return nil, err
 		}
 		return c.CostPrice(r.Context(), id)
 	}))
-	mux.Handle("PUT /api/v1/cost/price", s.rootOnly(func(r *http.Request, who store.Actor) (any, error) {
+	mux.Handle("PUT /api/v1/cost/price", s.topOnly(access.SettingCost, func(r *http.Request, who store.Actor) (any, error) {
 		id, err := cluster(r)
 		if err != nil {
 			return nil, err

@@ -594,11 +594,15 @@ func (s *Store) nameSteps(ctx context.Context, fixes []Fix) error {
 	return nil
 }
 
-// visibleChannels 는 볼 수 있는 채널 ID 와 이름, "기타 알림" 을 볼 수 있는지다.
-func (s *Store) visibleChannels(ctx context.Context, who Actor) ([]string, map[string]string, bool, error) {
+// visibleChannels 는 볼 수 있는 채널 ID 와 이름, "기타 알림" 을 볼 수 있는지, 채널마다 볼 수 있는 글의 범위다.
+func (s *Store) visibleChannels(ctx context.Context, who Actor) ([]string, map[string]string, bool, channelView, error) {
+	st, err := s.LoadAccess(ctx)
+	if err != nil {
+		return nil, nil, false, channelView{}, err
+	}
 	chans, err := s.Channels(ctx, who)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, false, channelView{}, err
 	}
 	ids, names, unsorted := []string{}, map[string]string{}, false
 	for _, c := range chans {
@@ -609,37 +613,40 @@ func (s *Store) visibleChannels(ctx context.Context, who Actor) ([]string, map[s
 			ids = append(ids, c.ID)
 		}
 	}
-	return ids, names, unsorted, nil
+	return ids, names, unsorted, viewOf(st, who.ID, access.ChannelView), nil
 }
 
 // 진행 글이 볼 수 있는 채널에 있거나, 초안 논의에 초대받은 수정안 ($3 = 보는 사람). 진행 글은 그 채널의 첫 것 (채널 ID 순).
 // where 에 fixSeen 을 함께 쓴다.
-const fixVisible = `
+// seen 은 채널 글의 범위(channelView.sql) 조건이다.
+func fixVisible(seen string) string {
+	return `
 from fix_proposal f
 left join access_user u on f.created_by = 'kubescope:' || u.id::text
 left join fix_member fm on fm.fix_id = f.id and fm.user_id::text = $3
 left join lateral (
   select coalesce(m.channel_id::text, '` + UnsortedChannel + `') ch, case when m.fingerprint = f.place then m.id else 0 end mid from channel_message m
   where m.kind = 'bot' and (m.fingerprint = f.place and f.place <> '' or m.thread = f.thread and f.thread <> '' and m.parent = '')
-    and (m.channel_id::text = any($1) or ($2 and m.channel_id is null))
+    and (m.channel_id::text = any($1) or ($2 and m.channel_id is null)) and ` + seen + `
   order by m.fingerprint = f.place desc, m.channel_id nulls last, m.id limit 1) v on true` + fixNews
+}
 
 const fixSeen = `(v.ch is not null or fm.user_id is not null)`
 
 // Fixes 는 볼 수 있는 수정안을 최근에 바뀐 것부터 준다 (diff 는 빼고).
 func (s *Store) Fixes(ctx context.Context, who Actor, filter FixFilter) ([]Fix, error) {
-	ids, names, unsorted, err := s.visibleChannels(ctx, who)
+	ids, names, unsorted, view, err := s.visibleChannels(ctx, who)
 	if err != nil {
 		return nil, err
 	}
 	if filter.Limit <= 0 || filter.Limit > fixListMax {
 		filter.Limit = fixListMax
 	}
-	rows, err := s.pool.Query(ctx, `select `+fixCols+`, coalesce(v.ch, '') `+fixVisible+`
+	rows, err := s.pool.Query(ctx, `select `+fixCols+`, coalesce(v.ch, '') `+fixVisible(view.sql("$9", "$3"))+`
 where `+fixSeen+` and (($8 = '' and $6 = '' and $7 = '') or exists (select 1 from jsonb_array_elements(f.targets) t
   where ($8 = '' or t->>'namespace' = $8) and ($6 = '' or t->>'kind' = $6) and ($7 = '' or t->>'name' = $7)))
   and (not $4 or not f.terminal)
-order by f.updated_at desc limit $5`, ids, unsorted, who.ID, filter.Open, filter.Limit, filter.Kind, filter.Name, filter.Namespace)
+order by f.updated_at desc limit $5`, ids, unsorted, who.ID, filter.Open, filter.Limit, filter.Kind, filter.Name, filter.Namespace, view.arg())
 	if err != nil {
 		return nil, fmt.Errorf("수정안 목록: %w", err)
 	}
@@ -663,14 +670,14 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 	if !fixID.MatchString(id) {
 		return Fix{}, access.ErrNotFound
 	}
-	ids, names, unsorted, err := s.visibleChannels(ctx, who)
+	ids, names, unsorted, view, err := s.visibleChannels(ctx, who)
 	if err != nil {
 		return Fix{}, err
 	}
 	var ch string
 	var mid int64
 	var diff, thread string
-	f, err := scanFix(s.pool.QueryRow(ctx, `select `+fixCols+`, coalesce(v.ch, ''), coalesce(v.mid, 0), f.diff, f.thread `+fixVisible+` where f.id = $4 and `+fixSeen, ids, unsorted, who.ID, id), &ch, &mid, &diff, &thread)
+	f, err := scanFix(s.pool.QueryRow(ctx, `select `+fixCols+`, coalesce(v.ch, ''), coalesce(v.mid, 0), f.diff, f.thread `+fixVisible(view.sql("$5", "$3"))+` where f.id = $4 and `+fixSeen, ids, unsorted, who.ID, id, view.arg()), &ch, &mid, &diff, &thread)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Fix{}, access.ErrNotFound
 	}
@@ -683,7 +690,7 @@ func (s *Store) FixDetail(ctx context.Context, who Actor, id string) (Fix, error
 		return Fix{}, err
 	}
 	f = one[0]
-	m, err := scanMessage(s.pool.QueryRow(ctx, `select `+messageCols+` from channel_message where id = $1`, mid))
+	m, err := scanMessage(s.pool.QueryRow(ctx, `select `+messageCols+` from channel_message m where id = $1`, mid))
 	if err == nil {
 		f.Message = &m
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -717,7 +724,7 @@ with root as (
   where kind = 'bot' and parent = '' and channel_id is not distinct from $1::uuid
     and (fingerprint = $2 and $2 <> '' or thread = $3 and $3 <> '')
   order by fingerprint = $2 desc, id limit 1)
-select `+messageCols+` from channel_message where id in (
+select `+messageCols+` from channel_message m where id in (
   select id from root
   union all
   select m.id from channel_message m join root r on m.parent = r.fingerprint and m.channel_id is not distinct from r.channel_id
@@ -754,7 +761,7 @@ func (s *Store) pressFix(ctx context.Context, who Actor, id, action string, valu
 		if !access.Catalog[access.ChannelAct].Ready {
 			return "", access.ErrDenied
 		}
-		if err := mayActFix(ctx, tx, st, who.ID, f.Channel); err != nil {
+		if err := mayActFix(ctx, tx, st, who.ID, f); err != nil {
 			return "", err
 		}
 		var raw []byte

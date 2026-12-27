@@ -29,7 +29,7 @@ type Store interface {
 	DeleteCluster(ctx context.Context, who store.Actor, id string) error
 	LoadAccess(ctx context.Context) (*access.State, error)
 	Audit(ctx context.Context, f store.AuditFilter) ([]store.AuditEntry, error)
-	AuditSummaryFrom(ctx context.Context, from time.Time) (store.AuditSummary, error)
+	AuditSummaryFrom(ctx context.Context, from time.Time, scope store.AuditScope) (store.AuditSummary, error)
 	QuestionAudits(ctx context.Context, f store.QuestionFilter) ([]store.QuestionAudit, error)
 	CreateUnit(ctx context.Context, who store.Actor, parent, name string) (string, error)
 	RenameUnit(ctx context.Context, who store.Actor, id, name string) error
@@ -542,7 +542,7 @@ func (s *Server) policy(r *http.Request, who store.Actor) (any, error) {
 			sc := res.Scope
 			if res.Namespace != nil {
 				sc.Namespace = *res.Namespace
-			} else if sc.Unit == "" {
+			} else if sc.Unit == "" && sc.Channel == "" {
 				return nil, access.ErrInvalid
 			}
 			for _, p := range st.Actions {
@@ -637,11 +637,17 @@ func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 		Explicit   bool                `json:"explicit"`    // 최고 관리자도 받아야 한다 (Secret)
 		Request    bool                `json:"requestOnly"` // 요청과 승인으로만 받는다
 		MaxMinutes int                 `json:"maxMinutes,omitempty"`
+		Help       string              `json:"help"`
+		Use        bool                `json:"use"`     // 사람을 관리하지 않는, 기능을 쓰는 권한
+		Top        bool                `json:"top"`     // 맨 위 영역에만 준다
+		Channel    bool                `json:"channel"` // 채널 하나에 줄 수 있다
+		Alerts     bool                `json:"alerts"`  // 채널의 알림 범위를 붙일 수 있다
 	}
 	catalog := []item{}
 	for id, v := range access.Catalog {
 		catalog = append(catalog, item{id, v.Label, v.Management, v.Keyed, v.Role != "", v.Change, v.Ready,
-			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...), v.Explicit, v.RequestOnly, v.MaxMinutes})
+			append([]string{}, v.Resources...), append([]access.Permission{}, v.Implies...), v.Explicit, v.RequestOnly, v.MaxMinutes,
+			v.Help, v.Use, v.Top, v.Channel, v.Alerts})
 	}
 	slices.SortFunc(catalog, func(a, b item) int { return strings.Compare(string(a.ID), string(b.ID)) })
 	mine, err := s.withStates(r.Context(), st, st.Effective(who.ID), who.ID)
@@ -649,7 +655,20 @@ func (s *Server) me(r *http.Request, who store.Actor) (any, error) {
 		return nil, err
 	}
 	slices.SortFunc(mine, func(a, b grantJSON) int { return strings.Compare(string(a.Permission), string(b.Permission)) })
-	return map[string]any{"id": who.ID, "name": who.Name, "root": st.Root(who.ID), "grants": mine, "catalog": catalog, "live": s.Live}, nil
+	return map[string]any{"id": who.ID, "name": who.Name, "root": st.Root(who.ID), "grants": mine, "catalog": catalog, "live": s.Live,
+		"features": features(st, who.ID)}, nil
+}
+
+// features 는 화면이 메뉴와 단추를 정하는 데 쓰는, 지금 쓸 수 있는 기능 권한이다 (채널은 채널마다 따로 준다).
+func features(st *access.State, user string) []access.Permission {
+	out := []access.Permission{}
+	for p, info := range access.Catalog {
+		if info.Top && st.CanTop(user, p) || p == access.AuditView && st.Audits(user) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
@@ -671,7 +690,7 @@ func (s *Server) directory(r *http.Request, who store.Actor) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"units": objects(d.Units, func(u access.Unit) any {
-		return map[string]any{"id": u.ID, "parent": u.Parent, "name": u.Name, "can": st.UnitCan(who.ID, u.ID)}
+		return map[string]any{"id": u.ID, "parent": u.Parent, "top": st.Top(u.ID), "name": u.Name, "can": st.UnitCan(who.ID, u.ID)}
 	}), "users": objects(d.Users, func(u access.User) any {
 		out := map[string]any{"id": u.ID, "unit": u.Unit, "name": u.Name, "root": u.Root, "disabled": u.Disabled, "linked": linked[u.ID], "sessions": 0}
 		if a, ok := activity[u.ID]; ok {
@@ -706,16 +725,26 @@ func (s *Server) binder(r *http.Request, who store.Actor) (any, error) {
 	return s.store.BinderStatus(r.Context())
 }
 
+// auditScope 는 user 가 볼 수 있는 감사 기록이다. 하나도 없으면 ErrDenied.
+func auditScope(st *access.State, user string) (store.AuditScope, error) {
+	if !st.Audits(user) {
+		return store.AuditScope{}, access.ErrDenied
+	}
+	people, _ := st.AuditPeople(user)
+	return store.AuditScope{People: people, NoChat: !st.CanTop(user, access.AuditQuestions)}, nil
+}
+
 func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 	st, err := s.store.LoadAccess(r.Context())
 	if err != nil {
 		return nil, err
 	}
-	if !st.Root(who.ID) {
-		return nil, access.ErrDenied
+	scope, err := auditScope(st, who.ID)
+	if err != nil {
+		return nil, err
 	}
 	q := r.URL.Query()
-	f := store.AuditFilter{Type: q.Get("type"), Outcome: q.Get("outcome"), Query: q.Get("q"), Actor: q.Get("actor"), Session: q.Get("session"), Limit: auditPage + 1}
+	f := store.AuditFilter{Type: q.Get("type"), Outcome: q.Get("outcome"), Query: q.Get("q"), Actor: q.Get("actor"), Session: q.Get("session"), Limit: auditPage + 1, AuditScope: scope}
 	if v := q.Get("before"); v != "" {
 		if f.Before, err = strconv.ParseInt(v, 10, 64); err != nil || f.Before <= 0 {
 			return nil, access.ErrInvalid
@@ -748,14 +777,15 @@ func (s *Server) audit(r *http.Request, who store.Actor) (any, error) {
 	return map[string]any{"items": items, "next": next}, nil
 }
 
-// auditSummary 는 기간 안의 감사 기록 요약이다: 종류별·시간별 수, 많이 남긴 사람, 눈여겨볼 기록. 최고 관리자만.
+// auditSummary 는 기간 안의 감사 기록 요약이다: 종류별·시간별 수, 많이 남긴 사람, 눈여겨볼 기록. 보는 사람에게 허용된 기록만 센다.
 func (s *Server) auditSummary(r *http.Request, who store.Actor) (any, error) {
 	st, err := s.store.LoadAccess(r.Context())
 	if err != nil {
 		return nil, err
 	}
-	if !st.Root(who.ID) {
-		return nil, access.ErrDenied
+	scope, err := auditScope(st, who.ID)
+	if err != nil {
+		return nil, err
 	}
 	from := time.Now().Add(-24 * time.Hour)
 	if v := r.URL.Query().Get("from"); v != "" {
@@ -763,16 +793,16 @@ func (s *Server) auditSummary(r *http.Request, who store.Actor) (any, error) {
 			return nil, access.ErrInvalid
 		}
 	}
-	return s.store.AuditSummaryFrom(r.Context(), from)
+	return s.store.AuditSummaryFrom(r.Context(), from, scope)
 }
 
-// questionAudit 는 챗봇에게 한 질문과 챗봇이 그걸로 한 일(비용, 호출, 시간, 도구)이다. 최고 관리자만.
+// questionAudit 는 챗봇에게 한 질문과 챗봇이 그걸로 한 일(비용, 호출, 시간, 도구)이다. audit.questions.view 가 있어야 한다.
 func (s *Server) questionAudit(r *http.Request, who store.Actor) (any, error) {
 	st, err := s.store.LoadAccess(r.Context())
 	if err != nil {
 		return nil, err
 	}
-	if !st.Root(who.ID) {
+	if !st.CanTop(who.ID, access.AuditQuestions) {
 		return nil, access.ErrDenied
 	}
 	q := r.URL.Query()

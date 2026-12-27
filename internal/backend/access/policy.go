@@ -20,8 +20,13 @@ var (
 )
 
 // Scope 는 권한이 닿는 범위다. 관리 권한은 Unit 만, 리소스 권한은 나머지만 쓴다.
+// 채널 권한은 Unit 이나 Channel 하나를 쓰고, Channel 이면 Namespace·Severity·Source 로 알림을 좁힐 수 있다 (빈 값은 모두).
 type Scope struct {
 	Unit string `json:"unit,omitempty"`
+
+	Channel  string `json:"channel,omitempty"`
+	Severity string `json:"severity,omitempty"`
+	Source   string `json:"source,omitempty"`
 
 	// Namespace 의 빈 값은 클러스터 범위 리소스, Any 는 네임스페이스가 있는 리소스 전부다. 둘은 서로를 포함하지 않는다.
 	Namespace string `json:"namespace"`
@@ -68,6 +73,7 @@ type State struct {
 	grants map[string]Grant
 	now    time.Time
 
+	channels    map[string]string // 채널 → 관리 영역
 	roles       map[string]RoleDef
 	assignments map[string]Assignment
 }
@@ -105,7 +111,10 @@ func (s *State) Validate(p Permission, sc Scope) error {
 		return ErrInvalid
 	}
 	if info.Management {
-		if _, ok := s.units[sc.Unit]; !ok || sc != (Scope{Unit: sc.Unit}) {
+		if sc.Channel != "" {
+			return s.validateChannel(info, sc)
+		}
+		if u, ok := s.units[sc.Unit]; !ok || sc != (Scope{Unit: sc.Unit}) || info.Top && u.Parent != "" {
 			return ErrInvalid
 		}
 		return nil
@@ -121,7 +130,7 @@ func (s *State) Validate(p Permission, sc Scope) error {
 			return ErrInvalid
 		}
 	}
-	if sc.Unit != "" || sc.Resource == "" || (sc.Name == "") == (sc.Owner == "") || info.Keyed != (sc.Key != "") {
+	if sc.Unit != "" || sc.Channel != "" || sc.Severity != "" || sc.Source != "" || sc.Resource == "" || (sc.Name == "") == (sc.Owner == "") || info.Keyed != (sc.Key != "") {
 		return ErrInvalid
 	}
 	for _, v := range []string{sc.Group, sc.Resource} { // 종류는 하나이거나 전부다
@@ -262,6 +271,9 @@ func (s *State) covers(g Grant, p Permission, sc Scope) bool {
 		return false
 	}
 	if Catalog[p].Management {
+		if sc.Channel != "" {
+			return s.coversChannel(g.Scope, sc)
+		}
 		return s.within(sc.Unit, g.Scope.Unit)
 	}
 	return MatchNamespace(g.Scope.Namespace, sc.Namespace) && Match(g.Scope.Group, sc.Group) &&
@@ -329,7 +341,7 @@ func (s *State) manages(actor string, p Permission, unit string, targets []Grant
 	}
 	return slices.ContainsFunc(s.held(actor), func(g Grant) bool {
 		return s.covers(g, p, Scope{Unit: unit}) && !slices.ContainsFunc(targets, func(t Grant) bool {
-			return Catalog[t.Permission].Management && !s.below(t.Scope.Unit, g.Scope.Unit)
+			return Catalog[t.Permission].Management && !Catalog[t.Permission].Use && !s.below(t.Scope.Unit, g.Scope.Unit)
 		})
 	})
 }
@@ -439,7 +451,7 @@ func (s *State) source(actor string, g Grant) (string, bool) {
 	for _, h := range s.held(actor) {
 		switch {
 		case !h.Delegable || !s.covers(h, g.Permission, g.Scope):
-		case Catalog[g.Permission].Management && !s.below(g.Scope.Unit, h.Scope.Unit): // 같은 급의 관리자는 만들 수 없다
+		case Catalog[g.Permission].Management && !Catalog[g.Permission].Use && !s.below(g.Scope.Unit, h.Scope.Unit): // 같은 급의 관리자는 만들 수 없다
 		case !h.Expires.IsZero() && (g.Expires.IsZero() || g.Expires.After(h.Expires)):
 		default:
 			found = append(found, h.ID)

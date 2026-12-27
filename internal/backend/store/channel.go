@@ -52,8 +52,12 @@ type Channel struct {
 	Unread      int            `json:"unread"`
 	Firing      int            `json:"firing"`
 	CanManage   bool           `json:"canManage"`
+	CanEdit     bool           `json:"canEdit"`
+	CanHook     bool           `json:"canHook"`
 	CanAsk      bool           `json:"canAsk"`
 	CanAct      bool           `json:"canAct"`
+	// Alerts 가 있으면 이 범위에 맞는 알림만 보인다 (좁힌 권한을 받은 사람).
+	Alerts []access.AlertScope `json:"alerts,omitempty"`
 	// Room 이 있으면 질문방이다: 이 사람만 보고, 이 리소스의 그래프와 네임스페이스 안에서만 챗봇이 답한다.
 	Room *RoomTarget `json:"room,omitempty"`
 }
@@ -190,16 +194,16 @@ func channelUnit(ctx context.Context, q querier, st *access.State, who, id strin
 		}
 		return "", access.ErrDenied
 	}
-	if !found || !st.Can(who, access.ChannelView, access.Scope{Unit: unit}) {
+	if !found || len(st.Alerts(who, access.ChannelView, id)) == 0 {
 		return "", access.ErrNotFound
 	}
-	if !st.Can(who, p, access.Scope{Unit: unit}) {
+	if len(st.Alerts(who, p, id)) == 0 {
 		return "", access.ErrDenied
 	}
 	return unit, nil
 }
 
-// UpdateChannel 은 이름·설명·연결 조건을 바꾼다 (channel.manage). 연결 조건은 통째로 바꾼다.
+// UpdateChannel 은 이름·설명·연결 조건을 바꾼다 (channel.edit). 연결 조건은 통째로 바꾼다.
 func (s *Store) UpdateChannel(ctx context.Context, who Actor, id, name, description string, routes []ChannelRoute) error {
 	raw, _ := json.Marshal(routes)
 	c := change{action: "channel.update", target: id, detail: map[string]any{"name": name, "description": description, "routes": json.RawMessage(raw)}}
@@ -211,7 +215,7 @@ func (s *Store) UpdateChannel(ctx context.Context, who Actor, id, name, descript
 		if err := checkRoutes(routes); err != nil {
 			return "", err
 		}
-		if _, err := channelUnit(ctx, tx, st, who.ID, id, access.ChannelManage); err != nil {
+		if _, err := channelUnit(ctx, tx, st, who.ID, id, access.ChannelEdit); err != nil {
 			return "", err
 		}
 		if _, err := tx.Exec(ctx, `update channel set name = $2, description = $3 where id::text = $1`, id, n, strings.TrimSpace(description)); err != nil {
@@ -267,7 +271,7 @@ type ChannelHook struct {
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 }
 
-// CreateHook 은 받는 토큰을 만든다. channel 이 있으면 그 채널의 channel.manage, 없으면(조건으로 나눔) 최고 관리자.
+// CreateHook 은 받는 토큰을 만든다. channel 이 있으면 그 채널의 channel.hook, 없으면(조건으로 나눔) 최고 관리자.
 func (s *Store) CreateHook(ctx context.Context, who Actor, channel, name string, ttl time.Duration) (string, ChannelHook, error) {
 	var out ChannelHook
 	token, err := newToken()
@@ -285,7 +289,7 @@ func (s *Store) CreateHook(ctx context.Context, who Actor, channel, name string,
 			if !st.Root(who.ID) {
 				return "", access.ErrDenied
 			}
-		} else if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelManage); err != nil {
+		} else if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelHook); err != nil {
 			return "", err
 		}
 		var ch *string
@@ -319,7 +323,7 @@ func (s *Store) Hooks(ctx context.Context, who Actor, channel string) ([]Channel
 		if !st.Root(who.ID) {
 			return nil, access.ErrDenied
 		}
-	} else if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelManage); err != nil {
+	} else if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelHook); err != nil {
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `
@@ -349,7 +353,7 @@ func (s *Store) RevokeHook(ctx context.Context, who Actor, id string) error {
 			if !st.Root(who.ID) {
 				return "", access.ErrNotFound
 			}
-		} else if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelManage); err != nil {
+		} else if _, err := channelUnit(ctx, tx, st, who.ID, channel, access.ChannelHook); err != nil {
 			return "", err
 		}
 		if _, err := tx.Exec(ctx, `delete from channel_hook where id::text = $1`, id); err != nil {
@@ -712,6 +716,12 @@ select exists (select 1 from channel_message where id::text = $1 and thread = $1
 			if err != nil {
 				return "", fmt.Errorf("스레드 조회: %w", err)
 			}
+			if ok && ch != nil {
+				ok, err = mayRead(ctx, tx, st, who.ID, access.ChannelAsk, channel, `m.id::text = $3`, thread)
+				if err != nil {
+					return "", err
+				}
+			}
 			if !ok {
 				return "", access.ErrInvalid
 			}
@@ -937,12 +947,13 @@ func (s *Store) Channels(ctx context.Context, who Actor) ([]Channel, error) {
 	}
 	owners := map[string]string{}
 	var owner string
+	seen := viewOf(st, who.ID, access.ChannelView)
 	rows, err := s.pool.Query(ctx, `
 select c.id::text, coalesce(c.unit_id::text, ''), coalesce(c.owner_id::text, ''), c.room, c.name, c.description,
   coalesce((select jsonb_agg(jsonb_build_object('source', r.source, 'matchers', r.matchers) order by r.id) from channel_route r where r.channel_id = c.id), '[]'),
-  (select count(*) from channel_message m where m.channel_id = c.id and m.id > coalesce((select last_id from channel_read x where x.channel_id = c.id and x.user_id::text = $1), 0)),
-  (select count(*) from channel_message m where m.channel_id = c.id and m.kind = 'alert' and m.status = 'firing')
-from channel c order by c.name`, who.ID)
+  (select count(*) from channel_message m where m.channel_id = c.id and m.id > coalesce((select last_id from channel_read x where x.channel_id = c.id and x.user_id::text = $1), 0) and `+seen.sql("$2", "$1")+`),
+  (select count(*) from channel_message m where m.channel_id = c.id and m.kind = 'alert' and m.status = 'firing' and `+seen.sql("$2", "$1")+`)
+from channel c order by c.name`, who.ID, seen.arg())
 	if err != nil {
 		return nil, fmt.Errorf("채널 조회: %w", err)
 	}
@@ -972,21 +983,24 @@ from channel c order by c.name`, who.ID)
 			}
 			continue
 		}
-		scope := access.Scope{Unit: c.Unit}
-		if !st.Can(who.ID, access.ChannelView, scope) {
+		alerts := st.Alerts(who.ID, access.ChannelView, c.ID)
+		if len(alerts) == 0 {
 			continue
 		}
-		c.CanManage = st.Can(who.ID, access.ChannelManage, scope)
-		c.CanAsk = st.Can(who.ID, access.ChannelAsk, scope) && access.Catalog[access.ChannelAsk].Ready
-		c.CanAct = st.Can(who.ID, access.ChannelAct, scope) && access.Catalog[access.ChannelAct].Ready
-		if !c.CanManage {
-			c.Routes = nil // 연결 조건은 관리하는 사람만
+		if !alerts[0].All() {
+			c.Alerts = alerts
+		}
+		can := func(p access.Permission) bool { return len(st.Alerts(who.ID, p, c.ID)) > 0 && access.Catalog[p].Ready }
+		c.CanManage, c.CanEdit, c.CanHook = can(access.ChannelManage), can(access.ChannelEdit), can(access.ChannelHook)
+		c.CanAsk, c.CanAct = can(access.ChannelAsk), can(access.ChannelAct)
+		if !c.CanEdit {
+			c.Routes = nil // 연결 조건은 바꿀 수 있는 사람만
 		}
 		out = append(out, c)
 	}
 	if st.Root(who.ID) {
 		var c Channel
-		c.ID, c.Name, c.CanManage = UnsortedChannel, "기타 알림", true
+		c.ID, c.Name, c.CanManage, c.CanEdit, c.CanHook = UnsortedChannel, "기타 알림", true, true, true
 		c.CanAsk = access.Catalog[access.ChannelAsk].Ready
 		c.CanAct = access.Catalog[access.ChannelAct].Ready
 		c.Description = "어느 채널의 연결 조건에도 맞지 않은 알림입니다. 최고 관리자만 봅니다."
@@ -1027,11 +1041,12 @@ type Message struct {
 	UpdatedAt time.Time  `json:"updatedAt"`
 }
 
+// messageCols 를 쓰는 조회는 channel_message 를 m 으로 부른다.
 const messageCols = `id, source, kind, thread, fingerprint, status, severity, title, body, labels, links, author,
-  coalesce((select u.name from access_user u where u.id::text = channel_message.author), ''), actions,
+  coalesce((select u.name from access_user u where u.id::text = m.author), ''), actions,
   (select jsonb_build_object('action', a.action_id, 'by', coalesce(u.name, ''), 'status', a.status, 'at', a.created_at)
    from channel_action a left join access_user u on u.id = a.user_id
-   where a.message_id = channel_message.id and a.created_at > channel_message.updated_at order by a.id desc limit 1),
+   where a.message_id = m.id and a.created_at > m.updated_at order by a.id desc limit 1),
   starts_at, ends_at, created_at, updated_at, parent`
 
 func scanMessage(r pgx.Row, more ...any) (Message, error) {
@@ -1071,8 +1086,9 @@ func (s *Store) Messages(ctx context.Context, who Actor, channel string, before 
 		if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelView); err != nil {
 			return nil, err
 		}
-		cond = `channel_id::text = $1`
-		args = append(args, channel)
+		seen := viewOf(st, who.ID, access.ChannelView)
+		cond = `channel_id::text = $1 and ` + seen.sql("$2", "$3")
+		args = append(args, channel, seen.arg(), who.ID)
 	}
 	if before > 0 {
 		args = append(args, before)
@@ -1084,7 +1100,7 @@ func (s *Store) Messages(ctx context.Context, who Actor, channel string, before 
 	args = append(args, limit)
 	rows, err := s.pool.Query(ctx, `
 select `+messageCols+`
-from channel_message where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len(args)), args...)
+from channel_message m where `+cond+fmt.Sprintf(` order by id desc limit $%d`, len(args)), args...)
 	if err != nil {
 		return nil, fmt.Errorf("채널 기록 조회: %w", err)
 	}

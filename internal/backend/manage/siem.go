@@ -47,30 +47,25 @@ func plain(v string, max int) bool {
 	return len(v) <= max && utf8.ValidString(v) && !strings.ContainsRune(v, 0)
 }
 
-// rootOnly 는 최고 관리자만 부를 수 있는 핸들러로 감싼다.
-func (s *Server) rootOnly(h handler) http.Handler {
+// topOnly 는 맨 위 영역에서 p 를 받은 사람(과 최고 관리자)만 부를 수 있는 핸들러로 감싼다.
+func (s *Server) topOnly(p access.Permission, h handler) http.Handler {
 	return s.wrap(func(r *http.Request, who store.Actor) (any, error) {
-		st, err := s.store.LoadAccess(r.Context())
-		if err != nil {
+		if err := s.needTop(r, who, p); err != nil {
 			return nil, err
-		}
-		if !st.Root(who.ID) {
-			return nil, access.ErrDenied
 		}
 		return h(r, who)
 	})
 }
 
-// siemRoutes 는 보안 관제 엔드포인트를 단다 (Routes 가 SIEM 이 있을 때 부른다). 모두 최고 관리자만 쓴다.
+// siemRoutes 는 보안 관제 엔드포인트를 단다 (Routes 가 SIEM 이 있을 때 부른다). 경보·이벤트·규칙마다 siem.* 권한이 있어야 한다.
 func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
-	root := s.rootOnly
 	notFound := func(err error) error {
 		if errors.Is(err, store.ErrNotFound) {
 			return access.ErrNotFound
 		}
 		return err
 	}
-	mux.Handle("GET /api/v1/siem/alerts", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/siem/alerts", s.topOnly(access.SIEMAlertView, func(r *http.Request, _ store.Actor) (any, error) {
 		q := r.URL.Query()
 		f := store.AlertFilter{Status: q.Get("status"), Severity: q.Get("severity"), Limit: siemPage + 1}
 		if !slices.Contains([]string{"", "active", "open", "ack", "closed"}, f.Status) || !slices.Contains(severities, f.Severity) {
@@ -94,7 +89,7 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return map[string]any{"items": items, "next": next}, nil
 	}))
-	mux.Handle("GET /api/v1/siem/alerts/{id}", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/siem/alerts/{id}", s.topOnly(access.SIEMAlertView, func(r *http.Request, _ store.Actor) (any, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			return nil, access.ErrNotFound
@@ -109,7 +104,7 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return map[string]any{"alert": a, "events": ev, "posts": posts}, nil
 	}))
-	mux.Handle("POST /api/v1/siem/alerts/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
+	mux.Handle("POST /api/v1/siem/alerts/{id}", s.topOnly(access.SIEMAlertManage, func(r *http.Request, who store.Actor) (any, error) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			return nil, access.ErrNotFound
@@ -134,7 +129,7 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return a, nil
 	}))
-	mux.Handle("GET /api/v1/siem/events", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/siem/events", s.topOnly(access.SIEMEventView, func(r *http.Request, _ store.Actor) (any, error) {
 		q := r.URL.Query()
 		f := store.SecurityFilter{Query: q.Get("q"), Actor: q.Get("actor"), Namespace: q.Get("namespace"), Source: q.Get("source"),
 			Category: q.Get("category"), Outcome: q.Get("outcome"), Severity: q.Get("severity"), Limit: siemPage + 1}
@@ -169,10 +164,10 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return map[string]any{"items": items, "next": next}, nil
 	}))
-	mux.Handle("GET /api/v1/siem/summary", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/siem/summary", s.topOnly(access.SIEMAlertView, func(r *http.Request, _ store.Actor) (any, error) {
 		return c.SIEMSummaryCounts(r.Context())
 	}))
-	mux.Handle("GET /api/v1/siem/rules", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/siem/rules", s.topOnly(access.SIEMAlertView, func(r *http.Request, _ store.Actor) (any, error) {
 		rules, err := c.SIEMRules(r.Context())
 		if err != nil {
 			return nil, err
@@ -193,7 +188,7 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return notFound(err)
 	}
-	mux.Handle("POST /api/v1/siem/rules", root(func(r *http.Request, who store.Actor) (any, error) {
+	mux.Handle("POST /api/v1/siem/rules", s.topOnly(access.SIEMRuleManage, func(r *http.Request, who store.Actor) (any, error) {
 		var in ruleIn
 		if err := decode(r, &in); err != nil {
 			return nil, access.ErrInvalid
@@ -204,10 +199,10 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return map[string]any{"id": id}, nil
 	}))
-	mux.Handle("GET /api/v1/siem/settings", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/siem/settings", s.topOnly(access.SIEMAlertView, func(r *http.Request, _ store.Actor) (any, error) {
 		return c.SIEMSettingsWith(r.Context(), cmp.Or(s.SIEMNotify, "medium"))
 	}))
-	mux.Handle("POST /api/v1/siem/settings", root(func(r *http.Request, who store.Actor) (any, error) {
+	mux.Handle("POST /api/v1/siem/settings", s.topOnly(access.SIEMRuleManage, func(r *http.Request, who store.Actor) (any, error) {
 		var in struct {
 			NotifyMin *string `json:"notifyMin"`
 		}
@@ -219,10 +214,10 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return c.SIEMSettingsWith(r.Context(), cmp.Or(s.SIEMNotify, "medium"))
 	}))
-	mux.Handle("GET /api/v1/siem/rules/fields", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("GET /api/v1/siem/rules/fields", s.topOnly(access.SIEMRuleManage, func(r *http.Request, _ store.Actor) (any, error) {
 		return c.SIEMRuleFields(r.Context())
 	}))
-	mux.Handle("POST /api/v1/siem/rules/preview", root(func(r *http.Request, _ store.Actor) (any, error) {
+	mux.Handle("POST /api/v1/siem/rules/preview", s.topOnly(access.SIEMRuleManage, func(r *http.Request, _ store.Actor) (any, error) {
 		var in ruleIn
 		if err := decode(r, &in); err != nil {
 			return nil, access.ErrInvalid
@@ -233,7 +228,7 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return p, nil
 	}))
-	mux.Handle("POST /api/v1/siem/rules/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
+	mux.Handle("POST /api/v1/siem/rules/{id}", s.topOnly(access.SIEMRuleManage, func(r *http.Request, who store.Actor) (any, error) {
 		var in struct {
 			Enabled *bool             `json:"enabled"`
 			Limits  *store.RuleLimits `json:"limits"`
@@ -249,7 +244,7 @@ func (s *Server) siemRoutes(mux *http.ServeMux, c SIEM) {
 		}
 		return map[string]any{"id": r.PathValue("id")}, nil
 	}))
-	mux.Handle("DELETE /api/v1/siem/rules/{id}", root(func(r *http.Request, who store.Actor) (any, error) {
+	mux.Handle("DELETE /api/v1/siem/rules/{id}", s.topOnly(access.SIEMRuleManage, func(r *http.Request, who store.Actor) (any, error) {
 		if err := c.DeleteSIEMRule(r.Context(), who, r.PathValue("id")); err != nil {
 			return nil, invalid(err)
 		}

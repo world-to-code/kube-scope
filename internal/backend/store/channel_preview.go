@@ -25,7 +25,7 @@ type RoutePreview struct {
 	Partial  bool `json:"partial,omitempty"`
 }
 
-// PreviewRoutes 는 채널 관리 권한이 있는 사람에게 routes 를 지난 days 일의 글에 대어 본다.
+// PreviewRoutes 는 채널의 받는 조건을 바꿀 수 있는 사람에게 routes 를 지난 days 일의 글에 대어 본다.
 func (s *Store) PreviewRoutes(ctx context.Context, who Actor, channel string, routes []ChannelRoute, days int) (RoutePreview, error) {
 	out := RoutePreview{Days: days}
 	if days < 1 || days > 30 {
@@ -38,7 +38,7 @@ func (s *Store) PreviewRoutes(ctx context.Context, who Actor, channel string, ro
 	if err != nil {
 		return out, err
 	}
-	if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelManage); err != nil {
+	if _, err := channelUnit(ctx, s.pool, st, who.ID, channel, access.ChannelEdit); err != nil {
 		return out, err
 	}
 	rows, err := s.pool.Query(ctx, `
