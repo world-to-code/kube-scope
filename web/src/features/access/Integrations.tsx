@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { githubQuery, integrationsQuery } from "../../api/queries";
 import type { Integration } from "../../api/types";
 import { CopyTextButton } from "../../components/CopyTextButton";
-import { ErrorState, SkeletonRows } from "../../components/States";
+import { ErrorState, SkeletonBlock } from "../../components/States";
 import { useNow } from "../../lib/clock";
 import { formatRelative, parseTime } from "../../lib/time";
 import { useBot } from "../channels/useBot";
@@ -21,47 +21,55 @@ const STATE: Record<Integration["state"], { label: string; tone: string }> = {
  */
 export function Integrations() {
   const q = useQuery(integrationsQuery());
-  if (q.isPending) return <SkeletonRows rows={5} height={64} />;
-  if (!q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  const items = [...q.data.items].sort((a, b) => order(a) - order(b));
+  const items = [...(q.data?.items ?? [])].sort((a, b) => order(a) - order(b));
   const on = items.filter((i) => i.state === "on").length;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-ink-2">
-        {`도구 연동 ${items.length}개 가운데 ${on}개가 켜져 있습니다. 도구 연동은 설치 값(Helm 의 integrations)으로 켜고, 챗봇과 GitHub App 은 화면에서 잇습니다. ‘설치됨 · 꺼짐’ 은 클러스터에 그 도구가 있지만 KubeScope 에서 켜지 않은 것입니다.`}
+        도구 연동은 설치 값(Helm 의 integrations)으로 켜고, 챗봇과 GitHub App 은 화면에서 잇습니다. ‘설치됨 · 꺼짐’ 은 클러스터에 그 도구가 있지만 KubeScope 에서 켜지 않은 것입니다.
       </p>
       <div className={GRID}>
         <OutsideLinks />
-        <ul aria-label="연동 목록" className="contents">
-          {items.map((i) => {
-            const st = STATE[i.state] ?? STATE.off;
-            return (
-              <li key={i.id} className={CARD}>
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-base font-bold text-ink">{i.name}</span>
-                  <Pill tone={st.tone}>{st.label}</Pill>
-                </div>
-                <p className="text-sm text-ink">{i.adds}</p>
-                {i.detail ? <p className="font-mono text-xs break-all text-ink-3">{i.detail}</p> : null}
-                {i.state !== "on" && i.setup ? (
-                  <div className={FOOT}>
-                    <p className="min-w-0 flex-1 text-xs text-ink-3">
-                      켜는 값 <code className="rounded bg-sunken px-1 font-mono break-all text-ink-2">{i.setup}</code>
-                    </p>
-                    <CopyTextButton text={i.setup.split(" (")[0] ?? i.setup} label="복사" />
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+        {q.isPending ? (
+          Array.from({ length: 4 }, (_, i) => <SkeletonBlock key={i} className="h-28 rounded-xl" />)
+        ) : q.data ? (
+          <ul aria-label="연동 목록" className="contents">
+            {items.map((i) => (
+              <ToolCard key={i.id} item={i} />
+            ))}
+          </ul>
+        ) : null}
       </div>
-      {q.data.builtin.length > 0 ? (
+      {q.isError && !q.data ? <ErrorState error={q.error} onRetry={() => void q.refetch()} /> : null}
+      {q.data ? <p className="text-xs text-ink-3">{`도구 연동 ${items.length}개 가운데 ${on}개가 켜져 있습니다.`}</p> : null}
+      {q.data && q.data.builtin.length > 0 ? (
         <p aria-label="늘 되는 것" className="text-xs text-ink-3">
           {`도구 없이 늘 되는 것: ${q.data.builtin.join(" · ")}`}
         </p>
       ) : null}
     </div>
+  );
+}
+
+function ToolCard({ item: i }: { item: Integration }) {
+  const st = STATE[i.state] ?? STATE.off;
+  return (
+    <li className={CARD}>
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-base font-bold text-ink">{i.name}</span>
+        <Pill tone={st.tone}>{st.label}</Pill>
+      </div>
+      <p className="text-sm text-ink">{i.adds}</p>
+      {i.detail ? <p className="font-mono text-xs break-all text-ink-3">{i.detail}</p> : null}
+      {i.state !== "on" && i.setup ? (
+        <div className={FOOT}>
+          <p className="min-w-0 flex-1 text-xs text-ink-3">
+            켜는 값 <code className="rounded bg-sunken px-1 font-mono break-all text-ink-2">{i.setup}</code>
+          </p>
+          <CopyTextButton text={i.setup.split(" (")[0] ?? i.setup} label="복사" />
+        </div>
+      ) : null}
+    </li>
   );
 }
 
@@ -109,6 +117,7 @@ function OutsideLinks() {
   const now = useNow();
   const seen = parseTime(bot?.seenAt);
   const apps = gh.data?.apps ?? [];
+  const checking = apps.some((a) => a.checking && a.installations.length === 0);
   const broken = apps.filter((a) => a.problem || a.missing.length > 0).length;
   const repos = new Set(apps.flatMap((a) => a.installations.flatMap((i) => i.repos))).size;
   return (
@@ -124,7 +133,7 @@ function OutsideLinks() {
                 : { label: "꺼짐", tone: "off" as const })}
           adds="채널에서 챗봇에게 묻기, 챗봇 글의 조치 버튼, 수정안의 PR 올리기·버리기"
           todo={
-            bot?.online ? undefined : (
+            bot == null || bot.online ? undefined : (
               <>
                 ‘기타 알림’ 설정에서 받는 토큰을 만들어 챗봇(chat-gateway)의 KUBESCOPE_HOOK_TOKEN 에 넣습니다.{" "}
                 <Link to="/channels/unsorted?tab=settings" className="font-bold text-accent hover:underline">
@@ -144,6 +153,8 @@ function OutsideLinks() {
                 ? { label: "쓸 수 없음", tone: "off" as const, detail: gh.data.reason }
                 : apps.length === 0
                   ? { label: "꺼짐", tone: "off" as const }
+                  : checking
+                    ? { label: "확인 중", tone: "off" as const, detail: `앱 ${apps.length}개` }
                   : broken > 0
                     ? { label: "확인 필요", tone: "warn" as const, detail: `앱 ${apps.length}개 중 ${broken}개에 문제나 빠진 권한` }
                     : { label: "연결됨", tone: "on" as const, detail: `앱 ${apps.length}개 · 저장소 ${repos}개` })}

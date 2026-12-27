@@ -79,6 +79,9 @@ type Server struct {
 	cache map[stateKey]*cached
 	// stateFlight 는 같은 상태를 동시에 읽는 요청을 하나로 묶는다
 	stateFlight singleflight.Group
+	// live 는 범위마다 이어 쓰는 지금 상태다 (live.go). mu 로 지킨다
+	live       map[liveKey]*liveBase
+	liveFlight singleflight.Group
 
 	usageMu sync.Mutex
 	usage   map[nodeKey]NodeUsage // 클러스터와 노드 이름 → 가장 최근 사용량
@@ -87,6 +90,11 @@ type Server struct {
 	peakMu     sync.Mutex
 	peaks      *podPeaks
 	peakFlight singleflight.Group
+
+	// costUse 는 범위마다의 24시간 사용량이다 (cost.go)
+	costUseMu  sync.Mutex
+	costUse    map[liveKey]*podUse
+	costFlight singleflight.Group
 
 	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.
 	prom       *prom.Client
@@ -475,7 +483,9 @@ func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
 	now := s.now()
 	// 지금(LIVE)을 보는 요청은 초마다 시각이 달라 매번 상태 전체를 다시 만들었다 (벤치에서 한 번에 80ms).
 	// 2초 칸으로 묶어 그 칸에서 처음 만든 상태를 함께 쓴다. 화면은 10초마다 갱신하므로 2초 늦은 것은 보이지 않는다.
+	live := false
 	if d := now.Sub(at); d >= 0 && d < liveShare {
+		live = true
 		key.at = at.Unix() / int64(liveShare/time.Second) * int64(liveShare/time.Second)
 	}
 	s.mu.Lock()
@@ -489,7 +499,13 @@ func (s *Server) state(ctx context.Context, at time.Time) (*State, error) {
 	// 먼저 온 요청이 끊겨도 함께 기다리는 요청은 끝까지 받게, 취소만 떼어 낸다 (권한 범위 같은 값은 그대로).
 	shared := context.WithoutCancel(ctx)
 	v, err, _ := s.stateFlight.Do(fmt.Sprintf("%d|%s|%s", key.at, key.scope, key.cluster), func() (any, error) {
-		rows, err := s.store.StateAt(shared, s.cl(shared), at)
+		read := s.liveRows
+		if !live {
+			read = func(ctx context.Context, at time.Time) ([]store.ResourceRow, error) {
+				return s.store.StateAt(ctx, s.cl(ctx), at)
+			}
+		}
+		rows, err := read(shared, at)
 		if err != nil {
 			return nil, err
 		}

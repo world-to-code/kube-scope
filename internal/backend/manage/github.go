@@ -9,7 +9,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
@@ -82,9 +85,11 @@ type githubAppJSON struct {
 	CreatedBy string    `json:"createdBy"`
 	// UserLink 는 사람마다 GitHub 계정을 이을 수 있는가 (client secret 이 있나).
 	UserLink bool `json:"userLink"`
+	// Checking 이면 GitHub 에 묻는 중이다. 설치 목록은 앞서 받은 것이거나(있으면) 비어 있다. 화면이 곧 다시 묻는다.
+	Checking bool `json:"checking,omitempty"`
 }
 
-// githubStatus 는 연결 상태다: 앱, 설치된 계정, 읽을 수 있는 저장소. 개인 키는 어떤 모양으로도 내보내지 않는다.
+// githubStatus 는 연결 상태다: 앱, 설치된 계정, 읽을 수 있는 저장소. GitHub 의 답은 기다리지 않는다 (fresh=1 이면 새로 묻고 기다린다). 개인 키는 어떤 모양으로도 내보내지 않는다.
 func (s *Server) githubStatus(r *http.Request, who store.Actor) (any, error) {
 	if err := s.needTop(r, who, access.SettingGitHub); err != nil {
 		return nil, err
@@ -99,16 +104,23 @@ func (s *Server) githubStatus(r *http.Request, who store.Actor) (any, error) {
 		return nil, err
 	}
 	views := make([]githubAppJSON, len(apps))
+	fresh := r.URL.Query().Get("fresh") == "1"
+	var wg sync.WaitGroup
 	for i, app := range apps {
-		views[i] = s.githubAppView(r.Context(), app)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			views[i] = s.githubAppView(r.Context(), app, fresh)
+		}()
 	}
+	wg.Wait()
 	out["apps"] = views
 	return out, nil
 }
 
 // githubAppView 는 앱 하나의 상태다: 설치된 곳, 읽을 수 있는 저장소, 빠진 권한.
 // 앱은 있는데 GitHub 에 물을 수 없는 경우(열쇠가 바뀜, 앱이 지워짐, GitHub 장애)는 오류가 아니라 상태다: 화면이 이유를 보여 주고 끊기를 권한다.
-func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp) githubAppJSON {
+func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp, fresh bool) githubAppJSON {
 	g := s.GitHub
 	view := githubAppJSON{ID: app.AppID, Slug: app.Slug, Name: app.Name, Owner: app.Owner, URL: app.HTMLURL, CreatedAt: app.CreatedAt, CreatedBy: app.CreatedBy,
 		Installations: []github.Installation{}, Missing: []string{}, UserLink: app.ClientID != "" && len(app.ClientSecret) > 0}
@@ -123,9 +135,19 @@ func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp) githubA
 		view.Problem = "저장된 개인 키를 풀 수 없습니다. SECRET_KEY 가 바뀌었다면 연결을 끊고 다시 연결하세요"
 		return view
 	}
-	list, err := g.Client.Installations(ctx, app.AppID, string(key))
-	if err != nil {
-		s.log.Warn("GitHub 설치 목록", "app", app.Slug, "error", err)
+	found, checking := s.installs.get(ctx, app.AppID, fresh, func(ctx context.Context) ([]github.Installation, error) {
+		list, err := g.Client.Installations(ctx, app.AppID, string(key))
+		if err != nil {
+			s.log.Warn("GitHub 설치 목록", "app", app.Slug, "error", err)
+		}
+		return list, err
+	})
+	view.Checking = checking
+	if found == nil {
+		return view
+	}
+	list := found.list
+	if found.err != nil {
 		view.Problem = "GitHub 에서 설치 목록을 읽지 못했습니다. 앱이 지워졌거나 키가 폐기됐거나 GitHub 에 닿지 못합니다"
 		return view
 	}
@@ -146,6 +168,60 @@ func (s *Server) githubAppView(ctx context.Context, app store.GitHubApp) githubA
 	org := slices.ContainsFunc(list, func(in github.Installation) bool { return in.Org && in.Account == app.Owner })
 	view.PermissionsURL = g.Client.PermissionsURL(app.Owner, app.Slug, org)
 	return view
+}
+
+const (
+	// installsKeep 동안은 다시 묻지 않는다. 그 뒤에는 앞서 받은 것을 주고 뒤에서 새로 묻는다.
+	installsKeep = 20 * time.Second
+	installsWait = 20 * time.Second
+)
+
+type installed struct {
+	at   time.Time
+	list []github.Installation
+	err  error
+}
+
+// installCache 는 앱마다 GitHub 에서 읽은 설치 목록이다. 설치마다 GitHub 를 세 번 불러 1초가 넘게 걸리므로 화면이 기다리지 않게 둔다.
+// 최고 관리자 권한을 확인한 요청만 읽는다.
+type installCache struct {
+	mu     sync.Mutex
+	byApp  map[int64]*installed
+	flight singleflight.Group
+}
+
+// get 은 앞서 받은 목록(없으면 nil)과 지금 묻는 중인지를 준다. wait 면 새로 물어 그 답을 준다.
+func (c *installCache) get(ctx context.Context, app int64, wait bool, read func(context.Context) ([]github.Installation, error)) (*installed, bool) {
+	c.mu.Lock()
+	cur := c.byApp[app]
+	c.mu.Unlock()
+	if !wait && cur != nil && time.Since(cur.at) < installsKeep {
+		return cur, false
+	}
+	shared := context.WithoutCancel(ctx) // 화면을 떠나도 끝까지 물어 다음에 쓴다
+	done := c.flight.DoChan(strconv.FormatInt(app, 10), func() (any, error) {
+		ctx, cancel := context.WithTimeout(shared, installsWait)
+		defer cancel()
+		next := &installed{}
+		next.list, next.err = read(ctx)
+		next.at = time.Now()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.byApp == nil {
+			c.byApp = map[int64]*installed{}
+		}
+		c.byApp[app] = next
+		return next, nil
+	})
+	if !wait {
+		return cur, true
+	}
+	select {
+	case r := <-done:
+		return r.Val.(*installed), false
+	case <-ctx.Done():
+		return cur, true
+	}
 }
 
 // githubManifest 는 앱 만들기를 시작한다: 화면이 GitHub 로 보낼 주소와 매니페스트를 준다.

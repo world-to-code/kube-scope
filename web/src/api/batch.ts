@@ -4,7 +4,7 @@
  */
 
 /** 묶음이 받는 조회 (백엔드 api.Server.Routes 의 GET). 다른 서버가 맡는 경로와, 몇 초씩 걸리는 비용 전체 집계는 따로 보낸다. */
-const BATCHED = /^\/(meta|namespaces|resources|usage|rollouts|graph|problems|events|changes|incidents|timeline|security|quarantine|network\/flows|cluster\/info|catalog)([/?]|$)|^\/cost\?(.*&)?part=requests(&|$)/;
+const BATCHED = /^\/(meta|namespaces|resources|usage|rollouts|graph|problems|events|changes|incidents|timeline|security|quarantine|network\/flows|cluster\/info|catalog|integrations)([/?]|$)|^\/cost\?(.*&)?part=requests(&|$)/;
 const MAX = 32;
 /** 주소가 이보다 길면 나눈다 (앞단 서버의 주소 길이 제한) */
 const MAX_URL = 6000;

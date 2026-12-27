@@ -26,7 +26,7 @@ const containerStatuses = `(case when jsonb_typeof(status_json->'status'->'conta
 // 바뀐 줄과 삭제, 그리고 리소스마다 From 직전의 마지막 관측 (그때의 상태와 재시작 수의 기준). 이력을 볼 수 있는 리소스만.
 func (s *Store) ProblemObservations(ctx context.Context, cluster string, f ProblemFilter) ([]incident.Obs, error) {
 	q := newQuery(`with w as (
-  select uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json,
+  select uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, case when kind = 'Pod' then status_json end as status_json,
          event_type = 'Created' and not snapshot as created
     from resource_observation where cluster_id = `, cluster)
 	q.and("observed_at > ", f.From)
@@ -40,11 +40,12 @@ func (s *Store) ProblemObservations(ctx context.Context, cluster string, f Probl
 	}
 	q.sql.WriteString(scopeKinds(ctx, History, &q.args))
 	// p: 리소스마다 From 직전의 마지막 관측 하나. 색인으로 한 줄씩 찾는다 (이력 전체를 정렬하지 않는다).
+	// 상태 JSON 은 컨테이너 상태가 있는 Pod 만 읽는다.
 	// a: 컨테이너 상태 배열은 한 번만 풀어 준비·재시작·직전 종료 이유를 함께 센다.
 	q.sql.WriteString(`),
 p as (
   select b.* from (select distinct uid from w) d cross join lateral (
-    select uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, status_json,
+    select uid, kind, namespace, name, observed_at, seq, derived_status, status_reason, deleted, case when kind = 'Pod' then status_json end as status_json,
            event_type = 'Created' and not snapshot as created
       from resource_observation where cluster_id = $1 and uid = d.uid`)
 	q.and("observed_at <= ", f.From)

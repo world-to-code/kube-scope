@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -193,30 +194,49 @@ func (s *Server) runtimeEvents(ctx context.Context, uid, namespace, pod string, 
 			out.events = append(out.events, tetragon.Event{At: c.At.UTC(), Action: "EXEC", Process: c.Command, Parent: "kubescope-terminal", Container: c.Container, Source: "kubescope", User: c.User})
 		}
 	}
-	read := func(name string, on bool, get func() (tetragon.Result, error)) {
-		if !on {
-			return
+	// 저마다 Loki 를 읽는다. 함께 묻고, 모으는 순서는 늘 같다.
+	sources := []struct {
+		name string
+		on   bool
+		get  func(ctx context.Context, namespace, pod string, from, to time.Time) (tetragon.Result, error)
+		res  tetragon.Result
+		err  error
+	}{
+		{name: "tetragon", on: s.tetragon.Configured(), get: s.tetragon.Pod},
+		{name: "falco", on: s.tetragon.FalcoConfigured(), get: s.tetragon.Falco},
+		{name: "audit", on: s.tetragon.AuditConfigured(), get: s.tetragon.Audit},
+	}
+	var wg sync.WaitGroup
+	for i := range sources {
+		if src := &sources[i]; src.on {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				src.res, src.err = src.get(ctx, namespace, pod, from, to)
+			}()
 		}
-		res, err := get()
-		if err != nil {
-			if errors.Is(err, tetragon.ErrUnavailable) {
-				s.log.Warn("Loki 를 읽지 못했다", "source", name, "err", err)
+	}
+	wg.Wait()
+	for _, src := range sources {
+		if !src.on {
+			continue
+		}
+		if src.err != nil {
+			if errors.Is(src.err, tetragon.ErrUnavailable) {
+				s.log.Warn("Loki 를 읽지 못했다", "source", src.name, "err", src.err)
 			} else {
-				s.log.Warn("런타임 기록 조회 실패", "source", name, "err", err)
+				s.log.Warn("런타임 기록 조회 실패", "source", src.name, "err", src.err)
 			}
 			out.state = securityUnavailable
-			return
+			continue
 		}
 		if out.state != securityUnavailable {
 			out.state = securityOK
 		}
-		out.sources = append(out.sources, name)
-		out.events = append(out.events, res.Events...)
-		out.truncated = out.truncated || res.Truncated
+		out.sources = append(out.sources, src.name)
+		out.events = append(out.events, src.res.Events...)
+		out.truncated = out.truncated || src.res.Truncated
 	}
-	read("tetragon", s.tetragon.Configured(), func() (tetragon.Result, error) { return s.tetragon.Pod(ctx, namespace, pod, from, to) })
-	read("falco", s.tetragon.FalcoConfigured(), func() (tetragon.Result, error) { return s.tetragon.Falco(ctx, namespace, pod, from, to) })
-	read("audit", s.tetragon.AuditConfigured(), func() (tetragon.Result, error) { return s.tetragon.Audit(ctx, namespace, pod, from, to) })
 	slices.SortStableFunc(out.events, func(a, b tetragon.Event) int { return a.At.Compare(b.At) })
 	return out
 }

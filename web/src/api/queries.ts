@@ -232,6 +232,8 @@ export const githubQuery = () =>
     queryKey: ["access", "github"] as const,
     queryFn: ({ signal }) => api.github(signal),
     staleTime: 30_000,
+    // 연결한 앱은 바로 오고, 설치 목록은 서버가 GitHub 에 묻는 동안 다시 묻는다
+    refetchInterval: (q) => (q.state.data?.apps.some((a) => a.checking) ? 700 : false),
     retry: false,
   });
 

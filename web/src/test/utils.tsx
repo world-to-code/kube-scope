@@ -42,7 +42,7 @@ export function stubFetch(routes: Record<string, (url: URL, init?: RequestInit) 
     calls.push(url.pathname + url.search);
     const handler = routes[url.pathname];
     if (!handler) return new Response(JSON.stringify({ error: { code: "not_found", message: `없는 경로: ${url.pathname}` } }), { status: 404 });
-    return new Response(JSON.stringify(handler(url, init)), { status: 200, headers: { "Content-Type": "application/json" } });
+    return new Response(JSON.stringify(await handler(url, init)), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   vi.stubGlobal("fetch", fn);
   return { calls, fn };

@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -189,30 +190,52 @@ func (c *Client) Installations(ctx context.Context, appID int64, pemKey string) 
 	if err := c.do(ctx, http.MethodGet, "/app/installations?per_page=100", jwt, nil, &raw); err != nil {
 		return nil, err
 	}
-	out := make([]Installation, 0, len(raw))
-	for _, in := range raw {
+	// 설치마다 토큰을 받고 저장소를 묻는다. 서로 기다릴 까닭이 없으므로 함께 묻는다.
+	out := make([]Installation, len(raw))
+	errs := make([]error, len(raw))
+	slots := make(chan struct{}, 6)
+	var wg sync.WaitGroup
+	for i, in := range raw {
 		item := Installation{ID: in.ID, Account: in.Account.Login, Selection: in.Selection, URL: in.HTMLURL, Suspended: in.SuspendedAt != nil, Repos: []string{}, Permissions: in.Permissions, Org: in.Account.Type == "Organization"}
 		if item.Permissions == nil {
 			item.Permissions = map[string]string{}
 		}
-		if !item.Suspended {
-			token, err := c.InstallationToken(ctx, appID, pemKey, in.ID)
-			if err != nil {
-				return nil, err
-			}
-			var repos struct {
-				Repositories []struct {
-					FullName string `json:"full_name"`
-				} `json:"repositories"`
-			}
-			if err := c.do(ctx, http.MethodGet, "/installation/repositories?per_page=100", token, nil, &repos); err != nil {
-				return nil, err
-			}
-			for _, r := range repos.Repositories {
-				item.Repos = append(item.Repos, r.FullName)
-			}
+		out[i] = item
+		if item.Suspended {
+			continue
 		}
-		out = append(out, item)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			out[i].Repos, errs[i] = c.installedRepos(ctx, appID, pemKey, item.ID)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// installedRepos 는 설치 하나가 읽을 수 있는 저장소다.
+func (c *Client) installedRepos(ctx context.Context, appID int64, pemKey string, installation int64) ([]string, error) {
+	token, err := c.InstallationToken(ctx, appID, pemKey, installation)
+	if err != nil {
+		return nil, err
+	}
+	var repos struct {
+		Repositories []struct {
+			FullName string `json:"full_name"`
+		} `json:"repositories"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/installation/repositories?per_page=100", token, nil, &repos); err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(repos.Repositories))
+	for _, r := range repos.Repositories {
+		out = append(out, r.FullName)
 	}
 	return out, nil
 }

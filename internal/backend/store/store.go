@@ -32,7 +32,7 @@ type Store struct {
 
 // Open 은 연결 풀을 만들고 스키마를 맞춘다 (없으면 만들고, 있으면 그대로 둔다).
 func Open(ctx context.Context, dsn string) (*Store, error) {
-	s, err := Connect(ctx, dsn)
+	s, err := connect(ctx, dsn, 2) // 쉬다가 여는 첫 화면이 연결 맺기를 기다리지 않게
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,20 @@ func Open(ctx context.Context, dsn string) (*Store, error) {
 
 // Connect 는 스키마를 바꾸지 않고 연결만 한다. 표를 바꿀 권한이 없는 계정(live)이 쓴다.
 func Connect(ctx context.Context, dsn string) (*Store, error) {
-	pool, err := pgxpool.New(ctx, dsn)
+	return connect(ctx, dsn, 0)
+}
+
+func connect(ctx context.Context, dsn string, idle int32) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("연결 풀 생성: %w", err)
+	}
+	// JIT 는 오래 도는 분석 질의를 위한 것이다. 화면의 짧은 질의에서는 컴파일이 실행보다 오래 걸리기도 한다.
+	if _, set := cfg.ConnConfig.RuntimeParams["jit"]; !set {
+		cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	}
+	cfg.MinConns = max(cfg.MinConns, idle)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("연결 풀 생성: %w", err)
 	}

@@ -33,6 +33,8 @@ const queryClient: QueryClient = new QueryClient({
   defaultOptions: {
     queries: {
       retry: 1,
+      // 보던 화면으로 돌아오면 앞서 받은 것을 바로 보이고 뒤에서 새로 받는다
+      gcTime: 30 * 60_000,
       // 탭이 가려져 있으면 갱신을 쉬고, 다시 보이면 낡은 것을 바로 받는다. 자동 갱신을 껐으면 이것도 하지 않는다.
       refetchIntervalInBackground: false,
       refetchOnWindowFocus: () => getRefresh() !== "off",

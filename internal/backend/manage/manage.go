@@ -78,6 +78,8 @@ type Server struct {
 	Live bool
 	// GitHub 는 GitHub App 연결이다 (github.go). 없으면 화면이 꺼져 있다고 보여 준다.
 	GitHub *GitHubLink
+	// installs 는 GitHub 에서 읽어 둔 설치 목록이다 (github.go)
+	installs installCache
 	// Pulls 는 수정안의 PR 을 연결한 GitHub App 으로 읽는다 (상태, 리뷰, 검사). nil 이면 PR 링크만 보인다.
 	Pulls PullSource
 	// Reviews 는 수정안 PR 의 바뀐 파일·스레드·차례를 읽는다. nil 이면 읽지 않는다.

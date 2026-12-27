@@ -1,9 +1,10 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api } from "../../api/client";
 import { githubQuery } from "../../api/queries";
 import type { GitHubApp } from "../../api/types";
+import { SkeletonRows } from "../../components/States";
 import { formatFull, parseTime } from "../../lib/time";
 import { useChange } from "../../lib/useChange";
 import { BUTTON, Confirm, FIELD, Failure, PRIMARY } from "./parts";
@@ -66,6 +67,8 @@ function AppCard({ app, wanted }: { app: GitHubApp; wanted: Record<string, strin
         <p role="alert" className="rounded-md border border-st-error bg-st-error-soft px-3 py-2 text-sm text-ink">
           {app.problem}
         </p>
+      ) : app.installations.length === 0 && app.checking ? (
+        <p role="status" className="text-sm text-ink-3">GitHub 에서 설치한 곳을 확인하는 중입니다.</p>
       ) : app.installations.length === 0 ? (
         <p className="text-sm text-ink-2">아직 설치한 곳이 없습니다. “저장소에 설치” 로 볼 저장소를 고르세요. 고른 뒤 “설치 다시 확인” 을 누르면 나타납니다.</p>
       ) : (
@@ -183,6 +186,8 @@ function UserLinkSetup({ app }: { app: GitHubApp }) {
  */
 export function GitHubLink({ submit = submitManifest }: { submit?: (action: string, manifest: string) => void }) {
   const q = useQuery(githubQuery());
+  const client = useQueryClient();
+  const recheck = useMutation({ mutationFn: () => api.github(undefined, true), onSuccess: (d) => client.setQueryData(githubQuery().queryKey, d) });
   const change = useChange();
   const [params, setParams] = useSearchParams();
   const [name, setName] = useState("KubeScope");
@@ -241,7 +246,12 @@ export function GitHubLink({ submit = submitManifest }: { submit?: (action: stri
             GitHub App 으로 잇습니다. 토큰을 붙여 넣지 않고, 앱을 설치한 저장소만 읽습니다 (커밋, PR, 이슈 읽기). 앱의 개인 키는 암호화해 저장하며 이 화면으로 나오지 않습니다.
           </p>
         </header>
-        <Failure error={q.error} />
+        <Failure error={q.error ?? recheck.error} />
+        {q.isPending ? (
+          <div className="px-5 py-4">
+            <SkeletonRows rows={2} height={56} />
+          </div>
+        ) : null}
         {data && !data.available ? (
           <p role="alert" className="px-5 py-4 text-sm text-ink-2">
             {data.reason}
@@ -256,8 +266,8 @@ export function GitHubLink({ submit = submitManifest }: { submit?: (action: stri
               ))}
             </ul>
             <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
-              <button type="button" className={BUTTON} onClick={() => void q.refetch()} disabled={q.isFetching}>
-                {q.isFetching ? "확인 중…" : "설치 다시 확인"}
+              <button type="button" className={BUTTON} onClick={() => recheck.mutate()} disabled={recheck.isPending}>
+                {recheck.isPending ? "확인 중…" : "설치 다시 확인"}
               </button>
               {data?.available && !adding ? (
                 <button type="button" className={BUTTON} onClick={() => setAdding(true)}>
