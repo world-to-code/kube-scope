@@ -5,6 +5,8 @@ import { clearInvite, pendingInvite } from "../../lib/invite";
 import { MAIN, PLAIN, Screen } from "./Screen";
 
 const MIN_PASSWORD = 15;
+/** 소개 사이트의 데모 빌드. 가짜 클러스터라 아무 값으로나 들어간다. */
+const DEMO = import.meta.env.MODE === "demo";
 
 /** 설정 화면 안에서 쓰는 작은 단추 (로그인 화면의 넓은 단추와 다르다). */
 const SMALL = "inline-flex h-9 shrink-0 items-center justify-center rounded-md border border-line-strong bg-surface px-3 text-sm font-bold text-ink hover:bg-raised disabled:opacity-50";
@@ -122,7 +124,13 @@ function Login() {
   // 보던 화면으로 돌아오고, 전에 거부된 응답이 남지 않게 새로 연다.
   const form = useSubmit(() => "", () => api.localAuth("login", { login, password }), () => window.location.reload());
   return (
-    <Screen text="클러스터를 보려면 로그인하세요.">
+    <Screen text={DEMO ? "가짜 클러스터를 둘러보는 데모입니다." : "클러스터를 보려면 로그인하세요."}>
+      {DEMO ? (
+        <div role="note" className="mt-6 rounded-lg border border-white/20 bg-white/5 px-4 py-3 text-sm leading-relaxed text-ink-2">
+          <p className="font-semibold text-ink">아무 값이나 입력하면 들어갑니다.</p>
+          <p className="mt-0.5">예: 아이디 demo, 비밀번호 demo. 입력한 값은 서버로 보내지 않지만, 실제로 쓰는 비밀번호는 넣지 마세요.</p>
+        </div>
+      ) : null}
       <form onSubmit={form.submit} className="mt-8 flex flex-col gap-5">
         <Field label="아이디" type="text" autoComplete="username" value={login} onChange={setLogin} />
         <Field label="비밀번호" autoComplete="current-password" value={password} onChange={setPassword} />
@@ -131,7 +139,7 @@ function Login() {
           로그인
         </button>
       </form>
-      <p className="mt-5 text-sm leading-relaxed text-balance text-ink-3">비밀번호를 잊었으면 관리자에게 새 초대 링크를 요청하세요.</p>
+      {DEMO ? null : <p className="mt-5 text-sm leading-relaxed text-balance text-ink-3">비밀번호를 잊었으면 관리자에게 새 초대 링크를 요청하세요.</p>}
     </Screen>
   );
 }

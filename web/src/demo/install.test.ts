@@ -10,9 +10,15 @@ describe("데모: 브라우저 안의 가짜 클러스터", () => {
     expect(typeof body.clusterId).toBe("string");
   });
 
-  it("로그인은 꺼진 상태로 답한다", async () => {
-    const body = (await (await fetch("/api/v1/auth/me")).json()) as { enabled: boolean };
-    expect(body.enabled).toBe(false);
+  it("아무 값으로나 로그인하고, 로그아웃하면 로그인 화면으로 돌아간다", async () => {
+    const user = async () => ((await (await fetch("/api/v1/auth/me")).json()) as { enabled: boolean; user: { name: string } | null }).user;
+    expect(await user()).toBeNull();
+    const res = await fetch("/api/v1/auth/local/login", { method: "POST", body: JSON.stringify({ login: "아무개", password: "secret-value" }) });
+    expect(res.status).toBe(204);
+    expect((await user())?.name).toBe("아무개");
+    expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain("secret-value");
+    await fetch("/api/v1/auth/logout", { method: "POST" });
+    expect(await user()).toBeNull();
   });
 
   it("바꾸는 요청은 거절한다", async () => {

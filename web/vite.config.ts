@@ -10,6 +10,7 @@ const apiTarget = process.env.KUBESCOPE_API ?? "http://127.0.0.1:18080";
 /**
  * 데모(정적 호스팅)의 깊은 주소 되살리기. 정적 호스팅은 /demo/incidents 같은 주소를 모르므로
  * 사이트의 404 쪽이 /demo/?p=/incidents 로 돌려보내고, 이 스크립트가 라우터보다 먼저 원래 주소로 바꿔 놓는다.
+ * 처음 연 사람에게는 소개 사이트처럼 어두운 테마로 시작한다. 그 뒤로는 고른 테마를 따른다.
  */
 function demoDeepLinks(base: string): Plugin {
   return {
@@ -18,7 +19,7 @@ function demoDeepLinks(base: string): Plugin {
       {
         tag: "script",
         injectTo: "head-prepend",
-        children: `(function(){var q=new URLSearchParams(location.search),p=q.get("p");if(p!==null){history.replaceState(null,"",${JSON.stringify(base.replace(/\/$/, ""))}+p+location.hash);}})();`,
+        children: `(function(){var q=new URLSearchParams(location.search),p=q.get("p");if(p!==null){history.replaceState(null,"",${JSON.stringify(base.replace(/\/$/, ""))}+p+location.hash);}try{if(!localStorage.getItem("kubescope.demo.seen")){localStorage.setItem("kubescope.demo.seen","1");if(!localStorage.getItem("kubescope.theme"))localStorage.setItem("kubescope.theme","dark");}}catch(e){}})();`,
       },
     ],
   };
