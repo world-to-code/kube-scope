@@ -33,6 +33,15 @@ sidebar:
 | ServiceAccount, Role, RoleBinding | `kubescope-breakglass/opener` | Pod 를 만들고 지우고 셸을 여는 유일한 신원. `live` 는 이 신원만 대신할 수 있습니다 |
 | ValidatingAdmissionPolicy (+Binding) | `kubescope-node-shell` | 이 네임스페이스의 Pod 는 `opener` 만, 정해진 모양으로만 만들게 (컨테이너 하나, digest 이미지, 노드 고정, 토큰·볼륨 없음, 31분 뒤 종료) |
 
+kubectl 터미널을 켜면(`deploy/components/terminal`, Helm `terminal.enabled`) 다음이 더 생깁니다.
+
+| 종류 | 이름 | 하는 일 |
+|---|---|---|
+| Namespace | `kubescope-terminal` | 사람마다 하나인 작업 Pod 만 뜨는 곳. 사용자의 역할은 연결하지 않습니다 |
+| ServiceAccount, Role, RoleBinding | `kubescope-terminal/opener` | 작업 Pod 를 만들고 지우고 셸을 여는 신원 |
+| ValidatingAdmissionPolicy (+Binding) | `kubescope-terminal` | 이 네임스페이스의 Pod 는 `opener` 만, 정해진 모양으로만 만들게 (digest 이미지, 토큰 없음, 시간 제한) |
+| NetworkPolicy | `kubescope-terminal/workspace` | 들어오는 연결은 없고, 나가는 연결은 DNS 와 `live` 의 프록시만 |
+
 ## 네임스페이스 `kubescope`: `deploy/install`
 
 | 종류 | 이름 |

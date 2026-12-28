@@ -23,7 +23,7 @@ KubeScope 는 쿠버네티스 API 만으로 돕니다. 보안·네트워크 도�
 |---|---|---|
 | `integrations.tetragon.enabled`, `.lokiSelector` | Tetragon, 그 JSON 이벤트를 모으는 Loki (`loki.url`) | 터미널 밖(웹셸, 명령 주입, `kubectl exec`)의 실행과 정책이 막은 시도. 격리 경과와 재연의 보안 장면 |
 | `integrations.falco.enabled`, `.lokiSelector` | Falco (`json_output: true`), 그 경보를 모으는 Loki | Falco 규칙에 걸린 실행·파일 접근 경보. 격리 경과와 재연의 보안 장면 (Tetragon 대신이나 함께) |
-| `integrations.runtimeJudge.lokiSelector` | `{"step": "flagged", ...}` 줄을 남기는 런타임 이상 판단기와 Loki | 보안 › 런타임 판단 |
+| `integrations.runtimeJudge.lokiSelector` | `{"step": "flagged", ...}` 줄을 남기는 런타임 이상 판단기와 Loki | 워크로드 보안 › 런타임 판단 |
 | `integrations.hubble.enabled`, `.relay`, `.lokiSelector` | Cilium 과 Hubble Relay (서버 TLS 꺼짐, Cilium 기본값). 지난 사건까지 보려면 흐름 내보내기(`hubble.export`)를 Loki 로 모은 스트림 | 격리된 파드가 주고받은 연결, 막힌 연결과 막은 정책, L7 가시성이 켜져 있으면 HTTP·DNS 요청. Relay 는 노드마다 최근 흐름만 메모리에 두어(기본 4095개) 바쁜 클러스터에서는 몇 초~몇 분 전까지만 보입니다. `lokiSelector` 가 있으면 그쪽을 읽습니다 |
 | `integrations.istio.enabled` | Istio 사이드카와 메시의 접근 로그 (`meshConfig.accessLogFile: /dev/stdout`) | 앱이 접근 로그를 남기지 않아도 사이드카(`istio-proxy`)의 접근 로그에서 웹 요청을 찾습니다 |
 

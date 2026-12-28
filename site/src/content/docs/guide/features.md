@@ -7,7 +7,7 @@ sidebar:
 
 ## 기록으로 되짚기
 
-![장애 상세: 한 줄 결론, 이어진 수정안, 원인과 경과](../../../assets/screens/incident.png)
+![장애 상세: 원인이 된 변경, 이어진 수정안, 경과](../../../assets/screens/incident.png)
 
 KubeScope 가 쌓아 둔 기록으로 봅니다. 클러스터에서 이미 사라진 Pod 와 Event 도 보존 기간(기본 7일) 안이면 보입니다.
 
@@ -21,7 +21,7 @@ KubeScope 가 쌓아 둔 기록으로 봅니다. 클러스터에서 이미 사�
 
 ![격리된 파드 탭: 접속, 권한 상승 시도, 차단, 격리가 시간 순으로 놓입니다](../../../assets/screens/security-quarantine.png)
 
-## 지금 상태 살펴보기
+## 지금 상태 보기
 
 ![관계 그래프: 네임스페이스 상자 안의 워크로드, Pod, Service, 노드](../../../assets/screens/graph.png)
 
@@ -29,7 +29,7 @@ KubeScope 가 쌓아 둔 기록으로 봅니다. 클러스터에서 이미 사�
 - 클러스터에 설치된 거의 모든 종류(CRD 포함)의 목록과 상태를 봅니다.
 - 노드와 Pod 의 CPU·메모리 사용량을 봅니다 (metrics-server 가 있을 때). Prometheus 를 이으면 더 오래된 사용량과 노드 추이도 봅니다.
 - Pending 인 Pod 가 어느 노드에 배정될 수 있는지, 나머지 노드는 왜 빠졌는지 다시 계산해 설명합니다.
-- 네트워크 정책이 Pod 를 덮고 있는지, 권한이 넓은 Pod, Kyverno 검사 결과, 강한 RBAC 권한을 받은 사람(최고 관리자만)을 보안 화면 한 곳에 모읍니다. Pod 상세의 보안 칸에서는 그 Pod 에 걸린 정책마다 허용·차단하는 상대와 포트를 펼쳐 봅니다.
+- 네트워크 정책이 Pod 를 덮고 있는지, 권한이 넓은 Pod, Kyverno 검사 결과, 강한 RBAC 권한을 받은 사람(최고 관리자만)을 **워크로드 보안** 한 곳에 모읍니다. Pod 상세의 보안 칸에서는 그 Pod 에 걸린 정책마다 허용·차단하는 상대와 포트를 펼쳐 봅니다.
 
 ## 화면에서 바로 하기
 
@@ -37,7 +37,10 @@ KubeScope 가 쌓아 둔 기록으로 봅니다. 클러스터에서 이미 사�
 
 - ConfigMap 과 Secret 값 보기, Pod 로그 보기(이어보기 포함), YAML 보기
 - 재시작, 크기 조정, ConfigMap 값 수정, YAML 수정, 만들기, 삭제
-- Pod 터미널 접속(exec)
+- Pod 터미널 접속(exec), 브라우저 안의 [kubectl 터미널](/kube-scope/guide/screens/#터미널)
+- 노드 배치 멈춤과 비우기
+
+Argo CD 가 관리하는 리소스는 바로 고쳐도 다음 동기화 때 되돌아갑니다. 이런 리소스의 변경은 **수정안** 으로 넘겨 저장소에 PR 을 준비합니다.
 
 YAML 을 만들거나 고칠 때 편집기가 커서 자리에 올 수 있는 키와 값을 추천합니다. `imagePullPolicy:` 에서는 쓸 수 있는 값을, ConfigMap·Secret·PVC·ServiceAccount 를 가리키는 자리(`configMapRef.name`, `secretKeyRef.name`, `imagePullSecrets`, `claimName`, `serviceAccountName` 등)에서는 그 네임스페이스에 실제로 있는 이름을, `storageClassName`·`priorityClassName`·`runtimeClassName` 에서는 클러스터에 있는 이름을, NetworkPolicy 의 `namespaceSelector` 에서는 네임스페이스 목록을 보여 줍니다. `nodeSelector` 에서는 노드에 있는 라벨 키와 그 값을, 셀렉터(`matchLabels`, Service `selector`, `matchExpressions` 의 키)에서는 그 네임스페이스 Pod 의 라벨을, `tolerations` 에서는 노드의 taint 키와 값을, `image` 에서는 지금 돌고 있는 이미지(같은 저장소의 다른 태그)를 보여 줍니다. Secret 은 이름만 보이고 값은 읽지 않습니다. 흐린 글씨로 보이는 첫 후보는 Tab 으로 넣습니다. 이름은 로그인한 사람이 볼 수 있는 것만 나옵니다.
 
@@ -68,6 +71,16 @@ Secret 은 수집하지도 저장하지도 않습니다. 볼 권한이 있는 �
 ## 알림 받고 챗봇에게 묻기
 
 Alertmanager 알림과 챗봇의 글을 **채널** 로 받습니다. 채널이나 리소스 상세에서 챗봇에게 물을 수 있고, 챗봇은 묻는 사람의 권한을 넘지 않습니다. [채널](/kube-scope/guide/channels/)을 봅니다.
+
+## 비용 줄이기
+
+![비용: 월 비용과 줄일 수 있는 금액, 워크로드마다의 추천 요청량](../../../assets/screens/cost.png)
+
+요청량으로 한 달 비용을 추정하고, 실제 사용보다 지나치게 큰 요청, 쓰는 Pod 가 없는 저장소, 거의 빈 노드를 찾습니다. 추천을 사용 그래프와 견주어 보고 수정안이나 바로 적용으로 고칩니다. [비용](/kube-scope/guide/screens/#비용)을 봅니다.
+
+## 보안 기록 살피기
+
+로그인 실패가 이어지거나, Secret 을 한꺼번에 읽거나, 권한을 받자마자 민감한 일을 하면 **보안 관제** 가 경보를 만들고 채널로 알립니다. 규칙의 기준을 바꾸거나 새 규칙을 만들 수 있습니다. [보안 관제](/kube-scope/guide/screens/#보안-관제)를 봅니다.
 
 ## 사용자와 권한 관리
 
