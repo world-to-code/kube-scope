@@ -643,3 +643,15 @@
   opacity: 1;
   transform: none;
 }
+
+/* 강조색: 앱(web/src/styles.css)과 같은 파랑 */
+:root {
+  --sl-color-accent-low: #172a4f;
+  --sl-color-accent: #2563eb;
+  --sl-color-accent-high: #a9c7ff;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #dbe7fe;
+  --sl-color-accent: #2563eb;
+  --sl-color-accent-high: #1a3f95;
+}

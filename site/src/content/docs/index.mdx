@@ -40,11 +40,14 @@ import ecosystem from "../../assets/screens/landing-ecosystem.png";
 import channel from "../../assets/screens/landing-channel.png";
 import changes from "../../assets/screens/landing-changes.png";
 import quarantine from "../../assets/screens/landing-quarantine.png";
+import cost from "../../assets/screens/landing-cost.png";
+import siem from "../../assets/screens/landing-siem.png";
+import grant from "../../assets/screens/landing-grant.png";
 
 <Reveal />
 
 <div class="ks-hero-shot">
-  <Shot src="/kube-scope/replay.gif" path="/replay/checkout-api" width={960} height={600} eager alt="데모를 누르는 모습: 장애 목록에서 checkout-api 를 고르고, 3분 전의 ConfigMap 변경을 확인한 뒤, 재연을 재생하면 단계 기록에 설정 변경부터 Deployment 저하까지 차례로 쌓입니다">
+  <Shot src="/kube-scope/replay.gif" path="/replay/checkout-api" width={960} height={600} eager alt="데모를 누르는 모습: 장애 목록에서 checkout-api 를 고르고, 3분 전의 ConfigMap 변경을 확인한 뒤, 재연을 재생하면 설정 변경부터 Deployment 저하까지 그림과 상태가 차례로 바뀝니다">
     데모의 checkout-api 장애입니다. 장애 목록에서 고르고, 근거를 보고, 재연으로 순서를 다시 재생합니다.
   </Shot>
 </div>
@@ -73,7 +76,7 @@ import quarantine from "../../assets/screens/landing-quarantine.png";
     steps={[
       { title: "개요에서 문제를 봅니다", text: "checkout-api 가 맨 위에 빨갛게 뜹니다. Pod 하나가 <code>CrashLoopBackOff</code> 인 것, 몇 분째인지, 그 앞의 설정 변경이 한 줄에 붙습니다.", src: overview, path: "/", alt: "개요: 지금 문제가 있는 워크로드 목록과 경고 이벤트 추이, 최근 배포" },
       { title: "장애 화면에서 근거를 봅니다", text: "언제 시작해 몇 번 재시작했는지, 종료 코드가 무엇이었는지 기록으로 보입니다. 3분 전의 <code>checkout-api-config</code> 변경처럼 앞서 있었던 일을 경과에 함께 놓습니다.", src: incident, path: "/incidents/checkout-api", alt: "checkout-api 장애: 크래시 루프, 재시작 6회, 원인 근거와 3분 전의 ConfigMap 변경" },
-      { title: "재연으로 순서를 다시 봅니다", text: "장애 10분 전부터 상태 변화와 Event 를 재생합니다. 설정 변경, 생존 검사 실패, 재시작 반복, Deployment 저하가 그림 위에서 차례로 일어납니다.", src: replay, path: "/replay/checkout-api", alt: "checkout-api 재연: 관계 그림과 단계 기록" },
+      { title: "재연으로 순서를 다시 봅니다", text: "장애 10분 전부터 상태 변화와 Event 를 재생합니다. 설정 변경, 생존 검사 실패, 재시작 반복, Deployment 저하가 그림 위에서 차례로 일어납니다.", src: replay, path: "/replay/checkout-api", alt: "checkout-api 재연: 관계 그림과 이 시각의 상태" },
       { title: "수정안을 PR 로 올립니다", text: "챗봇이 기록을 읽고 고칠 ConfigMap 을 만듭니다. 사람이 정하면 저장소에 PR 을 열고, 병합된 뒤 실제로 나아졌는지까지 확인합니다.", src: fix, path: "/fixes", alt: "수정안: 원인, 고친 것, 영향, PR 올리기 단추" },
     ]}
   />
@@ -87,20 +90,29 @@ import quarantine from "../../assets/screens/landing-quarantine.png";
     <Tile href="/kube-scope/guide/screens/#관계-그래프" title="관계 그래프" src={graph} alt="관계 그래프: 워크로드, Pod, Service, 노드가 이어진 모습">
       워크로드, Pod, Service, 경로, 볼륨, 노드가 이어진 모습을 지금이나 과거 어느 시각으로든 그립니다.
     </Tile>
-    <Tile href="/kube-scope/guide/screens/#통신" title="통신 확인" src={reach} alt="통신 확인: 워크로드로 들어오는 통신과 막힌 통신">
+    <Tile href="/kube-scope/guide/screens/#네트워크-정책" title="통신 확인" src={reach} alt="통신 확인: 워크로드로 들어오는 통신과 막힌 통신">
       네트워크 정책을 계산해 어디서 어디로 보낼 수 있는지 보입니다.
     </Tile>
     <Tile href="/kube-scope/guide/ecosystem/" title="생태계 리소스" src={ecosystem} alt="VirtualService 목록: 호스트, 입구, 나눔 칸">
       VirtualService, Kustomization, ScaledObject 를 하는 일에 맞는 자리에 놓습니다.
     </Tile>
-    <Tile href="/kube-scope/guide/screens/#변화-기록" title="변화 기록" src={changes} alt="변화 기록: 리소스마다 바뀐 시각과 바꾼 도구">
+    <Tile href="/kube-scope/guide/screens/#변경" title="변경 기록" src={changes} alt="변경 기록: 시간마다의 변화 수와 워크로드마다의 결과">
       무엇이 언제 바뀌었는지, kubectl·Helm·Argo CD 가운데 누가 바꿨는지 남깁니다.
     </Tile>
     <Tile href="/kube-scope/guide/channels/" title="채널과 수정안" src={channel} alt="채널: 알림 카드와 챗봇 답">
       알림을 채널로 받고, 챗봇이 기록을 읽어 원인을 설명합니다.
     </Tile>
-    <Tile href="/kube-scope/guide/screens/#보안" title="격리된 파드" src={quarantine} alt="격리된 파드: 셸 명령, 막힌 실행, 격리까지의 시간선">
+    <Tile href="/kube-scope/guide/screens/#워크로드-보안" title="격리된 파드" src={quarantine} alt="격리된 파드: 셸 명령, 막힌 실행, 격리까지의 시간선">
       보안 도구가 파드를 격리하면 실행한 명령과 막힌 실행을 시각 순서로 잇습니다.
+    </Tile>
+    <Tile href="/kube-scope/guide/screens/#비용" title="비용" src={cost} alt="비용: 월 비용 추정과 줄일 곳">
+      요청량으로 한 달 비용을 추정하고, 지나치게 큰 요청을 찾아 수정안으로 고칩니다.
+    </Tile>
+    <Tile href="/kube-scope/guide/screens/#보안-관제" title="보안 관제" src={siem} alt="보안 관제: 규칙에 걸린 경보와 근거 이벤트">
+      로그인, 권한, 터미널, API 서버의 기록을 규칙으로 살펴 경보를 만듭니다.
+    </Tile>
+    <Tile href="/kube-scope/operate/users/#권한-나눠-주기" title="권한" src={grant} alt="권한 주기: 대상과 할 수 있는 일을 고르고 오른쪽에서 확인">
+      워크로드를 고르고 할 일을 고르면 쿠버네티스 RBAC 이 따라옵니다.
     </Tile>
   </div>
 </section>
