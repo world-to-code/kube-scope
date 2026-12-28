@@ -284,7 +284,8 @@ export const costQuery = (namespace: string | null) =>
   queryOptions({
     queryKey: ["cost", namespace] as const,
     queryFn: ({ signal }) => api.cost({ namespace: opt(namespace) }, signal),
-    refetchInterval: 60_000,
+    // 최대 사용량을 읽는 중이면 곧 다시 받아 추천을 바꾼다
+    refetchInterval: (q) => (q.state.data?.refining ? 3_000 : 60_000),
     // 오래 걸려 실패했으면 바로 다시 물어도 같다. 1분 뒤 갱신이나 다시 시도로 받는다.
     retry: false,
     placeholderData: keepPreviousData,

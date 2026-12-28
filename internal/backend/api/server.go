@@ -89,11 +89,13 @@ type Server struct {
 	// peaks 는 비용 추천에 쓰는 Pod 마다의 최대 사용량이다 (Prometheus 질의가 무거워 잠깐 둔다)
 	peakMu     sync.Mutex
 	peaks      *podPeaks
+	peakErr    error // 마지막 읽기가 실패했으면 그 오류와 시각
+	peakErrAt  time.Time
 	peakFlight singleflight.Group
 
-	// costUse 는 범위마다의 24시간 사용량이다 (cost.go)
+	// costUse 는 클러스터마다의 24시간 사용량이다. 권한을 거르지 않은 값이다 (cost.go)
 	costUseMu  sync.Mutex
-	costUse    map[liveKey]*podUse
+	costUse    map[string]*podUse
 	costFlight singleflight.Group
 
 	// Prometheus 가 있으면 DB 에 남지 않은 기간의 사용량과 노드 추이를 거기서 읽는다.

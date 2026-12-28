@@ -20,10 +20,10 @@ const TITLE = "text-base font-bold text-ink";
 const MORE = "text-sm font-semibold text-link hover:underline";
 const WARN_AT = 0.85;
 
-/** 맨 위 줄의 한 칸. 값이 없으면(null) 아직 받는 중 */
+/** 맨 위 줄의 한 칸. 남는 폭을 칸끼리 똑같이 나누고, 자리가 모자라면 글 폭을 지키며 다음 줄로 넘어간다. 값이 없으면(null) 아직 받는 중 */
 function Cell({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 sm:px-4 sm:first:pl-0">
+    <div className="flex min-w-0 flex-col gap-0.5 sm:min-w-max sm:flex-1 sm:px-4">
       <dt className="truncate text-xs text-ink-3">{label}</dt>
       <dd className="truncate text-base font-bold text-ink">{children ?? <SkeletonBlock className="mt-1 h-5 w-20" />}</dd>
     </div>
@@ -53,7 +53,7 @@ export function ClusterStrip() {
   const notReady = nodes?.filter((n) => n.status !== "healthy").length ?? 0;
   return (
     <section aria-label="클러스터" className={`${CARD} flex flex-wrap items-center gap-y-3 px-5 py-3.5`}>
-      <div className="mr-6 flex min-w-0 items-center gap-2.5 max-sm:w-full">
+      <div className="mr-4 flex min-w-0 items-center gap-2.5 max-sm:w-full">
         <KindGlyph kind="Node" size={20} className="text-accent" />
         <span className="text-base font-bold text-ink">{cluster || clusterId || "클러스터"}</span>
       </div>

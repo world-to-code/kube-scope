@@ -225,6 +225,11 @@ describe("배포 기록과 재연", () => {
     expect(msgs.filter((m) => m.parent === card?.fingerprint)).toHaveLength(3);
     expect(msgs.some((m) => m.kind === "answer")).toBe(true);
     expect(get<{ items: unknown[] }>("/channels/demo/messages", "firing=true").items).toHaveLength(2);
+    // 알림이 가리키는 파드는 가짜 클러스터에 있어야 한다
+    const pods = msgs.flatMap((m) => (m as { labels?: { pod?: string } | null }).labels?.pod ?? []);
+    const alive = get<{ items: { name: string }[] }>("/resources", "kind=Pod&namespace=shop&limit=500").items.map((r) => r.name);
+    expect(pods.length).toBeGreaterThan(0);
+    for (const p of pods) expect(alive).toContain(p);
   });
 
   it("fixes: 단계가 다른 수정안 넷, 거르기, PR 검토와 원인 분석", () => {

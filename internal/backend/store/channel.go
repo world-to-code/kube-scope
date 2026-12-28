@@ -1163,6 +1163,44 @@ delete from channel_message m where (m.updated_at < $1 and not (m.kind = 'alert'
 	return tag.RowsAffected(), nil
 }
 
+// AlertGoneWait 는 대상이 지워진 알림을 끝내기 전에 기다리는 시간이다. 그사이 해소가 오면 그것을 따른다.
+const AlertGoneWait = 10 * time.Minute
+
+// EndAlerts 는 해소를 받지 못한 채 "발생 중" 으로 남은 Alertmanager 알림을 끝낸다. 다른 알림에 눌린 동안 멈췄거나
+// 라우팅이 바뀌었거나 Alertmanager 가 다시 시작하면 해소가 오지 않는다. 끝낸 까닭은 라벨 ended_by 에 적는다.
+//   - target_gone: 라벨이 가리키는 리소스(cluster 의 것)가 지워졌고 같은 이름의 것도 없다
+//   - silent: silent 동안 다시 오지 않았다 (Alertmanager 는 이어지는 알림을 repeat_interval 마다 다시 보낸다). 0 이면 보지 않는다
+//
+// 아직 이어지는 알림이면 다음에 올 때 다시 발생 중이 된다.
+func (s *Store) EndAlerts(ctx context.Context, cluster string, now time.Time, silent time.Duration) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+with firing as (
+  select id, updated_at, case when jsonb_typeof(labels) = 'object' then labels else '{}'::jsonb end as labels
+    from channel_message where source = 'alertmanager' and kind = 'alert' and status = 'firing' and updated_at < $2::timestamptz - $3::interval
+), target as (
+  select f.id, r.uid, c.deleted and c.observed_at < $2::timestamptz - $3::interval as deleted, r.kind, r.name
+    from firing f
+    cross join lateral (values ('Pod', f.labels->>'pod'), ('Deployment', f.labels->>'deployment'), ('StatefulSet', f.labels->>'statefulset'),
+      ('DaemonSet', f.labels->>'daemonset'), ('Job', f.labels->>'job_name'), ('CronJob', f.labels->>'cronjob')) t(kind, name)
+    join lateral (select distinct o.uid, o.kind, o.name from resource_observation o
+      where o.cluster_id = $1 and o.kind = t.kind and o.namespace = f.labels->>'namespace' and o.name = t.name) r on true
+    join resource_latest c on c.cluster_id = $1 and c.uid = r.uid
+   where coalesce(t.name, '') <> '' and coalesce(f.labels->>'cluster', $1) = $1
+), gone as (
+  select distinct id from (select id from target group by id, kind, name having bool_and(deleted)) x
+), done as (
+  select f.id, f.labels, case when g.id is not null then 'target_gone' else 'silent' end as why
+    from firing f left join gone g on g.id = f.id
+   where g.id is not null or ($4::interval > interval '0' and f.updated_at < $2::timestamptz - $4::interval)
+)
+update channel_message m set status = 'resolved', ends_at = $2, updated_at = $2, labels = d.labels || jsonb_build_object('ended_by', d.why)
+  from done d where m.id = d.id and m.status = 'firing'`, cluster, now, AlertGoneWait, silent)
+	if err != nil {
+		return 0, fmt.Errorf("멈춘 알림 끝내기: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // withAbout 은 챗봇에 넘기는 질문 앞에 보고 있던 리소스와 시각을 붙인다. 값은 Ask 에서 모양을 확인한 것뿐이다.
 func withAbout(text string, l map[string]string) string {
 	if l["about_uid"] == "" {

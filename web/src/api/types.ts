@@ -2669,6 +2669,8 @@ export interface CostPrice {
 export interface CostReport {
   /** 요청량만으로 만든 것: 줄일 곳, 놀고 있는 몫, 효율은 아직 모른다 */
   partial?: boolean;
+  /** 최대 사용량을 아직 읽는 중이라 24시간 p95 로 먼저 추천했다 */
+  refining?: boolean;
   price: CostPrice;
   /** 추천의 기준: peak 는 since 부터(14일까지)의 가장 큰 사용량, p95 는 24시간 p95 (Prometheus 가 없을 때) */
   basis?: { kind: "peak" | "p95"; since?: string };

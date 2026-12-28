@@ -42,6 +42,14 @@ const SEVERITY_TEXT: Record<string, string> = {
   page: "긴급",
 };
 
+const ENDED_BY: Record<string, string> = {
+  target_gone: "알림의 대상이 지워져 끝냈습니다.",
+  silent: "알림이 오래 다시 오지 않아 끝냈습니다.",
+};
+
+/** 해소를 받지 못해 서버가 끝낸 알림이면 그 까닭 */
+export const endedBy = (m: ChannelMessage): string | undefined => ENDED_BY[m.labels?.ended_by ?? ""];
+
 /**
  * 알림의 상태 표시: 글자, 배지 색, 왼쪽 띠 색.
  * Alertmanager 의 resolved 는 알림 조건이 멈췄다는 뜻(예: 5분 안 반복 시도가 그침)이지 사건이 끝났다는 뜻이 아니다.
@@ -61,7 +69,7 @@ export function tone(
     return {
       text: "해소됨",
       badge: "bg-st-healthy-soft text-st-healthy",
-      hint: "알림 조건이 더는 맞지 않습니다.",
+      hint: endedBy(m) ?? "알림 조건이 더는 맞지 않습니다.",
     };
   if (m.severity === "critical")
     return {
