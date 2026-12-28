@@ -15,6 +15,7 @@ import (
 // CostReader 는 비용 계산의 재료를 읽는다 (store.Store). usage 가 false 면 사용량은 읽지 않는다. 저장소가 이것을 갖지 않으면 /api/v1/cost 는 404 다.
 type CostReader interface {
 	CostInput(ctx context.Context, cluster string) (cost.Input, error)
+	CostPodUIDs(ctx context.Context, cluster string) ([]string, error)
 	CostUsage(ctx context.Context, cluster string, uids []string, now time.Time) (map[string]cost.Usage, error)
 }
 
@@ -45,36 +46,89 @@ func (s *Server) costReport(r *http.Request) (any, error) {
 		rep.Partial = true
 		return rep, nil
 	}
-	use, err := s.podUse(r.Context(), c, in.Pods)
+	// 사용량(DB)과 최대 사용량(Prometheus)은 서로 기다리지 않는다
+	cluster, p := s.cl(r.Context()), s.promFor(r.Context())
+	peaks := make(chan peakResult, 1)
+	if p != nil {
+		go func() { peaks <- s.podPeaks(r.Context(), p) }()
+	}
+	use, err := s.podUse(r.Context(), c, cluster)
 	if err != nil {
 		return nil, err
 	}
+	// 사용량은 클러스터 전체로 읽어 함께 쓰므로, 사용량 권한이 있는 Pod 에만 붙인다
+	scope := store.ScopeFrom(r.Context())
+	measured := make([]cost.Pod, 0, len(in.Pods))
 	for i, p := range in.Pods {
+		if !scope.Sees(store.Metrics, "Pod", p.Namespace, p.Name) {
+			continue
+		}
+		measured = append(measured, p)
 		if u, ok := use[p.UID]; ok {
 			in.Pods[i].Usage = &u
 		}
 	}
-	if p := s.promFor(r.Context()); p != nil {
+	refining := false
+	if p != nil {
 		// 추천은 Prometheus 에 남은 기간(14일까지)의 최대에서 낸다. 읽지 못하면 24시간 p95 로 (로그에만 남긴다)
-		if pk, err := s.podPeaks(r.Context(), p); err != nil {
-			s.log.Warn("비용: 최대 사용량을 읽지 못해 24시간 p95 로 추천", "error", err)
-		} else {
-			in.Peaks, in.PeakSince = workloadPeaks(in.Pods, pk.byPod), pk.since
+		pk := <-peaks
+		switch {
+		case pk.err != nil:
+			s.log.Warn("비용: 최대 사용량을 읽지 못해 24시간 p95 로 추천", "error", pk.err)
+		case pk.peaks == nil:
+			refining = true
+		default:
+			in.Peaks, in.PeakSince = workloadPeaks(measured, pk.peaks.byPod), pk.peaks.since
 		}
 	}
-	return cost.Compute(in), nil
+	rep := cost.Compute(in)
+	rep.Refining = refining
+	return rep, nil
 }
+
+// WarmCost 는 사용량을 미리 읽어 둔다. 비용 화면을 처음 여는 사람이 무거운 조회를 기다리지 않게 한다.
+// ctx 가 끝날 때까지 돈다.
+func (s *Server) WarmCost(ctx context.Context) {
+	c, ok := s.store.(CostReader)
+	if !ok {
+		return
+	}
+	t := time.NewTicker(costWarmEvery)
+	defer t.Stop()
+	for {
+		if _, err := s.podUse(ctx, c, s.cluster); err != nil && ctx.Err() == nil {
+			s.log.Warn("비용: 사용량을 미리 읽지 못했다", "error", err)
+		}
+		if s.prom != nil {
+			if pk := s.podPeaks(ctx, s.prom); pk.err != nil && ctx.Err() == nil {
+				s.log.Warn("비용: 최대 사용량을 미리 읽지 못했다", "error", pk.err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// costWarmEvery 는 미리 읽는 간격이다. useStale 보다 짧아야 늘 앞서 읽은 값이 있다.
+const costWarmEvery = 30 * time.Minute
 
 // peakSpan 은 추천이 보는 가장 긴 기간이다 (설계: 14일 최대 × 1.2).
 const peakSpan = 14 * 24 * time.Hour
 
 // peakKeep 은 최대 사용량을 새로 읽지 않는 시간이고, peakStale 은 뒤에서 새로 읽는 동안 앞서 읽은 값을 줘도 되는 나이다.
-// 며칠 동안의 최대라 몇 시간 늦어도 거의 같다.
+// 며칠 동안의 최대라 몇 시간 늦어도 거의 같다. 읽지 못했으면 peakRetry 뒤에 다시 읽는다.
 const (
 	peakKeep  = 5 * time.Minute
 	peakStale = 6 * time.Hour
 	peakWait  = 30 * time.Second
+	peakRetry = 5 * time.Minute
 )
+
+// peakPatience 는 처음 읽는 최대 사용량을 화면이 기다리는 시간이다. 넘으면 p95 로 먼저 답한다 (Refining).
+var peakPatience = time.Second
 
 type podPeaks struct {
 	at    time.Time
@@ -82,14 +136,27 @@ type podPeaks struct {
 	byPod map[string]prom.Peak
 }
 
+// peakResult 의 peaks 와 err 가 둘 다 nil 이면 아직 읽는 중이다.
+type peakResult struct {
+	peaks *podPeaks
+	err   error
+}
+
 // podPeaks 는 Pod 마다의 최대 사용량이다. 앞서 읽은 것이 있으면 기다리지 않고 주고, 낡았으면 뒤에서 새로 읽는다.
-func (s *Server) podPeaks(ctx context.Context, p *prom.Client) (*podPeaks, error) {
-	s.peakMu.Lock()
-	cur := s.peaks
-	s.peakMu.Unlock()
+func (s *Server) podPeaks(ctx context.Context, p *prom.Client) peakResult {
 	now := s.now()
+	s.peakMu.Lock()
+	cur, failed, failedAt := s.peaks, s.peakErr, s.peakErrAt
+	s.peakMu.Unlock()
 	if cur != nil && now.Sub(cur.at) < peakKeep {
-		return cur, nil
+		return peakResult{peaks: cur}
+	}
+	usable := cur != nil && now.Sub(cur.at) < peakStale
+	if failed != nil && now.Sub(failedAt) < peakRetry {
+		if usable {
+			return peakResult{peaks: cur}
+		}
+		return peakResult{err: failed}
 	}
 	// 먼저 온 요청이 끊겨도 끝까지 읽어 다음 요청이 쓴다
 	shared := context.WithoutCancel(ctx)
@@ -97,30 +164,31 @@ func (s *Server) podPeaks(ctx context.Context, p *prom.Client) (*podPeaks, error
 		ctx, cancel := context.WithTimeout(shared, peakWait)
 		defer cancel()
 		byPod, since, err := p.PodPeaks(ctx, now, peakSpan)
-		if err != nil {
+		s.peakMu.Lock()
+		defer s.peakMu.Unlock()
+		if s.peakErr, s.peakErrAt = err, now; err != nil {
 			return nil, err
 		}
-		next := &podPeaks{at: now, since: since, byPod: byPod}
-		s.peakMu.Lock()
-		s.peaks = next
-		s.peakMu.Unlock()
-		return next, nil
+		s.peaks = &podPeaks{at: now, since: since, byPod: byPod}
+		return s.peaks, nil
 	})
-	if cur != nil && now.Sub(cur.at) < peakStale {
-		return cur, nil
+	if usable {
+		return peakResult{peaks: cur}
 	}
 	select {
 	case r := <-done:
 		if r.Err != nil {
-			return nil, r.Err
+			return peakResult{err: r.Err}
 		}
-		return r.Val.(*podPeaks), nil
+		return peakResult{peaks: r.Val.(*podPeaks)}
+	case <-time.After(peakPatience):
+		return peakResult{}
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return peakResult{err: ctx.Err()}
 	}
 }
 
-// podUse 는 한 범위의 Pod 마다 24시간 사용량(p95)이다.
+// podUse 는 한 클러스터의 Pod 마다 24시간 사용량(p95)이다.
 type podUse struct {
 	at    time.Time
 	byUID map[string]cost.Usage
@@ -134,28 +202,25 @@ const (
 	useMax   = 16
 )
 
-// podUse 는 Pod 마다의 사용량이다. 사용량 권한이 사람마다 달라 범위마다 따로 둔다. 새로 생긴 Pod 는 어차피 기록이 짧아 빠진다.
-func (s *Server) podUse(ctx context.Context, c CostReader, pods []cost.Pod) (map[string]cost.Usage, error) {
-	if len(pods) == 0 {
-		return nil, nil
-	}
-	key := liveKey{store.ScopeFrom(ctx).Key(), s.cl(ctx)}
+// podUse 는 클러스터의 모든 Pod 의 사용량이다. 권한을 거르지 않은 값이라, 부르는 쪽이 볼 수 있는 Pod 에만 써야 한다.
+// 새로 생긴 Pod 는 어차피 기록이 짧아 빠진다.
+func (s *Server) podUse(ctx context.Context, c CostReader, cluster string) (map[string]cost.Usage, error) {
 	now := s.now()
 	s.costUseMu.Lock()
-	cur := s.costUse[key]
+	cur := s.costUse[cluster]
 	s.costUseMu.Unlock()
 	if cur != nil && now.Sub(cur.at) < useKeep {
 		return cur.byUID, nil
 	}
-	uids := make([]string, len(pods))
-	for i, p := range pods {
-		uids[i] = p.UID
-	}
-	shared := context.WithoutCancel(ctx)
-	done := s.costFlight.DoChan(key.scope+"|"+key.cluster, func() (any, error) {
+	shared := store.WithScope(context.WithoutCancel(ctx), nil)
+	done := s.costFlight.DoChan(cluster, func() (any, error) {
 		ctx, cancel := context.WithTimeout(shared, useWait)
 		defer cancel()
-		byUID, err := c.CostUsage(ctx, key.cluster, uids, now)
+		uids, err := c.CostPodUIDs(ctx, cluster)
+		if err != nil {
+			return nil, err
+		}
+		byUID, err := c.CostUsage(ctx, cluster, uids, now)
 		if err != nil {
 			s.log.Warn("비용: 사용량을 새로 읽지 못했다", "error", err)
 			return nil, err
@@ -168,9 +233,9 @@ func (s *Server) podUse(ctx context.Context, c CostReader, pods []cost.Pod) (map
 			}
 		}
 		if s.costUse == nil || len(s.costUse) >= useMax {
-			s.costUse = map[liveKey]*podUse{}
+			s.costUse = map[string]*podUse{}
 		}
-		s.costUse[key] = &podUse{at: now, byUID: byUID}
+		s.costUse[cluster] = &podUse{at: now, byUID: byUID}
 		return byUID, nil
 	})
 	if cur != nil && now.Sub(cur.at) < useStale {

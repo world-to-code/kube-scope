@@ -41,6 +41,7 @@ flowchart LR
 - **연결 조건**: 채널마다 라벨 조건을 정합니다 (예: `namespace = demo`, `severity =~ critical|warning`). 조건의 라벨이 모두 맞으면 그 채널로 가고, 알림 하나가 여러 채널에 갈 수 있습니다. 출처(Alertmanager, 챗봇, [보안 관제](/kube-scope/guide/screens/#보안-관제))로도 좁힐 수 있습니다. 조건을 적는 동안 지난 7일의 알림 가운데 몇 건이 이 채널로 오는지 바로 보입니다.
 - **기타 알림**: 어느 조건에도 맞지 않는 알림은 "기타 알림" 에 모이고, 최고 관리자만 봅니다.
 - **같은 알림은 한 줄**: 발생과 해소는 같은 fingerprint 로 묶입니다. annotations 는 `summary`, `description`, `runbook_url` 만 씁니다.
+- **해소를 받지 못한 알림**: 다른 알림에 눌리거나 Alertmanager 가 다시 시작하면 해소가 오지 않을 수 있습니다. 라벨이 가리키는 리소스(Pod, Deployment, StatefulSet, DaemonSet, Job, CronJob)가 지워진 지 10분이 지났거나, 25시간 동안 다시 오지 않으면 KubeScope 가 끝내고 까닭을 적습니다. 실제로 이어지는 알림이면 다음에 올 때 다시 발생 중이 됩니다. 시간은 [`CHANNEL_ALERT_SILENT_HOURS`](/kube-scope/operate/configuration/) 로 바꿉니다.
 - **보관**: 30일, 채널마다 최대 1만 건입니다. 아직 발생 중인 알림은 오래돼도 남깁니다.
 
 ## Alertmanager 잇기

@@ -25,6 +25,7 @@ sidebar:
 | backend, live | `CLIENT_IP_HEADER` | 없음 | 감사 기록에 남길 접속 IP 의 헤더 (예: `X-Forwarded-For`). **믿을 수 있는 프록시가 덮어쓰는 헤더만** 쓰세요 |
 | live | `NODE_SHELL_IMAGE` | 없음 | 있으면 [긴급 노드 셸](/kube-scope/operate/users/)을 켭니다. digest 로 고정한 이미지만 받습니다 (`busybox@sha256:…` 처럼, `nsenter` 와 `sh` 가 있어야 합니다). `deploy/components/node-shell` 을 함께 적용해야 합니다. Helm 은 `nodeShell.enabled`, `nodeShell.image` |
 | live | `TERMINAL_IMAGE` | 없음 | 있으면 [kubectl 터미널](#kubectl-터미널)을 켭니다. digest 로 고정한 이미지만 받습니다. Helm 은 `terminal.enabled`, `terminal.image` |
+| backend | `CHANNEL_ALERT_SILENT_HOURS` | `25` | 채널의 발생 중인 알림이 이 시간 동안 다시 오지 않으면 끝난 것으로 봅니다. Alertmanager 의 `repeat_interval` 보다 길게 둡니다. `0` 이면 보지 않습니다 |
 | backend | `SIEM_NOTIFY_SEVERITY` | `medium` | 채널로 알릴 보안 경보의 가장 낮은 심각도 (`low`, `medium`, `high`, `critical`). 보안 관제의 규칙 탭에서 바꾸면 그 값이 앞섭니다 |
 | backend | `SIEM_RETENTION_DAYS` | `90` | 보안 이벤트를 두는 날 수. `0` 이면 지우지 않습니다. 닫은 경보는 1년 동안 둡니다 |
 | agent | `KUBESCOPE_EXTRA_RESOURCES` | `all` | 기본 종류 말고 더 볼 종류. 쉼표로 이름(`virtualservices.networking.istio.io` 처럼 `<복수형>.<그룹>`)을 적거나 `all`. `all` 은 [생태계 리소스](/kube-scope/guide/ecosystem/)의 렌즈도 모두 포함합니다. 없는 CRD 나 권한 없는 종류는 건너뜁니다 |

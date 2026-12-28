@@ -11,6 +11,8 @@
 //	CLUSTER_ID       조회 API 가 보여 줄 클러스터 (기본 default)
 //	SIEM_RETENTION_DAYS  보안 이벤트를 두는 일수 (기본 90, 0 이면 정리하지 않음). 로그인을 켰을 때만 보안 관제가 돈다
 //	SIEM_NOTIFY_SEVERITY 채널로 알릴 가장 낮은 경보 심각도 (기본 medium: low, medium, high, critical)
+//	CHANNEL_ALERT_SILENT_HOURS  채널의 발생 중인 알림이 이만큼 다시 오지 않으면 끝난 것으로 본다 (기본 25, 0 이면 보지 않음).
+//	                 Alertmanager 의 repeat_interval 보다 길어야 한다
 //	QUARANTINE_LABEL 보안 도구가 격리한 파드에 붙이는 라벨 (기본 kubescope.io/quarantine). 근거·시각·원래 라벨
 //	                 어노테이션은 같은 앞부분의 reason, quarantined-at, original-labels. 에이전트의 KUBESCOPE_QUARANTINE_LABELS 와 맞춘다
 //
@@ -65,6 +67,7 @@ type config struct {
 	retentionDays int
 	siemKeep      time.Duration
 	siemNotify    string
+	alertSilent   time.Duration
 	usageKeep     time.Duration
 	prom          *prom.Client
 	tetragon      *tetragon.Client
@@ -111,6 +114,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if c.siemNotify = orDefault(getenv("SIEM_NOTIFY_SEVERITY"), "medium"); store.SeverityRank(c.siemNotify) == 0 {
 		return c, fmt.Errorf("SIEM_NOTIFY_SEVERITY 가 올바르지 않다: %q", c.siemNotify)
 	}
+	silent, err := strconv.Atoi(orDefault(getenv("CHANNEL_ALERT_SILENT_HOURS"), "25"))
+	if err != nil || silent < 0 {
+		return c, fmt.Errorf("CHANNEL_ALERT_SILENT_HOURS 가 올바르지 않다: %q", getenv("CHANNEL_ALERT_SILENT_HOURS"))
+	}
+	c.alertSilent = time.Duration(silent) * time.Hour
 	hours, err := strconv.Atoi(orDefault(getenv("USAGE_RETENTION_HOURS"), "48"))
 	if err != nil || hours < 1 {
 		return c, fmt.Errorf("USAGE_RETENTION_HOURS 가 올바르지 않다: %q", getenv("USAGE_RETENTION_HOURS"))
@@ -389,9 +397,11 @@ func run(log *slog.Logger) error {
 	if cfg.retentionDays > 0 {
 		go purgeLoop(ctx, st, time.Duration(cfg.retentionDays)*24*time.Hour, purged, purgeErrors, log)
 	}
+	go apiSrv.WarmCost(ctx)
 	go purgeUsageLoop(ctx, st, cfg.usageKeep, purged, purgeErrors, log)
 	if cfg.auth.Enabled() {
 		go purgeChannelsLoop(ctx, st, purged, purgeErrors, log)
+		go endAlertsLoop(ctx, st, cfg.clusterID, cfg.alertSilent, log)
 	}
 	if cfg.auth.Enabled() {
 		// 기다리는 권한 요청 수. 알림은 Prometheus 규칙(components/prometheus)이 이 값으로 보낸다.
@@ -539,6 +549,28 @@ func purgeChannelsLoop(ctx context.Context, st *store.Store, purged *prometheus.
 			log.Error("채널 기록 정리 실패", "error", err)
 		} else {
 			purged.WithLabelValues("channel_message").Add(float64(n))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// endAlertsLoop 은 해소를 받지 못하고 남은 알림을 5분마다 끝낸다 (store.EndAlerts).
+func endAlertsLoop(ctx context.Context, st *store.Store, cluster string, silent time.Duration, log *slog.Logger) {
+	t := time.NewTicker(5 * time.Minute)
+	defer t.Stop()
+	for {
+		qctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		n, err := st.EndAlerts(qctx, cluster, time.Now(), silent)
+		cancel()
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Warn("멈춘 알림을 끝내지 못했다", "error", err)
+		case n > 0:
+			log.Info("해소를 받지 못한 알림을 끝냈다", "count", n)
 		}
 		select {
 		case <-ctx.Done():

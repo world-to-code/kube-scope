@@ -35,16 +35,39 @@ const HINT: Record<View, string> = {
     "노드 위 Pod 들의 요청 합이 할당 가능량의 20% 아래인 노드입니다 (CPU·메모리 둘 다). 비우면 노드를 줄일 수 있습니다.",
 };
 
+const PAGE = 20;
+
+/** 긴 표는 앞의 몇 줄만 그리고, 나머지는 단추로 더 편다. */
+function useRows<T>(all: T[]): { rows: T[]; more: ReactNode } {
+  const [shown, setShown] = useState(PAGE);
+  const left = all.length - shown;
+  return {
+    rows: all.slice(0, shown),
+    more:
+      left > 0 ? (
+        <div className="flex items-center justify-center gap-3 border-t border-line px-4 py-2.5">
+          <button type="button" className={BUTTON} onClick={() => setShown(shown + PAGE)}>
+            {`${Math.min(left, PAGE)}개 더 보기`}
+          </button>
+          <span className="tnum text-xs text-ink-3">{`${all.length}개 중 ${shown}개`}</span>
+        </div>
+      ) : null,
+  };
+}
+
 function Table({
   label,
   head,
+  more,
   children,
 }: {
   label: string;
   head: string[];
+  more?: ReactNode;
   children: ReactNode;
 }) {
   return (
+    <>
     <div className="overflow-x-auto">
       <table aria-label={label} className="w-full text-sm [&_td:first-child]:min-w-44">
         <thead>
@@ -63,6 +86,8 @@ function Table({
         <tbody>{children}</tbody>
       </table>
     </div>
+    {more}
+    </>
   );
 }
 
@@ -71,6 +96,7 @@ const TD = "px-4 py-2 text-right tnum whitespace-nowrap";
 function Savings({ r, onFix }: { r: CostReport; onFix: (key: string) => void }) {
   const [url] = useUrlState();
   const c = r.price.currency;
+  const { rows, more } = useRows(r.workloads);
   if (r.workloads.length === 0)
     return (
       <EmptyState
@@ -83,7 +109,7 @@ function Savings({ r, onFix }: { r: CostReport; onFix: (key: string) => void }) 
       />
     );
   return (
-    <Table
+    <Table more={more}
       label="줄일 곳"
       head={[
         "워크로드",
@@ -94,7 +120,7 @@ function Savings({ r, onFix }: { r: CostReport; onFix: (key: string) => void }) 
         "",
       ]}
     >
-      {r.workloads.map((w) => {
+      {rows.map((w) => {
         const key = `${w.namespace}/${w.kind}/${w.name}`;
         const delta = w.under ? Math.max(0, workloadDelta(w, r.rates)) : -w.savings;
         return (
@@ -145,15 +171,16 @@ function Savings({ r, onFix }: { r: CostReport; onFix: (key: string) => void }) 
 
 function Namespaces({ r }: { r: CostReport }) {
   const c = r.price.currency;
+  const { rows, more } = useRows(r.namespaces);
   if (r.namespaces.length === 0)
     return <EmptyState title="볼 수 있는 네임스페이스가 없습니다" />;
   const top = Math.max(...r.namespaces.map((n) => n.total), 1);
   return (
-    <Table
+    <Table more={more}
       label="네임스페이스별 비용"
       head={["네임스페이스", "몫", "CPU", "메모리", "저장소", "합계", "효율"]}
     >
-      {r.namespaces.map((n) => (
+      {rows.map((n) => (
         <tr key={n.namespace} className="border-b border-line last:border-0">
           <td className="px-4 py-2 font-bold text-ink">
             {namespaceLabel(n.namespace)}
@@ -193,11 +220,12 @@ function Namespaces({ r }: { r: CostReport }) {
 function Storage({ r }: { r: CostReport }) {
   const [url] = useUrlState();
   const c = r.price.currency;
+  const { rows, more } = useRows(r.orphans);
   if (r.orphans.length === 0)
     return <EmptyState title="버려진 저장소가 없습니다" />;
   return (
-    <Table label="버려진 저장소" head={["이름", "상태", "크기", "월 비용"]}>
-      {r.orphans.map((o) => (
+    <Table more={more} label="버려진 저장소" head={["이름", "상태", "크기", "월 비용"]}>
+      {rows.map((o) => (
         <tr
           key={`${o.kind}/${o.namespace ?? ""}/${o.name}`}
           className="border-b border-line last:border-0"
@@ -576,7 +604,7 @@ export default function CostPage() {
         </div>
         <p className="text-sm text-ink-2">
           {view === "savings"
-            ? `요청이 추천보다 1.5배 넘게 크거나 사용보다 작은 워크로드입니다. 추천은 ${r && !r.partial ? basisOf(r).used : "사용량"}에 20% 여유를 둔 값입니다. 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 수정안(PR), 바로 적용, YAML 편집, kubectl 가운데 골라 바꿉니다.`
+            ? `요청이 추천보다 1.5배 넘게 크거나 사용보다 작은 워크로드입니다. 추천은 ${r && !r.partial ? basisOf(r).used : "사용량"}에 20% 여유를 둔 값입니다.${r?.refining ? " 14일 최대 사용량을 읽는 중이라 곧 바뀔 수 있습니다." : ""} 고치기를 누르면 사용 그래프, 바뀌는 줄, 영향을 보고 수정안(PR), 바로 적용, YAML 편집, kubectl 가운데 골라 바꿉니다.`
             : HINT[view]}
         </p>
         <section

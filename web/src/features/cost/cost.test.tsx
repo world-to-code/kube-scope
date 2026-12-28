@@ -173,4 +173,16 @@ describe("비용 화면", () => {
     await user.click(screen.getByRole("tab", { name: /^남는 노드/ }));
     expect(await screen.findByRole("link", { name: "비우기 미리 보기" })).toHaveAttribute("href", "/inspect/uid-node?do=drain");
   });
+
+  it("긴 표는 20줄만 먼저 그리고 단추로 더 편다", async () => {
+    const [base] = REPORT.workloads;
+    if (!base) throw new Error("워크로드가 없습니다");
+    const { user } = setup("/cost", true, { ...REPORT, refining: true, workloads: Array.from({ length: 27 }, (_, i) => ({ ...base, name: `web-${i}` })) });
+    const table = await screen.findByRole("table", { name: "줄일 곳" });
+    expect(within(table).getAllByRole("row")).toHaveLength(21);
+    expect(screen.getByText(/14일 최대 사용량을 읽는 중/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "7개 더 보기" }));
+    expect(within(table).getAllByRole("row")).toHaveLength(28);
+    expect(screen.queryByRole("button", { name: /더 보기/ })).toBeNull();
+  });
 });

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"github.com/world-to-code/kube-scope/internal/backend/access"
@@ -68,21 +69,26 @@ func (s *Store) CostInput(ctx context.Context, cluster string) (cost.Input, erro
 	if in.Price, err = s.CostPrice(ctx, cluster); err != nil {
 		return in, err
 	}
-	if in.Pods, err = s.costPods(ctx, cluster); err != nil {
-		return in, err
-	}
-	if in.Claims, err = s.costClaims(ctx, cluster); err != nil {
-		return in, err
-	}
-	if in.Nodes, err = s.costNodes(ctx, cluster); err != nil {
-		return in, err
-	}
+	// 서로 기다릴 까닭이 없는 조회다. 연결을 한꺼번에 많이 쓰지 않게 둘씩 묻는다.
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(2)
+	g.Go(func() (err error) { in.Pods, err = s.costPods(gctx, cluster); return })
+	g.Go(func() (err error) { in.Claims, err = s.costClaims(gctx, cluster); return })
+	g.Go(func() (err error) { in.Nodes, err = s.costNodes(gctx, cluster); return })
 	if in.Full {
-		if in.Volumes, err = s.costVolumes(ctx, cluster); err != nil {
-			return in, err
-		}
+		g.Go(func() (err error) { in.Volumes, err = s.costVolumes(gctx, cluster); return })
 	}
-	return in, nil
+	return in, g.Wait()
+}
+
+// CostPodUIDs 는 사용량을 읽을 Pod 다 (지금 있는 것).
+func (s *Store) CostPodUIDs(ctx context.Context, cluster string) ([]string, error) {
+	pods, err := s.costPods(ctx, cluster)
+	uids := make([]string, len(pods))
+	for i, p := range pods {
+		uids[i] = p.UID
+	}
+	return uids, err
 }
 
 // latest 는 그 종류의 리소스마다 마지막 관측이다. 열: uid, kind, namespace, name, deleted, status_json

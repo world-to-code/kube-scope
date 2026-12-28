@@ -32,6 +32,8 @@ func (c *slowCost) CostInput(ctx context.Context, _ string) (cost.Input, error) 
 	return cost.Input{Price: cost.DefaultPrice()}, nil
 }
 
+func (*slowCost) CostPodUIDs(context.Context, string) ([]string, error) { return nil, nil }
+
 func (c *slowCost) CostUsage(context.Context, string, []string, time.Time) (map[string]cost.Usage, error) {
 	return nil, nil
 }

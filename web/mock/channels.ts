@@ -5,7 +5,8 @@
  */
 import type { AuditEntry, Channel, ChannelMessage, Proposal, QuestionAudit } from "../src/api/types";
 
-export function buildChannels(now: number): { channels: Channel[]; messages: Record<string, ChannelMessage[]> } {
+/** cartPod: 알림이 가리키는 파드. 가짜 클러스터에 지금 있는 것이어야 한다. */
+export function buildChannels(now: number, cartPod: string): { channels: Channel[]; messages: Record<string, ChannelMessage[]> } {
   const at = (min: number) => new Date(now - min * 60_000).toISOString();
   // 글 안의 시각도 지금에 맞춘다: "${day(106)} ${clock(106)}", "01:52", "${clock(106)}:10"
   const two = (n: number) => String(n).padStart(2, "0");
@@ -15,7 +16,7 @@ export function buildChannels(now: number): { channels: Channel[]; messages: Rec
   const msg = (min: number, m: Partial<ChannelMessage> & Pick<ChannelMessage, "kind" | "title">): ChannelMessage => ({
     id: ++id, source: "chatops", labels: null, links: [], createdAt: at(min), updatedAt: at(min), ...m,
   });
-  const labels = { alertname: "DemoPodRestarting", namespace: "shop", pod: "cart-7c9f8d6b5-x2k4q", severity: "warning" };
+  const labels = { alertname: "DemoPodRestarting", namespace: "shop", pod: cartPod, severity: "warning" };
   const card = "1734480600.000100";
   const fix = "1734481800.000300";
   const shop: ChannelMessage[] = [

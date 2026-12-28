@@ -173,7 +173,7 @@ function Account({ name }: { name: string }) {
             onClick={() => {
               setFailed(false);
               api.logout().then(
-                () => window.location.assign("/"),
+                () => window.location.assign(import.meta.env.BASE_URL),
                 () => setFailed(true),
               );
             }}

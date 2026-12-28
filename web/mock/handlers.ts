@@ -1037,7 +1037,7 @@ export function createHandlers(w: World, clock: () => number = Date.now) {
     if (path.startsWith("/quarantine/")) return quarantineStory(decodeURIComponent(path.slice("/quarantine/".length)));
     if (path === "/integrations") return integrations();
     if (path === "/channels" || path.startsWith("/channels/")) {
-      const { channels, messages } = buildChannels(clock());
+      const { channels, messages } = buildChannels(clock(), w.list.find((r) => r.ref.kind === "Pod" && r.ref.namespace === "shop" && r.app === "cart")?.ref.name ?? "cart");
       if (path === "/channels") return { items: channels };
       const m = /^\/channels\/([^/]+)\/messages$/.exec(path);
       if (m) {

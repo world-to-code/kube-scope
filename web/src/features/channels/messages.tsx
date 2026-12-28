@@ -6,7 +6,7 @@ import { accessMeQuery } from "../../api/queries";
 import type { Channel, ChannelMessage, ChannelRoute } from "../../api/types";
 import { BellIcon, BotIcon, ChevronRightIcon, ShieldIcon } from "../../components/icons";
 import { SlackInline, SlackText } from "../../components/SlackText";
-import { fixIdOf, hhmm, jailOf, PICKUP_MS, tone, when, type Jailed } from "../../lib/chat";
+import { fixIdOf, hhmm, jailOf, PICKUP_MS, endedBy, tone, when, type Jailed } from "../../lib/chat";
 import { alertTarget, findLink, incidentsLink } from "../../lib/recordLinks";
 import { cardHead, replyHead, type repeatOf } from "../../lib/slackText";
 import { formatFull, formatRelative, parseTime } from "../../lib/time";
@@ -73,9 +73,9 @@ export function AlertCard({
   const t = tone(m, held);
   const ended = held ? "알림 멈춤" : "해소";
   const at = when(m);
-  const labels = Object.entries(m.labels ?? {}).sort(([a], [b]) =>
-    a.localeCompare(b),
-  );
+  const labels = Object.entries(m.labels ?? {})
+    .filter(([k]) => k !== "ended_by")
+    .sort(([a], [b]) => a.localeCompare(b));
   const ns = m.labels?.namespace;
   const about = alertTarget(m.labels);
   const where = [ns, m.labels?.pod ?? m.labels?.deployment ?? m.labels?.service]
@@ -128,6 +128,7 @@ export function AlertCard({
               : m.status === "firing"
                 ? " · 아직 해소되지 않음"
                 : ""}
+            {m.status === "resolved" && endedBy(m) ? ` · ${endedBy(m)}` : ""}
             {held
               ? " · 파드는 아직 격리 중 (조사가 끝나면 격리 파드 삭제)"
               : ""}

@@ -1218,6 +1218,7 @@ GitHub App 을 화면에서 만들어 잇는다. 개인 키는 어떤 응답에�
 
 - `summary.efficiency` 는 사용 ÷ 요청이다 (Pod 마다 사용을 요청으로 자른다). 사용량을 아는 Pod 가 없으면 `null`.
 - 줄일 곳은 요청이 추천(p95 + 20%)의 1.5배를 넘는 워크로드다. `under: true` 면 요청이 사용보다 작다.
+- 추천은 Prometheus 가 있으면 14일 최대에서 낸다. 아직 읽는 중이면 `refining: true` 와 함께 24시간 p95 로 먼저 답하고, 잠시 뒤 다시 물으면 바뀐다.
 - 남는 노드는 요청 합이 할당 가능량의 20% 아래인 노드다 (CPU·메모리 둘 다).
 - PVC 크기는 agent 가 `spec.request`, `status.capacity` 로 보낸다. 그 전에 들어온 PVC 는 크기를 몰라 금액에서 뺀다 (`summary.unknownSize`).
 
