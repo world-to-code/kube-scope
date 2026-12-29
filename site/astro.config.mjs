@@ -21,6 +21,8 @@ export default defineConfig({
       logo: { src: "./src/assets/logo.svg" },
       favicon: "/favicon.svg",
       customCss: ["./src/styles/custom.css"],
+      // 처음 온 사람에게는 어두운 테마를 보인다.
+      components: { ThemeProvider: "./src/components/ThemeProvider.astro" },
       // 한국어가 기본(주소에 언어가 붙지 않음). 영어판은 locales 에 en 을 더하고 src/content/docs/en/ 에 같은 경로로 둔다.
       defaultLocale: "root",
       locales: { root: { label: "한국어", lang: "ko" } },

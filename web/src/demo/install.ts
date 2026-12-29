@@ -1,7 +1,8 @@
 /**
  * 데모 빌드(`pnpm build:demo`)에서만 불리는 진입점. 백엔드 없이 브라우저 안에서 가짜 클러스터로 답한다.
  * - `/api/*` GET 은 개발용 목 API(web/mock)의 처리기가 그대로 답한다.
- * - 바꾸는 요청(POST 등)과 터미널(WebSocket)은 "데모에서는 쓸 수 없음" 으로 거절한다.
+ * - 로그인은 아무 값이나 받는다. 아이디만 이 탭에 적어 두고 비밀번호는 버린다.
+ * - 그 밖의 바꾸는 요청(POST 등)과 터미널(WebSocket)은 "데모에서는 쓸 수 없음" 으로 거절한다.
  * 일반 빌드에는 들어가지 않는다 (main.tsx 가 `import.meta.env.MODE === "demo"` 일 때만 동적으로 불러온다).
  */
 import { createHandlers, MockHttpError } from "../../mock/handlers.ts";
@@ -22,6 +23,27 @@ function json(status: number, body: unknown): Response {
 
 /** 계산만 하고 아무것도 바꾸지 않아 데모에서도 받는 POST. 본문은 body 파라미터로 넘긴다. */
 const PREVIEWS = ["/api/v1/security/reach/preview", "/api/v1/security/reach/test"];
+
+const LOGIN_KEY = "kubescope.demo.login";
+const SESSION_MS = 12 * 3600_000;
+
+/** 데모의 로그인. 해당하는 요청이 아니면 null */
+function auth(path: string, method: string, body?: unknown): Response | null {
+  if (path === "/api/v1/auth/me") {
+    const name = sessionStorage.getItem(LOGIN_KEY);
+    return json(200, { enabled: true, method: "local", user: name ? { name, groups: [], expiresAt: new Date(Date.now() + SESSION_MS).toISOString() } : null });
+  }
+  if (method === "POST" && path === "/api/v1/auth/local/login") {
+    const { login } = JSON.parse(String(body)) as { login: string };
+    sessionStorage.setItem(LOGIN_KEY, login.trim() || "demo");
+    return new Response(null, { status: 204 });
+  }
+  if (method === "POST" && path === "/api/v1/auth/logout") {
+    sessionStorage.removeItem(LOGIN_KEY);
+    return new Response(null, { status: 204 });
+  }
+  return null;
+}
 
 /** 목 처리기에 묻는다. 처리기는 순수 함수라 브라우저에서도 그대로 돈다. */
 export function answer(handle: (path: string, q: URLSearchParams) => unknown, url: URL, method: string, body?: unknown): Response {
@@ -94,7 +116,8 @@ export function installDemo(): void {
     const req = input instanceof Request ? input : null;
     const url = new URL(req ? req.url : String(input), window.location.href);
     if (!isApi(url)) return realFetch(input, init);
-    return answer(handle, url, (init?.method ?? req?.method ?? "GET").toUpperCase(), init?.body);
+    const method = (init?.method ?? req?.method ?? "GET").toUpperCase();
+    return auth(url.pathname, method, init?.body) ?? answer(handle, url, method, init?.body);
   };
   window.WebSocket = demoSocket();
   banner();

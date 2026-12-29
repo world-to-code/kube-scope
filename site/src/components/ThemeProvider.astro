@@ -1,0 +1,11 @@
+---
+// 처음 온 사람에게는 어두운 테마를 보인다. 테마 단추로 고른 값(밝게, 어둡게, 자동)은 그대로 따른다.
+import Default from "@astrojs/starlight/components/ThemeProvider.astro";
+---
+
+<script is:inline>
+  try {
+    if (localStorage.getItem("starlight-theme") === null) localStorage.setItem("starlight-theme", "dark");
+  } catch (e) {}
+</script>
+<Default><slot /></Default>
