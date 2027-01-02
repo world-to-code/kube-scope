@@ -143,6 +143,29 @@ func TestMCPToolsUseScopeAndAudit(t *testing.T) {
 	}
 }
 
+func TestMCPSameNameInSeveralNamespacesAsksWhich(t *testing.T) {
+	rows := sample().Rows
+	for _, r := range rows {
+		if r.UID == "p2" {
+			r.UID, r.Namespace = "p2-shop", "shop"
+			rows = append(rows, r)
+			break
+		}
+	}
+	s, _ := newTestServer(&fakeReader{rows: rows, scoped: true})
+	s.Tools, s.Authz = &toolLog{}, &fixedScope{scope: scopeOf(t, "Pod")}
+	mux := http.NewServeMux()
+	s.Routes(mux)
+	_, out := rpc(t, mux, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"resource_state","arguments":{"kind":"Pod","name":"web-1-b"}}}`)
+	if text, isErr := toolText(t, out); !isErr || !strings.Contains(text, "demo, shop") {
+		t.Errorf("어느 네임스페이스인지 되물어야 한다: %s", text)
+	}
+	_, out = rpc(t, mux, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"resource_state","arguments":{"kind":"Pod","name":"web-1-b","namespace":"shop"}}}`)
+	if text, isErr := toolText(t, out); isErr || !strings.Contains(text, `"uid":"p2-shop"`) {
+		t.Errorf("네임스페이스를 주면 그것이어야 한다: %s", text)
+	}
+}
+
 func TestMCPOffWithoutAuditor(t *testing.T) {
 	_, h := newTestServer(&fakeReader{rows: sample().Rows})
 	rec := httptest.NewRecorder()
