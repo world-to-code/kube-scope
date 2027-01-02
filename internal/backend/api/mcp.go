@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,9 +10,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/world-to-code/kube-scope/internal/backend/auth"
 	"github.com/world-to-code/kube-scope/internal/backend/store"
@@ -269,19 +270,22 @@ func (s *Server) callTool(r *http.Request, t mcpTool, args mcpArgs) map[string]a
 		if err != nil {
 			ae = s.publicError(r, err)
 		} else {
-			raw, _ := json.Marshal(out)
-			text = clip(string(raw))
+			text = fitResult(out)
 		}
 	}
 	if ae != nil {
 		text, failed = ae.message, true
 	}
 	if who, ok := auth.TokenActorFrom(r.Context()); ok && s.Tools != nil {
-		outcome := "allowed"
-		if failed {
-			outcome = "denied"
+		outcome, detail := "allowed", auditArgs(args)
+		switch {
+		case ae == nil:
+		case ae.status >= 400 && ae.status < 500 && ae.status != http.StatusBadRequest:
+			outcome = "denied" // 없는 것과 볼 수 없는 것은 답에서 구분하지 않으므로 기록도 함께 거부로 둔다
+		default:
+			detail["phase"] = "failed" // 인자를 잘못 줬거나 서버 오류. 거부로 세면 보안 관제의 거부 수가 부풀려진다
 		}
-		if err := s.Tools.AuditTool(r.Context(), who, t.Name, auditArgs(args), outcome); err != nil {
+		if err := s.Tools.AuditTool(r.Context(), who, t.Name, detail, outcome); err != nil {
 			// 감사 기록을 남기지 못하면 결과를 주지 않는다
 			s.log.Error("MCP 감사 기록 실패", "tool", t.Name, "error", err)
 			text, failed = "감사 기록을 남기지 못해 결과를 줄 수 없다", true
@@ -307,15 +311,52 @@ func auditArgs(a mcpArgs) map[string]any {
 	return out
 }
 
-func clip(s string) string {
-	if len(s) <= mcpResultMax {
-		return s
+// fitResult 는 결과를 상한 안의 JSON 으로 만든다. 글자 수로 자르면 JSON 이 깨져 받는 쪽이 아무것도 읽지 못하므로,
+// 긴 목록의 뒤쪽과 긴 글의 끝을 줄이고 그렇게 했다고 적는다.
+func fitResult(out any) string {
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return `{"error":"결과를 만들지 못했다"}`
 	}
-	cut := mcpResultMax
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
+	if len(raw) <= mcpResultMax {
+		return string(raw)
 	}
-	return s[:cut] + "\n…(잘림: 범위를 좁혀 다시 묻는다)"
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return `{"error":"결과를 만들지 못했다"}`
+	}
+	for _, step := range []struct{ items, chars int }{{50, 2000}, {20, 1000}, {10, 500}, {5, 300}, {2, 200}} {
+		note := "결과가 길어 줄였다. 목록은 앞의 " + strconv.Itoa(step.items) + "개까지다. 더 보려면 범위를 좁혀 다시 묻는다"
+		if b, err := json.Marshal(map[string]any{"truncated": note, "result": shorten(v, step.items, step.chars)}); err == nil && len(b) <= mcpResultMax {
+			return string(b)
+		}
+	}
+	return `{"truncated":"결과가 너무 길어 싣지 못했다. 범위를 좁혀 다시 묻는다"}`
+}
+
+// shorten 은 목록을 items 개, 글을 chars 자까지 줄인 사본을 준다.
+func shorten(v any, items, chars int) any {
+	switch x := v.(type) {
+	case []any:
+		out := make([]any, 0, min(len(x), items))
+		for _, e := range x[:min(len(x), items)] {
+			out = append(out, shorten(e, items, chars))
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = shorten(e, items, chars)
+		}
+		return out
+	case string:
+		if r := []rune(x); len(r) > chars {
+			return string(r[:chars]) + "…"
+		}
+	}
+	return v
 }
 
 func writeRPC(w http.ResponseWriter, id json.RawMessage, result any, e *rpcError) {
@@ -382,7 +423,7 @@ func (s *Server) resolve(ctx context.Context, a mcpArgs) (string, error) {
 	if kind == "" || name == "" {
 		return "", badRequest("uid, 또는 kind 와 name 이 필요하다")
 	}
-	q := url.Values{"kind": {kind}, "q": {name}, "limit": {"500"}}
+	q := url.Values{"kind": {kind}, "q": {name}, "limit": {"5000"}} // 이름의 일부로 찾으므로 넉넉히 받아 정확한 것을 고른다
 	setIf(q, "namespace", a.str("namespace"))
 	setIf(q, "at", a.str("at"))
 	out, err := s.get(ctx, s.resources, q, "")
