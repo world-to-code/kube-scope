@@ -393,12 +393,21 @@ func (s *Server) resolve(ctx context.Context, a mcpArgs) (string, error) {
 	if !ok {
 		return "", errors.New("목록의 모양이 다르다")
 	}
+	uid, in := "", []string{}
 	for _, r := range items {
 		if r.Name == name && (a.str("namespace") == "" || r.Namespace == a.str("namespace")) {
-			return r.UID, nil
+			uid, in = r.UID, append(in, r.Namespace)
 		}
 	}
-	return "", store.ErrNotFound
+	switch {
+	case uid == "":
+		return "", store.ErrNotFound
+	case len(in) > 1:
+		// 아무것이나 고르면 다른 팀의 리소스를 두고 답하게 된다
+		slices.Sort(in)
+		return "", badRequest("같은 이름이 여러 네임스페이스에 있다. namespace 를 정해 다시 부른다: " + strings.Join(in, ", "))
+	}
+	return uid, nil
 }
 
 func pageItems(out any) ([]Resource, bool) {
