@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -163,6 +164,41 @@ func TestMCPSameNameInSeveralNamespacesAsksWhich(t *testing.T) {
 	_, out = rpc(t, mux, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"resource_state","arguments":{"kind":"Pod","name":"web-1-b","namespace":"shop"}}}`)
 	if text, isErr := toolText(t, out); isErr || !strings.Contains(text, `"uid":"p2-shop"`) {
 		t.Errorf("네임스페이스를 주면 그것이어야 한다: %s", text)
+	}
+}
+
+func TestMCPAuditsBadArgumentsAsFailedNotDenied(t *testing.T) {
+	_, h, l := mcpServer(t, "Pod")
+	_, out := rpc(t, h, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"find_resources","arguments":{"at":"어제"}}}`)
+	if _, isErr := toolText(t, out); !isErr {
+		t.Fatal("잘못된 시각은 오류여야 한다")
+	}
+	if want := `bot find_resources allowed {"at":"어제","phase":"failed"}`; len(l.calls) != 1 || l.calls[0] != want {
+		t.Errorf("감사 기록 %q", l.calls)
+	}
+}
+
+func TestFitResultStaysValidJSON(t *testing.T) {
+	if got := fitResult(map[string]any{"a": 1}); got != `{"a":1}` {
+		t.Errorf("짧은 결과는 그대로: %s", got)
+	}
+	items := make([]map[string]any, 3000)
+	for i := range items {
+		items[i] = map[string]any{"name": fmt.Sprintf("pod-%d", i), "message": strings.Repeat("가", 300)}
+	}
+	var got struct {
+		Truncated string
+		Result    struct {
+			Total int
+			Items []struct{ Name string }
+		}
+	}
+	text := fitResult(map[string]any{"total": 3000, "items": items})
+	if err := json.Unmarshal([]byte(text), &got); err != nil || len(text) > mcpResultMax {
+		t.Fatalf("상한 안의 JSON 이어야 한다: %d바이트 %v", len(text), err)
+	}
+	if got.Truncated == "" || got.Result.Total != 3000 || len(got.Result.Items) != 50 || got.Result.Items[0].Name != "pod-0" {
+		t.Errorf("줄인 결과 %q %d %d개", got.Truncated, got.Result.Total, len(got.Result.Items))
 	}
 }
 
